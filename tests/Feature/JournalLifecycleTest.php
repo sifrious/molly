@@ -190,6 +190,8 @@ it('keeps a newly saved task when a linked project journal cannot be written', f
 });
 
 it('preserves a completed task when its journal directory becomes read only', function (): void {
+    skipWhenRootIgnoresPermissions();
+
     $task = lifecycleTask();
     $this->mock(RunTask::class, fn ($mock) => $mock->shouldReceive('refuseUnready')->andReturn([[], null]))->shouldReceive('handle')->once()->andReturnUsing(function () use ($task): Run {
         chmod($this->journalWorkspace.'/.molly', 0500);

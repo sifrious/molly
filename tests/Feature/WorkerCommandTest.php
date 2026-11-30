@@ -381,6 +381,8 @@ function processesRunning(string $binary): array
 }
 
 it('refuses to start a worker it could not record and leaves no process behind', function (): void {
+    skipWhenRootIgnoresPermissions();
+
     $directory = $this->workspace.'/.molly/worker';
     File::ensureDirectoryExists($directory);
     File::put($directory.'/worker.lock', '');
@@ -401,6 +403,8 @@ it('refuses to start a worker it could not record and leaves no process behind',
 });
 
 it('stops a worker that started but could not be recorded', function (): void {
+    skipWhenRootIgnoresPermissions();
+
     $directory = $this->workspace.'/.molly/worker';
     $binary = $this->workspace.'/locks-its-directory';
     File::put($binary, "#!/bin/sh\nchmod 555 '".$directory."'\ntrap 'exit 0' TERM\nwhile :; do sleep 1; done\n");

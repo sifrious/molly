@@ -446,6 +446,8 @@ describe('faults', function () {
     ]);
 
     it('refuses a read-only destination before downloading', function () {
+        skipWhenRootIgnoresPermissions();
+
         $fixture = installHost('m2-pro-16gb-external');
         fakeOllamaApi();
         chmod($fixture['destination'], 0555);
