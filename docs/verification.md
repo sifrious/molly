@@ -136,6 +136,8 @@ In `molly:show`, the Clever rows are marked advisory. A probe that failed is sho
 
 Molly can also check that the test really depends on the code. When `MOLLY_FALSE_GREEN=true`, after Pest passes Molly replaces one selected production file with a throwing stub, runs the test again, and restores the file. If the test still passes, the run fails with `false_green`. A timeout or probe error is recorded as `REVIEW_REQUIRED` and is never counted as a pass. `molly.false_green.max_mutations` and `timeout_seconds` bound the check.
 
+The probe is off by default. Every run still lists `false_green` in its outcomes and receipts. With the probe off, the entry is `NOT_RUN` with the policy `advisory`, so the run can complete and the record shows that nothing checked for a false green. `molly.verification.false_green` applies once the probe is on.
+
 ## When a check fails
 
 The run ends as `failed`, the applied changes stay in your working tree, and the evidence is saved. Molly does not roll the files back and does not commit them. Read the run, then decide:

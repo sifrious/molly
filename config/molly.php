@@ -45,6 +45,11 @@ return [
         'parallel_join' => 'retry',
         'false_green' => 'fail',
     ],
+    /*
+     | The mutation probe is off by default. While it is off, every run records
+     | false_green as NOT_RUN and advisory. verification.false_green applies
+     | once the probe is on.
+     */
     'false_green' => [
         'enabled' => env('MOLLY_FALSE_GREEN', false),
         'max_mutations' => 2,

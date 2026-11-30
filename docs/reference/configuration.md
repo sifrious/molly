@@ -57,7 +57,7 @@ False-green detection is off until you enable it:
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `molly.false_green.enabled` | `false` | Run the mutation probe after Pest passes. Environment: `MOLLY_FALSE_GREEN`. |
+| `molly.false_green.enabled` | `false` | Run the mutation probe after Pest passes. Environment: `MOLLY_FALSE_GREEN`. When off, runs record `false_green` as `NOT_RUN` and advisory, whatever `molly.verification.false_green` says. |
 | `molly.false_green.max_mutations` | `2` | Files to stub, one at a time. |
 | `molly.false_green.timeout_seconds` | `30` | Budget for each probe run. |
 
