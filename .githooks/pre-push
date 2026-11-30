@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Refuses a push unless every pushed branch tip has a passing full-suite record
+# from bin/molly-suite. Runs the suite itself when the tip is the clean HEAD.
+# git push --no-verify skips this hook, so check the record again before a merge:
+# bin/molly-suite --check SHA. See docs/contributing.md.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+zero="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ -n "${local_sha:-}" && "$local_sha" != "$zero" ]] || continue
+    [[ "$remote_ref" == refs/heads/* ]] || continue
+
+    if bin/molly-suite --check "$local_sha" >/dev/null 2>&1; then
+        echo "pre-push: $local_ref has a passing full-suite record."
+        continue
+    fi
+
+    if [[ "$local_sha" == "$(git rev-parse HEAD)" ]]; then
+        echo "pre-push: no full-suite record for $local_ref. Running bin/molly-suite."
+        bin/molly-suite </dev/null || {
+            echo "pre-push: push refused. The full suite did not pass for $local_sha." >&2
+            exit 1
+        }
+        continue
+    fi
+
+    echo "pre-push: push refused. $local_ref ($local_sha) has no passing full-suite record. Check it out and run bin/molly-suite." >&2
+    exit 1
+done
