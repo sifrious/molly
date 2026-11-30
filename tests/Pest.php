@@ -41,6 +41,17 @@ const GPT_OSS_120B_DIGEST = 'a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f9
 })();
 
 /**
+ * Root ignores file modes, so a test that takes write permission away cannot fail there.
+ * Skip it with the reason instead of reporting a failure that says nothing about Molly.
+ */
+function skipWhenRootIgnoresPermissions(): void
+{
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        test()->markTestSkipped('Root ignores file permissions, so this check cannot fail. Run the suite as a normal user.');
+    }
+}
+
+/**
  * No test may turn the Testbench skeleton at base_path() into a Git repository. Record what
  * the skeleton holds before the suite and fail the run if a repository or bind marker appears.
  */

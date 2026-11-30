@@ -332,6 +332,8 @@ it('decides the disk threshold exactly and one byte either side', function (int 
 ]);
 
 it('refuses a read-only or missing destination only when something must be downloaded', function () {
+    skipWhenRootIgnoresPermissions();
+
     [, $removed] = decideFixture('external-volume-removed');
     $readOnly = sys_get_temp_dir().'/molly-read-only-'.bin2hex(random_bytes(4));
     File::ensureDirectoryExists($readOnly);

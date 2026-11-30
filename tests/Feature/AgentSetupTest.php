@@ -4,6 +4,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\ConfigureAgent;
 use Sifrious\Molly\Console\MollyChatCommand;
 use Sifrious\Molly\Console\MollySetupCommand;
@@ -102,19 +103,21 @@ it('rejects environment layouts that would change unrelated values', function (s
     'an unrelated interpolated value' => "MOLLY_AGENT=ollama\nOTHER=\"\${MOLLY_AGENT}\"\n",
 ]);
 
-it('rejects malformed and duplicate environment entries without writing or exposing their contents', function (string $contents, string $classification): void {
+it('rejects malformed and duplicate environment entries without writing or exposing their contents', function (string $contents, string|array $classification): void {
     $path = $this->setupDirectory.'/.env';
     file_put_contents($path, $contents);
     try {
         app(ConfigureAgent::class)->handle('amp');
         test()->fail('Setup should reject this environment file.');
     } catch (RuntimeException $exception) {
-        expect($exception->getMessage())->toContain($classification)->not->toContain('private-value');
+        expect(Str::before($exception->getMessage(), ':'))->toBeIn((array) $classification);
+        expect($exception->getMessage())->not->toContain('private-value');
     }
     expect(file_get_contents($path))->toBe($contents);
 })->with([
     'malformed value' => ["OTHER=private-value invalid\nMOLLY_AGENT=ollama\n", 'ENV_INVALID'],
-    'unfinished quote' => ["OTHER=\"private-value\nMOLLY_AGENT=ollama\n", 'ENV_LAYOUT_UNSUPPORTED'],
+    // vlucas/phpdotenv 5.8 refuses an unfinished quote when it parses the file. 5.7 read it to the end of the file.
+    'unfinished quote' => ["OTHER=\"private-value\nMOLLY_AGENT=ollama\n", ['ENV_INVALID', 'ENV_LAYOUT_UNSUPPORTED']],
     'duplicate key' => ["MOLLY_AGENT=private-value\nMOLLY_AGENT=ollama\n", 'ENV_DUPLICATE_KEYS'],
     'indented assignment' => ["  MOLLY_AGENT=private-value\n", 'ENV_DUPLICATE_KEYS'],
 ]);
