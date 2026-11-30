@@ -53,11 +53,23 @@ class VerifyChanges
             $report['skipped'] > 0 => 'tests_skipped_or_incomplete',
             $report['assertions'] === 0 => 'no_assertions',
             ! $successful => 'test_process_failed',
+            $this->outputReportsFailure($report['stdout']) => 'evidence_mismatch',
             ($report['identified_required_test'] ?? false) !== true => 'false_green',
             default => null,
         };
 
         return $reason === null ? [...$report, 'status' => 'passed'] : [...$report, 'reason' => $reason];
+    }
+
+    /**
+     * Pest writes the JUnit file from the process that runs the project's
+     * code, so that code can replace the file and exit 0. A failed test still
+     * prints its FAIL and FAILED lines first. Code that also rewrites its
+     * output is not caught here.
+     */
+    private function outputReportsFailure(string $stdout): bool
+    {
+        return preg_match('/^\s+(?:FAIL|FAILED)\s+\S|^\s+Tests:\s.*\b\d+ (?:failed|errors?)\b/m', $stdout) === 1;
     }
 
     /**
