@@ -12,7 +12,11 @@ final class Sandbox
     public const HOST_READ_PATHS = ['/usr', '/bin', '/lib', '/lib64', '/etc', '/dev', '/proc'];
 
     /** @var list<string> */
-    public const ENV_ALLOWLIST = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'PWD', 'TMPDIR'];
+    /**
+     * The only inherited variables a child process receives. PHPRC and
+     * PHP_INI_SCAN_DIR keep the child on the same php.ini and extensions.
+     */
+    public const ENV_ALLOWLIST = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'PWD', 'TMPDIR', 'PHPRC', 'PHP_INI_SCAN_DIR'];
 
     private ?bool $available = null;
 
@@ -123,6 +127,10 @@ final class Sandbox
     }
 
     /**
+     * Build the whole environment of a child process: the allowlisted
+     * variables, then the caller's own. Every other inherited variable is
+     * removed, because Symfony Process passes on anything left unset here.
+     *
      * @param  array<string, string|false>  $env
      * @return array<string, string|false>
      */
@@ -140,11 +148,8 @@ final class Sandbox
         }
         $child['TMPDIR'] = $tmp;
         $child['PWD'] = $workspace;
-        foreach (array_keys($_ENV + $_SERVER) as $key) {
-            if (! is_string($key) || array_key_exists($key, $child) || in_array($key, self::ENV_ALLOWLIST, true)) {
-                continue;
-            }
-            if (preg_match('/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AWS_|SSH_)/i', $key) === 1) {
+        foreach (array_keys(getenv() + $_ENV + $_SERVER) as $key) {
+            if (is_string($key) && ! array_key_exists($key, $child)) {
                 $child[$key] = false;
             }
         }
