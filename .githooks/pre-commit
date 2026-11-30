@@ -43,5 +43,5 @@ if [[ ${#tests[@]} -gt 0 ]]; then
     echo "pre-commit: pest (staged tests)"
     vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning "${tests[@]}"
 elif [[ "$src_changed" -eq 1 ]]; then
-    echo "pre-commit: src PHP is staged and no test file is staged. Run composer test before you push." >&2
+    echo "pre-commit: src PHP is staged and no test file is staged. The pre-push hook runs the full suite." >&2
 fi
