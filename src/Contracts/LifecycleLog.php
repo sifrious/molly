@@ -41,14 +41,21 @@ final class LifecycleLog
         return $events;
     }
 
-    public function displayStatus(string $taskId): DisplayStatus
+    /**
+     * The status the events describe. Events of an ignored type are skipped,
+     * which is how a caller leaves out an approval the file claims and its own
+     * record does not hold.
+     *
+     * @param  list<LifecycleEventType>  $ignored
+     */
+    public function displayStatus(string $taskId, array $ignored = []): DisplayStatus
     {
         $status = DisplayStatus::Pending;
 
         foreach ($this->events($taskId) as $event) {
             $type = $event->type();
             // A refused start created no run and left the task as it was.
-            if ($type === null || $type === LifecycleEventType::StartRefused) {
+            if ($type === null || $type === LifecycleEventType::StartRefused || in_array($type, $ignored, true)) {
                 continue;
             }
 

@@ -96,6 +96,7 @@ it('prints a pull request body that links the issue and acceptance test without 
     ]);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalRequested, $this->task->id, $run->id);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalResolved, $this->task->id, $run->id);
+    recordTaskApproval($this->task);
 
     $result = app(ComposePullRequestBody::class)->handle($this->task->id, true);
 
@@ -110,6 +111,7 @@ it('keeps closing language off a failed task', function () {
     $run = $this->task->runs()->create(['prompt' => $this->task->prompt, 'workspace' => $this->task->workspace, 'status' => 'failed', 'report' => []]);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalRequested, $this->task->id, $run->id);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalResolved, $this->task->id, $run->id);
+    recordTaskApproval($this->task);
 
     expect(fn () => app(ComposePullRequestBody::class)->handle($this->task->id, true))
         ->toThrow(RuntimeException::class, 'GITHUB_CLOSE_UNAVAILABLE');

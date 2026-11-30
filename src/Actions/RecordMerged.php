@@ -7,7 +7,7 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 
 class RecordMerged
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ResolveDisplayStatus $displayStatus) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, pull_request_url: string, merge_sha: string, recorded: bool, merged: false, display_status: string}
@@ -22,7 +22,7 @@ class RecordMerged
         $task = app(ShowTask::class)->handle($reference)
             ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
         $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $status = $this->displayStatus->handle($task, $log);
         $run = $task->runs->last();
         $opened = $log->latestOf($task->id, LifecycleEventType::PullRequestOpened);
         if ($opened === null || ! is_string($opened->payload['url'] ?? null)) {
@@ -38,7 +38,7 @@ class RecordMerged
 
             return $this->result($task->id, $run?->id, $opened->payload['url'], $sha, false, $status->value);
         }
-        if ($log->latestOf($task->id, LifecycleEventType::ApprovalResolved) === null) {
+        if ($task->approved_at === null) {
             throw new RuntimeException('MERGE_RECORD_NOT_APPROVED: Record a merge only after human approval and an opened pull request.');
         }
 
@@ -68,7 +68,7 @@ class RecordMerged
             $opened->payload['url'],
             $sha,
             true,
-            $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            $this->displayStatus->handle($task->refresh())->value,
         );
     }
 

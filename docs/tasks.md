@@ -162,6 +162,14 @@ php artisan molly:pr-body ready-check
 
 `molly:approve` records that you reviewed the change. `molly:pr-body` then prints a pull request description built from the evidence. Molly does not open or merge pull requests. When a person does, record it:
 
+Molly saves the approval on the task in the database, with the run it approved and a digest of the task's files and its Pest test. A line written to `.molly/lifecycle.jsonl` by hand does not approve a task, and `molly:approve` refuses with `APPROVAL_NOT_REQUESTED` unless the task's latest saved run completed.
+
+The approval covers the files as they were when you approved. If one of them changes before you record the pull request, the task goes back to `awaiting_approval`, and `molly:pr-body` and `molly:pr-opened` refuse until you run `molly:approve` again. After the pull request is recorded, later edits to the workspace leave the approval in place.
+
+`molly:approve --approve` does not check who runs it. A program with access to your shell can run the command, so the approval shows that the command ran for those files and does not prove a person read the diff.
+
+A task approved before this change has no saved approval. Run `php artisan migrate`, then `molly:approve` again for a task you still need to record.
+
 ```bash
 php artisan molly:pr-opened ready-check --url https://github.com/OWNER/REPO/pull/123 --approve
 php artisan molly:merged ready-check --sha MERGE_SHA --approve

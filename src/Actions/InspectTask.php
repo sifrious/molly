@@ -8,7 +8,7 @@ use Sifrious\Molly\Models\Task;
 
 class InspectTask
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ResolveDisplayStatus $displayStatus) {}
 
     /**
      * @return array{
@@ -24,7 +24,7 @@ class InspectTask
 
         return [
             'task' => $task,
-            'display_status' => $log->displayStatus($task->id)->value,
+            'display_status' => $this->displayStatus->handle($task, $log)->value,
             'linked_pr' => $this->linkedPr($task, $log),
             'issue_url' => $this->httpsUrl($task->source['issue_url'] ?? null),
         ];
