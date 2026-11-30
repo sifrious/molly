@@ -41,6 +41,10 @@ A receipt records the verifier, its state (`PASS`, `FAIL`, `REVIEW_REQUIRED`, or
 
 When the agent is Ollama, Molly asks the configured loopback server which model answered, right after the model call: the Ollama version from `/api/version`, family, parameter size, quantization, and maximum context from `/api/show`, and the digest, loaded context length, memory size, and VRAM size from `/api/ps`. If the model is no longer loaded, the digest comes from `/api/tags`. The run report saves this as `model_identity` with the generation time in milliseconds, and every receipt carries it under `context.model_identity`. Any value Ollama did not report, including concurrency, which Ollama does not expose, is recorded as `unavailable`. `model_identity.sources` shows which requests answered.
 
+## Environment of the test process
+
+Molly runs Pest with a short list of inherited environment variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TERM`, `PWD`, `TMPDIR`, `PHPRC`, and `PHP_INI_SCAN_DIR`. Every other variable in Molly's own process is removed, whether or not the sandbox is on. A test that reads a variable from your shell fails under Molly even when it passes under `vendor/bin/pest`. Set the value in `phpunit.xml` instead.
+
 ## Secret redaction
 
 Molly replaces secrets with `[redacted:NAME]` before it saves or prints run evidence. Three passes run in order:

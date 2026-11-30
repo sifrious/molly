@@ -87,7 +87,7 @@ class VerifyChanges
             }
 
             $result = Process::path($workspace)
-                ->env($env)
+                ->env($this->sandbox->childEnvironment($env, sys_get_temp_dir(), $workspace))
                 ->timeout($timeout)
                 ->run($command);
 
