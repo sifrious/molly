@@ -15,12 +15,18 @@ use Sifrious\Molly\Workspace\Directory;
  */
 
 beforeEach(function (): void {
+    skipWhenRootIgnoresPermissions();
+
     $this->directory = sys_get_temp_dir().'/molly-unwritable-'.Str::uuid();
     File::ensureDirectoryExists($this->directory);
     $this->directory = realpath($this->directory);
 });
 
 afterEach(function (): void {
+    if (! isset($this->directory)) {
+        return;
+    }
+
     exec('chmod -R u+w '.escapeshellarg($this->directory));
     File::deleteDirectory($this->directory);
 });
