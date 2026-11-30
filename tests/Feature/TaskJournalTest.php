@@ -119,6 +119,7 @@ it('exports recorded pull request, merge SHA, and lifecycle events without copyi
     $lifecycle = app(RecordLifecycleEvent::class);
     $lifecycle->handle($this->journalWorkspace, LifecycleEventType::Created, $task->id);
     $lifecycle->handle($this->journalWorkspace, LifecycleEventType::ApprovalResolved, $task->id);
+    recordTaskApproval($task);
     $lifecycle->handle($this->journalWorkspace, LifecycleEventType::PullRequestOpened, $task->id, null, [
         'url' => 'https://github.com/sifrious/molly/pull/12',
         'opened' => false,

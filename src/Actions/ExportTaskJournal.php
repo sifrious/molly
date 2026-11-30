@@ -21,6 +21,7 @@ class ExportTaskJournal
         private JournalRenderer $journalRenderer,
         private JournalWriter $journalWriter,
         private SecretRedactor $redactor,
+        private ResolveDisplayStatus $displayStatus,
     ) {}
 
     /** @return array{path: string, task_id: string, attempt_count: int} */
@@ -202,7 +203,7 @@ class ExportTaskJournal
         }
 
         $escape = fn (mixed $value): string => $this->escapeRedacted($value, $task->workspace);
-        $lines = ['- Display status: '.$escape($log->displayStatus($task->id)->value)];
+        $lines = ['- Display status: '.$escape($this->displayStatus->handle($task, $log)->value)];
         foreach ($events as $event) {
             $lines[] = '- Lifecycle: '.$escape($this->lifecycleLine($event));
         }
