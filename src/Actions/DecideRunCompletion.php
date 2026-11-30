@@ -111,18 +111,22 @@ class DecideRunCompletion
     }
 
     /**
+     * The probe is always listed. When it is switched off it is recorded as
+     * NOT_RUN and advisory, so a default run shows that nothing checked for a
+     * false green and still completes.
+     *
      * @param  array<string, array{state: VerificationState, policy: VerifierPolicy, failure_action: FailureAction}>  $checks
      * @param  array<string, mixed>  $report
      */
     private function includeFalseGreen(array &$checks, array $report): void
     {
-        if (! array_key_exists('false_green', $report) && ! (bool) config('molly.false_green.enabled', false)) {
-            return;
-        }
+        $probe = is_array($report['false_green'] ?? null) ? $report['false_green'] : null;
+        $state = $this->falseGreenState($probe);
+        $enforced = (bool) config('molly.false_green.enabled', false) || $state !== VerificationState::NotRun;
 
         $checks['false_green'] = [
-            'state' => $this->falseGreenState(is_array($report['false_green'] ?? null) ? $report['false_green'] : null),
-            'policy' => $this->policy('false_green'),
+            'state' => $state,
+            'policy' => $enforced ? $this->policy('false_green') : VerifierPolicy::Advisory,
             'failure_action' => $this->failureAction('false_green', FailureAction::Fail),
         ];
     }

@@ -191,3 +191,41 @@ it('records false-green probes on verification receipts', function () {
 it('binds DetectFalseGreen as the FalseGreenVerifier', function () {
     expect(app(FalseGreenVerifier::class))->toBeInstanceOf(DetectFalseGreen::class);
 });
+
+it('lists a switched-off false-green probe as NOT_RUN and advisory', function () {
+    config(['molly.false_green.enabled' => false, 'molly.verification.false_green' => 'required']);
+
+    $decision = app(DecideRunCompletion::class)->handle([
+        'verification' => [
+            'status' => 'passed',
+            'tests' => 1,
+            'assertions' => 1,
+            'identified_required_test' => true,
+        ],
+        'review' => [
+            'checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'ok']),
+            'findings' => [],
+        ],
+    ], ['app/Greeting.php' => '<?php return "Hello";']);
+
+    expect($decision['completed'])->toBeTrue()
+        ->and($decision['blockers'])->toBe([])
+        ->and($decision['outcomes']['false_green'])->toBe(['state' => 'NOT_RUN', 'policy' => 'advisory', 'failure_action' => 'fail']);
+});
+
+it('lists a switched-off false-green probe when a run stops early', function () {
+    config(['molly.false_green.enabled' => false]);
+
+    $decision = app(DecideRunCompletion::class)->forTerminated([]);
+
+    expect($decision['outcomes']['false_green'])->toBe(['state' => 'NOT_RUN', 'policy' => 'advisory', 'failure_action' => 'fail']);
+});
+
+it('keeps a switched-on probe that did not run as a required blocker', function () {
+    config(['molly.false_green.enabled' => true, 'molly.verification.false_green' => 'required']);
+
+    $decision = app(DecideRunCompletion::class)->forTerminated([]);
+
+    expect($decision['outcomes']['false_green'])->toMatchArray(['state' => 'NOT_RUN', 'policy' => 'required'])
+        ->and($decision['blockers'])->toContain('false_green');
+});
