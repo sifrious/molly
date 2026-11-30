@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs the full Pest suite for the commit at HEAD and records the result under
+# the Git directory, where it is never committed. The pre-push hook reads the
+# record. With --check SHA, report whether that commit has a passing record.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+records="$(git rev-parse --git-common-dir)/molly/suite"
+
+if [[ "${1:-}" == "--check" ]]; then
+    sha="${2:-}"
+    [[ -n "$sha" ]] || { echo "molly-suite: --check needs a commit." >&2; exit 2; }
+    sha="$(git rev-parse --verify --quiet "$sha^{commit}")" || { echo "molly-suite: $2 is not a commit here." >&2; exit 2; }
+    if [[ -f "$records/$sha" ]] && grep -qx 'result=passed' "$records/$sha"; then
+        echo "molly-suite: $sha passed the full suite."
+        exit 0
+    fi
+    echo "molly-suite: no passing full-suite record for $sha." >&2
+    exit 1
+fi
+
+[[ -x vendor/bin/pest ]] || { echo "molly-suite: run composer install first." >&2; exit 2; }
+
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    echo "molly-suite: the work tree has uncommitted changes, so a result would not describe a commit. Commit or stash first." >&2
+    exit 2
+fi
+
+sha="$(git rev-parse HEAD)"
+mkdir -p "$records"
+echo "molly-suite: full suite for $sha. This takes several minutes."
+
+status=0
+vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning || status=$?
+
+if [[ -n "$(git status --porcelain --untracked-files=no)" || "$(git rev-parse HEAD)" != "$sha" ]]; then
+    echo "molly-suite: the work tree changed during the run. No result was recorded." >&2
+    exit 2
+fi
+
+result=failed
+[[ "$status" -eq 0 ]] && result=passed
+{
+    echo "commit=$sha"
+    echo "result=$result"
+    echo "exit=$status"
+    echo "php=$(php -r 'echo PHP_VERSION;')"
+    echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$records/$sha"
+
+echo "molly-suite: $result. Recorded in $records/$sha"
+exit "$status"
