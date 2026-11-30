@@ -4,6 +4,7 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Sifrious\Molly\Actions\VerifyChanges;
+use Sifrious\Molly\Execution\Sandbox;
 
 function mollyVerificationWorkspace(bool $realPest = false): string
 {
@@ -201,4 +202,50 @@ it('reports an evidence directory that cannot be created', function (): void {
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'evidence_directory_unwritable']);
     Process::assertNothingRan();
+});
+
+it('keeps inherited variables that are not on the list out of the Pest process', function (): void {
+    $this->workspace = mollyVerificationWorkspace(realPest: true);
+    $inherited = ['GH_PAT' => 'ghp_parent', 'DATABASE_URL' => 'mysql://root:parent@db/prod', 'STRIPE_SK' => 'sk_parent', 'NPM_AUTH' => 'parent'];
+    foreach ($inherited as $key => $value) {
+        // Symfony Process passes on only the variables that are also in $_SERVER, as a shell variable is.
+        putenv("{$key}={$value}");
+        $_SERVER[$key] = $value;
+    }
+    file_put_contents($this->workspace.'/tests/ExampleTest.php', '<?php use PHPUnit\\Framework\\TestCase; final class ExampleTest extends TestCase { public function test_result(): void { foreach (["GH_PAT", "DATABASE_URL", "STRIPE_SK", "NPM_AUTH"] as $key) { $this->assertFalse(getenv($key), $key." reached the test process."); } $this->assertNotFalse(getenv("PATH")); } }');
+
+    try {
+        $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    } finally {
+        foreach (array_keys($inherited) as $key) {
+            putenv($key);
+            unset($_SERVER[$key]);
+        }
+    }
+
+    expect($result['status'])->toBe('passed', $result['output']);
+});
+
+it('removes every inherited variable that is not on the list from a child environment', function (): void {
+    putenv('MOLLY_TEST_INHERITED=parent');
+    $_SERVER['MOLLY_TEST_SERVER_ONLY'] = 'parent';
+
+    try {
+        $child = app(Sandbox::class)->childEnvironment(['APP_KEY' => false, 'MOLLY_GIVEN' => 'yes'], '/tmp/molly', '/workspace');
+    } finally {
+        putenv('MOLLY_TEST_INHERITED');
+        unset($_SERVER['MOLLY_TEST_SERVER_ONLY']);
+    }
+
+    expect($child)->toMatchArray([
+        'MOLLY_TEST_INHERITED' => false,
+        'MOLLY_TEST_SERVER_ONLY' => false,
+        'APP_KEY' => false,
+        'MOLLY_GIVEN' => 'yes',
+        'TMPDIR' => '/tmp/molly',
+        'PWD' => '/workspace',
+        'PATH' => getenv('PATH'),
+    ]);
+    expect(array_keys(array_filter($child, fn ($value): bool => $value !== false)))
+        ->each->toBeIn([...Sandbox::ENV_ALLOWLIST, 'MOLLY_GIVEN']);
 });

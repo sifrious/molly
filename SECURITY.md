@@ -24,4 +24,6 @@ Molly is a development dependency for trusted local checkouts. It limits propose
 
 Approving a change, locking a Pest test, recording a pull request or merge, posting a GitHub comment, and handing off a task are human decisions. The MCP server refuses them with `HUMAN_APPROVAL_REQUIRED` and changes nothing; a person records them with the Artisan command and `--approve`. Molly cannot tell a person from an agent that has shell access to the same terminal, so do not give an agent a shell where it can run those commands for you.
 
+The Pest process starts with a short list of inherited environment variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TERM`, `PWD`, `TMPDIR`, `PHPRC`, and `PHP_INI_SCAN_DIR`. Molly removes every other variable from that process, with or without the sandbox, so a token in your shell does not reach project code under test. Values the tests need belong in `phpunit.xml`. This does not stop project code from reading files the local user can read.
+
 Keep provider credentials in environment variables. Review generated code and tests before committing them, and do not enable the unauthenticated local web interface on a public host.
