@@ -1,0 +1,357 @@
+{
+    "schema": "molly.hardware-snapshot/1",
+    "measured_at": "2026-12-02T20:00:00+00:00",
+    "host": {
+        "hostname": "example.local",
+        "php_os_family": "Darwin",
+        "php_version": "8.4.23"
+    },
+    "facts": {
+        "platform": {
+            "os": {
+                "status": "measured",
+                "value": "Darwin",
+                "source": "uname -s",
+                "raw": "Darwin"
+            },
+            "macos": {
+                "status": "measured",
+                "value": true,
+                "source": "uname -s",
+                "raw": "Darwin"
+            },
+            "architecture": {
+                "status": "measured",
+                "value": "arm64",
+                "source": "uname -m",
+                "raw": "arm64"
+            },
+            "arm64_capable": {
+                "status": "measured",
+                "value": true,
+                "source": "sysctl -n hw.optional.arm64",
+                "raw": "1"
+            },
+            "translated": {
+                "status": "measured",
+                "value": false,
+                "source": "sysctl -n sysctl.proc_translated",
+                "raw": "0"
+            },
+            "model_identifier": {
+                "status": "measured",
+                "value": "Mac15,14",
+                "source": "sysctl -n hw.model",
+                "raw": "Mac15,14"
+            },
+            "cpu_brand": {
+                "status": "measured",
+                "value": "Apple M3 Ultra",
+                "source": "sysctl -n machdep.cpu.brand_string",
+                "raw": "Apple M3 Ultra"
+            },
+            "os_name": {
+                "status": "measured",
+                "value": "macOS",
+                "source": "sw_vers",
+                "raw": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434"
+            },
+            "os_version": {
+                "status": "measured",
+                "value": "27.0.1",
+                "source": "sw_vers",
+                "raw": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434"
+            },
+            "os_build": {
+                "status": "measured",
+                "value": "26A434",
+                "source": "sw_vers",
+                "raw": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434"
+            }
+        },
+        "memory": {
+            "total_bytes": {
+                "status": "measured",
+                "value": 103079215104,
+                "source": "sysctl -n hw.memsize",
+                "raw": "103079215104"
+            },
+            "page_size_bytes": {
+                "status": "measured",
+                "value": 16384,
+                "source": "sysctl -n hw.pagesize",
+                "raw": "16384"
+            },
+            "vm_pages": {
+                "status": "measured",
+                "value": {
+                    "free": 195520,
+                    "active": 1182219,
+                    "inactive": 1230550,
+                    "speculative": 6834,
+                    "wired": 519909,
+                    "purgeable": 747,
+                    "compressor_stored": 3529374,
+                    "compressor_occupied": 3102953
+                },
+                "source": "vm_stat",
+                "raw": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                   195520.\nPages active:                                1182219.\nPages inactive:                              1230550.\nPages speculative:                              6834.\nPages throttled:                                   0.\nPages wired down:                             519909.\nPages purgeable:                                 747.\n\"Translation faults\":                     8506791407.\nPages copy-on-write:                       552471599.\nPages zero filled:                        4299953398.\nPages reactivated:                          27293191.\nPages purged:                               34673839.\nFile-backed pages:                           1449702.\nAnonymous pages:                              969901.\nPages stored in compressor:                  3529374.\nPages occupied by compressor:                3102953.\nDecompressions:                             16771223.\nCompressions:                               25395036.\nPageins:                                   113762090.\nPageouts:                                       7413.\nSwapins:                                      646626.\nSwapouts:                                    3368147."
+            },
+            "available_bytes": {
+                "status": "measured",
+                "value": 23476699136,
+                "source": [
+                    "vm_stat",
+                    "sysctl -n hw.pagesize"
+                ],
+                "raw": {
+                    "free": 195520,
+                    "inactive": 1230550,
+                    "speculative": 6834,
+                    "page_size_bytes": 16384
+                },
+                "formula": "(free + inactive + speculative) pages \u00d7 hw.pagesize"
+            },
+            "purgeable_bytes": {
+                "status": "measured",
+                "value": 12238848,
+                "source": [
+                    "vm_stat",
+                    "sysctl -n hw.pagesize"
+                ],
+                "raw": {
+                    "purgeable": 747,
+                    "page_size_bytes": 16384
+                },
+                "formula": "purgeable pages \u00d7 hw.pagesize"
+            },
+            "compressed_bytes": {
+                "status": "measured",
+                "value": 50838781952,
+                "source": [
+                    "vm_stat",
+                    "sysctl -n hw.pagesize"
+                ],
+                "raw": {
+                    "compressor_occupied": 3102953,
+                    "page_size_bytes": 16384
+                },
+                "formula": "pages occupied by compressor \u00d7 hw.pagesize"
+            },
+            "free_percentage": {
+                "status": "measured",
+                "value": 41,
+                "source": "sysctl -n kern.memorystatus_level",
+                "raw": "41"
+            },
+            "pressure_level": {
+                "status": "measured",
+                "value": "warning",
+                "source": "sysctl -n kern.memorystatus_vm_pressure_level",
+                "raw": "2"
+            }
+        },
+        "acceleration": {
+            "gpu_model": {
+                "status": "measured",
+                "value": "Apple M3 Ultra",
+                "source": "system_profiler SPDisplaysDataType -json",
+                "raw": "Apple M3 Ultra"
+            },
+            "gpu_vendor": {
+                "status": "measured",
+                "value": "Apple",
+                "source": "system_profiler SPDisplaysDataType -json",
+                "raw": "sppci_vendor_Apple"
+            },
+            "gpu_cores": {
+                "status": "measured",
+                "value": 60,
+                "source": "system_profiler SPDisplaysDataType -json",
+                "raw": "60"
+            },
+            "metal_support": {
+                "status": "measured",
+                "value": "metal4",
+                "source": "system_profiler SPDisplaysDataType -json",
+                "raw": "spdisplays_metal4"
+            },
+            "metal_available": {
+                "status": "measured",
+                "value": true,
+                "source": "system_profiler SPDisplaysDataType -json",
+                "raw": "spdisplays_metal4"
+            }
+        },
+        "ollama": {
+            "binary_path": {
+                "status": "measured",
+                "value": "/opt/homebrew/bin/ollama",
+                "source": "command -v ollama",
+                "raw": "/opt/homebrew/bin/ollama"
+            },
+            "cli_version": {
+                "status": "measured",
+                "value": "0.40.18",
+                "source": "'/opt/homebrew/bin/ollama' --version",
+                "raw": "ollama version is 0.40.18"
+            },
+            "api_url": {
+                "status": "measured",
+                "value": "http://localhost:11434",
+                "source": "config ai.providers.ollama.url",
+                "raw": "http://localhost:11434"
+            },
+            "api_version": {
+                "status": "measured",
+                "value": "0.40.18",
+                "source": "GET http://localhost:11434/api/version",
+                "raw": "{\"version\":\"0.40.18\"}"
+            },
+            "installed_models": {
+                "status": "measured",
+                "value": [
+                    {
+                        "name": "embeddinggemma:latest",
+                        "digest": "85462619ee721b466c5927d109d4cb765861907d5417b9109caebc4e614679f1",
+                        "size_bytes": 621875917
+                    },
+                    {
+                        "name": "gpt-oss:120b",
+                        "digest": "a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9",
+                        "size_bytes": 65369818941
+                    },
+                    {
+                        "name": "gpt-oss:120b-code",
+                        "digest": "4dda6ee4a98ead297f4cdeae389ecdc1963ed4cad90b10c8a11e1cc2a7b0fcaf",
+                        "size_bytes": 65369818623
+                    },
+                    {
+                        "name": "gpt-oss:20b",
+                        "digest": "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7",
+                        "size_bytes": 13793441244
+                    },
+                    {
+                        "name": "qwen2.5-coder:7b",
+                        "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+                        "size_bytes": 4683087561
+                    },
+                    {
+                        "name": "qwen3-vl:2b-instruct",
+                        "digest": "afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e",
+                        "size_bytes": 1930568531
+                    }
+                ],
+                "source": "GET http://localhost:11434/api/tags",
+                "raw": "{\"models\":[{\"name\":\"embeddinggemma:latest\",\"model\":\"embeddinggemma:latest\",\"modified_at\":\"2026-11-30T17:53:35.915250662-05:00\",\"size\":621875917,\"digest\":\"85462619ee721b466c5927d109d4cb765861907d5417b9109caebc4e614679f1\",\"details\":{\"parent_model\":\"embeddinggemma:300m-bf16\",\"format\":\"gguf\",\"family\":\"gemma3\",\"families\":[\"gemma3\"],\"parameter_size\":\"307.58M\",\"quantization_level\":\"BF16\",\"context_length\":2048,\"embedding_length\":768,\"runner\":\"ggml\"},\"capabilities\":[\"embedding\"]},{\"name\":\"qwen3-vl:2b-instruct\",\"model\":\"qwen3-vl:2b-instruct\",\"modified_at\":\"2026-11-30T17:47:42.238500555-05:00\",\"size\":1930568531,\"digest\":\"afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e\",\"details\":{\"parent_model\":\"dhiltgen/qwen3-vl:2b-instruct-q4_K_M-llamacpp\",\"format\":\"gguf\",\"family\":\"qwen3vl\",\"families\":[\"qwen3vl\",\"clip\"],\"parameter_size\":\"1.7B\",\"quantization_level\":\"Q4_K_M\",\"context_length\":262144,\"embedding_length\":2048,\"runner\":\"llamacpp\"},\"capabilities\":[\"completion\",\"vision\",\"tools\"]},{\"name\":\"gpt-oss:20b\",\"model\":\"gpt-oss:20b\",\"modified_at\":\"2026-09-24T12:48:58.704798553-04:00\",\"size\":13793441244,\"digest\":\"17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7\",\"details\":{\"parent_model\":\"\",\"format\":\"gguf\",\"family\":\"gptoss\",\"families\":[\"gptoss\"],\"parameter_size\":\"20.9B\",\"quantization_level\":\"MXFP4\",\"context_length\":131072,\"embedding_length\":2880,\"runner\":\"ggml\"},\"capabilities\":[\"completion\",\"tools\",\"thinking\"]},{\"name\":\"qwen2.5-coder:7b\",\"model\":\"qwen2.5-coder:7b\",\"modified_at\":\"2026-09-20T17:36:38.775179406-04:00\",\"size\":4683087561,\"digest\":\"dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364\",\"details\":{\"parent_model\":\"\",\"format\":\"gguf\",\"family\":\"qwen2\",\"families\":[\"qwen2\"],\"parameter_size\":\"7.6B\",\"quantization_level\":\"Q4_K_M\",\"context_length\":32768,\"embedding_length\":3584,\"runner\":\"ggml\"},\"capabilities\":[\"completion\",\"tools\",\"insert\"]},{\"name\":\"gpt-oss:120b-code\",\"model\":\"gpt-oss:120b-code\",\"modified_at\":\"2026-09-06T21:08:56.193592499-04:00\",\"size\":65369818623,\"digest\":\"4dda6ee4a98ead297f4cdeae389ecdc1963ed4cad90b10c8a11e1cc2a7b0fcaf\",\"details\":{\"parent_model\":\"gpt-oss:120b\",\"format\":\"gguf\",\"family\":\"gptoss\",\"families\":[\"gptoss\"],\"parameter_size\":\"116.8B\",\"quantization_level\":\"unknown\",\"context_length\":131072,\"embedding_length\":2880,\"runner\":\"ggml\"},\"capabilities\":[\"completion\",\"tools\",\"thinking\"]},{\"name\":\"gpt-oss:120b\",\"model\":\"gpt-oss:120b\",\"modified_at\":\"2026-08-29T17:06:41.951672977-04:00\",\"size\":65369818941,\"digest\":\"a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9\",\"details\":{\"parent_model\":\"\",\"format\":\"gguf\",\"family\":\"gptoss\",\"families\":[\"gptoss\"],\"parameter_size\":\"116.8B\",\"quantization_level\":\"MXFP4\",\"context_length\":131072,\"embedding_length\":2880,\"runner\":\"ggml\"},\"capabilities\":[\"completion\",\"tools\",\"thinking\"]}]}"
+            },
+            "loaded_models": {
+                "status": "measured",
+                "value": [
+                    {
+                        "name": "gpt-oss:120b-code",
+                        "digest": "4dda6ee4a98ead297f4cdeae389ecdc1963ed4cad90b10c8a11e1cc2a7b0fcaf",
+                        "size_bytes": 64394719395,
+                        "size_vram_bytes": 64394719395
+                    }
+                ],
+                "source": "GET http://localhost:11434/api/ps",
+                "raw": "{\"models\":[{\"name\":\"gpt-oss:120b-code\",\"model\":\"gpt-oss:120b-code\",\"size\":64394719395,\"digest\":\"4dda6ee4a98ead297f4cdeae389ecdc1963ed4cad90b10c8a11e1cc2a7b0fcaf\",\"details\":{\"parent_model\":\"\",\"format\":\"gguf\",\"family\":\"gptoss\",\"families\":[\"gptoss\"],\"parameter_size\":\"116.8B\",\"quantization_level\":\"unknown\"},\"expires_at\":\"2319-03-12T23:33:21.451809807-04:00\",\"size_vram\":64394719395,\"context_length\":32768,\"runner\":\"llamacpp\"}]}"
+            }
+        },
+        "disk": {
+            "destination": {
+                "status": "measured",
+                "value": "/Users/example/.ollama/models",
+                "source": "default ~/.ollama/models",
+                "raw": "/Users/example/.ollama/models"
+            },
+            "existing_path": {
+                "status": "measured",
+                "value": "/Users/example/.ollama/models",
+                "source": "PHP is_dir walk from destination",
+                "raw": "/Users/example/.ollama/models"
+            },
+            "destination_exists": {
+                "status": "measured",
+                "value": true,
+                "source": "PHP is_dir",
+                "raw": true
+            },
+            "volume_missing": {
+                "status": "measured",
+                "value": false,
+                "source": "PHP is_dir on the /Volumes mount for the destination",
+                "raw": null
+            },
+            "mount_point": {
+                "status": "measured",
+                "value": "/System/Volumes/Data",
+                "source": "df -kP '/Users/example/.ollama/models'",
+                "raw": "Filesystem   1024-blocks      Used Available Capacity  Mounted on\n/dev/disk3s5   971350180 863746012  39996052    96%    /System/Volumes/Data"
+            },
+            "device": {
+                "status": "measured",
+                "value": "/dev/disk3s5",
+                "source": "df -kP '/Users/example/.ollama/models'",
+                "raw": "Filesystem   1024-blocks      Used Available Capacity  Mounted on\n/dev/disk3s5   971350180 863746012  39996052    96%    /System/Volumes/Data"
+            },
+            "free_bytes": {
+                "status": "measured",
+                "value": 40955957248,
+                "source": "df -kP '/Users/example/.ollama/models'",
+                "raw": "Filesystem   1024-blocks      Used Available Capacity  Mounted on\n/dev/disk3s5   971350180 863746012  39996052    96%    /System/Volumes/Data"
+            },
+            "total_bytes": {
+                "status": "measured",
+                "value": 994662584320,
+                "source": "df -kP '/Users/example/.ollama/models'",
+                "raw": "Filesystem   1024-blocks      Used Available Capacity  Mounted on\n/dev/disk3s5   971350180 863746012  39996052    96%    /System/Volumes/Data"
+            },
+            "writable": {
+                "status": "measured",
+                "value": true,
+                "source": "PHP is_writable(/Users/example/.ollama/models)",
+                "raw": true
+            },
+            "filesystem": {
+                "status": "measured",
+                "value": "apfs",
+                "source": "diskutil info -plist '/System/Volumes/Data'",
+                "raw": {
+                    "FilesystemName": "APFS",
+                    "FilesystemType": "apfs"
+                }
+            },
+            "volume_name": {
+                "status": "measured",
+                "value": "Data",
+                "source": "diskutil info -plist '/System/Volumes/Data'",
+                "raw": {
+                    "VolumeName": "Data"
+                }
+            },
+            "external": {
+                "status": "measured",
+                "value": false,
+                "source": "diskutil info -plist '/System/Volumes/Data'",
+                "raw": {
+                    "Internal": true
+                }
+            },
+            "removable": {
+                "status": "measured",
+                "value": false,
+                "source": "diskutil info -plist '/System/Volumes/Data'",
+                "raw": {
+                    "Ejectable": false,
+                    "Removable": false,
+                    "RemovableMediaOrExternalDevice": false
+                }
+            }
+        }
+    },
+    "unknowns": [],
+    "canonicalization": "sha256 of the facts object encoded as JSON with object keys sorted recursively, list order kept, unescaped slashes and unicode, and no whitespace",
+    "snapshot_sha256": "86d8ffca7b802e405ea2a352abf7ff174bd1ad750db5abbd040bc88b26235f20"
+}
