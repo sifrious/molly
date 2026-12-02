@@ -205,6 +205,7 @@ The worker's record, `.molly/worker/worker.json`, holds its pid, process group, 
 | `MOLLY_UI_ENABLED` | Enable the web interface |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |
 | `MOLLY_JEV_ENABLED` | Enable Jev |
+| `MOLLY_TUI` | Set to `plain` (or `off`, `0`, `false`) to print plain terminal output even in a color terminal. See [Terminal output](commands.md#terminal-output) |
 | `TYPESAFE_API_KEY` | Laravel AI's TypeSafe credential |
 | `MOLLY_KNOWLEDGE_DATABASE` | Graph file path |
 | `MOLLY_COMPLEXITY_ENABLED` | Force Clever on or off |
