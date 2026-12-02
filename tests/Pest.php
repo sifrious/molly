@@ -40,6 +40,16 @@ const GPT_OSS_120B_DIGEST = 'a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f9
     });
 })();
 
+/*
+ * A Git hook runs with GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE set to the repository being
+ * committed. A test that runs git in a temporary workspace would then commit to that repository
+ * instead. Drop them so the pre-commit hook and a plain `pest` run behave the same.
+ */
+foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'] as $gitVariable) {
+    putenv($gitVariable);
+    unset($_ENV[$gitVariable], $_SERVER[$gitVariable]);
+}
+
 /**
  * Root ignores file modes, so a test that takes write permission away cannot fail there.
  * Skip it with the reason instead of reporting a failure that says nothing about Molly.
