@@ -1,0 +1,16 @@
+
+ Molly demo task "demo-greeting" is ready.
+
+ Request: Return Hello from the greeting helper.
+
+ Molly may change: app/Greeting.php
+
+ Protected Pest test: tests/Feature/GreetingTest.php
+
+
+Next steps (plain language):
+1. Check the workspace: php artisan molly:doctor
+2. Start the demo in Terminal: php artisan molly:start demo-greeting
+3. Or open an existing Bloom branch, then print the contract (Bloom supplies the three values):
+   php artisan molly:bloom-contract demo-greeting --workspace-id=… --branch=… --base-sha=…
+Molly never creates a Bloom worktree and never calls cloud from this command.

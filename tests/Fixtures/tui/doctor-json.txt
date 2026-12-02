@@ -1,0 +1,1 @@
+{"ready":true,"checks":[{"name":"Run history","status":"passed","code":"database_ready","message":"Task and run history are ready."},{"name":"Pest","status":"passed","code":"pest_ready","message":"Pest is installed in the workspace."},{"name":"Agent","status":"unknown","code":"agent_unverified","message":"Molly has not contacted the local model."}]}

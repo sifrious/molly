@@ -1,0 +1,84 @@
+[?25l
+ [36m⠶[39m Measuring this host
+[999D[2A[J[?25h
+ [46m[30m Molly preflight [39m[49m
+
+ ┌──────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────┐
+ │[2m Fact                         [22m│[2m Value                                                                                                                                                           [22m│[2m Source                                               [22m│
+ ├──────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┼──────────────────────────────────────────────────────┤
+ │ platform.os                  │ Darwin                                                                                                                                                          │ uname -s                                             │
+ │ platform.macos               │ yes                                                                                                                                                             │ uname -s                                             │
+ │ platform.architecture        │ arm64                                                                                                                                                           │ uname -m                                             │
+ │ platform.arm64_capable       │ yes                                                                                                                                                             │ sysctl -n hw.optional.arm64                          │
+ │ platform.translated          │ no                                                                                                                                                              │ sysctl -n sysctl.proc_translated                     │
+ │ platform.model_identifier    │ Mac15,14                                                                                                                                                        │ sysctl -n hw.model                                   │
+ │ platform.cpu_brand           │ Apple M3 Ultra                                                                                                                                                  │ sysctl -n machdep.cpu.brand_string                   │
+ │ platform.os_name             │ macOS                                                                                                                                                           │ sw_vers                                              │
+ │ platform.os_version          │ 27.0.1                                                                                                                                                          │ sw_vers                                              │
+ │ platform.os_build            │ 26A434                                                                                                                                                          │ sw_vers                                              │
+ │ memory.total_bytes           │ 103079215104                                                                                                                                                    │ sysctl -n hw.memsize                                 │
+ │ memory.page_size_bytes       │ 16384                                                                                                                                                           │ sysctl -n hw.pagesize                                │
+ │ memory.vm_pages              │ {"free":195520,"active":1182219,"inactive":1230550,"speculative":6834,"wired":519909,"purgeable":747,"compressor_stored":3529374,"compressor_occupied":3102953} │ vm_stat                                              │
+ │ memory.available_bytes       │ 23476699136                                                                                                                                                     │ vm_stat, sysctl -n hw.pagesize                       │
+ │ memory.purgeable_bytes       │ 12238848                                                                                                                                                        │ vm_stat, sysctl -n hw.pagesize                       │
+ │ memory.compressed_bytes      │ 50838781952                                                                                                                                                     │ vm_stat, sysctl -n hw.pagesize                       │
+ │ memory.free_percentage       │ 41                                                                                                                                                              │ sysctl -n kern.memorystatus_level                    │
+ │ memory.pressure_level        │ warning                                                                                                                                                         │ sysctl -n kern.memorystatus_vm_pressure_level        │
+ │ acceleration.gpu_model       │ Apple M3 Ultra                                                                                                                                                  │ system_profiler SPDisplaysDataType -json             │
+ │ acceleration.gpu_vendor      │ Apple                                                                                                                                                           │ system_profiler SPDisplaysDataType -json             │
+ │ acceleration.gpu_cores       │ 60                                                                                                                                                              │ system_profiler SPDisplaysDataType -json             │
+ │ acceleration.metal_support   │ metal4                                                                                                                                                          │ system_profiler SPDisplaysDataType -json             │
+ │ acceleration.metal_available │ yes                                                                                                                                                             │ system_profiler SPDisplaysDataType -json             │
+ │ ollama.binary_path           │ /opt/homebrew/bin/ollama                                                                                                                                        │ command -v ollama                                    │
+ │ ollama.cli_version           │ 0.40.18                                                                                                                                                         │ '/opt/homebrew/bin/ollama' --version                 │
+ │ ollama.api_url               │ http://localhost:11434                                                                                                                                          │ config ai.providers.ollama.url                       │
+ │ ollama.api_version           │ 0.40.18                                                                                                                                                         │ GET http://localhost:11434/api/version               │
+ │ ollama.installed_models      │ embeddinggemma:latest, gpt-oss:120b, gpt-oss:120b-code, gpt-oss:20b, qwen2.5-coder:7b, qwen3-vl:2b-instruct                                                     │ GET http://localhost:11434/api/tags                  │
+ │ ollama.loaded_models         │ gpt-oss:120b-code                                                                                                                                               │ GET http://localhost:11434/api/ps                    │
+ │ disk.destination             │ /Users/example/.ollama/models                                                                                                                                   │ default ~/.ollama/models                             │
+ │ disk.existing_path           │ /Users/example/.ollama/models                                                                                                                                   │ PHP is_dir walk from destination                     │
+ │ disk.destination_exists      │ yes                                                                                                                                                             │ PHP is_dir                                           │
+ │ disk.volume_missing          │ no                                                                                                                                                              │ PHP is_dir on the /Volumes mount for the destination │
+ │ disk.mount_point             │ /System/Volumes/Data                                                                                                                                            │ df -kP '/Users/example/.ollama/models'               │
+ │ disk.device                  │ /dev/disk3s5                                                                                                                                                    │ df -kP '/Users/example/.ollama/models'               │
+ │ disk.free_bytes              │ 40955957248                                                                                                                                                     │ df -kP '/Users/example/.ollama/models'               │
+ │ disk.total_bytes             │ 994662584320                                                                                                                                                    │ df -kP '/Users/example/.ollama/models'               │
+ │ disk.writable                │ yes                                                                                                                                                             │ PHP is_writable(/Users/example/.ollama/models)       │
+ │ disk.filesystem              │ apfs                                                                                                                                                            │ diskutil info -plist '/System/Volumes/Data'          │
+ │ disk.volume_name             │ Data                                                                                                                                                            │ diskutil info -plist '/System/Volumes/Data'          │
+ │ disk.external                │ no                                                                                                                                                              │ diskutil info -plist '/System/Volumes/Data'          │
+ │ disk.removable               │ no                                                                                                                                                              │ diskutil info -plist '/System/Volumes/Data'          │
+ └──────────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────┘
+
+[32m Model fit: recommended_fit. gpt-oss:120b-code fits this Mac and leaves 11 GB of memory headroom. Memory pressure is warning, but Ollama already holds gpt-oss:120b-code, and the memory it holds counts as available to it.[39m
+
+ Reasons: recommended_memory_available, artifact_installed_unverified
+
+ Runtime: ollama 0.34.4 is pinned. This Mac reports CLI 0.40.18 and API 0.40.18: version_mismatch.
+
+ ┌───────────────────┬─────────────────┬──────────────────────────────────────────┬───────────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │[2m Approved model    [22m│[2m Status          [22m│[2m Memory needed                            [22m│[2m Download  [22m│[2m Reasons and constraints                                                                                           [22m│
+ ├───────────────────┼─────────────────┼──────────────────────────────────────────┼───────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+ │ gpt-oss:20b       │ minimum_fit     │ 17.2 GB minimum, 25.8 GB with headroom   │ installed │ minimum_requirements_met, artifact_installed_unverified, memory_pressure_warning, memory_available_insufficient   │
+ │ gpt-oss:120b-code │ recommended_fit │ 103.1 GB minimum, 103.1 GB with headroom │ installed │ recommended_memory_available, artifact_installed_unverified, memory_pressure_warning, memory_held_by_loaded_model │
+ └───────────────────┴─────────────────┴──────────────────────────────────────────┴───────────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+ ┌───────────────────────┬────────────────┬────────────────────────────────────────────────────────┐
+ │[2m Installed model       [22m│[2m Admission      [22m│[2m Reasons                                                [22m│
+ ├───────────────────────┼────────────────┼────────────────────────────────────────────────────────┤
+ │ embeddinggemma:latest │ not_catalogued │ model_not_catalogued                                   │
+ │ gpt-oss:120b          │ build_input    │ base_for:gpt-oss:120b-code                             │
+ │ gpt-oss:120b-code     │ approved       │                                                        │
+ │ gpt-oss:20b           │ approved       │                                                        │
+ │ qwen2.5-coder:7b      │ rejected       │ origin_not_us_developed, developer_organization_not_us │
+ │ qwen3-vl:2b-instruct  │ not_catalogued │ model_not_catalogued                                   │
+ └───────────────────────┴────────────────┴────────────────────────────────────────────────────────┘
+
+[33m Flag: runtime_version_mismatch[39m
+
+[33m Flag: configured_model_not_approved:local-test-model[39m
+
+ Molly will not install a model now: runtime_version_mismatch.
+
+ [46m[30m Snapshot 86d8ffca7b802e405ea2a352abf7ff174bd1ad750db5abbd040bc88b26235f20. Decision 06164386b400d8c6e48dc6216447353cfd52bf1c68cb914f7d67dd539f4c6de0. Molly downloaded nothing. [39m[49m
+

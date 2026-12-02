@@ -1,0 +1,15 @@
+
+ [46m[30m Check Molly [39m[49m
+
+[?25l [36m⠶[39m Checking local requirements
+[999D[1A[J[?25h
+ ┌─────────────┬────────┬────────────────┬─────────────────────────────────────────────────────┐
+ │[2m Check       [22m│[2m Status [22m│[2m Code           [22m│[2m Details                                             [22m│
+ ├─────────────┼────────┼────────────────┼─────────────────────────────────────────────────────┤
+ │ Run history │ passed │ database_ready │ Task and run history are ready.                     │
+ │ Pest        │ passed │ pest_ready     │ Pest is installed in the workspace.                 │
+ │ Agent       │ failed │ agent_missing  │ Install the configured agent before running a task. │
+ └─────────────┴────────┴────────────────┴─────────────────────────────────────────────────────┘
+
+ [46m[30m Resolve the failed checks before running a task. [39m[49m
+
