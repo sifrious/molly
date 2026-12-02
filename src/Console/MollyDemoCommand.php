@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ShowTask;
+use Sifrious\Molly\Console\Tui\Status;
+use Sifrious\Molly\Console\Tui\Step;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
@@ -19,6 +21,7 @@ use function Laravel\Prompts\note;
 class MollyDemoCommand extends Command
 {
     use ReportsFailures;
+    use UsesTui;
 
     public const TASK_NAME = 'demo-greeting';
 
@@ -83,6 +86,25 @@ class MollyDemoCommand extends Command
 
             if ($this->option('json')) {
                 $this->writeJson($payload);
+            } elseif (($tui = $this->tui()) !== null) {
+                $tui->banner();
+                $tui->divider('Demo task');
+                $tui->panel([
+                    ['Task', self::TASK_NAME],
+                    ['Request', self::PROMPT],
+                    ['Molly may change', self::IMPLEMENTATION_PATH],
+                    ['Protected Pest test', self::TEST_PATH],
+                ]);
+                $tui->divider('Flow');
+                $tui->steps([
+                    new Step(($createdGreeting ? 'Wrote ' : 'Kept ').self::IMPLEMENTATION_PATH.' and '.self::TEST_PATH, Status::Pass),
+                    new Step($createdTask ? 'Saved the demo-greeting task' : 'Found the saved demo-greeting task', Status::Pass),
+                    new Step('Check the workspace', Status::Info, ['php artisan molly:doctor']),
+                    new Step('Start the demo in Terminal', Status::Skip, ['php artisan molly:start '.self::TASK_NAME]),
+                    new Step('Or open an existing Bloom branch, then print the contract (Bloom supplies the three values)', Status::Skip, ['php artisan molly:bloom-contract '.self::TASK_NAME.' --workspace-id=… --branch=… --base-sha=…']),
+                ]);
+                $tui->callout(Status::Info, 'Molly never creates a Bloom worktree and never calls cloud from this command.');
+                $tui->summary(Status::Pass, 'Molly demo task "'.self::TASK_NAME.'" is ready.');
             } else {
                 note('Molly demo task "'.self::TASK_NAME.'" is ready.');
                 note('Request: '.self::PROMPT);

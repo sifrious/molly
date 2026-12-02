@@ -6,6 +6,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use Sifrious\Molly\Actions\ConfigureAgent;
+use Sifrious\Molly\Console\Tui\Status;
+use Sifrious\Molly\Console\Tui\Step;
 use Sifrious\Molly\Workspace\GitBinary;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process as SymfonyProcess;
@@ -16,6 +18,7 @@ use function Laravel\Prompts\select;
 class MollySetupCommand extends Command
 {
     use ReportsFailures;
+    use UsesTui;
 
     protected $signature = 'molly:setup {--agent= : amp or ollama} {--model= : Installed local Ollama model} {--no-login : Configure Amp without opening its login flow} {--json : Print setup results without interactive prompts}';
 
@@ -27,6 +30,8 @@ class MollySetupCommand extends Command
             // Molly cannot create or run tasks without Git, so refuse before writing .env.
             GitBinary::require();
             $interactive = $this->input->isInteractive() && ! $this->option('json');
+            $tui = $this->tui();
+            $tui?->banner();
             $agent = $this->option('agent');
             if ($agent === null && $interactive) {
                 $agent = select('Which agent would you like to use?', ['amp' => 'Amp account', 'ollama' => 'Local Ollama']);
@@ -72,6 +77,21 @@ class MollySetupCommand extends Command
             $result = ['status' => 'configured', 'agent' => $agent, 'model' => $model, 'next_commands' => $next];
             if ($this->option('json')) {
                 $this->writeJson($result);
+            } elseif ($tui !== null) {
+                $tui->divider('Agent');
+                $tui->panel([['Agent', $agent === 'amp' ? 'Amp account' : 'Local Ollama'], ['Model', $model ?? 'Chosen by Amp']]);
+                if ($next !== []) {
+                    $tui->divider('Next');
+                    $tui->steps(array_map(fn (string $command, int $index): Step => new Step(
+                        $this->describeNextCommand($command),
+                        $index === 0 ? Status::Info : Status::Skip,
+                        [$command],
+                    ), $next, array_keys($next)));
+                }
+                if ($agent === 'amp') {
+                    $tui->callout(Status::Info, 'Amp manages your login. Use molly:chat to open its terminal interface with Molly connected.');
+                }
+                $tui->summary(Status::Pass, 'Saved the '.$agent.' configuration.');
             } else {
                 $this->info('Saved the '.$agent.' configuration.');
                 foreach ($next as $command) {
@@ -86,5 +106,17 @@ class MollySetupCommand extends Command
         } catch (Throwable $exception) {
             return $this->reportFailure($exception->getMessage(), ['status' => 'failed', 'error' => $exception->getMessage()]);
         }
+    }
+
+    /** Name what a next command does, for the step list. */
+    private function describeNextCommand(string $command): string
+    {
+        return match (true) {
+            str_contains($command, ' login') => 'Log in to Amp',
+            str_contains($command, 'mcp approve') => 'Approve the Molly connection',
+            str_contains($command, 'mcp doctor') => 'Check the connection',
+            str_contains($command, 'config:clear') => 'Clear the cached configuration',
+            default => 'Run this command',
+        };
     }
 }

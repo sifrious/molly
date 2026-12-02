@@ -20,8 +20,9 @@ use function Laravel\Prompts\warning;
 class MollyPreflightCommand extends Command
 {
     use ReportsFailures;
+    use UsesTui;
 
-    protected $signature = 'molly:preflight {--destination= : Directory that will hold Ollama models (default: OLLAMA_MODELS or ~/.ollama/models)} {--snapshot= : Decide from a saved molly:preflight --json document instead of measuring this host} {--json : Print the snapshot and the fit decision as JSON only}';
+    protected $signature = 'molly:preflight {--destination= : Directory that will hold Ollama models (default: OLLAMA_MODELS or ~/.ollama/models)} {--snapshot= : Decide from a saved molly:preflight --json document instead of measuring this host} {--show-paths : Show local file system paths in terminal output} {--json : Print the snapshot and the fit decision as JSON only}';
 
     protected $description = 'Measure this Mac and decide which approved Ollama model fits, without downloading anything';
 
@@ -45,6 +46,12 @@ class MollyPreflightCommand extends Command
 
         if ($this->option('json')) {
             $this->writeJson($snapshot, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION);
+
+            return self::SUCCESS;
+        }
+
+        if (($tui = $this->tui()) !== null) {
+            PreflightScreen::draw($tui, $snapshot, (bool) $this->option('show-paths'));
 
             return self::SUCCESS;
         }

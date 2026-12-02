@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Console\Tui\Status;
 use Sifrious\Molly\Journal\JournalRenderer;
 use Sifrious\Molly\Workspace;
 use Throwable;
@@ -14,6 +15,7 @@ use function Laravel\Prompts\table;
 class MollyGlossaryCommand extends Command
 {
     use ReportsFailures;
+    use UsesTui;
 
     protected $signature = 'molly:glossary
         {path? : Workspace path, the same as --workspace}
@@ -50,8 +52,18 @@ class MollyGlossaryCommand extends Command
             return self::SUCCESS;
         }
 
+        $exported = is_file($path) ? 'Exported to '.$path.'.' : 'Not exported yet. Run php artisan molly:journal --project to write '.$path.'.';
+        if (($tui = $this->tui()) !== null) {
+            $tui->header('glossary');
+            $tui->divider('Terms');
+            $tui->table(['Term', 'Definition'], array_map(fn (array $term): array => [$term['term'], $term['definition']], $terms));
+            $tui->callout(is_file($path) ? Status::Info : Status::Warn, $exported);
+
+            return self::SUCCESS;
+        }
+
         table(['Term', 'Definition'], array_map(fn (array $term): array => [$term['term'], $term['definition']], $terms));
-        note(is_file($path) ? 'Exported to '.$path.'.' : 'Not exported yet. Run php artisan molly:journal --project to write '.$path.'.');
+        note($exported);
 
         return self::SUCCESS;
     }
