@@ -255,6 +255,31 @@ describe('a serial run', function () {
             ->and($report['completion_blockers'])->toContain('pest');
     });
 
+    it('keeps a run failed on a real failing Pest test, with the observations recorded', function () {
+        $workspace = laravelShapedWorkspace();
+        File::put($workspace.'/app/greeting.php', "<?php\n\nfunction greeting(): string\n{\n    return 'Hi';\n}\n");
+        File::put($workspace.'/tests/Feature/GreetingTest.php', "<?php\n\nrequire_once __DIR__.'/../../app/greeting.php';\n\nit('greets', fn () => expect(greeting())->toBe('Hello'));\n");
+        commitGitWorkspace($workspace, 'Add the greeting test');
+        ChangeWriter::fake([['summary' => 'List the parts.', 'files' => [['path' => 'app/greeting.php', 'content' => observedLongFunction()]]]])->preventStrayPrompts();
+        TarpitReviewer::fake([observedReview()])->preventStrayPrompts();
+
+        try {
+            $run = app(RunTask::class)->handle('Return Hello.', $workspace, ['app/greeting.php'], 'tests/Feature/GreetingTest.php');
+
+            $report = Run::findOrFail($run->id)->report;
+            expect($run->status)->toBe('failed')
+                ->and($report['verification']['status'])->toBe('failed', json_encode($report['verification']))
+                ->and($report['verification']['failures'])->toBe(1)
+                ->and($report['structure']['mode'])->toBe('measured')
+                ->and($report['structure']['observations'][0]['change'])->toBe('introduced')
+                ->and($report['verification_outcomes']['tarpit']['state'])->toBe('PASS')
+                ->and($report['completion_blockers'])->toContain('pest');
+            TarpitReviewer::assertPromptedTimes(1);
+        } finally {
+            File::deleteDirectory($workspace);
+        }
+    });
+
     it('tells the reviewer which changed files could not be measured', function () {
         $run = runObserved(['summary' => 'Break the file.', 'files' => [['path' => 'app/Greeting.php', 'content' => "<?php\nif (\n"]]], observedReview());
 
