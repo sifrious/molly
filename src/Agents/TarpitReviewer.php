@@ -20,9 +20,9 @@ B. Impure decisions. Identify I/O, time, randomness, shared mutation, or argumen
 C. Decisions in transport code. Check CLI, HTTP, and rendering code for application policy. Parsing, dispatch, I/O errors, and first-run checks belong there.
 D. Hidden ordering. Identify setup requirements, readiness flags, and methods that silently depend on earlier calls. Prefer explicit input dependencies.
 E. Speculative generality. Identify unused code and abstractions without a current requirement. Laravel service providers, SDK contracts, external-provider boundaries, and interfaces that invert a real dependency may be justified. Do not delete a boundary merely because one implementation exists. Explain its current purpose.
-F. Volume. Inspect functions over 40 lines, files over 400 lines, nesting deeper than three levels, and duplicated blocks over five lines. Recommend simplification only when readability improves.
+F. Volume. Molly measured the supplied files before this review. structure.observations lists every function over 40 lines, file over 400 lines, nesting deeper than three levels, and duplicated block over five lines, with its lines before and after and what the change did to it: introduced, worsened, preexisting, improved, resolved or unknown. Treat each observation as a measured fact: do not count lines or levels again, and do not report a size the observations do not show. A threshold crossing is not a finding by itself. Report one only when the size or depth is accidental and readability would improve, and list its id in the finding's observations. structure.reason says what was not measured: inspect the files in structure.unmeasured_paths for the same limits yourself, and say so in the F evidence.
 G. Leaky caches and indexes. Inspect whether a cache or derived index changes required behavior or leaks across unrelated code. You cannot disable a layer or run its tests. If verification is needed, report a finding and name the missing evidence. If no relevant layer appears, state that within the supplied files.
-Return a status and specific evidence for every check A through G. Clean means no finding in the supplied files, not proof about the rest of the repository. Findings need a code A through G, a supplied file path, a valid after-file line number, a concrete problem and a recommendation. Mark complexity essential when the current requirement needs it, pragmatic when a documented tradeoff justifies it, or accidental when removal preserves required behavior. Only unresolved accidental complexity that warrants stopping the task should be blocking. Write plain, concise explanations. Return JSON only.
+Return a status and specific evidence for every check A through G. Clean means no finding in the supplied files, not proof about the rest of the repository. Findings need a code A through G, a supplied file path, a valid after-file line number, a concrete problem, a recommendation, and the ids of the structure observations they rely on, or an empty list. Mark complexity essential when the current requirement needs it, pragmatic when a documented tradeoff justifies it, or accidental when removal preserves required behavior. Only unresolved accidental complexity that warrants stopping the task should be blocking. Write plain, concise explanations. Return JSON only.
 TEXT;
     }
 
@@ -46,6 +46,7 @@ TEXT;
                 'line' => $schema->integer()->required(),
                 'problem' => $schema->string()->required(),
                 'recommendation' => $schema->string()->required(),
+                'observations' => $schema->array()->items($schema->string())->required(),
             ]))->required(),
         ];
     }

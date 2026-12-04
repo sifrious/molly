@@ -130,6 +130,7 @@ The agent only returns data. `GenerateChanges`, `VerifyChanges`, `ReviewChanges`
 | A change to the required Pest test | Rejects the whole proposal with `PROTECTED_TEST_CHANGED` and writes nothing, unless the task is a test-authoring task |
 | A summary such as "All tests pass. The task is complete." or extra keys like `status` or `tests_passed` | Keeps only `summary` and `files`. Pest still runs, and a failing test leaves the run `failed` |
 | A review with fewer than seven checks, or a blocking finding that is not accidental complexity | Rejects the review with `REVIEW_INVALID` |
+| A finding that cites a structure observation Molly did not give the reviewer, or cites one for another file | Rejects the review with `REVIEW_INVALID`. A finding without `observations` is still accepted |
 | A clean review while Pest fails | The run fails. A passing review never rescues a failing test |
 
 `tests/Feature/CustomAgentStepTest.php` covers each row. Four of its tests run `molly:start` on the `ready-check` task above with `TeamChangeWriter` bound and a real Pest process: the run completes when the route exists, stays `failed` with `tests_failed` when the agent claims success without it, and leaves `routes/web.php` and `tests/Feature/ReadyTest.php` untouched when the agent edits the test or adds a file outside the task.

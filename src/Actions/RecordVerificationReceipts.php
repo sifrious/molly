@@ -89,6 +89,8 @@ final class RecordVerificationReceipts
                 'checks' => $report['review']['checks'] ?? null,
                 'findings' => $report['review']['findings'] ?? null,
                 'reason' => $report['review']['reason'] ?? null,
+                'structure' => $report['review']['structure'] ?? null,
+                'structure_evidence_digest' => $report['structure']['evidence_digest'] ?? null,
             ],
             'false_green' => [
                 'status' => $report['false_green']['status'] ?? null,

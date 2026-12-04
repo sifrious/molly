@@ -132,7 +132,8 @@ it('accepts complete review evidence from Amp through the existing validator', f
     $checks = array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding in the supplied function.']);
     Process::fake(fn () => Process::result(output: ampSuccess(['checks' => $checks, 'findings' => []])));
     $review = app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php']);
-    expect($review)->toBe(['checks' => $checks, 'findings' => []]);
+    expect(array_intersect_key($review, ['checks' => true, 'findings' => true]))->toBe(['checks' => $checks, 'findings' => []])
+        ->and($review['structure']['mode'])->toBe('unmeasured');
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 

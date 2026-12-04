@@ -108,7 +108,8 @@ it('returns all seven checks and scoped accidental complexity findings', functio
 
     $result = app(ReviewChanges::class)->handle('Add a greeting.', ['src/Greeting.php' => null], ['src/Greeting.php' => "<?php\nclass GreetingManager {}"]);
 
-    expect($result)->toBe($review);
+    expect(array_intersect_key($result, $review))->toBe($review)
+        ->and($result['structure']['mode'])->toBe('unmeasured');
     TarpitReviewer::assertPromptedTimes(1);
 });
 
@@ -117,7 +118,10 @@ it('returns a scoped clean review', function (): void {
     $review = cleanMollyReview();
     TarpitReviewer::fake([$review])->preventStrayPrompts();
 
-    expect(app(ReviewChanges::class)->handle('Task', [], ['src/Greeting.php' => '<?php']))->toBe($review);
+    $result = app(ReviewChanges::class)->handle('Task', [], ['src/Greeting.php' => '<?php']);
+
+    expect(array_intersect_key($result, $review))->toBe($review)
+        ->and($result['structure']['mode'])->toBe('unmeasured');
 });
 
 it('rejects incomplete or contradictory review output', function (string $defect): void {
