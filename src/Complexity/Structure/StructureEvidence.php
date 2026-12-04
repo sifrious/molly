@@ -15,7 +15,7 @@ use Throwable;
  * the thresholds TarpitReviewer names. It measures only the bytes it is given; it never
  * reads the filesystem, calls a model, or runs the code it measures. A threshold crossing is
  * a candidate for review, never a blocking finding, and nothing is combined into a score.
- * Unknown is never reported as clean. Definitions and the schema: docs/structure-evidence.md.
+ * Unknown is never reported as clean. Definitions and the schema: docs/reference/structure-evidence.md.
  */
 final class StructureEvidence
 {
