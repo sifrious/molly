@@ -134,6 +134,8 @@ php artisan clever:hotspots
 
 In `molly:show`, the Clever rows are marked advisory. A probe that failed is shown as `error` with its message, not as skipped, and a failed scan shows the reason `clever_scan_failed` with the error detail. Probe warnings, such as a shallow clone with partial history, appear in the short form. Caveats appear with `--verbose`, on the run page, and in the task journal. Hand-verify commands appear with `--verbose` and on the run page.
 
+Molly can also measure check F itself. [Structure evidence](reference/structure-evidence.md) counts file length, function length, nesting and duplicate blocks in the selected files before and after a change, from PHP's own tokens and without a model. Runs do not use it yet: the Tarpit review still asks the model about check F.
+
 `lonely-files` and `hotspots` read the Git history of the measured directory only, with `git log --relative`, and report paths relative to that directory. An application in a subdirectory of its repository, such as `backend/` in a monorepo, gets the same results as one at the repository root. Commits to files outside that directory are not counted.
 
 ## False-green detection
