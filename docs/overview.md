@@ -70,7 +70,7 @@ Molly owns the task, the protected test, verification, the Tarpit review, the Cl
 1. The agent proposes a change to the files you allowed.
 2. Molly applies it, leaving the protected test alone.
 3. Pest runs the required test.
-4. Tarpit reviews the diff for needless complexity.
+4. Molly measures the changed files for check F, and Tarpit reviews the diff for needless complexity with those measurements.
 5. Clever measures the code before and after.
 6. The task completes only when the required checks pass.
 

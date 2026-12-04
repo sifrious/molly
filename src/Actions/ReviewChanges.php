@@ -7,23 +7,34 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\TarpitReviewer;
+use Sifrious\Molly\Complexity\Structure\ReviewObservations;
 
 class ReviewChanges
 {
     public function __construct(private AmpResponse $ampResponse, private LocalOllama $ollama) {}
 
     /**
+     * Review the change with the structure observations measured from these exact snapshots.
+     * Without observations the review still runs, and its `structure` says it was unmeasured
+     * and why. Observations for other contents are refused before the model is asked.
+     *
      * @param  array<string, string|null>  $before
      * @param  array<string, string>  $after
-     * @return array{checks: array<string, array{status: string, evidence: string}>, findings: list<array{code: string, classification: string, severity: string, path: string, line: int, problem: string, recommendation: string}>}
+     * @param  array<string, mixed>|null  $structure  a ReviewObservations packet for $before and $after
+     * @return array{checks: array<string, array{status: string, evidence: string}>, findings: list<array{code: string, classification: string, severity: string, path: string, line: int, problem: string, recommendation: string, observations?: list<string>}>, structure: array<string, mixed>}
      */
-    public function handle(string $prompt, array $before, array $after): array
+    public function handle(string $prompt, array $before, array $after, ?array $structure = null): array
     {
-        $input = json_encode(['task' => $prompt, 'before' => $before, 'after' => $after], JSON_THROW_ON_ERROR);
+        $structure ??= ReviewObservations::unmeasured($before, $after, 'No structure observations were supplied, so check F was reviewed from the files alone.');
+        $problem = ReviewObservations::problem($structure, $before, $after);
+        if ($problem !== null) {
+            throw new RuntimeException($problem);
+        }
+        $input = json_encode(['task' => $prompt, 'structure' => $structure, 'before' => $before, 'after' => $after], JSON_THROW_ON_ERROR);
         $result = $this->acquireReviewResult($input);
-        $this->validate($result, $after);
+        $this->validate($result, $after, $structure);
 
-        return ['checks' => $result['checks'], 'findings' => $result['findings']];
+        return ['checks' => $result['checks'], 'findings' => $result['findings'], 'structure' => ReviewObservations::summary($structure, $result['findings'])];
     }
 
     /**
@@ -47,22 +58,38 @@ class ReviewChanges
     /**
      * @param  array<string, mixed>  $review
      * @param  array<string, string>|null  $after
+     * @param  array<string, mixed>|null  $structure  the observations the review was given
      */
-    public function passed(array $review, ?array $after = null): bool
+    public function passed(array $review, ?array $after = null, ?array $structure = null): bool
     {
         return $this->hasValidStructure($review)
             && ($after === null || $this->findingsMatchFiles($review, $after))
+            && ($structure === null || $this->matchesObservations($review, $structure))
             && ! collect($review['findings'])->contains(fn (array $finding): bool => $finding['severity'] === 'blocking');
     }
 
     /** @param array<string, mixed> $result
      * @param  array<string, string>  $after
+     * @param  array<string, mixed>  $structure
      */
-    private function validate(array $result, array $after): void
+    private function validate(array $result, array $after, array $structure): void
     {
-        if (! $this->hasValidStructure($result) || ! $this->findingsMatchFiles($result, $after)) {
+        if (! $this->hasValidStructure($result) || ! $this->findingsMatchFiles($result, $after) || ! ReviewObservations::citationsMatch($result['findings'], $structure)) {
             $this->invalid();
         }
+    }
+
+    /**
+     * Every cited observation is one the review was given, and when the review records the
+     * observations it was given, they are these.
+     *
+     * @param  array<string, mixed>  $review
+     * @param  array<string, mixed>  $structure
+     */
+    private function matchesObservations(array $review, array $structure): bool
+    {
+        return ReviewObservations::citationsMatch($review['findings'], $structure)
+            && (! isset($review['structure']) || ($review['structure']['scope_digest'] ?? null) === ($structure['scope_digest'] ?? null));
     }
 
     /** @param array<string, mixed> $result */
@@ -71,7 +98,7 @@ class ReviewChanges
         $rules = [
             'checks' => ['required', 'array:A,B,C,D,E,F,G'],
             'findings' => ['present', 'array', 'list'],
-            'findings.*' => ['array:code,classification,severity,path,line,problem,recommendation'],
+            'findings.*' => ['array:code,classification,severity,path,line,problem,recommendation,observations'],
             'findings.*.code' => ['required', 'in:A,B,C,D,E,F,G'],
             'findings.*.classification' => ['required', 'in:essential,accidental,pragmatic'],
             'findings.*.severity' => ['required', 'in:blocking,warning'],
@@ -79,6 +106,8 @@ class ReviewChanges
             'findings.*.line' => ['required', 'integer', 'min:1'],
             'findings.*.problem' => ['required', 'string'],
             'findings.*.recommendation' => ['required', 'string'],
+            'findings.*.observations' => ['sometimes', 'array', 'list'],
+            'findings.*.observations.*' => ['string'],
         ];
         foreach (range('A', 'G') as $code) {
             $rules["checks.$code"] = ['required', 'array:status,evidence'];
@@ -121,6 +150,6 @@ class ReviewChanges
 
     private function invalid(): never
     {
-        throw new RuntimeException('REVIEW_INVALID: The model did not return a complete, consistent review of the supplied files.');
+        throw new RuntimeException('REVIEW_INVALID: The model did not return a complete, consistent review of the supplied files and observations.');
     }
 }

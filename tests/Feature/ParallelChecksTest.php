@@ -1,8 +1,14 @@
 <?php
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Process;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\EvaluateChanges;
+use Sifrious\Molly\Actions\ReviewChanges;
+use Sifrious\Molly\Agents\TarpitReviewer;
+use Sifrious\Molly\Complexity\Structure\ReviewObservations;
+use Sifrious\Molly\Complexity\Structure\StructureEvidence;
 use Sifrious\Molly\Workspace;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 
@@ -85,12 +91,12 @@ PHPPEST);
     return $directory;
 }
 
-function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $recordBranches = null): array
+function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $recordBranches = null, array $before = ['src/Example.php' => 'old'], array $after = ['src/Example.php' => 'new'], ?array $structure = null): array
 {
     $base = app()->basePath();
     app()->setBasePath($directory);
     try {
-        return (new Workspace($directory))->exclusively(fn (string $lease): array => app(EvaluateChanges::class)->handle('Use the existing function.', $directory, ['src/Example.php' => 'old'], ['src/Example.php' => 'new'], 'tests/ExampleTest.php', $directory.'/evidence', $stop, $lease, $recordBranches));
+        return (new Workspace($directory))->exclusively(fn (string $lease): array => app(EvaluateChanges::class)->handle('Use the existing function.', $directory, $before, $after, 'tests/ExampleTest.php', $directory.'/evidence', $stop, $lease, $recordBranches, structure: $structure));
     } finally {
         app()->setBasePath($base);
     }
@@ -125,6 +131,88 @@ it('runs verification and review concurrently and joins immutable evidence', fun
             expect(is_file($branch['result_ref']))->toBeTrue();
             expect(fileperms($branch['result_ref']) & 0777)->toBe(0600);
         }
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+});
+
+/** @return array{0: array<string, ?string>, 1: array<string, string>, 2: array<string, mixed>} */
+function observedParallelChange(): array
+{
+    $body = '';
+    for ($line = 1; $line <= 45; $line++) {
+        $body .= "    \$parts[] = 'part {$line}';\n";
+    }
+    $before = ['src/Example.php' => "<?php\n\nfunction example(): string\n{\n    return 'old';\n}\n"];
+    $after = ['src/Example.php' => "<?php\n\nfunction example(): string\n{\n{$body}    return implode('', \$parts);\n}\n"];
+
+    return [$before, $after, ReviewObservations::from(app(StructureEvidence::class)->compare($before, $after), $before, $after)];
+}
+
+it('gives the review branch the same observations a serial review receives', function (): void {
+    $directory = parallelCheckWorkspace();
+    config(['molly.model' => 'snapshot-model', 'molly.timeout' => 15, 'ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434']]);
+    [$before, $after, $packet] = observedParallelChange();
+    try {
+        $parallel = runParallelChecks($directory, before: $before, after: $after, structure: $packet);
+        $received = json_decode(file_get_contents($directory.'/review-start'), true)['prompt'];
+
+        expect($packet['observations'])->toHaveCount(1)
+            ->and($received['structure'])->toBe($packet)
+            ->and($parallel['review']['structure'])->toBe(ReviewObservations::summary($packet, []))
+            ->and(array_column($parallel['branches'], 'status'))->toBe(['passed', 'passed'])
+            ->and(glob($directory.'/evidence/*-input.json'))->toBe([]);
+
+        TarpitReviewer::fake([['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'The supplied change uses the existing function.']), 'findings' => []]])->preventStrayPrompts();
+        $serial = app(ReviewChanges::class)->handle('Use the existing function.', $before, $after, $packet);
+
+        TarpitReviewer::assertPrompted(fn (AgentPrompt $prompt): bool => json_decode($prompt->prompt, true) === $received);
+        expect($serial)->toBe($parallel['review']);
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+});
+
+it('fails the review branch without asking the model when its observations are stale', function (): void {
+    $directory = parallelCheckWorkspace();
+    config(['molly.timeout' => 15]);
+    [$before, $after, $packet] = observedParallelChange();
+    try {
+        $result = runParallelChecks($directory, before: $before, after: ['src/Example.php' => $after['src/Example.php']."\n"], structure: $packet);
+
+        $branches = array_column($result['branches'], null, 'kind');
+        expect($branches['review']['status'])->toBe('failed')
+            ->and($result['review']['error'])->toStartWith('REVIEW_EVIDENCE_STALE:')
+            ->and(is_file($directory.'/review-start'))->toBeFalse()
+            ->and(glob($directory.'/evidence/*-input.json'))->toBe([]);
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+});
+
+it('removes the review input with its observations when the run is stopped', function (): void {
+    $directory = parallelCheckWorkspace('cancel');
+    [$before, $after, $packet] = observedParallelChange();
+    try {
+        $result = runParallelChecks($directory, fn (): bool => is_file($directory.'/review-start') && is_file($directory.'/verification-start'), before: $before, after: $after, structure: $packet);
+
+        expect(array_column($result['branches'], 'status'))->toBe(['cancelled', 'cancelled'])
+            ->and(json_decode(file_get_contents($directory.'/review-start'), true)['prompt']['structure'])->toBe($packet)
+            ->and(glob($directory.'/evidence/*-input.json'))->toBe([]);
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+});
+
+it('refuses a check input whose observations are not an object', function (): void {
+    $directory = sys_get_temp_dir().'/molly-check-input-'.bin2hex(random_bytes(8));
+    mkdir($directory, 0700);
+    $output = $directory.'/review.json';
+    file_put_contents($directory.'/input.json', json_encode(['kind' => 'review', 'result_ref' => $output, 'structure' => 'measured']));
+    try {
+        expect(fn () => Artisan::call('molly:check', ['input' => $directory.'/input.json', 'output' => $output]))
+            ->toThrow(RuntimeException::class, 'CHECK_INPUT_INVALID');
+        expect(is_file($output))->toBeFalse();
     } finally {
         (new Filesystem)->deleteDirectory($directory);
     }
@@ -188,10 +276,12 @@ it('rejects missing and mismatched branch results', function (string $body): voi
 it('reports timeouts without discarding the completed branch', function (string $mode, string $timedOut): void {
     $directory = parallelCheckWorkspace($mode);
     config(['molly.timeout' => 1, 'molly.test_timeout' => 1]);
+    [$before, $after, $packet] = observedParallelChange();
     try {
-        $result = runParallelChecks($directory);
+        $result = runParallelChecks($directory, before: $before, after: $after, structure: $packet);
 
         $branches = array_column($result['branches'], null, 'kind');
+        expect(glob($directory.'/evidence/*-input.json'))->toBe([]);
         expect($branches[$timedOut]['status'])->toBe('timed_out', json_encode($result));
         expect($branches[$timedOut === 'review' ? 'verification' : 'review']['status'])->toBe('passed');
     } finally {
