@@ -16,9 +16,10 @@ class EvaluateChanges
      * @param  array<string, string|null>  $before
      * @param  array<string, string>  $after
      * @param  string  $target  Where the checks run: local, or the ID of the Orb that runs the attempt.
+     * @param  array<string, mixed>|null  $structure  the ReviewObservations packet the review branch receives
      * @return array{verification: array, review: array, branches: list<array>, mode: string}
      */
-    public function handle(string $prompt, string $workspace, array $before, array $after, string $testPath, string $evidenceDirectory, ?Closure $shouldStop = null, ?string $workspaceLease = null, ?Closure $recordBranches = null, string $target = 'local'): array
+    public function handle(string $prompt, string $workspace, array $before, array $after, string $testPath, string $evidenceDirectory, ?Closure $shouldStop = null, ?string $workspaceLease = null, ?Closure $recordBranches = null, string $target = 'local', ?array $structure = null): array
     {
         $attempt = bin2hex(random_bytes(16));
         $branches = $processes = $inputs = $results = [];
@@ -27,7 +28,7 @@ class EvaluateChanges
             $branches[$kind] = ['kind' => $kind, 'branch_id' => $id, 'attempt_id' => $attempt, 'execution_target' => $target, 'provider' => $kind === 'review' ? config('molly.agent', 'ollama') : null, 'model' => $kind === 'review' && config('molly.agent', 'ollama') === 'ollama' ? config('molly.model') : null, 'started_at' => now()->toISOString(), 'finished_at' => null, 'status' => 'running', 'result_ref' => $evidenceDirectory.'/'.$id.'.json', 'failure_classification' => null];
             $inputs[$kind] = $evidenceDirectory.'/'.$id.'-input.json';
             try {
-                $this->writeInput($inputs[$kind], [...$branches[$kind], 'prompt' => $prompt, 'workspace' => $workspace, 'workspace_lease' => $workspaceLease, 'before' => $before, 'after' => $after, 'test_path' => $testPath, 'evidence_directory' => $evidenceDirectory, 'config' => $this->settings()]);
+                $this->writeInput($inputs[$kind], [...$branches[$kind], 'prompt' => $prompt, 'workspace' => $workspace, 'workspace_lease' => $workspaceLease, 'before' => $before, 'after' => $after, 'structure' => $structure, 'test_path' => $testPath, 'evidence_directory' => $evidenceDirectory, 'config' => $this->settings()]);
                 $processes[$kind] = Process::path(base_path())->forever()->start([PHP_BINARY, base_path('artisan'), 'molly:check', $inputs[$kind], $branches[$kind]['result_ref'], '--no-interaction']);
                 $branches[$kind]['group_marker'] = $branches[$kind]['result_ref'].'.group';
                 $branches[$kind]['pid'] = $processes[$kind]->id();

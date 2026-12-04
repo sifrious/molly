@@ -76,6 +76,35 @@ TEXT;
     }
 
     /**
+     * Every path in scope, in the order the evidence lists them.
+     *
+     * @param  array<string, string|null>  $before
+     * @param  array<string, string|null>  $after
+     * @return list<string>
+     */
+    public static function paths(array $before, array $after): array
+    {
+        $paths = array_values(array_unique(array_map('strval', [...array_keys($before), ...array_keys($after)])));
+        sort($paths, SORT_STRING);
+
+        return $paths;
+    }
+
+    /**
+     * SHA-256 of every path in scope with the SHA-256 of its bytes before and after (null when
+     * absent). It names the exact snapshots a piece of evidence was measured from.
+     *
+     * @param  array<string, string|null>  $before
+     * @param  array<string, string|null>  $after
+     */
+    public static function scopeDigest(array $before, array $after): string
+    {
+        $digest = fn (?string $bytes): ?string => $bytes === null ? null : hash('sha256', $bytes);
+
+        return hash('sha256', json_encode(array_map(fn (string $path): array => [$path, $digest($before[$path] ?? null), $digest($after[$path] ?? null)], self::paths($before, $after)), self::JSON));
+    }
+
+    /**
      * Write the evidence as one private JSON file in $directory and return its path. The file
      * holds paths, symbols, line numbers and digests, never source text.
      */
@@ -95,8 +124,7 @@ TEXT;
      */
     private function evidence(array $before, array $after): ProbeResult
     {
-        $paths = array_values(array_unique(array_map('strval', [...array_keys($before), ...array_keys($after)])));
-        sort($paths, SORT_STRING);
+        $paths = self::paths($before, $after);
         if ($paths === []) {
             return $this->result(ProbeStatus::Skipped, null, null, 'no_files_in_scope');
         }
@@ -111,7 +139,7 @@ TEXT;
         $metrics = [
             'schema_version' => self::SCHEMA_VERSION,
             'analyzer' => ['name' => 'molly-structure', 'version' => self::ANALYZER_VERSION, 'php' => PHP_VERSION],
-            'scope_digest' => hash('sha256', json_encode(array_map(fn (string $path): array => [$path, $sides['before'][$path]['digest'] ?? null, $sides['after'][$path]['digest'] ?? null], $paths), self::JSON)),
+            'scope_digest' => self::scopeDigest($before, $after),
             'coverage' => $this->coverage($sides),
             'rules' => $this->rules($sides),
             'files' => array_map(fn (string $path): array => ['path' => $path, 'before' => $this->summary($sides['before'][$path]), 'after' => $this->summary($sides['after'][$path])], $paths),

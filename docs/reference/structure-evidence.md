@@ -17,7 +17,7 @@ $result->headline; // "1 Tarpit F candidate in 1 file in scope: 1 worsened. Cove
 $evidence->write($result, $evidenceDirectory); // a private structure-<digest>.json
 ```
 
-Runs do not use this evidence yet. The Tarpit review still asks the model to inspect check F. MME-9361 passes these measurements to the review.
+A run measures check F this way before the Tarpit review, and the reviewer reads the result. [In a run](#in-a-run) describes what the reviewer receives and what Molly checks in its answer.
 
 ## What it never does
 
@@ -134,6 +134,31 @@ The same snapshots produce the same metrics, whatever order the files are given 
 Lexer warnings, such as an octal escape overflow, are kept as warnings with the file and side. They are never printed.
 
 Property hook bodies (PHP 8.4) are not measured for length or nesting. A file with them is still `measured`, and its `gaps` say so.
+
+## In a run
+
+After Molly applies the agent's change, and before Pest and the Tarpit review start, `RunTask` measures the selected files as they were before the change and as they are after it. These are the same bytes the reviewer reads, held in memory, so a later change on disk cannot alter them. Molly writes the evidence to `storage/molly/<run id>/structure/` and records a summary in the run report under `structure`, with `evidence_ref` and `evidence_digest`. Measuring writes nothing to the workspace, and the check that the workspace still matches the reviewed files still runs at the end of the run.
+
+The reviewer receives a smaller document beside the task and the files, under `structure`. `Sifrious\Molly\Complexity\Structure\ReviewObservations` builds it:
+
+| Field | Contents |
+| --- | --- |
+| `version` | `1` |
+| `mode` | `measured` when every file was measured by every rule and no observation was left out; `partial` when some were not; `unmeasured` when nothing was |
+| `reason` | Why the mode is not `measured`, such as `1 of 2 files could not be measured by every rule.`; `null` when it is |
+| `analyzer` | `molly-structure 1`, or `null` when nothing was measured |
+| `scope_digest` | The scope digest of the snapshots it was measured from |
+| `unmeasured_paths` | Files the reviewer must inspect for check F itself |
+| `observations` | At most 64 crossings, introduced and worsened first: `id`, `rule`, `path`, `symbol`, `change`, `threshold`, and `before` and `after` with `value`, `lines`, and `deepest_line` or `occurrences` where they apply |
+| `omitted` | How many crossings past the first 64 were left out |
+
+It holds no source text. The reviewer's instructions treat each observation as a measured fact: the reviewer does not count again, reports a crossing only when the size or depth is accidental, and lists the observation ids a finding relies on in the finding's `observations`.
+
+Molly checks the document before it asks the model, in the serial path and in the parallel `molly:check` branch alike. A document measured from other bytes than the ones under review stops the review with `REVIEW_EVIDENCE_STALE`, and one that is not a complete version 1 document for these files stops it with `REVIEW_EVIDENCE_INVALID`. After the model answers, a finding that cites an id Molly did not send, or an observation about another file, makes the review `REVIEW_INVALID`. When the run completes, Molly checks the citations again against the observations it recorded.
+
+When the evidence cannot be measured or saved, the review still runs, with `mode` set to `unmeasured` and the reason. A caller that gives `ReviewChanges::handle()` no observations gets the same. The review result's own `structure` records the mode, the reason, how many observations the reviewer saw, and which it cited, and the Tarpit receipt's digest covers it.
+
+The Tarpit gate does not change. A threshold crossing never fails a run by itself; a blocking finding does, as before.
 
 ## Check a number by hand
 
