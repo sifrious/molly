@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use RuntimeException;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\VerifyChanges;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Workspace;
 use Throwable;
 
@@ -36,7 +37,7 @@ class MollyCheckCommand extends Command
         try {
             $result = (new Workspace($input['workspace']))->duringCheck((string) ($input['workspace_lease'] ?? ''), fn (): array => $input['kind'] === 'verification'
                 ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'])
-                : $review->handle($input['prompt'], $input['before'], $input['after'], $input['structure'] ?? null));
+                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'], $input['structure'] ?? null), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
             $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after'], $input['structure'] ?? null);
             $failure = $passed ? null : ($result['reason'] ?? 'review_blocking');
         } catch (Throwable $exception) {

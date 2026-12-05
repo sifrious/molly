@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use Sifrious\Molly\Models\Plan;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\PlanningGuide;
 
 class SuggestPlanReview
@@ -20,7 +21,8 @@ class SuggestPlanReview
             $evidence['sources'] = array_map(fn (array $source): array => [
                 'id' => $source['id'], 'snippet' => mb_strcut($source['content'], 0, 3000, 'UTF-8'),
             ], $this->guide->sourcesFor($plan->description, $plan->answers));
-            $result = $this->evaluate->planning($evidence);
+            $result = InferenceTrace::within(storage_path('molly/inference'), 'planning_advice', fn (): array => $this->evaluate->planning($evidence), $inference);
+            $result['inference'] = $inference;
         }
         $result['guide_version'] = $plan->guide_version;
         $result['question'] = null;

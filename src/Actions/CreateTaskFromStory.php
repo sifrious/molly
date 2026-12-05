@@ -7,6 +7,7 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AcceptanceWriter;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
@@ -41,9 +42,11 @@ class CreateTaskFromStory
             'existing_files' => $files->sourceFiles(),
             'livewire' => $livewire->toArray(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $result = $this->acquire($agent, $input);
-        $criteria = $this->criteria($result);
-        $scope = $this->scope($result, $files, $paths, $testPath, $livewire);
+        [$result, $criteria, $scope] = InferenceTrace::within(storage_path('molly/inference'), 'story', function () use ($agent, $input, $files, $paths, $testPath, $livewire): array {
+            $result = $this->acquire($agent, $input);
+
+            return [$result, $this->criteria($result), $this->scope($result, $files, $paths, $testPath, $livewire)];
+        }, $inference);
         $numbered = implode("\n", array_map(fn (string $criterion, int $index): string => ($index + 1).'. '.$criterion, $criteria, array_keys($criteria)));
 
         $prompt = 'Write the Pest acceptance test at '.$testPath." for the story below. Cover every numbered acceptance criterion with at least one Pest test that names its number. Assert against the application's routes, pages, and components that the implementation will add, so the test fails until the behavior exists.\n\n"
@@ -55,6 +58,7 @@ class CreateTaskFromStory
             'prompt_digest' => hash('sha256', json_encode(['instructions' => $agent->instructions(), 'input' => $input], JSON_THROW_ON_ERROR)),
             'story_digest' => hash('sha256', $story),
             'derived_at' => now()->toIso8601String(),
+            'inference' => $inference,
         ];
 
         // The derived files stay out of the authoring task's paths: authoring writes only the test.
