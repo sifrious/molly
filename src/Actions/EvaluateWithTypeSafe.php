@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use Sifrious\Molly\Classification\ChoiceClassifier;
 use Sifrious\Molly\Classification\JevGate;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Throwable;
 
 class EvaluateWithTypeSafe
@@ -88,9 +89,13 @@ class EvaluateWithTypeSafe
 
         $gate = $this->gate->status();
         if ($gate === JevGate::DISABLED || $gate === JevGate::UNAVAILABLE) {
+            InferenceTrace::notRequested('gate_'.$gate);
+
             return array_replace($result, ['status' => $gate, $question => null, 'reason' => $this->gate->reason()]);
         }
         if ($gate !== JevGate::READY) {
+            InferenceTrace::notRequested('invalid_config');
+
             return $result;
         }
 
@@ -99,11 +104,15 @@ class EvaluateWithTypeSafe
         if (! is_string($model) || trim($model) === '' || strlen($model) > 128
             || ! $this->probability($threshold) || ! is_int($timeout) || $timeout < 1 || $timeout > 120
             || ! is_string($instructions) || trim($instructions) === '' || strlen($instructions) > 4096) {
+            InferenceTrace::notRequested('invalid_config');
+
             return $result;
         }
 
         $encoded = json_encode($state);
         if (! $valid || $encoded === false || strlen($encoded) > 32768) {
+            InferenceTrace::notRequested('invalid_evidence');
+
             return array_replace($result, ['reason' => 'invalid_evidence']);
         }
 

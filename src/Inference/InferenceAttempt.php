@@ -27,6 +27,7 @@ final class InferenceAttempt
             'provider' => $provider,
             'requested_model' => self::name($model),
             'reported_model' => null,
+            'pre_call_model' => null,
             'status' => 'started',
             'dispatched' => false,
             'started_at' => gmdate('c'),
@@ -36,6 +37,24 @@ final class InferenceAttempt
             'sdk_usage' => null,
             'amp_events' => [],
         ];
+    }
+
+    public function modelFacts(string $model, mixed $loaded, mixed $installed, mixed $available): void
+    {
+        $loaded = is_array($loaded) ? $loaded : [];
+        $installed = is_array($installed) ? $installed : [];
+        $digest = $loaded['digest'] ?? $installed['digest'] ?? null;
+        $this->record['pre_call_model'] = [
+            'name' => self::name($loaded['name'] ?? $installed['name'] ?? $model),
+            'digest' => is_string($digest) && preg_match('/\\A(?:sha256:)?[a-fA-F0-9]{64}\\z/', $digest) === 1 ? $digest : null,
+            'source' => $loaded !== [] ? 'api/ps' : ($installed !== [] ? 'api/tags' : 'unavailable'),
+            'loaded_size_bytes' => self::count($loaded['size_bytes'] ?? null),
+            'loaded_vram_bytes' => self::count($loaded['size_vram_bytes'] ?? null),
+            'installed_size_bytes' => self::count($installed['size_bytes'] ?? null),
+            'available_memory_bytes' => self::count($available),
+            'captured_at' => gmdate('c'),
+        ];
+        ($this->changed)();
     }
 
     public function dispatch(): void
@@ -115,7 +134,7 @@ final class InferenceAttempt
             : $this->startRequest(false);
     }
 
-    private function received(Response $response): void
+    private function received(Response $response, string $source = 'http'): void
     {
         $index = $this->pending();
         $data = $response->json();
@@ -125,7 +144,8 @@ final class InferenceAttempt
         $model = self::name($local ? ($data['model'] ?? null) : ($data['routing']['model'] ?? $data['model'] ?? null));
         $this->record['reported_model'] = $model ?? $this->record['reported_model'];
         $this->completeRequest($index, [
-            'status' => $response->successful() && ! isset($data['error']) ? 'response_received' : 'provider_error',
+            'status' => $response->successful() && $data !== [] && ! isset($data['error']) ? 'response_received' : 'provider_error',
+            'source' => $source,
             'http_status' => $response->status(),
             'reported_model' => $model,
             'input_tokens' => self::count($local ? ($data['prompt_eval_count'] ?? null) : ($usage['input_tokens'] ?? null)),
@@ -162,8 +182,9 @@ final class InferenceAttempt
                 'source' => 'sdk_defaults_possible',
             ];
         }
-        if ($this->record['requests'] === [] && ($response->raw ?? null) instanceof Response) {
-            $this->received($response->raw);
+        $last = end($this->record['requests']);
+        if (($last === false || $last['status'] === 'started') && ($response->raw ?? null) instanceof Response) {
+            $this->received($response->raw, 'sdk_raw');
         }
         ($this->changed)();
     }
@@ -184,7 +205,8 @@ final class InferenceAttempt
                 continue;
             }
             $message = $kind === 'assistant' ? ($event['message'] ?? []) : $event;
-            $usage = $message['usage'] ?? [];
+            $message = is_array($message) ? $message : [];
+            $usage = is_array($message['usage'] ?? null) ? $message['usage'] : [];
             $model = self::name($message['model'] ?? null);
             $this->record['amp_events'][] = [
                 'kind' => $kind,

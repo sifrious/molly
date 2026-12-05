@@ -36,7 +36,7 @@ class MollyCheckCommand extends Command
         try {
             $result = (new Workspace($input['workspace']))->duringCheck((string) ($input['workspace_lease'] ?? ''), fn (): array => $input['kind'] === 'verification'
                 ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'])
-                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'])));
+                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after']), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
             $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after']);
             $failure = $passed ? null : ($result['reason'] ?? 'review_blocking');
         } catch (Throwable $exception) {
