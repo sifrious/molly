@@ -5,19 +5,23 @@ namespace Sifrious\Molly\Console;
 use Illuminate\Console\Command;
 use Sifrious\Molly\Actions\SeamWorkflow;
 use Sifrious\Molly\Seams\SeamError;
+use Sifrious\Molly\Seams\SeamGraph;
 
+use function Laravel\Prompts\info;
 use function Laravel\Prompts\note;
+use function Laravel\Prompts\table;
+use function Laravel\Prompts\warning;
 
 class MollySeamCommand extends Command
 {
     use ReportsFailures;
 
-    protected $signature = 'molly:seam {operation : list, inspect, compare, validate, plan, preview, write, advance, status, report, cancel, acknowledge, or resume}
+    protected $signature = 'molly:seam {operation : list, inspect, compare, validate, plan, preview, write, advance, status, report, cancel, acknowledge, resume, or graph}
         {--workspace= : Consuming application directory}
         {--seam= : Package/seam ID from list}
         {--contract= : JSON input contract file}
         {--plan= : Completed Molly planning review ID}
-        {--revision= : Saved seam revision ID}
+        {--revision= : Saved seam revision ID (optional for graph)}
         {--digest= : Reviewed revision SHA-256}
         {--step= : Next permitted step ID}
         {--key= : Idempotency key for this transition}
@@ -50,6 +54,8 @@ class MollySeamCommand extends Command
             $result = $workflow->handle($input, (bool) $this->option('wait'));
             if ($this->option('json')) {
                 $this->writeJson($result);
+            } elseif ($input['operation'] === 'graph') {
+                $this->graphSummary($result);
             } else {
                 note(json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
             }
@@ -58,5 +64,26 @@ class MollySeamCommand extends Command
         } catch (\Throwable $exception) {
             return $this->reportFailure($exception->getMessage(), ['error' => SeamError::from($exception)->toArray()]);
         }
+    }
+
+    private function graphSummary(array $graph): void
+    {
+        $catalogue = $graph['coverage']['catalogue'];
+        info("{$catalogue['entries']} catalogue seams: {$catalogue['executable']} executable, {$catalogue['without_executable_pack']} without an executable pack.");
+        foreach ($catalogue['disagreements'] as $row) {
+            warning("{$row['source_guide_id']} is declared {$row['declared']} but its pack is {$row['derived']}.");
+        }
+        if ($graph['freshness'] !== null) {
+            $freshness = $graph['freshness'];
+            $message = "Revision evidence is {$freshness['status']}".($freshness['reason'] === null ? '.' : " ({$freshness['reason']}).");
+            $freshness['status'] === 'current' ? info($message) : warning($message);
+            $steps = array_values(array_filter($graph['nodes'], fn (array $node): bool => $node['type'] === 'plan_step'));
+            usort($steps, fn (array $left, array $right): int => $left['metadata']['position'] <=> $right['metadata']['position']);
+            table(['Step', 'State', 'Current'], array_map(fn (array $node): array => [$node['label'], $node['metadata']['state'],
+                match ($node['metadata']['current']) {
+                    true => 'yes', false => 'no', null => 'not recorded'
+                }], $steps));
+        }
+        note('Unsupported relations: '.implode(', ', SeamGraph::UNSUPPORTED_RELATIONS).'. Add --json for the full graph.');
     }
 }

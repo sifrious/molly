@@ -12,6 +12,12 @@ use Sifrious\Molly\Workspace;
 
 final class PreviewSeamTests
 {
+    /** Registered test adapters and the core input schema each one requires. */
+    public const ADAPTERS = [
+        'http' => [HttpTestAdapter::class, 'laravel-framework/controllers/input.schema.json'],
+        'console' => [ConsoleTestAdapter::class, 'laravel-framework/commands/input.schema.json'],
+    ];
+
     public function __construct(private InstructionPacks $packs, private ValidateSchema $schemas, private PackFiles $files) {}
 
     public function handle(string $workspace, string $seam, array $contract): array
@@ -21,11 +27,8 @@ final class PreviewSeamTests
 
     public function fromPack(string $workspace, array $pack, array $contract): array
     {
-        $core = match ($pack['manifest']['adapter']) {
-            'http' => 'laravel-framework/controllers/input.schema.json',
-            'console' => 'laravel-framework/commands/input.schema.json',
-            default => throw new SeamError('HANDLER_UNAVAILABLE', 'No test adapter is registered for this pack.', 'manifest.json'),
-        };
+        [$adapterClass, $core] = self::ADAPTERS[$pack['manifest']['adapter']]
+            ?? throw new SeamError('HANDLER_UNAVAILABLE', 'No test adapter is registered for this pack.', 'manifest.json', null, $pack['manifest']['adapter']);
         $coreSchema = $this->files->json($this->files->read($this->packs->bundledPath(), $core), $core);
         $required = $this->schemas->handle($contract, $coreSchema, $core);
         if ($required !== []) {
@@ -54,11 +57,7 @@ final class PreviewSeamTests
         if (count(array_unique($ids)) !== count($ids) || ! in_array($control['case_id'], $ids, true)) {
             throw new SeamError('CONTRACT_INCOMPLETE', 'Cases need unique IDs and the control must name one of them.', 'cases');
         }
-        $adapter = match ($pack['manifest']['adapter']) {
-            'http' => app(HttpTestAdapter::class),
-            'console' => app(ConsoleTestAdapter::class),
-            default => throw new SeamError('HANDLER_UNAVAILABLE', 'No test adapter is registered for this pack.', 'manifest.json', null, $pack['manifest']['adapter']),
-        };
+        $adapter = app($adapterClass);
         $template = $pack['files']['templates/feature.pest.stub']['contents'];
         if (substr_count($template, '{{cases}}') !== 1) {
             throw new SeamError('INSTRUCTION_PACK_INVALID', 'The template must contain exactly one {{cases}} placeholder.', 'templates/feature.pest.stub');
