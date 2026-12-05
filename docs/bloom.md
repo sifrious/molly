@@ -43,6 +43,8 @@ Bloom starts with the short PATH macOS gives apps opened from the Finder, so the
 
 ## What still runs outside Bloom
 
+Approval is saved in Molly's database by `molly:approve`. Molly ignores an `approval_resolved` line that another program writes to `.molly/lifecycle.jsonl`, including the adapter in `docs/handoffs/bloom-adapter`, which writes that line itself.
+
 Plans, Laravel knowledge queries, task advice, locking a written test, and exporting the Bloom contract stay in the terminal or the local web interface.
 
 The Bloom adapter that binds Molly's contract has not shipped as a compiled Bloom release. The plugin bundle is not in the Composer package; you build it from a Bloom checkout.
