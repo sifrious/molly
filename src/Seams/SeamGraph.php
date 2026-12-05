@@ -192,8 +192,10 @@ final class SeamGraph
         $node = $this->records->node('revision', $id, ($contract['name'] ?? 'Seam').' revision '.$inspection['revision'], [$source], [
             'number' => $inspection['revision'], 'status' => $inspection['status'], 'completed' => $inspection['completed'],
             'plan_id' => $inspection['plan_id'], 'task_id' => $inspection['task_id'], 'blockers' => $inspection['blockers'],
-            'allowed_actions' => $inspection['allowed_actions'], 'snapshot' => $input['snapshot_valid'] ? 'verified' : 'rejected',
-            'frozen_pack_digest' => $input['pack_digest'] ?? null, 'verification_path' => $contract === null ? null : ($contract['verification_path'] ?? 'red'),
+            'allowed_actions' => $inspection['allowed_actions'], 'next_step' => $inspection['next_step']['id'] ?? null,
+            'snapshot' => $input['snapshot_valid'] ? 'verified' : 'rejected', 'frozen_pack_digest' => $input['pack_digest'] ?? null,
+            // WriteSeamTests and VerifySeamBehavior read a missing verification_path as baseline_red.
+            'verification_path' => $contract === null ? null : ($contract['verification_path'] ?? 'baseline_red'),
             'historical_red' => $inspection['results']['pre']['expected']['historical_red'] ?? null, 'evidence' => 'observed',
         ]);
         $coverage = ['snapshot' => $input['snapshot_valid'] ? 'verified' : 'rejected', 'steps' => 0, 'states' => []];
@@ -282,13 +284,13 @@ final class SeamGraph
     {
         $counts = ['attempts' => 0, 'attempts_truncated' => count($attempts) > self::MAX_ATTEMPTS, 'reviews' => 0,
             'findings' => 0, 'rejected_findings' => 0, 'findings_truncated' => false];
-        foreach (array_slice($attempts, -self::MAX_ATTEMPTS) as $attempt) {
+        foreach (array_values(array_slice($attempts, -self::MAX_ATTEMPTS)) as $sequence => $attempt) {
             $report = is_array($attempt['report'] ?? null) ? $attempt['report'] : [];
             $source = $this->records->source('attempt', $attempt['id'], 'Attempt '.$attempt['id'], SeamGraphRecords::digest($report));
             $step = self::text($report['seam']['step_id'] ?? null);
             $review = is_array($report['review'] ?? null) && $report['review'] !== [] ? $report['review'] : null;
             $node = $this->records->node('attempt', $attempt['id'], $step === null ? 'Task run' : 'Seam step '.$step, [$source], [
-                'status' => self::text($attempt['status']), 'kind' => $step === null ? 'task_run' : 'seam_step', 'step_id' => $step,
+                'sequence' => $sequence, 'status' => self::text($attempt['status']), 'kind' => $step === null ? 'task_run' : 'seam_step', 'step_id' => $step,
                 'tarpit_checks' => $review === null ? null : ['evidence' => 'model', 'checks' => $this->checks($review)], 'evidence' => 'observed']);
             $this->records->edge('attempt_of', $node, $step !== null && isset($steps[$step]) ? $steps[$step] : $revision, [$source], ['evidence' => 'observed']);
             $counts['attempts']++;
