@@ -170,7 +170,7 @@ it('projects a planned target as missing and refuses a revision from another wor
         'resolution' => 'missing', 'start_line' => null, 'end_line' => null, 'target_state' => 'planned', 'evidence' => null])
         ->and($graph['coverage']['revision']['states'])->toBe(['NOT_RUN' => 8])
         ->and(seamGraphNode($graph, 'plan_step', $revision->id.':pre')['metadata'])->toMatchArray(['state' => 'NOT_RUN', 'recorded' => false, 'current' => null, 'evidence' => null])
-        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata'])->toMatchArray(['verification_path' => 'red', 'historical_red' => null]);
+        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata'])->toMatchArray(['verification_path' => 'baseline_red', 'historical_red' => null, 'next_step' => 'harness']);
     $other = seamApplicationFixture();
     try {
         MollyServer::tool(MollySeamRead::class, ['operation' => 'graph', 'workspace' => $other, 'revision' => $revision->id])
@@ -219,7 +219,8 @@ it('links executed command evidence, source spans and Tarpit findings, then mark
         ->and($test['metadata']['current_sha256'])->toBe($test['metadata']['baseline_sha256'])->toMatch('/\A[a-f0-9]{64}\z/')
         ->and(seamGraphNode($graph, 'plan_step', $revision->id.':sensitivity')['metadata'])->toMatchArray(['state' => 'NOT_RUN', 'recorded' => false])
         ->and(seamGraphEdges($graph, 'attempt_of', seamGraphNode($graph, 'attempt', $post['metadata']['attempt_id'])['id'], $post['id']))->toHaveCount(1)
-        ->and($graph['coverage']['revision'])->toMatchArray(['steps' => 8, 'states' => ['NOT_RUN' => 3, 'PASS' => 5], 'attempts' => 6, 'reviews' => 1, 'findings' => 2, 'rejected_findings' => 1]);
+        ->and($graph['coverage']['revision'])->toMatchArray(['steps' => 8, 'states' => ['NOT_RUN' => 3, 'PASS' => 5], 'attempts' => 6, 'reviews' => 1, 'findings' => 2, 'rejected_findings' => 1])
+        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata']['next_step'])->toBe('sensitivity');
     $findings = array_values(array_filter($graph['nodes'], fn (array $node): bool => $node['type'] === 'finding'));
     $accepted = array_values(array_filter($findings, fn (array $node): bool => $node['metadata']['reference'] === 'accepted'));
     $rejected = array_values(array_filter($findings, fn (array $node): bool => $node['metadata']['reference'] === 'rejected'));
@@ -312,6 +313,8 @@ it('keeps malformed attempt reports and the newest attempts without crashing', f
 
     expect($graph['coverage']['revision'])->toMatchArray(['attempts' => SeamGraph::MAX_ATTEMPTS, 'attempts_truncated' => true])
         ->and($attempts)->toContain(end($runs))->not->toContain($runs[0])
+        ->and($review['metadata']['sequence'])->toBe(SeamGraph::MAX_ATTEMPTS - 1)
+        ->and(seamGraphNode($graph, 'attempt', $runs[5])['metadata']['sequence'])->toBe(0)
         ->and($finding['metadata'])->toMatchArray(['code' => null, 'problem' => null, 'reference' => 'rejected', 'reason' => 'code_invalid', 'line_verified' => false])
         ->and($review['metadata']['tarpit_checks']['checks']['A']['status'])->toBe('invalid')
         ->and($review['metadata']['tarpit_checks']['checks']['B']['status'])->toBe('not_recorded');
