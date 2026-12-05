@@ -114,7 +114,7 @@ Only the final report with `completed: true` establishes completion of this seam
 
 Start the existing local server with `php artisan mcp:start molly`. A compatible host must support stdio MCP tools with structured results, resources and prompts, and persist the revision ID, digest and request key between requests. Model tool support comes from the host. No provider SDK or provider credential is required by the seam actions.
 
-The read-only `molly_seam_read` tool exposes `list`, `inspect`, `compare`, `validate`, `preview`, `status` and `report`. It refuses mutations server-side. Hosts can allow it independently of the mutating tool.
+The read-only `molly_seam_read` tool exposes `list`, `inspect`, `compare`, `validate`, `preview`, `status`, `report` and `graph`. It refuses mutations server-side. Hosts can allow it independently of the mutating tool.
 
 The `molly_seam` tool accepts these `operation` values:
 
@@ -135,6 +135,33 @@ MCP advance always queues. Use a persistent queue connection with `retry_after` 
 After reconnecting, read `status`. Repeat an uncertain request with the same key to retrieve its saved attempt. A failed check requires a new key for a linked retry. `resume` requeues an active attempt. If a worker stopped while running, recovery records `NOT_RUN` and requires a new attempt; it never silently reruns the interrupted test. A saved terminal result can repair a missing cursor update without repeating execution.
 
 Cancellation preserves generated tests and evidence. A running bounded check finishes or times out, cleans up, and cannot advance the cancelled revision. This is cooperative cancellation, not a promise of immediate process termination.
+
+## Seam graph
+
+`graph` projects the catalogue, the installed packs and, optionally, one saved revision into a single read-only graph. It writes nothing, holds no lock and makes no model call. The CLI and the `molly_seam_read` MCP tool return the same JSON.
+
+```bash
+php artisan molly:seam graph --json
+php artisan molly:seam graph --revision=REVISION_ID --json
+```
+
+Without a revision, the graph has one `seam` node per catalogue entry, one `pack` node per installed pack with its `step` nodes and `prerequisite` edges, and the locked `package` each pack requires. A seam is `executable` only when a pack for it loads, its package version is supported and its test adapter is registered. The catalogue's own `availability` text is kept under `declared` and never decides the result. `coverage.catalogue.disagreements` lists any entry where the two differ. Other capability values are `catalogue_only` (no pack), `adapter_unregistered` and `pack_unavailable`, each with a reason code.
+
+With `--revision`, the graph adds the revision, its protected test and production files, the target symbol, each behavior case, the reviewed negative control, one `plan_step` node per frozen step, every recorded attempt and any Tarpit findings saved on the task's runs. A step without a saved result is `NOT_RUN` with `recorded: false`. Findings that name a file outside the revision's files are kept with `reference: rejected` and are not linked to a file. A Tarpit check the reviewer did not return is `not_recorded`, never clean. The revision must belong to the workspace you pass; otherwise the command refuses with `WORKSPACE_MISMATCH`.
+
+`freshness.status` is `current` when the saved revision, pack, test and recorded artifacts still match the workspace, and `stale` otherwise, with the guard's error code in `freshness.reason`, such as `STALE_EVIDENCE` or `ARTIFACT_DIGEST_MISMATCH`. Recorded results stay visible when evidence is stale, but each carries `current: false`. `input_digest` hashes every input digest the projection read, so a client can key a cache on it.
+
+Each node's `metadata.evidence` says what established it:
+
+| Value | Meaning |
+| --- | --- |
+| `declared` | Written in the catalogue, a manifest, a plan or the contract. |
+| `observed` | Read from installed packs, `composer.lock` or the workspace file hashes. |
+| `syntax` | Found in PHP tokens. The target symbol's line span uses rule `php-token-declaration-span@1`, which does not load the file; runtime declarations such as `class_alias()` stay `unresolved`. |
+| `runtime` | Recorded by an executed attempt with saved artifacts. |
+| `model` | Returned by the Tarpit reviewer model. It is not mechanically verified. |
+
+`coverage.relations` lists the relations the projection computes. `calls`, `side_effects` and `dataflow` are `unsupported`: no analyzer feeds them yet, so their absence says nothing about the code. The graph reads at most 200 attempts and 500 findings and reports truncation in `coverage.revision`.
 
 ## Frozen revisions and extensions
 
