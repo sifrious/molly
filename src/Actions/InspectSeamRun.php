@@ -12,7 +12,12 @@ final class InspectSeamRun
 
     public function handle(string $id): array
     {
-        $revision = SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'No saved seam revision has this ID.', $id);
+        return $this->inspect(SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'No saved seam revision has this ID.', $id));
+    }
+
+    /** Inspect a revision the caller already loaded. Without attempts, the task's runs are not read. */
+    public function inspect(SeamRevision $revision, bool $withAttempts = true): array
+    {
         $decision = $this->completion->forSeam($revision->snapshot['policies'], $revision->results);
         $step = $revision->snapshot['pack']['plan']['steps'][$revision->cursor] ?? null;
         $blockers = $decision['blockers'];
@@ -46,7 +51,7 @@ final class InspectSeamRun
             'completed' => $revision->status === 'completed' && $step === null && $decision['completed'] && $blockers === [], 'task_id' => $revision->task_id,
             'active_run_id' => $revision->active_run_id, 'next_step' => $step, 'allowed_actions' => $allowed,
             'blockers' => $blockers, 'checks' => $decision['outcomes'], 'results' => $revision->results,
-            'attempts' => $revision->task?->runs->map(fn ($run): array => ['id' => $run->id, 'status' => $run->status, 'report' => $run->report])->all() ?? [],
+            'attempts' => $withAttempts ? ($revision->task?->runs->map(fn ($run): array => ['id' => $run->id, 'status' => $run->status, 'report' => $run->report])->all() ?? []) : null,
             'baseline' => $revision->snapshot['baseline'], 'candidate' => $current, 'guard_error' => $guardError,
             'instruction_digest' => $revision->snapshot['pack']['digest'], 'test_digest' => $revision->snapshot['preview']['sha256']];
         if (($revision->results['cleanup']['state'] ?? null) === 'PASS' && $current !== null) {

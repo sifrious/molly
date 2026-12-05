@@ -145,23 +145,27 @@ php artisan molly:seam graph --json
 php artisan molly:seam graph --revision=REVISION_ID --json
 ```
 
-Without a revision, the graph has one `seam` node per catalogue entry, one `pack` node per installed pack with its `step` nodes and `prerequisite` edges, and the locked `package` each pack requires. A seam is `executable` only when a pack for it loads, its package version is supported and its test adapter is registered. The catalogue's own `availability` text is kept under `declared` and never decides the result. `coverage.catalogue.disagreements` lists any entry where the two differ. Other capability values are `catalogue_only` (no pack), `adapter_unregistered` and `pack_unavailable`, each with a reason code.
+Without a revision, the graph has one `seam` node per catalogue entry, one `pack` node per installed pack with its `step` nodes and `prerequisite` edges, and the locked `package` each pack requires. A seam is `executable` only when its pack loads, its package version is supported, its plan steps validate the way `molly:seam plan` validates them, and its test adapter is registered. Otherwise the seam is `pack_unavailable` or `adapter_unregistered`, with the pack ID and the error code in `pack` and `reason`, or `catalogue_only` when no pack exists. The catalogue's own `availability` text is kept under `declared` and never decides the result; `coverage.catalogue.disagreements` lists every entry where the two differ, and `duplicate_ids` lists repeated catalogue IDs, which are counted once. Without `composer.lock`, every pack is `pack_unavailable` and the catalogue still projects.
 
-With `--revision`, the graph adds the revision, its protected test and production files, the target symbol, each behavior case, the reviewed negative control, one `plan_step` node per frozen step, every recorded attempt and any Tarpit findings saved on the task's runs. A step without a saved result is `NOT_RUN` with `recorded: false`. Findings that name a file outside the revision's files are kept with `reference: rejected` and are not linked to a file. A Tarpit check the reviewer did not return is `not_recorded`, never clean. The revision must belong to the workspace you pass; otherwise the command refuses with `WORKSPACE_MISMATCH`.
+With `--revision`, the graph adds the revision, its protected test and production files, the target symbol, each behavior case, the reviewed negative control, one `plan_step` node per frozen step, the newest 200 attempts and any Tarpit findings saved on those attempts. The revision must belong to the workspace you pass; otherwise the command refuses with `WORKSPACE_MISMATCH`. A revision whose saved snapshot no longer matches its digest is shown with `snapshot: rejected` and `freshness.reason: SNAPSHOT_DIGEST_MISMATCH`, and none of its files, cases or steps are projected.
 
-`freshness.status` is `current` when the saved revision, pack, test and recorded artifacts still match the workspace, and `stale` otherwise, with the guard's error code in `freshness.reason`, such as `STALE_EVIDENCE` or `ARTIFACT_DIGEST_MISMATCH`. Recorded results stay visible when evidence is stale, but each carries `current: false`. `input_digest` hashes every input digest the projection read, so a client can key a cache on it.
+`freshness.status` is `current` when the snapshot digest, the frozen pack, the planning answers, the written test (once a task exists), the approved file scope and every PASS result's artifacts still match. Otherwise it is `stale`, and `freshness.reason` names the first failed check, such as `STALE_EVIDENCE` or `ARTIFACT_DIGEST_MISMATCH`. Each recorded step also checks its own artifacts: `artifacts_verified` is false when any is missing or changed, and `current` is true only when the revision is current and that step's artifacts verify. A step without a saved result is `NOT_RUN` with `recorded: false`. File nodes show the baseline and current SHA-256; the protected test's current hash is read from disk.
+
+A Tarpit check the reviewer did not return is `not_recorded`, and an unknown status is `invalid`; neither reads as clean. A finding is linked to a file with `found_in` only when it names a file in the revision, a positive line and a code from A to G. Other findings stay in the graph with `reference: rejected` and a reason. Molly does not keep the file contents the reviewer saw, so `line_verified` is always false.
 
 Each node's `metadata.evidence` says what established it:
 
 | Value | Meaning |
 | --- | --- |
 | `declared` | Written in the catalogue, a manifest, a plan or the contract. |
-| `observed` | Read from installed packs, `composer.lock` or the workspace file hashes. |
-| `syntax` | Found in PHP tokens. The target symbol's line span uses rule `php-token-declaration-span@1`, which does not load the file; runtime declarations such as `class_alias()` stay `unresolved`. |
-| `runtime` | Recorded by an executed attempt with saved artifacts. |
-| `model` | Returned by the Tarpit reviewer model. It is not mechanically verified. |
+| `observed` | Read from installed packs, `composer.lock`, workspace file hashes or saved revision and attempt records. |
+| `syntax` | Found in PHP tokens. The target symbol's line span uses rule `php-token-declaration-span@1`, which does not load the file and matches names case-insensitively. Runtime declarations such as `class_alias()` stay `unresolved`. |
+| `runtime` | A recorded step result whose saved artifacts verified during this projection. |
+| `model` | Returned by the Tarpit reviewer model, including its check statuses. It is not mechanically verified. |
 
-`coverage.relations` lists the relations the projection computes. `calls`, `side_effects` and `dataflow` are `unsupported`: no analyzer feeds them yet, so their absence says nothing about the code. The graph reads at most 200 attempts and 500 findings and reports truncation in `coverage.revision`.
+No heuristic analyzer feeds the graph yet. `coverage.relations` marks each relation `computed`, `not_requested` (revision relations without `--revision`) or `unsupported`. `calls`, `side_effects` and `dataflow` are `unsupported`: no analyzer produces them, so their absence says nothing about the code.
+
+`digest` is the SHA-256 of the rest of the result, so any visible change changes it. Molly does not cache the graph. The projection reads at most 200 attempts and 500 findings, reports truncation in `coverage.revision`, and has no cancellation of its own; its only long step is the workspace scan, which `git ls-files` bounds at 30 seconds.
 
 ## Frozen revisions and extensions
 

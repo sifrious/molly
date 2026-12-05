@@ -4,7 +4,8 @@ namespace Sifrious\Molly\Seams;
 
 /**
  * Find the line span of one declaration from PHP tokens. It does not load, include or execute the file.
- * A declaration created at runtime, such as class_alias() or eval(), stays unresolved.
+ * A declaration created at runtime, such as class_alias() or eval(), stays unresolved. Names match
+ * case-insensitively, as PHP class names do.
  */
 final class DeclarationSpan
 {
@@ -29,7 +30,7 @@ final class DeclarationSpan
                 continue;
             }
             $name = self::significant($tokens, $i, 1);
-            if ($name?->is(T_STRING) && ltrim($namespace.'\\'.$name->text, '\\') === ltrim($symbol, '\\')) {
+            if ($name?->is(T_STRING) && strcasecmp(ltrim($namespace.'\\'.$name->text, '\\'), ltrim($symbol, '\\')) === 0) {
                 $matches[] = [$token->line, self::closingLine($tokens, $i)];
             }
         }

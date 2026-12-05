@@ -45,3 +45,7 @@ it('keeps braced namespaces separate', function () {
     expect(DeclarationSpan::find($php, 'Two\\Ready'))->toBe(['resolution' => 'resolved', 'start_line' => 6, 'end_line' => 8])
         ->and(DeclarationSpan::find($php, 'One\\Ready'))->toBe(['resolution' => 'resolved', 'start_line' => 3, 'end_line' => 3]);
 });
+
+it('matches class names case-insensitively, as PHP does', function () {
+    expect(DeclarationSpan::find("<?php\nnamespace App;\nclass Ready {}\n", 'app\\ready')['resolution'])->toBe('resolved');
+});
