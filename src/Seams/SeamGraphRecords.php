@@ -41,11 +41,6 @@ final class SeamGraphRecords
         $this->keep($this->edges, new GraphEdge($this->namespace, $this->version, $relation, $from, $to, array_values(array_unique($sources)), $metadata));
     }
 
-    public function hasNode(string $type, string $key): bool
-    {
-        return isset($this->nodes[(new GraphNode($this->namespace, $this->version, $type, $key, '', []))->id()]);
-    }
-
     /** Store a record once. Two different records with one ID are a projection defect, not something to resolve silently. */
     private function keep(array &$records, GraphSource|GraphNode|GraphEdge $record): string
     {

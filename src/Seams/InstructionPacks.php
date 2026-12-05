@@ -178,7 +178,12 @@ final class InstructionPacks
         if (! is_file($path)) {
             throw new SeamError('PACKAGE_UNAVAILABLE', 'Commit composer.lock before creating a seam plan.', $path);
         }
-        $packages = $this->lock->read($workspace)['packages'];
+        try {
+            $packages = $this->lock->read($workspace)['packages'];
+        } catch (\RuntimeException $exception) {
+            // An unreadable lock is a reason this pack cannot run, so list() records it per pack instead of failing.
+            throw $exception instanceof SeamError ? $exception : SeamError::from($exception);
+        }
         $package = $manifest['package'];
         $version = $packages[$package['name']] ?? null;
         if ($version === null) {

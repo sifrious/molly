@@ -37,22 +37,29 @@ final class ProjectSeamGraph
         ]);
     }
 
-    /** A pack counts only when CreateSeamPlan would accept it: it loads, its package is supported and its steps validate. */
+    /**
+     * A pack counts only when molly:seam plan would accept it: it loads, its package is supported, its steps
+     * validate and its template passes the preview rules. Adapter registration is checked by SeamGraph.
+     */
     private function packRows(string $workspace): array
     {
         $rows = [];
         foreach ($this->packs->list($workspace) as $row) {
+            if (isset($row['error'])) {
+                $rows[] = ['id' => $row['id'], 'guide' => $this->bundledGuide($row['id']), 'error' => $row['error']];
+
+                continue;
+            }
             try {
-                if (isset($row['error'])) {
-                    throw new SeamError($row['error']['code'], $row['error']['message'], $row['id']);
-                }
                 $pack = $this->packs->inspect($workspace, $row['id']);
                 $this->steps->validate($pack['plan']['steps']);
+                PreviewSeamTests::template($pack);
                 $rows[] = ['id' => $row['id'], 'source' => $pack['source'], 'digest' => $pack['digest'], 'manifest' => $pack['manifest'],
                     'steps' => $pack['plan']['steps'], 'local_changes' => $pack['local_changes'],
                     'location' => ($pack['source'] === 'application' ? config('molly-seams.path') : 'resources/seams/packs').'/'.$row['id']];
             } catch (SeamError $error) {
-                $rows[] = ['id' => $row['id'], 'guide' => $this->bundledGuide($row['id']), 'error' => ['code' => $error->errorCode, 'message' => $error->getMessage()]];
+                // The pack loaded, so its own manifest names its seam even when it cannot run.
+                $rows[] = ['id' => $row['id'], 'guide' => $row['manifest']['source_guide_id'] ?? null, 'error' => $error->toArray()];
             }
         }
 
@@ -75,24 +82,26 @@ final class ProjectSeamGraph
     {
         $revision = SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'No saved seam revision has this ID.', $id);
         $snapshot = $revision->snapshot;
-        if (($snapshot['workspace'] ?? null) !== $workspace) {
+        // The digest comes first: a snapshot that fails it is not read for anything, its workspace included.
+        $valid = is_array($snapshot) && hash_equals($revision->digest, hash('sha256', $this->files->canonical($snapshot)));
+        if ($valid && $snapshot['workspace'] !== $workspace) {
             throw new SeamError('WORKSPACE_MISMATCH', 'This revision belongs to another workspace. Pass its workspace or choose a revision from this one.', 'workspace');
         }
-        $valid = hash_equals($revision->digest, hash('sha256', $this->files->canonical($snapshot)));
-        // A snapshot that fails its digest is not read again; only the revision's own columns are shown.
-        $inspection = $valid ? $this->inspect->inspect($revision, withAttempts: false) : ['revision_id' => $revision->id, 'plan_id' => $revision->plan_id,
-            'seam_id' => $revision->seam_id, 'revision' => $revision->number, 'revision_digest' => $revision->digest, 'status' => $revision->status,
-            'completed' => false, 'task_id' => $revision->task_id, 'allowed_actions' => ['report', 'revise'], 'blockers' => ['SNAPSHOT_DIGEST_MISMATCH'],
-            'results' => $revision->results, 'guard_error' => 'SNAPSHOT_DIGEST_MISMATCH', 'candidate' => null];
-        $input = ['inspection' => $inspection, 'snapshot_valid' => $valid, 'results_sha256' => hash('sha256', $this->files->canonical($inspection['results'])),
-            'artifacts_verified' => $this->verifiedResults($inspection['results'], $workspace), 'attempts' => $this->attempts($revision)];
+        $results = is_array($revision->results) ? $revision->results : [];
+        $input = ['row' => ['id' => $revision->id, 'number' => $revision->number, 'digest' => $revision->digest, 'status' => $revision->status,
+            'plan_id' => $revision->plan_id, 'task_id' => $revision->task_id, 'seam_id' => $revision->seam_id],
+            'results' => $results, 'results_sha256' => hash('sha256', $this->files->canonical($results)),
+            'attempts' => $this->attempts($revision), 'attempts_total' => $revision->task?->runs()->count() ?? 0, 'inspection' => null];
         if (! $valid) {
             return $input;
         }
+        $inspection = $this->inspect->inspect($revision);
+        $input['inspection'] = ['completed' => $inspection['completed'], 'blockers' => $inspection['blockers'], 'allowed_actions' => $inspection['allowed_actions'],
+            'next_step' => $inspection['next_step']['id'] ?? null, 'guard_error' => $inspection['guard_error'], 'candidate' => $inspection['candidate']];
         $contract = $snapshot['preview']['contract'];
         $workspaceFiles = new Workspace($workspace);
 
-        return [...$input, 'contract' => $contract, 'steps' => $snapshot['pack']['plan']['steps'], 'pack_digest' => $snapshot['pack']['digest'],
+        return [...$input, 'artifacts_verified' => $this->verifiedResults($results, $workspace), 'contract' => $contract, 'steps' => $snapshot['pack']['plan']['steps'], 'pack_digest' => $snapshot['pack']['digest'],
             'test_sha256' => $snapshot['preview']['sha256'], 'test_current_sha256' => $this->testDigest($workspaceFiles, $contract['test_path']),
             'baseline_files' => $snapshot['baseline']['files'], 'baseline_tree_digest' => $snapshot['baseline']['tree_digest'],
             'target' => $this->target($workspaceFiles, $contract['path'])];
@@ -106,7 +115,8 @@ final class ProjectSeamGraph
             try {
                 $this->evidence->verify(is_array($result['artifacts'] ?? null) ? $result['artifacts'] : [], $workspace);
                 $verified[$step] = true;
-            } catch (SeamError) {
+            } catch (\RuntimeException) {
+                // SeamError for a changed or missing file; a plain RuntimeException when the path escapes the workspace.
                 $verified[$step] = false;
             }
         }
@@ -114,11 +124,11 @@ final class ProjectSeamGraph
         return $verified;
     }
 
-    /** The newest attempts, oldest first, so a long history keeps its latest evidence. */
+    /** The newest attempts, newest first. SeamGraph keeps at most MAX_ATTEMPTS and states truncation from the total. */
     private function attempts(SeamRevision $revision): array
     {
-        return array_reverse($revision->task?->runs()->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(SeamGraph::MAX_ATTEMPTS + 1)
-            ->get(['id', 'status', 'report'])->map(fn ($run): array => ['id' => $run->id, 'status' => $run->status, 'report' => $run->report])->all() ?? []);
+        return $revision->task?->runs()->reorder()->orderByDesc('created_at')->orderByDesc('id')->limit(SeamGraph::MAX_ATTEMPTS)
+            ->get(['id', 'status', 'report'])->map(fn ($run): array => ['id' => $run->id, 'status' => $run->status, 'report' => $run->report])->all() ?? [];
     }
 
     private function testDigest(Workspace $workspace, string $path): ?string
@@ -135,8 +145,8 @@ final class ProjectSeamGraph
     {
         try {
             $contents = $workspace->read([$path])[$path];
-        } catch (\RuntimeException $exception) {
-            return ['contents' => null, 'sha256' => null, 'reason' => strtolower(strtok($exception->getMessage(), ':'))];
+        } catch (\RuntimeException) {
+            return ['contents' => null, 'sha256' => null, 'reason' => 'unreadable'];
         }
 
         return ['contents' => $contents, 'sha256' => $contents === null ? null : hash('sha256', $contents), 'reason' => $contents === null ? 'missing' : null];

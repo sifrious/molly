@@ -18,8 +18,10 @@ use Sifrious\Molly\Mcp\MollySeamRead;
 use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\SeamRevision;
+use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Seams\SeamGraph;
 use Sifrious\Molly\Tests\Support\GraphGolden;
+use Sifrious\Molly\Workspace;
 
 require_once __DIR__.'/../Support/SeamFixtures.php';
 
@@ -84,7 +86,7 @@ function seamGraphGolden(array $graph): array
     $nodes = array_map(fn (array $row): GraphNode => new GraphNode('seams', $graph['version'], $row['type'], $row['key'], $row['label'], $row['source_ids'], $row['metadata']), $graph['nodes']);
     $edges = array_map(fn (array $row): GraphEdge => new GraphEdge('seams', $graph['version'], $row['relation'], $row['from'], $row['to'], $row['source_ids'], $row['metadata']), $graph['edges']);
 
-    return ['coverage' => $graph['coverage'], 'inputs' => $graph['inputs'], ...GraphGolden::fromRecords('seams', $graph['version'], ['sources' => $sources, 'nodes' => $nodes, 'edges' => $edges])];
+    return ['coverage' => $graph['coverage'], ...GraphGolden::fromRecords('seams', $graph['version'], ['sources' => $sources, 'nodes' => $nodes, 'edges' => $edges])];
 }
 
 it('derives executable capability for all 155 catalogue seams from loadable packs, not catalogue text', function () {
@@ -167,10 +169,11 @@ it('projects a planned target as missing and refuses a revision from another wor
     $graph = seamGraph($this->seamWorkspace, $revision->id);
 
     expect(seamGraphNode($graph, 'symbol', 'App\\Http\\Controllers\\ReadyController')['metadata'])->toMatchArray([
-        'resolution' => 'missing', 'start_line' => null, 'end_line' => null, 'target_state' => 'planned', 'evidence' => null])
+        'resolution' => 'missing', 'start_line' => null, 'end_line' => null, 'target_state' => 'planned', 'evidence' => 'declared'])
         ->and($graph['coverage']['revision']['states'])->toBe(['NOT_RUN' => 8])
-        ->and(seamGraphNode($graph, 'plan_step', $revision->id.':pre')['metadata'])->toMatchArray(['state' => 'NOT_RUN', 'recorded' => false, 'current' => null, 'evidence' => null])
-        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata'])->toMatchArray(['verification_path' => 'baseline_red', 'historical_red' => null, 'next_step' => 'harness']);
+        ->and(seamGraphNode($graph, 'plan_step', $revision->id.':pre')['metadata'])->toMatchArray(['state' => 'NOT_RUN', 'recorded' => false, 'current' => null, 'evidence' => 'declared'])
+        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata'])->toMatchArray(['verification_path' => 'baseline_red', 'historical_red' => null, 'next_step' => 'harness'])
+        ->and(seamGraphNode($graph, 'file', 'tests/Feature/ReadinessTest.php')['metadata'])->toMatchArray(['current_sha256' => null, 'changed_since_baseline' => null]);
     $other = seamApplicationFixture();
     try {
         MollyServer::tool(MollySeamRead::class, ['operation' => 'graph', 'workspace' => $other, 'revision' => $revision->id])
@@ -318,4 +321,69 @@ it('keeps malformed attempt reports and the newest attempts without crashing', f
         ->and($finding['metadata'])->toMatchArray(['code' => null, 'problem' => null, 'reference' => 'rejected', 'reason' => 'code_invalid', 'line_verified' => false])
         ->and($review['metadata']['tarpit_checks']['checks']['A']['status'])->toBe('invalid')
         ->and($review['metadata']['tarpit_checks']['checks']['B']['status'])->toBe('not_recorded');
+});
+
+it('keeps the seam of an application pack that loads but fails step validation', function () {
+    $root = $this->seamWorkspace.'/resources/molly/seams/laravel-framework/queues';
+    File::copyDirectory(dirname(__DIR__, 2).'/resources/seams/packs/laravel-framework/controllers', $root);
+    $manifest = json_decode(File::get($root.'/manifest.json'), true);
+    File::put($root.'/manifest.json', json_encode([...$manifest, 'seam_id' => 'laravel-framework/queues', 'source_guide_id' => 'MME-6456']));
+    $plan = json_decode(File::get($root.'/plan.json'), true);
+    $plan['steps'][] = ['id' => 'extra', 'handler' => 'app.missing', 'arguments' => [], 'after' => ['handoff']];
+    File::put($root.'/plan.json', json_encode($plan));
+
+    $graph = seamGraph($this->seamWorkspace);
+
+    expect(seamGraphNode($graph, 'seam', 'MME-6456')['metadata'])->toMatchArray(['capability' => 'pack_unavailable', 'reason' => 'HANDLER_UNAVAILABLE', 'pack' => 'laravel-framework/queues'])
+        ->and($graph['coverage']['catalogue']['unmapped_packs'])->toBe([]);
+});
+
+it('does not call a pack executable when molly:seam plan refuses its template', function () {
+    $root = $this->seamWorkspace.'/resources/molly/seams/laravel-framework/controllers';
+    File::copyDirectory(dirname(__DIR__, 2).'/resources/seams/packs/laravel-framework/controllers', $root);
+    File::put($root.'/templates/feature.pest.stub', "<?php\n\n// No placeholder.\n");
+    $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
+
+    expect(fn () => app(CreateSeamPlan::class)->handle($plan->id, $this->seamWorkspace, 'laravel-framework/controllers', seamHttpContract()))
+        ->toThrow(SeamError::class, 'INSTRUCTION_PACK_INVALID')
+        ->and(seamGraphNode(seamGraph($this->seamWorkspace), 'seam', 'MME-6433')['metadata'])->toMatchArray(['capability' => 'pack_unavailable', 'reason' => 'INSTRUCTION_PACK_INVALID']);
+});
+
+it('reports a pack load error once with its file, and still projects when composer.lock is not JSON', function () {
+    $root = $this->seamWorkspace.'/resources/molly/seams/laravel-framework/jobs';
+    File::ensureDirectoryExists($root);
+    File::put($root.'/manifest.json', '{}');
+    $error = seamGraphNode(seamGraph($this->seamWorkspace), 'pack', 'laravel-framework/jobs')['metadata']['error'];
+    File::put($this->seamWorkspace.'/composer.lock', '{not json');
+    $graph = seamGraph($this->seamWorkspace);
+
+    expect(substr_count($error['message'], 'INSTRUCTION_OVERRIDE_INCOMPLETE'))->toBeLessThanOrEqual(1)
+        ->and($error)->toHaveKey('file')
+        ->and($graph['coverage']['catalogue']['entries'])->toBe(155)
+        ->and(seamGraphNode($graph, 'seam', 'MME-6433')['metadata'])->toMatchArray(['capability' => 'pack_unavailable', 'reason' => 'COMPOSER_LOCK_INVALID']);
+});
+
+it('marks a symlinked artifact unverified instead of refusing the graph', function () {
+    $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
+    $revision = app(CreateSeamPlan::class)->handle($plan->id, $this->seamWorkspace, 'laravel-framework/controllers', seamHttpContract());
+    // Workspace resolves /tmp to /private/tmp on macOS; the artifact path must use the resolved form to reach the symlink check.
+    $workspace = (new Workspace($this->seamWorkspace))->path;
+    File::ensureDirectoryExists($workspace.'/.molly/evidence');
+    File::put($workspace.'/.molly/evidence/real.txt', 'evidence');
+    symlink($workspace.'/.molly/evidence/real.txt', $workspace.'/.molly/evidence/link.txt');
+    DB::table('molly_seam_revisions')->where('id', $revision->id)->update(['results' => json_encode(['harness' => ['state' => 'FAIL',
+        'artifacts' => [['path' => $workspace.'/.molly/evidence/link.txt', 'sha256' => hash('sha256', 'evidence')]]]])]);
+
+    expect(seamGraphNode(seamGraph($this->seamWorkspace, $revision->id), 'plan_step', $revision->id.':harness')['metadata'])
+        ->toMatchArray(['state' => 'FAIL', 'artifacts_verified' => false, 'current' => false]);
+});
+
+it('rejects a snapshot that lost its workspace key instead of blaming another workspace', function () {
+    $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
+    $revision = app(CreateSeamPlan::class)->handle($plan->id, $this->seamWorkspace, 'laravel-framework/controllers', seamHttpContract());
+    $snapshot = $revision->snapshot;
+    unset($snapshot['workspace']);
+    DB::table('molly_seam_revisions')->where('id', $revision->id)->update(['snapshot' => json_encode($snapshot)]);
+
+    expect(seamGraph($this->seamWorkspace, $revision->id)['freshness'])->toMatchArray(['status' => 'stale', 'reason' => 'SNAPSHOT_DIGEST_MISMATCH']);
 });
