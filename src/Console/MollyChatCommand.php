@@ -4,6 +4,8 @@ namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Process;
+use Sifrious\Molly\Inference\InferenceAttempt;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
@@ -36,6 +38,15 @@ class MollyChatCommand extends Command
             return $this->reportFailure('TERMINAL_REQUIRED: Open Amp in an interactive terminal with the command above.');
         }
 
-        return Process::path(base_path())->forever()->tty()->run($command)->exitCode() ?? self::FAILURE;
+        return InferenceTrace::observe('interactive_amp', 'amp', null, function (InferenceAttempt $attempt) use ($command): int {
+            $attempt->dispatch();
+
+            $exit = Process::path(base_path())->forever()->tty()->run($command)->exitCode() ?? self::FAILURE;
+            if ($exit !== self::SUCCESS) {
+                $attempt->finish('AMP_EXIT_NONZERO');
+            }
+
+            return $exit;
+        });
     }
 }

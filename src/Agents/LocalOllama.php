@@ -11,6 +11,8 @@ use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 use RuntimeException;
 use Sifrious\Molly\Hardware\HardwareProbe;
+use Sifrious\Molly\Inference\InferenceAttempt;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
 use Throwable;
 use TypeError;
@@ -57,6 +59,14 @@ class LocalOllama
      */
     public function prompt(Agent $agent, string $input): array
     {
+        $model = config('molly.model');
+
+        return InferenceTrace::observe(InferenceTrace::agentStage($agent), 'ollama', is_string($model) ? $model : null,
+            fn (InferenceAttempt $attempt): array => $this->executePrompt($agent, $input, $attempt));
+    }
+
+    private function executePrompt(Agent $agent, string $input, InferenceAttempt $attempt): array
+    {
         self::validate();
         $model = (string) config('molly.model');
         $memory = $this->memory($model);
@@ -65,10 +75,13 @@ class LocalOllama
         }
 
         try {
+            $attempt->dispatch();
             $response = $agent->prompt($input, provider: 'ollama', model: $model, timeout: config('molly.timeout'));
         } catch (Throwable $exception) {
             throw $this->translate($exception, $model);
         }
+
+        $attempt->sdk($response);
 
         return $response instanceof StructuredAgentResponse ? $response->toArray() : [];
     }
@@ -88,14 +101,15 @@ class LocalOllama
 
         $facts = $this->probe->memoryFacts();
         $loaded = $this->listed($facts['ollama']['loaded_models'], $model);
+        $installed = $this->listed($facts['ollama']['installed_models'], $model);
+        $available = $facts['memory']['available_bytes'];
+        $available = $available['status'] === 'measured' && is_int($available['value'] ?? null) ? $available['value'] : null;
+        InferenceTrace::modelFacts($model, $loaded, $installed, $available);
         if (is_array($loaded)) {
             return ['status' => 'loaded', 'message' => 'Ollama already holds '.$model.' in memory, so using it needs no new memory.'];
         }
 
-        $installed = $this->listed($facts['ollama']['installed_models'], $model);
         $size = is_array($installed) && is_int($installed['size_bytes'] ?? null) ? $installed['size_bytes'] : null;
-        $available = $facts['memory']['available_bytes'];
-        $available = $available['status'] === 'measured' && is_int($available['value'] ?? null) ? $available['value'] : null;
         $unknown = match (true) {
             $available === null => 'the available memory is unknown',
             $size === null => 'Ollama did not report the size of '.$model,

@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Classification;
 
+use Sifrious\Molly\Inference\InferenceTrace;
+
 final class FallbackClassificationAdapter implements ClassificationAdapter
 {
     public function name(): string
@@ -16,6 +18,7 @@ final class FallbackClassificationAdapter implements ClassificationAdapter
 
     public function classify(array $evidence): ClassificationDecision
     {
+        InferenceTrace::notRequested('deterministic_classification');
         $status = $evidence['verification']['status'] ?? null;
         $action = $status === 'passed' ? 'inspect' : 'retry';
 
