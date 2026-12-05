@@ -25,6 +25,7 @@
 /bin/molly-docs-check export-ignore
 /bin/molly-docs-walkthrough export-ignore
 /bin/molly-release-gates export-ignore
+/bin/molly-suite export-ignore
 /bloom-plugin/Surfaces/Tests export-ignore
 /bloom-plugin/Surfaces/.gitignore export-ignore
 /.gitattributes export-ignore
