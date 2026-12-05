@@ -43,6 +43,23 @@ arch('bundled measurements do not depend on task execution or agents')
         'Sifrious\Molly\Livewire',
     ]);
 
+arch('structure measurements never call a model, a process or the network')
+    ->expect('Sifrious\Molly\Complexity\Structure')
+    ->not->toUse([
+        'Laravel\Ai',
+        'Illuminate\Http\Client',
+        'Illuminate\Process',
+        'Illuminate\Support\Facades\Http',
+        'Illuminate\Support\Facades\Process',
+        'Symfony\Component\Process',
+        'exec',
+        'passthru',
+        'popen',
+        'proc_open',
+        'shell_exec',
+        'system',
+    ]);
+
 arch('knowledge storage does not depend on agents or presentation')
     ->expect('Sifrious\Molly\Knowledge')
     ->not->toUse([
