@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\CreatePlan;
 use Sifrious\Molly\Actions\CreateSeamPlan;
@@ -89,9 +90,10 @@ function seamGraphGolden(array $graph): array
 it('derives executable capability for all 155 catalogue seams from loadable packs, not catalogue text', function () {
     $graph = seamGraph($this->seamWorkspace);
 
-    expect($graph['schema_version'])->toBe(1)->and($graph['inference_calls'])->toBe(0)->and($graph['freshness'])->toBeNull()
+    expect($graph['schema_version'])->toBe(1)->and($graph['digest'])->toMatch('/\A[a-f0-9]{64}\z/')->and($graph['freshness'])->toBeNull()
+        ->and($graph['coverage']['relations'])->toMatchArray(['implements' => 'computed', 'verifies' => 'not_requested', 'calls' => 'unsupported'])
         ->and($graph['coverage']['catalogue'])->toMatchArray(['entries' => 155, 'executable' => 2, 'without_executable_pack' => 153,
-            'declared_executable' => 2, 'disagreements' => [], 'unmapped_packs' => []]);
+            'declared_executable' => 2, 'disagreements' => [], 'duplicate_ids' => [], 'unmapped_packs' => []]);
     $seams = array_filter($graph['nodes'], fn (array $node): bool => $node['type'] === 'seam');
     $executable = array_values(array_map(fn (array $node): string => $node['metadata']['source_guide_id'],
         array_filter($seams, fn (array $node): bool => $node['metadata']['capability'] === 'executable')));
@@ -118,7 +120,7 @@ it('keeps every record source-bound, sorted, portable and identical across repea
     }
     foreach ($graph['edges'] as $edge) {
         expect($nodeIds)->toContain($edge['from'])->toContain($edge['to'])
-            ->and(SeamGraph::RELATIONS)->toContain($edge['relation']);
+            ->and([...SeamGraph::CATALOGUE_RELATIONS, ...SeamGraph::REVISION_RELATIONS])->toContain($edge['relation']);
     }
     foreach (['sources', 'nodes', 'edges'] as $kind) {
         $ids = array_column($graph[$kind], 'id');
@@ -213,7 +215,8 @@ it('links executed command evidence, source spans and Tarpit findings, then mark
         ->and($file['metadata'])->toMatchArray(['role' => 'production', 'changed_since_baseline' => true])
         ->and(seamGraphEdges($graph, 'verifies', $test['id'], $case['id']))->toHaveCount(1)
         ->and(seamGraphEdges($graph, 'mutates', seamGraphNode($graph, 'negative_control', $revision->id)['id'], $file['id']))->toHaveCount(1)
-        ->and($post['metadata'])->toMatchArray(['state' => 'PASS', 'recorded' => true, 'current' => true, 'evidence' => 'runtime'])
+        ->and($post['metadata'])->toMatchArray(['state' => 'PASS', 'recorded' => true, 'artifacts_verified' => true, 'current' => true, 'evidence' => 'runtime'])
+        ->and($test['metadata']['current_sha256'])->toBe($test['metadata']['baseline_sha256'])->toMatch('/\A[a-f0-9]{64}\z/')
         ->and(seamGraphNode($graph, 'plan_step', $revision->id.':sensitivity')['metadata'])->toMatchArray(['state' => 'NOT_RUN', 'recorded' => false])
         ->and(seamGraphEdges($graph, 'attempt_of', seamGraphNode($graph, 'attempt', $post['metadata']['attempt_id'])['id'], $post['id']))->toHaveCount(1)
         ->and($graph['coverage']['revision'])->toMatchArray(['steps' => 8, 'states' => ['NOT_RUN' => 3, 'PASS' => 5], 'attempts' => 6, 'reviews' => 1, 'findings' => 2, 'rejected_findings' => 1]);
@@ -224,7 +227,9 @@ it('links executed command evidence, source spans and Tarpit findings, then mark
     expect(seamGraphEdges($graph, 'found_in', $accepted[0]['id'], $file['id']))->toHaveCount(1)
         ->and($rejected[0]['metadata'])->toMatchArray(['reason' => 'path_outside_revision_scope', 'evidence' => 'model'])
         ->and(seamGraphEdges($graph, 'found_in', $rejected[0]['id']))->toBe([])
-        ->and($review[0]['metadata']['tarpit_checks']['G'])->toBe(['status' => 'not_recorded', 'evidence' => null]);
+        ->and($review[0]['metadata']['tarpit_checks']['evidence'])->toBe('model')
+        ->and($review[0]['metadata']['tarpit_checks']['checks']['G'])->toBe(['status' => 'not_recorded', 'evidence' => null])
+        ->and($review[0]['metadata']['evidence'])->toBe('observed');
     expect(seamGraphMcp(['workspace' => $this->seamWorkspace, 'revision' => $revision->id]))
         ->toBe(seamGraphCli(['--workspace' => $this->seamWorkspace, '--revision' => $revision->id]));
 
@@ -235,11 +240,79 @@ it('links executed command evidence, source spans and Tarpit findings, then mark
     File::put($artifact, $bytes);
     expect($corrupt['freshness'])->toMatchArray(['status' => 'stale', 'reason' => 'ARTIFACT_DIGEST_MISMATCH'])
         ->and(seamGraphNode($corrupt, 'plan_step', $revision->id.':post')['metadata'])->toMatchArray(['state' => 'PASS', 'current' => false])
-        ->and($corrupt['input_digest'])->not->toBe($graph['input_digest']);
+        ->and(seamGraphNode($corrupt, 'plan_step', $revision->id.':harness')['metadata'])->toMatchArray(['artifacts_verified' => false, 'current' => false, 'evidence' => 'observed'])
+        ->and($corrupt['digest'])->not->toBe($graph['digest']);
 
     File::put($path, File::get($path)."\n// changed after POST\n");
     $stale = seamGraph($this->seamWorkspace, $revision->id);
     expect($stale['freshness'])->toMatchArray(['status' => 'stale', 'reason' => 'STALE_EVIDENCE', 'candidate_tree_digest' => null])
         ->and(seamGraphNode($stale, 'file', 'app/Console/ReadyCommand.php')['metadata'])->toMatchArray(['current_sha256' => null, 'changed_since_baseline' => null])
         ->and(seamGraphNode($stale, 'plan_step', $revision->id.':harness')['metadata']['current'])->toBeFalse();
+});
+
+it('does not count a pack whose plan CreateSeamPlan would refuse', function () {
+    $root = $this->seamWorkspace.'/resources/molly/seams/laravel-framework/controllers';
+    File::copyDirectory(dirname(__DIR__, 2).'/resources/seams/packs/laravel-framework/controllers', $root);
+    $plan = json_decode(File::get($root.'/plan.json'), true);
+    $plan['steps'][] = ['id' => 'extra', 'handler' => 'app.missing', 'arguments' => [], 'after' => ['handoff']];
+    File::put($root.'/plan.json', json_encode($plan));
+
+    $graph = seamGraph($this->seamWorkspace);
+
+    expect($graph['coverage']['catalogue'])->toMatchArray(['executable' => 1, 'without_executable_pack' => 154, 'unmapped_packs' => []])
+        ->and($graph['coverage']['catalogue']['disagreements'])->toBe([['source_guide_id' => 'MME-6433', 'declared' => 'executable', 'derived' => 'pack_unavailable']])
+        ->and(seamGraphNode($graph, 'seam', 'MME-6433')['metadata'])->toMatchArray(['capability' => 'pack_unavailable', 'reason' => 'HANDLER_UNAVAILABLE', 'pack' => 'laravel-framework/controllers']);
+});
+
+it('maps packs that fail on an unsupported Laravel version to their seams instead of reporting no pack', function () {
+    File::put($this->seamWorkspace.'/composer.lock', json_encode(['packages' => [['name' => 'laravel/framework', 'version' => 'v11.0.0']]]));
+
+    $graph = seamGraph($this->seamWorkspace);
+
+    expect($graph['coverage']['catalogue'])->toMatchArray(['executable' => 0, 'unmapped_packs' => []])
+        ->and(seamGraphNode($graph, 'seam', 'MME-6444')['metadata'])->toMatchArray(['capability' => 'pack_unavailable', 'reason' => 'VERSION_UNSUPPORTED']);
+    File::delete($this->seamWorkspace.'/composer.lock');
+    expect(seamGraph($this->seamWorkspace)['coverage']['catalogue']['entries'])->toBe(155);
+});
+
+it('rejects a revision snapshot that no longer matches its digest without projecting its contract', function () {
+    $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
+    $revision = app(CreateSeamPlan::class)->handle($plan->id, $this->seamWorkspace, 'laravel-framework/controllers', seamHttpContract());
+    $snapshot = $revision->snapshot;
+    $snapshot['preview']['contract']['path'] = 'app/Elsewhere.php';
+    unset($snapshot['policies'], $snapshot['pack']['plan']);
+    DB::table('molly_seam_revisions')->where('id', $revision->id)->update(['snapshot' => json_encode($snapshot)]);
+
+    $graph = seamGraph($this->seamWorkspace, $revision->id);
+
+    expect($graph['freshness'])->toMatchArray(['status' => 'stale', 'reason' => 'SNAPSHOT_DIGEST_MISMATCH'])
+        ->and($graph['coverage']['revision'])->toMatchArray(['snapshot' => 'rejected', 'steps' => 0])
+        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata']['snapshot'])->toBe('rejected')
+        ->and(array_filter($graph['nodes'], fn (array $node): bool => in_array($node['type'], ['file', 'symbol', 'case', 'plan_step'], true)))->toBe([]);
+});
+
+it('keeps malformed attempt reports and the newest attempts without crashing', function () {
+    $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
+    $revision = app(CreateSeamPlan::class)->handle($plan->id, $this->seamWorkspace, 'laravel-framework/controllers', seamHttpContract());
+    $revision = app(WriteSeamTests::class)->handle($revision->id, $revision->digest);
+    $runs = [];
+    foreach (range(0, SeamGraph::MAX_ATTEMPTS + 4) as $index) {
+        $run = Run::create(['task_id' => $revision->task_id, 'prompt' => 'p', 'workspace' => $this->seamWorkspace, 'status' => 'completed',
+            'report' => $index === 0 ? ['seam' => ['step_id' => ['not', 'a', 'string']]] : ['review' => ['checks' => ['A' => ['status' => 'maybe']],
+                'findings' => [['code' => ['B'], 'path' => 'routes/web.php', 'line' => 2, 'problem' => ['nested']]]]]]);
+        $run->created_at = now()->addSeconds($index);
+        $run->save();
+        $runs[] = $run->id;
+    }
+
+    $graph = seamGraph($this->seamWorkspace, $revision->id);
+    $attempts = array_column(array_filter($graph['nodes'], fn (array $node): bool => $node['type'] === 'attempt'), 'key');
+    $finding = array_values(array_filter($graph['nodes'], fn (array $node): bool => $node['type'] === 'finding'))[0];
+    $review = seamGraphNode($graph, 'attempt', end($runs));
+
+    expect($graph['coverage']['revision'])->toMatchArray(['attempts' => SeamGraph::MAX_ATTEMPTS, 'attempts_truncated' => true])
+        ->and($attempts)->toContain(end($runs))->not->toContain($runs[0])
+        ->and($finding['metadata'])->toMatchArray(['code' => null, 'problem' => null, 'reference' => 'rejected', 'reason' => 'code_invalid', 'line_verified' => false])
+        ->and($review['metadata']['tarpit_checks']['checks']['A']['status'])->toBe('invalid')
+        ->and($review['metadata']['tarpit_checks']['checks']['B']['status'])->toBe('not_recorded');
 });
