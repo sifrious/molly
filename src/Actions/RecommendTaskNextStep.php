@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Models\Task;
 use Throwable;
 
@@ -26,7 +27,7 @@ class RecommendTaskNextStep
         } elseif ($eligible) {
             $started = hrtime(true);
             try {
-                $evaluation = $this->evaluator->handle($evidence);
+                $evaluation = InferenceTrace::within(storage_path('molly/'.$run->id.'/advice-inference'), 'task_advice', fn (): array => $this->evaluator->handle($evidence), $inference);
             } catch (Throwable) {
                 $evaluation = ['status' => 'unavailable', 'reason' => 'provider_unavailable'];
             }
@@ -44,6 +45,7 @@ class RecommendTaskNextStep
             } elseif ($advice['retry_allowed']) {
                 $advice = $this->applyEvaluation($advice, $evaluation, $current);
             }
+            $advice['inference'] = $inference ?? null;
             $run = $latest;
         }
         if ($run !== null && in_array($run->status, ['completed', 'failed', 'stopped'], true)) {
