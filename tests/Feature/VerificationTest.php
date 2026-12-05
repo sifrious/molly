@@ -249,3 +249,50 @@ it('removes every inherited variable that is not on the list from a child enviro
     expect(array_keys(array_filter($child, fn ($value): bool => $value !== false)))
         ->each->toBeIn([...Sandbox::ENV_ALLOWLIST, 'MOLLY_GIVEN']);
 });
+
+it('fails a run whose JUnit file passes while Pest printed a failed test', function (): void {
+    $this->workspace = mollyVerificationWorkspace(realPest: true);
+    // The test fails, then a shutdown function replaces the JUnit file with a passing one and exits 0.
+    file_put_contents($this->workspace.'/tests/ExampleTest.php', <<<'PHP'
+    <?php
+    use PHPUnit\Framework\TestCase;
+    final class ExampleTest extends TestCase {
+        public function test_result(): void {
+            register_shutdown_function(function (): void {
+                $junit = $_SERVER['argv'][array_search('--log-junit', $_SERVER['argv'], true) + 1];
+                file_put_contents($junit, '<?xml version="1.0"?><testsuites><testsuite name="t" tests="1" assertions="1" errors="0" failures="0" skipped="0"><testcase name="test_result" file="'.__FILE__.'" class="ExampleTest" classname="ExampleTest" assertions="1" time="0.01"/></testsuite></testsuites>');
+                exit(0);
+            });
+            $this->assertSame(3, 1 + 1);
+        }
+    }
+    PHP);
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/ExampleTest.php', $this->workspace.'/evidence');
+
+    expect($result['exit_code'])->toBe(0)
+        ->and($result['failures'])->toBe(0)
+        ->and($result['status'])->toBe('failed')
+        ->and($result['reason'])->toBe('evidence_mismatch');
+});
+
+it('reads Pest failure lines and leaves ordinary output alone', function (string $stdout, bool $mismatch): void {
+    $this->workspace = mollyVerificationWorkspace();
+    $xml = '<testsuites><testsuite name="t" tests="1" assertions="1" errors="0" failures="0" skipped="0"><testcase name="it works" file="'.$this->workspace.'/tests/ExampleTest.php" assertions="1"/></testsuite></testsuites>';
+    Process::fake(function (PendingProcess $process) use ($xml, $stdout) {
+        file_put_contents($process->command[array_search('--log-junit', $process->command, true) + 1], $xml);
+
+        return Process::result($stdout, '', 0);
+    });
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/ExampleTest.php', $this->workspace.'/evidence');
+
+    expect($result['status'])->toBe($mismatch ? 'failed' : 'passed')
+        ->and($result['reason'] ?? null)->toBe($mismatch ? 'evidence_mismatch' : null);
+})->with([
+    'a passing run' => ["\n   PASS  Tests\\ExampleTest\n  ✓ it works\n\n  Tests:    1 passed (1 assertions)\n", false],
+    'prose that mentions a failure' => ["The FAILED state is covered. Tests: none failed.\n", false],
+    'a failed class header' => ["\n   FAIL  Tests\\ExampleTest\n  ⨯ it works\n", true],
+    'a failed test detail' => ["  ────\n   FAILED  Tests\\ExampleTest > it works\n", true],
+    'a failing summary' => ["\n  Tests:    1 failed, 2 passed (3 assertions)\n", true],
+]);

@@ -26,4 +26,6 @@ Approving a change, locking a Pest test, recording a pull request or merge, post
 
 The Pest process starts with a short list of inherited environment variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TERM`, `PWD`, `TMPDIR`, `PHPRC`, and `PHP_INI_SCAN_DIR`. Molly removes every other variable from that process, with or without the sandbox, so a token in your shell does not reach project code under test. Values the tests need belong in `phpunit.xml`. This does not stop project code from reading files the local user can read.
 
+Pest writes the JUnit report from the same process that runs the project's code. That code can replace the report and exit 0. Molly fails the run with `evidence_mismatch` when the report passes and Pest's own output shows a failed test. Code that also rewrites that output is not detected. The false-green probe and your review of the diff are the remaining checks.
+
 Keep provider credentials in environment variables. Review generated code and tests before committing them, and do not enable the unauthenticated local web interface on a public host.
