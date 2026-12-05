@@ -10,18 +10,18 @@ use Sifrious\Molly\Seams\SeamError;
 
 final class SeamWorkflow
 {
-    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'plan', 'preview', 'write', 'advance', 'status', 'report', 'cancel', 'acknowledge', 'resume'];
+    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'plan', 'preview', 'write', 'advance', 'status', 'report', 'cancel', 'acknowledge', 'resume', 'graph'];
 
     public function __construct(private InstructionPacks $packs, private PreviewSeamTests $preview, private CreateSeamPlan $create,
         private WriteSeamTests $write, private RequestSeamStep $request, private InspectSeamRun $inspect,
-        private CancelSeamRun $cancel, private AcknowledgeSeamHandoff $acknowledge) {}
+        private CancelSeamRun $cancel, private AcknowledgeSeamHandoff $acknowledge, private ProjectSeamGraph $graph) {}
 
     public function handle(array $input, bool $wait = false): array
     {
         $allowed = ['operation', 'workspace', 'seam', 'contract', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'candidate_digest', 'evidence_digest', 'recipient'];
         $validation = Validator::make($input, [
             'operation' => ['required', 'in:'.implode(',', self::OPERATIONS)],
-            'workspace' => ['required_if:operation,list,inspect,compare,validate,plan', 'string'],
+            'workspace' => ['required_if:operation,list,inspect,compare,validate,plan,graph', 'string'],
             'seam' => ['required_if:operation,inspect,compare,validate,plan', 'string', 'max:160'],
             'contract' => ['required_if:operation,validate,plan', 'array'],
             'plan' => ['required_if:operation,plan', 'uuid'],
@@ -51,6 +51,7 @@ final class SeamWorkflow
             'cancel' => $this->cancel->handle($input['revision']),
             'acknowledge' => $this->acknowledge->handle($input['revision'], $input['digest'], $input['candidate_digest'], $input['evidence_digest'], $input['recipient']),
             'resume' => $this->resume($input['revision'], $wait),
+            'graph' => $this->graph->handle($input['workspace'], $input['revision'] ?? null),
         };
     }
 

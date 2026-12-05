@@ -114,7 +114,7 @@ Only the final report with `completed: true` establishes completion of this seam
 
 Start the existing local server with `php artisan mcp:start molly`. A compatible host must support stdio MCP tools with structured results, resources and prompts, and persist the revision ID, digest and request key between requests. Model tool support comes from the host. No provider SDK or provider credential is required by the seam actions.
 
-The read-only `molly_seam_read` tool exposes `list`, `inspect`, `compare`, `validate`, `preview`, `status` and `report`. It refuses mutations server-side. Hosts can allow it independently of the mutating tool.
+The read-only `molly_seam_read` tool exposes `list`, `inspect`, `compare`, `validate`, `preview`, `status`, `report` and `graph`. It refuses mutations server-side. Hosts can allow it independently of the mutating tool.
 
 The `molly_seam` tool accepts these `operation` values:
 
@@ -135,6 +135,37 @@ MCP advance always queues. Use a persistent queue connection with `retry_after` 
 After reconnecting, read `status`. Repeat an uncertain request with the same key to retrieve its saved attempt. A failed check requires a new key for a linked retry. `resume` requeues an active attempt. If a worker stopped while running, recovery records `NOT_RUN` and requires a new attempt; it never silently reruns the interrupted test. A saved terminal result can repair a missing cursor update without repeating execution.
 
 Cancellation preserves generated tests and evidence. A running bounded check finishes or times out, cleans up, and cannot advance the cancelled revision. This is cooperative cancellation, not a promise of immediate process termination.
+
+## Seam graph
+
+`graph` projects the catalogue, the installed packs and, optionally, one saved revision into a single read-only graph. It writes nothing, holds no lock and makes no model call. The CLI and the `molly_seam_read` MCP tool return the same JSON.
+
+```bash
+php artisan molly:seam graph --json
+php artisan molly:seam graph --revision=REVISION_ID --json
+```
+
+Without a revision, the graph has one `seam` node per catalogue entry, one `pack` node per installed pack with its `step` nodes and `prerequisite` edges, and the locked `package` each pack requires. A seam is `executable` only when `molly:seam plan` would accept its pack: the pack loads, its package version is supported, its plan steps validate, its test template passes the preview rules, and its test adapter is registered. Otherwise the seam is `pack_unavailable` or `adapter_unregistered`, with the pack ID and the error code in `pack` and `reason`, or `catalogue_only` when no pack exists. When several packs name one seam, each gets an `implements` edge and an executable one decides the seam. The catalogue's own `availability` text is kept under `declared` and never decides the result; `coverage.catalogue.disagreements` lists every entry where the two differ, and `duplicate_ids` lists repeated catalogue IDs, which are counted once. When `composer.lock` is missing or is not valid JSON, every pack is `pack_unavailable` and the catalogue still projects. The catalogue source digest hashes the decoded catalogue, so reformatting the file does not change it.
+
+With `--revision`, the graph adds the revision, its protected test and production files, the target symbol, each behavior case with its `position` in the contract, the reviewed negative control, one `plan_step` node per frozen step, the newest 200 attempts and the newest 500 Tarpit findings saved on those attempts. The revision node names its `next_step`, and each attempt carries `sequence`, its position among the projected attempts with the oldest at 0. A revision whose verified snapshot names another workspace is refused with `WORKSPACE_MISMATCH`. A revision whose saved snapshot no longer matches its digest is shown with `snapshot: rejected` and `freshness.reason: SNAPSHOT_DIGEST_MISMATCH`. Molly reads nothing else from that snapshot, its workspace included: the graph shows the revision's own columns and its attempts, leaves `completed`, `blockers`, `allowed_actions` and `next_step` null, and marks the other revision relations `not_projected`.
+
+`freshness.status` is `current` when the snapshot digest, the frozen pack, the planning answers, the written test (once a task exists), the approved file scope and every PASS result's artifacts still match. Otherwise it is `stale`, and `freshness.reason` names the first failed check, such as `STALE_EVIDENCE` or `ARTIFACT_DIGEST_MISMATCH`. Each recorded step also checks its own artifacts: `artifacts_verified` is false when any is missing or changed, and `current` is true only when the revision is current and that step's artifacts verify. A step without a saved result is `NOT_RUN` with `recorded: false`. An artifact path that is missing, changed, or a symlink counts as unverified. File nodes show the baseline and current SHA-256; the protected test's current hash is read from disk, and before the test is written its `changed_since_baseline` is null. The target symbol's `resolution` is `resolved`, `unresolved`, `ambiguous`, `unterminated`, `missing` (a planned target not created yet) or `unreadable`.
+
+A Tarpit check the reviewer did not return is `not_recorded`, and an unknown status is `invalid`; neither reads as clean. A finding is linked to a file with `found_in` only when it names a file in the revision, a positive line and a code from A to G. Other findings stay in the graph with `reference: rejected` and a reason; on a rejected snapshot that reason is `revision_files_unknown`, because the graph cannot say which files the revision has. Molly does not keep the file contents the reviewer saw, so `line_verified` is always false.
+
+Every node's `metadata.evidence` says what established it:
+
+| Value | Meaning |
+| --- | --- |
+| `declared` | Written in the catalogue, a manifest, a plan or the contract. A plan step without a saved result and a symbol without a resolved span carry this. |
+| `observed` | Read from installed packs, `composer.lock`, workspace file hashes or saved revision and attempt records. |
+| `syntax` | Found in PHP tokens. The target symbol's line span uses rule `php-token-declaration-span@1`, which does not load the file and matches names case-insensitively. Runtime declarations such as `class_alias()` stay `unresolved`. |
+| `runtime` | A recorded step result whose saved artifacts verified during this projection. |
+| `model` | Returned by the Tarpit reviewer model, including its check statuses. It is not mechanically verified. |
+
+No heuristic analyzer feeds the graph yet. `coverage.relations` marks each relation `computed`, `not_requested` (revision relations without `--revision`), `not_projected` (revision relations of a rejected snapshot) or `unsupported`. `calls`, `side_effects` and `dataflow` are `unsupported`: no analyzer produces them, so their absence says nothing about the code.
+
+`digest` is the SHA-256 of the rest of the result, so any visible change changes it. Molly does not cache the graph. The projection reads the newest 200 attempts, counts the task's runs to report `attempts_truncated`, keeps the newest 500 findings, and has no cancellation of its own. Listing workspace files through `git ls-files` stops after 30 seconds; hashing those files and the saved artifacts has no time limit.
 
 ## Frozen revisions and extensions
 
