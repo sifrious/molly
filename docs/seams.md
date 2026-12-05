@@ -167,6 +167,43 @@ No heuristic analyzer feeds the graph yet. `coverage.relations` marks each relat
 
 `digest` is the SHA-256 of the rest of the result, so any visible change changes it. Molly does not cache the graph. The projection reads the newest 200 attempts, counts the task's runs to report `attempts_truncated`, keeps the newest 500 findings, and has no cancellation of its own. Listing workspace files through `git ls-files` stops after 30 seconds; hashing those files and the saved artifacts has no time limit.
 
+## Seam explorer
+
+`molly:seam-explore` draws the seam graph for a person. It reads the graph `molly:seam graph` returns, turns it into one view, and draws every screen from that view, so `--json` and the screens always agree.
+
+```bash
+php artisan molly:seam-explore
+php artisan molly:seam-explore --seam=MME-6433
+php artisan molly:seam-explore --revision=REVISION_ID --section=steps
+```
+
+| Section | Shows |
+| --- | --- |
+| `overview` | Catalogue counts by capability, each seam that has a pack, seams without a pack by package, disagreements with the catalogue text, and which relations were computed. |
+| `seam` | One catalogue entry with `--seam`: its guide, upstream test, tickets, declared and derived state, the pack that decided it with that pack's plan, and any other pack that names the seam. |
+| `revision` | Freshness, snapshot state, verification path, the RED proof, the next step, allowed actions and open checks. |
+| `contract` | The target symbol and its declaration span, each file's baseline and current hash, the behavior cases and the negative control. |
+| `steps` | Every frozen step in order with its state, recorded result, artifact check, attempt count and prerequisites. |
+| `review` | Each Tarpit review in recorded order: the seven checks and every finding with whether it links to a revision file. |
+
+Each step shows one state, in words as well as a glyph:
+
+| State | Meaning |
+| --- | --- |
+| `passed` | A recorded PASS whose artifacts verified while the revision is current. |
+| `failed` | A recorded FAIL. |
+| `stale` | A recorded PASS or REVIEW_REQUIRED whose artifacts changed, or that was recorded before the revision stopped being current. A FAIL stays `failed`. |
+| `review_required` | A recorded REVIEW_REQUIRED, such as a lock that waits for a person to run `molly:lock-test --approve`. |
+| `next` | The step the revision would run now, including one whose last attempt recorded NOT_RUN because it could not run. |
+| `blocked` | The next step while the revision guard fails. |
+| `not_run` | Any other step without a result, or with a recorded NOT_RUN. |
+
+On `baseline_red`, PRE passes only when every case failed for missing behavior, so the revision screen reports RED as proven by PRE. When PRE's evidence is no longer current, it reports the proof as stale and names the freshness reason. On `already_implemented`, it says PRE did not prove RED and that `historical_red` is false. When the snapshot failed its digest check, completion, open checks, allowed actions and RED read as unknown, and every finding's link reads `revision files unknown`.
+
+The graph keeps the newest 200 attempts and 500 findings. When it left any out, the revision, steps and review screens say so, because attempt counts and reviews then cover only what the graph kept.
+
+The explorer is read-only. It names the allowed `molly:seam` actions but runs none of them. It draws no animation, so reduced-motion settings change nothing, and it has no cache to turn off. The screens use the Molly terminal components, which wrap at word boundaries and never split a word. `--width` above 96 draws at 96 columns. A word longer than its column, such as a URL, a file path or a rule name, stays whole so it can be copied, and that one line runs past the width. At 38 columns that happens to most paths.
+
 ## Frozen revisions and extensions
 
 `src/Actions/CreateSeamPlan.php` freezes exact pack contents, template versions, behavior cases, baseline commit, working-tree hashes, environment identity, generated tests, capabilities and verification policies. Instructions, protected tests or expectations changing require a new revision. Earlier revisions and attempts remain readable. Changes outside approved production files stop execution. Production changes after POST invalidate its evidence.

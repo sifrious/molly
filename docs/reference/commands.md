@@ -306,4 +306,6 @@ Pack operations take `--seam=PACKAGE/SEAM`. Validation and planning take `--cont
 
 `graph` is read-only. It takes `--workspace` and an optional `--revision=ID`, and prints the [seam graph](../seams.md#seam-graph). Without `--json` it prints a short summary.
 
+`molly:seam-explore` shows the same graph as screens you can read: the catalogue overview, one seam with `--seam=MME-6433`, and, with `--revision=ID`, the revision, its contract, its steps and its Tarpit review. In a color terminal it asks which section to show and moves between them with the arrow keys until you choose `quit`. Piped, non-interactive and `NO_COLOR` runs print every section once without color. `--section=NAME` prints one section, `--width=COLUMNS` sets the measure (38 to 96 columns), and `--json` prints the view the screens are drawn from. It changes nothing; see [Seam explorer](../seams.md#seam-explorer).
+
 Acknowledgement requires `--candidate-digest`, `--evidence-digest` and `--recipient`, in addition to revision and digest. Human test locking still uses `molly:lock-test TASK --approve`. MCP cannot approve it. See [Editable seam instructions](../seams.md) for the executable example and resource templates.
