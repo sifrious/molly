@@ -4,6 +4,8 @@ namespace Sifrious\Molly\Classification;
 
 use Illuminate\Support\Str;
 use Laravel\Ai\Enums\Lab;
+use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Inference\InferenceAttempt;
 use Throwable;
 
 final class LaravelAiClassificationAdapter implements ClassificationAdapter
@@ -38,7 +40,10 @@ final class LaravelAiClassificationAdapter implements ClassificationAdapter
         }
 
         try {
-            $retry = Str::decide(
+            $retry = InferenceTrace::observe('classification_decide', 'typesafe', $model, function (InferenceAttempt $attempt) use ($encoded, $threshold, $model, $timeout): bool {
+                $attempt->dispatch();
+
+                return Str::decide(
                 $encoded,
                 'Does this evidence support another bounded retry?',
                 criteria: [
@@ -49,7 +54,8 @@ final class LaravelAiClassificationAdapter implements ClassificationAdapter
                 provider: Lab::TypeSafe,
                 model: $model,
                 timeout: $timeout,
-            );
+                );
+            });
         } catch (Throwable) {
             return $this->decision($evidence, false, $status, 'provider_failure');
         }

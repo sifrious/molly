@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\LivewireLayout;
@@ -161,7 +162,8 @@ class RunTask
             $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.(config('molly.agent', 'ollama') === 'amp' ? 'Amp' : 'Ollama'));
             $generationStarted = hrtime(true);
             try {
-                $proposal = $this->generate->handle($run->prompt, $before, $testPath, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray());
+                $stage = $allowTestEdits ? 'test_authoring' : ($previousAttempt === null ? 'generation' : 'repair');
+                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray()));
             } finally {
                 $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000));
                 $run->update(['report' => $report]);
@@ -209,7 +211,7 @@ class RunTask
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = $this->review->handle($run->prompt, $before, $after);
+                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after));
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);
@@ -265,11 +267,11 @@ class RunTask
         $report['completion_blockers'] = $decision['blockers'];
         $this->recordWorktreeDiff($report, $workspace, $run->id);
         $report['verification_receipts'] = $this->receipts->handle($workspace->path, $run->id, $report);
-        $classification = $this->classify->handle([
+        $classification = InferenceTrace::within(storage_path('molly/'.$run->id.'/inference'), 'classification', fn () => $this->classify->handle([
             'run_id' => $run->id,
             'verification' => $report['verification'] ?? [],
             'review' => $report['review'] ?? [],
-        ]);
+        ]));
         $report['classification'] = [...$classification->toArray(), 'advisory' => true];
         $this->recordSnapshot($report, $workspace, $before, $after);
         if (! $decision['completed']) {
@@ -340,6 +342,8 @@ class RunTask
      */
     private function recordTrace(Run $run, array &$report): void
     {
+        $expected = isset($report['mode']) ? ['review'] : [];
+        $report['inference'] = ['run_id' => $run->id, ...InferenceTrace::report(storage_path('molly/'.$run->id.'/inference'), $expected)];
         if (! is_array($report['verification'] ?? null)) {
             $report['verification'] = [
                 'status' => 'not_run',
