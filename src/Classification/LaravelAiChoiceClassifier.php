@@ -6,6 +6,8 @@ use Laravel\Ai\Classification;
 use Laravel\Ai\Classification\Choice;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
+use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Inference\InferenceAttempt;
 
 /**
  * Molly's only Laravel AI classification call. The provider is always
@@ -22,10 +24,18 @@ final class LaravelAiChoiceClassifier implements ChoiceClassifier
 
     public function choose(array $state, string $question, string $instructions, array $criteria, string $model, int $timeout): ?ChoiceClassification
     {
+        return InferenceTrace::observe('classification_choice', 'typesafe', $model,
+            fn (InferenceAttempt $attempt): ?ChoiceClassification => $this->executeChoice($state, $question, $instructions, $criteria, $model, $timeout, $attempt));
+    }
+
+    private function executeChoice(array $state, string $question, string $instructions, array $criteria, string $model, int $timeout, InferenceAttempt $attempt): ?ChoiceClassification
+    {
+        $attempt->dispatch();
         $response = Classification::of($state)
             ->question($question, new Choice($instructions, $criteria))
             ->timeout($timeout)
             ->classify(provider: Lab::TypeSafe, model: $model);
+        $attempt->sdk($response);
         $answer = isset($response[$question]) ? $response[$question] : null;
         if (! $answer instanceof ChoiceAnswer) {
             return null;

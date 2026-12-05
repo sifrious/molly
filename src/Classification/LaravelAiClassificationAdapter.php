@@ -4,6 +4,8 @@ namespace Sifrious\Molly\Classification;
 
 use Illuminate\Support\Str;
 use Laravel\Ai\Enums\Lab;
+use Sifrious\Molly\Inference\InferenceAttempt;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Throwable;
 
 final class LaravelAiClassificationAdapter implements ClassificationAdapter
@@ -26,6 +28,8 @@ final class LaravelAiClassificationAdapter implements ClassificationAdapter
         $encoded = json_encode($evidence, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         if (! is_string($encoded)) {
+            InferenceTrace::notRequested('encoding_failed');
+
             return $this->decision($evidence, false, $status, 'encoding_failed');
         }
 
@@ -34,22 +38,28 @@ final class LaravelAiClassificationAdapter implements ClassificationAdapter
         $timeout = config('molly.jev.timeout');
 
         if (! is_string($model) || $model === '' || ! is_numeric($threshold) || ! is_int($timeout)) {
+            InferenceTrace::notRequested('invalid_config');
+
             return $this->decision($evidence, false, $status, 'invalid_config');
         }
 
         try {
-            $retry = Str::decide(
-                $encoded,
-                'Does this evidence support another bounded retry?',
-                criteria: [
-                    'true' => 'A bounded retry can plausibly address the supplied semantic failure evidence.',
-                    'false' => 'The evidence does not justify another bounded retry and should be inspected instead.',
-                ],
-                threshold: (float) $threshold,
-                provider: Lab::TypeSafe,
-                model: $model,
-                timeout: $timeout,
-            );
+            $retry = InferenceTrace::observe('classification_decide', 'typesafe', $model, function (InferenceAttempt $attempt) use ($encoded, $threshold, $model, $timeout): bool {
+                $attempt->dispatch();
+
+                return Str::decide(
+                    $encoded,
+                    'Does this evidence support another bounded retry?',
+                    criteria: [
+                        'true' => 'A bounded retry can plausibly address the supplied semantic failure evidence.',
+                        'false' => 'The evidence does not justify another bounded retry and should be inspected instead.',
+                    ],
+                    threshold: (float) $threshold,
+                    provider: Lab::TypeSafe,
+                    model: $model,
+                    timeout: $timeout,
+                );
+            });
         } catch (Throwable) {
             return $this->decision($evidence, false, $status, 'provider_failure');
         }

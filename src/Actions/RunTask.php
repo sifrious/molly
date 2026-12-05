@@ -8,6 +8,7 @@ use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Execution\Sandbox;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
@@ -160,8 +161,10 @@ class RunTask
             $this->record($workspace->path, LifecycleEventType::AgentStarted, $taskId, $run->id);
             $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.(config('molly.agent', 'ollama') === 'amp' ? 'Amp' : 'Ollama'));
             $generationStarted = hrtime(true);
+            $stage = $allowTestEdits ? 'test_authoring' : ($previousAttempt === null ? 'generation' : 'repair');
+            $report['inference_expected'] = [$stage];
             try {
-                $proposal = $this->generate->handle($run->prompt, $before, $testPath, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray());
+                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray()));
             } finally {
                 $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000));
                 $run->update(['report' => $report]);
@@ -191,6 +194,7 @@ class RunTask
                 throw new RuntimeException('PARALLEL_CONFIG_INVALID: Set molly.parallel_checks to true or false.');
             }
 
+            $report['inference_expected'][] = 'review';
             $this->record($workspace->path, LifecycleEventType::VerificationStarted, $taskId, $run->id);
             if (config('molly.parallel_checks', true)) {
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Running Pest and Tarpit review in parallel');
@@ -209,7 +213,7 @@ class RunTask
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = $this->review->handle($run->prompt, $before, $after);
+                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after));
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);
@@ -265,11 +269,12 @@ class RunTask
         $report['completion_blockers'] = $decision['blockers'];
         $this->recordWorktreeDiff($report, $workspace, $run->id);
         $report['verification_receipts'] = $this->receipts->handle($workspace->path, $run->id, $report);
-        $classification = $this->classify->handle([
+        $report['inference_expected'][] = 'classification';
+        $classification = InferenceTrace::within(storage_path('molly/'.$run->id.'/inference'), 'classification', fn () => $this->classify->handle([
             'run_id' => $run->id,
             'verification' => $report['verification'] ?? [],
             'review' => $report['review'] ?? [],
-        ]);
+        ]));
         $report['classification'] = [...$classification->toArray(), 'advisory' => true];
         $this->recordSnapshot($report, $workspace, $before, $after);
         if (! $decision['completed']) {
@@ -340,6 +345,9 @@ class RunTask
      */
     private function recordTrace(Run $run, array &$report): void
     {
+        $expected = $report['inference_expected'] ?? [];
+        unset($report['inference_expected']);
+        $report['inference'] = ['run_id' => $run->id, ...InferenceTrace::report(storage_path('molly/'.$run->id.'/inference'), $expected)];
         if (! is_array($report['verification'] ?? null)) {
             $report['verification'] = [
                 'status' => 'not_run',
