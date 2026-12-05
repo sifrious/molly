@@ -11,8 +11,8 @@ use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 use RuntimeException;
 use Sifrious\Molly\Hardware\HardwareProbe;
-use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Inference\InferenceAttempt;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
 use Throwable;
 use TypeError;
@@ -101,14 +101,15 @@ class LocalOllama
 
         $facts = $this->probe->memoryFacts();
         $loaded = $this->listed($facts['ollama']['loaded_models'], $model);
+        $installed = $this->listed($facts['ollama']['installed_models'], $model);
+        $available = $facts['memory']['available_bytes'];
+        $available = $available['status'] === 'measured' && is_int($available['value'] ?? null) ? $available['value'] : null;
+        InferenceTrace::modelFacts($model, $loaded, $installed, $available);
         if (is_array($loaded)) {
             return ['status' => 'loaded', 'message' => 'Ollama already holds '.$model.' in memory, so using it needs no new memory.'];
         }
 
-        $installed = $this->listed($facts['ollama']['installed_models'], $model);
         $size = is_array($installed) && is_int($installed['size_bytes'] ?? null) ? $installed['size_bytes'] : null;
-        $available = $facts['memory']['available_bytes'];
-        $available = $available['status'] === 'measured' && is_int($available['value'] ?? null) ? $available['value'] : null;
         $unknown = match (true) {
             $available === null => 'the available memory is unknown',
             $size === null => 'Ollama did not report the size of '.$model,
