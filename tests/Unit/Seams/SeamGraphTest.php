@@ -157,12 +157,27 @@ it('gives every node an evidence value from the documented set', function () {
 it('projects only attempts from a rejected snapshot and leaves completion and actions unknown', function () {
     $revision = seamGraphRevision([], []);
     $revision['inspection'] = null;
-    $revision['attempts'] = [['id' => 'run-1', 'status' => 'completed', 'report' => []]];
+    $revision['attempts'] = [['id' => 'run-1', 'status' => 'completed', 'report' => ['review' => ['checks' => [],
+        'findings' => [['code' => 'B', 'path' => 'app/Ready.php', 'line' => 3, 'problem' => 'p']]]]]];
     $revision['attempts_total'] = 1;
     $graph = SeamGraph::project(seamGraphInput(['revision' => $revision]));
 
     expect($graph['coverage']['relations'])->toMatchArray(['verifies' => 'not_projected', 'targets' => 'not_projected', 'attempt_of' => 'computed', 'reported_by' => 'computed'])
         ->and($graph['freshness'])->toMatchArray(['status' => 'stale', 'reason' => 'SNAPSHOT_DIGEST_MISMATCH'])
         ->and(seamGraphMeta($graph, 'revision', 'rev-1'))->toMatchArray(['snapshot' => 'rejected', 'completed' => null, 'blockers' => null, 'allowed_actions' => null, 'next_step' => null])
-        ->and(seamGraphNodes($graph, 'attempt'))->toHaveKey('run-1');
+        ->and(seamGraphNodes($graph, 'attempt'))->toHaveKey('run-1')
+        // The finding names a real file, but a rejected snapshot cannot say which files the revision has.
+        ->and(seamGraphNodes($graph, 'finding')['run-1:0']['metadata'])->toMatchArray(['reference' => 'rejected', 'reason' => 'revision_files_unknown']);
+});
+
+it('keeps behavior cases in the order the contract lists them', function () {
+    $revision = seamGraphRevision([], []);
+    $case = $revision['contract']['cases'][0];
+    $revision['contract']['cases'] = [[...$case, 'id' => 'zeta'], [...$case, 'id' => 'ok'], [...$case, 'id' => 'alpha']];
+    $revision['contract']['negative_control']['case_id'] = 'ok';
+    $graph = SeamGraph::project(seamGraphInput(['revision' => $revision]));
+    $positions = array_column(array_column(seamGraphNodes($graph, 'case'), 'metadata'), 'position', 'case_id');
+    ksort($positions);
+
+    expect($positions)->toBe(['alpha' => 2, 'ok' => 1, 'zeta' => 0]);
 });

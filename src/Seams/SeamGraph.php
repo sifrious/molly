@@ -210,7 +210,7 @@ final class SeamGraph
             'historical_red' => $input['results']['pre']['expected']['historical_red'] ?? null, 'evidence' => 'observed',
         ]);
         if ($inspection === null) {
-            return [['snapshot' => 'rejected', 'steps' => 0, 'states' => [], ...$this->attempts($input['attempts'], $input['attempts_total'], [], $node, [])], $freshness];
+            return [['snapshot' => 'rejected', 'steps' => 0, 'states' => [], ...$this->attempts($input['attempts'], $input['attempts_total'], [], $node, null)], $freshness];
         }
         if (isset($packs[$row['seam_id']])) {
             $this->records->edge('instance_of', $node, $packs[$row['seam_id']]['node'], [$source],
@@ -261,9 +261,9 @@ final class SeamGraph
     private function cases(string $revision, array $contract, string $test, string $parent, array $sources): array
     {
         $cases = [];
-        foreach ($contract['cases'] as $case) {
+        foreach (array_values($contract['cases']) as $position => $case) {
             $cases[$case['id']] = $this->records->node('case', $revision.':'.$case['id'], $case['description'], $sources, [
-                'case_id' => $case['id'], 'request' => array_diff_key($case, array_flip(['id', 'description', 'expected', 'before'])),
+                'case_id' => $case['id'], 'position' => $position, 'request' => array_diff_key($case, array_flip(['id', 'description', 'expected', 'before'])),
                 'expected' => $case['expected'], 'before' => $case['before'], 'evidence' => 'declared']);
             $this->records->edge('contains', $parent, $cases[$case['id']], $sources, ['evidence' => 'declared']);
             $this->records->edge('verifies', $test, $cases[$case['id']], $sources, ['evidence' => 'declared']);
@@ -294,8 +294,9 @@ final class SeamGraph
     /**
      * @param  list<array>  $attempts  Newest first, so both caps keep the latest attempts and findings.
      * @param  int  $total  How many attempts the task has, so truncation is stated rather than inferred.
+     * @param  array|null  $files  The revision's file nodes by path, or null when a rejected snapshot leaves them unknown.
      */
-    private function attempts(array $attempts, int $total, array $steps, string $revision, array $files): array
+    private function attempts(array $attempts, int $total, array $steps, string $revision, ?array $files): array
     {
         $kept = array_values(array_slice($attempts, 0, self::MAX_ATTEMPTS));
         $counts = ['attempts' => 0, 'attempts_truncated' => $total > count($kept), 'reviews' => 0,
@@ -313,13 +314,13 @@ final class SeamGraph
             $this->records->edge('attempt_of', $node, $step !== null && isset($steps[$step]) ? $steps[$step] : $revision, [$source], ['evidence' => 'observed']);
             $counts['attempts']++;
             $counts['reviews'] += $review === null ? 0 : 1;
-            foreach (is_array($review['findings'] ?? null) ? $review['findings'] : [] as $index => $finding) {
+            foreach (is_array($review['findings'] ?? null) ? $review['findings'] : [] as $position => $finding) {
                 if ($counts['findings'] >= self::MAX_FINDINGS) {
                     $counts['findings_truncated'] = true;
                     break;
                 }
                 $counts['findings']++;
-                $counts['rejected_findings'] += $this->finding($attempt['id'].':'.$index, is_array($finding) ? $finding : [], $node, $files, [$source]) ? 0 : 1;
+                $counts['rejected_findings'] += $this->finding($attempt['id'].':'.$position, is_array($finding) ? $finding : [], $node, $files, [$source]) ? 0 : 1;
             }
         }
 
@@ -344,12 +345,13 @@ final class SeamGraph
     }
 
     /** Link a model finding to a file only when it names a file in the revision scope and a positive line. */
-    private function finding(string $key, array $finding, string $attempt, array $files, array $sources): bool
+    private function finding(string $key, array $finding, string $attempt, ?array $files, array $sources): bool
     {
         $path = self::text($finding['path'] ?? null);
         $line = $finding['line'] ?? null;
         $code = in_array($finding['code'] ?? null, range('A', 'G'), true) ? $finding['code'] : null;
         $reason = match (true) {
+            $files === null => 'revision_files_unknown',
             $path === null || ! isset($files[$path]) => 'path_outside_revision_scope',
             ! is_int($line) || $line < 1 => 'line_invalid',
             $code === null => 'code_invalid',
