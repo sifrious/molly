@@ -127,6 +127,10 @@ fn unknown_capability_is_unsupported_not_ok() {
     assert_eq!(result["status"], "unsupported");
     assert_eq!(result["output"], Value::Null);
     assert_eq!(result["error"]["code"], "capability_unsupported");
+    assert!(
+        !result.to_string().contains("tarpit.f"),
+        "the caller's capability id is not echoed: {result}"
+    );
 }
 
 #[test]
@@ -292,9 +296,11 @@ fn every_redaction_case_matches_php_through_the_contract() {
             assert_eq!(result["output"], Value::Null, "{name}");
         } else {
             assert_eq!(code, Some(0), "{name}: {result}");
+            // A "superset" case deliberately redacts more than the PHP that made the corpus.
+            let wanted = case.get("rust_expected").unwrap_or(&case["expected"]);
             assert_eq!(
                 result["output"]["value"].to_string(),
-                case["expected"].to_string(),
+                wanted.to_string(),
                 "{name}"
             );
         }
