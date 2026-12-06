@@ -87,6 +87,15 @@ return [
         'timeout' => 30,
         'instructions' => 'Which next action does this task and its test and review evidence support?',
     ],
+    /*
+     | The optional Rust core. Null keeps every capability in PHP. Set MOLLY_RUST_CORE to the
+     | molly-core binary (cargo install --path crates/molly-core) to let Molly ask it first.
+     | A missing, old, slow or failing binary falls back to PHP. Timeout is seconds per call.
+     */
+    'rust_core' => [
+        'binary' => env('MOLLY_RUST_CORE'),
+        'timeout' => 10,
+    ],
     'ui' => [
         'enabled' => env('MOLLY_UI_ENABLED', false),
         'prefix' => 'molly',

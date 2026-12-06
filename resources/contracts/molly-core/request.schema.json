@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-core/request.schema.json",
+  "title": "molly-core/1 request",
+  "description": "One request envelope, written to the stdin of `molly-core call`.",
+  "type": "object",
+  "required": ["contract", "capability", "input"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": "molly-core/1" },
+    "capability": { "type": "string", "minLength": 1 },
+    "input": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "capability": { "const": "clever.line-count" } }, "required": ["capability"] },
+      "then": {
+        "properties": {
+          "input": {
+            "type": "object",
+            "required": ["profile", "contents_base64"],
+            "additionalProperties": false,
+            "properties": {
+              "profile": { "type": "string", "minLength": 1 },
+              "contents_base64": { "type": "string", "pattern": "^[A-Za-z0-9+/]*={0,2}$" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
