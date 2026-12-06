@@ -34,3 +34,11 @@
 /resources/models/* -text
 # molly:seam coverage compares the seam catalogue's Git blob hash with its exact bytes.
 /resources/seams/catalogue.json -text
+# The Rust parity corpus tests exact bytes, including CR, CRLF and invalid UTF-8.
+/resources/parity/** -text
+# The Rust core is built from a clone; the Composer package does not ship it.
+/Cargo.toml export-ignore
+/Cargo.lock export-ignore
+/crates export-ignore
+/scripts export-ignore
+/resources/parity export-ignore

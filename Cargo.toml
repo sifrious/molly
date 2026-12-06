@@ -1,0 +1,23 @@
+# Molly's Rust core. The Laravel package in src/ does not need it; see docs/rust/rebuild-plan.md.
+[workspace]
+resolver = "3"
+members = ["crates/molly-complexity", "crates/molly-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/sifrious/molly"
+publish = false
+rust-version = "1.85"
+
+[workspace.dependencies]
+molly-complexity = { path = "crates/molly-complexity" }
+serde_json = "1"
+sha2 = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
