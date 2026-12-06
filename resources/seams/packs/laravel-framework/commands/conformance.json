@@ -1,0 +1,293 @@
+{
+    "schema_version": 1,
+    "source_guide_id": "MME-6444",
+    "decided_in": "MME-9410",
+    "contract": {
+        "schema_version": 1,
+        "name": "Readiness",
+        "symbol": "App\\Console\\ReadyCommand",
+        "path": "app/Console/ReadyCommand.php",
+        "target_state": "existing",
+        "test_path": "tests/Feature/ReadinessTest.php",
+        "production_paths": [
+            "app/Console/ReadyCommand.php"
+        ],
+        "accepted_state": {},
+        "fixtures": [],
+        "cases": [
+            {
+                "id": "ready",
+                "description": "reports readiness",
+                "command": "readiness:check",
+                "arguments": {},
+                "expected": {
+                    "output": "Ready",
+                    "exit": 0
+                },
+                "before": {
+                    "output": "Not ready",
+                    "exit": 1
+                }
+            }
+        ],
+        "negative_control": {
+            "path": "app/Console/ReadyCommand.php",
+            "find": "'Ready'",
+            "replace": "'Not ready'",
+            "case_id": "ready"
+        }
+    },
+    "invariants": [
+        {
+            "id": "registered-command",
+            "statement": "Each case runs the command by name through the application's command registration and argument parser. Calling the handler directly does not count."
+        },
+        {
+            "id": "exact-exit",
+            "statement": "The exit status equals expected.exit."
+        },
+        {
+            "id": "output-line",
+            "statement": "Standard output contains a line exactly equal to expected.output."
+        },
+        {
+            "id": "separate-process",
+            "statement": "The command runs as its own operating system process, started from the built program."
+        },
+        {
+            "id": "baseline-assertion-failure",
+            "statement": "Before implementation the registered command exits with before.exit and prints before.output, and the case fails by assertion, not by a missing command, bad option or bootstrap error."
+        },
+        {
+            "id": "targeted-sensitivity",
+            "statement": "In a copy where every case passes, applying the negative control makes its named case fail by assertion."
+        }
+    ],
+    "variants": [
+        {
+            "id": "php:laravel-13:pest",
+            "language": "php",
+            "framework": "laravel/framework",
+            "status": "PASS",
+            "revision": {
+                "pack": "laravel-framework/commands",
+                "pack_version": "1.0.0",
+                "pack_sha256": "c819097937e44fc7e3e7e0a65abe6b225fde36a252201b760e97c064d8b9ffe7",
+                "contract_sha256": "cc309c5a215a26d92a8fc1bb4db4f743aec19dd1a0e8230e62fd1f970946dc08",
+                "packages": {
+                    "laravel/framework": "v13.44.1",
+                    "orchestra/testbench": "v11.3.0",
+                    "pestphp/pest": "v4.7.8",
+                    "phpunit/phpunit": "12.5.33"
+                }
+            },
+            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+            "exit_code": 0,
+            "artifact_sha256": "a5c3ba24978fcfde8fbca594133f8436fc29aabf5b1fe77e61b323d2e02bb5f9",
+            "invariants": [
+                "registered-command",
+                "exact-exit",
+                "output-line",
+                "baseline-assertion-failure",
+                "targeted-sensitivity"
+            ],
+            "steps": [
+                {
+                    "step": "harness",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": [
+                        {
+                            "command": "php -l tests/Feature/ReadinessTest.php",
+                            "exit_code": 0,
+                            "failed": []
+                        }
+                    ]
+                },
+                {
+                    "step": "pre",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": "missing_behavior",
+                    "processes": [
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 1,
+                            "failed": [
+                                {
+                                    "test": "it seam ready: reports readiness",
+                                    "kind": "failure",
+                                    "message": "Expected status code 0 but received 1."
+                                }
+                            ]
+                        },
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/MollyBaseline{attempt}Test.php",
+                            "exit_code": 0,
+                            "failed": []
+                        }
+                    ]
+                },
+                {
+                    "step": "lock",
+                    "state": "REVIEW_REQUIRED",
+                    "error": "HUMAN_APPROVAL_REQUIRED",
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "lock",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "implementation",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "post",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": [
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 0,
+                            "failed": []
+                        }
+                    ]
+                },
+                {
+                    "step": "sensitivity",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": "missing_behavior",
+                    "processes": [
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 0,
+                            "failed": []
+                        },
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 1,
+                            "failed": [
+                                {
+                                    "test": "it seam ready: reports readiness",
+                                    "kind": "failure",
+                                    "message": "Output \"Ready\" was not printed."
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "step": "cleanup",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "handoff",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                }
+            ],
+            "blocker": null,
+            "limitation": "Artisan runs the command in the test process through the console kernel of an Orchestra Testbench application, not as a separate php artisan process."
+        },
+        {
+            "id": "php:laravel-12:pest",
+            "language": "php",
+            "framework": "laravel/framework",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "Missing dependency: Molly's composer.lock installs one laravel/framework release, a 13.x version, and the commands fixture runs against that vendor directory. No Laravel 12 lock exists to run the same cases against.",
+            "limitation": "The pack accepts ^12.0 || ^13.0, but only Laravel 13 has been executed."
+        },
+        {
+            "id": "rust:clap",
+            "language": "rust",
+            "framework": "clap",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no cargo or rustc on PATH. rustc and cargo 1.100.1 exist under ~/.rustup/toolchains/stable-aarch64-apple-darwin, and the local crate cache holds axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10, but this slice was not approved to use them. Probe: command -v cargo.",
+            "limitation": "Planned: a clap binary with a readiness:check subcommand, started as a process from cargo test --locked. Not executed."
+        },
+        {
+            "id": "rust:laravel-rust",
+            "language": "rust",
+            "framework": "laravel-rust",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no cargo or rustc on PATH. rustc and cargo 1.100.1 exist under ~/.rustup/toolchains/stable-aarch64-apple-darwin, and the local crate cache holds axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10, but this slice was not approved to use them. Probe: command -v cargo. laravel-rust 0.2.0 requires Rust 1.99 or later.",
+            "limitation": "Evaluated from public documentation only: laravel-rust 0.2.0 commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. Not executed."
+        },
+        {
+            "id": "go:cli:os-exec",
+            "language": "go",
+            "framework": "go-cli",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no Go toolchain: go is not on PATH and the Homebrew go formula (1.27.4) is not installed. Probe: command -v go.",
+            "limitation": "Planned: a Go program using the standard flag package, built once in TestMain and started per case with os/exec, run by go test. Not executed."
+        },
+        {
+            "id": "go:laravel-go",
+            "language": "go",
+            "framework": "go.laravel.com",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no Go toolchain: go is not on PATH and the Homebrew go formula (1.27.4) is not installed. Probe: command -v go. go.laravel.com v0.2.0 declares go 1.27.",
+            "limitation": "Evaluated from public documentation only: go.laravel.com v0.2.0 commands parse options with a flag.FlagSet, and client.Command runs them in the test process with AssertExitCode and AssertOutputContains, a substring check rather than an exact line. Not executed."
+        },
+        {
+            "id": "java:cli:process",
+            "language": "java",
+            "framework": "java-cli",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 java on PATH was the macOS stub with no registered runtime. Homebrew openjdk 27.0.1.1 is installed keg-only, mvn and gradle are not on PATH, and no Spring Framework artifacts are cached. Probe: command -v mvn.",
+            "limitation": "Planned: a main class started with ProcessBuilder from a JUnit dynamic test per case. Not executed."
+        }
+    ]
+}
