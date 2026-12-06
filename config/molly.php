@@ -61,6 +61,14 @@ return [
     'knowledge' => [
         'database' => env('MOLLY_KNOWLEDGE_DATABASE', '.molly/knowledge.sqlite'),
     ],
+    /*
+     | Tuitor keeps each pack version a learner starts in <TUITOR_HOME>/packs/<pack_id>/<version>/,
+     | and TUITOR_HOME defaults to ~/.tuitor. molly:lesson reads that folder to check the lessons it
+     | names. Molly lists version folders and hashes files there; it never decodes a pack file.
+     */
+    'tuitor' => [
+        'packs' => env('MOLLY_TUITOR_PACKS') ?? (env('TUITOR_HOME') ?? rtrim((string) env('HOME'), '/').'/.tuitor').'/packs',
+    ],
     'preview' => [
         'command' => env('MOLLY_PREVIEW_COMMAND'),
         'url' => env('MOLLY_PREVIEW_URL'),

@@ -307,3 +307,12 @@ Pack operations take `--seam=PACKAGE/SEAM`. Validation and planning take `--cont
 `graph` is read-only. It takes `--workspace` and an optional `--revision=ID`, and prints the [seam graph](../seams.md#seam-graph). Without `--json` it prints a short summary.
 
 Acknowledgement requires `--candidate-digest`, `--evidence-digest` and `--recipient`, in addition to revision and digest. Human test locking still uses `molly:lock-test TASK --approve`. MCP cannot approve it. See [Editable seam instructions](../seams.md) for the executable example and resource templates.
+
+## Tuitor lessons
+
+| Command | What it does |
+| --- | --- |
+| `molly:lesson [SUBJECT] [--json]` | Names the Tuitor lesson for a Tarpit check from `A` to `G` or a catalogue seam ID such as `MME-6461`, and checks it against the local Tuitor packs. Without a subject it lists every entry. |
+| `molly:lesson --revision=ID --finding=KEY [--workspace=PATH] [--json]` | Names the lessons for one saved Tarpit finding: its code and the seam its revision implements. |
+
+The command reads only pack folder names and file hashes, sends nothing, and exits 0 when Tuitor is not installed. See [Tuitor lessons](../lessons.md).
