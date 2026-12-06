@@ -1,7 +1,15 @@
 # Molly's Rust core. The Laravel package in src/ does not need it; see docs/rust/rebuild-plan.md.
 [workspace]
 resolver = "3"
-members = ["crates/molly-complexity", "crates/molly-core", "crates/molly-redaction"]
+members = [
+    "crates/molly-complexity",
+    "crates/molly-core",
+    "crates/molly-redaction",
+    "crates/molly-run",
+    "crates/molly-verify",
+]
+# Fixture repos are standalone crates copied into temporary repos, never built here.
+exclude = ["crates/molly-run/fixtures"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,11 +22,16 @@ rust-version = "1.85"
 [workspace.dependencies]
 molly-complexity = { path = "crates/molly-complexity" }
 molly-redaction = { path = "crates/molly-redaction" }
+molly-run = { path = "crates/molly-run" }
+molly-verify = { path = "crates/molly-verify" }
 base64 = "0.23"
 jsonschema = { version = "0.64", default-features = false }
 regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+ureq = { version = "2", default-features = false, features = ["json"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
