@@ -2,7 +2,7 @@
 
 Molly can generate and verify tests for stateless JSON controllers and non-interactive Artisan commands. Both use the same saved planning review, protected-test lock, completion policy and receipt store. A coordinating model can choose cases and propose implementation changes. Only application actions record verification results.
 
-The initial executable packs cover `laravel-framework/controllers` and `laravel-framework/commands` on Laravel 12 or 13. `resources/seams/catalogue.json` retains all 155 source guides and their 465 implementation issues, including their fixture and failure guidance. The other 153 adapters are pending. A catalogue entry does not mean that its generator or platform checks have run.
+The initial executable packs cover `laravel-framework/controllers` and `laravel-framework/commands` on Laravel 12 or 13. `resources/seams/catalogue.json` retains all 155 source guides and their 465 implementation issues, including their fixture and failure guidance. The other 153 adapters are pending. A catalogue entry does not mean that its generator or platform checks have run. The [coverage matrix](#coverage-matrix) extends each entry to Rust, Go and Java without claiming an equivalent.
 
 ## Publish and inspect
 
@@ -114,7 +114,7 @@ Only the final report with `completed: true` establishes completion of this seam
 
 Start the existing local server with `php artisan mcp:start molly`. A compatible host must support stdio MCP tools with structured results, resources and prompts, and persist the revision ID, digest and request key between requests. Model tool support comes from the host. No provider SDK or provider credential is required by the seam actions.
 
-The read-only `molly_seam_read` tool exposes `list`, `inspect`, `compare`, `validate`, `preview`, `status`, `report` and `graph`. It refuses mutations server-side. Hosts can allow it independently of the mutating tool.
+The read-only `molly_seam_read` tool exposes `list`, `inspect`, `compare`, `validate`, `preview`, `status`, `report`, `graph` and `coverage`. It refuses mutations server-side. Hosts can allow it independently of the mutating tool.
 
 The `molly_seam` tool accepts these `operation` values:
 
@@ -127,6 +127,7 @@ The `molly_seam` tool accepts these `operation` values:
 | `status`, `report` | Results, artifact references, blockers and allowed next actions |
 | `cancel`, `resume` | Cancellation request or recovery of the active attempt |
 | `acknowledge` | Receipt of the exact handoff identities |
+| `graph`, `coverage` | Read-only seam graph and cross-language coverage matrix |
 
 Fields use underscores in MCP and hyphenated CLI options. CLI `--contract` reads a JSON file; MCP `contract` is the JSON object. The resource templates are `molly://seams/{package}/{seam}` and `molly://seam-runs/{revision}`. The `seam-instructions-prompt` prompt takes `revision` and reads its frozen instructions and contract.
 
@@ -168,6 +169,89 @@ No heuristic analyzer feeds the graph yet. `coverage.relations` marks each relat
 To open the Tuitor lesson for a finding, pass its key to `molly:lesson`; see [Lessons from a finding](lessons.md#lessons-from-a-finding).
 
 `digest` is the SHA-256 of the rest of the result, so any visible change changes it. Molly does not cache the graph. The projection reads the newest 200 attempts, counts the task's runs to report `attempts_truncated`, keeps the newest 500 findings, and has no cancellation of its own. Listing workspace files through `git ls-files` stops after 30 seconds; hashing those files and the saved artifacts has no time limit.
+
+## Coverage matrix
+
+`coverage` projects every catalogue row into one cell per language: PHP, Rust, Go and Java. The 155 rows produce 620 cells. It reads `resources/seams/catalogue.json`, `resources/seams/coverage.json` and the bundled pack manifests, writes nothing and makes no model call. The command exits 1 when any check fails.
+
+```bash
+php artisan molly:seam coverage
+php artisan molly:seam coverage --json
+php artisan molly:seam coverage --json --seam=MME-6433
+php artisan molly:seam coverage --json --family=routing-validation-auth
+```
+
+By default the result holds `status`, `catalogue`, `checks`, `counts`, `families` and `queues`, about 28 KB of JSON for the bundled catalogue. `--seam` takes a catalogue ID and `--family` a family ID; either adds `filter`, the matching catalogue rows under `seams`, and their cells under `cells`. Both together return the rows that match both; when none does, the lists are empty and the summary says so. The `molly_seam_read` MCP tool takes the same `seam` and `family` arguments and returns the same JSON as `--json` for the same arguments. `digest` covers the whole projection, so every view of one catalogue and coverage file has the same digest.
+
+The catalogue stays the only list of seams. `coverage.json` stores only what a person or a cited source decided:
+
+| Key | What it records |
+| --- | --- |
+| `catalogue` | The catalogue's `sha256` (the seam graph's catalogue source digest) and Git `blob` hash the file was reviewed against, and the `commit` it was read from. Molly checks `sha256` and `blob`. It cannot check `commit` offline, so the result labels it `commit_checked: false`. |
+| `default_owner` | The issue that owns every Rust, Go and Java cell nobody has adjudicated: MME-9411, which expands variants family by family. |
+| `families` | The seven behavior family IDs and their names. |
+| `platforms` | The target platforms of each catalogue package. Every row of a package shares them. |
+| `seams` | For each catalogue ID: its families, primary first, and `row_sha256`, the digest of the catalogue fields the families were decided against. |
+| `cells` | Explicit adjudications for one seam and language, each with an owner issue, the issue it was decided in, and the row digest it was recorded against. |
+
+`row_sha256` and `recorded_against` hash only `source_guide_id`, `name`, `labels`, `upstream_test` and `fixtures_and_cases`, with keys sorted at every depth. `fixtures_and_cases` is included because the family assignments and the `MME-6540/php` adjudication were read from it. Recording a result changes `verification_state` and `availability`, which no decision depends on, so it does not mark a decision stale. The whole-catalogue `sha256` still changes.
+
+Everything else is derived. A PHP cell is `native` when the catalogue pins a PHP upstream test for the row. Its owner is the row's parent issue, and its implementation and verification states are the row's `availability` and `verification_state`. When a bundled pack implements the row, `variant.pack` names it and `variant.version` is the pack's package constraint, such as `^12.0 || ^13.0`. Otherwise `variant.version` is the commit the upstream test is pinned to. The upstream test stays the reference either way. When the pinned test is not a PHP file, as for Mix and Sail, the PHP cell is `unknown`. A Rust, Go or Java cell without an adjudication is `unknown`, owned by `default_owner`, with the evidence gap `No upstream Rust reference is recorded.` Molly does not infer an equivalent from the PHP behavior or from a name.
+
+Only the catalogue's prose can say a pinned PHP test is not executable, so that case is a stored adjudication. `MME-6540/php` (SuperNative Accessibility) is `unknown` and quotes the catalogue's evidence gap: the pinned `AccessibilityTest.php` holds imports, comments and a helper, with no executable test.
+
+| Cell field | Meaning |
+| --- | --- |
+| `families` | Behavior family IDs, primary first. A seam can belong to several families, and a family holds many seams. |
+| `disposition` | `native`, `composed`, `partial`, `no_equivalent`, `not_applicable` or `unknown`. |
+| `mapping` | `mapped` once a disposition other than `unknown` is recorded, `candidate` when an adjudication names a variant without deciding the disposition, otherwise `unmapped`. |
+| `implementation` | For PHP, the catalogue's `executable` or `pending_adapter`. Other languages are `not_implemented` until an adapter exists. |
+| `verification` | For PHP, the catalogue's `verification_state`. Other languages are `NOT_RUN`. |
+| `owner` | The Linear issue that owns the cell. Molly never names a person. |
+| `rationale` | Why the cell has its disposition. |
+| `variant` | Language, framework, runtime, version, platforms and bundled pack, kept as separate fields, or null when no variant is named. |
+| `native_capability` | The construct in that framework that carries the behavior, or null. |
+| `upstream_reference`, `evidence_gap` | The cited source, and what is still missing. |
+| `recorded_against`, `stale` | The row digest the decision was made against, and whether those fields have changed since. |
+| `next_action`, `tracked_by` | The next step and the issue that already tracks it. |
+
+Every cell has a version, an upstream reference and a native capability, or an `evidence_gap` that says what is missing. An adjudication that claims `native`, `composed` or `partial` must also cite an `upstream_reference` and name a variant. The first adjudications record the candidate reference adapters MME-9408 and MME-9410 name for controllers and commands: Axum, net/http, Spring MVC and Clap. Their disposition stays `unknown` until a shared case runs against them. `molly:seam graph` still decides whether a PHP pack can execute in a given application; the matrix repeats what the catalogue declares.
+
+The families are:
+
+| ID | Name |
+| --- | --- |
+| `routing-validation-auth` | Routing, validation and auth |
+| `di-domain-actions` | Dependency injection and domain actions |
+| `persistence-transactions` | Persistence and transactions |
+| `async-queues-workflows` | Asynchronous work, queues and workflows |
+| `io-cache-config` | I/O, cache and configuration |
+| `ui-native-admin` | UI, native and admin |
+| `tooling-operations-providers` | Developer tooling, operations and providers |
+
+`families` in the result lists each family's seams, how many seams it is primary for, and the IDs of the variants its cells use, so one Laravel release maps to every family it serves.
+
+### Coverage checks
+
+Each check reports `pass` or `fail` with findings that name the ID, the reason, and the expected and observed values. `status` is `pass` only when all five pass.
+
+| Check | Fails when |
+| --- | --- |
+| `omissions` | A catalogue row has no seam adjudication, a catalogue package has no platform entry, or an adjudication lists no family or platform. |
+| `duplicate_ids` | A catalogue ID, seam, cell, family or package entry repeats, or a family or platform list repeats a value. |
+| `drift` | A seam, cell, platform entry or bundled pack names a catalogue ID or package that no longer exists; a bundled pack names a row of another package (`pack_package_mismatch`); a family has no seam; or the catalogue's `sha256` or Git `blob` differs from the frozen value. A renamed ID shows as the old ID here and the new ID under `omissions`. |
+| `unsupported_values` | A catalogue row lacks a field the projection reads, or its `availability` or `verification_state` is outside the supported values. A platform, language, disposition or family is unsupported; `any` is listed with another platform; an owner or `decided_in` is not an issue ID; a stored cell lacks a field; a claim has no upstream reference or variant; or a cell has no evidence gap while its version, reference or native capability is missing. |
+| `stale_evidence` | A seam or cell adjudication was recorded against row fields that have changed since. |
+
+A refused value is never used. A refused catalogue row is not projected. A refused cell adjudication leaves its cell as a missing adjudication would, and a refused family or platform list leaves the seam or package with none. `tests/Feature/SeamCoverageTest.php` runs the checks against the bundled files, so a catalogue edit without a reviewed coverage update fails the suite.
+
+The `blob` check hashes the exact bytes of `catalogue.json`, so reformatting the file fails it even when no value changed. `.gitattributes` marks the file `-text`, so a checkout with `core.autocrlf=true` keeps its LF line endings. After a reviewed catalogue change, refreeze every field of `catalogue`: `sha256` and `blob` to the `observed` values the drift findings print, and `commit` to the commit you reviewed. Then review each changed row's families and cells and set its `row_sha256` and `recorded_against` to the `observed` digest of its stale finding. The stale finding exists so that a catalogue edit cannot quietly carry old decisions.
+
+### Work queues
+
+`queues` groups every cell that still needs work by its primary family and language, so each open cell appears once, by ID. `actions` counts the queue's cells by next action: `review` for stale evidence, `adjudicate` for an `unknown` disposition, `implement` for a claimed variant without an executable adapter, and `verify` when the adapter exists and verification has not run. A cell is closed only when it is adjudicated as `no_equivalent` or `not_applicable` under an owner issue, or when it is claimed, executable and verified.
+
+`issues` counts the queue's cells by the issue that already tracks them: the catalogue's generator, verification or parent issue for a derived PHP cell, and the cell's owner otherwise. `untracked` counts cells no issue covers; it appears only when `default_owner` is refused. Read a queue's cells with `--seam` or `--family` before creating any issue, and create at most one per queue rather than one per cell.
 
 ## Frozen revisions and extensions
 
