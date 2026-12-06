@@ -36,14 +36,23 @@ final class InstructionPacks
         return sha1('blob '.strlen($bytes)."\0".$bytes);
     }
 
-    /** @return list<array{id: string, source_guide_id: string, package: string, versions: string}> The bundled pack manifests. */
+    /**
+     * The bundled pack manifests, each with its pack digest and, when the pack ships one, its conformance.json: the shared
+     * cases every language variant runs and the recorded result of each variant. Molly reads conformance only from the
+     * bundled pack, never from an application override.
+     *
+     * @return list<array{id: string, source_guide_id: string, package: string, versions: string, digest: string, conformance: ?array}>
+     */
     public function bundledManifests(): array
     {
         return array_map(function (string $path): array {
-            $manifest = $this->files->json($this->files->read(dirname($path), 'manifest.json'), $path);
+            $root = dirname($path);
+            $pack = $this->load($root, basename(dirname($root)).'/'.basename($root), 'INSTRUCTION_PACK_INVALID');
+            $manifest = $pack['manifest'];
 
             return ['id' => $manifest['seam_id'], 'source_guide_id' => $manifest['source_guide_id'],
-                'package' => $manifest['package']['name'], 'versions' => $manifest['package']['versions']];
+                'package' => $manifest['package']['name'], 'versions' => $manifest['package']['versions'], 'digest' => $pack['digest'],
+                'conformance' => is_file($root.'/conformance.json') ? $this->files->json($this->files->read($root, 'conformance.json'), $root.'/conformance.json') : null];
         }, glob($this->bundledPath().'/*/*/manifest.json') ?: []);
     }
 
