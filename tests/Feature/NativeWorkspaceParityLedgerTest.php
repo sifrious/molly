@@ -6,7 +6,8 @@ use Symfony\Component\Process\Process;
  * docs/native-workspace/parity-ledger.json records what Molly, Bloom, Rex and Solo each offer for
  * the capabilities MME-9403 names. parityLedgerProblems() holds the ledger to its rules and reads
  * nothing but the ledger. parityLedgerGitProblems() reads each cited path, absence, test and
- * receipt at its pinned commit, and runs only in a checkout that holds that commit.
+ * receipt at its pinned commit. Those tests skip only where the checkout is not a git repository
+ * or is a shallow clone without the pinned commit.
  */
 
 function parityLedgerRoot(): string
@@ -142,6 +143,16 @@ function parityLedgerProblems(array $ledger): array
         array_push($problems, ...parityLedgerCapabilityProblems($ledger, $capability));
     }
 
+    $outputs = [];
+    foreach ($ledger['capabilities'] ?? [] as $capability) {
+        foreach (is_array($capability['receipts'] ?? null) ? $capability['receipts'] : [] as $receipt) {
+            $outputs[] = is_array($receipt) ? (string) ($receipt['output'] ?? '') : '';
+        }
+    }
+    foreach (array_keys(array_filter(array_count_values($outputs), fn (int $count): bool => $count > 1)) as $output) {
+        $problems[] = "{$output} is the output of more than one receipt";
+    }
+
     return $problems;
 }
 
@@ -245,7 +256,8 @@ function parityLedgerSourceProblems(array $ledger, string $where, mixed $sources
 
 /**
  * A receipt is the only way a capability claims parity: Molly at a 40-character revision ran
- * command against product and kept its output under docs/native-workspace/receipts/<capability>/.
+ * command against product on platform and kept its output at
+ * docs/native-workspace/receipts/<capability>/<product>-<platform>.txt.
  *
  * @param  array<string, mixed>  $ledger
  * @return list<string>
@@ -258,7 +270,7 @@ function parityLedgerReceiptProblems(array $ledger, string $capability, mixed $r
         return $problems;
     }
 
-    $folder = "docs/native-workspace/receipts/{$capability}/";
+    $output = "docs/native-workspace/receipts/{$capability}/{$receipt['product']}-{$receipt['platform']}.txt";
     $compared = array_values(array_diff(parityLedgerScope()['products'], ['molly']));
     $rules = [
         'exit_code must be 0' => $receipt['exit_code'] === 0,
@@ -266,21 +278,39 @@ function parityLedgerReceiptProblems(array $ledger, string $capability, mixed $r
         'executed_on must be a date on or before observed_on' => parityLedgerIsDate($receipt['executed_on']) && $receipt['executed_on'] <= ($ledger['observed_on'] ?? ''),
         'revision must be a 40-character Molly commit' => is_string($receipt['revision']) && preg_match('/^[0-9a-f]{40}$/', $receipt['revision']) === 1,
         'output_sha256 must be 64 lowercase hex characters' => is_string($receipt['output_sha256']) && preg_match('/^[0-9a-f]{64}$/', $receipt['output_sha256']) === 1,
-        "output must be a file under {$folder}" => is_string($receipt['output']) && str_starts_with($receipt['output'], $folder) && strlen($receipt['output']) > strlen($folder) && parityLedgerIsInside($receipt['output']),
+        "output must be {$output}" => $receipt['output'] === $output,
         'product must name the product Molly was compared with: '.implode(', ', $compared) => in_array($receipt['product'], $compared, true),
     ];
 
     return array_map(fn (string $rule): string => "{$where}: {$rule}", array_keys(array_filter($rules, fn (bool $holds): bool => ! $holds)));
 }
 
-/** Why $checkout cannot check the citations in $repository, or null when it holds the pinned commit. */
+function parityLedgerGit(string $checkout, string ...$arguments): Process
+{
+    $process = new Process(['git', '-C', $checkout, ...$arguments]);
+    $process->run();
+
+    return $process;
+}
+
+/**
+ * Why $checkout cannot check the citations in $repository: it is not a git repository, or it is a
+ * shallow clone without the pinned commit. Null otherwise, so a full clone that lacks the pinned
+ * commit is checked and fails.
+ */
 function parityLedgerMissingCommit(array $ledger, string $repository, string $checkout): ?string
 {
+    $git = fn (string ...$arguments): Process => parityLedgerGit($checkout, ...$arguments);
     $commit = $ledger['pins'][$repository]['commit'];
 
-    return (new Process(['git', '-C', $checkout, 'cat-file', '-e', "{$commit}^{commit}"]))->run() === 0
-        ? null
-        : "{$checkout} does not hold {$repository} commit {$commit}, as in a shallow clone or a copy without .git, so the {$repository} citations were not checked.";
+    if (! $git('rev-parse', '--git-dir')->isSuccessful()) {
+        return "git cannot read {$checkout} as a repository, as in a copy without .git, so the {$repository} citations were not checked.";
+    }
+    if (trim($git('rev-parse', '--is-shallow-repository')->getOutput()) === 'true' && ! $git('cat-file', '-e', "{$commit}^{commit}")->isSuccessful()) {
+        return "{$checkout} is a shallow clone without {$repository} commit {$commit}, so the {$repository} citations were not checked.";
+    }
+
+    return null;
 }
 
 /**
@@ -292,14 +322,12 @@ function parityLedgerMissingCommit(array $ledger, string $repository, string $ch
  */
 function parityLedgerGitProblems(array $ledger, string $repository, string $checkout): array
 {
-    $git = function (string ...$arguments) use ($checkout): Process {
-        $process = new Process(['git', '-C', $checkout, ...$arguments]);
-        $process->run();
-
-        return $process;
-    };
+    $git = fn (string ...$arguments): Process => parityLedgerGit($checkout, ...$arguments);
     $commit = $ledger['pins'][$repository]['commit'];
     $at = $repository.'@'.substr($commit, 0, 8);
+    if (! $git('cat-file', '-e', "{$commit}^{commit}")->isSuccessful()) {
+        return ["{$repository} pin {$commit} is not a commit in {$checkout}"];
+    }
 
     $cited = [];
     foreach ($ledger['products'] as $product) {
@@ -327,8 +355,8 @@ function parityLedgerGitProblems(array $ledger, string $repository, string $chec
 
             continue;
         }
-        if (trim($git('ls-tree', '-r', '--name-only', $commit, '--', $source['pathspec'])->getOutput()) === '') {
-            $problems[] = "{$where}: pathspec {$source['pathspec']} matches no file at {$at}, so the absence of /{$source['pattern']}/ shows nothing";
+        if (trim($git('grep', '-I', '-l', '-e', '', $commit, '--', $source['pathspec'])->getOutput()) === '') {
+            $problems[] = "{$where}: pathspec {$source['pathspec']} matches no text file at {$at}, so the absence of /{$source['pattern']}/ shows nothing";
 
             continue;
         }
@@ -443,7 +471,15 @@ it('reports a ledger that breaks a rule, without reading git', function (Closure
 })->with([
     'a receipt that names HEAD as its revision' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['revision' => 'HEAD']), 'pty receipt: revision must be a 40-character Molly commit'],
     'a receipt digest that is not hex' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['output_sha256' => 'not-a-digest']), 'pty receipt: output_sha256 must be 64 lowercase hex characters'],
-    'a receipt output outside its capability folder' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['output' => 'composer.json']), 'pty receipt: output must be a file under docs/native-workspace/receipts/pty/'],
+    'a receipt output outside its capability folder' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['output' => 'composer.json']), 'pty receipt: output must be docs/native-workspace/receipts/pty/solo-darwin.txt'],
+    'a receipt whose output names another product' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['product' => 'rex']), 'pty receipt: output must be docs/native-workspace/receipts/pty/rex-darwin.txt'],
+    'two receipts that share one output file' => [function (array $ledger): array {
+        $ledger = parityLedgerWithReceipt($ledger, []);
+        $pty = parityLedgerAt($ledger['capabilities'], 'pty');
+        $ledger['capabilities'][$pty]['receipts'][] = [...$ledger['capabilities'][$pty]['receipts'][0], 'command' => 'vendor/bin/pest tests/Native/ResizeParityTest.php'];
+
+        return $ledger;
+    }, 'docs/native-workspace/receipts/pty/solo-darwin.txt is the output of more than one receipt'],
     'a receipt that names no product' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['product' => null]), 'pty receipt lacks product'],
     'a receipt that compares Molly with itself' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['product' => 'molly']), 'pty receipt: product must name the product Molly was compared with'],
     'a receipt whose command failed' => [fn (array $ledger): array => parityLedgerWithReceipt($ledger, ['exit_code' => 1]), 'pty receipt: exit_code must be 0'],
@@ -494,6 +530,18 @@ it('reports a ledger that breaks a rule, without reading git', function (Closure
     }, 'coordination/solo: https://soloterm.com/docs/mcp-tools/coordination needs an https URL and a retrieval date on or before observed_on'],
 ]);
 
+it('fails rather than skips a pin that a full clone does not hold', function (): void {
+    $ledger = parityLedger();
+    $reason = parityLedgerMissingCommit($ledger, 'sifrious/molly', parityLedgerRoot());
+    if ($reason !== null) {
+        $this->markTestSkipped($reason);
+    }
+    $ledger['pins']['sifrious/molly']['commit'] = str_repeat('c', 40);
+
+    expect(parityLedgerMissingCommit($ledger, 'sifrious/molly', parityLedgerRoot()))->toBeNull()
+        ->and(parityLedgerGitProblems($ledger, 'sifrious/molly', parityLedgerRoot()))->toBe(['sifrious/molly pin '.str_repeat('c', 40).' is not a commit in '.parityLedgerRoot()]);
+});
+
 it('reports a citation that does not hold at the pinned Molly commit', function (Closure $break, string $problem): void {
     $ledger = parityLedger();
     $reason = parityLedgerMissingCommit($ledger, 'sifrious/molly', parityLedgerRoot());
@@ -518,7 +566,18 @@ it('reports a citation that does not hold at the pinned Molly commit', function 
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pattern'] = 'Process::path';
 
         return $ledger;
-    }, 'pty/molly: pathspec scr matches no file at sifrious/molly@86290671'],
+    }, 'pty/molly: pathspec scr matches no text file at sifrious/molly@86290671'],
+    'an absence whose pathspec holds only binary files' => [function (array $ledger): array {
+        $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pathspec'] = 'bloom-plugin/Surfaces.bundle/Contents/MacOS/MollySurfaces';
+        $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pattern'] = 'MollySurface';
+
+        return $ledger;
+    }, 'pty/molly: pathspec bloom-plugin/Surfaces.bundle/Contents/MacOS/MollySurfaces matches no text file at sifrious/molly@86290671'],
+    'a pin that is not a commit' => [function (array $ledger): array {
+        $ledger['pins']['sifrious/molly']['commit'] = str_repeat('c', 40);
+
+        return $ledger;
+    }, 'sifrious/molly pin '.str_repeat('c', 40).' is not a commit in'],
     'a test name the file does not contain' => [function (array $ledger): array {
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'process_supervision')]['cells']['molly']['tests'][0]['name'] = 'attaches a viewer to the worker';
 
