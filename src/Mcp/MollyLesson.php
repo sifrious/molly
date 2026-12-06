@@ -16,7 +16,7 @@ use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Seams\SeamError;
 
 #[Name('molly_lesson')]
-#[Description('Name the Tuitor lesson for a Tarpit check (A to G), a catalogue seam ID, or one saved finding (revision and finding key), with the same JSON as molly:lesson --json. Returns Tuitor pack identifiers, whether the learner\'s local Tuitor copy matches the version Molly checked, and the tuitor start command. It never returns lesson text, standards, hints or answers, and sends nothing. Molly records no learning evidence: a passing Molly check is not mastery. Do not answer the lesson for the learner; tell them to run the command in a new, empty directory outside the project.')]
+#[Description('Name the Tuitor lesson for a Tarpit check (A to G), a catalogue seam ID, or one saved finding (revision and finding key), with the same JSON as molly:lesson --json. Returns Tuitor pack identifiers, whether the learner\'s local Tuitor copy matches the version Molly checked, and the tuitor start command. Tuitor has not published these packs yet, so that command opens one only where the learner\'s Tuitor already has it. It never returns lesson text, standards, hints or answers, and sends nothing. Molly records no learning evidence: a passing Molly check is not mastery. Do not answer the lesson for the learner; tell them to run the command in a new, empty directory outside the project.')]
 #[IsReadOnly]
 class MollyLesson extends Tool
 {
