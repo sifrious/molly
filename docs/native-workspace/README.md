@@ -4,32 +4,72 @@
 
 [`parity-ledger.json`](parity-ledger.json) records what Molly, Bloom, Rex and Solo each offer for the eleven capabilities a native workspace needs, and the source behind every statement. It is the inventory step of MME-9403 and an input to the cross-language inventory (MME-9295) that the architecture gate MME-9367 depends on. It starts no native code.
 
-The ledger claims no parity. Every capability's `parity.status` is `not_claimed`, and nothing was run against Rex or Solo.
+The ledger claims no parity. No capability lists a receipt, and nothing was run against Rex or Solo.
+
+## Fields
+
+| Field | Meaning |
+| --- | --- |
+| `observed_on` | The date the sources were read. No `doc` source or receipt may carry a later date. |
+| `observing_host` | The machine the `installed` sources were read on. It is provenance for readers; no rule reads it. |
+| `pins` | The `commit` each cited repository is read at, keyed by repository: `sifrious/molly` and `spatie/bloom`. |
+| `products` | One entry per product: `id`, `license`, `license_sources`, `public_contract` and `contract_sources`, plus `license_gap` when the license is `unknown`. |
+| `capabilities` | One entry per capability: `id`, `question`, `cells` with one cell per product id, and `receipts`. |
+
+The test rejects any field this page does not define.
 
 ## Read a cell
 
-Each capability asks one question and has one cell per product. A cell has a `status`:
+A capability asks one question, often with several clauses, such as "start, stop and signal". A cell has a `status`:
 
 | Status | Meaning |
 | --- | --- |
-| `exists` | A source shows the product has it. `scope` says how far it goes. |
-| `missing` | A source shows the product lacks it, or a pinned `git grep` finds nothing. `scope` says what it has instead. |
-| `unknown` | The sources read do not settle it. `evidence_gap` says what is missing. |
+| `exists` | Every clause of the question is shown by the cited sources. `scope` says how far each goes. |
+| `missing` | The cited sources show the product lacks at least one clause. `scope` names it and says what the product has instead. |
+| `unknown` | The sources show neither. `evidence_gap` names the clause they leave open. An `unknown` cell has no `scope` and no `tests`. |
 
 Every cell, license and public contract lists `sources`. Each source has a `kind`:
 
 | Kind | What it cites | Checked by the test |
 | --- | --- | --- |
-| `git` | A path in a repository listed under `pins`, at the pinned commit. | The path exists at that commit in a local checkout. |
-| `git_absent` | A case-insensitive extended regular expression and a `pathspec`. | `git grep` finds no match at the pinned commit. |
-| `doc` | A public page and the date it was read. | Only the URL and date format. Pages change. |
-| `installed` | A command run on the observing host and what it showed. | Only that the path is absolute. Installs change. |
+| `git` | A `path` in a pinned `repository`, at the pinned commit. | The path exists at that commit. |
+| `git_absent` | A case-insensitive extended regular expression, `pattern`, and a `pathspec` in a pinned `repository`. | The pathspec matches at least one file at the pinned commit, and `git grep` finds no match in them. |
+| `doc` | A public page or a file at a fixed commit on a public host, `url`, and the date it was read, `retrieved_on`. | Only the URL and the date. Pages change. |
+| `installed` | A `command` run on the observing host, the `path` it read, and what it showed. | Only that the path is absolute. Installs change. |
 
 `reading` says what the source was read to show, in plain words. It is not a verbatim quote.
 
-A Molly cell can list `tests`: Pest tests, by file and test name, that exercise the capability in Molly itself. The test checks that each name is in its file at the pinned commit. These tests show what Molly does on its own; they are not parity evidence.
+A Molly cell that is `exists` or `missing` can list `tests`: Pest tests, by `file` and `name`, that exercise the capability in Molly itself. The test checks that each name is in its file at the pinned commit. These tests show what Molly does on its own; they are not parity evidence.
 
-A capability can set `parity.status` to `claimed` only with at least one receipt: `command`, `exit_code` 0, `platform` (`darwin` or `linux`), `executed_on`, a Molly `revision`, and a checked-in `output` file whose SHA-256 matches `output_sha256` at that revision.
+## Claim parity
+
+There is no parity status to set. A capability claims parity with a product only through an entry in its `receipts`, and the test checks every entry:
+
+| Field | Rule |
+| --- | --- |
+| `product` | The product Molly was compared with: `bloom`, `rex` or `solo`. |
+| `revision` | The 40-character Molly commit the check ran at. |
+| `command` | What was run. |
+| `exit_code` | `0`. |
+| `platform` | `darwin` or `linux`. |
+| `executed_on` | A date on or before `observed_on`. |
+| `output` | A file under `docs/native-workspace/receipts/<capability>/`, committed at `revision`. |
+| `output_sha256` | The SHA-256 of `output` at `revision`, in lowercase hex. |
+
+## Canonical form
+
+The file is stored in one canonical form, so the same ledger always has the same bytes:
+
+- Object keys are sorted.
+- `products` and `capabilities` are sorted by `id`.
+- Every other list (sources, tests and receipts) is sorted by the JSON encoding of its items.
+- The file is encoded with `JSON_PRETTY_PRINT`, `JSON_UNESCAPED_SLASHES` and `JSON_UNESCAPED_UNICODE`, plus a trailing newline.
+
+`parityLedgerCanonical()` in the test defines the order. When the test fails, its diff shows the expected bytes.
+
+## Bloom pin
+
+The Bloom citations are read at commit `01c9a49e` of public `spatie/bloom`. Molly's Bloom plugin is built against `1599f05f` ([Bloom](../bloom.md)). That commit is on a private fork, so public readers cannot resolve it. It is four commits after `01c9a49e`, and the first of those, `e686cce0`, adds the plugin host. Of the files the ledger cites, only `Package.swift` differs between the two commits: the fork adds the `BloomPluginAPI` library and keeps the SwiftTerm dependency as it is.
 
 ## Check the ledger
 
@@ -37,13 +77,15 @@ A capability can set `parity.status` to `claimed` only with at least one receipt
 vendor/bin/pest tests/Feature/NativeWorkspaceParityLedgerTest.php
 ```
 
-The Bloom citations need a Bloom checkout that contains commit `1599f05f`. Point `BLOOM_ROOT` at it, the same variable the plugin build uses. Without it, the Bloom test is skipped and says why:
+The rule checks read only the ledger. The git checks need the pinned commit in a local checkout. In a shallow clone, or a copy without `.git`, the Molly commit is missing, so those tests are skipped and say why while the rule checks still run.
+
+The Bloom citations need a Bloom checkout that contains `01c9a49e`. A checkout of the fork at `1599f05f` contains it. Point `BLOOM_ROOT` at it, the same variable the plugin build uses. Without it, the Bloom test is skipped and says why:
 
 ```bash
 BLOOM_ROOT=/path/to/bloom vendor/bin/pest tests/Feature/NativeWorkspaceParityLedgerTest.php
 ```
 
-The test fails on a cited path missing at its commit, an absence pattern that matches, a Molly test name that is not in its file, an `unknown` cell without an evidence gap, a claimed parity without a valid receipt, and a file that is not canonical JSON. Canonical means `json_encode` with `JSON_PRETTY_PRINT`, `JSON_UNESCAPED_SLASHES` and `JSON_UNESCAPED_UNICODE`, plus a trailing newline. Edit the file by hand or through PHP and re-encode it that way.
+The test fails on a field this page does not define, a cell without sources, an `unknown` cell without an evidence gap, a receipt that breaks a rule above, a cited path missing at its commit, an absence whose pattern matches or whose pathspec matches no file, a Molly test name that is not in its file, and a file that is not in canonical form.
 
 ## Pilot proposal
 
