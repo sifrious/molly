@@ -13,6 +13,33 @@ function lessonMap(array $overrides = []): array
     ];
 }
 
+it('decodes one JSON object and refuses bad bytes, other shapes and a key repeated within one object', function () {
+    $error = function (string $bytes): array {
+        try {
+            LessonMap::decode($bytes);
+        } catch (SeamError $error) {
+            return [$error->errorCode, $error->getMessage(), $error->observed, $error->affectedFile, $error->repair];
+        }
+
+        return [];
+    };
+    $repair = 'Restore '.LessonMap::PATH.' from the Molly release.';
+
+    expect(LessonMap::decode(json_encode(lessonMap())))->toBe(lessonMap())
+        ->and(LessonMap::decode('{"a": {"b": 1, "b\\"": [{"b": 2}, {"b": 3}]}, "c": {"b": 4}}'))->toHaveKeys(['a', 'c'])
+        ->and(LessonMap::decode(' {}'))->toBe([])
+        ->and($error('{"schema_version": 1,'))->toMatchArray(['LESSON_MAP_INVALID', 'LESSON_MAP_INVALID: The bundled lesson map is not valid JSON.', 2 => 'Syntax error', 3 => LessonMap::PATH, 4 => $repair])
+        ->and($error("{\"a\": \"\xff\"}")[1])->toBe('LESSON_MAP_INVALID: The bundled lesson map is not valid JSON.')
+        ->and($error(''))->toMatchArray([0 => 'LESSON_MAP_INVALID'])
+        ->and($error('[1]'))->toMatchArray([1 => 'LESSON_MAP_INVALID: The bundled lesson map must be a JSON object.', 2 => 'array'])
+        ->and($error('[]'))->toMatchArray([1 => 'LESSON_MAP_INVALID: The bundled lesson map must be a JSON object.', 2 => 'array'])
+        ->and($error('"map"'))->toMatchArray([2 => 'string'])
+        ->and($error('null'))->toMatchArray([2 => 'null'])
+        ->and($error('{"packs": {"a@1": "x", "a@1": "x"}, "seams": {"MME-1": [], "MME-2": [], "MME-1": []}}'))
+        ->toMatchArray([1 => 'LESSON_MAP_INVALID: The bundled lesson map repeats a key within one object.', 2 => ['a@1', 'MME-1']])
+        ->and($error('{"a": {"b": 1, "b\\"": [{"b": 2}], "b": 3}}')[2])->toBe(['b']);
+});
+
 it('hashes a pack the way Tuitor does: sorted by byte order, two spaces, no .DS_Store', function () {
     $hashes = [
         'starter/src/main.php' => '00ABA3928CD622AD67C0F81ECD5AA8699E07F8F4908C045FE34F6A2DC0067B37',
