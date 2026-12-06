@@ -1,0 +1,478 @@
+{
+  "about": "Curated, hand-maintained half of docs/rust/ticket-graph.md. Linear supplies titles, status, owners, labels, parents and blocking relations; this file supplies the soft order, PRs, milestones and the acceptance mapping. Edit here, then rerun scripts/linear/ticket-graph.php.",
+  "scrubSet": {
+    "sha256": "f03b114ca3c8de039344146033ab7c7a7c89b6211b9b167867f31d67ad05e82c",
+    "entries": 6,
+    "note": "Hash of the local scrub map (sorted keys, compact JSON). The names themselves are never committed; see scripts/linear/README.md."
+  },
+  "groups": [
+    {
+      "title": "Plan and epics",
+      "tickets": {
+        "MME-9313": {
+          "order": "epic",
+          "note": "Native Rust coding and verification epic. Its NATIVE-xx blockers gate full integration, not the standalone slice."
+        },
+        "MME-9502": {
+          "order": "plan",
+          "prs": [
+            170
+          ],
+          "note": "This plan. Children are the MOLLY-RUST-xx slices and the handoff's new workstreams."
+        },
+        "MME-9405": {
+          "order": "epic",
+          "note": "Durable workflow authority. Its hosted connector blocker (MME-9416) does not gate MME-9526."
+        }
+      }
+    },
+    {
+      "title": "Foundation (M0)",
+      "tickets": {
+        "MME-9504": {
+          "order": "1 · M0",
+          "prs": [
+            167
+          ]
+        },
+        "MME-9506": {
+          "order": "2 · M0",
+          "prs": [
+            168
+          ]
+        },
+        "MME-9508": {
+          "order": "3 · M0",
+          "prs": [
+            169
+          ]
+        }
+      }
+    },
+    {
+      "title": "Vertical slice (M1)",
+      "tickets": {
+        "MME-9517": {
+          "order": "11 · M1",
+          "prs": [
+            171,
+            172
+          ],
+          "note": "Task loop. Milestone 1 does not wait for slices 3 to 8."
+        },
+        "MME-9523": {
+          "order": "M1",
+          "prs": [
+            171,
+            172
+          ],
+          "note": "Independent verifier, a separate process from the loop."
+        }
+      }
+    },
+    {
+      "title": "Parallel workstreams (M2)",
+      "tickets": {
+        "MME-9526": {
+          "order": "M2 durability",
+          "prs": [
+            173
+          ],
+          "note": "Local state, checkpoints, lease, receipts; reuses Logres execution-state contracts."
+        },
+        "MME-9527": {
+          "order": "M2 durability, after MME-9526",
+          "note": "Revision-bound dashboard proof. MME-9061 being Done does not prove this."
+        },
+        "MME-9524": {
+          "order": "M2 workflow",
+          "note": "Declarative workflow engine; no second scheduler."
+        },
+        "MME-9513": {
+          "order": "7 · M2 graph",
+          "note": "Knowledge graph records and SQLite query."
+        },
+        "MME-9525": {
+          "order": "M2 graph, after MME-9513",
+          "note": "Task-conditioned retrieval and bounded context packs."
+        }
+      }
+    },
+    {
+      "title": "Integration and self-hosting (M3, M4)",
+      "tickets": {
+        "MME-9528": {
+          "order": "M3",
+          "note": "Single-supervisor protocol; reuses MME-5239 agent-bus semantics."
+        },
+        "MME-9529": {
+          "order": "M4",
+          "note": "Molly completes a task on its own repo with a trusted verifier revision. Does not replace MME-5885."
+        }
+      }
+    },
+    {
+      "title": "Remaining Rust ports (parallel, M5 candidates for Molly to build)",
+      "tickets": {
+        "MME-9510": {
+          "order": "4"
+        },
+        "MME-9511": {
+          "order": "5",
+          "note": "Waits for the PHP Tarpit F definitions (#158, #159)."
+        },
+        "MME-9512": {
+          "order": "6"
+        },
+        "MME-9514": {
+          "order": "8",
+          "note": "Settings store and journal export."
+        },
+        "MME-9515": {
+          "order": "9",
+          "note": "After slices 2, 6 and 7."
+        },
+        "MME-9516": {
+          "order": "10",
+          "note": "After slices 6 and 7."
+        }
+      }
+    },
+    {
+      "title": "Mechanical reasoning and inference reduction (context)",
+      "tickets": {
+        "MME-9359": {
+          "order": "input to M1",
+          "note": "Inference accounting (molly#160) feeds MOLLY-RUST-11."
+        },
+        "MME-9360": {
+          "order": "context"
+        },
+        "MME-9361": {
+          "order": "context"
+        },
+        "MME-9362": {
+          "order": "context"
+        },
+        "MME-9363": {
+          "order": "context",
+          "note": "PHP retrieval that MME-9525 ports."
+        },
+        "MME-9364": {
+          "order": "context"
+        },
+        "MME-9365": {
+          "order": "M3 benchmarking",
+          "note": "Verified-task throughput and token benchmarking."
+        }
+      }
+    },
+    {
+      "title": "Earlier Molly work and dashboard lane (context)",
+      "tickets": {
+        "MME-5237": {
+          "order": "context",
+          "note": "PHP just-in-time graph context."
+        },
+        "MME-5239": {
+          "order": "context",
+          "note": "Agent-bus semantics MME-9528 reuses."
+        },
+        "MME-5240": {
+          "order": "context",
+          "note": "Verdict model the Rust verifier keeps."
+        },
+        "MME-5414": {
+          "order": "context",
+          "note": "PHP cleanup epic (command and journal pattern in PHP Molly)."
+        },
+        "MME-5885": {
+          "order": "context",
+          "note": "Machine acceptance of Bloom and the standalone CLI."
+        },
+        "MME-7375": {
+          "order": "open concern",
+          "note": "macOS verification isolation stays unverified."
+        },
+        "MME-9054": {
+          "order": "context"
+        },
+        "MME-9055": {
+          "order": "context"
+        },
+        "MME-9056": {
+          "order": "context"
+        },
+        "MME-9057": {
+          "order": "context"
+        },
+        "MME-9058": {
+          "order": "context"
+        },
+        "MME-9059": {
+          "order": "context",
+          "note": "Worker interruption and recovery for the dashboard."
+        },
+        "MME-9061": {
+          "order": "context",
+          "note": "Done, but not a proof of Molly's native integration."
+        },
+        "MME-9416": {
+          "order": "not a gate",
+          "note": "Hosted connector; the standalone slice does not wait for it."
+        }
+      }
+    },
+    {
+      "title": "Claude lanes (hands-off)",
+      "handsOff": true,
+      "tickets": {
+        "MME-9399": {
+          "order": "hands-off"
+        },
+        "MME-9400": {
+          "order": "hands-off"
+        },
+        "MME-9401": {
+          "order": "hands-off"
+        },
+        "MME-9402": {
+          "order": "hands-off"
+        },
+        "MME-9403": {
+          "order": "hands-off",
+          "note": "Native workspace parity ledger; this plan reads it and never edits it."
+        }
+      }
+    }
+  ],
+  "softEdges": [
+    [
+      "MME-9504",
+      "MME-9506"
+    ],
+    [
+      "MME-9504",
+      "MME-9508"
+    ],
+    [
+      "MME-9506",
+      "MME-9517"
+    ],
+    [
+      "MME-9517",
+      "MME-9523"
+    ],
+    [
+      "MME-9517",
+      "MME-9526"
+    ],
+    [
+      "MME-9526",
+      "MME-9527"
+    ],
+    [
+      "MME-9517",
+      "MME-9524"
+    ],
+    [
+      "MME-9513",
+      "MME-9525"
+    ],
+    [
+      "MME-9508",
+      "MME-9513"
+    ],
+    [
+      "MME-9508",
+      "MME-9514"
+    ],
+    [
+      "MME-9524",
+      "MME-9528"
+    ],
+    [
+      "MME-9525",
+      "MME-9528"
+    ],
+    [
+      "MME-9527",
+      "MME-9528"
+    ],
+    [
+      "MME-9528",
+      "MME-9529"
+    ],
+    [
+      "MME-9523",
+      "MME-9529"
+    ]
+  ],
+  "acceptance": [
+    [
+      "Standalone execution without PHP or Bloom",
+      [
+        "MME-9517",
+        "MME-9506"
+      ],
+      "M1 runs with no PHP on PATH (#171, #172)."
+    ],
+    [
+      "Real local model successfully generates a patch",
+      [
+        "MME-9517"
+      ],
+      "Local Ollama runs in docs/rust/evidence/m1 (#171, #172)."
+    ],
+    [
+      "Graph RAG selects revision-correct evidence",
+      [
+        "MME-9513",
+        "MME-9525"
+      ],
+      ""
+    ],
+    [
+      "Custom workflow changes actual execution behavior",
+      [
+        "MME-9524"
+      ],
+      ""
+    ],
+    [
+      "Independent verifier rejects a deliberately broken patch",
+      [
+        "MME-9523"
+      ],
+      "Negative run in #172 ended FAIL."
+    ],
+    [
+      "Implementing model cannot tamper with verification",
+      [
+        "MME-9523",
+        "MME-7375"
+      ],
+      "Protected-file check in #171; macOS isolation open."
+    ],
+    [
+      "Unauthorized writes and symlink escapes are rejected",
+      [
+        "MME-9523",
+        "MME-9517",
+        "MME-7375"
+      ],
+      ""
+    ],
+    [
+      "Worker interruption and restart preserve correct state",
+      [
+        "MME-9526",
+        "MME-9059"
+      ],
+      "kill -9 tests in #173."
+    ],
+    [
+      "Duplicate task delivery does not duplicate effects",
+      [
+        "MME-9526"
+      ],
+      "Receipt replay in #173."
+    ],
+    [
+      "Supervisor disconnect does not terminate durable execution",
+      [
+        "MME-9526",
+        "MME-9528"
+      ],
+      ""
+    ],
+    [
+      "Dashboard reflects actual persisted execution",
+      [
+        "MME-9527",
+        "MME-9405"
+      ],
+      ""
+    ],
+    [
+      "Inference usage includes failed attempts",
+      [
+        "MME-9517",
+        "MME-9359",
+        "MME-9365"
+      ],
+      "accounting.json in #172."
+    ],
+    [
+      "Molly independently completes a task on its own repository",
+      [
+        "MME-9529"
+      ],
+      ""
+    ]
+  ],
+  "milestones": [
+    [
+      "M0",
+      "Foundation",
+      [
+        "MME-9504",
+        "MME-9506",
+        "MME-9508"
+      ],
+      "Workspace, contract and redaction with PHP-generated parity corpora."
+    ],
+    [
+      "M1",
+      "Native execution and verification",
+      [
+        "MME-9517",
+        "MME-9523"
+      ],
+      "One Rust fixture, local Ollama, the independent verifier, bounded repair, evidence bundle, accounting including failures."
+    ],
+    [
+      "M2",
+      "Three parallel workstreams",
+      [
+        "MME-9524",
+        "MME-9513",
+        "MME-9525",
+        "MME-9526",
+        "MME-9527"
+      ],
+      "Workflow engine, graph RAG, durability and dashboard."
+    ],
+    [
+      "M3",
+      "Integrated acceptance run",
+      [
+        "MME-9528",
+        "MME-9365",
+        "MME-7375"
+      ],
+      "Real inference, retrieval, execution, verification, interruption, recovery and dashboard reconciliation."
+    ],
+    [
+      "M4",
+      "Molly builds Molly",
+      [
+        "MME-9529"
+      ],
+      "Trusted verifier revision separate from the candidate."
+    ],
+    [
+      "M5",
+      "Expand",
+      [
+        "MME-9510",
+        "MME-9511",
+        "MME-9512",
+        "MME-9514",
+        "MME-9515",
+        "MME-9516"
+      ],
+      "More languages and repos, workflow templates, optional Burdgen coordination; remaining ports delegated to Molly."
+    ]
+  ]
+}
