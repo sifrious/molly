@@ -33,7 +33,7 @@ Every cell, license and public contract lists `sources`. Each source has a `kind
 | Kind | What it cites | Checked by the test |
 | --- | --- | --- |
 | `git` | A `path` in a pinned `repository`, at the pinned commit. | The path exists at that commit. |
-| `git_absent` | A case-insensitive extended regular expression, `pattern`, and a `pathspec` in a pinned `repository`. | The pathspec matches at least one file at the pinned commit, and `git grep` finds no match in them. |
+| `git_absent` | A case-insensitive extended regular expression, `pattern`, and a `pathspec` in a pinned `repository`. | `git grep -I` finds at least one text file for the pathspec at the pinned commit, and no match for the pattern in those files. |
 | `doc` | A public page or a file at a fixed commit on a public host, `url`, and the date it was read, `retrieved_on`. | Only the URL and the date. Pages change. |
 | `installed` | A `command` run on the observing host, the `path` it read, and what it showed. | Only that the path is absolute. Installs change. |
 
@@ -53,7 +53,7 @@ There is no parity status to set. A capability claims parity with a product only
 | `exit_code` | `0`. |
 | `platform` | `darwin` or `linux`. |
 | `executed_on` | A date on or before `observed_on`. |
-| `output` | A file under `docs/native-workspace/receipts/<capability>/`, committed at `revision`. |
+| `output` | `docs/native-workspace/receipts/<capability>/<product>-<platform>.txt`, committed at `revision`. No two receipts share an output. |
 | `output_sha256` | The SHA-256 of `output` at `revision`, in lowercase hex. |
 
 ## Canonical form
@@ -77,15 +77,15 @@ The Bloom citations are read at commit `01c9a49e` of public `spatie/bloom`. Moll
 vendor/bin/pest tests/Feature/NativeWorkspaceParityLedgerTest.php
 ```
 
-The rule checks read only the ledger. The git checks need the pinned commit in a local checkout. In a shallow clone, or a copy without `.git`, the Molly commit is missing, so those tests are skipped and say why while the rule checks still run.
+The rule checks read only the ledger. The git checks need the pinned commit in a local checkout. They are skipped, and say why, only when the checkout is not a git repository, as in a copy without `.git`, or is a shallow clone without the pinned commit. The rule checks still run. A full clone that lacks the pinned commit fails, so a mistyped pin cannot pass as a skip.
 
-The Bloom citations need a Bloom checkout that contains `01c9a49e`. A checkout of the fork at `1599f05f` contains it. Point `BLOOM_ROOT` at it, the same variable the plugin build uses. Without it, the Bloom test is skipped and says why:
+The Bloom citations need a Bloom checkout that contains `01c9a49e`. A checkout of the fork at `1599f05f` contains it. Point `BLOOM_ROOT` at it, the same variable the plugin build uses. The same skip rule applies to that checkout. Without `BLOOM_ROOT`, the Bloom test is skipped and says why:
 
 ```bash
 BLOOM_ROOT=/path/to/bloom vendor/bin/pest tests/Feature/NativeWorkspaceParityLedgerTest.php
 ```
 
-The test fails on a field this page does not define, a cell without sources, an `unknown` cell without an evidence gap, a receipt that breaks a rule above, a cited path missing at its commit, an absence whose pattern matches or whose pathspec matches no file, a Molly test name that is not in its file, and a file that is not in canonical form.
+The test fails on a field this page does not define, a cell without sources, an `unknown` cell without an evidence gap, a receipt that breaks a rule above, a pinned commit missing from a full clone, a cited path missing at its commit, an absence whose pattern matches or whose pathspec holds no text file, a Molly test name that is not in its file, and a file that is not in canonical form.
 
 ## Pilot proposal
 

@@ -223,12 +223,12 @@
         {
             "cells": {
                 "bloom": {
-                    "scope": "TerminalSessionStore owns every pane's shell, which BloomTerminalView starts through SwiftTerm. Closing a pane sends SIGHUP and SIGTERM to the shell's process group, then SIGKILL to the group after 500 ms. A shell that has already ended is never signalled, and Bloom cancels its own exit monitor first, so the pid stays unreaped and cannot belong to another process when SIGKILL is sent. TerminalExit decodes the waitpid status into an exit code or a signal.",
+                    "scope": "Bloom starts each pane's shell through SwiftTerm and signals only shells that are still running. Closing a pane or quitting sends SIGHUP and SIGTERM to the shell's process group, waits 500 or 250 ms, then sends SIGKILL to the group without checking whether it exited. Bloom cancels its own exit monitor before signalling, so a shell it stops is never reaped or confirmed gone; that is also what keeps the pid from being reused before SIGKILL. TerminalExit decodes the waitpid status only for a shell that exits on its own.",
                     "sources": [
                         {
                             "kind": "git",
                             "path": "Sources/Bloom/Views/Terminal/TerminalSessionStore.swift",
-                            "reading": "\"The one place that owns live shells.\" closePane signals SIGHUP and SIGTERM to the group, then killpg SIGKILL after 500 ms, and signals nothing for a shell that has already ended.",
+                            "reading": "closePane and stop send SIGHUP and SIGTERM to the group, sleep 500 or 250 ms, then killpg SIGKILL with no exit check; terminate cancels the exit monitor, so nothing reaps the child.",
                             "repository": "spatie/bloom"
                         },
                         {
@@ -244,7 +244,7 @@
                             "repository": "spatie/bloom"
                         }
                     ],
-                    "status": "exists"
+                    "status": "missing"
                 },
                 "molly": {
                     "scope": "ManageWorker runs one queue worker per workspace, and one per Orb, in its own process group. Stop sends SIGTERM to the group, then SIGKILL after the timeout, and waits until the pid is gone or reports WORKER_STOP_FAILED. A recorded pid counts only while it still leads the recorded group and runs the recorded command line, so a reused pid is never signalled. Molly supervises only its own queue workers and check processes.",
@@ -458,7 +458,7 @@
                     "status": "missing"
                 },
                 "rex": {
-                    "scope": "The docs describe a terminal built on libghostty that runs a command in a new block (rex run), and a rex resize command, \"Resize a block.\" They do not name the pseudo-terminal itself. Read from public docs only.",
+                    "evidence_gap": "The docs describe a terminal built on libghostty that runs a command in a new block (rex run), and list rex resize, \"Resize a block,\" with no further description. They do not name a pseudo-terminal or say that a resize reaches the program. Rex is not installed on the observing host, so nothing was run.",
                     "sources": [
                         {
                             "kind": "doc",
@@ -473,7 +473,7 @@
                             "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
                         }
                     ],
-                    "status": "exists"
+                    "status": "unknown"
                 },
                 "solo": {
                     "evidence_gap": "The docs show commands, agents and terminals running in one terminal emulator, but they name no pseudo-terminal and document no window-size contract, and the MCP process tools have no resize. Solo was not driven to observe either clause.",
@@ -784,22 +784,40 @@
                     ]
                 },
                 "rex": {
-                    "scope": "rex server status, rex events for streamed server events, and the Program Status Protocol report state. There is no restart command for a block or program: after the server stops and starts again, the Program Resume Protocol defines the command that brings each program back. Read from public docs only.",
+                    "scope": "rex server status, rex events and the Program Status Protocol report state. No public reference offers a restart: the CLI reference, the Server API methods and the Lua API list no command, method or function that restarts a block or program. The Program Resume Protocol lets a terminal run a program's resume command after the terminal restarts, but calls resumption \"a hint, not a guarantee\", so its result is not defined. Methods a block provides are listed only by help.all at run time and were not read. Read from public docs only.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "reading": "Program Status Protocol and Program Resume Protocol pages.",
+                            "reading": "After the terminal restarts it may run a program's resume command. Resumption is a hint, not a guarantee, and a resumed program is a new process.",
                             "retrieved_on": "2026-12-05",
-                            "url": "https://www.superlogical.com/rex/docs/"
+                            "url": "https://www.superlogical.com/rex/docs/build/program-resume.md"
                         },
                         {
                             "kind": "doc",
-                            "reading": "rex server status and rex events.",
+                            "reading": "An OSC 7501 escape sequence through which a program tells the terminal its state: idle, working, done, blocked, error or clear.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/build/program-status.md"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "No function restarts a block or program.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/reference/lua.md"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "block.close, session.destroy and server.stop end programs; no method restarts one. Block-provided methods are listed by help.all.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/reference/api.md"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "rex server status and rex events. No command restarts a block or program.",
                             "retrieved_on": "2026-12-05",
                             "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
                         }
                     ],
-                    "status": "exists"
+                    "status": "missing"
                 },
                 "solo": {
                     "scope": "get_process_status and restart_process over MCP. Programs can report state through the program status protocol, OSC 7501. Pending input is not replayed after a restart.",
