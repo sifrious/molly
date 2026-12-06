@@ -21,6 +21,9 @@ const GPT_OSS_20B_DIGEST = '17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0
 const GPT_OSS_120B_CODE_DIGEST = '4dda6ee4a98ead297f4cdeae389ecdc1963ed4cad90b10c8a11e1cc2a7b0fcaf';
 const GPT_OSS_120B_DIGEST = 'a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9';
 
+/** The Tuitor pack digest of the fixture pack in LessonMapTest and LessonCommandTest, computed outside Molly with Tuitor's shasum pipeline. */
+const LESSON_FIXTURE_DIGEST = '11aae9287b69ea23e86a139b71a22b56eadc6e65a738d68645dffc2091f452cb';
+
 /*
  * GitHub's runners have no global Git identity, so a test commit that relies on one passes on a
  * developer's machine and fails in CI. Point Git at a private global config with a test identity

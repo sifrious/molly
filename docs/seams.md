@@ -166,6 +166,8 @@ Every node's `metadata.evidence` says what established it:
 
 No heuristic analyzer feeds the graph yet. `coverage.relations` marks each relation `computed`, `not_requested` (revision relations without `--revision`), `not_projected` (revision relations of a rejected snapshot) or `unsupported`. `calls`, `side_effects` and `dataflow` are `unsupported`: no analyzer produces them, so their absence says nothing about the code.
 
+To open the Tuitor lesson for a finding, pass its key to `molly:lesson`; see [Lessons from a finding](lessons.md#lessons-from-a-finding).
+
 `digest` is the SHA-256 of the rest of the result, so any visible change changes it. Molly does not cache the graph. The projection reads the newest 200 attempts, counts the task's runs to report `attempts_truncated`, keeps the newest 500 findings, and has no cancellation of its own. Listing workspace files through `git ls-files` stops after 30 seconds; hashing those files and the saved artifacts has no time limit.
 
 ## Coverage matrix
