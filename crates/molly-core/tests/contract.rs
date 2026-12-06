@@ -200,3 +200,126 @@ fn request_schema_rejects_what_the_binary_rejects() {
             .is_valid(&json!({"contract": "molly-core/1", "capability": "tarpit.f", "input": {}}))
     );
 }
+
+fn redact_request(
+    mode: &str,
+    value: &Value,
+    environment: &Value,
+    workspace: Option<&str>,
+) -> Value {
+    json!({
+        "contract": "molly-core/1",
+        "capability": "redaction.redact",
+        "input": {"mode": mode, "value": value, "environment": environment, "workspace": workspace},
+    })
+}
+
+#[test]
+fn capabilities_name_the_redaction_corpus_digest() {
+    let output = run(&["capabilities", "--json"], b"");
+    let document: Value = serde_json::from_slice(&output.stdout).expect("capabilities is JSON");
+    let entry = document["capabilities"]
+        .as_array()
+        .expect("capabilities is a list")
+        .iter()
+        .find(|entry| entry["id"] == "redaction.redact")
+        .expect("redaction.redact is served");
+    let corpus = std::fs::read(root().join("resources/parity/redaction/expected.json"))
+        .expect("corpus is readable");
+
+    assert_eq!(entry["corpus_sha256"], sha2_hex(&corpus));
+}
+
+#[test]
+fn every_redaction_case_matches_php_through_the_contract() {
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(root().join("resources/parity/redaction/expected.json"))
+            .expect("corpus is readable"),
+    )
+    .expect("corpus is JSON");
+    let request_schema = schema("request.schema.json");
+
+    for case in manifest["cases"].as_array().expect("cases is a list") {
+        let name = case["name"].as_str().expect("name is a string");
+        let workspace = (!case["workspace"].is_null()).then(|| {
+            let path = std::env::temp_dir()
+                .join(format!("molly-core-redact-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("workspace is created");
+            let content = case["workspace"]["content"].as_str().unwrap_or_default();
+
+            match case["workspace"]["kind"].as_str().expect("kind") {
+                "file" => std::fs::write(path.join(".env"), content).expect("env is written"),
+                "directory" => std::fs::create_dir(path.join(".env")).expect("env dir"),
+                "symlink" => {
+                    std::fs::write(path.join("target.env"), content).expect("target");
+                    std::os::unix::fs::symlink(path.join("target.env"), path.join(".env"))
+                        .expect("symlink");
+                }
+                _ => {}
+            }
+
+            path
+        });
+
+        let environment: Vec<Value> = ["process", "env", "server"]
+            .iter()
+            .flat_map(|field| case[*field].as_array().expect("pairs").iter())
+            .map(|pair| json!({"name": pair[0], "value": pair[1]}))
+            .collect();
+        let request = redact_request(
+            case["mode"].as_str().expect("mode"),
+            &case["input"],
+            &Value::Array(environment),
+            workspace.as_ref().and_then(|path| path.to_str()),
+        );
+        let (code, result) = call(&request);
+
+        if let Some(path) = &workspace {
+            let _ = std::fs::remove_dir_all(path);
+        }
+
+        assert!(
+            request_schema.is_valid(&request),
+            "{name}: request breaks the schema"
+        );
+        assert_valid_result(&result);
+
+        if case["rust"] == "unsupported" {
+            assert_eq!(code, Some(3), "{name}");
+            assert_eq!(result["status"], "unsupported", "{name}");
+            assert_eq!(result["error"]["code"], "dotenv_unsupported", "{name}");
+            assert_eq!(result["output"], Value::Null, "{name}");
+        } else {
+            assert_eq!(code, Some(0), "{name}: {result}");
+            assert_eq!(
+                result["output"]["value"].to_string(),
+                case["expected"].to_string(),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bad_redaction_inputs_are_errors() {
+    let validator = schema("request.schema.json");
+    let pairs = json!([{"name": "A_KEY", "value": "abcdefgh1234"}]);
+    let bad = [
+        redact_request("shout", &json!("x"), &pairs, None),
+        redact_request("text", &json!(["not a string"]), &pairs, None),
+        redact_request("text", &json!("x"), &json!("not a list"), None),
+        redact_request("text", &json!("x"), &json!([{"name": "A_KEY"}]), None),
+        json!({"contract": "molly-core/1", "capability": "redaction.redact", "input": {"mode": "text", "environment": []}}),
+        json!({"contract": "molly-core/1", "capability": "redaction.redact", "input": {"mode": "text", "value": "x", "environment": [], "extra": 1}}),
+    ];
+
+    for request in &bad {
+        let (code, result) = call(request);
+
+        assert!(!validator.is_valid(request), "schema accepts {request}");
+        assert_valid_result(&result);
+        assert_eq!(code, Some(1), "{request}");
+        assert_eq!(result["error"]["code"], "input_invalid", "{request}");
+    }
+}

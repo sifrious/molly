@@ -108,3 +108,14 @@ Mary's defaults, recorded on MME-9502. She can override them.
 `molly-core call` reads one request envelope on stdin and prints one result envelope. `molly-core capabilities --json` lists what the binary serves, with the SHA-256 of each parity corpus it was built against. Schemas are in `resources/contracts/molly-core/`. The exit code is 0 only for `ok`, 1 for `error` and 3 for `unsupported`; an unknown capability is never a pass. The PHP side is `Sifrious\Molly\Native\RustCore`, one concrete class, with the PHP implementation as the fallback. See [Rust core (optional)](../reference/configuration.md#rust-core-optional).
 
 Each call starts a process. A batch capability is the next step when a ported probe needs to count many files, and it would be a new capability id, not a change to `molly-core/1`.
+
+## Secret redaction (MME-9508)
+
+`crates/molly-redaction` ports `src/Redaction/SecretRedactor.php`: the three passes (secret-named environment values, token shapes, secret-named settings keys) in PHP's order. `molly-core` serves it as `redaction.redact`, with a `mode` of `text`, `value` or `settings`.
+
+- **The caller sends the environment.** The request carries the name and value pairs PHP would read from `getenv()`, `$_ENV` and `$_SERVER`, in that order, so the answer never depends on the binary's own environment. The workspace `.env` is read by the binary from the `workspace` path.
+- **Byte-level fidelity.** Patterns are ASCII-only with ASCII case folding, as PCRE is without `/u`. PCRE's `$` also matches before a final newline, so the port uses `\n?\z`. `trim()`, `strtr()` (longest key first, replaced text not rescanned), integer-like array keys, keys `0..n-1` becoming a list, and "first name wins per value" are all reproduced and covered by corpus cases.
+- **`.env` parsing** is a port of phpdotenv v5.8.1 `Dotenv::parse`. A file phpdotenv rejects reads as an empty environment, as in PHP. A value with a `${NAME}` reference is valid in PHP and resolved there. The port does not resolve it and answers `unsupported` (`dotenv_unsupported`, exit 3), so the PHP bridge falls back to PHP instead of redacting less.
+- **Corpus.** `resources/parity/redaction/cases.json` holds the inputs. `php scripts/parity/redaction.php --write` runs the real class in a cleaned environment and writes `expected.json` with the hashes of `SecretRedactor.php` and `cases.json`. `--check` and `--live [binary]` work as for the line classifier. `cargo test` and `tests/Unit/SecretRedactorParityTest.php` read the same file.
+- **Not wired yet.** PHP still redacts in PHP. Calling Rust for redaction is a later, opt-in change behind the same `RustCore` bridge.
+- **JSON key order.** The workspace enables serde_json `preserve_order`, because PHP arrays are ordered and the corpus compares output as text.
