@@ -81,7 +81,8 @@ function seamConformanceRecordedPhp(string $seam, ?string $path = null): ?array
 {
     $file = json_decode(File::get($path ?? seamConformancePath($seam)), true, flags: JSON_THROW_ON_ERROR);
 
-    return array_values(array_filter($file['variants'], fn (array $variant): bool => $variant['language'] === 'php' && in_array($variant['status'], ['PASS', 'FAIL'], true)))[0] ?? null;
+    return array_values(array_filter($file['variants'], fn (mixed $variant): bool => is_array($variant) && ($variant['language'] ?? null) === 'php'
+        && in_array($variant['status'] ?? null, ['PASS', 'FAIL'], true)))[0] ?? null;
 }
 
 /** Whether this process runs the lane, the Laravel major and PHP minor, that the checked-in record names. */
@@ -197,29 +198,41 @@ function seamConformanceRecord(SeamRevision $revision, string $limitation): arra
 
 /**
  * Compare a fresh PHP record with the one checked in to the pack's conformance file, or replace the checked-in record
- * when MOLLY_UPDATE_SEAM_CONFORMANCE=1. An update run fails the test after writing, so a rewrite never counts as a
- * pass. On the recorded lane the whole record must match. On another Laravel major or PHP minor, which composer.json
- * also allows, only the lane-free fields must match. $path points the comparison at another copy of the file, as the
- * update-mode test does.
+ * in an update run. An update run fails the test after writing, so a rewrite never counts as a pass. With
+ * MOLLY_UPDATE_SEAM_CONFORMANCE=1 it writes only on the recorded lane; moving the recorded lane to this run's Laravel
+ * major and PHP minor needs MOLLY_UPDATE_SEAM_CONFORMANCE=move-lane. On the recorded lane the whole record must match.
+ * On another lane, which composer.json also allows, only the lane-free fields must match. $path points the comparison
+ * at another copy of the file, as the update-mode tests do.
  */
 function assertSeamConformanceRecord(string $seam, array $record, ?string $path = null): void
 {
     $path ??= seamConformancePath($seam);
     $relative = 'resources/seams/packs/laravel-framework/'.$seam.'/conformance.json';
-    if (getenv(SEAM_CONFORMANCE_UPDATE_FLAG) === '1') {
+    $here = seamConformancePhpVariant().' on PHP '.seamConformancePhpMinor();
+    $mode = getenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    if ($mode === '1' || $mode === 'move-lane') {
         // Decode objects as objects, so empty JSON objects in the shared contract stay objects when the file is written back.
         $file = json_decode(File::get($path), flags: JSON_THROW_ON_ERROR);
-        // The new record replaces the one with its ID and the executed PHP record of any other lane, so the file keeps one.
-        $variants = array_values(array_filter($file->variants, fn (object $variant): bool => $variant->id !== $record['id']
-            && ! ($variant->language === 'php' && in_array($variant->status, ['PASS', 'FAIL'], true))));
-        $file->variants = [json_decode(json_encode($record, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR), ...$variants];
+        $variants = is_object($file) && is_array($file->variants ?? null) ? $file->variants : null;
+        if ($variants === null || array_filter($variants, fn (mixed $variant): bool => ! is_object($variant) || ! is_string($variant->id ?? null)
+            || ! is_string($variant->language ?? null) || ! is_string($variant->status ?? null)) !== []) {
+            Assert::fail("Wrote nothing: {$relative} needs a variants list whose every entry has a string id, language and status. Fix the file, then run the update again.");
+        }
+        $lane = seamConformanceRecordedPhp($seam, $path);
+        if ($mode === '1' && $lane !== null && ! seamConformanceOnRecordedLane($lane)) {
+            Assert::fail("Wrote nothing: this run is {$here}, but {$relative} records {$lane['id']} on PHP {$lane['revision']['php']}. Run the update on the recorded lane, "
+                .'or set '.SEAM_CONFORMANCE_UPDATE_FLAG."=move-lane to make {$here} the recorded lane.");
+        }
+        // The new record replaces the one with its ID and the executed PHP record of the lane it moves from, so the file keeps one.
+        $file->variants = [json_decode(json_encode($record, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR), ...array_values(array_filter($variants,
+            fn (object $variant): bool => $variant->id !== $record['id'] && ! ($variant->language === 'php' && in_array($variant->status, ['PASS', 'FAIL'], true))))];
         File::put($path, json_encode($file, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n");
         Assert::fail("Wrote the {$record['id']} record in {$relative}. Review git diff resources/seams/packs, then run tests/Feature/SeamExecutionTest.php again without "
             .SEAM_CONFORMANCE_UPDATE_FLAG.'. An update run always fails.');
     }
     $lane = seamConformanceRecordedPhp($seam, $path);
     if (! seamConformanceOnRecordedLane($lane)) {
-        Assert::assertSame(seamConformanceLaneFree($lane ?? []), seamConformanceLaneFree($record), 'This run is '.seamConformancePhpVariant().' on PHP '.seamConformancePhpMinor().', '
+        Assert::assertSame(seamConformanceLaneFree($lane ?? []), seamConformanceLaneFree($record), "This run is {$here}, "
             .'but '.$relative.' records '.($lane === null ? 'no executed PHP run' : "{$lane['id']} on PHP {$lane['revision']['php']}")
             .'. On another lane only the lane-free fields are compared, and they no longer match this run.');
 
@@ -227,6 +240,19 @@ function assertSeamConformanceRecord(string $seam, array $record, ?string $path 
     }
     $recorded = array_values(array_filter(json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR)['variants'],
         fn (array $variant): bool => $variant['id'] === $record['id']));
-    Assert::assertSame([$record], $recorded, "The {$record['id']} record in {$relative} no longer matches this run. If the change is intended, run "
-        .SEAM_CONFORMANCE_UPDATE_FLAG.'=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php and review the diff.');
+    $update = SEAM_CONFORMANCE_UPDATE_FLAG.'=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php';
+    $message = "The {$record['id']} record in {$relative} no longer matches this run. If the change is intended, run {$update} and review the diff.";
+    $withoutPackages = function (array $record): array {
+        unset($record['revision']['packages']);
+
+        return $record;
+    };
+    if (count($recorded) === 1 && $recorded[0] !== $record && $withoutPackages($recorded[0]) === $withoutPackages($record)) {
+        [$before, $after] = [$recorded[0]['revision']['packages'], $record['revision']['packages']];
+        $changed = array_filter(array_unique([...array_keys($before), ...array_keys($after)]), fn (string $name): bool => ($before[$name] ?? null) !== ($after[$name] ?? null));
+        $message = "Only package versions differ in the {$record['id']} record in {$relative}: "
+            .implode(', ', array_map(fn (string $name): string => $name.' '.($before[$name] ?? 'none').' -> '.($after[$name] ?? 'none'), $changed))
+            .". Review the lock change, then run {$update} and review the diff.";
+    }
+    Assert::assertSame([$record], $recorded, $message);
 }

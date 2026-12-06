@@ -344,35 +344,131 @@ it('reports an unreadable, unknown or malformed conformance file for its pack an
     'no contract' => [fn () => array_diff_key(seamConformance('commands'), ['contract' => true]), 'conformance_invalid', ['contract']],
 ]);
 
-it('fails an update run after rewriting the PHP record, so a rewrite never counts as a pass', function () {
+/**
+ * A temporary copy of a bundled conformance file whose executed PHP record names the given lane, with $change applied to
+ * its variants list.
+ */
+function conformanceCopyOnLane(string $seam, string $id, string $php, ?Closure $change = null): string
+{
+    $file = seamConformance($seam);
+    $recorded = conformancePhpRecord($seam);
+    $variants = array_values(array_filter($file['variants'], fn (array $variant): bool => $variant['id'] !== $id || $variant['id'] === $recorded['id']));
+    $file['variants'] = array_map(fn (array $variant): array => $variant['id'] === $recorded['id']
+        ? [...$variant, 'id' => $id, 'revision' => [...$variant['revision'], 'php' => $php]] : $variant, $variants);
+    $file['variants'] = $change === null ? $file['variants'] : $change($file['variants']);
     $path = sys_get_temp_dir().'/molly-conformance-'.bin2hex(random_bytes(6)).'.json';
-    copy(seamConformancePath('commands'), $path);
-    $record = [...conformancePhpRecord('commands'), 'limitation' => 'Rewritten by the update-mode test.'];
-    // Restore whatever the run was started with, so an update run of the whole suite still updates SeamExecutionTest.
+    file_put_contents($path, json_encode($file, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+    return $path;
+}
+
+/** Run the conformance helper in one update mode and return what it threw, restoring the flag the run started with. */
+function conformanceUpdate(string $mode, string $seam, array $record, string $path): ?Throwable
+{
     $previous = getenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    putenv(SEAM_CONFORMANCE_UPDATE_FLAG.'='.$mode);
     try {
-        putenv(SEAM_CONFORMANCE_UPDATE_FLAG.'=1');
-        try {
-            assertSeamConformanceRecord('commands', $record, $path);
-            $thrown = null;
-        } catch (Throwable $exception) {
-            $thrown = $exception;
-        }
-        // A plain failure: PHPUnit's incomplete and skipped results extend AssertionFailedError and would let the run exit 0.
-        expect($thrown === null ? null : get_class($thrown))->toBe(AssertionFailedError::class)
-            ->and($thrown?->getMessage())->toContain('run tests/Feature/SeamExecutionTest.php again without '.SEAM_CONFORMANCE_UPDATE_FLAG);
-        // Without the flag the same helper only reads, and the edited limitation no longer matches the bundled file.
-        putenv(SEAM_CONFORMANCE_UPDATE_FLAG);
-        // "no longer match" covers both the recorded-lane and the other-lane message, so the test holds on every lane.
+        assertSeamConformanceRecord($seam, $record, $path);
+
+        return null;
+    } catch (Throwable $exception) {
+        return $exception;
+    } finally {
+        putenv($previous === false ? SEAM_CONFORMANCE_UPDATE_FLAG : SEAM_CONFORMANCE_UPDATE_FLAG.'='.$previous);
+    }
+}
+
+/** The PHP record this run would produce, built from the checked-in one. */
+function conformanceRecordOnThisLane(string $seam): array
+{
+    $record = conformancePhpRecord($seam);
+
+    return [...$record, 'id' => seamConformancePhpVariant(), 'revision' => [...$record['revision'], 'php' => seamConformancePhpMinor()]];
+}
+
+it('fails an update run after rewriting the PHP record, so a rewrite never counts as a pass', function () {
+    $path = conformanceCopyOnLane('commands', seamConformancePhpVariant(), seamConformancePhpMinor());
+    $before = array_column(json_decode(file_get_contents($path), true)['variants'], 'id');
+    $record = [...conformanceRecordOnThisLane('commands'), 'limitation' => 'Rewritten by the update-mode test.'];
+    $thrown = conformanceUpdate('1', 'commands', $record, $path);
+    $written = json_decode(file_get_contents($path), true)['variants'];
+    unlink($path);
+
+    // A plain failure: PHPUnit's incomplete and skipped results extend AssertionFailedError and would let the run exit 0.
+    expect($thrown === null ? null : get_class($thrown))->toBe(AssertionFailedError::class)
+        ->and($thrown?->getMessage())->toContain('run tests/Feature/SeamExecutionTest.php again without '.SEAM_CONFORMANCE_UPDATE_FLAG)
+        ->and($written[0])->toBe($record)
+        ->and(array_column($written, 'id'))->toBe($before);
+    // Without the flag the same helper only reads, and the edited limitation no longer matches the bundled file on any lane.
+    $previous = getenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    putenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    try {
         expect(fn () => assertSeamConformanceRecord('commands', $record))->toThrow(AssertionFailedError::class, 'no longer match');
     } finally {
         putenv($previous === false ? SEAM_CONFORMANCE_UPDATE_FLAG : SEAM_CONFORMANCE_UPDATE_FLAG.'='.$previous);
     }
-    $written = json_decode(file_get_contents($path), true)['variants'];
-    unlink($path);
+});
 
-    expect($written[0])->toBe($record)
-        ->and(array_column($written, 'id'))->toBe(array_column(seamConformance('commands')['variants'], 'id'));
+it('refuses an update run off the recorded lane without writing, and moves the lane only with move-lane', function () {
+    // Laravel 11 on PHP 8.2 is never this run's lane: composer.json allows neither.
+    $path = conformanceCopyOnLane('commands', 'php:laravel-11:pest', '8.2');
+    $bytes = file_get_contents($path);
+    $record = conformanceRecordOnThisLane('commands');
+    try {
+        $refused = conformanceUpdate('1', 'commands', $record, $path);
+        $unchanged = file_get_contents($path);
+        $moved = conformanceUpdate('move-lane', 'commands', $record, $path);
+        $written = json_decode(file_get_contents($path), true)['variants'];
+    } finally {
+        unlink($path);
+    }
+
+    expect($refused === null ? null : get_class($refused))->toBe(AssertionFailedError::class)
+        ->and($refused?->getMessage())->toStartWith('Wrote nothing')->toContain('php:laravel-11:pest on PHP 8.2')
+        ->toContain(seamConformancePhpVariant().' on PHP '.seamConformancePhpMinor())->toContain(SEAM_CONFORMANCE_UPDATE_FLAG.'=move-lane')
+        ->and($unchanged)->toBe($bytes)
+        ->and($moved === null ? null : get_class($moved))->toBe(AssertionFailedError::class)
+        ->and($moved?->getMessage())->toStartWith('Wrote the '.$record['id'].' record')
+        ->and(array_values(array_filter($written, fn (array $variant): bool => $variant['language'] === 'php' && in_array($variant['status'], ['PASS', 'FAIL'], true))))
+        ->toBe([$record]);
+});
+
+it('fails an update run cleanly, writing nothing, when a variant has no string id, language or status', function (Closure $change) {
+    $path = conformanceCopyOnLane('commands', seamConformancePhpVariant(), seamConformancePhpMinor(), $change);
+    $bytes = file_get_contents($path);
+    // The copy holds every bundled variant plus the malformed one, so the refusal is about that entry alone.
+    expect(json_decode($bytes, true)['variants'])->toHaveCount(count(seamConformance('commands')['variants']) + 1);
+    try {
+        $thrown = conformanceUpdate('1', 'commands', conformanceRecordOnThisLane('commands'), $path);
+        $after = file_get_contents($path);
+    } finally {
+        unlink($path);
+    }
+
+    expect($thrown === null ? null : get_class($thrown))->toBe(AssertionFailedError::class)
+        ->and($thrown?->getMessage())->toStartWith('Wrote nothing')->toContain('string id, language and status')
+        ->and($after)->toBe($bytes);
+})->with([
+    'a string entry' => [fn (array $variants): array => [...$variants, 'x']],
+    'an entry without language or status' => [fn (array $variants): array => [...$variants, ['id' => 'go:extra']]],
+]);
+
+it('says when only package versions differ on the recorded lane', function () {
+    $path = conformanceCopyOnLane('commands', seamConformancePhpVariant(), seamConformancePhpMinor());
+    $recorded = conformanceRecordOnThisLane('commands');
+    $installed = $recorded['revision']['packages']['laravel/framework'];
+    $bumped = [...$recorded, 'revision' => [...$recorded['revision'], 'packages' => [...$recorded['revision']['packages'], 'laravel/framework' => 'v13.99.0']]];
+    $previous = getenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    putenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    try {
+        expect(fn () => assertSeamConformanceRecord('commands', $bumped, $path))->toThrow(AssertionFailedError::class,
+            "Only package versions differ in the {$recorded['id']} record in resources/seams/packs/laravel-framework/commands/conformance.json: laravel/framework {$installed} -> v13.99.0. Review the lock change")
+            // Any other difference keeps the general message.
+            ->and(fn () => assertSeamConformanceRecord('commands', [...$bumped, 'exit_code' => 1], $path))->toThrow(AssertionFailedError::class, 'no longer matches this run');
+    } finally {
+        putenv($previous === false ? SEAM_CONFORMANCE_UPDATE_FLAG : SEAM_CONFORMANCE_UPDATE_FLAG.'='.$previous);
+        unlink($path);
+    }
 });
 
 it('marks executed evidence stale when its pack, shared contract or invariant statements change, and drifts a file that names another row', function () {
