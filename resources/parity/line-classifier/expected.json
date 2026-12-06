@@ -1,0 +1,349 @@
+{
+    "schema_version": 1,
+    "capability": "clever.line-count",
+    "source": "src/Complexity/Support/LineClassifier.php",
+    "source_sha256": "d0f814ac683642101a7331a8968f980f2176149c070000a7170199fed3c71637",
+    "generator": "scripts/parity/line-classifier.php",
+    "cases": [
+        {
+            "name": "01-empty",
+            "file": "cases/01-empty.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 0,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "02-only-newline",
+            "file": "cases/02-only-newline.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 0,
+                "comment": 0,
+                "blank": 1
+            }
+        },
+        {
+            "name": "03-blank-lines",
+            "file": "cases/03-blank-lines.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 0,
+                "comment": 0,
+                "blank": 4
+            }
+        },
+        {
+            "name": "04-code-only",
+            "file": "cases/04-code-only.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "05-no-trailing-newline",
+            "file": "cases/05-no-trailing-newline.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "06-line-comments",
+            "file": "cases/06-line-comments.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 2,
+                "blank": 0
+            }
+        },
+        {
+            "name": "07-attribute-hash",
+            "file": "cases/07-attribute-hash.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "08-block-multiline",
+            "file": "cases/08-block-multiline.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 3,
+                "blank": 1
+            }
+        },
+        {
+            "name": "09-block-then-code",
+            "file": "cases/09-block-then-code.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "10-block-unclosed",
+            "file": "cases/10-block-unclosed.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 0,
+                "comment": 2,
+                "blank": 0
+            }
+        },
+        {
+            "name": "11-marker-in-string",
+            "file": "cases/11-marker-in-string.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "12-crlf",
+            "file": "cases/12-crlf.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 1,
+                "blank": 1
+            }
+        },
+        {
+            "name": "13-cr-only",
+            "file": "cases/13-cr-only.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "14-mixed-endings",
+            "file": "cases/14-mixed-endings.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 1,
+                "blank": 1
+            }
+        },
+        {
+            "name": "15-php-whitespace",
+            "file": "cases/15-php-whitespace.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 0,
+                "blank": 1
+            }
+        },
+        {
+            "name": "16-non-utf8",
+            "file": "cases/16-non-utf8.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "17-blade",
+            "file": "cases/17-blade.blade.php.txt",
+            "profile": "blade.php",
+            "expected": {
+                "code": 2,
+                "comment": 2,
+                "blank": 0
+            }
+        },
+        {
+            "name": "18-vue",
+            "file": "cases/18-vue.vue.txt",
+            "profile": "vue",
+            "expected": {
+                "code": 1,
+                "comment": 3,
+                "blank": 0
+            }
+        },
+        {
+            "name": "19-js",
+            "file": "cases/19-js.js.txt",
+            "profile": "js",
+            "expected": {
+                "code": 1,
+                "comment": 4,
+                "blank": 0
+            }
+        },
+        {
+            "name": "20-ts-hash-is-code",
+            "file": "cases/20-ts-hash-is-code.ts.txt",
+            "profile": "ts",
+            "expected": {
+                "code": 1,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "21-jsx",
+            "file": "cases/21-jsx.jsx.txt",
+            "profile": "jsx",
+            "expected": {
+                "code": 1,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "22-tsx",
+            "file": "cases/22-tsx.tsx.txt",
+            "profile": "tsx",
+            "expected": {
+                "code": 1,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "23-css",
+            "file": "cases/23-css.css.txt",
+            "profile": "css",
+            "expected": {
+                "code": 1,
+                "comment": 1,
+                "blank": 0
+            }
+        },
+        {
+            "name": "24-json",
+            "file": "cases/24-json.json.txt",
+            "profile": "json",
+            "expected": {
+                "code": 3,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "25-unknown-profile",
+            "file": "cases/25-unknown-profile.rb.txt",
+            "profile": "rb",
+            "expected": {
+                "code": 2,
+                "comment": 0,
+                "blank": 1
+            }
+        },
+        {
+            "name": "26-nested-openers",
+            "file": "cases/26-nested-openers.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "27-closer-without-opener",
+            "file": "cases/27-closer-without-opener.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "28-block-opens-at-end",
+            "file": "cases/28-block-opens-at-end.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 2,
+                "comment": 0,
+                "blank": 0
+            }
+        },
+        {
+            "name": "29-blank-in-block",
+            "file": "cases/29-blank-in-block.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 0,
+                "comment": 2,
+                "blank": 1
+            }
+        },
+        {
+            "name": "30-double-trailing-newline",
+            "file": "cases/30-double-trailing-newline.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 1,
+                "comment": 0,
+                "blank": 1
+            }
+        },
+        {
+            "name": "31-blade-php-comment",
+            "file": "cases/31-blade-php-comment.blade.php.txt",
+            "profile": "blade.php",
+            "expected": {
+                "code": 1,
+                "comment": 2,
+                "blank": 0
+            }
+        },
+        {
+            "name": "32-vue-html-in-code",
+            "file": "cases/32-vue-html-in-code.vue.txt",
+            "profile": "vue",
+            "expected": {
+                "code": 1,
+                "comment": 2,
+                "blank": 1
+            }
+        },
+        {
+            "name": "33-whitespace-only-tabs",
+            "file": "cases/33-whitespace-only-tabs.css.txt",
+            "profile": "css",
+            "expected": {
+                "code": 0,
+                "comment": 0,
+                "blank": 2
+            }
+        },
+        {
+            "name": "34-closer-then-blank",
+            "file": "cases/34-closer-then-blank.php.txt",
+            "profile": "php",
+            "expected": {
+                "code": 0,
+                "comment": 2,
+                "blank": 0
+            }
+        }
+    ]
+}
