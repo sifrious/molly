@@ -43,15 +43,19 @@ For each pack the result names, Molly lists the version folders and hashes every
 
 ## Checking the map against Tuitor
 
-The digests in `packs` were taken from Tuitor packs that are not published yet, and an unpublished pack can still change. Nothing in a normal test run compares them with Tuitor. To compare, export the packs from a Tuitor source checkout with `git archive`, so untracked and local files stay out, and point `MOLLY_TUITOR_PACKS_EXPORT` at the export:
+The digests in `packs` were taken from Tuitor packs that are not published yet, and an unpublished pack can still change. Nothing in a normal test run compares them with Tuitor. To re-check the map:
 
-```bash
-mkdir -p /tmp/tuitor-export
-git -C /path/to/tuitor archive HEAD seeds/packs | tar -x -C /tmp/tuitor-export
-MOLLY_TUITOR_PACKS_EXPORT=/tmp/tuitor-export/seeds/packs vendor/bin/pest tests/Feature/LessonCommandTest.php --filter=MOLLY_TUITOR_PACKS_EXPORT
-```
+1. Export the packs from a Tuitor source checkout with `git archive`, so untracked and local files stay out, and run the export test against it:
 
-The test passes when every mapped pack version reads `current`. Without the variable it is skipped. It is also the only test that catches a wrong digest of the right shape. When a pack reads `stale`, read its concepts and standards again before you keep the mapping, then copy its `installed_digest` from `MOLLY_TUITOR_PACKS=/tmp/tuitor-export/seeds/packs php artisan molly:lesson --json` into `packs`.
+   ```bash
+   mkdir -p /tmp/tuitor-export
+   git -C /path/to/tuitor archive HEAD seeds/packs | tar -x -C /tmp/tuitor-export
+   MOLLY_TUITOR_PACKS_EXPORT=/tmp/tuitor-export/seeds/packs vendor/bin/pest tests/Feature/LessonCommandTest.php --filter=MOLLY_TUITOR_PACKS_EXPORT
+   ```
+
+   The test passes when every mapped pack version reads `current`. Without the variable it is skipped. It is also the only test that catches a wrong digest of the right shape.
+2. When a pack reads `stale`, read its concepts and standards again before you keep the mapping. Then copy its `installed_digest` from `MOLLY_TUITOR_PACKS=/tmp/tuitor-export/seeds/packs php artisan molly:lesson --json` into `packs`.
+3. When Tuitor publishes the mapped packs, remove the "Tuitor has not published these packs yet" note from `MollyLessonCommand::handle()` and the matching sentence from the `MollyLesson` tool description, update the paragraphs on `command` and on approval records on this page, and drop the assertion on that note in `tests/Feature/LessonCommandTest.php`. Molly does not check publication itself, so nothing else will remove the note.
 
 ## Lessons from a finding
 
