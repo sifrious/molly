@@ -1,0 +1,296 @@
+{
+    "schema_version": 1,
+    "source_guide_id": "MME-6433",
+    "decided_in": "MME-9410",
+    "contract": {
+        "schema_version": 1,
+        "name": "Readiness",
+        "symbol": "App\\Http\\Controllers\\ReadyController",
+        "path": "app/Http/Controllers/ReadyController.php",
+        "target_state": "planned",
+        "test_path": "tests/Feature/ReadinessTest.php",
+        "production_paths": [
+            "app/Http/Controllers/ReadyController.php",
+            "routes/web.php"
+        ],
+        "accepted_state": {},
+        "fixtures": [],
+        "cases": [
+            {
+                "id": "ready",
+                "description": "reports readiness",
+                "method": "GET",
+                "uri": "/ready",
+                "input": {},
+                "expected": {
+                    "status": 200,
+                    "json": {
+                        "ready": true
+                    }
+                },
+                "before": {
+                    "status": 404
+                }
+            }
+        ],
+        "negative_control": {
+            "path": "app/Http/Controllers/ReadyController.php",
+            "find": "'ready' => true",
+            "replace": "'ready' => false",
+            "case_id": "ready"
+        }
+    },
+    "invariants": [
+        {
+            "id": "registered-route",
+            "statement": "Each request enters through the application's registered route, router and middleware. Calling the handler directly does not count."
+        },
+        {
+            "id": "exact-status",
+            "statement": "The response status equals expected.status."
+        },
+        {
+            "id": "exact-json",
+            "statement": "The response body parses as JSON and equals expected.json, with no extra keys."
+        },
+        {
+            "id": "json-content-type",
+            "statement": "The response Content-Type header names application/json."
+        },
+        {
+            "id": "baseline-assertion-failure",
+            "statement": "Before implementation each case answers before.status, and the case fails by assertion, not by a compile, bootstrap or dependency error."
+        },
+        {
+            "id": "targeted-sensitivity",
+            "statement": "In a copy where every case passes, applying the negative control makes its named case fail by assertion."
+        }
+    ],
+    "variants": [
+        {
+            "id": "php:laravel-13:pest",
+            "language": "php",
+            "framework": "laravel/framework",
+            "status": "PASS",
+            "revision": {
+                "pack": "laravel-framework/controllers",
+                "pack_version": "1.0.0",
+                "pack_sha256": "746f761845ce88984e5770e54336e8d49640fce0c3a5fb678797d7564e26694f",
+                "contract_sha256": "515e4c0a3f85f0f7fbab99a295963635dfe9c06c9a231bb244299ca3d47d7af2",
+                "packages": {
+                    "laravel/framework": "v13.44.1",
+                    "orchestra/testbench": "v11.3.0",
+                    "pestphp/pest": "v4.7.8",
+                    "phpunit/phpunit": "12.5.33"
+                }
+            },
+            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+            "exit_code": 0,
+            "artifact_sha256": "e14da25d6bc5f8575b5e67a6762118e894c46affffeee07063fda711ac88c40b",
+            "invariants": [
+                "registered-route",
+                "exact-status",
+                "exact-json",
+                "baseline-assertion-failure",
+                "targeted-sensitivity"
+            ],
+            "steps": [
+                {
+                    "step": "harness",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": [
+                        {
+                            "command": "php -l tests/Feature/ReadinessTest.php",
+                            "exit_code": 0,
+                            "failed": []
+                        }
+                    ]
+                },
+                {
+                    "step": "pre",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": "missing_behavior",
+                    "processes": [
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 1,
+                            "failed": [
+                                {
+                                    "test": "it seam ready: reports readiness",
+                                    "kind": "failure",
+                                    "message": "Expected response status code [200] but received 404."
+                                }
+                            ]
+                        },
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/MollyBaseline{attempt}Test.php",
+                            "exit_code": 0,
+                            "failed": []
+                        }
+                    ]
+                },
+                {
+                    "step": "lock",
+                    "state": "REVIEW_REQUIRED",
+                    "error": "HUMAN_APPROVAL_REQUIRED",
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "lock",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "implementation",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "post",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": [
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 0,
+                            "failed": []
+                        }
+                    ]
+                },
+                {
+                    "step": "sensitivity",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": "missing_behavior",
+                    "processes": [
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 0,
+                            "failed": []
+                        },
+                        {
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "exit_code": 1,
+                            "failed": [
+                                {
+                                    "test": "it seam ready: reports readiness",
+                                    "kind": "failure",
+                                    "message": "Failed asserting that two strings are equal."
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "step": "cleanup",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                },
+                {
+                    "step": "handoff",
+                    "state": "PASS",
+                    "error": null,
+                    "classification": null,
+                    "processes": []
+                }
+            ],
+            "blocker": null,
+            "limitation": "Each case runs in the test process through the HTTP kernel of an Orchestra Testbench application, not over a socket and not in a laravel/laravel skeleton. The generated test does not assert the Content-Type header."
+        },
+        {
+            "id": "php:laravel-12:pest",
+            "language": "php",
+            "framework": "laravel/framework",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "Missing dependency: Molly's composer.lock installs one laravel/framework release, a 13.x version, and the controllers fixture runs against that vendor directory. No Laravel 12 lock exists to run the same cases against.",
+            "limitation": "The pack accepts ^12.0 || ^13.0, but only Laravel 13 has been executed."
+        },
+        {
+            "id": "rust:axum:tower",
+            "language": "rust",
+            "framework": "axum",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no cargo or rustc on PATH. rustc and cargo 1.100.1 exist under ~/.rustup/toolchains/stable-aarch64-apple-darwin, and the local crate cache holds axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10, but this slice was not approved to use them. Probe: command -v cargo.",
+            "limitation": "Planned: an Axum Router sent each case with tower::ServiceExt::oneshot, run by cargo test --locked. Not executed."
+        },
+        {
+            "id": "rust:laravel-rust",
+            "language": "rust",
+            "framework": "laravel-rust",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no cargo or rustc on PATH. rustc and cargo 1.100.1 exist under ~/.rustup/toolchains/stable-aarch64-apple-darwin, and the local crate cache holds axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10, but this slice was not approved to use them. Probe: command -v cargo. laravel-rust 0.2.0 requires Rust 1.99 or later.",
+            "limitation": "Evaluated from public documentation only: laravel-rust 0.2.0 tests send requests through middleware, routing and handlers without binding a port, with assert_status, assert_exact_json and assert_header. Not executed."
+        },
+        {
+            "id": "go:net-http:httptest",
+            "language": "go",
+            "framework": "net/http",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no Go toolchain: go is not on PATH and the Homebrew go formula (1.27.4) is not installed. Probe: command -v go.",
+            "limitation": "Planned: an http.ServeMux served by httptest.NewServer, one t.Run subtest per case, run by go test. Not executed."
+        },
+        {
+            "id": "go:laravel-go",
+            "language": "go",
+            "framework": "go.laravel.com",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 the recording Mac had no Go toolchain: go is not on PATH and the Homebrew go formula (1.27.4) is not installed. Probe: command -v go. go.laravel.com v0.2.0 declares go 1.27.",
+            "limitation": "Evaluated from public documentation only: go.laravel.com v0.2.0 test clients send requests through middleware, routing and handlers without starting a server, with AssertStatus, AssertExactJSON and AssertHeader. Not executed."
+        },
+        {
+            "id": "java:spring-mvc:mockmvc",
+            "language": "java",
+            "framework": "spring-mvc",
+            "status": "BLOCKED",
+            "revision": null,
+            "command": null,
+            "exit_code": null,
+            "artifact_sha256": null,
+            "invariants": [],
+            "steps": [],
+            "blocker": "On 2026-12-05 java on PATH was the macOS stub with no registered runtime. Homebrew openjdk 27.0.1.1 is installed keg-only, mvn and gradle are not on PATH, and no Spring Framework artifacts are cached. Probe: command -v mvn.",
+            "limitation": "Planned: a @RestController checked with MockMvc through the DispatcherServlet, one JUnit dynamic test per case. MockMvc uses no servlet container or socket. Not executed."
+        }
+    ]
+}
