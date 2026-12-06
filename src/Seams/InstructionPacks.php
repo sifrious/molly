@@ -22,6 +22,12 @@ final class InstructionPacks
         return $this->files->json($this->files->read(dirname(__DIR__, 2), 'resources/seams/catalogue.json'), 'catalogue.json');
     }
 
+    /** The recorded cross-language adjudications. SeamCoverage projects them over the catalogue. */
+    public function coverage(): array
+    {
+        return $this->files->json($this->files->read(dirname(__DIR__, 2), 'resources/seams/coverage.json'), 'coverage.json');
+    }
+
     public function list(string $workspace): array
     {
         $rows = [];

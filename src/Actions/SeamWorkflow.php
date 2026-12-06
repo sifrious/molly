@@ -6,11 +6,12 @@ use Illuminate\Support\Facades\Validator;
 use Sifrious\Molly\Jobs\RunSeamStep;
 use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\InstructionPacks;
+use Sifrious\Molly\Seams\SeamCoverage;
 use Sifrious\Molly\Seams\SeamError;
 
 final class SeamWorkflow
 {
-    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'plan', 'preview', 'write', 'advance', 'status', 'report', 'cancel', 'acknowledge', 'resume', 'graph'];
+    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'plan', 'preview', 'write', 'advance', 'status', 'report', 'cancel', 'acknowledge', 'resume', 'graph', 'coverage'];
 
     public function __construct(private InstructionPacks $packs, private PreviewSeamTests $preview, private CreateSeamPlan $create,
         private WriteSeamTests $write, private RequestSeamStep $request, private InspectSeamRun $inspect,
@@ -52,6 +53,7 @@ final class SeamWorkflow
             'acknowledge' => $this->acknowledge->handle($input['revision'], $input['digest'], $input['candidate_digest'], $input['evidence_digest'], $input['recipient']),
             'resume' => $this->resume($input['revision'], $wait),
             'graph' => $this->graph->handle($input['workspace'], $input['revision'] ?? null),
+            'coverage' => SeamCoverage::project($this->packs->catalogue(), $this->packs->coverage()),
         };
     }
 
