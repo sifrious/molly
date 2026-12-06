@@ -1,575 +1,109 @@
 {
-    "schema": "molly.native-parity-ledger/1",
-    "ticket": "MME-9403",
-    "observed_on": "2026-12-05",
-    "observing_host": "macOS 27.0.1, arm64",
-    "rule": "A cell says exists, missing or unknown for one product and one capability. Every cell and product names its sources. An unknown cell names the evidence gap. A capability's parity stays not_claimed until a receipt records an executed check.",
-    "pins": {
-        "sifrious/molly": {
-            "commit": "862906712fdc0663ce14d2b58fa8ddc2129d0b5f",
-            "checkout": "self",
-            "note": "origin/main when the ledger was written."
-        },
-        "sifrious/bloom": {
-            "commit": "1599f05ff226646d96d58cb80db2a7189ea6c00d",
-            "checkout": "env:BLOOM_ROOT",
-            "note": "The Bloom commit Molly's plugin is built against (docs/bloom.md). It is four commits ahead of spatie/bloom 01c9a49e, which adds the plugin host."
-        }
-    },
-    "products": [
-        {
-            "id": "molly",
-            "name": "Molly",
-            "license": "MIT",
-            "license_sources": [
-                {
-                    "kind": "git",
-                    "repository": "sifrious/molly",
-                    "path": "LICENSE",
-                    "reading": "MIT license text."
-                },
-                {
-                    "kind": "git",
-                    "repository": "sifrious/molly",
-                    "path": "composer.json",
-                    "reading": "\"license\": \"MIT\" for sifrious/molly."
-                }
-            ],
-            "public_contract": "Artisan commands, most with --json output; a web interface that answers loopback clients only; MCP tools through laravel/mcp.",
-            "contract_sources": [
-                {
-                    "kind": "git",
-                    "repository": "sifrious/molly",
-                    "path": "docs/reference/commands.md",
-                    "reading": "Command reference, including molly:worker start, status, stop and restart."
-                }
-            ]
-        },
-        {
-            "id": "bloom",
-            "name": "Bloom",
-            "license": "MIT",
-            "license_sources": [
-                {
-                    "kind": "git",
-                    "repository": "sifrious/bloom",
-                    "path": "LICENSE.md",
-                    "reading": "MIT license, copyright Spatie bvba."
-                }
-            ],
-            "public_contract": "A macOS app. Agents call it through bridge MCP tools on a unix socket behind the bloom-bridge stdio relay. Molly's plugin uses plugin API version 1.",
-            "contract_sources": [
-                {
-                    "kind": "git",
-                    "repository": "sifrious/bloom",
-                    "path": "docs/BRIDGE.md",
-                    "reading": "Section 3 lists every bridge tool and which caller role may use it."
-                },
-                {
-                    "kind": "git",
-                    "repository": "sifrious/molly",
-                    "path": "docs/bloom.md",
-                    "reading": "Molly's plugin is built and checked against Bloom commit 1599f05f, plugin API version 1."
-                }
-            ]
-        },
-        {
-            "id": "rex",
-            "name": "Rex (Superlogical)",
-            "license": "unknown",
-            "license_gap": "The Rex page and the installation page state neither a license nor a price. Rex is not installed on the observing host, so no bundled license text was read.",
-            "license_sources": [
-                {
-                    "kind": "doc",
-                    "url": "https://superlogical.com/rex",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "A terminal built on libghostty with apps for Mac, iPhone and iPad, and Windows, and a server for Linux and FreeBSD. No license or price is stated."
-                },
-                {
-                    "kind": "doc",
-                    "url": "https://www.superlogical.com/rex/docs/installation.md",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "Install scripts for the Linux and FreeBSD servers. No license, price, account requirement or source availability is stated."
-                },
-                {
-                    "kind": "installed",
-                    "path": "/Applications",
-                    "command": "ls /Applications; command -v rex",
-                    "reading": "No Rex app in /Applications and no rex command on PATH."
-                }
-            ],
-            "public_contract": "The rex CLI (sessions, windows, blocks, server, hosts, forwarding), Lua scripts run with rex do, a server API, and the Program Status and Program Resume protocols.",
-            "contract_sources": [
-                {
-                    "kind": "doc",
-                    "url": "https://www.superlogical.com/rex/docs/reference/cli.md",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "Lists every public rex command and flag."
-                },
-                {
-                    "kind": "doc",
-                    "url": "https://www.superlogical.com/rex/docs/",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "Docs index with Server API, Lua API, Program Status Protocol and Program Resume Protocol pages."
-                }
-            ]
-        },
-        {
-            "id": "solo",
-            "name": "Solo (SoloTerm)",
-            "license": "Commercial subscription license",
-            "license_sources": [
-                {
-                    "kind": "doc",
-                    "url": "https://soloterm.com/terms-of-service",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "Last updated February 4, 2026. A limited, non-exclusive, non-transferable license to use Solo for personal or commercial development, valid for the subscription. Forbids redistribution, resale, sublicensing, reverse engineering, decompiling and disassembly."
-                },
-                {
-                    "kind": "doc",
-                    "url": "https://soloterm.com/docs/account",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "A free tier limits projects and managed processes. A paid license is tied to a device ID."
-                },
-                {
-                    "kind": "installed",
-                    "path": "/Applications/Solo.app",
-                    "command": "/usr/libexec/PlistBuddy -c Print /Applications/Solo.app/Contents/Info.plist; codesign -dv --verbose=2 /Applications/Solo.app; find /Applications/Solo.app/Contents -maxdepth 3 -iname '*licen*'",
-                    "reading": "Version 0.10.1, bundle id com.soloterm.solo, signed by Developer ID Application: Aaron Francis (BJM8DHBNGC) and notarized. No license file in the bundle."
-                }
-            ],
-            "public_contract": "MCP over stdio through the bundled mcp helper, the solo CLI, a local HTTP API, deep links, and solo.yml command definitions.",
-            "contract_sources": [
-                {
-                    "kind": "doc",
-                    "url": "https://soloterm.com/docs",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "MCP clients launch Solo's bundled mcp helper over stdio. Integrations list MCP clients, a local HTTP API and deep links. solo.yml configures command processes."
-                },
-                {
-                    "kind": "doc",
-                    "url": "https://soloterm.com/docs/mcp-tools",
-                    "retrieved_on": "2026-12-05",
-                    "reading": "MCP tool groups: projects, workspaces, processes, bulk, output, services, agents and terminals, timers, coordination, scratchpads, todos, prompt templates, key-value, setup and support."
-                },
-                {
-                    "kind": "installed",
-                    "path": "/Applications/Solo.app/Contents/MacOS",
-                    "command": "ls /Applications/Solo.app/Contents/MacOS",
-                    "reading": "mcp, Solo and solo-cli, each a universal x86_64 and arm64 Mach-O executable."
-                }
-            ]
-        }
-    ],
     "capabilities": [
         {
-            "id": "pty",
-            "question": "Does it start a child program on a pseudo-terminal and pass window-size changes to it?",
             "cells": {
-                "molly": {
-                    "status": "missing",
-                    "scope": "molly:chat and molly:setup hand the caller's own terminal to a child with Laravel's Process::tty(). Molly allocates no pseudo-terminal and has no resize path.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Console/MollyChatCommand.php",
-                            "reading": "Runs the chat command with Process::path(base_path())->forever()->tty()."
-                        },
-                        {
-                            "kind": "git_absent",
-                            "repository": "sifrious/molly",
-                            "pathspec": "src",
-                            "pattern": "setPty|forkpty|openpty",
-                            "reading": "No pseudo-terminal allocation in src."
-                        }
-                    ]
-                },
                 "bloom": {
-                    "status": "exists",
-                    "scope": "Terminal panes use SwiftTerm's LocalProcessTerminalView, which runs the shell on a pseudo-terminal. Bloom pins SwiftTerm 1.19.x. Bloom's own sizeChanged callback is empty, so SwiftTerm handles resizing.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Package.swift",
-                            "reading": "Depends on SwiftTerm \"1.19.0\" ..< \"1.20.0\" for the terminal panes."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Terminal/TerminalView.swift",
-                            "reading": "BloomTerminalView wraps LocalProcessTerminalView; TerminalProcessObserver.sizeChanged is empty."
-                        }
-                    ]
-                },
-                "rex": {
-                    "status": "exists",
-                    "scope": "A terminal built on libghostty. The CLI has rex resize for a block. Read from public docs only.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://superlogical.com/rex",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "Rex is built directly on libghostty."
-                        },
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "rex resize [BLOCK] resizes a block; the page gives no flags."
-                        }
-                    ]
-                },
-                "solo": {
-                    "status": "exists",
-                    "scope": "Commands, agents and terminals run in one terminal emulator, per the public docs. The docs name no pseudo-terminal and no resize contract.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs/terminal",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "Commands, agents and terminals use the same terminal emulator. The engine is not named."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "process_supervision",
-            "question": "Does it start, stop, signal and reap the processes it launched, and confirm a recorded process is still its own before signalling it?",
-            "cells": {
-                "molly": {
-                    "status": "exists",
-                    "scope": "ManageWorker runs one queue worker per workspace, and one per Orb, in its own process group. Stop sends SIGTERM to the group, then SIGKILL after the timeout. A recorded pid counts only while it still leads the recorded group and runs the recorded command line, so a reused pid is never signalled. Molly supervises only its own queue workers and check processes.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Actions/ManageWorker.php",
-                            "reading": "Class docblock and LAUNCH_SCRIPT: process group through setsid or set -m, pid identity rule, worker.lock."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Console/MollyWorkerCommand.php",
-                            "reading": "molly:worker start, status, stop and restart."
-                        }
-                    ],
-                    "tests": [
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "starts a worker in its own process group, reports it, and stops it with SIGTERM"
-                        },
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "sends SIGKILL to the process group when SIGTERM does not stop it in time"
-                        },
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "treats a pid file for a process that has exited as stale and starts a new worker"
-                        },
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "never signals a reused pid that runs a different command"
-                        },
-                        {
-                            "file": "tests/Feature/OrphanProcessesTest.php",
-                            "name": "keeps no child process in the molly:worker queue worker after a job, and leaves nothing after molly:worker stop"
-                        }
-                    ]
-                },
-                "bloom": {
-                    "status": "exists",
-                    "scope": "TerminalSessionStore owns every live shell and the agent CLIs typed into panes for the app's lifetime. TerminalExit decodes the waitpid status into an exit code or a signal.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Terminal/TerminalSessionStore.swift",
-                            "reading": "\"The one place that owns live shells.\""
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/BloomCore/System/TerminalExit.swift",
-                            "reading": "Decodes the raw waitpid status into exited(code), killed(signal) or unknown."
-                        }
-                    ]
-                },
-                "rex": {
-                    "status": "exists",
-                    "scope": "rex run starts a command in a block, rex wait waits for a block, window or session to end, and rex kill ends sessions and their programs. No command chooses a signal. Read from public docs only.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "rex run, rex wait and rex kill; no signal-sending command is listed."
-                        }
-                    ]
-                },
-                "solo": {
-                    "status": "exists",
-                    "scope": "MCP start_process, stop_process and restart_process act on stored commands, terminals and agents; a command must be trusted in the app first. Auto-restart relaunches a command that exits on its own. The docs mention no pids, signals or reaping.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs/mcp-tools/process",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "list_processes, get_process_status, start_process, stop_process, restart_process, send_input, close_process. No resize, signal, kill or pid."
-                        },
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "Auto-restart relaunches a command after it exits on its own, whether it succeeds or fails; Stop keeps it stopped."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "attach",
-            "question": "Can a viewer detach from a running program and attach again later without restarting it?",
-            "cells": {
-                "molly": {
-                    "status": "missing",
-                    "scope": "Molly reads run records after the fact with molly:show and molly:inspect. It holds no terminal session that a viewer can attach to.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "docs/reference/commands.md",
-                            "reading": "No command attaches to a running program."
-                        },
-                        {
-                            "kind": "git_absent",
-                            "repository": "sifrious/molly",
-                            "pathspec": "src",
-                            "pattern": "tmux|reattach",
-                            "reading": "No terminal multiplexer or reattach code in src."
-                        }
-                    ]
-                },
-                "bloom": {
-                    "status": "exists",
                     "scope": "Opt-in, and only when tmux is installed. Shells live in tmux sessions on a private socket with Bloom's own config, and new-session -A attaches when the session already exists, so panes come back after Bloom quits and reopens. The terminal.persistSessions setting is off by default.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/bloom",
                             "path": "Sources/Bloom/Views/Terminal/TerminalPersistence.swift",
-                            "reading": "The tmux server that holds shells for panes; off by default; nil command when tmux is missing."
+                            "reading": "The tmux server that holds shells for panes; off by default; nil command when tmux is missing.",
+                            "repository": "spatie/bloom"
                         },
                         {
                             "kind": "git",
-                            "repository": "sifrious/bloom",
                             "path": "Sources/BloomCore/System/TmuxSessions.swift",
-                            "reading": "Session naming, the restore decision and new-session -A -D."
+                            "reading": "Session naming, the restore decision and new-session -A -D.",
+                            "repository": "spatie/bloom"
                         }
-                    ]
+                    ],
+                    "status": "exists"
+                },
+                "molly": {
+                    "scope": "Molly reads run records after the fact with molly:show and molly:inspect. It holds no terminal session that a viewer can attach to.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "docs/reference/commands.md",
+                            "reading": "No command attaches to a running program.",
+                            "repository": "sifrious/molly"
+                        },
+                        {
+                            "kind": "git_absent",
+                            "pathspec": "src",
+                            "pattern": "tmux|reattach",
+                            "reading": "No terminal multiplexer or reattach code in src.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "missing"
                 },
                 "rex": {
-                    "status": "exists",
                     "scope": "The Rex Server holds sessions. Restarting a client restores every session with its history, and another device picks sessions up where they are. Read from public docs only.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/features/session-restore.md",
+                            "reading": "Restarting a client restores all sessions as-is with full history; the Rex Server stores that state.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Restarting a client restores all sessions as-is with full history; the Rex Server stores that state."
+                            "url": "https://www.superlogical.com/rex/docs/features/session-restore.md"
                         },
                         {
                             "kind": "doc",
-                            "url": "https://superlogical.com/rex",
+                            "reading": "Sessions keep going when you disconnect, and any device you open picks them up.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Sessions keep going when you disconnect, and any device you open picks them up."
+                            "url": "https://superlogical.com/rex"
                         }
-                    ]
+                    ],
+                    "status": "exists"
                 },
                 "solo": {
-                    "status": "exists",
                     "scope": "Inside the app, a terminal pane detaches from and reattaches to a running process without restarting it. The docs do not describe attaching from another client.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://soloterm.com/docs/terminal/persistent-sessions",
+                            "reading": "The terminal pane can detach and reattach to a running process without restarting it.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "The terminal pane can detach and reattach to a running process without restarting it."
+                            "url": "https://soloterm.com/docs/terminal/persistent-sessions"
                         }
-                    ]
+                    ],
+                    "status": "exists"
                 }
             },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
+            "id": "attach",
+            "question": "Can a viewer detach from a running program and attach again later without restarting it?",
+            "receipts": []
         },
         {
-            "id": "project_services",
-            "question": "Does it declare long-running project commands such as dev servers, run them, and report their state, ports or readiness?",
             "cells": {
-                "molly": {
-                    "status": "missing",
-                    "scope": "The only long-running process Molly starts is its own queue worker (see process_supervision). Molly has no definitions for project commands such as a dev server.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Actions/ManageWorker.php",
-                            "reading": "Starts, stops and inspects the one queue worker Molly owns in a workspace, and one worker per Orb."
-                        }
-                    ]
-                },
                 "bloom": {
-                    "status": "exists",
-                    "scope": "A project setup script runs when a workspace is cut. Run scripts open as terminal tabs with the command typed in, and RunScriptActivityMonitor tracks whether each is still going.",
+                    "scope": "Bridge tools agent_start, agent_say, agent_list, agent_stop and workspace_say start subagents and pass messages between chats. The tool table has no lock or lease tool.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/State/RunScriptLauncher.swift",
-                            "reading": "Opens a run script in a terminal tab."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Terminal/RunScriptActivityMonitor.swift",
-                            "reading": "Whether each run script tab's command is still going."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "README.md",
-                            "reading": "Bloom cuts the branch and worktree, copies named files, runs your setup script and starts an agent."
+                            "path": "docs/BRIDGE.md",
+                            "reading": "Section 3, the tool table.",
+                            "repository": "spatie/bloom"
                         }
-                    ]
+                    ],
+                    "status": "exists"
                 },
-                "rex": {
-                    "status": "unknown",
-                    "evidence_gap": "The public docs index lists no project command or service concept, and rex forward covers ports only. Rex is not installed on the observing host, so nothing was run.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "No services or project command page."
-                        }
-                    ]
-                },
-                "solo": {
-                    "status": "exists",
-                    "scope": "solo.yml configures command processes. services_list reports detected services with their state and URL or port, and wait_for_bound_port blocks until a process binds a port.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs/mcp-tools/services",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "services_list and wait_for_bound_port."
-                        },
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "solo.yml configures command processes."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "scratchpad",
-            "question": "Does it keep notes in a project or workspace that people and agents can read and write?",
-            "cells": {
                 "molly": {
-                    "status": "missing",
-                    "scope": "molly:journal writes .molly/journal/TASK_UUID.md as a view of the database. Molly regenerates it; it is not a shared note to write in.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "docs/journal.md",
-                            "reading": "The database stays the source of truth; the Markdown is a view of it."
-                        }
-                    ]
-                },
-                "bloom": {
-                    "status": "exists",
-                    "scope": "Each workspace has one Markdown note, stored in its own table, kept when the workspace is archived and never added to a conversation automatically.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/BloomCore/Workspace/WorkspaceNote.swift",
-                            "reading": "The scratch text a workspace carries; a standalone scratchpad stored as plain Markdown."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Center/Panes/NotesPaneView.swift",
-                            "reading": "The notes pane."
-                        }
-                    ]
-                },
-                "rex": {
-                    "status": "unknown",
-                    "evidence_gap": "The public docs index has no scratchpad or notes page. Rex is not installed on the observing host.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "No scratchpad or notes page."
-                        }
-                    ]
-                },
-                "solo": {
-                    "status": "exists",
-                    "scope": "Project-scoped Markdown scratchpads with 18 MCP tools. Writes are guarded by revision. The tools reach MCP only when enabled in settings.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs/mcp-tools/scratchpads",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "scratchpad_list through scratchpad_load_from_file; revisions protect against overwriting newer edits."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "coordination",
-            "question": "Can several agents or workers coordinate through claims, leases, locks or messages?",
-            "cells": {
-                "molly": {
-                    "status": "exists",
                     "scope": "LocalAgentBus gives a task one valid claim at a time. A live run renews its lease, and a crashed worker's lease expires. No hosted coordinator.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/molly",
                             "path": "src/AgentBus/LocalAgentBus.php",
-                            "reading": "Local-only claim and lease semantics."
+                            "reading": "Local-only claim and lease semantics.",
+                            "repository": "sifrious/molly"
                         }
                     ],
+                    "status": "exists",
                     "tests": [
+                        {
+                            "file": "tests/Feature/LocalAgentBusTest.php",
+                            "name": "extends a live lease on heartbeat and rejects a stale worker"
+                        },
                         {
                             "file": "tests/Feature/LocalAgentBusTest.php",
                             "name": "lets only one of two racing workers hold a valid claim"
@@ -577,248 +111,431 @@
                         {
                             "file": "tests/Feature/LocalAgentBusTest.php",
                             "name": "recovers an abandoned lease so a later worker can claim"
-                        },
-                        {
-                            "file": "tests/Feature/LocalAgentBusTest.php",
-                            "name": "extends a live lease on heartbeat and rejects a stale worker"
-                        }
-                    ]
-                },
-                "bloom": {
-                    "status": "exists",
-                    "scope": "Bridge tools agent_start, agent_say, agent_list, agent_stop and workspace_say start subagents and pass messages between chats. The tool table has no lock or lease tool.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "docs/BRIDGE.md",
-                            "reading": "Section 3, the tool table."
                         }
                     ]
                 },
                 "rex": {
-                    "status": "unknown",
                     "evidence_gap": "The public CLI reference has rex send and rex events, which could carry messages, but names no claim, lease or lock. Rex is not installed on the observing host.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md",
+                            "reading": "rex send, rex send-key and rex events; no lock command.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "rex send, rex send-key and rex events; no lock command."
+                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
                         }
-                    ]
+                    ],
+                    "status": "unknown"
                 },
                 "solo": {
-                    "status": "exists",
                     "scope": "lock_acquire, lock_status and lock_release give project-scoped lease locks with lease_ttl_seconds and an actor identity. The docs do not say what happens when a holder dies.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://soloterm.com/docs/mcp-tools/coordination",
+                            "reading": "Three lease-lock tools; locks are coordination signals, not permanent ownership.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Three lease-lock tools; locks are coordination signals, not permanent ownership."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "status_restart_protocol",
-            "question": "Does it report the state of supervised processes in a machine-readable form and offer a restart with a defined result?",
-            "cells": {
-                "molly": {
-                    "status": "exists",
-                    "scope": "molly:worker status reports state (running, stopped or stale), pid, process group, uptime, queue and log path, and --json prints only JSON. restart stops the recorded worker and starts a new process. A held worker.lock answers WORKER_BUSY.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Console/MollyWorkerCommand.php",
-                            "reading": "The molly:worker signature and JSON report."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "docs/reference/commands.md",
-                            "reading": "molly:worker status reports state, pid, process group, uptime, queue, and log path."
+                            "url": "https://soloterm.com/docs/mcp-tools/coordination"
                         }
                     ],
-                    "tests": [
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "restarts the worker with a new process"
-                        },
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "reports WORKER_BUSY instead of waiting forever for worker.lock"
-                        }
-                    ]
-                },
-                "bloom": {
-                    "status": "missing",
-                    "scope": "The bridge tool table offers terminal_start, terminal_read, terminal_write and terminal_send_key, and no process status or restart tool. A run script is restarted by hand in its shell.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "docs/BRIDGE.md",
-                            "reading": "Section 3, the tool table."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Terminal/TerminalSessionStore.swift",
-                            "reading": "Run scripts are typed into the shell so Ctrl+C, Up, Return restarts a dev server."
-                        }
-                    ]
-                },
-                "rex": {
-                    "status": "exists",
-                    "scope": "rex server status, rex events for streamed server events, and the Program Status and Program Resume protocols, through which a program reports its state and the command that brings it back. Read from public docs only.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "rex server status and rex events."
-                        },
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "Program Status Protocol and Program Resume Protocol pages."
-                        }
-                    ]
-                },
-                "solo": {
-                    "status": "exists",
-                    "scope": "get_process_status and restart_process over MCP. Programs can report state through the program status protocol, OSC 7501. Pending input is not replayed after a restart.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs/mcp-tools/process",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "get_process_status and restart_process; pending messages are not replayed after a restart."
-                        },
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs/terminal",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "Program status protocol (OSC 7501) page."
-                        }
-                    ]
+                    "status": "exists"
                 }
             },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
+            "id": "coordination",
+            "question": "Can several agents or workers coordinate through claims, leases, locks or messages?",
+            "receipts": []
         },
         {
-            "id": "persistent_sessions",
-            "question": "Do supervised programs, or their definitions and history, survive the controlling client quitting or restarting, and how much history is kept?",
             "cells": {
-                "molly": {
-                    "status": "exists",
-                    "scope": "The queue worker is detached and outlives molly:worker start. Task and run records persist in SQLite, and start and restart first settle tasks that a killed worker left running. Molly keeps no terminal output stream.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Actions/ManageWorker.php",
-                            "reading": "The worker outlives the command without holding the caller's pipe."
-                        },
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Actions/RecoverAbandonedTasks.php",
-                            "reading": "Settles tasks a killed worker or restarted host left running."
-                        }
-                    ],
-                    "tests": [
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "settles tasks a killed worker left running before it starts a new worker"
-                        },
-                        {
-                            "file": "tests/Feature/WorkerCommandTest.php",
-                            "name": "closes the caller pipe so a piped molly:worker start returns at once"
-                        }
-                    ]
-                },
                 "bloom": {
-                    "status": "exists",
                     "scope": "Opt-in tmux persistence keeps shells across a Bloom quit. When a process did not survive, TerminalCommandRecall offers its command back and never runs it.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Terminal/TerminalPersistence.swift",
-                            "reading": "Quitting Bloom no longer takes the shells with it when the setting is on."
+                            "path": "Sources/Bloom/Views/Terminal/TerminalCommandRecall.swift",
+                            "reading": "Offers back what a pane was running; starts nothing.",
+                            "repository": "spatie/bloom"
                         },
                         {
                             "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/Bloom/Views/Terminal/TerminalCommandRecall.swift",
-                            "reading": "Offers back what a pane was running; starts nothing."
+                            "path": "Sources/Bloom/Views/Terminal/TerminalPersistence.swift",
+                            "reading": "Quitting Bloom no longer takes the shells with it when the setting is on.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "exists"
+                },
+                "molly": {
+                    "scope": "The queue worker is detached and outlives molly:worker start. Task and run records persist in SQLite, and start and restart first settle tasks that a killed worker left running. Molly keeps no terminal output stream.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "src/Actions/ManageWorker.php",
+                            "reading": "The worker outlives the command without holding the caller's pipe.",
+                            "repository": "sifrious/molly"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "src/Actions/RecoverAbandonedTasks.php",
+                            "reading": "Settles tasks a killed worker or restarted host left running.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "exists",
+                    "tests": [
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "closes the caller pipe so a piped molly:worker start returns at once"
+                        },
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "settles tasks a killed worker left running before it starts a new worker"
                         }
                     ]
                 },
                 "rex": {
-                    "status": "exists",
                     "scope": "The Rex Server stores sessions, tabs and panes. A client restart restores them with full history. A server restart restores the layout, and each program restarts by Program Resume Protocol, a resume rule, or a shell in its last directory. Saved commands are stored in plain text and may hold secrets. No history limit is stated.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/features/session-restore.md",
+                            "reading": "Processes do not keep running across a server restart; snapshots live under servers/<id>/snapshot in the state directory.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Processes do not keep running across a server restart; snapshots live under servers/<id>/snapshot in the state directory."
+                            "url": "https://www.superlogical.com/rex/docs/features/session-restore.md"
                         }
-                    ]
+                    ],
+                    "status": "exists"
                 },
                 "solo": {
-                    "status": "exists",
                     "scope": "Process definitions persist across launches and can start automatically. Terminal output lasts only as long as the running process, capped at 10,000 retained lines and 10 MiB of raw output. The docs do not say whether processes keep running after Solo quits.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://soloterm.com/docs/terminal/persistent-sessions",
+                            "reading": "Definitions persist; output is not archived across app restarts; 10,000 lines and 10 MiB caps, trimming to 7.5 MiB.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Definitions persist; output is not archived across app restarts; 10,000 lines and 10 MiB caps, trimming to 7.5 MiB."
+                            "url": "https://soloterm.com/docs/terminal/persistent-sessions"
                         }
-                    ]
+                    ],
+                    "status": "exists"
                 }
             },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
+            "id": "persistent_sessions",
+            "question": "Do supervised programs, or at least their definitions, survive the controlling client quitting or restarting?",
+            "receipts": []
         },
         {
-            "id": "remote_access",
-            "question": "Can a client on another machine control or attach to the workspace?",
             "cells": {
+                "bloom": {
+                    "scope": "TerminalSessionStore owns every pane's shell, which BloomTerminalView starts through SwiftTerm. Closing a pane sends SIGHUP and SIGTERM to the shell's process group, then SIGKILL to the group after 500 ms. A shell that has already ended is never signalled, and Bloom cancels its own exit monitor first, so the pid stays unreaped and cannot belong to another process when SIGKILL is sent. TerminalExit decodes the waitpid status into an exit code or a signal.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/Views/Terminal/TerminalSessionStore.swift",
+                            "reading": "\"The one place that owns live shells.\" closePane signals SIGHUP and SIGTERM to the group, then killpg SIGKILL after 500 ms, and signals nothing for a shell that has already ended.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/Views/Terminal/TerminalView.swift",
+                            "reading": "BloomTerminalView calls SwiftTerm's startProcess for the pane's shell.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/BloomCore/System/TerminalExit.swift",
+                            "reading": "Decodes the raw waitpid status into exited(code), killed(signal) or unknown.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "exists"
+                },
                 "molly": {
-                    "status": "missing",
+                    "scope": "ManageWorker runs one queue worker per workspace, and one per Orb, in its own process group. Stop sends SIGTERM to the group, then SIGKILL after the timeout, and waits until the pid is gone or reports WORKER_STOP_FAILED. A recorded pid counts only while it still leads the recorded group and runs the recorded command line, so a reused pid is never signalled. Molly supervises only its own queue workers and check processes.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "src/Actions/ManageWorker.php",
+                            "reading": "Class docblock, LAUNCH_SCRIPT, stopLocked and waitForExit: a process group through setsid or set -m, SIGTERM then SIGKILL, WORKER_STOP_FAILED, and the pid identity rule.",
+                            "repository": "sifrious/molly"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "src/Console/MollyWorkerCommand.php",
+                            "reading": "molly:worker start, status, stop and restart.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "exists",
+                    "tests": [
+                        {
+                            "file": "tests/Feature/OrphanProcessesTest.php",
+                            "name": "keeps no child process in the molly:worker queue worker after a job, and leaves nothing after molly:worker stop"
+                        },
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "never signals a reused pid that runs a different command"
+                        },
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "sends SIGKILL to the process group when SIGTERM does not stop it in time"
+                        },
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "starts a worker in its own process group, reports it, and stops it with SIGTERM"
+                        },
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "treats a pid file for a process that has exited as stale and starts a new worker"
+                        }
+                    ]
+                },
+                "rex": {
+                    "evidence_gap": "The CLI reference shows rex run, which runs a command in a new block, rex wait, which waits for a block to end, and rex kill, which ends sessions and every program in them. It names no signal a client can send to a program and says nothing about checking a recorded process before ending it. Rex is not installed on the observing host, so nothing was run.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "rex run, rex wait and rex kill. The only signals named are those that stop the server or reload its accounts file.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
+                        }
+                    ],
+                    "status": "unknown"
+                },
+                "solo": {
+                    "evidence_gap": "The MCP process tools start, stop and restart stored commands, terminals and agents, and get_process_status reports their state. The docs name no pid, no signal, no exit check and no identity check, and Solo was not driven to observe them.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "Auto-restart relaunches a command after it exits on its own, whether it succeeds or fails; Stop keeps it stopped.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "list_processes, get_process_status, start_process, stop_process, restart_process, send_input, close_process. No resize, signal, kill or pid.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/mcp-tools/process"
+                        }
+                    ],
+                    "status": "unknown"
+                }
+            },
+            "id": "process_supervision",
+            "question": "Does it start, stop and signal the processes it launched, confirm that they exited, and check that a recorded process is still its own before signalling it?",
+            "receipts": []
+        },
+        {
+            "cells": {
+                "bloom": {
+                    "scope": "A repository declares run scripts under scripts.run in .bloom/settings.toml. RunScriptLauncher opens each in a terminal tab with its command typed in, and shows a running script rather than starting a second copy. RunScriptActivityMonitor reports whether a job still holds each run script's terminal. Bloom reports no ports or readiness.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "README.md",
+                            "reading": "A repository configures itself through .bloom/settings.toml; scripts.run is a string or a table of named scripts with a command.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/State/RunScriptLauncher.swift",
+                            "reading": "The one way a run script is started; picking a running script shows it rather than starting a second copy.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/Views/Terminal/RunScriptActivityMonitor.swift",
+                            "reading": "Reads who holds each run script tab's terminal: the shell at its prompt, or the job while one runs.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "exists"
+                },
+                "molly": {
+                    "scope": "The only long-running process Molly starts is its own queue worker (see process_supervision). Molly has no definitions for project commands such as a dev server.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "src/Actions/ManageWorker.php",
+                            "reading": "Starts, stops and inspects the one queue worker Molly owns in a workspace, and one worker per Orb.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "rex": {
+                    "evidence_gap": "The public docs index lists no project command or service concept, and rex forward covers ports only. Rex is not installed on the observing host, so nothing was run.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "No services or project command page.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/"
+                        }
+                    ],
+                    "status": "unknown"
+                },
+                "solo": {
+                    "scope": "solo.yml configures command processes. services_list reports detected services with their state and URL or port, and wait_for_bound_port blocks until a process binds a port.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "services_list and wait_for_bound_port.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/mcp-tools/services"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "solo.yml configures command processes.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs"
+                        }
+                    ],
+                    "status": "exists"
+                }
+            },
+            "id": "project_services",
+            "question": "Does it declare long-running project commands such as dev servers, run them, and report their state, ports or readiness?",
+            "receipts": []
+        },
+        {
+            "cells": {
+                "bloom": {
+                    "scope": "Terminal panes are SwiftTerm LocalProcessTerminalViews. Bloom resolves SwiftTerm 1.19.0 at 464df520, where LocalProcessTerminalView starts the shell with forkpty and passes each size change to the pseudo-terminal with TIOCSWINSZ. Bloom's own sizeChanged observer is empty, so SwiftTerm does the resizing.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "LocalProcessTerminalView.sizeChanged calls PseudoTerminalHelpers.setWinSize on the child's descriptor before it tells the delegate.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://github.com/migueldeicaza/SwiftTerm/blob/464df5207fc2432e16c9a23abe538187196daf5f/Sources/SwiftTerm/Mac/MacLocalTerminalView.swift"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "With the Subprocess path compiled out by #if false, startProcess runs startProcessWithForkpty, which calls PseudoTerminalHelpers.fork(andExec:).",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://github.com/migueldeicaza/SwiftTerm/blob/464df5207fc2432e16c9a23abe538187196daf5f/Sources/SwiftTerm/LocalProcess.swift"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "fork(andExec:) calls forkpty, and setWinSize sets the window size with ioctl TIOCSWINSZ.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://github.com/migueldeicaza/SwiftTerm/blob/464df5207fc2432e16c9a23abe538187196daf5f/Sources/SwiftTerm/Pty.swift"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Package.resolved",
+                            "reading": "Resolves SwiftTerm to version 1.19.0, revision 464df5207fc2432e16c9a23abe538187196daf5f.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Package.swift",
+                            "reading": "Depends on SwiftTerm \"1.19.0\" ..< \"1.20.0\" for the terminal panes.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/Views/Terminal/TerminalView.swift",
+                            "reading": "BloomTerminalView subclasses LocalProcessTerminalView and calls startProcess for the pane's shell; TerminalProcessObserver.sizeChanged is empty.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "exists"
+                },
+                "molly": {
+                    "scope": "molly:chat and molly:setup hand the caller's own terminal to a child with Laravel's Process::tty(). Molly allocates no pseudo-terminal and has no resize path.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "src/Console/MollyChatCommand.php",
+                            "reading": "Runs the chat command with Process::path(base_path())->forever()->tty().",
+                            "repository": "sifrious/molly"
+                        },
+                        {
+                            "kind": "git_absent",
+                            "pathspec": "src",
+                            "pattern": "setPty|forkpty|openpty",
+                            "reading": "No pseudo-terminal allocation in src.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "rex": {
+                    "scope": "The docs describe a terminal built on libghostty that runs a command in a new block (rex run), and a rex resize command, \"Resize a block.\" They do not name the pseudo-terminal itself. Read from public docs only.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "Rex is built directly on libghostty.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://superlogical.com/rex"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "rex run, \"Run a command in a new block\"; rex resize, \"Resize a block,\" with no further description.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
+                        }
+                    ],
+                    "status": "exists"
+                },
+                "solo": {
+                    "evidence_gap": "The docs show commands, agents and terminals running in one terminal emulator, but they name no pseudo-terminal and document no window-size contract, and the MCP process tools have no resize. Solo was not driven to observe either clause.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "Commands, agents and terminals use the same terminal emulator. The engine is not named.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/terminal"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "list_processes, get_process_status, start_process, stop_process, restart_process, send_input, close_process. No resize, signal, kill or pid.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/mcp-tools/process"
+                        }
+                    ],
+                    "status": "unknown"
+                }
+            },
+            "id": "pty",
+            "question": "Does it start a child program on a pseudo-terminal and pass window-size changes to it?",
+            "receipts": []
+        },
+        {
+            "cells": {
+                "bloom": {
+                    "scope": "The bridge serves MCP on a unix domain socket behind a stdio relay; HTTP on localhost was turned down by design. Sources has no Tailscale code.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "docs/BRIDGE.md",
+                            "reading": "Section 1: MCP over a unix domain socket; HTTP on localhost was refused.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git_absent",
+                            "pathspec": "Sources",
+                            "pattern": "tailscale",
+                            "reading": "No Tailscale integration in Sources.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "molly": {
                     "scope": "The web interface answers loopback addresses and hosts only. Hosted Orbs, which would run on another machine, are not shipped.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Http/LocalUi.php",
-                            "reading": "Aborts unless REMOTE_ADDR is 127.0.0.1 or ::1 and the host is localhost, 127.0.0.1 or [::1]."
+                            "path": "docs/execution-targets.md",
+                            "reading": "Hosted Orbs, which would run on another machine, are not shipped.",
+                            "repository": "sifrious/molly"
                         },
                         {
                             "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "docs/execution-targets.md",
-                            "reading": "Hosted Orbs, which would run on another machine, are not shipped."
+                            "path": "src/Http/LocalUi.php",
+                            "reading": "Aborts unless REMOTE_ADDR is 127.0.0.1 or ::1 and the host is localhost, 127.0.0.1 or [::1].",
+                            "repository": "sifrious/molly"
                         }
                     ],
+                    "status": "missing",
                     "tests": [
                         {
                             "file": "tests/Feature/LocalUiBoundaryTest.php",
@@ -826,163 +543,79 @@
                         }
                     ]
                 },
-                "bloom": {
-                    "status": "missing",
-                    "scope": "The bridge serves MCP on a unix domain socket behind a stdio relay; HTTP on localhost was turned down by design. Sources has no Tailscale code.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "docs/BRIDGE.md",
-                            "reading": "Section 1: MCP over a unix domain socket; HTTP on localhost was refused."
-                        },
-                        {
-                            "kind": "git_absent",
-                            "repository": "sifrious/bloom",
-                            "pathspec": "Sources",
-                            "pattern": "tailscale",
-                            "reading": "No Tailscale integration in Sources."
-                        }
-                    ]
-                },
                 "rex": {
-                    "status": "exists",
                     "scope": "Tailscale and SSH: rex server tailscale, rex hosts, rex server install ssh://, and the -S flag to reach a server by host label. A Linux or FreeBSD server listens only on Unix sockets by default. Read from public docs only.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://superlogical.com/rex",
+                            "reading": "Connect securely with native support for Tailscale and SSH.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Connect securely with native support for Tailscale and SSH."
+                            "url": "https://superlogical.com/rex"
                         },
                         {
                             "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md",
+                            "reading": "rex server tailscale, rex hosts, rex server install ssh://, -S.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "rex server tailscale, rex hosts, rex server install ssh://, -S."
+                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
                         }
-                    ]
+                    ],
+                    "status": "exists"
                 },
                 "solo": {
-                    "status": "unknown",
                     "evidence_gap": "The public docs index does not cover remote access. It lists a local HTTP API whose bind address was not read.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://soloterm.com/docs",
+                            "reading": "Integrations: MCP clients, a local HTTP API and deep links. No remote access page.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "Integrations: MCP clients, a local HTTP API and deep links. No remote access page."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "worktree_lock",
-            "question": "Does it stop two writers from changing the same worktree at once?",
-            "cells": {
-                "molly": {
-                    "status": "exists",
-                    "scope": "Workspace::exclusively holds a non-blocking exclusive flock on .molly/run.lock for a run, and a second run gets WORKSPACE_BUSY. A check's lease keeps the workspace busy after its parent exits.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Workspace.php",
-                            "reading": "exclusively, exclusivelyForTask and withLock; WORKSPACE_BUSY."
+                            "url": "https://soloterm.com/docs"
                         }
                     ],
-                    "tests": [
-                        {
-                            "file": "tests/Feature/TaskExecutionTest.php",
-                            "name": "links a completed run to the task and rejects a duplicate start during execution"
-                        },
-                        {
-                            "file": "tests/Feature/ParallelChecksTest.php",
-                            "name": "keeps the workspace busy after the parent exits while a check holds its lease"
-                        }
-                    ]
-                },
+                    "status": "unknown"
+                }
+            },
+            "id": "remote_access",
+            "question": "Can a client on another machine control or attach to the workspace?",
+            "receipts": []
+        },
+        {
+            "cells": {
                 "bloom": {
-                    "status": "missing",
-                    "scope": "Each workspace gets its own worktree and branch, but agent_start puts a second agent in the caller's own worktree on the same branch. Sources has no flock and no worktree lock.",
+                    "scope": "Bloom applies no operating-system sandbox of its own. It passes --sandbox to Codex and a permission mode to Claude Code, so the agent CLI does the confining.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "docs/BRIDGE.md",
-                            "reading": "agent_start: a second agent in the caller's own worktree, on the same branch."
+                            "path": "Sources/BloomCore/Agent/AgentKind+Interactive.swift",
+                            "reading": "Adds --sandbox with CodexRunner.sandboxMode(for: permissionMode) to the Codex command line.",
+                            "repository": "spatie/bloom"
                         },
                         {
                             "kind": "git_absent",
-                            "repository": "sifrious/bloom",
                             "pathspec": "Sources",
-                            "pattern": "flock|worktree lock",
-                            "reading": "No file lock or git worktree lock in Sources."
+                            "pattern": "landlock|sandbox-exec|seatbelt",
+                            "reading": "No operating-system sandbox in Sources.",
+                            "repository": "spatie/bloom"
                         }
-                    ]
+                    ],
+                    "status": "missing"
                 },
-                "rex": {
-                    "status": "unknown",
-                    "evidence_gap": "Rex is a terminal and the public docs describe no worktree concept. Rex is not installed on the observing host.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "No worktree page."
-                        }
-                    ]
-                },
-                "solo": {
-                    "status": "unknown",
-                    "evidence_gap": "The public docs index does not cover worktrees. The installed bundle has a file named routines/worktrees, which was not opened: this ledger uses documented Solo surfaces only.",
-                    "sources": [
-                        {
-                            "kind": "doc",
-                            "url": "https://soloterm.com/docs",
-                            "retrieved_on": "2026-12-05",
-                            "reading": "No worktree page."
-                        },
-                        {
-                            "kind": "installed",
-                            "path": "/Applications/Solo.app/Contents/Resources/routines",
-                            "command": "ls /Applications/Solo.app/Contents/Resources/routines",
-                            "reading": "copy-on-write, sibling-checkout and worktrees."
-                        }
-                    ]
-                }
-            },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
-        },
-        {
-            "id": "sandbox",
-            "question": "Does it restrict the filesystem and network access of the processes it starts?",
-            "cells": {
                 "molly": {
-                    "status": "exists",
                     "scope": "On Linux, writer and verifier processes run under Landlock with user and network namespaces. Where the host cannot isolate them, as on macOS, molly:doctor refuses the safe workflow unless molly.sandbox.allow_unsafe is set.",
                     "sources": [
                         {
                             "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Execution/Landlock.php",
-                            "reading": "Landlock ruleset through FFI; SANDBOX_UNAVAILABLE when the host lacks it."
+                            "path": "src/Actions/CheckEnvironment.php",
+                            "reading": "molly:doctor refuses the safe workflow without Landlock and user and network namespaces, unless molly.sandbox.allow_unsafe is set.",
+                            "repository": "sifrious/molly"
                         },
                         {
                             "kind": "git",
-                            "repository": "sifrious/molly",
-                            "path": "src/Actions/CheckEnvironment.php",
-                            "reading": "molly:doctor refuses the safe workflow without Landlock and user and network namespaces, unless molly.sandbox.allow_unsafe is set."
+                            "path": "src/Execution/Landlock.php",
+                            "reading": "Landlock ruleset through FFI; SANDBOX_UNAVAILABLE when the host lacks it.",
+                            "repository": "sifrious/molly"
                         }
                     ],
+                    "status": "exists",
                     "tests": [
                         {
                             "file": "tests/Feature/SandboxCapabilityTest.php",
@@ -994,54 +627,413 @@
                         }
                     ]
                 },
-                "bloom": {
-                    "status": "missing",
-                    "scope": "Bloom applies no operating-system sandbox of its own. It passes --sandbox to Codex and a permission mode to Claude Code, so the agent CLI does the confining.",
-                    "sources": [
-                        {
-                            "kind": "git",
-                            "repository": "sifrious/bloom",
-                            "path": "Sources/BloomCore/Agent/AgentKind+Interactive.swift",
-                            "reading": "Adds --sandbox with CodexRunner.sandboxMode(for: permissionMode) to the Codex command line."
-                        },
-                        {
-                            "kind": "git_absent",
-                            "repository": "sifrious/bloom",
-                            "pathspec": "Sources",
-                            "pattern": "landlock|sandbox-exec|seatbelt",
-                            "reading": "No operating-system sandbox in Sources."
-                        }
-                    ]
-                },
                 "rex": {
-                    "status": "unknown",
                     "evidence_gap": "The public docs index has no sandbox page. Rex is not installed on the observing host.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://www.superlogical.com/rex/docs/",
+                            "reading": "No sandbox page.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "No sandbox page."
+                            "url": "https://www.superlogical.com/rex/docs/"
                         }
-                    ]
+                    ],
+                    "status": "unknown"
                 },
                 "solo": {
-                    "status": "unknown",
                     "evidence_gap": "The public docs index has no sandbox page, and neither the docs read nor the Terms of Service say anything about confining managed processes.",
                     "sources": [
                         {
                             "kind": "doc",
-                            "url": "https://soloterm.com/docs",
+                            "reading": "No sandbox page.",
                             "retrieved_on": "2026-12-05",
-                            "reading": "No sandbox page."
+                            "url": "https://soloterm.com/docs"
                         }
-                    ]
+                    ],
+                    "status": "unknown"
                 }
             },
-            "parity": {
-                "status": "not_claimed",
-                "receipts": []
-            }
+            "id": "sandbox",
+            "question": "Does it restrict the filesystem and network access of the processes it starts?",
+            "receipts": []
+        },
+        {
+            "cells": {
+                "bloom": {
+                    "scope": "People write one Markdown note per workspace in the notes pane, stored in its own table and kept when the workspace is archived. No bridge tool reads or writes the note, and a listing reports how long the note is and never a word of it, so an agent cannot read or write the note through Bloom.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/Views/Center/Panes/NotesPaneView.swift",
+                            "reading": "The notes pane.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/BloomCore/Workspace/WorkspaceNote.swift",
+                            "reading": "The scratch text a workspace carries; a standalone scratchpad stored as plain Markdown.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "docs/BRIDGE.md",
+                            "reading": "Section 3 lists no tool that reads or writes a note. In the pane listing, notes give \"How long the note is, and never a word of it.\"",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "molly": {
+                    "scope": "molly:journal writes .molly/journal/TASK_UUID.md as a view of the database. Molly regenerates it; it is not a shared note to write in.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "docs/journal.md",
+                            "reading": "The database stays the source of truth; the Markdown is a view of it.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "rex": {
+                    "evidence_gap": "The public docs index has no scratchpad or notes page. Rex is not installed on the observing host.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "No scratchpad or notes page.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/"
+                        }
+                    ],
+                    "status": "unknown"
+                },
+                "solo": {
+                    "scope": "People create, open and edit project-scoped Markdown scratchpads in the app, which autosaves them. Agents reach them through 18 MCP tools, with writes guarded by revision, once Enabled in MCP is on in settings.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "New scratchpad or Import creates one; a project's scratchpads open from the command palette; title, Markdown content and tags are editable, and Solo autosaves edits.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/scratchpads/using-scratchpads"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "scratchpad_list through scratchpad_load_from_file; revisions protect against overwriting newer edits.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/mcp-tools/scratchpads"
+                        }
+                    ],
+                    "status": "exists"
+                }
+            },
+            "id": "scratchpad",
+            "question": "Does it keep notes in a project or workspace that people and agents can read and write?",
+            "receipts": []
+        },
+        {
+            "cells": {
+                "bloom": {
+                    "scope": "agent_list reports each agent in the worktree, whether it is running and what it is doing. No bridge tool restarts an agent, a terminal or a run script. In the app, picking a run script that is running brings its tab forward instead of restarting it, and picking a finished one types its command again. A running dev server is restarted by hand with Ctrl+C, Up, Return.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/State/RunScriptLauncher.swift",
+                            "reading": "RunScriptPick.decide answers focus for a running script and rerun, which types the command again, for a finished one.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "Sources/Bloom/Views/Terminal/TerminalSessionStore.swift",
+                            "reading": "Run scripts are typed into the shell so Ctrl+C then Up then Return restarts a dev server.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "docs/BRIDGE.md",
+                            "reading": "Section 3: agent_list gives each agent's name, whether it is running, and what it is doing. No tool restarts a process.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "molly": {
+                    "scope": "molly:worker status reports state (running, stopped or stale), pid, process group, uptime, queue and log path, and --json prints only JSON. restart stops the recorded worker and starts a new process. A held worker.lock answers WORKER_BUSY.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "docs/reference/commands.md",
+                            "reading": "molly:worker status reports state, pid, process group, uptime, queue, and log path.",
+                            "repository": "sifrious/molly"
+                        },
+                        {
+                            "kind": "git",
+                            "path": "src/Console/MollyWorkerCommand.php",
+                            "reading": "The molly:worker signature and JSON report.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "exists",
+                    "tests": [
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "reports WORKER_BUSY instead of waiting forever for worker.lock"
+                        },
+                        {
+                            "file": "tests/Feature/WorkerCommandTest.php",
+                            "name": "restarts the worker with a new process"
+                        }
+                    ]
+                },
+                "rex": {
+                    "scope": "rex server status, rex events for streamed server events, and the Program Status Protocol report state. There is no restart command for a block or program: after the server stops and starts again, the Program Resume Protocol defines the command that brings each program back. Read from public docs only.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "Program Status Protocol and Program Resume Protocol pages.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "rex server status and rex events.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
+                        }
+                    ],
+                    "status": "exists"
+                },
+                "solo": {
+                    "scope": "get_process_status and restart_process over MCP. Programs can report state through the program status protocol, OSC 7501. Pending input is not replayed after a restart.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "Program status protocol (OSC 7501) page.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/terminal"
+                        },
+                        {
+                            "kind": "doc",
+                            "reading": "get_process_status and restart_process; pending messages are not replayed after a restart.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs/mcp-tools/process"
+                        }
+                    ],
+                    "status": "exists"
+                }
+            },
+            "id": "status_restart_protocol",
+            "question": "Does it report the state of supervised processes in a machine-readable form and offer a restart with a defined result?",
+            "receipts": []
+        },
+        {
+            "cells": {
+                "bloom": {
+                    "scope": "Each workspace gets its own worktree and branch, but agent_start puts a second agent in the caller's own worktree on the same branch. Sources has no flock and no worktree lock.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "docs/BRIDGE.md",
+                            "reading": "agent_start: a second agent in the caller's own worktree, on the same branch.",
+                            "repository": "spatie/bloom"
+                        },
+                        {
+                            "kind": "git_absent",
+                            "pathspec": "Sources",
+                            "pattern": "flock|worktree lock",
+                            "reading": "No file lock or git worktree lock in Sources.",
+                            "repository": "spatie/bloom"
+                        }
+                    ],
+                    "status": "missing"
+                },
+                "molly": {
+                    "scope": "Workspace::exclusively holds a non-blocking exclusive flock on .molly/run.lock for a run, and a second run gets WORKSPACE_BUSY. A check's lease keeps the workspace busy after its parent exits.",
+                    "sources": [
+                        {
+                            "kind": "git",
+                            "path": "src/Workspace.php",
+                            "reading": "exclusively, exclusivelyForTask and withLock; WORKSPACE_BUSY.",
+                            "repository": "sifrious/molly"
+                        }
+                    ],
+                    "status": "exists",
+                    "tests": [
+                        {
+                            "file": "tests/Feature/ParallelChecksTest.php",
+                            "name": "keeps the workspace busy after the parent exits while a check holds its lease"
+                        },
+                        {
+                            "file": "tests/Feature/TaskExecutionTest.php",
+                            "name": "links a completed run to the task and rejects a duplicate start during execution"
+                        }
+                    ]
+                },
+                "rex": {
+                    "evidence_gap": "Rex is a terminal and the public docs describe no worktree concept. Rex is not installed on the observing host.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "No worktree page.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://www.superlogical.com/rex/docs/"
+                        }
+                    ],
+                    "status": "unknown"
+                },
+                "solo": {
+                    "evidence_gap": "The public docs index has no worktree page, and Solo was not driven to test two writers in one worktree.",
+                    "sources": [
+                        {
+                            "kind": "doc",
+                            "reading": "No worktree page.",
+                            "retrieved_on": "2026-12-05",
+                            "url": "https://soloterm.com/docs"
+                        }
+                    ],
+                    "status": "unknown"
+                }
+            },
+            "id": "worktree_lock",
+            "question": "Does it stop two writers from changing the same worktree at once?",
+            "receipts": []
+        }
+    ],
+    "observed_on": "2026-12-05",
+    "observing_host": "macOS 27.0.1, arm64",
+    "pins": {
+        "sifrious/molly": {
+            "commit": "862906712fdc0663ce14d2b58fa8ddc2129d0b5f"
+        },
+        "spatie/bloom": {
+            "commit": "01c9a49e16492041a9424cae6bc036919177f501"
+        }
+    },
+    "products": [
+        {
+            "contract_sources": [
+                {
+                    "kind": "git",
+                    "path": "docs/BRIDGE.md",
+                    "reading": "Section 1 puts the unix socket behind the bloom-bridge stdio relay. Section 3 lists every bridge tool and which caller may use it.",
+                    "repository": "spatie/bloom"
+                }
+            ],
+            "id": "bloom",
+            "license": "MIT",
+            "license_sources": [
+                {
+                    "kind": "git",
+                    "path": "LICENSE.md",
+                    "reading": "MIT license, copyright Spatie bvba.",
+                    "repository": "spatie/bloom"
+                }
+            ],
+            "public_contract": "A macOS app. Agents call it through bridge MCP tools on a unix socket behind the bloom-bridge stdio relay."
+        },
+        {
+            "contract_sources": [
+                {
+                    "kind": "git",
+                    "path": "docs/reference/commands.md",
+                    "reading": "Command reference, including molly:worker start, status, stop and restart.",
+                    "repository": "sifrious/molly"
+                }
+            ],
+            "id": "molly",
+            "license": "MIT",
+            "license_sources": [
+                {
+                    "kind": "git",
+                    "path": "LICENSE",
+                    "reading": "MIT license text.",
+                    "repository": "sifrious/molly"
+                },
+                {
+                    "kind": "git",
+                    "path": "composer.json",
+                    "reading": "\"license\": \"MIT\" for sifrious/molly.",
+                    "repository": "sifrious/molly"
+                }
+            ],
+            "public_contract": "Artisan commands, most with --json output; a web interface that answers loopback clients only; MCP tools through laravel/mcp."
+        },
+        {
+            "contract_sources": [
+                {
+                    "kind": "doc",
+                    "reading": "Docs index with Server API, Lua API, Program Status Protocol and Program Resume Protocol pages.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://www.superlogical.com/rex/docs/"
+                },
+                {
+                    "kind": "doc",
+                    "reading": "Lists every public rex command and flag.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://www.superlogical.com/rex/docs/reference/cli.md"
+                }
+            ],
+            "id": "rex",
+            "license": "unknown",
+            "license_gap": "The Rex page and the installation page state neither a license nor a price. Rex is not installed on the observing host, so no bundled license text was read.",
+            "license_sources": [
+                {
+                    "command": "ls /Applications; command -v rex",
+                    "kind": "installed",
+                    "path": "/Applications",
+                    "reading": "No Rex app in /Applications and no rex command on PATH."
+                },
+                {
+                    "kind": "doc",
+                    "reading": "A terminal built on libghostty with apps for Mac, iPhone and iPad, and Windows, and a server for Linux and FreeBSD. No license or price is stated.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://superlogical.com/rex"
+                },
+                {
+                    "kind": "doc",
+                    "reading": "Install scripts for the Linux and FreeBSD servers. No license, price, account requirement or source availability is stated.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://www.superlogical.com/rex/docs/installation.md"
+                }
+            ],
+            "public_contract": "The rex CLI (sessions, windows, blocks, server, hosts, forwarding), Lua scripts run with rex do, a server API, and the Program Status and Program Resume protocols."
+        },
+        {
+            "contract_sources": [
+                {
+                    "kind": "doc",
+                    "reading": "MCP clients launch Solo's bundled mcp helper over stdio. Integrations list MCP clients, a local HTTP API and deep links. solo.yml configures command processes.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://soloterm.com/docs"
+                },
+                {
+                    "kind": "doc",
+                    "reading": "MCP tool groups: projects, workspaces, processes, bulk, output, services, agents and terminals, timers, coordination, scratchpads, todos, prompt templates, key-value, setup and support.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://soloterm.com/docs/mcp-tools"
+                }
+            ],
+            "id": "solo",
+            "license": "Commercial subscription license",
+            "license_sources": [
+                {
+                    "command": "/usr/libexec/PlistBuddy -c Print /Applications/Solo.app/Contents/Info.plist; codesign -dv --verbose=2 /Applications/Solo.app; find /Applications/Solo.app/Contents -maxdepth 3 -iname '*licen*'",
+                    "kind": "installed",
+                    "path": "/Applications/Solo.app",
+                    "reading": "Version 0.10.1, bundle id com.soloterm.solo, signed by Developer ID Application: Aaron Francis (BJM8DHBNGC) and notarized. No license file in the bundle."
+                },
+                {
+                    "kind": "doc",
+                    "reading": "A free tier limits projects and managed processes. A paid license is tied to a device ID.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://soloterm.com/docs/account"
+                },
+                {
+                    "kind": "doc",
+                    "reading": "Last updated February 4, 2026. A limited, non-exclusive, non-transferable license to use Solo for personal or commercial development, valid for the subscription. Forbids redistribution, resale, sublicensing, reverse engineering, decompiling and disassembly.",
+                    "retrieved_on": "2026-12-05",
+                    "url": "https://soloterm.com/terms-of-service"
+                }
+            ],
+            "public_contract": "MCP over stdio through the bundled mcp helper, the solo CLI, a local HTTP API, deep links, and solo.yml command definitions."
         }
     ]
 }
