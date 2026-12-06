@@ -34,7 +34,7 @@ class MollySeam extends Tool
     {
         $fields = ['operation' => $schema->string()->enum(SeamWorkflow::OPERATIONS)->required(),
             'contract' => $schema->object()->description('Explicit state, cases, outcomes and reviewed negative control matching input.schema.json.')];
-        foreach (['workspace', 'seam', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'candidate_digest', 'evidence_digest', 'recipient'] as $name) {
+        foreach (['workspace', 'seam', 'family', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'candidate_digest', 'evidence_digest', 'recipient'] as $name) {
             $fields[$name] = $schema->string()->description($name === 'key' ? 'Reuse this idempotency key only for the same transition.' : $name);
         }
 

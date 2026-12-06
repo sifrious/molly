@@ -6,11 +6,12 @@ use Illuminate\Support\Facades\Validator;
 use Sifrious\Molly\Jobs\RunSeamStep;
 use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\InstructionPacks;
+use Sifrious\Molly\Seams\SeamCoverage;
 use Sifrious\Molly\Seams\SeamError;
 
 final class SeamWorkflow
 {
-    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'plan', 'preview', 'write', 'advance', 'status', 'report', 'cancel', 'acknowledge', 'resume', 'graph'];
+    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'plan', 'preview', 'write', 'advance', 'status', 'report', 'cancel', 'acknowledge', 'resume', 'graph', 'coverage'];
 
     public function __construct(private InstructionPacks $packs, private PreviewSeamTests $preview, private CreateSeamPlan $create,
         private WriteSeamTests $write, private RequestSeamStep $request, private InspectSeamRun $inspect,
@@ -18,11 +19,12 @@ final class SeamWorkflow
 
     public function handle(array $input, bool $wait = false): array
     {
-        $allowed = ['operation', 'workspace', 'seam', 'contract', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'candidate_digest', 'evidence_digest', 'recipient'];
+        $allowed = ['operation', 'workspace', 'seam', 'family', 'contract', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'candidate_digest', 'evidence_digest', 'recipient'];
         $validation = Validator::make($input, [
             'operation' => ['required', 'in:'.implode(',', self::OPERATIONS)],
             'workspace' => ['required_if:operation,list,inspect,compare,validate,plan,graph', 'string'],
             'seam' => ['required_if:operation,inspect,compare,validate,plan', 'string', 'max:160'],
+            'family' => ['sometimes', 'string', 'max:100'],
             'contract' => ['required_if:operation,validate,plan', 'array'],
             'plan' => ['required_if:operation,plan', 'uuid'],
             'revision' => ['required_if:operation,preview,write,advance,status,report,cancel,acknowledge,resume', 'uuid'],
@@ -52,6 +54,8 @@ final class SeamWorkflow
             'acknowledge' => $this->acknowledge->handle($input['revision'], $input['digest'], $input['candidate_digest'], $input['evidence_digest'], $input['recipient']),
             'resume' => $this->resume($input['revision'], $wait),
             'graph' => $this->graph->handle($input['workspace'], $input['revision'] ?? null),
+            'coverage' => SeamCoverage::view(SeamCoverage::project($this->packs->catalogue(), $this->packs->coverage(), $this->packs->catalogueBlob(),
+                $this->packs->bundledManifests()), $input['seam'] ?? null, $input['family'] ?? null),
         };
     }
 
