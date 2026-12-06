@@ -66,8 +66,14 @@ pub struct Summary {
     pub verdict: String,
     pub evidence: PathBuf,
     pub attempts: usize,
+    /// Patch attempts that did not end in PASS, including invalid model output.
+    pub failed_attempts: usize,
+    /// Every model request sent, whatever became of it.
+    pub model_requests: usize,
+    /// Tokens across every request, failed attempts included.
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
+    pub wall_ms: u64,
 }
 
 /// Errors that stop a run before the verifier can be asked.
@@ -291,7 +297,7 @@ impl Events {
     fn push(&mut self, kind: &str, data: Value) {
         self.lines.push(json!({
             "seq": self.lines.len(),
-            "ms": u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "ms": elapsed_ms(self.started),
             "event": kind,
             "data": data,
         }));
@@ -411,6 +417,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         } else {
             "implement"
         };
+        let attempt_started = Instant::now();
         let text = prompt(&task, &pack, failure.as_deref());
         let reply = ollama(&options.ollama_url, &model, &text);
         let mut record = json!({"attempt": attempts, "stage": stage, "model": model, "prompt_sha256": sha256_hex(text.as_bytes())});
@@ -427,6 +434,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             Err(error) => {
                 record["outcome"] = json!("model_unavailable");
                 record["error"] = json!(redactor.text(error.as_bytes()).escape_ascii().to_string());
+                record["verdict"] = json!("NOT_RUN");
+                record["duration_ms"] = json!(elapsed_ms(attempt_started));
                 requests.push(record);
                 verdict = json!({"outcome": "NOT_RUN", "blockers": ["local_model_unavailable"]});
                 events.push("model.unavailable", json!({"attempt": attempts}));
@@ -436,6 +445,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
 
         let Some(code) = code else {
             record["outcome"] = json!("invalid_output");
+            record["verdict"] = json!("NOT_RUN");
+            record["duration_ms"] = json!(elapsed_ms(attempt_started));
             requests.push(record);
             events.push("model.invalid_output", json!({"attempt": attempts}));
             failure = Some("Your reply had no ```rust code block.".to_owned());
@@ -443,7 +454,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         };
 
         record["outcome"] = json!("patch_proposed");
-        requests.push(record);
         std::fs::write(candidate.join(&task.authorized_files[0]), code)
             .map_err(io("write candidate"))?;
         let diff = git(&candidate, &["diff", &base]).map_err(io("git diff"))?;
@@ -458,6 +468,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
 
         verdict = call_verifier(options, &trusted, &base, &options.task, &attempt_dir);
         events.push("verification.verdict", json!({"attempt": attempts, "outcome": verdict["outcome"], "blockers": verdict["blockers"]}));
+        record["verdict"] = verdict["outcome"].clone();
+        record["duration_ms"] = json!(elapsed_ms(attempt_started));
+        requests.push(record);
 
         // Only a FAIL is worth a repair. PASS is done; NOT_RUN and REVIEW_REQUIRED go to the supervisor.
         if verdict["outcome"] != "FAIL" {
@@ -475,6 +488,15 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         if attempts >= max_implement && repair_attempts == 0 {
             break;
         }
+    }
+
+    // Every attempt produced invalid output: nothing was ever verified.
+    if requests
+        .iter()
+        .all(|record| record["outcome"] == "invalid_output")
+        && !requests.is_empty()
+    {
+        verdict = json!({"outcome": "NOT_RUN", "blockers": ["no_valid_patch"]});
     }
 
     let prompt_tokens: u64 = requests
@@ -497,13 +519,39 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     .map_err(io("write"))?;
 
     let outcome = verdict["outcome"].as_str().unwrap_or("NOT_RUN").to_owned();
+    let failed_attempts = requests
+        .iter()
+        .filter(|record| record["verdict"] != "PASS")
+        .count();
+    let wall_ms = elapsed_ms(events.started);
+    let accounting = json!({
+        "outcome": outcome,
+        "attempts": requests,
+        "totals": {
+            "model_requests": requests.len(),
+            "failed_attempts": failed_attempts,
+            "invalid_outputs": requests.iter().filter(|record| record["outcome"] == "invalid_output").count(),
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "model_ns": requests.iter().filter_map(|record| record["total_duration_ns"].as_u64()).sum::<u64>(),
+            "wall_ms": wall_ms,
+        },
+        "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output or could not reach the model.",
+    });
+    std::fs::write(
+        evidence.join("accounting.json"),
+        serde_json::to_vec_pretty(&accounting).unwrap_or_default(),
+    )
+    .map_err(io("write"))?;
     events.push(
         "run.concluded",
         json!({
             "outcome": outcome,
             "attempts": attempts,
+            "failed_attempts": failed_attempts,
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
+            "wall_ms": wall_ms,
             "finalized": outcome == "PASS",
         }),
     );
@@ -530,9 +578,16 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         verdict: outcome,
         evidence,
         attempts,
+        failed_attempts,
+        model_requests: requests.len(),
         prompt_tokens,
         completion_tokens,
+        wall_ms,
     })
+}
+
+fn elapsed_ms(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 fn call_verifier(

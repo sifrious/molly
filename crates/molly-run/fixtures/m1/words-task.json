@@ -1,0 +1,11 @@
+{
+  "id": "m1-fix-word-count",
+  "title": "Fix word_count so it splits on any whitespace",
+  "description": "word_count(text) must count words separated by any run of whitespace (spaces, tabs, newlines). Empty or blank text has zero words. Do not change capitalize or the tests.",
+  "repo": "words",
+  "symbols": ["word_count"],
+  "acceptance": ["cargo test passes", "protected tests are unchanged"],
+  "authorized_files": ["src/lib.rs"],
+  "protected": ["tests/**", "Cargo.toml"],
+  "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 180}]
+}

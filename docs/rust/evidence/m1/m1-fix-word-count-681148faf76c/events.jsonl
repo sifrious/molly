@@ -1,0 +1,8 @@
+{"seq":0,"ms":1,"event":"run.started","data":{"run_id":"m1-fix-word-count-681148faf76c","task_sha256":"c3f73cb5bcec3da122bb11135f8a7a1ac2d61003d72f85d2c7e9c6b60d6f3198","workflow":"m1-bug-repair","workflow_sha256":"46373c389ba495efe9d0d6e813c274bc881bc5633bc3c122221cbb1426dc7889","php_on_path":null}}
+{"seq":1,"ms":64,"event":"base.frozen","data":{"base":"32f9e6a5beb3422c4f62acdf6427a7812bfb5fea"}}
+{"seq":2,"ms":84,"event":"workspace.acquired","data":{"isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":3,"ms":94,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":4,"ms":94,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":5,"ms":1835,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"d3b7c9459b4aeaf22dcd06bae7828bc5e024c061b1c4887bdffc837ab6112f9b"}}
+{"seq":6,"ms":2651,"event":"verification.verdict","data":{"attempt":1,"outcome":"PASS","blockers":[]}}
+{"seq":7,"ms":2651,"event":"run.concluded","data":{"outcome":"PASS","attempts":1,"failed_attempts":0,"prompt_tokens":443,"completion_tokens":133,"wall_ms":2651,"finalized":true}}
