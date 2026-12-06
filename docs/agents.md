@@ -61,6 +61,7 @@ It is registered only in the `local` and `testing` environments and has no HTTP 
 | `molly_guide` | Reads Molly's bundled planning guide and the passages it cites. |
 | `molly_knowledge` | Reads the local Laravel, NativePHP, or Tarpit knowledge graph. |
 | `molly_connections` | Reads saved Amp thread links and, optionally, Amp's current connection state. |
+| `molly_lesson` | Names the Tuitor lesson for a Tarpit check, a catalogue seam, or a saved finding, with the same JSON as `molly:lesson --json`. It returns identifiers and a `tuitor start` command, never lesson text or answers. See [Tuitor lessons](lessons.md). |
 
 A start or retry from MCP is queued through the application's queue and needs a worker. A queued reply means the work was dispatched, not that it ran. [Web interface](web-interface.md#queue-requirements) lists the supported queue drivers.
 
