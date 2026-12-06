@@ -36,13 +36,15 @@ Each subject has `kind` (`tarpit` or `seam`), `id`, `status` (`mapped` or `unmap
 
 Molly reads the folder in `molly.tuitor.packs`, set with `MOLLY_TUITOR_PACKS`. By default it is `$TUITOR_HOME/packs`, or `~/.tuitor/packs` when `TUITOR_HOME` is not set. That is where Tuitor keeps each pack version a learner starts by name, and it keeps a copy only after every file matched the catalog's hashes. A folder you name yourself can hold draft packs: there, `current` means the files match the version Molly checked, not that Tuitor published it.
 
-For each pack the result names, Molly lists the version folders and hashes the files of the mapped version. It never opens a pack file, so it cannot return lesson text or answers.
+For each pack the result names, Molly lists the version folders and hashes every file of the mapped version. It never decodes or shows a file's contents, so it cannot return lesson text or answers.
 
 ## Lessons from a finding
 
 `--revision` and `--finding` read the [seam graph](seams.md#seam-graph) for that revision. The finding key is the `key` of a `finding` node, `ATTEMPT_ID:POSITION`. Molly takes the finding's Tarpit code and the catalogue seam that the revision's pack implements, and returns the lessons for both. `--workspace` defaults to the application root.
 
-The `finding` object holds the revision, the key, the code, the seam, the finding's `reference` (`accepted` or `rejected`, as in the graph) and `graph_digest`. It leaves out the finding's problem text, file and line.
+The `finding` object holds the revision, the key, the code, the seam, the finding's `reference` (`accepted` or `rejected`) and `reason` as the graph gives them, the revision's `snapshot` state (`verified` or `rejected`) and `graph_digest`. It leaves out the finding's problem text, file and line.
+
+When the revision's saved snapshot no longer matches its digest, the graph rejects it and projects no link from the revision to its seam. The finding then has `snapshot: rejected`, `seam: null` and the reason `revision_files_unknown`, and only the Tarpit lesson is listed. The human output says the seam lesson is unknown rather than leaving it out without a word.
 
 ## What Molly does not do
 
@@ -55,10 +57,13 @@ The `finding` object holds the revision, the key, the code, the seam, the findin
 
 | Code | Meaning |
 | --- | --- |
+| `INPUT_INVALID` | A subject was combined with a finding, a finding came without its revision, or an unknown field was sent. |
+| `LESSON_MAP_INVALID` | The bundled map is missing, is not a JSON object, or does not cover every Tarpit check and catalogue seam exactly once. Restore it from the Molly release. |
 | `LESSON_SUBJECT_UNKNOWN` | The subject is not a Tarpit check from A to G or a catalogue seam ID. |
+| `REVISION_UNKNOWN` | No saved seam revision has that ID. Pass the ID `molly:seam plan` returned. |
+| `WORKSPACE_INVALID` | `--workspace` is not an existing directory. |
+| `WORKSPACE_MISMATCH` | The revision belongs to another workspace. |
 | `FINDING_UNKNOWN` | The revision's graph has no finding with that key. |
 | `FINDING_CODE_INVALID` | The finding has no Tarpit code from A to G, so no lesson can be chosen. |
-| `INPUT_INVALID` | A subject was combined with a finding, a finding came without its revision, or an unknown field was sent. |
-| `LESSON_MAP_INVALID` | The bundled map does not cover every Tarpit check and catalogue seam exactly once. |
 
 Each error exits 1. With `--json`, the error is printed as `{"error": {...}}` in the shape `molly:seam` uses.

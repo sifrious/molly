@@ -2,10 +2,13 @@
 
 namespace Sifrious\Molly\Lessons;
 
+use Sifrious\Molly\Seams\SeamError;
+
 /**
- * Decide which Tuitor lessons the bundled map names for a Tarpit check or a catalogue seam, and whether the learner's
- * local copy of each lesson's pack is still the version Molly checked. The caller reads the map, the catalogue and
- * the pack files. The map holds pack references and digests only: no lesson text, concept, standard, hint or answer.
+ * Decide which Tarpit checks and seams a request is about, which Tuitor lessons the bundled map names for them, and
+ * whether the learner's local copy of each lesson's pack is still the version Molly checked. The caller reads the map,
+ * the catalogue, the seam graph and the pack files. The map holds pack references and digests only: no lesson text,
+ * concept, standard, hint or answer.
  */
 final class LessonMap
 {
@@ -63,6 +66,46 @@ final class LessonMap
     }
 
     /**
+     * The Tarpit checks and seams one request is about: a finding's code and the seam its revision implements, or one
+     * named subject, or with neither every Tarpit check and then every seam in map order.
+     *
+     * @param  ?array{code: ?string, seam: ?string}  $finding  From finding().
+     * @return list<array{0: 'tarpit'|'seam', 1: string}>
+     */
+    public static function subjects(array $map, ?string $subject, ?array $finding): array
+    {
+        if ($finding !== null) {
+            if ($finding['code'] === null) {
+                throw new SeamError('FINDING_CODE_INVALID', 'This finding has no Tarpit code from A to G, so Molly cannot choose a lesson for it.', 'finding',
+                    self::TARPIT_CODES, null, 'Choose a finding whose code is A to G.');
+            }
+
+            return [['tarpit', $finding['code']], ...($finding['seam'] !== null && isset($map['seams'][$finding['seam']]) ? [['seam', $finding['seam']]] : [])];
+        }
+        if ($subject !== null) {
+            return [match (true) {
+                in_array($subject, self::TARPIT_CODES, true) => ['tarpit', $subject],
+                isset($map['seams'][$subject]) => ['seam', $subject],
+                default => throw new SeamError('LESSON_SUBJECT_UNKNOWN', 'Name a Tarpit check from A to G or a catalogue seam ID such as MME-6461.', 'subject',
+                    'A to G or a catalogue seam ID', $subject, 'Run molly:lesson without a subject to list every entry.'),
+            }];
+        }
+
+        return [...array_map(fn (string $code): array => ['tarpit', $code], self::TARPIT_CODES), ...array_map(fn (string $id): array => ['seam', $id], array_keys($map['seams']))];
+    }
+
+    /**
+     * The pack references the subjects' lessons name, each once, so the caller hashes each pack version once.
+     *
+     * @param  list<array{0: 'tarpit'|'seam', 1: string}>  $subjects
+     * @return list<string>
+     */
+    public static function refs(array $map, array $subjects): array
+    {
+        return array_values(array_unique(array_merge([], ...array_map(fn (array $subject): array => $map[$subject[0] === 'tarpit' ? 'tarpit' : 'seams'][$subject[1]], $subjects))));
+    }
+
+    /**
      * One Tarpit check or seam with each mapped lesson and its local state.
      *
      * @param  'tarpit'|'seam'  $kind
@@ -77,21 +120,23 @@ final class LessonMap
     }
 
     /**
-     * The Tarpit code of one finding in a seam graph, and the catalogue seam its revision is an instance of.
+     * The Tarpit code of one finding in a seam graph, and the catalogue seam its revision is an instance of. A rejected
+     * snapshot projects no instance_of edge, so its seam is null and snapshot says why.
      *
-     * @return ?array{code: ?string, seam: ?string, reference: ?string} Null when the graph has no finding with this key.
+     * @return array{code: ?string, seam: ?string, reference: ?string, reason: ?string, snapshot: ?string}
      */
-    public static function finding(array $graph, string $key): ?array
+    public static function finding(array $graph, string $key): array
     {
         $nodes = array_column($graph['nodes'], null, 'id');
         $finding = current(array_filter($nodes, fn (array $node): bool => $node['type'] === 'finding' && $node['key'] === $key));
         if ($finding === false) {
-            return null;
+            throw new SeamError('FINDING_UNKNOWN', 'This revision has no finding with that key.', 'finding', null, $key, 'Read the finding keys with molly:seam graph --revision.');
         }
         $packs = array_column(array_filter($graph['edges'], fn (array $edge): bool => $edge['relation'] === 'instance_of'), 'to');
         $seams = array_values(array_filter($graph['edges'], fn (array $edge): bool => $edge['relation'] === 'implements' && in_array($edge['from'], $packs, true)));
 
-        return ['code' => $finding['metadata']['code'], 'seam' => $seams === [] ? null : $nodes[$seams[0]['to']]['key'], 'reference' => $finding['metadata']['reference']];
+        return ['code' => $finding['metadata']['code'], 'seam' => $seams === [] ? null : $nodes[$seams[0]['to']]['key'],
+            'reference' => $finding['metadata']['reference'], 'reason' => $finding['metadata']['reason'], 'snapshot' => $graph['coverage']['revision']['snapshot'] ?? null];
     }
 
     /**

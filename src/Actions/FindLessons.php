@@ -4,14 +4,16 @@ namespace Sifrious\Molly\Actions;
 
 use Illuminate\Support\Facades\Validator;
 use Sifrious\Molly\Lessons\LessonMap;
+use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\InstructionPacks;
 use Sifrious\Molly\Seams\PackFiles;
 use Sifrious\Molly\Seams\SeamError;
 
 /**
  * Name the Tuitor lessons for a Tarpit check, a catalogue seam or one saved finding, and check each against the
- * learner's local Tuitor packs. Reads the bundled map and, for a lesson, only the SHA-256 of each file in its pack.
- * Writes nothing and sends nothing. Tuitor owns lesson content and learning evidence; Molly records neither.
+ * learner's local Tuitor packs. Reads the bundled map, the seam graph for a finding and, for a lesson, only the
+ * SHA-256 of each file in its pack; LessonMap makes every choice. Writes nothing and sends nothing. Tuitor owns
+ * lesson content and learning evidence; Molly records neither.
  */
 final class FindLessons
 {
@@ -31,54 +33,39 @@ final class FindLessons
             throw new SeamError('INPUT_INVALID', 'Pass a subject, or a revision and a finding with their workspace, or nothing to list every entry.', 'request', self::FIELDS,
                 $validation->errors()->toArray(), 'Send only the documented fields.');
         }
-        $bytes = $this->files->read(dirname(__DIR__, 2), LessonMap::PATH, 'LESSON_MAP_INVALID');
-        $map = $this->files->json($bytes, LessonMap::PATH);
+        try {
+            $bytes = $this->files->read(dirname(__DIR__, 2), LessonMap::PATH);
+            $map = $this->files->json($bytes, LessonMap::PATH);
+        } catch (SeamError) {
+            // PackFiles names instruction packs and their repair; the map is neither.
+            throw new SeamError('LESSON_MAP_INVALID', 'The bundled lesson map is missing, unreadable or not a JSON object.', LessonMap::PATH, null, null,
+                'Restore '.LessonMap::PATH.' from the Molly release.');
+        }
         $problems = LessonMap::problems($map, array_column($this->packs->catalogue()['seams'], 'source_guide_id'));
         if ($problems !== []) {
             throw new SeamError('LESSON_MAP_INVALID', 'The bundled lesson map does not cover every Tarpit check and catalogue seam exactly once.', LessonMap::PATH, [], $problems,
                 'Restore '.LessonMap::PATH.' from the Molly release.');
         }
-        [$finding, $subjects] = match (true) {
-            isset($input['finding']) => $this->finding($map, $input['workspace'], $input['revision'], $input['finding']),
-            isset($input['subject']) => [null, [$this->subject($map, $input['subject'])]],
-            default => [null, [...array_map(fn (string $code): array => ['tarpit', $code], LessonMap::TARPIT_CODES),
-                ...array_map(fn (string $id): array => ['seam', $id], array_keys($map['seams']))]],
-        };
+        $finding = isset($input['finding']) ? $this->finding($input['workspace'], $input['revision'], $input['finding']) : null;
+        $subjects = LessonMap::subjects($map, $input['subject'] ?? null, $finding);
         $root = config('molly.tuitor.packs');
-        $refs = array_unique(array_merge(...array_map(fn (array $subject): array => $map[$subject[0] === 'tarpit' ? 'tarpit' : 'seams'][$subject[1]], $subjects)));
-        $local = is_string($root) && $root !== '' && is_dir($root) ? $this->local($root, $refs) : null;
+        $local = is_string($root) && $root !== '' && is_dir($root) ? $this->local($root, LessonMap::refs($map, $subjects)) : null;
 
         return ['schema_version' => LessonMap::SCHEMA_VERSION, 'map' => ['path' => LessonMap::PATH, 'sha256' => hash('sha256', $bytes)],
             'tuitor' => ['packs' => is_string($root) ? $root : null, 'found' => $local !== null], 'finding' => $finding,
             'subjects' => array_map(fn (array $subject): array => LessonMap::subject($map, $subject[0], $subject[1], $local), $subjects)];
     }
 
-    /** @return array{0: string, 1: string} */
-    private function subject(array $map, string $subject): array
+    /** The finding's code, seam, graph reference and snapshot state, without its problem text, file or line. */
+    private function finding(string $workspace, string $revision, string $key): array
     {
-        return match (true) {
-            in_array($subject, LessonMap::TARPIT_CODES, true) => ['tarpit', $subject],
-            isset($map['seams'][$subject]) => ['seam', $subject],
-            default => throw new SeamError('LESSON_SUBJECT_UNKNOWN', 'Name a Tarpit check from A to G or a catalogue seam ID such as MME-6461.', 'subject', 'A to G or a catalogue seam ID', $subject,
-                'Run molly:lesson without a subject to list every entry.'),
-        };
-    }
-
-    private function finding(array $map, string $workspace, string $revision, string $key): array
-    {
+        if (! SeamRevision::whereKey($revision)->exists()) {
+            throw new SeamError('REVISION_UNKNOWN', 'No saved seam revision has this ID.', 'revision', null, $revision,
+                'Pass the revision ID that molly:seam plan returned for this workspace.');
+        }
         $graph = $this->graph->handle($workspace, $revision);
-        $finding = LessonMap::finding($graph, $key)
-            ?? throw new SeamError('FINDING_UNKNOWN', 'This revision has no finding with that key.', 'finding', null, $key, 'Read the finding keys with molly:seam graph --revision.');
-        if ($finding['code'] === null) {
-            throw new SeamError('FINDING_CODE_INVALID', 'This finding has no Tarpit code from A to G, so Molly cannot choose a lesson for it.', 'finding', LessonMap::TARPIT_CODES, null,
-                'Choose a finding whose code is A to G.');
-        }
-        $subjects = [['tarpit', $finding['code']]];
-        if ($finding['seam'] !== null && isset($map['seams'][$finding['seam']])) {
-            $subjects[] = ['seam', $finding['seam']];
-        }
 
-        return [['revision' => $revision, 'key' => $key, ...$finding, 'graph_digest' => $graph['digest']], $subjects];
+        return ['revision' => $revision, 'key' => $key, ...LessonMap::finding($graph, $key), 'graph_digest' => $graph['digest']];
     }
 
     /**

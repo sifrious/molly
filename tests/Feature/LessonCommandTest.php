@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -12,6 +13,7 @@ use Sifrious\Molly\Lessons\LessonMap;
 use Sifrious\Molly\Mcp\MollyLesson;
 use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Models\SeamRevision;
 
 require_once __DIR__.'/../Support/SeamFixtures.php';
 
@@ -112,9 +114,11 @@ it('hashes the local pack as Tuitor does, marks a changed copy stale, names newe
         ->and(strtolower(json_encode($result)))->not->toContain('secret');
 });
 
-it('opens the lessons for a saved finding and its seam without returning the finding text', function () {
+/** @return array{0: string, 1: SeamRevision, 2: Run} A written seam revision with one review whose findings are D, then Z. */
+function lessonFinding(): array
+{
     $workspace = seamApplicationFixture();
-    $this->mock(ReviewChanges::class)->shouldNotReceive('handle');
+    test()->mock(ReviewChanges::class)->shouldNotReceive('handle');
     $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
     $revision = app(CreateSeamPlan::class)->handle($plan->id, $workspace, 'laravel-framework/controllers', seamHttpContract());
     $revision = app(WriteSeamTests::class)->handle($revision->id, $revision->digest);
@@ -122,20 +126,62 @@ it('opens the lessons for a saved finding and its seam without returning the fin
         'problem' => 'Private source detail.', 'recommendation' => 'None.'];
     $run = Run::create(['task_id' => $revision->task_id, 'prompt' => 'Review', 'workspace' => $workspace, 'status' => 'completed',
         'report' => ['review' => ['checks' => [], 'findings' => [['code' => 'D', ...$finding], ['code' => 'Z', ...$finding]]]]]);
+
+    return [$workspace, $revision, $run];
+}
+
+it('opens the lessons for a saved finding and its seam without returning the finding text', function () {
+    [$workspace, $revision, $run] = lessonFinding();
     $options = ['--revision' => $revision->id, '--finding' => $run->id.':0', '--workspace' => $workspace];
 
     $result = lessonCli($options);
 
-    expect($result['finding'])->toMatchArray(['revision' => $revision->id, 'key' => $run->id.':0', 'code' => 'D', 'seam' => 'MME-6433'])
+    expect($result['finding'])->toMatchArray(['revision' => $revision->id, 'key' => $run->id.':0', 'code' => 'D', 'seam' => 'MME-6433',
+        'reference' => 'accepted', 'reason' => null, 'snapshot' => 'verified'])
         ->and($result['finding']['graph_digest'])->toMatch('/\A[a-f0-9]{64}\z/')
         ->and(array_map(fn (array $subject): array => [$subject['kind'], $subject['id'], $subject['status']], $result['subjects']))
         ->toBe([['tarpit', 'D', 'mapped'], ['seam', 'MME-6433', 'unmapped']])
         ->and(json_encode($result))->not->toContain('Private source detail')
         ->and(lessonMcp(['revision' => $revision->id, 'finding' => $run->id.':0', 'workspace' => $workspace]))->toBe($result)
         ->and(lessonCli([...$options, '--finding' => $run->id.':1'], 1)['error']['code'])->toBe('FINDING_CODE_INVALID')
-        ->and(lessonCli([...$options, '--finding' => $run->id.':9'], 1)['error']['code'])->toBe('FINDING_UNKNOWN');
+        ->and(lessonCli([...$options, '--finding' => $run->id.':9'], 1)['error']['code'])->toBe('FINDING_UNKNOWN')
+        ->and(lessonCli([...$options, '--revision' => (string) Str::uuid()], 1)['error'])->toMatchArray(['code' => 'REVISION_UNKNOWN',
+            'next_action' => 'Pass the revision ID that molly:seam plan returned for this workspace.']);
 
     File::deleteDirectory($workspace);
+});
+
+it('says the seam lesson is unknown when the revision snapshot was rejected, instead of dropping it silently', function () {
+    [$workspace, $revision, $run] = lessonFinding();
+    $snapshot = $revision->snapshot;
+    $snapshot['preview']['contract']['path'] = 'app/Elsewhere.php';
+    DB::table('molly_seam_revisions')->where('id', $revision->id)->update(['snapshot' => json_encode($snapshot)]);
+    $options = ['--revision' => $revision->id, '--finding' => $run->id.':0', '--workspace' => $workspace];
+
+    $result = lessonCli($options);
+
+    expect($result['finding'])->toMatchArray(['code' => 'D', 'seam' => null, 'reference' => 'rejected', 'reason' => 'revision_files_unknown', 'snapshot' => 'rejected'])
+        ->and(array_column($result['subjects'], 'id'))->toBe(['D'])
+        ->and(lessonMcp(['revision' => $revision->id, 'finding' => $run->id.':0', 'workspace' => $workspace]))->toBe($result);
+
+    expect(Artisan::call('molly:lesson', $options))->toBe(0)
+        ->and(Artisan::output())->toContain('The seam lesson is unknown')->toContain('Only the Tarpit lesson is listed.');
+
+    File::deleteDirectory($workspace);
+});
+
+it('reports a broken lesson map with its own code and repair, not an instruction pack error', function () {
+    // PackFiles is final, so the bundled map itself is broken for this test and restored whatever happens.
+    $path = dirname(__DIR__, 2).'/'.LessonMap::PATH;
+    $bytes = File::get($path);
+    try {
+        File::put($path, '{"schema_version": 1,');
+        $error = lessonCli(['subject' => 'D'], 1)['error'];
+    } finally {
+        File::put($path, $bytes);
+    }
+
+    expect($error)->toMatchArray(['code' => 'LESSON_MAP_INVALID', 'file' => LessonMap::PATH, 'next_action' => 'Restore '.LessonMap::PATH.' from the Molly release.']);
 });
 
 it('refuses an unknown subject and a subject mixed with a finding', function () {
