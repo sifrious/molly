@@ -37,7 +37,7 @@ Inputs are JSON Schema 2020-12. External schema references are refused. Local sc
 
 ## A controller example
 
-Save this contract outside the tracked application files, or commit it before creating the revision. The example assumes `/ready` returns 404 before implementation and that no other production changes are pending.
+Save this contract outside the tracked application files, or commit it before creating the revision. The example assumes `/ready` returns 404 before implementation and that no other production changes are pending. It is the `contract` of the bundled `conformance.json`, which Molly's own tests run; see [Seam conformance across languages](seam-conformance.md).
 
 ```json
 {
@@ -205,6 +205,7 @@ Only the catalogue's prose can say a pinned PHP test is not executable, so that 
 | `mapping` | `mapped` once a disposition other than `unknown` is recorded, `candidate` when an adjudication names a variant without deciding the disposition, otherwise `unmapped`. |
 | `implementation` | For PHP, the catalogue's `executable` or `pending_adapter`. Other languages are `not_implemented` until an adapter exists. |
 | `verification` | For PHP, the catalogue's `verification_state`. Other languages are `NOT_RUN`. |
+| `evidence` | The [conformance records](seam-conformance.md) a bundled pack ships for this row and language, each with its status, revision, command, exit code, artifact digest, limitation and `stale` flag. Empty for every other cell. A record never changes `disposition` or `verification`. |
 | `owner` | The Linear issue that owns the cell. Molly never names a person. |
 | `rationale` | Why the cell has its disposition. |
 | `variant` | Language, framework, runtime, version, platforms and bundled pack, kept as separate fields, or null when no variant is named. |
@@ -213,7 +214,7 @@ Only the catalogue's prose can say a pinned PHP test is not executable, so that 
 | `recorded_against`, `stale` | The row digest the decision was made against, and whether those fields have changed since. |
 | `next_action`, `tracked_by` | The next step and the issue that already tracks it. |
 
-Every cell has a version, an upstream reference and a native capability, or an `evidence_gap` that says what is missing. An adjudication that claims `native`, `composed` or `partial` must also cite an `upstream_reference` and name a variant. The first adjudications record the candidate reference adapters MME-9408 and MME-9410 name for controllers and commands: Axum, net/http, Spring MVC and Clap. Their disposition stays `unknown` until a shared case runs against them. `molly:seam graph` still decides whether a PHP pack can execute in a given application; the matrix repeats what the catalogue declares.
+Every cell has a version, an upstream reference and a native capability, or an `evidence_gap` that says what is missing. An adjudication that claims `native`, `composed` or `partial` must also cite an `upstream_reference` and name a variant. The first adjudications record the candidate reference adapters MME-9408 and MME-9410 name for controllers and commands: Axum, net/http, Spring MVC and Clap. Their disposition stays `unknown` until a shared case runs against them. The shared cases and each variant's recorded result live in the packs' conformance files; [Seam conformance across languages](seam-conformance.md) describes them, and every Rust, Go and Java record is `BLOCKED` today. `molly:seam graph` still decides whether a PHP pack can execute in a given application; the matrix repeats what the catalogue declares.
 
 The families are:
 
@@ -231,7 +232,7 @@ The families are:
 
 ### Coverage checks
 
-Each check reports `pass` or `fail` with findings that name the ID, the reason, and the expected and observed values. `status` is `pass` only when all five pass.
+Each check reports `pass` or `fail` with findings that name the ID, the reason, and the expected and observed values. `status` is `pass` only when all five pass. The checks also cover conformance records; [How Molly checks the records](seam-conformance.md#how-molly-checks-the-records) lists their reasons.
 
 | Check | Fails when |
 | --- | --- |

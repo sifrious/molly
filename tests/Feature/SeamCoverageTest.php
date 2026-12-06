@@ -5,9 +5,12 @@ use Sifrious\Molly\Actions\SeamWorkflow;
 use Sifrious\Molly\Mcp\MollySeamRead;
 use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Seams\InstructionPacks;
+use Sifrious\Molly\Seams\PackFiles;
 use Sifrious\Molly\Seams\SeamCoverage;
 use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Seams\SeamGraphRecords;
+
+require_once __DIR__.'/../Support/SeamFixtures.php';
 
 /** @return array{0: array, 1: array, 2: string, 3: list<array>} The bundled catalogue, coverage file, catalogue blob hash and pack manifests. */
 function coverageInputs(): array
@@ -60,6 +63,26 @@ function coverageWithEntry(array $coverage, string $list, string $id, callable $
     return $coverage;
 }
 
+/** Change one variant record in a bundled pack's conformance file, or remove it when the change returns null. */
+function packsWithRecord(array $packs, string $pack, string $id, ?callable $change): array
+{
+    return array_map(function (array $manifest) use ($pack, $id, $change): array {
+        if ($manifest['id'] === $pack) {
+            $manifest['conformance']['variants'] = array_values(array_filter(array_map(
+                fn (array $record): ?array => $record['id'] === $id ? ($change === null ? null : $change($record)) : $record,
+                $manifest['conformance']['variants'])));
+        }
+
+        return $manifest;
+    }, $packs);
+}
+
+/** @return list<string> Each evidence record of one cell as "id status". */
+function cellEvidence(array $coverage, string $id): array
+{
+    return array_map(fn (array $record): string => $record['id'].' '.$record['status'], coverageCell($coverage, $id)['evidence']);
+}
+
 it('projects one cell per catalogue row and language, and every coverage check passes against the frozen catalogue', function () {
     $catalogue = app(InstructionPacks::class)->catalogue();
     $bytes = file_get_contents(dirname(__DIR__, 2).'/resources/seams/catalogue.json');
@@ -106,7 +129,7 @@ it('keeps every catalogue ID, guide link, upstream test, ticket and pack ID', fu
 it('gives every cell an issue owner, a rationale, a family, and a version, reference and native capability or an evidence gap', function () {
     foreach (coverageProjection()['cells'] as $cell) {
         expect(array_keys($cell))->toBe(['id', 'source_guide_id', 'language', 'families', 'disposition', 'mapping', 'implementation', 'verification',
-            'owner', 'rationale', 'variant', 'native_capability', 'upstream_reference', 'evidence_gap', 'decided_in', 'source', 'recorded_against',
+            'evidence', 'owner', 'rationale', 'variant', 'native_capability', 'upstream_reference', 'evidence_gap', 'decided_in', 'source', 'recorded_against',
             'stale', 'next_action', 'tracked_by'])
             ->and($cell['owner'])->toMatch('/\AMME-[0-9]+\z/')
             ->and(trim($cell['rationale']))->not->toBe('')
@@ -136,6 +159,111 @@ it('claims no Rust, Go or Java equivalent and gives unadjudicated cells to the f
         ->and(coverageCell($coverage, 'MME-6433/rust')['variant'])->toBe(['id' => 'rust:axum:unspecified:unpinned:any', 'language' => 'rust',
             'framework' => 'axum', 'runtime' => null, 'version' => null, 'platforms' => ['any'], 'pack' => null])
         ->and(coverageCell($coverage, 'MME-6444/go'))->toMatchArray(['mapping' => 'unmapped', 'variant' => null, 'tracked_by' => 'MME-9410']);
+});
+
+it('attaches each bundled pack\'s conformance records to its cells, and only the PHP variant with an executable pack passes', function () {
+    $coverage = coverageProjection();
+    $evidence = array_merge(...array_column($coverage['cells'], 'evidence'));
+    $passes = array_filter($evidence, fn (array $record): bool => $record['status'] === 'PASS');
+
+    expect(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
+        ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:axum:tower BLOCKED', 'rust:laravel-rust BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6433/go'))->toBe(['go:laravel-go BLOCKED', 'go:net-http:httptest BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6433/java'))->toBe(['java:spring-mvc:mockmvc BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6444/rust'))->toBe(['rust:clap BLOCKED', 'rust:laravel-rust BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
+        ->and(coverageCell($coverage, 'MME-6421/php')['evidence'])->toBe([])
+        ->and(array_values(array_unique(array_column($passes, 'language'))))->toBe(['php'])
+        ->and(array_values(array_unique(array_column($passes, 'pack'))))->toEqualCanonicalizing(['laravel-framework/controllers', 'laravel-framework/commands'])
+        ->and(array_unique(array_column($evidence, 'stale')))->toBe([false]);
+    foreach ($evidence as $record) {
+        // A record that did not run names its blocker and claims no command, exit code, artifact or invariant.
+        if ($record['status'] !== 'PASS') {
+            expect($record)->toMatchArray(['status' => 'BLOCKED', 'revision' => null, 'command' => null, 'exit_code' => null,
+                'artifact_sha256' => null, 'invariants' => [], 'steps' => []])
+                ->and(trim($record['blocker']))->not->toBe('');
+        }
+    }
+    // Recording evidence changes no disposition or verification state: a blocked Rust candidate is still unknown and NOT_RUN.
+    expect(coverageCell($coverage, 'MME-6433/rust'))->toMatchArray(['disposition' => 'unknown', 'verification' => 'NOT_RUN', 'next_action' => 'adjudicate']);
+});
+
+it('keeps the shared contract the PHP tests run and the record it proved bound to the same digests', function (string $seam, string $row) {
+    $manifest = array_values(array_filter(coverageInputs()[3], fn (array $pack): bool => $pack['id'] === 'laravel-framework/'.$seam))[0];
+    $record = array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === SEAM_CONFORMANCE_PHP_VARIANT))[0];
+
+    expect($manifest['conformance'])->toBe(seamConformance($seam))
+        ->and($manifest['conformance']['source_guide_id'])->toBe($row)
+        ->and($record['revision']['pack_sha256'])->toBe($manifest['digest'])
+        ->and($record['revision']['contract_sha256'])->toBe(hash('sha256', app(PackFiles::class)->canonical($manifest['conformance']['contract'])))
+        ->and($record['steps'][1])->toMatchArray(['step' => 'pre', 'state' => 'PASS', 'classification' => 'missing_behavior'])
+        ->and(array_column($record['steps'], 'step'))->toBe(['harness', 'pre', 'lock', 'lock', 'implementation', 'post', 'sensitivity', 'cleanup', 'handoff'])
+        ->and(array_column($record['steps'], 'state'))->toBe(['PASS', 'PASS', 'REVIEW_REQUIRED', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS']);
+})->with([['controllers', 'MME-6433'], ['commands', 'MME-6444']]);
+
+it('refuses a conformance record that passes without an executable adapter, is incomplete, or names what the file does not define', function () {
+    $packs = coverageInputs()[3];
+    $controllers = 'laravel-framework/controllers';
+    $php = array_values(array_filter(seamConformance('controllers')['variants'], fn (array $variant): bool => $variant['id'] === SEAM_CONFORMANCE_PHP_VARIANT))[0];
+    $packs = packsWithRecord($packs, $controllers, 'rust:axum:tower', fn (array $record): array => [...$php, 'id' => 'rust:axum:tower', 'language' => 'rust']);
+    $packs = packsWithRecord($packs, $controllers, 'go:net-http:httptest', fn (array $record): array => [...$record, 'blocker' => ' ']);
+    $packs = packsWithRecord($packs, $controllers, 'java:spring-mvc:mockmvc', fn (array $record): array => [...$record, 'status' => 'SKIPPED']);
+    $packs = packsWithRecord($packs, $controllers, 'go:laravel-go', fn (array $record): array => [...$record, 'language' => 'kotlin', 'invariants' => ['fast']]);
+    $packs = packsWithRecord($packs, 'laravel-framework/commands', SEAM_CONFORMANCE_PHP_VARIANT, fn (array $record): array => [...$record, 'artifact_sha256' => null]);
+    $packs = packsWithRecord($packs, 'laravel-framework/commands', 'rust:clap', function (array $record): array {
+        unset($record['limitation']);
+
+        return $record;
+    });
+    $packs = array_map(function (array $manifest): array {
+        if ($manifest['id'] === 'laravel-framework/commands') {
+            $manifest['conformance']['variants'][] = array_values(array_filter($manifest['conformance']['variants'], fn (array $record): bool => $record['id'] === 'php:laravel-12:pest'))[0];
+        }
+
+        return $manifest;
+    }, $packs);
+    $coverage = coverageProjection(packs: $packs);
+
+    expect(coverageFindings($coverage, 'unsupported_values'))->toBe([
+        'laravel-framework/commands/php:laravel-13:pest evidence_incomplete', 'laravel-framework/commands/rust:clap field_missing',
+        'laravel-framework/commands/rust:clap limitation_missing', 'laravel-framework/controllers/go:laravel-go invariant_undefined',
+        'laravel-framework/controllers/go:laravel-go language_unsupported', 'laravel-framework/controllers/go:net-http:httptest blocker_required',
+        'laravel-framework/controllers/java:spring-mvc:mockmvc evidence_status_unsupported', 'laravel-framework/controllers/rust:axum:tower pass_without_adapter'])
+        ->and(coverageFindings($coverage, 'duplicate_ids'))->toBe(['laravel-framework/commands/php:laravel-12:pest evidence_duplicate'])
+        // A refused record is never used, so the Rust cell shows no pass and the commands PHP cell keeps only the Laravel 12 record.
+        ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:laravel-rust BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6433/java'))->toBe([])
+        ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest BLOCKED'])
+        ->and($coverage['status'])->toBe('fail');
+});
+
+it('marks executed evidence stale when its pack or shared contract changes, and drifts a file that names another row', function () {
+    $packs = coverageInputs()[3];
+    $packs = array_map(function (array $manifest): array {
+        if ($manifest['id'] === 'laravel-framework/controllers') {
+            $manifest['conformance']['contract']['cases'][0]['expected']['json'] = ['ready' => 'yes'];
+        }
+        if ($manifest['id'] === 'laravel-framework/commands') {
+            $manifest['digest'] = str_repeat('0', 64);
+        }
+
+        return $manifest;
+    }, $packs);
+    $coverage = coverageProjection(packs: $packs);
+    $controllers = array_values(array_filter(coverageCell($coverage, 'MME-6433/php')['evidence'], fn (array $record): bool => $record['status'] === 'PASS'))[0];
+
+    expect(coverageFindings($coverage, 'stale_evidence'))->toBe(['laravel-framework/commands/php:laravel-13:pest pack_changed',
+        'laravel-framework/controllers/php:laravel-13:pest contract_changed'])
+        ->and($controllers['stale'])->toBeTrue()
+        // A blocked record ran nothing, so neither change makes it stale.
+        ->and(array_column(coverageCell($coverage, 'MME-6433/rust')['evidence'], 'stale'))->toBe([false, false]);
+
+    $packs = array_map(fn (array $manifest): array => $manifest['id'] === 'laravel-framework/commands'
+        ? [...$manifest, 'conformance' => [...$manifest['conformance'], 'source_guide_id' => 'MME-6433']] : $manifest, coverageInputs()[3]);
+    $coverage = coverageProjection(packs: $packs);
+    expect(coverageFindings($coverage, 'drift'))->toBe(['laravel-framework/commands conformance_row_mismatch'])
+        ->and(coverageCell($coverage, 'MME-6444/php')['evidence'])->toBe([])
+        ->and(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS']);
 });
 
 it('derives PHP cells from the catalogue and its packs, except where the catalogue itself names an evidence gap', function () {

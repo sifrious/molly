@@ -51,6 +51,17 @@ git diff tests/Fixtures/graphs
 
 The update run marks each rewritten snapshot test incomplete, so it never counts as a passing run.
 
+## Seam conformance records
+
+The PHP record in each bundled pack's `conformance.json` is checked the same way. `tests/Feature/SeamExecutionTest.php` runs the shared controller and command contracts through the full seam plan and fails when the result differs from the checked-in record. After an intended change to a pack, a shared contract, the test adapters or the installed Laravel and Pest versions, rewrite the records and review the diff:
+
+```bash
+MOLLY_UPDATE_SEAM_CONFORMANCE=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php
+git diff resources/seams/packs
+```
+
+[Seam conformance across languages](seam-conformance.md) describes the records.
+
 ## Documentation
 
 When behavior changes, update the guide developers read, the command or configuration reference when a public input changed, and the glossary only for a new term. `AGENTS.md` requires the Unslop rules for prose, UI copy, and commit messages. Do not describe planned behavior as current on the same page without saying so.
