@@ -5,12 +5,13 @@ The controller and command seams each have one shared conformance contract, stor
 - `resources/seams/packs/laravel-framework/controllers/conformance.json` for catalogue row MME-6433, a stateless JSON controller
 - `resources/seams/packs/laravel-framework/commands/conformance.json` for catalogue row MME-6444, a non-interactive command
 
-Molly's PHP tests run each contract through the full seam plan and compare the result with the PHP record in the file. The Rust, Go and Java records are `BLOCKED`: no code in those languages has run, and the [coverage matrix](seams.md#coverage-matrix) refuses a pass from any of them.
+Molly's PHP tests run each contract through the full seam plan and compare the result with the PHP record in the file. No Rust, Go or Java code has run: their records are `NOT_RUN` or `BLOCKED`, and the [coverage matrix](seams.md#coverage-matrix) refuses a pass or a failure from any of them.
 
 ## The conformance file
 
 | Key | What it holds |
 | --- | --- |
+| `schema_version` | `1`. Molly refuses a file with any other version. |
 | `source_guide_id` | The catalogue row the contract belongs to. It must match the pack's `source_guide_id`. |
 | `decided_in` | The issue that recorded the contract, MME-9410. |
 | `contract` | A complete pack contract, valid against the pack's `input.schema.json`. |
@@ -25,53 +26,58 @@ Molly's PHP tests run each contract through the full seam plan and compare the r
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `language`, `framework` | The variant, such as `php:laravel-13:pest` or `rust:axum:tower`. |
-| `status` | `PASS`, `FAIL`, `BLOCKED` or `NOT_RUN`. |
-| `revision` | For an executed record: the pack ID, `pack_version`, `pack_sha256`, the `contract_sha256` it ran and the installed package versions. Otherwise null. |
+| `id`, `language`, `framework` | The variant, such as `php:laravel-13:pest` or `rust:axum:tower`. A PHP ID names the major version of the installed `laravel/framework`, so the tests write a Laravel 14 result as `php:laravel-14:pest`. |
+| `status` | `PASS` or `FAIL` for a variant that ran. `BLOCKED` when a dependency is missing, `NOT_RUN` when the variant could run but was not run. |
+| `revision` | For an executed record: the pack ID, `pack_version`, `pack_sha256`, the `contract_sha256` it ran, the installed package versions and the PHP minor version, such as `8.4`. Otherwise null. |
 | `command`, `exit_code` | The command that decided the status, the POST run of the protected test for PHP, and its exit code. |
 | `artifact_sha256` | The SHA-256 of the generated protected test the person locked. |
-| `invariants` | The invariant IDs the variant's test asserts. An invariant it does not list was not checked. |
+| `invariants` | The invariant IDs the run proved. An invariant it does not list was not checked. For PHP they are derived, not typed: a test-level invariant counts only when the generated test makes its assertion (`assertStatus`, `assertExactJson`, `expectsOutput` and so on), `baseline-assertion-failure` only when PRE failed by assertion on missing behavior, and `targeted-sensitivity` only when the mutated copy failed the negative control's case. |
 | `steps` | Each plan attempt in order: step, state, error code, RED classification, and every process it started with its command, exit code and failing tests. |
-| `blocker` | Why a `BLOCKED` or `NOT_RUN` record did not run. |
+| `blocker` | Why a `BLOCKED` or `NOT_RUN` record did not run, with what was probed and when. |
 | `limitation` | What the record does not prove. |
 
-Commands replace the PHP binary with `php`, the workspace path with nothing, the JUnit file with `{junit}` and the attempt ID in the baseline probe's file name with `{attempt}`. Timings and JUnit contents are left out, so the same contract, pack and installed packages produce the same record on every run.
+Commands replace the PHP binary with `php`, the workspace path with nothing, the JUnit file with `{junit}` and the attempt ID in the baseline probe's file name with `{attempt}`. Timings and JUnit contents are left out, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP minor produce the same record on every run. A PHP patch release changes nothing in the record.
 
 ## How Molly checks the records
 
-`molly:seam coverage` adds each accepted record to the `evidence` list of its catalogue row and language. Recording evidence changes no disposition or verification state. The coverage checks refuse a record, and never use it, when:
+`molly:seam coverage` adds each accepted record to the `evidence` list of its catalogue row and language. Recording evidence changes no disposition or verification state. The coverage checks refuse a whole file for its pack, under `unsupported_values`, when it is not a readable JSON object or its `contract`, `invariants` or `variants` do not have the shape above (`conformance_invalid`), or when its `schema_version` is not `1` (`conformance_schema_unsupported`). The rest of the coverage still runs. They refuse a record, and never use it, when:
 
 | Reason | The record |
 | --- | --- |
-| `pass_without_adapter` | Says `PASS` for a language or row without an executable bundled pack. Only PHP can pass today. |
-| `evidence_incomplete` | Says `PASS` or `FAIL` without a complete `revision`, a command, an exit code, an artifact digest and its steps. |
+| `executed_without_adapter` | Says `PASS` or `FAIL` for a language or row without an executable bundled pack. Only PHP can run today. |
+| `evidence_incomplete` | Says `PASS` or `FAIL` without a complete `revision`, a command, an exit code, an artifact digest, its steps and at least one invariant. |
+| `revision_pack_mismatch`, `pack_version_mismatch` | Says `PASS` or `FAIL` with a `revision.pack` or `revision.pack_version` other than the bundled pack's. |
+| `framework_version_mismatch` | Is an executed PHP record whose ID does not name the major version of its recorded `laravel/framework`, such as a 13.x result filed as `php:laravel-12:pest`. |
+| `pass_exit_nonzero` | Says `PASS` with an exit code other than 0. |
+| `steps_incomplete` | Says `PASS` without a passing attempt for every step in the pack's `plan.json`. |
 | `blocker_required` | Says `BLOCKED` or `NOT_RUN` without a blocker. |
 | `invariant_undefined` | Names an invariant the file does not define. |
 | `language_unsupported`, `evidence_status_unsupported`, `field_missing`, `limitation_missing` | Has a value outside the supported set, or lacks a field. |
 
 A repeated record ID is reported under `duplicate_ids`. A file whose `source_guide_id` is not the pack's row is drift (`conformance_row_mismatch`). An executed record whose `pack_sha256` or `contract_sha256` no longer matches the bundled pack or the file's contract is kept, marked `stale`, and reported under `stale_evidence` as `pack_changed` or `contract_changed`.
 
-The two full-plan tests in `tests/Feature/SeamExecutionTest.php` rebuild the PHP record from their own run and fail when it differs from the file. After an intended change to the pack, the contract, the test adapter or the installed packages, rewrite the record and review the diff:
+Coverage does not mark a record stale when the installed Laravel, Testbench, Pest or PHPUnit version or the PHP minor changes, because it reads only the bundled files. `tests/Feature/SeamExecutionTest.php` catches those changes instead: its fresh record no longer matches the file, so the test fails until the record is rewritten. A different Laravel major also changes the variant ID, so the file then holds a PHP result the suite no longer produces, and `tests/Feature/SeamCoverageTest.php` fails too.
+
+The two full-plan tests in `tests/Feature/SeamExecutionTest.php` rebuild the PHP record from their own run and fail when it differs from the file. After an intended change to the pack, the contract, the test adapter, the installed packages or the PHP minor, rewrite the record, review the diff and run the file again without the flag:
 
 ```bash
 MOLLY_UPDATE_SEAM_CONFORMANCE=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php
 git diff resources/seams/packs
+vendor/bin/pest tests/Feature/SeamExecutionTest.php
 ```
 
-The update run marks both tests incomplete, so it never counts as a passing run.
+The update run writes the record and then fails each test it rewrote, so a rewrite never counts as a passing run.
 
 ## Current results
 
-| Variant | Controller | Command | What it means |
-| --- | --- | --- | --- |
-| `php:laravel-13:pest` | `PASS` | `PASS` | The full plan ran: PRE failed by assertion (`Expected response status code [200] but received 404.`; `Expected status code 0 but received 1.`), the baseline probe passed, the lock waited for a person, POST passed, and the negative control broke the named case (`Failed asserting that two strings are equal.`; `Output "Ready" was not printed.`). |
-| `php:laravel-12:pest` | `BLOCKED` | `BLOCKED` | Molly's lock installs one Laravel 13 release. No Laravel 12 lock exists to run the cases against. |
-| `rust:axum:tower`, `rust:clap` | `BLOCKED` | `BLOCKED` | Not run. |
-| `go:net-http:httptest`, `go:cli:os-exec` | `BLOCKED` | `BLOCKED` | No Go toolchain. |
-| `java:spring-mvc:mockmvc`, `java:cli:process` | `BLOCKED` | `BLOCKED` | No Maven, Gradle command or Spring artifacts. |
-| `rust:laravel-rust`, `go:laravel-go` | `BLOCKED` | `BLOCKED` | Evaluated from documentation only. |
+The records are the results; this page does not copy them. Read them in the two files, or on the coverage cells:
 
-Each record's `blocker` says what was missing on the machine that recorded it, and when.
+```bash
+php artisan molly:seam coverage --seam=MME-6433 --json
+php artisan molly:seam coverage --seam=MME-6444 --json
+```
+
+In the PHP records, the lock step appears twice: `REVIEW_REQUIRED` with `HUMAN_APPROVAL_REQUIRED` before approval, then `PASS` after the test itself approves the generated test through `LockProtectedTest`. No person reviews the generated test during the suite. A `BLOCKED` or `NOT_RUN` record's `blocker` says what was missing on the machine that recorded it, and when.
 
 The PHP controller test runs in the test process through the HTTP kernel of an Orchestra Testbench application. It does not use a socket, and it does not assert the `Content-Type` header, so its record leaves out `json-content-type`. The PHP command test runs Artisan in the test process, so its record leaves out `separate-process`.
 
@@ -107,7 +113,7 @@ These were evaluated from public documentation on 2026-12-05. Nothing was instal
 | Command tests | `#[command("name")]` functions parse arguments with clap and return an exit status as `u8`. `app.command(..)` runs in the test process, with `assert_exit_code` and `assert_output_contains` | Command types declare options on a `flag.FlagSet` and return `console.Exit(n)` for a status. `client.Command(..)` runs in the test process, with `AssertExitCode` and `AssertOutputContains` |
 | Gaps for these seams | The output assertion matches a substring, not an exact line. Commands run in the test process, not as a separate process | The same two gaps |
 
-Both test clients can check `registered-route`, `exact-status`, `exact-json` and `json-content-type` for the controller seam. For the command seam, a test needs the captured output to check `output-line`, and the built binary to check `separate-process`. Neither framework runs a negative control; that stays Molly's sensitivity step. The documentation pages are the `0.x` branch; they do not name a patch version, so behavior specific to 0.2.0 is not confirmed.
+Both test clients can check `registered-route`, `exact-status`, `exact-json` and `json-content-type` for the controller seam. For the command seam, a test needs the captured output to check `output-line`, and the built binary to check `separate-process`. Neither framework runs a negative control; that stays Molly's sensitivity step. The Laravel Rust pages are unversioned and the Laravel Go pages are the `0.x` branch. Neither names 0.2.0, so behavior specific to 0.2.0 is unconfirmed; the records' limitations say the same.
 
 Sources: [Laravel Rust testing](https://laravel.com/rust/docs/testing), [Laravel Rust console](https://laravel.com/rust/docs/console), [Laravel Rust installation](https://laravel.com/rust/docs/installation), [laravel-rust on crates.io](https://crates.io/crates/laravel-rust), [Laravel Go testing](https://laravel.com/go/docs/0.x/testing), [Laravel Go console](https://laravel.com/go/docs/0.x/console), [Laravel Go installation](https://laravel.com/go/docs/0.x/installation), [go.laravel.com v0.2.0 on the Go module proxy](https://proxy.golang.org/go.laravel.com/@v/v0.2.0.info).
 
@@ -116,4 +122,4 @@ Sources: [Laravel Rust testing](https://laravel.com/rust/docs/testing), [Laravel
 - One case per seam. Input-bearing requests, command options, validation failures and the `Content-Type` header are not in the shared contract yet.
 - Only Laravel 13 has run. The pack accepts `^12.0 || ^13.0`.
 - The PHP fixture is an Orchestra Testbench application, not a `laravel/laravel` skeleton.
-- A `BLOCKED` record describes the machine that recorded it. It says nothing about whether the variant would pass.
+- A `BLOCKED` or `NOT_RUN` record describes the machine that recorded it. It says nothing about whether the variant would pass.

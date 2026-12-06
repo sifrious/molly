@@ -79,7 +79,8 @@
                     "orchestra/testbench": "v11.3.0",
                     "pestphp/pest": "v4.7.8",
                     "phpunit/phpunit": "12.5.33"
-                }
+                },
+                "php": "8.4"
             },
             "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
             "exit_code": 0,
@@ -216,36 +217,36 @@
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "Missing dependency: Molly's composer.lock installs one laravel/framework release, a 13.x version, and the commands fixture runs against that vendor directory. No Laravel 12 lock exists to run the same cases against.",
+            "blocker": "No Laravel 12 lock lane in this repository. composer.json allows ^12.0 for the illuminate packages, but the one composer.lock installs a 13.x laravel/framework, and the commands fixture runs against that vendor directory.",
             "limitation": "The pack accepts ^12.0 || ^13.0, but only Laravel 13 has been executed."
         },
         {
             "id": "rust:clap",
             "language": "rust",
             "framework": "clap",
-            "status": "BLOCKED",
+            "status": "NOT_RUN",
             "revision": null,
             "command": null,
             "exit_code": null,
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "On 2026-12-05 the recording Mac had no cargo or rustc on PATH. rustc and cargo 1.100.1 exist under ~/.rustup/toolchains/stable-aarch64-apple-darwin, and the local crate cache holds axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10, but this slice was not approved to use them. Probe: command -v cargo.",
+            "blocker": "Toolchain present off PATH: on 2026-12-05 a rustup toolchain with rustc and cargo 1.100.1 was installed on the recording Mac but not on PATH, and the local Cargo cache held axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10. Native variants were not approved for this slice, so none of it was used. Probe: command -v cargo.",
             "limitation": "Planned: a clap binary with a readiness:check subcommand, started as a process from cargo test --locked. Not executed."
         },
         {
             "id": "rust:laravel-rust",
             "language": "rust",
             "framework": "laravel-rust",
-            "status": "BLOCKED",
+            "status": "NOT_RUN",
             "revision": null,
             "command": null,
             "exit_code": null,
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "On 2026-12-05 the recording Mac had no cargo or rustc on PATH. rustc and cargo 1.100.1 exist under ~/.rustup/toolchains/stable-aarch64-apple-darwin, and the local crate cache holds axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10, but this slice was not approved to use them. Probe: command -v cargo. laravel-rust 0.2.0 requires Rust 1.99 or later.",
-            "limitation": "Evaluated from public documentation only: laravel-rust 0.2.0 commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. Not executed."
+            "blocker": "Toolchain present off PATH: on 2026-12-05 a rustup toolchain with rustc and cargo 1.100.1 was installed on the recording Mac but not on PATH, and the local Cargo cache held axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10. Native variants were not approved for this slice, so none of it was used. Probe: command -v cargo. laravel-rust 0.2.0 requires Rust 1.99 or later.",
+            "limitation": "Evaluated from public documentation only: laravel-rust commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. The documentation pages are unversioned, so behavior specific to 0.2.0 is unconfirmed. Not executed."
         },
         {
             "id": "go:cli:os-exec",
@@ -273,7 +274,7 @@
             "invariants": [],
             "steps": [],
             "blocker": "On 2026-12-05 the recording Mac had no Go toolchain: go is not on PATH and the Homebrew go formula (1.27.4) is not installed. Probe: command -v go. go.laravel.com v0.2.0 declares go 1.27.",
-            "limitation": "Evaluated from public documentation only: go.laravel.com v0.2.0 commands parse options with a flag.FlagSet, and client.Command runs them in the test process with AssertExitCode and AssertOutputContains, a substring check rather than an exact line. Not executed."
+            "limitation": "Evaluated from public documentation only: go.laravel.com commands parse options with a flag.FlagSet, and client.Command runs them in the test process with AssertExitCode and AssertOutputContains, a substring check rather than an exact line. The documentation pages are the 0.x branch and do not name v0.2.0, so behavior specific to v0.2.0 is unconfirmed. Not executed."
         },
         {
             "id": "java:cli:process",
@@ -286,7 +287,7 @@
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "On 2026-12-05 java on PATH was the macOS stub with no registered runtime. Homebrew openjdk 27.0.1.1 is installed keg-only, mvn and gradle are not on PATH, and no Spring Framework artifacts are cached. Probe: command -v mvn.",
+            "blocker": "On 2026-12-05 java on PATH was the macOS stub with no registered runtime. Homebrew openjdk 27.0.1.1 and openjdk@21 21.0.13.1 are installed keg-only, so neither is on PATH. mvn and gradle are not on PATH, and no Spring Framework artifacts are cached. Probe: command -v mvn.",
             "limitation": "Planned: a main class started with ProcessBuilder from a JUnit dynamic test per case. Not executed."
         }
     ]

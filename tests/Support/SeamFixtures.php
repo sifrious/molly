@@ -42,8 +42,21 @@ function prepareSeamConsoleFixture(string $workspace): void
 
 const SEAM_CONFORMANCE_UPDATE_FLAG = 'MOLLY_UPDATE_SEAM_CONFORMANCE';
 
-/** The variant record that the PHP full-plan tests prove against Molly's installed Laravel and Pest. */
-const SEAM_CONFORMANCE_PHP_VARIANT = 'php:laravel-13:pest';
+/**
+ * The assertion each test-level invariant needs in the generated protected test. An invariant is claimed only when its
+ * assertion is in the test the person locks; separate-process has none, because Artisan runs in the test process.
+ */
+const SEAM_CONFORMANCE_TEST_ASSERTIONS = [
+    'registered-route' => '$this->json(', 'exact-status' => '->assertStatus(', 'exact-json' => '->assertExactJson(',
+    'json-content-type' => "->assertHeader('Content-Type'", 'registered-command' => '$this->artisan(', 'exact-exit' => '->assertExitCode(',
+    'output-line' => '->expectsOutput(',
+];
+
+/** The PHP variant the full-plan tests prove, named for the installed laravel/framework major, so a lock move cannot file a result under another major. */
+function seamConformancePhpVariant(): string
+{
+    return 'php:laravel-'.explode('.', ltrim(InstalledVersions::getPrettyVersion('laravel/framework'), 'v'))[0].':pest';
+}
 
 function seamConformancePath(string $seam): string
 {
@@ -57,14 +70,37 @@ function seamConformance(string $seam): array
 }
 
 /**
- * The PHP variant record a finished revision proves. It keeps each step's state, error code, RED classification and,
- * for every process the step started, the command, exit code and failing tests. Paths, timings, JUnit files and
- * attempt IDs are left out or replaced by placeholders, so the same contract, pack and installed packages always
- * produce the same record.
+ * The conformance invariants a PHP run proves, in the file's order: each test-level invariant whose assertion the
+ * generated test makes, baseline-assertion-failure when PRE failed only by assertion on missing behavior, and
+ * targeted-sensitivity when the mutated copy failed the negative control's case by assertion.
  *
- * @param  list<string>  $invariants  The conformance invariants the generated PHP test asserts.
+ * @param  list<array>  $steps  The record's steps, as seamConformanceRecord() builds them.
+ * @return list<string>
  */
-function seamConformanceRecord(SeamRevision $revision, array $invariants, string $limitation): array
+function seamConformanceInvariants(array $file, string $test, array $steps): array
+{
+    $passed = fn (string $id): ?array => array_values(array_filter($steps, fn (array $step): bool => $step['step'] === $id && $step['state'] === 'PASS'))[0] ?? null;
+    $assertionFailure = fn (array $process, ?string $case = null): bool => $process['exit_code'] === 1 && $process['failed'] !== []
+        && array_filter($process['failed'], fn (array $failed): bool => $failed['kind'] !== 'failure') === []
+        && ($case === null || array_filter($process['failed'], fn (array $failed): bool => str_contains($failed['test'], 'seam '.$case.':')) !== []);
+    $pre = $passed('pre');
+    $sensitivity = $passed('sensitivity');
+    $shown = [...array_map(fn (string $assertion): bool => str_contains($test, $assertion), SEAM_CONFORMANCE_TEST_ASSERTIONS),
+        'baseline-assertion-failure' => $pre !== null && $pre['classification'] === 'missing_behavior' && $assertionFailure($pre['processes'][0]),
+        'targeted-sensitivity' => $sensitivity !== null && array_filter($sensitivity['processes'],
+            fn (array $process): bool => $assertionFailure($process, $file['contract']['negative_control']['case_id'])) !== []];
+
+    return array_values(array_filter(array_column($file['invariants'], 'id'), fn (string $id): bool => $shown[$id] ?? false));
+}
+
+/**
+ * The PHP variant record a finished revision proves. It keeps each step's state, error code, RED classification and,
+ * for every process the step started, the command, exit code and failing tests, and derives the invariants from the
+ * generated test and those steps. Paths, timings, JUnit files and attempt IDs are left out or replaced by
+ * placeholders, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP
+ * minor always produce the same record.
+ */
+function seamConformanceRecord(SeamRevision $revision, string $limitation): array
 {
     $report = app(InspectSeamRun::class)->handle($revision->id);
     $workspace = rtrim($revision->snapshot['workspace'], '/').'/';
@@ -96,23 +132,27 @@ function seamConformanceRecord(SeamRevision $revision, array $invariants, string
             'classification' => $observed['classification']['classification'] ?? null, 'processes' => array_map($process, $processes)];
     }
     $post = $report['results']['post']['observed']['verification'];
+    $invariants = seamConformanceInvariants(seamConformance(basename($revision->seam_id)), $revision->snapshot['preview']['contents'], $steps);
 
-    return ['id' => SEAM_CONFORMANCE_PHP_VARIANT, 'language' => 'php', 'framework' => 'laravel/framework', 'status' => $report['completed'] ? 'PASS' : 'FAIL',
+    return ['id' => seamConformancePhpVariant(), 'language' => 'php', 'framework' => 'laravel/framework', 'status' => $report['completed'] ? 'PASS' : 'FAIL',
         'revision' => ['pack' => $revision->seam_id, 'pack_version' => $revision->snapshot['pack']['manifest']['pack_version'],
             'pack_sha256' => $revision->snapshot['pack']['digest'], 'contract_sha256' => $revision->snapshot['preview']['contract_digest'],
             'packages' => array_combine($names = ['laravel/framework', 'orchestra/testbench', 'pestphp/pest', 'phpunit/phpunit'],
-                array_map(fn (string $name): ?string => InstalledVersions::getPrettyVersion($name), $names))],
+                array_map(fn (string $name): ?string => InstalledVersions::getPrettyVersion($name), $names)),
+            // Minor, not patch: a PHP security release changes no seam behavior, and the record would otherwise change with every one.
+            'php' => PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION],
         'command' => $command($post['command']), 'exit_code' => $post['exit_code'], 'artifact_sha256' => $revision->snapshot['preview']['sha256'],
         'invariants' => $invariants, 'steps' => $steps, 'blocker' => null, 'limitation' => $limitation];
 }
 
 /**
  * Compare a fresh PHP record with the one checked in to the pack's conformance file, or replace the checked-in record
- * when MOLLY_UPDATE_SEAM_CONFORMANCE=1. An update run marks the test incomplete, so it never counts as a passing run.
+ * when MOLLY_UPDATE_SEAM_CONFORMANCE=1. An update run fails the test after writing, so a rewrite never counts as a
+ * pass. $path points the comparison at another copy of the file, as the update-mode test does.
  */
-function assertSeamConformanceRecord(string $seam, array $record): void
+function assertSeamConformanceRecord(string $seam, array $record, ?string $path = null): void
 {
-    $path = seamConformancePath($seam);
+    $path ??= seamConformancePath($seam);
     $relative = 'resources/seams/packs/laravel-framework/'.$seam.'/conformance.json';
     if (getenv(SEAM_CONFORMANCE_UPDATE_FLAG) === '1') {
         // Decode objects as objects, so empty JSON objects in the shared contract stay objects when the file is written back.
@@ -120,9 +160,11 @@ function assertSeamConformanceRecord(string $seam, array $record): void
         $variants = array_values(array_filter($file->variants, fn (object $variant): bool => $variant->id !== $record['id']));
         $file->variants = [json_decode(json_encode($record, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR), ...$variants];
         File::put($path, json_encode($file, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n");
-        Assert::markTestIncomplete("Wrote the {$record['id']} record in {$relative}. Review the diff, then run the suite without ".SEAM_CONFORMANCE_UPDATE_FLAG.'.');
+        Assert::fail("Wrote the {$record['id']} record in {$relative}. Review git diff resources/seams/packs, then run tests/Feature/SeamExecutionTest.php again without "
+            .SEAM_CONFORMANCE_UPDATE_FLAG.'. An update run always fails.');
     }
-    $recorded = array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === $record['id']));
+    $recorded = array_values(array_filter(json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR)['variants'],
+        fn (array $variant): bool => $variant['id'] === $record['id']));
     Assert::assertSame([$record], $recorded, "The {$record['id']} record in {$relative} no longer matches this run. If the change is intended, run "
         .SEAM_CONFORMANCE_UPDATE_FLAG.'=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php and review the diff.');
 }
