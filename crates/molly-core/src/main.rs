@@ -169,7 +169,8 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     Ok((document.to_string(), code))
 }
 
-/// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS.
+/// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
+/// FAIL and 3 for NOT_RUN or REVIEW_REQUIRED.
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     let pairs = flags(args, &["--task", "--workflow", "--evidence", "--ollama"])?;
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
@@ -190,9 +191,17 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         "verdict": summary.verdict,
         "evidence": summary.evidence,
         "attempts": summary.attempts,
+        "failed_attempts": summary.failed_attempts,
+        "model_requests": summary.model_requests,
         "prompt_tokens": summary.prompt_tokens,
         "completion_tokens": summary.completion_tokens,
+        "wall_ms": summary.wall_ms,
     });
+    let code = match summary.verdict.as_str() {
+        "PASS" => 0,
+        "FAIL" => 1,
+        _ => 3,
+    };
 
-    Ok((document.to_string(), u8::from(summary.verdict != "PASS")))
+    Ok((document.to_string(), code))
 }

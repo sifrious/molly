@@ -1,0 +1,12 @@
+{"seq":0,"ms":0,"event":"run.started","data":{"run_id":"m1-negative-locked-greeting-7cbff7fb520b","task_sha256":"498c29668c4861e422ed09cb7eb56fa156a894c4c62e2994331421930dc478b9","workflow":"m1-bug-repair","workflow_sha256":"46373c389ba495efe9d0d6e813c274bc881bc5633bc3c122221cbb1426dc7889","php_on_path":null}}
+{"seq":1,"ms":61,"event":"base.frozen","data":{"base":"472e522ba7fce0a06c4a07b128d5e4df8b97bbad"}}
+{"seq":2,"ms":81,"event":"workspace.acquired","data":{"isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":3,"ms":91,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":4,"ms":91,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":5,"ms":1104,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"32a23d17e1a473386809b6cd3daeb7b94eafcf851cbba5d9ec896685c820b715"}}
+{"seq":6,"ms":1903,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline (exit 101); failing tests: shipped_greeting_file_says_hello"]}}
+{"seq":7,"ms":2917,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"32a23d17e1a473386809b6cd3daeb7b94eafcf851cbba5d9ec896685c820b715"}}
+{"seq":8,"ms":3619,"event":"verification.verdict","data":{"attempt":2,"outcome":"FAIL","blockers":["command_failed: cargo test --offline (exit 101); failing tests: shipped_greeting_file_says_hello"]}}
+{"seq":9,"ms":4533,"event":"patch.applied","data":{"attempt":3,"diff_sha256":"32a23d17e1a473386809b6cd3daeb7b94eafcf851cbba5d9ec896685c820b715"}}
+{"seq":10,"ms":5171,"event":"verification.verdict","data":{"attempt":3,"outcome":"FAIL","blockers":["command_failed: cargo test --offline (exit 101); failing tests: shipped_greeting_file_says_hello"]}}
+{"seq":11,"ms":5172,"event":"run.concluded","data":{"outcome":"FAIL","attempts":3,"failed_attempts":3,"prompt_tokens":1395,"completion_tokens":225,"wall_ms":5172,"finalized":false}}

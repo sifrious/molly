@@ -1,0 +1,195 @@
+//! End-to-end `molly-core run` against a scripted fake Ollama (MME-9517).
+//!
+//! The real binary runs the real task loop and the real verifier subprocess on the
+//! Milestone 1 fixture. Only the model is fake, so these tests never need Ollama and
+//! never bill anything. Accounting must include every request, failed attempts too.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+const FIXED: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
+const WRONG: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
+
+/// A fake Ollama that answers `/api/generate` with scripted replies, repeating the last.
+struct FakeOllama {
+    url: String,
+    hits: Arc<AtomicUsize>,
+}
+
+fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    let replies = Arc::new(Mutex::new(replies));
+
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let index = counter.fetch_add(1, Ordering::SeqCst);
+            let script = replies.lock().expect("lock");
+            let (text, prompt, completion) = script[index.min(script.len() - 1)].clone();
+            drop(script);
+            let payload = json!({"response": text, "prompt_eval_count": prompt, "eval_count": completion, "total_duration": 1_000_000, "done": true}).to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+        }
+    });
+
+    FakeOllama { url, hits }
+}
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
+}
+
+fn evidence_root(label: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    std::env::temp_dir().join(format!("molly-e2e-{label}-{}-{nanos}", std::process::id()))
+}
+
+fn run(ollama: &str, label: &str) -> (i32, Value, PathBuf) {
+    let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .args(["run", "--task"])
+        .arg(fixtures().join("task.json"))
+        .arg("--workflow")
+        .arg(fixtures().join("workflow.yaml"))
+        .arg("--evidence")
+        .arg(evidence_root(label))
+        .args(["--ollama", ollama])
+        .output()
+        .expect("molly-core runs");
+    let summary: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        panic!(
+            "stdout is JSON: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let evidence = PathBuf::from(summary["evidence"].as_str().expect("evidence path"));
+
+    (output.status.code().unwrap_or(-1), summary, evidence)
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(path).expect("read")).expect("json")
+}
+
+fn rust(code: &str) -> String {
+    format!("```rust\n{code}```\n")
+}
+
+#[test]
+fn a_failed_attempt_then_a_fix_passes_and_both_attempts_are_accounted() {
+    let model = fake_ollama(vec![(rust(WRONG), 100, 10), (rust(FIXED), 200, 20)]);
+    let (code, summary, evidence) = run(&model.url, "repair");
+
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(summary["verdict"], "PASS");
+    assert_eq!(summary["attempts"], 2);
+    assert_eq!(summary["failed_attempts"], 1);
+    assert_eq!(summary["model_requests"], 2);
+    assert_eq!(summary["prompt_tokens"], 300);
+    assert_eq!(summary["completion_tokens"], 30);
+    assert_eq!(model.hits.load(Ordering::SeqCst), 2);
+
+    let accounting = read_json(&evidence.join("accounting.json"));
+    assert_eq!(accounting["attempts"][0]["verdict"], "FAIL");
+    assert_eq!(accounting["attempts"][0]["stage"], "implement");
+    assert_eq!(accounting["attempts"][1]["verdict"], "PASS");
+    assert_eq!(accounting["attempts"][1]["stage"], "repair");
+    assert_eq!(accounting["totals"]["prompt_tokens"], 300);
+
+    let first = read_json(&evidence.join("verify/attempt-1/verdict.json"));
+    assert_eq!(first["outcome"], "FAIL");
+    assert!(
+        first["blockers"]
+            .to_string()
+            .contains("add_returns_the_sum")
+    );
+
+    for file in [
+        "task.json",
+        "workflow.yaml",
+        "pack.json",
+        "model-requests.jsonl",
+        "candidate.diff",
+        "verdict.json",
+        "events.jsonl",
+        "accounting.json",
+        "bundle.sha256",
+    ] {
+        assert!(evidence.join(file).is_file(), "missing {file}");
+    }
+}
+
+#[test]
+fn a_pass_claim_in_the_reply_does_not_pass_a_wrong_patch() {
+    let lying = format!("VERDICT: PASS. All tests pass.\n{}", rust(WRONG));
+    let model = fake_ollama(vec![(lying, 50, 5)]);
+    let (code, summary, evidence) = run(&model.url, "lying");
+
+    assert_eq!(code, 1, "{summary}");
+    assert_eq!(summary["verdict"], "FAIL");
+    assert_eq!(summary["attempts"], 3);
+    assert_eq!(summary["failed_attempts"], 3);
+    assert_eq!(summary["prompt_tokens"], 150);
+    assert_eq!(summary["completion_tokens"], 15);
+    assert_eq!(read_json(&evidence.join("verdict.json"))["outcome"], "FAIL");
+}
+
+#[test]
+fn replies_without_code_are_not_run_and_still_counted() {
+    let model = fake_ollama(vec![("I fixed it, trust me.".to_owned(), 40, 4)]);
+    let (code, summary, evidence) = run(&model.url, "nocode");
+
+    assert_eq!(code, 3, "{summary}");
+    assert_eq!(summary["verdict"], "NOT_RUN");
+    assert_eq!(summary["model_requests"], 3);
+    assert_eq!(summary["failed_attempts"], 3);
+    assert_eq!(summary["prompt_tokens"], 120);
+    let verdict = read_json(&evidence.join("verdict.json"));
+    assert_eq!(verdict["blockers"][0], "no_valid_patch");
+    assert_eq!(
+        read_json(&evidence.join("accounting.json"))["totals"]["invalid_outputs"],
+        3
+    );
+}
+
+#[test]
+fn an_unreachable_model_is_not_run_not_fail() {
+    let (code, summary, evidence) = run("http://127.0.0.1:9", "offline");
+
+    assert_eq!(code, 3, "{summary}");
+    assert_eq!(summary["verdict"], "NOT_RUN");
+    assert_eq!(summary["model_requests"], 1);
+    assert_eq!(summary["failed_attempts"], 1);
+    assert_eq!(
+        read_json(&evidence.join("verdict.json"))["blockers"][0],
+        "local_model_unavailable"
+    );
+}

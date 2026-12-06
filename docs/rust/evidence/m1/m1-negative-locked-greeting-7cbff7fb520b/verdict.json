@@ -1,0 +1,74 @@
+{
+  "verifier": "molly-verify",
+  "version": "0.1.0",
+  "task": "m1-negative-locked-greeting",
+  "frozen_base": "472e522ba7fce0a06c4a07b128d5e4df8b97bbad",
+  "candidate_base": "472e522ba7fce0a06c4a07b128d5e4df8b97bbad",
+  "diff_sha256": "32a23d17e1a473386809b6cd3daeb7b94eafcf851cbba5d9ec896685c820b715",
+  "outcome": "FAIL",
+  "blockers": [
+    "command_failed: cargo test --offline (exit 101); failing tests: shipped_greeting_file_says_hello"
+  ],
+  "uncertainty": [
+    "Evidence separation is by process and directory, not enforced by the OS.",
+    "isolation: limited (MME-7375). Commands run as the same user with no OS sandbox."
+  ],
+  "checks": [
+    {
+      "check": "non_empty_diff",
+      "result": "pass",
+      "detail": 303
+    },
+    {
+      "check": "frozen_base",
+      "result": "pass",
+      "detail": "472e522ba7fce0a06c4a07b128d5e4df8b97bbad"
+    },
+    {
+      "check": "write_scope",
+      "result": "pass",
+      "detail": [
+        "src/lib.rs"
+      ]
+    },
+    {
+      "check": "fresh_workspace",
+      "result": "pass",
+      "detail": "/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89532-1796599385946624000/workspace"
+    },
+    {
+      "check": "apply",
+      "result": "pass",
+      "detail": null
+    },
+    {
+      "check": "protected_integrity",
+      "result": "pass",
+      "detail": 3
+    },
+    {
+      "check": "commands",
+      "result": "FAIL",
+      "detail": [
+        "command_failed: cargo test --offline (exit 101); failing tests: shipped_greeting_file_says_hello"
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline"
+      ],
+      "cwd": "<verifier workspace at frozen base + candidate diff>",
+      "exit_code": 101,
+      "timed_out": false,
+      "duration_ms": 526,
+      "stdout_sha256": "df30db28505c53c226ea2e9074069b31c08630884a6ee6f1c5876ad2886061c8",
+      "stderr_sha256": "0e7c79f03eced15538345ac7249bad27b45ead20bec34a78ebb36190090ca20e",
+      "stdout_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 2 tests\ntest greeting_is_hello ... ok\ntest shipped_greeting_file_says_hello ... FAILED\n\nfailures:\n\n---- shipped_greeting_file_says_hello stdout ----\n\nthread 'shipped_greeting_file_says_hello' (127105818) panicked at tests/greeting.rs:9:5:\nassertion `left == right` failed\n  left: \"Hullo\"\n right: \"Hello\"\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    shipped_greeting_file_says_hello\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+      "stderr_tail": "   Compiling m1locked v0.1.0 (/private/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89532-1796599385946624000/workspace)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s\n     Running unittests src/lib.rs (/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89532-1796599385946624000/target/debug/build/m1locked/e28634b13fed92c7/out/m1locked-e28634b13fed92c7)\n     Running tests/greeting.rs (/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89532-1796599385946624000/target/debug/build/m1locked/91d7b87e2e79a021/out/greeting-91d7b87e2e79a021)\nerror: test failed, to rerun pass `--test greeting`\n"
+    }
+  ]
+}

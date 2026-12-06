@@ -1,0 +1,13 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index f2ab201..52470e8 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -3,7 +3,7 @@
+ /// Counts the words in `text`. Words are separated by any run of whitespace, so empty
+ /// or blank text has no words.
+ pub fn word_count(text: &str) -> usize {
+-    text.split(' ').count()
++    text.split_whitespace().count()
+ }
+ 
+ /// Returns `text` with its first character uppercased.

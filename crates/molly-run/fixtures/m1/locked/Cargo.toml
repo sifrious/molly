@@ -1,0 +1,7 @@
+[package]
+name = "m1locked"
+version = "0.1.0"
+edition = "2021"
+
+# Its own workspace root, so it never joins Molly's workspace.
+[workspace]
