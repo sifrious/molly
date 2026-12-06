@@ -66,12 +66,13 @@ it('executes meaningful RED, human lock, GREEN and targeted sensitivity through 
     $report = app(InspectSeamRun::class)->handle($revision->id);
     expect(app(AcknowledgeSeamHandoff::class)->handle($revision->id, $handoff['revision_digest'], $handoff['candidate_digest'], $handoff['evidence_digest'], 'receiving-verifier')['recipient'])->toBe('receiving-verifier');
     expect($report['completed'])->toBeTrue()->and($report['blockers'])->toBe([])->and($report['attempts'])->toHaveCount(9);
-    assertSeamConformanceRecord('controllers', seamConformanceRecord($revision,
-        ['registered-route', 'exact-status', 'exact-json', 'baseline-assertion-failure', 'targeted-sensitivity'],
-        'Each case runs in the test process through the HTTP kernel of an Orchestra Testbench application, not over a socket and not in a laravel/laravel skeleton. The generated test does not assert the Content-Type header.'));
+    $record = seamConformanceRecord($revision,
+        'Each case runs in the test process through the HTTP kernel of an Orchestra Testbench application, not over a socket and not in a laravel/laravel skeleton. The generated test does not assert the Content-Type header.');
     $repeat = app(RequestSeamStep::class)->handle($revision->id, $revision->digest, 'post', 'post', queued: false);
     expect(app(ExecuteSeamStep::class)->handle($repeat->id)->id)->toBe($repeat->id)
         ->and($revision->task->runs()->count())->toBe(9);
+    // Last, because an update run fails here after writing the record.
+    assertSeamConformanceRecord('controllers', $record);
 });
 
 it('verifies a registered command with the same execution and receipt actions', function () {
@@ -96,7 +97,6 @@ it('verifies a registered command with the same execution and receipt actions', 
     expect(executeSeamTestStep($revision, 'handoff')['state'])->toBe('PASS');
     expect(app(InspectSeamRun::class)->handle($revision->id)['completed'])->toBeTrue();
     assertSeamConformanceRecord('commands', seamConformanceRecord($revision,
-        ['registered-command', 'exact-exit', 'output-line', 'baseline-assertion-failure', 'targeted-sensitivity'],
         'Artisan runs the command in the test process through the console kernel of an Orchestra Testbench application, not as a separate php artisan process.'));
 });
 

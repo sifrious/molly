@@ -1,9 +1,11 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use PHPUnit\Framework\AssertionFailedError;
 use Sifrious\Molly\Actions\SeamWorkflow;
 use Sifrious\Molly\Mcp\MollySeamRead;
 use Sifrious\Molly\Mcp\MollyServer;
+use Sifrious\Molly\Seams\HttpTestAdapter;
 use Sifrious\Molly\Seams\InstructionPacks;
 use Sifrious\Molly\Seams\PackFiles;
 use Sifrious\Molly\Seams\SeamCoverage;
@@ -167,10 +169,10 @@ it('attaches each bundled pack\'s conformance records to its cells, and only the
     $passes = array_filter($evidence, fn (array $record): bool => $record['status'] === 'PASS');
 
     expect(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
-        ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:axum:tower BLOCKED', 'rust:laravel-rust BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:axum:tower NOT_RUN', 'rust:laravel-rust NOT_RUN'])
         ->and(cellEvidence($coverage, 'MME-6433/go'))->toBe(['go:laravel-go BLOCKED', 'go:net-http:httptest BLOCKED'])
         ->and(cellEvidence($coverage, 'MME-6433/java'))->toBe(['java:spring-mvc:mockmvc BLOCKED'])
-        ->and(cellEvidence($coverage, 'MME-6444/rust'))->toBe(['rust:clap BLOCKED', 'rust:laravel-rust BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6444/rust'))->toBe(['rust:clap NOT_RUN', 'rust:laravel-rust NOT_RUN'])
         ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
         ->and(coverageCell($coverage, 'MME-6421/php')['evidence'])->toBe([])
         ->and(array_values(array_unique(array_column($passes, 'language'))))->toBe(['php'])
@@ -179,9 +181,11 @@ it('attaches each bundled pack\'s conformance records to its cells, and only the
     foreach ($evidence as $record) {
         // A record that did not run names its blocker and claims no command, exit code, artifact or invariant.
         if ($record['status'] !== 'PASS') {
-            expect($record)->toMatchArray(['status' => 'BLOCKED', 'revision' => null, 'command' => null, 'exit_code' => null,
-                'artifact_sha256' => null, 'invariants' => [], 'steps' => []])
-                ->and(trim($record['blocker']))->not->toBe('');
+            expect($record)->toMatchArray(['revision' => null, 'command' => null, 'exit_code' => null, 'artifact_sha256' => null, 'invariants' => [], 'steps' => []])
+                ->and($record['status'])->toBeIn(['BLOCKED', 'NOT_RUN'])
+                ->and(trim($record['blocker']))->not->toBe('')
+                // The published records name no path on the machine that recorded them.
+                ->and($record['blocker'].$record['limitation'])->not->toContain('~/')->not->toContain('/Users/');
         }
     }
     // Recording evidence changes no disposition or verification state: a blocked Rust candidate is still unknown and NOT_RUN.
@@ -190,7 +194,7 @@ it('attaches each bundled pack\'s conformance records to its cells, and only the
 
 it('keeps the shared contract the PHP tests run and the record it proved bound to the same digests', function (string $seam, string $row) {
     $manifest = array_values(array_filter(coverageInputs()[3], fn (array $pack): bool => $pack['id'] === 'laravel-framework/'.$seam))[0];
-    $record = array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === SEAM_CONFORMANCE_PHP_VARIANT))[0];
+    $record = array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === seamConformancePhpVariant()))[0];
 
     expect($manifest['conformance'])->toBe(seamConformance($seam))
         ->and($manifest['conformance']['source_guide_id'])->toBe($row)
@@ -204,12 +208,12 @@ it('keeps the shared contract the PHP tests run and the record it proved bound t
 it('refuses a conformance record that passes without an executable adapter, is incomplete, or names what the file does not define', function () {
     $packs = coverageInputs()[3];
     $controllers = 'laravel-framework/controllers';
-    $php = array_values(array_filter(seamConformance('controllers')['variants'], fn (array $variant): bool => $variant['id'] === SEAM_CONFORMANCE_PHP_VARIANT))[0];
+    $php = array_values(array_filter(seamConformance('controllers')['variants'], fn (array $variant): bool => $variant['id'] === seamConformancePhpVariant()))[0];
     $packs = packsWithRecord($packs, $controllers, 'rust:axum:tower', fn (array $record): array => [...$php, 'id' => 'rust:axum:tower', 'language' => 'rust']);
     $packs = packsWithRecord($packs, $controllers, 'go:net-http:httptest', fn (array $record): array => [...$record, 'blocker' => ' ']);
     $packs = packsWithRecord($packs, $controllers, 'java:spring-mvc:mockmvc', fn (array $record): array => [...$record, 'status' => 'SKIPPED']);
     $packs = packsWithRecord($packs, $controllers, 'go:laravel-go', fn (array $record): array => [...$record, 'language' => 'kotlin', 'invariants' => ['fast']]);
-    $packs = packsWithRecord($packs, 'laravel-framework/commands', SEAM_CONFORMANCE_PHP_VARIANT, fn (array $record): array => [...$record, 'artifact_sha256' => null]);
+    $packs = packsWithRecord($packs, 'laravel-framework/commands', seamConformancePhpVariant(), fn (array $record): array => [...$record, 'artifact_sha256' => null]);
     $packs = packsWithRecord($packs, 'laravel-framework/commands', 'rust:clap', function (array $record): array {
         unset($record['limitation']);
 
@@ -228,13 +232,104 @@ it('refuses a conformance record that passes without an executable adapter, is i
         'laravel-framework/commands/php:laravel-13:pest evidence_incomplete', 'laravel-framework/commands/rust:clap field_missing',
         'laravel-framework/commands/rust:clap limitation_missing', 'laravel-framework/controllers/go:laravel-go invariant_undefined',
         'laravel-framework/controllers/go:laravel-go language_unsupported', 'laravel-framework/controllers/go:net-http:httptest blocker_required',
-        'laravel-framework/controllers/java:spring-mvc:mockmvc evidence_status_unsupported', 'laravel-framework/controllers/rust:axum:tower pass_without_adapter'])
+        'laravel-framework/controllers/java:spring-mvc:mockmvc evidence_status_unsupported', 'laravel-framework/controllers/rust:axum:tower executed_without_adapter'])
         ->and(coverageFindings($coverage, 'duplicate_ids'))->toBe(['laravel-framework/commands/php:laravel-12:pest evidence_duplicate'])
         // A refused record is never used, so the Rust cell shows no pass and the commands PHP cell keeps only the Laravel 12 record.
-        ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:laravel-rust BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:laravel-rust NOT_RUN'])
         ->and(cellEvidence($coverage, 'MME-6433/java'))->toBe([])
         ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest BLOCKED'])
         ->and($coverage['status'])->toBe('fail');
+});
+
+/** The PHP record of one bundled pack's conformance file. */
+function conformancePhpRecord(string $seam): array
+{
+    return array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === seamConformancePhpVariant()))[0];
+}
+
+it('keeps exactly the executed PHP records the suite rebuilds, named for the installed Laravel major', function (string $seam) {
+    $executed = array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['language'] === 'php' && in_array($variant['status'], ['PASS', 'FAIL'], true));
+
+    expect(array_column($executed, 'id'))->toBe([seamConformancePhpVariant()])
+        ->and(conformancePhpRecord($seam)['revision']['php'])->toBe(PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION);
+})->with(['controllers', 'commands']);
+
+it('claims a PHP invariant only when the generated test asserts it or the recorded steps show it', function () {
+    $file = seamConformance('controllers');
+    $record = conformancePhpRecord('controllers');
+    $test = "<?php\n\n".app(HttpTestAdapter::class)->renderCase($file['contract']['cases'][0]);
+    $steps = fn (string $id, Closure $change): array => array_map(fn (array $step): array => $step['step'] === $id ? $change($step) : $step, $record['steps']);
+
+    expect(seamConformanceInvariants($file, $test, $record['steps']))->toBe($record['invariants'])
+        ->and(seamConformanceInvariants($file, str_replace('->assertExactJson(', '->assertJson(', $test), $record['steps']))->not->toContain('exact-json')
+        ->and(seamConformanceInvariants($file, $test."\n\$response->assertHeader('Content-Type', 'application/json');", $record['steps']))->toContain('json-content-type')
+        ->and(seamConformanceInvariants($file, $test, $steps('pre', fn (array $step): array => [...$step, 'classification' => 'harness_error'])))
+        ->not->toContain('baseline-assertion-failure')
+        ->and(seamConformanceInvariants($file, $test, $steps('sensitivity', fn (array $step): array => [...$step, 'processes' => array_map(
+            fn (array $process): array => [...$process, 'failed' => array_map(fn (array $failed): array => [...$failed, 'test' => 'it seam other: case'], $process['failed'])],
+            $step['processes'])])))->not->toContain('targeted-sensitivity');
+});
+
+it('refuses a hand-edited executed record that its pack, Laravel major and run do not support', function (Closure $fabricate, string $id, array $reasons) {
+    $packs = packsWithRecord(coverageInputs()[3], 'laravel-framework/commands', $id, fn (array $record): array => $fabricate(conformancePhpRecord('commands')));
+    $coverage = coverageProjection(packs: $packs);
+    $language = explode(':', $id)[0];
+
+    expect(coverageFindings($coverage, 'unsupported_values'))->toBe(array_map(fn (string $reason): string => 'laravel-framework/commands/'.$id.' '.$reason, $reasons))
+        ->and(array_column(coverageCell($coverage, 'MME-6444/'.$language)['evidence'], 'id'))->not->toContain($id)
+        ->and($coverage['status'])->toBe('fail');
+})->with([
+    // The 13.x run copied under the Laravel 12 ID.
+    'l12pass' => [fn (array $php): array => [...$php, 'id' => 'php:laravel-12:pest', 'limitation' => 'fabricated'], 'php:laravel-12:pest', ['framework_version_mismatch']],
+    // A pass with a failing exit code, no step results, no invariants, no packages and another pack.
+    'hollowpass' => [fn (array $php): array => [...$php, 'id' => 'php:laravel-12:pest', 'exit_code' => 1, 'steps' => [[]], 'invariants' => [],
+        'revision' => [...$php['revision'], 'packages' => [], 'pack' => 'nope', 'pack_version' => '9.9.9']], 'php:laravel-12:pest',
+        ['evidence_incomplete', 'framework_version_mismatch', 'pack_version_mismatch', 'pass_exit_nonzero', 'revision_pack_mismatch', 'steps_incomplete']],
+    // The PHP evidence copied onto a Rust variant as a failure.
+    'rustfail' => [fn (array $php): array => [...$php, 'id' => 'rust:clap', 'language' => 'rust', 'framework' => 'clap', 'status' => 'FAIL'], 'rust:clap', ['executed_without_adapter']],
+]);
+
+it('reports an unreadable, unknown or malformed conformance file for its pack and still projects the rest', function (array|string $file, string $reason, mixed $observed) {
+    $packs = array_map(fn (array $manifest): array => $manifest['id'] === 'laravel-framework/commands' ? [...$manifest, 'conformance' => $file] : $manifest, coverageInputs()[3]);
+    $coverage = coverageProjection(packs: $packs);
+    $finding = array_values(array_filter($coverage['checks']['unsupported_values']['findings'], fn (array $finding): bool => $finding['id'] === 'laravel-framework/commands'));
+
+    expect(allCoverageFindings($coverage))->toBe(['unsupported_values: laravel-framework/commands '.$reason])
+        ->and($finding[0]['observed'])->toBe($observed)
+        ->and(array_merge(...array_map(fn (string $language): array => coverageCell($coverage, 'MME-6444/'.$language)['evidence'], ['php', 'rust', 'go', 'java'])))->toBe([])
+        ->and(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
+        ->and($coverage['counts']['cells'])->toBe(620);
+})->with([
+    'unreadable JSON' => ['INSTRUCTION_PACK_INVALID: The instruction file contains invalid JSON.', 'conformance_invalid', 'INSTRUCTION_PACK_INVALID: The instruction file contains invalid JSON.'],
+    'no schema version' => [['source_guide_id' => 'MME-6444', 'variants' => 'x'], 'conformance_schema_unsupported', null],
+    'later schema version' => [fn () => [...seamConformance('commands'), 'schema_version' => 2], 'conformance_schema_unsupported', 2],
+    'variants not a list' => [fn () => [...seamConformance('commands'), 'variants' => 'x'], 'conformance_invalid', ['variants']],
+    'variant not an object' => [fn () => [...seamConformance('commands'), 'variants' => [...seamConformance('commands')['variants'], 'x']], 'conformance_invalid', ['variants']],
+    'invariant without a statement' => [fn () => [...seamConformance('commands'), 'invariants' => [['id' => 'exact-exit']]], 'conformance_invalid', ['invariants']],
+    'no contract' => [fn () => array_diff_key(seamConformance('commands'), ['contract' => true]), 'conformance_invalid', ['contract']],
+]);
+
+it('fails an update run after rewriting the PHP record, so a rewrite never counts as a pass', function () {
+    $path = sys_get_temp_dir().'/molly-conformance-'.bin2hex(random_bytes(6)).'.json';
+    copy(seamConformancePath('commands'), $path);
+    $record = [...conformancePhpRecord('commands'), 'limitation' => 'Rewritten by the update-mode test.'];
+    // Restore whatever the run was started with, so an update run of the whole suite still updates SeamExecutionTest.
+    $previous = getenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+    try {
+        putenv(SEAM_CONFORMANCE_UPDATE_FLAG.'=1');
+        expect(fn () => assertSeamConformanceRecord('commands', $record, $path))
+            ->toThrow(AssertionFailedError::class, 'run tests/Feature/SeamExecutionTest.php again without '.SEAM_CONFORMANCE_UPDATE_FLAG);
+        // Without the flag the same helper only reads, and the edited limitation no longer matches the bundled file.
+        putenv(SEAM_CONFORMANCE_UPDATE_FLAG);
+        expect(fn () => assertSeamConformanceRecord('commands', $record))->toThrow(AssertionFailedError::class, 'no longer matches this run');
+    } finally {
+        putenv($previous === false ? SEAM_CONFORMANCE_UPDATE_FLAG : SEAM_CONFORMANCE_UPDATE_FLAG.'='.$previous);
+    }
+    $written = json_decode(file_get_contents($path), true)['variants'];
+    unlink($path);
+
+    expect($written[0])->toBe($record)
+        ->and(array_column($written, 'id'))->toBe(array_column(seamConformance('commands')['variants'], 'id'));
 });
 
 it('marks executed evidence stale when its pack or shared contract changes, and drifts a file that names another row', function () {
