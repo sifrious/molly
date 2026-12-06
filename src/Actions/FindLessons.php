@@ -19,7 +19,8 @@ final class FindLessons
 {
     public const FIELDS = ['subject', 'revision', 'finding', 'workspace'];
 
-    public function __construct(private InstructionPacks $packs, private PackFiles $files, private ProjectSeamGraph $graph) {}
+    /** @param  ?string  $map  The lesson map file; null reads the bundled resources/tuitor/lessons.json. */
+    public function __construct(private InstructionPacks $packs, private PackFiles $files, private ProjectSeamGraph $graph, private ?string $map = null) {}
 
     public function handle(array $input): array
     {
@@ -33,14 +34,15 @@ final class FindLessons
             throw new SeamError('INPUT_INVALID', 'Pass a subject, or a revision and a finding with their workspace, or nothing to list every entry.', 'request', self::FIELDS,
                 $validation->errors()->toArray(), 'Send only the documented fields.');
         }
+        $path = $this->map ?? dirname(__DIR__, 2).'/'.LessonMap::PATH;
         try {
-            $bytes = $this->files->read(dirname(__DIR__, 2), LessonMap::PATH);
-            $map = $this->files->json($bytes, LessonMap::PATH);
-        } catch (SeamError) {
+            $bytes = $this->files->read(dirname($path), basename($path));
+        } catch (\RuntimeException) {
             // PackFiles names instruction packs and their repair; the map is neither.
-            throw new SeamError('LESSON_MAP_INVALID', 'The bundled lesson map is missing, unreadable or not a JSON object.', LessonMap::PATH, null, null,
+            throw new SeamError('LESSON_MAP_INVALID', 'The bundled lesson map is missing or unreadable.', LessonMap::PATH, null, null,
                 'Restore '.LessonMap::PATH.' from the Molly release.');
         }
+        $map = LessonMap::decode($bytes);
         $problems = LessonMap::problems($map, array_column($this->packs->catalogue()['seams'], 'source_guide_id'));
         if ($problems !== []) {
             throw new SeamError('LESSON_MAP_INVALID', 'The bundled lesson map does not cover every Tarpit check and catalogue seam exactly once.', LessonMap::PATH, [], $problems,

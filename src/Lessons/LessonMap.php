@@ -23,6 +23,28 @@ final class LessonMap
     private const IGNORED_FILE = '.DS_Store';
 
     /**
+     * The map as an array, or LESSON_MAP_INVALID when the bytes are not one JSON object or an object repeats a key.
+     * json_decode keeps only the last of two equal keys, so a repeated entry or digest would pass problems() unseen.
+     */
+    public static function decode(string $bytes): array
+    {
+        try {
+            $map = json_decode($bytes, true, 64, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw self::invalid('is not valid JSON.', $exception->getMessage());
+        }
+        if (! is_array($map) || ! str_starts_with(ltrim($bytes), '{')) {
+            throw self::invalid('must be a JSON object.', get_debug_type($map));
+        }
+        $repeated = self::repeatedKeys($bytes);
+        if ($repeated !== []) {
+            throw self::invalid('repeats a key within one object.', $repeated);
+        }
+
+        return $map;
+    }
+
+    /**
      * Everything that would let an identifier resolve to no entry, or a lesson to a pack the map has no digest for.
      * An empty list means every Tarpit code and every catalogue seam has exactly one entry, mapped or unmapped, and
      * every withheld identifier has an empty entry and a public reason.
@@ -175,6 +197,39 @@ final class LessonMap
         preg_match(self::PACK, $ref, $match);
 
         return [$match[1], (int) $match[2]];
+    }
+
+    private static function invalid(string $problem, mixed $observed): SeamError
+    {
+        return new SeamError('LESSON_MAP_INVALID', 'The bundled lesson map '.$problem, self::PATH, null, $observed, 'Restore '.self::PATH.' from the Molly release.');
+    }
+
+    /**
+     * Every key that appears twice in one object of valid JSON text. A key is a string token followed by a colon; each
+     * object or array opens a new set of keys, so equal keys in different objects do not count.
+     *
+     * @return list<string>
+     */
+    private static function repeatedKeys(string $json): array
+    {
+        preg_match_all('/"(?:[^"\\\\]|\\\\.)*"|[{}\[\]:]/', $json, $match);
+        $tokens = $match[0];
+        $open = $repeated = [];
+        foreach ($tokens as $position => $token) {
+            if ($token === '{' || $token === '[') {
+                $open[] = [];
+            } elseif ($token === '}' || $token === ']') {
+                array_pop($open);
+            } elseif (($tokens[$position + 1] ?? null) === ':') {
+                $key = json_decode($token);
+                if (isset($open[array_key_last($open)][$key])) {
+                    $repeated[] = $key;
+                }
+                $open[array_key_last($open)][$key] = true;
+            }
+        }
+
+        return $repeated;
     }
 
     private static function lesson(string $ref, string $checked, ?array $local): array

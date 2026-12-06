@@ -7,6 +7,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Sifrious\Molly\Actions\CreatePlan;
 use Sifrious\Molly\Actions\CreateSeamPlan;
+use Sifrious\Molly\Actions\FindLessons;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\WriteSeamTests;
 use Sifrious\Molly\Lessons\LessonMap;
@@ -76,55 +77,26 @@ function lessonCli(array $arguments, int $exit = 0): array
     return json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 }
 
-function lessonMcp(array $arguments): array
+function lessonMcp(array $arguments, bool $failed = false): array
 {
     $structured = null;
-    MollyServer::tool(MollyLesson::class, $arguments)->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use (&$structured) {
-            $structured = $json->toArray();
+    $response = MollyServer::tool(MollyLesson::class, $arguments);
+    $failed ? $response->assertHasErrors() : $response->assertOk();
+    $response->assertStructuredContent(function (AssertableJson $json) use (&$structured) {
+        $structured = $json->toArray();
 
-            return $json->etc();
-        });
+        return $json->etc();
+    });
 
     return $structured;
 }
 
-/**
- * Every key that appears twice in one object of a JSON text. json_decode keeps only the last of two equal keys,
- * so a repeated entry or pack digest would pass every check made on the decoded map.
- *
- * @return list<string>
- */
-function duplicateJsonKeys(string $json): array
-{
-    preg_match_all('/"(?:[^"\\\\]|\\\\.)*"|[{}\[\]:]/', $json, $match);
-    $tokens = $match[0];
-    $open = $duplicates = [];
-    foreach ($tokens as $position => $token) {
-        if ($token === '{' || $token === '[') {
-            $open[] = [];
-        } elseif ($token === '}' || $token === ']') {
-            array_pop($open);
-        } elseif (($tokens[$position + 1] ?? null) === ':') {
-            $key = json_decode($token, flags: JSON_THROW_ON_ERROR);
-            if (isset($open[array_key_last($open)][$key])) {
-                $duplicates[] = $key;
-            }
-            $open[array_key_last($open)][$key] = true;
-        }
-    }
-
-    return $duplicates;
-}
-
 it('gives every Tarpit check and every catalogue seam exactly one entry in the bundled map, with no repeated key', function () {
-    $text = File::get(dirname(__DIR__, 2).'/'.LessonMap::PATH);
-    $map = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+    // decode() throws on a key repeated within one object, which json_decode alone would hide.
+    $map = LessonMap::decode(File::get(dirname(__DIR__, 2).'/'.LessonMap::PATH));
     $ids = array_column(json_decode(File::get(dirname(__DIR__, 2).'/resources/seams/catalogue.json'), true, flags: JSON_THROW_ON_ERROR)['seams'], 'source_guide_id');
 
-    expect(duplicateJsonKeys('{"a": {"b": 1, "b\\"": [{"b": 2}], "b": 3}, "c": {"b": 4}}'))->toBe(['b'])
-        ->and(duplicateJsonKeys($text))->toBe([])
-        ->and(LessonMap::problems($map, $ids))->toBe([])
+    expect(LessonMap::problems($map, $ids))->toBe([])
         ->and($ids)->toHaveCount(155)
         ->and([...array_keys($map['tarpit']), ...array_keys($map['seams'])])->toBe([...LessonMap::TARPIT_CODES, ...$ids]);
 });
@@ -302,18 +274,28 @@ it('says the seam lesson is unknown when the revision snapshot was rejected, ins
     File::deleteDirectory($workspace);
 });
 
-it('reports a broken lesson map with its own code and repair, not an instruction pack error', function () {
-    // PackFiles is final, so the bundled map itself is broken for this test and restored whatever happens.
-    $path = dirname(__DIR__, 2).'/'.LessonMap::PATH;
-    $bytes = File::get($path);
-    try {
-        File::put($path, '{"schema_version": 1,');
-        $error = lessonCli(['subject' => 'D'], 1)['error'];
-    } finally {
-        File::put($path, $bytes);
-    }
+it('reports a missing, broken or repeated-key lesson map as LESSON_MAP_INVALID through molly:lesson and molly_lesson', function () {
+    // FindLessons reads this file instead of the bundled map, so no test writes a tracked file.
+    $path = $this->tuitorPacks.'/map/lessons.json';
+    $this->app->when(FindLessons::class)->needs('$map')->give($path);
+    $bundled = File::get(dirname(__DIR__, 2).'/'.LessonMap::PATH);
+    $cases = [
+        [null, 'is missing or unreadable.', null],
+        ['{"schema_version": 1,', 'is not valid JSON.', 'Syntax error'],
+        [str_replace('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,', $bundled), 'repeats a key within one object.', ['schema_version']],
+    ];
 
-    expect($error)->toMatchArray(['code' => 'LESSON_MAP_INVALID', 'file' => LessonMap::PATH, 'next_action' => 'Restore '.LessonMap::PATH.' from the Molly release.']);
+    File::ensureDirectoryExists(dirname($path));
+    foreach ($cases as [$bytes, $problem, $observed]) {
+        if ($bytes !== null) {
+            File::put($path, $bytes);
+        }
+        $error = lessonCli(['subject' => 'D'], 1)['error'];
+
+        expect($error)->toMatchArray(['code' => 'LESSON_MAP_INVALID', 'message' => 'LESSON_MAP_INVALID: The bundled lesson map '.$problem, 'observed' => $observed,
+            'file' => LessonMap::PATH, 'next_action' => 'Restore '.LessonMap::PATH.' from the Molly release.'])
+            ->and(lessonMcp(['subject' => 'D'], failed: true))->toBe(['error' => $error]);
+    }
 });
 
 it('refuses an unknown subject and a subject mixed with a finding', function () {
