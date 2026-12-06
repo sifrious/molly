@@ -60,6 +60,15 @@ class MollyLessonCommand extends Command
         if ($rows !== []) {
             table(['For', 'Pack', 'State', 'Open with'], $rows);
         }
+        $withheld = [];
+        foreach ($result['subjects'] as $subject) {
+            if ($subject['status'] === 'withheld') {
+                $withheld[$subject['reason']][] = $subject['id'];
+            }
+        }
+        foreach ($withheld as $reason => $ids) {
+            note('Withheld: '.implode(', ', $ids).", {$reason}.");
+        }
         $unmapped = array_column(array_filter($result['subjects'], fn (array $subject): bool => $subject['status'] === 'unmapped'), 'id');
         if ($unmapped !== []) {
             note(count($unmapped) <= 10 ? 'No Tuitor lesson is mapped for '.implode(', ', $unmapped).'.' : count($unmapped).' entries have no Tuitor lesson. Add --json to list them.');

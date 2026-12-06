@@ -33,7 +33,15 @@ it('reports every lesson as unavailable when there is no Tuitor packs folder, an
         ->and(array_column($mapped['lessons'], 'reason'))->toBe(['TUITOR_PACKS_NOT_FOUND', 'TUITOR_PACKS_NOT_FOUND'])
         ->and($mapped['lessons'][1])->toBe(['pack_id' => 'second-01', 'version' => 2, 'checked_digest' => str_repeat('b', 64), 'installed_digest' => null,
             'availability' => 'unavailable', 'reason' => 'TUITOR_PACKS_NOT_FOUND', 'newer_versions' => [], 'command' => 'tuitor start second-01@2'])
-        ->and(LessonMap::subject(lessonMap(), 'tarpit', 'A', null))->toBe(['kind' => 'tarpit', 'id' => 'A', 'status' => 'unmapped', 'lessons' => []]);
+        ->and(LessonMap::subject(lessonMap(), 'tarpit', 'A', null))->toBe(['kind' => 'tarpit', 'id' => 'A', 'status' => 'unmapped', 'reason' => null, 'lessons' => []]);
+});
+
+it('marks a withheld entry withheld with its public reason, never unmapped', function () {
+    $map = [...lessonMap(), 'withheld' => ['MME-11' => 'withheld until a licence decision']];
+
+    expect(LessonMap::subject($map, 'seam', 'MME-11', null))->toBe(['kind' => 'seam', 'id' => 'MME-11', 'status' => 'withheld', 'reason' => 'withheld until a licence decision', 'lessons' => []])
+        ->and(LessonMap::subject($map, 'seam', 'MME-10', null))->toMatchArray(['status' => 'mapped', 'reason' => null])
+        ->and(LessonMap::problems($map, ['MME-10', 'MME-11']))->toBe([]);
 });
 
 it('marks a lesson current only when the installed digest matches the checked one', function () {
@@ -66,7 +74,14 @@ it('names every gap, unknown identifier, repeated pack and unused digest in the 
             'packs: third-01@1 is not named by any entry.',
         ])
         ->and(LessonMap::problems([...lessonMap(), 'tarpit' => [...lessonMap()['tarpit'], 'D' => ['missing-01@1']]], ['MME-10', 'MME-11']))
-        ->toBe(['tarpit: D must list distinct packs from packs; an empty list means unmapped.']);
+        ->toBe(['tarpit: D must list distinct packs from packs; an empty list means unmapped.'])
+        ->and(LessonMap::problems([...lessonMap(), 'withheld' => ['MME-10' => 'mapped already', 'MME-99' => 'unknown', 'MME-11' => ' ', 'A' => 'fine']], ['MME-10', 'MME-11']))
+        ->toBe([
+            'withheld: MME-10 must name a Tarpit check or seam with an empty entry, and give a public reason.',
+            'withheld: MME-99 must name a Tarpit check or seam with an empty entry, and give a public reason.',
+            'withheld: MME-11 must name a Tarpit check or seam with an empty entry, and give a public reason.',
+        ])
+        ->and(LessonMap::problems([...lessonMap(), 'withheld' => ['MME-11']], ['MME-10', 'MME-11']))->toBe(['withheld must map identifiers to reasons.']);
 });
 
 it('reads a finding code, its graph reference and the seam its revision is an instance of from a seam graph', function () {

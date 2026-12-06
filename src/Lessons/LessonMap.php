@@ -24,7 +24,8 @@ final class LessonMap
 
     /**
      * Everything that would let an identifier resolve to no entry, or a lesson to a pack the map has no digest for.
-     * An empty list means every Tarpit code and every catalogue seam has exactly one entry, mapped or unmapped.
+     * An empty list means every Tarpit code and every catalogue seam has exactly one entry, mapped or unmapped, and
+     * every withheld identifier has an empty entry and a public reason.
      *
      * @param  list<string>  $seamIds  The catalogue's source_guide_id values.
      * @return list<string>
@@ -38,9 +39,10 @@ final class LessonMap
                 $problems[] = "packs: {$ref} needs a pack_id@version key and a lowercase SHA-256 digest.";
             }
         }
-        $used = [];
+        $used = $all = [];
         foreach (['tarpit' => self::TARPIT_CODES, 'seams' => $seamIds] as $section => $expected) {
             $entries = is_array($map[$section] ?? null) ? $map[$section] : [];
+            $all += $entries;
             $ids = array_map('strval', array_keys($entries));
             foreach (array_diff($expected, $ids) as $id) {
                 $problems[] = "{$section}: {$id} has no entry.";
@@ -60,6 +62,16 @@ final class LessonMap
         }
         foreach (array_keys(array_diff_key($packs, $used)) as $ref) {
             $problems[] = "packs: {$ref} is not named by any entry.";
+        }
+        $withheld = $map['withheld'] ?? [];
+        if (! is_array($withheld) || ($withheld !== [] && array_is_list($withheld))) {
+            $problems[] = 'withheld must map identifiers to reasons.';
+            $withheld = [];
+        }
+        foreach ($withheld as $id => $reason) {
+            if (($all[$id] ?? null) !== [] || ! is_string($reason) || trim($reason) === '') {
+                $problems[] = "withheld: {$id} must name a Tarpit check or seam with an empty entry, and give a public reason.";
+            }
         }
 
         return $problems;
@@ -106,7 +118,8 @@ final class LessonMap
     }
 
     /**
-     * One Tarpit check or seam with each mapped lesson and its local state.
+     * One Tarpit check or seam with each mapped lesson and its local state. A withheld entry has a lesson Molly does not
+     * name yet; reason says why. An unmapped entry has none.
      *
      * @param  'tarpit'|'seam'  $kind
      * @param  ?array{digests: array<string, string>, versions: array<string, list<int>>, unreadable: list<string>}  $local  The digest of each mapped pack version the Tuitor packs folder holds, every version number it holds per pack, and the pack references Molly could not read there; null when there is no such folder.
@@ -114,9 +127,13 @@ final class LessonMap
     public static function subject(array $map, string $kind, string $id, ?array $local): array
     {
         $refs = $map[$kind === 'tarpit' ? 'tarpit' : 'seams'][$id];
+        $withheld = $map['withheld'][$id] ?? null;
 
-        return ['kind' => $kind, 'id' => $id, 'status' => $refs === [] ? 'unmapped' : 'mapped',
-            'lessons' => array_map(fn (string $ref): array => self::lesson($ref, $map['packs'][$ref], $local), $refs)];
+        return ['kind' => $kind, 'id' => $id, 'status' => match (true) {
+            $refs !== [] => 'mapped',
+            $withheld !== null => 'withheld',
+            default => 'unmapped',
+        }, 'reason' => $withheld, 'lessons' => array_map(fn (string $ref): array => self::lesson($ref, $map['packs'][$ref], $local), $refs)];
     }
 
     /**
