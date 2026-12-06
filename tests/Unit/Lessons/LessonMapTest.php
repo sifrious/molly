@@ -1,0 +1,82 @@
+<?php
+
+use Sifrious\Molly\Lessons\LessonMap;
+
+function lessonMap(array $overrides = []): array
+{
+    return [
+        'schema_version' => 1,
+        'packs' => ['first-01@1' => str_repeat('a', 64), 'second-01@2' => str_repeat('b', 64)],
+        'tarpit' => ['A' => [], 'B' => [], 'C' => [], 'D' => ['first-01@1'], 'E' => [], 'F' => [], 'G' => []],
+        'seams' => ['MME-10' => ['first-01@1', 'second-01@2'], 'MME-11' => [], ...$overrides],
+    ];
+}
+
+it('hashes a pack the way Tuitor does: sorted by byte order, two spaces, no .DS_Store', function () {
+    $hashes = [
+        'starter/src/main.php' => '00ABA3928CD622AD67C0F81ECD5AA8699E07F8F4908C045FE34F6A2DC0067B37',
+        'a.txt' => 'b908e4daaf9d57fe9cb551a689a35c9a9e0fac85fdf11faaa0a1ba0e5efc06fd',
+        'pack.json' => 'bbc69bc96a3886ae7733e83f7c35c9f79b8d7251f872e5e6520b361ebde6f121',
+        'starter/.DS_Store' => str_repeat('f', 64),
+        'B.txt' => 'e83189db38554920ea572093f9ad32facf682f28ccecdac085c1511735a2b492',
+    ];
+
+    expect(LessonMap::packDigest($hashes))->toBe(LESSON_FIXTURE_DIGEST)
+        ->and(LessonMap::packDigest(array_reverse($hashes, true)))->toBe(LESSON_FIXTURE_DIGEST);
+});
+
+it('reports every lesson as unavailable when there is no Tuitor packs folder, and an empty entry as unmapped', function () {
+    $mapped = LessonMap::subject(lessonMap(), 'seam', 'MME-10', null);
+
+    expect($mapped['status'])->toBe('mapped')
+        ->and(array_column($mapped['lessons'], 'reason'))->toBe(['TUITOR_PACKS_NOT_FOUND', 'TUITOR_PACKS_NOT_FOUND'])
+        ->and($mapped['lessons'][1])->toBe(['pack_id' => 'second-01', 'version' => 2, 'checked_digest' => str_repeat('b', 64), 'installed_digest' => null,
+            'availability' => 'unavailable', 'reason' => 'TUITOR_PACKS_NOT_FOUND', 'newer_versions' => [], 'command' => 'tuitor start second-01@2'])
+        ->and(LessonMap::subject(lessonMap(), 'tarpit', 'A', null))->toBe(['kind' => 'tarpit', 'id' => 'A', 'status' => 'unmapped', 'lessons' => []]);
+});
+
+it('marks a lesson current only when the installed digest matches the checked one', function () {
+    $local = ['digests' => ['first-01@1' => str_repeat('a', 64), 'second-01@2' => str_repeat('c', 64)], 'versions' => ['first-01' => [1, 3], 'second-01' => [2]]];
+
+    [$first, $second] = LessonMap::subject(lessonMap(), 'seam', 'MME-10', $local)['lessons'];
+    $missing = LessonMap::subject(lessonMap(), 'tarpit', 'D', ['digests' => [], 'versions' => ['first-01' => [2]]])['lessons'][0];
+
+    expect($first)->toMatchArray(['availability' => 'current', 'reason' => null, 'installed_digest' => str_repeat('a', 64), 'newer_versions' => [3]])
+        ->and($second)->toMatchArray(['availability' => 'stale', 'reason' => 'PACK_DIGEST_CHANGED', 'installed_digest' => str_repeat('c', 64)])
+        ->and($missing)->toMatchArray(['availability' => 'unavailable', 'reason' => 'PACK_NOT_INSTALLED', 'newer_versions' => [2]]);
+});
+
+it('names every gap, unknown identifier, repeated pack and unused digest in the map', function () {
+    $map = lessonMap(['MME-99' => [], 'MME-11' => ['first-01@1', 'first-01@1']]);
+    unset($map['seams']['MME-10'], $map['tarpit']['G']);
+    $map['packs']['third-01@1'] = 'NOT-A-DIGEST';
+
+    expect(LessonMap::problems(lessonMap(), ['MME-10', 'MME-11']))->toBe([])
+        ->and(LessonMap::problems($map, ['MME-10', 'MME-11']))->toBe([
+            'packs: third-01@1 needs a pack_id@version key and a lowercase SHA-256 digest.',
+            'tarpit: G has no entry.',
+            'seams: MME-10 has no entry.',
+            'seams: MME-99 is not a known identifier.',
+            'seams: MME-11 must list distinct packs from packs; an empty list means unmapped.',
+            'packs: second-01@2 is not named by any entry.',
+            'packs: third-01@1 is not named by any entry.',
+        ])
+        ->and(LessonMap::problems([...lessonMap(), 'tarpit' => [...lessonMap()['tarpit'], 'D' => ['missing-01@1']]], ['MME-10', 'MME-11']))
+        ->toBe(['tarpit: D must list distinct packs from packs; an empty list means unmapped.']);
+});
+
+it('reads a finding code and the seam its revision is an instance of from a seam graph', function () {
+    $graph = ['nodes' => [
+        ['id' => 'n1', 'type' => 'revision', 'key' => 'r', 'metadata' => []],
+        ['id' => 'n2', 'type' => 'pack', 'key' => 'laravel-framework/controllers', 'metadata' => []],
+        ['id' => 'n3', 'type' => 'seam', 'key' => 'MME-6433', 'metadata' => []],
+        ['id' => 'n4', 'type' => 'finding', 'key' => 'run:0', 'metadata' => ['code' => 'D', 'reference' => 'rejected']],
+    ], 'edges' => [
+        ['relation' => 'instance_of', 'from' => 'n1', 'to' => 'n2'],
+        ['relation' => 'implements', 'from' => 'n2', 'to' => 'n3'],
+    ]];
+
+    expect(LessonMap::finding($graph, 'run:0'))->toBe(['code' => 'D', 'seam' => 'MME-6433', 'reference' => 'rejected'])
+        ->and(LessonMap::finding($graph, 'run:1'))->toBeNull()
+        ->and(LessonMap::finding([...$graph, 'edges' => []], 'run:0'))->toBe(['code' => 'D', 'seam' => null, 'reference' => 'rejected']);
+});
