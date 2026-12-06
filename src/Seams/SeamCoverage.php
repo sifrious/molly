@@ -7,8 +7,9 @@ namespace Sifrious\Molly\Seams;
  * The catalogue names the behaviors. The coverage file keeps only what a person or a cited source decided: families,
  * platforms per package, the owner of cells nobody has adjudicated, the row digests those decisions were made against,
  * and explicit cell adjudications. A cell without an adjudication is derived from its catalogue row and bundled pack
- * (PHP) or left unknown (Rust, Go, Java). The caller reads the files and computes the catalogue's Git blob hash;
- * this class reads nothing and infers no equivalence.
+ * (PHP) or left unknown (Rust, Go, Java). A bundled pack's conformance file adds the recorded result of each language
+ * variant to the cells of its row. The caller reads the files and computes the catalogue's Git blob hash;
+ * this class reads nothing, runs nothing and infers no equivalence.
  */
 final class SeamCoverage
 {
@@ -16,7 +17,7 @@ final class SeamCoverage
 
     public const CATALOGUE_SCHEMA_VERSION = 1;
 
-    public const VERSION = 'seam-coverage-1';
+    public const VERSION = 'seam-coverage-2';
 
     public const LANGUAGES = ['php' => 'PHP', 'rust' => 'Rust', 'go' => 'Go', 'java' => 'Java'];
 
@@ -27,6 +28,9 @@ final class SeamCoverage
     public const ACTIONS = ['review', 'adjudicate', 'implement', 'verify'];
 
     public const CHECKS = ['omissions', 'duplicate_ids', 'drift', 'unsupported_values', 'stale_evidence'];
+
+    /** The result of one variant record in a pack's conformance file. */
+    public const EVIDENCE_STATUSES = ['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN'];
 
     /** The catalogue fields family and cell decisions depend on. row_sha256 hashes only these, so recording a result does not stale a decision. */
     public const ROW_FIELDS = ['source_guide_id', 'name', 'labels', 'upstream_test', 'fixtures_and_cases'];
@@ -49,6 +53,15 @@ final class SeamCoverage
 
     private const VARIANT_FIELDS = ['framework', 'runtime', 'version', 'platforms'];
 
+    /** Every conformance variant record names all of these, with null where a value does not apply. */
+    private const RECORD_FIELDS = ['id', 'language', 'framework', 'status', 'revision', 'command', 'exit_code', 'artifact_sha256', 'invariants', 'steps', 'blocker', 'limitation'];
+
+    /** An executed record names the pack, contract, invariants, packages and PHP minor version it ran, so a later edit to the pack, contract or invariants marks it stale. */
+    private const REVISION_FIELDS = ['pack', 'pack_version', 'pack_sha256', 'contract_sha256', 'invariants_sha256', 'packages', 'php'];
+
+    /** The only conformance file schema this version reads. */
+    private const CONFORMANCE_SCHEMA_VERSION = 1;
+
     private const CATALOGUE = 'resources/seams/catalogue.json';
 
     private const COVERAGE = 'resources/seams/coverage.json';
@@ -70,7 +83,7 @@ final class SeamCoverage
 
     /**
      * @param  string  $blob  The Git blob hash of the catalogue file's bytes, as the caller read them.
-     * @param  list<array{id: string, source_guide_id: string, package: string, versions: string}>  $packs  Bundled pack manifests.
+     * @param  list<array{id: string, source_guide_id: string, package: string, versions: string, digest?: string, conformance?: ?array}>  $packs  Bundled pack manifests, with each pack's digest and conformance file.
      */
     public static function project(array $catalogue, array $coverage, string $blob, array $packs): array
     {
@@ -138,12 +151,13 @@ final class SeamCoverage
         }
         $packs = $this->packs($packs, $rows);
         $stored = $this->cells($this->index($coverage['cells'] ?? [], 'cell'), $rows, $digests);
+        $evidence = $this->evidence($packs, $rows);
 
         $cells = [];
         foreach ($rows as $id => $row) {
             $context = ['families' => $seams[$id] ?? [], 'platforms' => $platforms[self::package($row)] ?? [], 'pack' => $packs[$id][0] ?? null, 'owner' => $owner];
             foreach (array_keys(self::LANGUAGES) as $language) {
-                $cells[] = $this->cell($row, $digests[$id], $language, $context, $stored[$id.'/'.$language] ?? null);
+                $cells[] = $this->cell($row, $digests[$id], $language, $context, $stored[$id.'/'.$language] ?? null, $evidence[$id.'/'.$language] ?? []);
             }
         }
         $checks = [];
@@ -309,7 +323,7 @@ final class SeamCoverage
      * Bundled packs by the catalogue row they implement, sorted by pack ID. A pack that names no catalogue row, or a row
      * of another package, is drift and is not used.
      *
-     * @return array<string, list<array{id: string, versions: string}>>
+     * @return array<string, list<array{id: string, versions: string, digest: ?string, conformance: ?array}>>
      */
     private function packs(array $packs, array $rows): array
     {
@@ -327,7 +341,9 @@ final class SeamCoverage
 
                 continue;
             }
-            $byRow[$pack['source_guide_id']][] = ['id' => $pack['id'], 'versions' => $pack['versions']];
+            $byRow[$pack['source_guide_id']][] = ['id' => $pack['id'], 'versions' => $pack['versions'], 'pack_version' => $pack['pack_version'] ?? null,
+                'steps' => $pack['steps'] ?? [], 'digest' => $pack['digest'] ?? null, 'conformance' => $pack['conformance'] ?? null,
+                'conformance_error' => $pack['conformance_error'] ?? null];
         }
 
         return $byRow;
@@ -382,8 +398,151 @@ final class SeamCoverage
         return $cells;
     }
 
-    /** @param  array{families: list<string>, platforms: list<string>, pack: ?array, owner: ?string}  $context */
-    private function cell(array $row, string $digest, string $language, array $context, ?array $stored): array
+    /**
+     * Read each bundled pack's conformance file into records by catalogue row and language. A file that is unreadable,
+     * of another schema version or malformed is reported for its pack and none of its records are used. A record that
+     * is incomplete, names an unsupported language, status or invariant, ran without an executable adapter, or claims a
+     * pack, pack version, Laravel major, exit code or set of steps its pack and run do not support is reported and never
+     * used. An executed record whose pack, shared contract or invariant statements changed since it ran is kept and
+     * marked stale.
+     *
+     * @param  array<string, list<array{id: string, versions: string, pack_version: ?string, steps: list<string>, digest: ?string, conformance: ?array, conformance_error: ?string}>>  $packs
+     * @return array<string, list<array>> Records by "row/language", sorted by record ID and pack.
+     */
+    private function evidence(array $packs, array $rows): array
+    {
+        $evidence = [];
+        foreach ($packs as $row => $implementations) {
+            foreach ($implementations as $pack) {
+                if ($pack['conformance_error'] !== null) {
+                    $this->find('unsupported_values', $pack['id'], 'conformance_invalid', 'a JSON object', $pack['conformance_error']);
+
+                    continue;
+                }
+                $file = $pack['conformance'];
+                if ($file === null) {
+                    continue;
+                }
+                if (($file['schema_version'] ?? null) !== self::CONFORMANCE_SCHEMA_VERSION) {
+                    $this->find('unsupported_values', $pack['id'], 'conformance_schema_unsupported', self::CONFORMANCE_SCHEMA_VERSION, $file['schema_version'] ?? null);
+
+                    continue;
+                }
+                if (($file['source_guide_id'] ?? null) !== $row) {
+                    $this->find('drift', $pack['id'], 'conformance_row_mismatch', $row, $file['source_guide_id'] ?? null);
+
+                    continue;
+                }
+                $malformed = self::malformed($file);
+                if ($malformed !== []) {
+                    $this->find('unsupported_values', $pack['id'], 'conformance_invalid', null, $malformed);
+
+                    continue;
+                }
+                $contract = SeamGraphRecords::digest(self::sorted($file['contract']));
+                $statements = SeamGraphRecords::digest(self::sorted($file['invariants']));
+                $invariants = array_column($file['invariants'], 'id');
+                $seen = [];
+                foreach ($file['variants'] as $position => $record) {
+                    $id = $pack['id'].'/'.(is_string($record['id'] ?? null) ? $record['id'] : 'variant#'.$position);
+                    if (! is_string($record['id'] ?? null)) {
+                        unset($record['id']);
+                    }
+                    if (isset($seen[$id])) {
+                        $this->find('duplicate_ids', $id, 'evidence_duplicate');
+
+                        continue;
+                    }
+                    $seen[$id] = true;
+                    $status = $record['status'] ?? null;
+                    $language = $record['language'] ?? null;
+                    $executed = in_array($status, ['PASS', 'FAIL'], true);
+                    $revision = is_array($record['revision'] ?? null) ? $record['revision'] : null;
+                    $named = is_array($record['invariants'] ?? null) ? $record['invariants'] : null;
+                    $missing = array_values(array_diff(self::RECORD_FIELDS, array_keys($record)));
+                    $problems = array_keys(array_filter([
+                        'field_missing' => $missing !== [],
+                        'language_unsupported' => ! is_string($language) || ! isset(self::LANGUAGES[$language]),
+                        'evidence_status_unsupported' => ! in_array($status, self::EVIDENCE_STATUSES, true),
+                        'blocker_required' => ! $executed && ! self::text($record['blocker'] ?? null),
+                        'limitation_missing' => ! self::text($record['limitation'] ?? null),
+                        'evidence_incomplete' => $executed && ($revision === null || array_diff(self::REVISION_FIELDS, array_keys($revision)) !== []
+                            || ! is_string($record['command'] ?? null) || ! is_int($record['exit_code'] ?? null)
+                            || preg_match('/\A[a-f0-9]{64}\z/', is_string($record['artifact_sha256'] ?? null) ? $record['artifact_sha256'] : '') !== 1
+                            || ! is_array($record['steps'] ?? null) || $record['steps'] === [] || $named === []),
+                        'invariant_undefined' => $named === null || array_filter($named, 'is_string') !== $named || array_diff($named, $invariants) !== [],
+                        // Only a variant with an executable adapter can run, so no other language can borrow the PHP result, passing or failing.
+                        'executed_without_adapter' => $executed && ! ($language === 'php' && $rows[$row]['availability'] === 'executable'),
+                        'revision_pack_mismatch' => $executed && ($revision['pack'] ?? null) !== $pack['id'],
+                        'pack_version_mismatch' => $executed && ($revision['pack_version'] ?? null) !== $pack['pack_version'],
+                        'framework_version_mismatch' => $executed && $language === 'php' && ! self::sameLaravelMajor($record['id'] ?? null, $revision['packages'] ?? null),
+                        'pass_exit_nonzero' => $status === 'PASS' && ($record['exit_code'] ?? null) !== 0,
+                        'steps_incomplete' => $status === 'PASS' && array_diff($pack['steps'], self::passedSteps($record['steps'] ?? null)) !== [],
+                    ]));
+                    foreach ($problems as $reason) {
+                        $this->find('unsupported_values', $id, $reason, null, $reason === 'field_missing' ? $missing : null);
+                    }
+                    if ($problems !== []) {
+                        continue;
+                    }
+                    $stale = false;
+                    if ($executed) {
+                        foreach (['pack_sha256' => [$pack['digest'], 'pack_changed'], 'contract_sha256' => [$contract, 'contract_changed'],
+                            'invariants_sha256' => [$statements, 'invariants_changed']] as $key => [$current, $reason]) {
+                            if ($revision[$key] !== $current) {
+                                $this->find('stale_evidence', $id, $reason, $revision[$key], $current);
+                                $stale = true;
+                            }
+                        }
+                    }
+                    $evidence[$row.'/'.$language][] = [...$record, 'pack' => $pack['id'], 'stale' => $stale];
+                }
+            }
+        }
+
+        return array_map(function (array $records): array {
+            usort($records, fn (array $left, array $right): int => [$left['id'], $left['pack']] <=> [$right['id'], $right['pack']]);
+
+            return $records;
+        }, $evidence);
+    }
+
+    /** @return list<string> The top-level keys of a conformance file whose value does not have the shape Molly reads. */
+    private static function malformed(array $file): array
+    {
+        $invariants = $file['invariants'] ?? null;
+        $variants = $file['variants'] ?? null;
+
+        return array_keys(array_filter([
+            'contract' => ! is_array($file['contract'] ?? null) || $file['contract'] === [] || array_is_list($file['contract']),
+            'invariants' => ! is_array($invariants) || ! array_is_list($invariants)
+                || array_filter($invariants, fn (mixed $invariant): bool => is_array($invariant) && self::text($invariant['id'] ?? null) && self::text($invariant['statement'] ?? null)) !== $invariants
+                || count(array_unique(array_column($invariants, 'id'))) !== count($invariants),
+            'variants' => ! is_array($variants) || ! array_is_list($variants) || array_filter($variants, 'is_array') !== $variants,
+        ]));
+    }
+
+    /** The step IDs a record's attempts passed. */
+    private static function passedSteps(mixed $steps): array
+    {
+        return is_array($steps) ? array_column(array_filter($steps, fn (mixed $step): bool => is_array($step) && ($step['state'] ?? null) === 'PASS'
+            && is_string($step['step'] ?? null)), 'step') : [];
+    }
+
+    /** A PHP record's ID names the Laravel major its recorded laravel/framework version belongs to, as in php:laravel-13:pest. */
+    private static function sameLaravelMajor(mixed $id, mixed $packages): bool
+    {
+        $version = is_array($packages) ? ($packages['laravel/framework'] ?? null) : null;
+
+        return is_string($id) && is_string($version) && preg_match('/\Aphp:laravel-([0-9]+):/', $id, $named) === 1
+            && preg_match('/\Av?([0-9]+)\./', $version, $installed) === 1 && $named[1] === $installed[1];
+    }
+
+    /**
+     * @param  array{families: list<string>, platforms: list<string>, pack: ?array, owner: ?string}  $context
+     * @param  list<array>  $evidence  Accepted conformance records for this row and language.
+     */
+    private function cell(array $row, string $digest, string $language, array $context, ?array $stored, array $evidence): array
     {
         $php = $language === 'php';
         $decision = $stored ?? ($php ? $this->php($row, $context) : $this->unknown($row, $language, $context['owner']));
@@ -420,7 +579,7 @@ final class SeamCoverage
                 $variant !== null => 'candidate',
                 default => 'unmapped',
             },
-            'implementation' => $implementation, 'verification' => $verification, 'owner' => $decision['owner'],
+            'implementation' => $implementation, 'verification' => $verification, 'evidence' => $evidence, 'owner' => $decision['owner'],
             'rationale' => $decision['rationale'], 'variant' => $variant, 'native_capability' => $decision['native_capability'],
             'upstream_reference' => $decision['upstream_reference'], 'evidence_gap' => $decision['evidence_gap'],
             'decided_in' => $decision['decided_in'], 'source' => $stored !== null ? 'adjudication' : ($php ? 'catalogue' : 'none'),
@@ -556,6 +715,11 @@ final class SeamCoverage
     private function find(string $check, string $id, string $reason, mixed $expected = null, mixed $observed = null): void
     {
         $this->findings[$check][] = ['id' => $id, 'reason' => $reason, 'expected' => $expected, 'observed' => $observed];
+    }
+
+    private static function text(mixed $value): bool
+    {
+        return is_string($value) && trim($value) !== '';
     }
 
     private static function issue(mixed $value): bool
