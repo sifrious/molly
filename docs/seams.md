@@ -179,7 +179,7 @@ php artisan molly:seam coverage --json --seam=MME-6433
 php artisan molly:seam coverage --json --family=routing-validation-auth
 ```
 
-By default the result holds `status`, `catalogue`, `checks`, `counts`, `families` and `queues`, about 28 KB of JSON for the bundled catalogue. `--seam` takes a catalogue ID and `--family` a family ID; either adds `filter`, the matching catalogue rows under `seams`, and their cells under `cells`. Both together return the rows that match both. The `molly_seam_read` MCP tool takes the same `seam` and `family` arguments and returns the same JSON as `--json` for the same arguments. `digest` covers the whole projection, so every view of one catalogue and coverage file has the same digest.
+By default the result holds `status`, `catalogue`, `checks`, `counts`, `families` and `queues`, about 28 KB of JSON for the bundled catalogue. `--seam` takes a catalogue ID and `--family` a family ID; either adds `filter`, the matching catalogue rows under `seams`, and their cells under `cells`. Both together return the rows that match both; when none does, the lists are empty and the summary says so. The `molly_seam_read` MCP tool takes the same `seam` and `family` arguments and returns the same JSON as `--json` for the same arguments. `digest` covers the whole projection, so every view of one catalogue and coverage file has the same digest.
 
 The catalogue stays the only list of seams. `coverage.json` stores only what a person or a cited source decided:
 
@@ -237,13 +237,13 @@ Each check reports `pass` or `fail` with findings that name the ID, the reason, 
 | --- | --- |
 | `omissions` | A catalogue row has no seam adjudication, a catalogue package has no platform entry, or an adjudication lists no family or platform. |
 | `duplicate_ids` | A catalogue ID, seam, cell, family or package entry repeats, or a family or platform list repeats a value. |
-| `drift` | A seam, cell, platform entry or bundled pack names a catalogue ID or package that no longer exists; a family has no seam; or the catalogue's `sha256` or Git `blob` differs from the frozen value. A renamed ID shows as the old ID here and the new ID under `omissions`. |
+| `drift` | A seam, cell, platform entry or bundled pack names a catalogue ID or package that no longer exists; a bundled pack names a row of another package (`pack_package_mismatch`); a family has no seam; or the catalogue's `sha256` or Git `blob` differs from the frozen value. A renamed ID shows as the old ID here and the new ID under `omissions`. |
 | `unsupported_values` | A catalogue row lacks a field the projection reads, or its `availability` or `verification_state` is outside the supported values. A platform, language, disposition or family is unsupported; `any` is listed with another platform; an owner or `decided_in` is not an issue ID; a stored cell lacks a field; a claim has no upstream reference or variant; or a cell has no evidence gap while its version, reference or native capability is missing. |
 | `stale_evidence` | A seam or cell adjudication was recorded against row fields that have changed since. |
 
 A refused value is never used. A refused catalogue row is not projected. A refused cell adjudication leaves its cell as a missing adjudication would, and a refused family or platform list leaves the seam or package with none. `tests/Feature/SeamCoverageTest.php` runs the checks against the bundled files, so a catalogue edit without a reviewed coverage update fails the suite.
 
-The `blob` check reads the catalogue's bytes, so reformatting `catalogue.json` fails it even when no value changed. After a reviewed catalogue change, refreeze every field of `catalogue`: `sha256` and `blob` to the `observed` values the drift findings print, and `commit` to the commit you reviewed. Then review each changed row's families and cells and set its `row_sha256` and `recorded_against` to the `observed` digest of its stale finding. The stale finding exists so that a catalogue edit cannot quietly carry old decisions.
+The `blob` check hashes the exact bytes of `catalogue.json`, so reformatting the file fails it even when no value changed. `.gitattributes` marks the file `-text`, so a checkout with `core.autocrlf=true` keeps its LF line endings. After a reviewed catalogue change, refreeze every field of `catalogue`: `sha256` and `blob` to the `observed` values the drift findings print, and `commit` to the commit you reviewed. Then review each changed row's families and cells and set its `row_sha256` and `recorded_against` to the `observed` digest of its stale finding. The stale finding exists so that a catalogue edit cannot quietly carry old decisions.
 
 ### Work queues
 

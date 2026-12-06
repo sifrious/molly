@@ -306,7 +306,8 @@ final class SeamCoverage
     }
 
     /**
-     * Bundled packs by the catalogue row they implement, sorted by pack ID. A pack that names no catalogue row is drift.
+     * Bundled packs by the catalogue row they implement, sorted by pack ID. A pack that names no catalogue row, or a row
+     * of another package, is drift and is not used.
      *
      * @return array<string, list<array{id: string, versions: string}>>
      */
@@ -317,6 +318,12 @@ final class SeamCoverage
         foreach ($packs as $pack) {
             if (! isset($rows[$pack['source_guide_id']])) {
                 $this->gone($pack['id'], $pack['source_guide_id']);
+
+                continue;
+            }
+            $package = self::package($rows[$pack['source_guide_id']]);
+            if ($pack['package'] !== $package) {
+                $this->find('drift', $pack['id'], 'pack_package_mismatch', $package, $pack['package']);
 
                 continue;
             }

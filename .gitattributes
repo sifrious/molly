@@ -32,3 +32,5 @@
 
 # The model catalogue is checked against its SHA-256 file, so Git must not change its line endings.
 /resources/models/* -text
+# molly:seam coverage compares the seam catalogue's Git blob hash with its exact bytes.
+/resources/seams/catalogue.json -text
