@@ -59,6 +59,7 @@ class MollyLessonCommand extends Command
         }
         if ($rows !== []) {
             table(['For', 'Pack', 'State', 'Open with'], $rows);
+            note('Tuitor has not published these packs yet, so tuitor start opens one only where your local Tuitor already has it.');
         }
         $withheld = [];
         foreach ($result['subjects'] as $subject) {

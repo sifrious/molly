@@ -141,7 +141,11 @@ it('says plainly that Tuitor is absent, lists the lesson as unavailable, and exi
         ->and(lessonCli(['subject' => 'A'])['subjects'][0])->toBe(['kind' => 'tarpit', 'id' => 'A', 'status' => 'unmapped', 'reason' => null, 'lessons' => []]);
 
     expect(Artisan::call('molly:lesson', ['subject' => 'D']))->toBe(0)
-        ->and(Artisan::output())->toContain('No Tuitor packs folder at '.$this->tuitorPacks)->toContain('A passing Molly check is not mastery.');
+        ->and(Artisan::output())->toContain('No Tuitor packs folder at '.$this->tuitorPacks)->toContain('A passing Molly check is not mastery.')
+        ->toContain('Tuitor has not published these packs yet');
+
+    expect(Artisan::call('molly:lesson', ['subject' => 'A']))->toBe(0)
+        ->and(Artisan::output())->not->toContain('Tuitor has not published');
 });
 
 it('says a withheld seam is withheld, with its public reason, and does not call it unmapped', function () {
@@ -154,6 +158,28 @@ it('says a withheld seam is withheld, with its public reason, and does not call 
 
     expect(Artisan::call('molly:lesson', ['subject' => 'MME-6520']))->toBe(0)
         ->and(Artisan::output())->toContain("Withheld: MME-6520, {$reason}.")->not->toContain('No Tuitor lesson is mapped');
+});
+
+it('finds every mapped lesson current in the Tuitor packs export named by MOLLY_TUITOR_PACKS_EXPORT', function () {
+    // The only check that catches a wrong but well-formed digest in the map, or a Tuitor pack that changed after it
+    // was mapped: every other test accepts any lowercase SHA-256. docs/lessons.md says how to make the export.
+    $export = env('MOLLY_TUITOR_PACKS_EXPORT');
+    if (! is_string($export) || $export === '') {
+        $this->markTestSkipped('Set MOLLY_TUITOR_PACKS_EXPORT to a git archive export of Tuitor\'s seeds/packs to compare the map digests with Tuitor.');
+    }
+    config(['molly.tuitor.packs' => $export]);
+
+    $result = lessonCli([]);
+    $states = [];
+    foreach (array_merge(...array_column($result['subjects'], 'lessons')) as $lesson) {
+        $states[$lesson['pack_id'].'@'.$lesson['version']] = $lesson['availability'].($lesson['reason'] === null ? '' : " ({$lesson['reason']})");
+    }
+    ksort($states);
+    $map = json_decode(File::get(dirname(__DIR__, 2).'/'.LessonMap::PATH), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($result['tuitor']['found'])->toBeTrue()
+        ->and(array_keys($states))->toBe(array_keys($map['packs']))
+        ->and(array_unique($states))->toBe([array_key_first($states) => 'current']);
 });
 
 it('returns the same JSON through molly:lesson and molly_lesson, for one seam and for every entry', function () {
