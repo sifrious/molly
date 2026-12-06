@@ -22,6 +22,31 @@ final class InstructionPacks
         return $this->files->json($this->files->read(dirname(__DIR__, 2), 'resources/seams/catalogue.json'), 'catalogue.json');
     }
 
+    /** The recorded cross-language adjudications. SeamCoverage projects them over the catalogue. */
+    public function coverage(): array
+    {
+        return $this->files->json($this->files->read(dirname(__DIR__, 2), 'resources/seams/coverage.json'), 'coverage.json');
+    }
+
+    /** The Git blob hash of the catalogue file, computed from its bytes so the check needs no Git checkout. */
+    public function catalogueBlob(): string
+    {
+        $bytes = $this->files->read(dirname(__DIR__, 2), 'resources/seams/catalogue.json');
+
+        return sha1('blob '.strlen($bytes)."\0".$bytes);
+    }
+
+    /** @return list<array{id: string, source_guide_id: string, package: string, versions: string}> The bundled pack manifests. */
+    public function bundledManifests(): array
+    {
+        return array_map(function (string $path): array {
+            $manifest = $this->files->json($this->files->read(dirname($path), 'manifest.json'), $path);
+
+            return ['id' => $manifest['seam_id'], 'source_guide_id' => $manifest['source_guide_id'],
+                'package' => $manifest['package']['name'], 'versions' => $manifest['package']['versions']];
+        }, glob($this->bundledPath().'/*/*/manifest.json') ?: []);
+    }
+
     public function list(string $workspace): array
     {
         $rows = [];

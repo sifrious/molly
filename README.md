@@ -107,7 +107,7 @@ Start with [Getting started](docs/getting-started.md). Then:
 - [Molly on its own](docs/standalone.md) and [Molly with Bloom](docs/bloom.md)
 - [Tutorials](docs/tutorials.md), including [Pest todos from a GitHub issue](docs/github-todos.md), [a custom Laravel AI step](docs/customize-steps.md), and [two tasks at once, each in its own Git worktree](docs/execution-targets.md#run-tasks-on-two-local-orbs) (Molly calls each local worker an Orb)
 - [Commands](docs/reference/commands.md) and [Configuration](docs/reference/configuration.md)
-- [Editable instruction packs](docs/seams.md), for a controller or Artisan command test you can edit
+- [Editable instruction packs](docs/seams.md), for a controller or Artisan command test you can edit, and the [coverage matrix](docs/seams.md#coverage-matrix) of every catalogue seam in PHP, Rust, Go and Java
 
 The full index is in the [documentation overview](docs/overview.md).
 
