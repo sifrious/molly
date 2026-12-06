@@ -2,7 +2,7 @@
     "schema_version": 1,
     "capability": "clever.line-count",
     "source": "src/Complexity/Support/LineClassifier.php",
-    "source_sha256": "d0f814ac683642101a7331a8968f980f2176149c070000a7170199fed3c71637",
+    "source_sha256": "8dbe86f6cb89409c4d91a07e1d2bd3b97b026c11d4d67420a85d606e386f2713",
     "generator": "scripts/parity/line-classifier.php",
     "cases": [
         {

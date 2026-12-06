@@ -95,8 +95,16 @@ Slices 3, 4 and 6 can run in parallel after slice 1.
 * Security boundaries (workspace isolation, symlink refusal, protected tests, approval gates, destructive MCP flags) are ported whole, not simplified.
 * PRs say "Refs", never merge themselves, and add no GitHub Actions.
 
-## Open decisions
+## Decisions recorded December 6, 2026
 
-* Whether "rebuild in Rust" means the Laravel package eventually becomes a thin adapter over a required `molly-core`, or Rust stays optional for PHP users indefinitely. This plan keeps it optional, as MME-9313 requires, until Mary decides otherwise.
-* How `molly-core` is distributed to PHP users when they opt in (local `cargo install`, a release binary attached to tags, or a Composer plugin that downloads it). Release binaries need a build host, and this plan adds no CI.
-* Whether the Swift Bloom Surfaces stay in this repository once the Rust CLI emits the contract.
+Mary's defaults, recorded on MME-9502. She can override them.
+
+* Rust stays optional for PHP users for now, per MME-9313.
+* `molly-core` is distributed with `cargo install` from this repository. There are no release binaries, no CI and no spend.
+* Whether the Swift Bloom Surfaces stay in this repository is deferred until MME-9515.
+
+## The molly-core/1 contract (MME-9506)
+
+`molly-core call` reads one request envelope on stdin and prints one result envelope. `molly-core capabilities --json` lists what the binary serves, with the SHA-256 of each parity corpus it was built against. Schemas are in `resources/contracts/molly-core/`. The exit code is 0 only for `ok`, 1 for `error` and 3 for `unsupported`; an unknown capability is never a pass. The PHP side is `Sifrious\Molly\Native\RustCore`, one concrete class, with the PHP implementation as the fallback. See [Rust core (optional)](../reference/configuration.md#rust-core-optional).
+
+Each call starts a process. A batch capability is the next step when a ported probe needs to count many files, and it would be a new capability id, not a change to `molly-core/1`.

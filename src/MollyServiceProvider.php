@@ -89,6 +89,7 @@ use Sifrious\Molly\Knowledge\LaravelValidationGraph;
 use Sifrious\Molly\Livewire\ChangeImpact;
 use Sifrious\Molly\Livewire\RunStatus;
 use Sifrious\Molly\Mcp\MollyServer;
+use Sifrious\Molly\Native\RustCore;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 
 class MollyServiceProvider extends ServiceProvider
@@ -100,6 +101,7 @@ class MollyServiceProvider extends ServiceProvider
         $this->app->bind(VerifierPermissionRequester::class, MacOsVerifierPermissionRequester::class);
         $this->app->bind(ChoiceClassifier::class, LaravelAiChoiceClassifier::class);
         $this->app->bind(ComplexityScanner::class, Clever::class);
+        $this->app->singleton(RustCore::class);
         $this->app->when(BootstrapProjectKnowledgeGraphs::class)
             ->needs('$laravelGraphs')
             ->give(function ($app) {

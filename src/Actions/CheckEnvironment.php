@@ -12,6 +12,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
 use Sifrious\Molly\Complexity\Clever;
 use Sifrious\Molly\Execution\Sandbox;
+use Sifrious\Molly\Native\RustCore;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
 use Throwable;
@@ -24,6 +25,7 @@ class CheckEnvironment
         private JevGate $jev,
         private ObserveCheckout $observe,
         private LocalOllama $ollama,
+        private RustCore $rustCore,
     ) {}
 
     /**
@@ -57,6 +59,7 @@ class CheckEnvironment
         $this->checkAgent($add);
         $this->checkClever($add);
         $this->checkJev($add);
+        $this->checkRustCore($add);
 
         return ['ready' => ! in_array('failed', array_column($checks, 'status'), true), 'checks' => $checks];
     }
@@ -347,5 +350,22 @@ class CheckEnvironment
             default => [true, 'jev_ready', 'Jev classification is enabled through Laravel AI (TypeSafe, model '.(is_string(config('molly.jev.model')) ? config('molly.jev.model') : 'unset').'). It stays advisory and cannot override deterministic gates.'],
         };
         $add('Jev', $passed, $code, $message);
+    }
+
+    /**
+     * The optional Rust core. Off is fine. An opted-in core that cannot answer is not verified:
+     * Molly keeps working because every capability falls back to PHP, so it is not a failure.
+     *
+     * @param  callable(string, ?bool, string, string): void  $add
+     */
+    private function checkRustCore(callable $add): void
+    {
+        $status = $this->rustCore->status();
+
+        match ($status['state']) {
+            'disabled' => $add('Rust core', true, 'rust_core_disabled', $status['message']),
+            'ready' => $add('Rust core', true, 'rust_core_ready', $status['message']),
+            default => $add('Rust core', null, (string) $status['reason'], $status['message'].' Molly uses its PHP implementation.'),
+        };
     }
 }
