@@ -74,6 +74,7 @@
                 "pack_version": "1.0.0",
                 "pack_sha256": "c819097937e44fc7e3e7e0a65abe6b225fde36a252201b760e97c064d8b9ffe7",
                 "contract_sha256": "cc309c5a215a26d92a8fc1bb4db4f743aec19dd1a0e8230e62fd1f970946dc08",
+                "invariants_sha256": "2c33a29d91308ce30760a27abd24825749818a11e03d493a90db98f1052271ff",
                 "packages": {
                     "laravel/framework": "v13.44.1",
                     "orchestra/testbench": "v11.3.0",
@@ -210,7 +211,7 @@
             "id": "php:laravel-12:pest",
             "language": "php",
             "framework": "laravel/framework",
-            "status": "BLOCKED",
+            "status": "NOT_RUN",
             "revision": null,
             "command": null,
             "exit_code": null,
@@ -287,7 +288,7 @@
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "On 2026-12-05 java on PATH was the macOS stub with no registered runtime. Homebrew openjdk 27.0.1.1 and openjdk@21 21.0.13.1 are installed keg-only, so neither is on PATH. mvn and gradle are not on PATH, and no Spring Framework artifacts are cached. Probe: command -v mvn.",
+            "blocker": "On 2026-12-05 java on PATH was the macOS stub with no registered runtime. Homebrew openjdk 27.0.1.1 and openjdk@21 21.0.12.1 are installed keg-only, so neither is on PATH. mvn and gradle are not on PATH, and no Spring Framework artifacts are cached. Probe: command -v mvn.",
             "limitation": "Planned: a main class started with ProcessBuilder from a JUnit dynamic test per case. Not executed."
         }
     ]

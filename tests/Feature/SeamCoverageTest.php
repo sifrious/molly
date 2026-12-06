@@ -168,12 +168,12 @@ it('attaches each bundled pack\'s conformance records to its cells, and only the
     $evidence = array_merge(...array_column($coverage['cells'], 'evidence'));
     $passes = array_filter($evidence, fn (array $record): bool => $record['status'] === 'PASS');
 
-    expect(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
+    expect(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest NOT_RUN', 'php:laravel-13:pest PASS'])
         ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:axum:tower NOT_RUN', 'rust:laravel-rust NOT_RUN'])
         ->and(cellEvidence($coverage, 'MME-6433/go'))->toBe(['go:laravel-go BLOCKED', 'go:net-http:httptest BLOCKED'])
         ->and(cellEvidence($coverage, 'MME-6433/java'))->toBe(['java:spring-mvc:mockmvc BLOCKED'])
         ->and(cellEvidence($coverage, 'MME-6444/rust'))->toBe(['rust:clap NOT_RUN', 'rust:laravel-rust NOT_RUN'])
-        ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
+        ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest NOT_RUN', 'php:laravel-13:pest PASS'])
         ->and(coverageCell($coverage, 'MME-6421/php')['evidence'])->toBe([])
         ->and(array_values(array_unique(array_column($passes, 'language'))))->toBe(['php'])
         ->and(array_values(array_unique(array_column($passes, 'pack'))))->toEqualCanonicalizing(['laravel-framework/controllers', 'laravel-framework/commands'])
@@ -194,7 +194,7 @@ it('attaches each bundled pack\'s conformance records to its cells, and only the
 
 it('keeps the shared contract the PHP tests run and the record it proved bound to the same digests', function (string $seam, string $row) {
     $manifest = array_values(array_filter(coverageInputs()[3], fn (array $pack): bool => $pack['id'] === 'laravel-framework/'.$seam))[0];
-    $record = array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === seamConformancePhpVariant()))[0];
+    $record = conformancePhpRecord($seam);
 
     expect($manifest['conformance'])->toBe(seamConformance($seam))
         ->and($manifest['conformance']['source_guide_id'])->toBe($row)
@@ -208,12 +208,12 @@ it('keeps the shared contract the PHP tests run and the record it proved bound t
 it('refuses a conformance record that passes without an executable adapter, is incomplete, or names what the file does not define', function () {
     $packs = coverageInputs()[3];
     $controllers = 'laravel-framework/controllers';
-    $php = array_values(array_filter(seamConformance('controllers')['variants'], fn (array $variant): bool => $variant['id'] === seamConformancePhpVariant()))[0];
+    $php = conformancePhpRecord('controllers');
     $packs = packsWithRecord($packs, $controllers, 'rust:axum:tower', fn (array $record): array => [...$php, 'id' => 'rust:axum:tower', 'language' => 'rust']);
     $packs = packsWithRecord($packs, $controllers, 'go:net-http:httptest', fn (array $record): array => [...$record, 'blocker' => ' ']);
     $packs = packsWithRecord($packs, $controllers, 'java:spring-mvc:mockmvc', fn (array $record): array => [...$record, 'status' => 'SKIPPED']);
     $packs = packsWithRecord($packs, $controllers, 'go:laravel-go', fn (array $record): array => [...$record, 'language' => 'kotlin', 'invariants' => ['fast']]);
-    $packs = packsWithRecord($packs, 'laravel-framework/commands', seamConformancePhpVariant(), fn (array $record): array => [...$record, 'artifact_sha256' => null]);
+    $packs = packsWithRecord($packs, 'laravel-framework/commands', conformancePhpRecord('commands')['id'], fn (array $record): array => [...$record, 'artifact_sha256' => null]);
     $packs = packsWithRecord($packs, 'laravel-framework/commands', 'rust:clap', function (array $record): array {
         unset($record['limitation']);
 
@@ -237,22 +237,55 @@ it('refuses a conformance record that passes without an executable adapter, is i
         // A refused record is never used, so the Rust cell shows no pass and the commands PHP cell keeps only the Laravel 12 record.
         ->and(cellEvidence($coverage, 'MME-6433/rust'))->toBe(['rust:laravel-rust NOT_RUN'])
         ->and(cellEvidence($coverage, 'MME-6433/java'))->toBe([])
-        ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest BLOCKED'])
+        ->and(cellEvidence($coverage, 'MME-6444/php'))->toBe(['php:laravel-12:pest NOT_RUN'])
         ->and($coverage['status'])->toBe('fail');
 });
 
-/** The PHP record of one bundled pack's conformance file. */
+/** The executed PHP record checked in to one bundled pack's conformance file, looked up by status, not by the installed Laravel major. */
 function conformancePhpRecord(string $seam): array
 {
-    return array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] === seamConformancePhpVariant()))[0];
+    return seamConformanceRecordedPhp($seam) ?? throw new RuntimeException("The {$seam} conformance file has no executed PHP record.");
 }
 
-it('keeps exactly the executed PHP records the suite rebuilds, named for the installed Laravel major', function (string $seam) {
+it('keeps one executed PHP record per file, and on the recorded lane names it for the installed Laravel major and PHP minor', function (string $seam) {
     $executed = array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['language'] === 'php' && in_array($variant['status'], ['PASS', 'FAIL'], true));
 
+    expect($executed)->toHaveCount(1);
+    $recorded = conformancePhpRecord($seam);
+    if (! seamConformanceOnRecordedLane($recorded)) {
+        $this->markTestSkipped('Off the recorded lane: this run is '.seamConformancePhpVariant().' on PHP '.seamConformancePhpMinor()
+            .", the record is {$recorded['id']} on PHP {$recorded['revision']['php']}. SeamExecutionTest compares the lane-free fields.");
+    }
     expect(array_column($executed, 'id'))->toBe([seamConformancePhpVariant()])
-        ->and(conformancePhpRecord($seam)['revision']['php'])->toBe(PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION);
+        ->and($recorded['revision']['php'])->toBe(seamConformancePhpMinor());
 })->with(['controllers', 'commands']);
+
+it('maps every declared invariant to an assertion, a recorded step, or a named reason that nothing asserts it', function (string $seam) {
+    $mapped = [...array_keys(SEAM_CONFORMANCE_TEST_ASSERTIONS), ...SEAM_CONFORMANCE_STEP_INVARIANTS, ...array_keys(SEAM_CONFORMANCE_UNASSERTED_INVARIANTS)];
+
+    expect(array_values(array_diff(array_column(seamConformance($seam)['invariants'], 'id'), $mapped)))->toBe([])
+        ->and(count($mapped))->toBe(count(array_unique($mapped)));
+})->with(['controllers', 'commands']);
+
+it('compares only lane-free fields when the checked-in record is another Laravel major or PHP minor', function () {
+    $path = sys_get_temp_dir().'/molly-conformance-'.bin2hex(random_bytes(6)).'.json';
+    $file = seamConformance('commands');
+    $record = conformancePhpRecord('commands');
+    // The checked-in record as another lane would write it, with its own failure wording.
+    $other = [...$record, 'id' => 'php:laravel-12:pest', 'revision' => [...$record['revision'], 'php' => '8.3', 'packages' => [...$record['revision']['packages'], 'laravel/framework' => 'v12.62.0']],
+        'steps' => array_map(fn (array $step): array => [...$step, 'processes' => array_map(fn (array $process): array => [...$process,
+            'failed' => array_map(fn (array $failed): array => [...$failed, 'message' => 'Worded by another release.'], $process['failed'])], $step['processes'])], $record['steps'])];
+    $file['variants'] = [$other, ...array_values(array_filter($file['variants'], fn (array $variant): bool => $variant['id'] !== $record['id'] && $variant['id'] !== $other['id']))];
+    file_put_contents($path, json_encode($file));
+    try {
+        expect(seamConformanceOnRecordedLane(seamConformanceRecordedPhp('commands', $path)))->toBeFalse()
+            ->and(fn () => assertSeamConformanceRecord('commands', $record, $path))->not->toThrow(AssertionFailedError::class)
+            ->and(fn () => assertSeamConformanceRecord('commands', [...$record, 'exit_code' => 1], $path))
+            ->toThrow(AssertionFailedError::class, 'On another lane only the lane-free fields are compared');
+    } finally {
+        unlink($path);
+    }
+});
 
 it('claims a PHP invariant only when the generated test asserts it or the recorded steps show it', function () {
     $file = seamConformance('controllers');
@@ -290,14 +323,16 @@ it('refuses a hand-edited executed record that its pack, Laravel major and run d
 ]);
 
 it('reports an unreadable, unknown or malformed conformance file for its pack and still projects the rest', function (array|string $file, string $reason, mixed $observed) {
-    $packs = array_map(fn (array $manifest): array => $manifest['id'] === 'laravel-framework/commands' ? [...$manifest, 'conformance' => $file] : $manifest, coverageInputs()[3]);
+    // A string stands for the read error InstructionPacks returns when the file is not a readable JSON object.
+    $packs = array_map(fn (array $manifest): array => $manifest['id'] === 'laravel-framework/commands'
+        ? [...$manifest, 'conformance' => is_array($file) ? $file : null, 'conformance_error' => is_string($file) ? $file : null] : $manifest, coverageInputs()[3]);
     $coverage = coverageProjection(packs: $packs);
     $finding = array_values(array_filter($coverage['checks']['unsupported_values']['findings'], fn (array $finding): bool => $finding['id'] === 'laravel-framework/commands'));
 
     expect(allCoverageFindings($coverage))->toBe(['unsupported_values: laravel-framework/commands '.$reason])
         ->and($finding[0]['observed'])->toBe($observed)
         ->and(array_merge(...array_map(fn (string $language): array => coverageCell($coverage, 'MME-6444/'.$language)['evidence'], ['php', 'rust', 'go', 'java'])))->toBe([])
-        ->and(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS'])
+        ->and(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest NOT_RUN', 'php:laravel-13:pest PASS'])
         ->and($coverage['counts']['cells'])->toBe(620);
 })->with([
     'unreadable JSON' => ['INSTRUCTION_PACK_INVALID: The instruction file contains invalid JSON.', 'conformance_invalid', 'INSTRUCTION_PACK_INVALID: The instruction file contains invalid JSON.'],
@@ -328,7 +363,8 @@ it('fails an update run after rewriting the PHP record, so a rewrite never count
             ->and($thrown?->getMessage())->toContain('run tests/Feature/SeamExecutionTest.php again without '.SEAM_CONFORMANCE_UPDATE_FLAG);
         // Without the flag the same helper only reads, and the edited limitation no longer matches the bundled file.
         putenv(SEAM_CONFORMANCE_UPDATE_FLAG);
-        expect(fn () => assertSeamConformanceRecord('commands', $record))->toThrow(AssertionFailedError::class, 'no longer matches this run');
+        // "no longer match" covers both the recorded-lane and the other-lane message, so the test holds on every lane.
+        expect(fn () => assertSeamConformanceRecord('commands', $record))->toThrow(AssertionFailedError::class, 'no longer match');
     } finally {
         putenv($previous === false ? SEAM_CONFORMANCE_UPDATE_FLAG : SEAM_CONFORMANCE_UPDATE_FLAG.'='.$previous);
     }
@@ -339,11 +375,13 @@ it('fails an update run after rewriting the PHP record, so a rewrite never count
         ->and(array_column($written, 'id'))->toBe(array_column(seamConformance('commands')['variants'], 'id'));
 });
 
-it('marks executed evidence stale when its pack or shared contract changes, and drifts a file that names another row', function () {
+it('marks executed evidence stale when its pack, shared contract or invariant statements change, and drifts a file that names another row', function () {
     $packs = coverageInputs()[3];
     $packs = array_map(function (array $manifest): array {
         if ($manifest['id'] === 'laravel-framework/controllers') {
             $manifest['conformance']['contract']['cases'][0]['expected']['json'] = ['ready' => 'yes'];
+            // The reviewer's rewording: the assertion still exists, but the statement no longer says what it proves.
+            $manifest['conformance']['invariants'][1]['statement'] = 'The response status is any 2xx code.';
         }
         if ($manifest['id'] === 'laravel-framework/commands') {
             $manifest['digest'] = str_repeat('0', 64);
@@ -355,7 +393,7 @@ it('marks executed evidence stale when its pack or shared contract changes, and 
     $controllers = array_values(array_filter(coverageCell($coverage, 'MME-6433/php')['evidence'], fn (array $record): bool => $record['status'] === 'PASS'))[0];
 
     expect(coverageFindings($coverage, 'stale_evidence'))->toBe(['laravel-framework/commands/php:laravel-13:pest pack_changed',
-        'laravel-framework/controllers/php:laravel-13:pest contract_changed'])
+        'laravel-framework/controllers/php:laravel-13:pest contract_changed', 'laravel-framework/controllers/php:laravel-13:pest invariants_changed'])
         ->and($controllers['stale'])->toBeTrue()
         // A blocked record ran nothing, so neither change makes it stale.
         ->and(array_column(coverageCell($coverage, 'MME-6433/rust')['evidence'], 'stale'))->toBe([false, false]);
@@ -365,7 +403,7 @@ it('marks executed evidence stale when its pack or shared contract changes, and 
     $coverage = coverageProjection(packs: $packs);
     expect(coverageFindings($coverage, 'drift'))->toBe(['laravel-framework/commands conformance_row_mismatch'])
         ->and(coverageCell($coverage, 'MME-6444/php')['evidence'])->toBe([])
-        ->and(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest BLOCKED', 'php:laravel-13:pest PASS']);
+        ->and(cellEvidence($coverage, 'MME-6433/php'))->toBe(['php:laravel-12:pest NOT_RUN', 'php:laravel-13:pest PASS']);
 });
 
 it('derives PHP cells from the catalogue and its packs, except where the catalogue itself names an evidence gap', function () {

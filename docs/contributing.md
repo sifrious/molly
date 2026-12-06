@@ -53,7 +53,7 @@ The update run marks each rewritten snapshot test incomplete, so it never counts
 
 ## Seam conformance records
 
-The PHP record in each bundled pack's `conformance.json` is checked the same way. `tests/Feature/SeamExecutionTest.php` runs the shared controller and command contracts through the full seam plan and fails when the result differs from the checked-in record. After an intended change to a pack, a shared contract, the test adapters, the installed Laravel and Pest versions or the PHP minor version, rewrite the records, review the diff and run the file again without the flag:
+The PHP record in each bundled pack's `conformance.json` is checked the same way. `tests/Feature/SeamExecutionTest.php` runs the shared controller and command contracts through the full seam plan and fails when the result differs from the checked-in record. After an intended change to a pack, a shared contract or its invariants, the test adapters, or the installed Laravel and Pest versions, rewrite the records on the [recorded lane](seam-conformance.md#lanes), review the diff and run the file again without the flag:
 
 ```bash
 MOLLY_UPDATE_SEAM_CONFORMANCE=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php
