@@ -67,7 +67,8 @@ return [
      | names. Molly lists version folders and hashes files there; it never decodes a pack file.
      */
     'tuitor' => [
-        'packs' => env('MOLLY_TUITOR_PACKS') ?? (env('TUITOR_HOME') ?? rtrim((string) env('HOME'), '/').'/.tuitor').'/packs',
+        // ?: so an empty value counts as unset, as Tuitor itself reads TUITOR_HOME.
+        'packs' => env('MOLLY_TUITOR_PACKS') ?: (env('TUITOR_HOME') ?: rtrim((string) env('HOME'), '/').'/.tuitor').'/packs',
     ],
     'preview' => [
         'command' => env('MOLLY_PREVIEW_COMMAND'),

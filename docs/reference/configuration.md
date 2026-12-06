@@ -214,8 +214,8 @@ The worker's record, `.molly/worker/worker.json`, holds its pid, process group, 
 | `MOLLY_TUI` | Set to `plain` (or `off`, `0`, `false`) to print plain terminal output even in a color terminal. See [Terminal output](commands.md#terminal-output) |
 | `TYPESAFE_API_KEY` | Laravel AI's TypeSafe credential |
 | `MOLLY_KNOWLEDGE_DATABASE` | Graph file path |
-| `MOLLY_TUITOR_PACKS` | The Tuitor packs folder for `molly:lesson` |
-| `TUITOR_HOME` | Tuitor's own home folder. `molly:lesson` reads its `packs` folder when `MOLLY_TUITOR_PACKS` is not set |
+| `MOLLY_TUITOR_PACKS` | The Tuitor packs folder for `molly:lesson`. Empty counts as not set |
+| `TUITOR_HOME` | Tuitor's own home folder. `molly:lesson` reads its `packs` folder when `MOLLY_TUITOR_PACKS` is not set. Empty counts as not set |
 | `MOLLY_COMPLEXITY_ENABLED` | Force Clever on or off |
 | `MOLLY_PREVIEW_COMMAND`, `MOLLY_PREVIEW_URL`, `MOLLY_PREVIEW_VIEWPORT` | Component previews |
 | `MOLLY_WORKER_PHP_BINARY` | PHP binary for `molly:worker` |
