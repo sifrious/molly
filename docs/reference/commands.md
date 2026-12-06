@@ -306,6 +306,6 @@ Pack operations take `--seam=PACKAGE/SEAM`. Validation and planning take `--cont
 
 `graph` is read-only. It takes `--workspace` and an optional `--revision=ID`, and prints the [seam graph](../seams.md#seam-graph). Without `--json` it prints a short summary.
 
-`coverage` is read-only and takes no options besides `--json`. It prints the [coverage matrix](../seams.md#coverage-matrix): one cell per catalogue row and language, the five coverage checks and the work queues. It exits `1` when a check fails.
+`coverage` is read-only. It prints the [coverage matrix](../seams.md#coverage-matrix): cell counts by language and disposition, the five coverage checks and the work queues. `--seam=MME-6433` takes a catalogue ID and `--family=routing-validation-auth` a family ID; either adds the matching cells. `--json` returns the same result as the `molly_seam_read` tool with the same arguments. It exits `1` when a check fails.
 
 Acknowledgement requires `--candidate-digest`, `--evidence-digest` and `--recipient`, in addition to revision and digest. Human test locking still uses `molly:lock-test TASK --approve`. MCP cannot approve it. See [Editable seam instructions](../seams.md) for the executable example and resource templates.
