@@ -3,11 +3,12 @@
 namespace Sifrious\Molly\Seams;
 
 /**
- * Project every catalogue row into one cell per language, with completeness checks, behavior families, variants and
- * work queues. The catalogue names the behaviors. The coverage file keeps only what a person or a cited source decided:
- * families, platforms, the row digests those decisions were made against, and explicit cell adjudications.
- * A cell without an adjudication is derived from its catalogue row (PHP) or left unknown (Rust, Go, Java).
- * The caller reads both files; this class reads nothing and infers no equivalence.
+ * Project every catalogue row into one cell per language, with coverage checks, behavior families and work queues.
+ * The catalogue names the behaviors. The coverage file keeps only what a person or a cited source decided: families,
+ * platforms per package, the owner of cells nobody has adjudicated, the row digests those decisions were made against,
+ * and explicit cell adjudications. A cell without an adjudication is derived from its catalogue row and bundled pack
+ * (PHP) or left unknown (Rust, Go, Java). The caller reads the files and computes the catalogue's Git blob hash;
+ * this class reads nothing and infers no equivalence.
  */
 final class SeamCoverage
 {
@@ -27,15 +28,21 @@ final class SeamCoverage
 
     public const CHECKS = ['omissions', 'duplicate_ids', 'drift', 'unsupported_values', 'stale_evidence'];
 
-    /** Dispositions that say the behavior exists in a variant. Each one must cite an upstream reference. */
+    /** The catalogue fields family and cell decisions depend on. row_sha256 hashes only these, so recording a result does not stale a decision. */
+    public const ROW_FIELDS = ['source_guide_id', 'name', 'labels', 'upstream_test', 'fixtures_and_cases'];
+
+    /** Dispositions that say the behavior exists in a variant. Each needs an upstream reference and a named variant. */
     private const CLAIMS = ['native', 'composed', 'partial'];
 
     private const MAPPING = ['mapped', 'candidate', 'unmapped'];
 
-    /** The catalogue's availability values. Rust, Go and Java cells are not_implemented until an adapter exists. */
     private const AVAILABILITY = ['executable', 'pending_adapter'];
 
     private const IMPLEMENTATION = [...self::AVAILABILITY, 'not_implemented'];
+
+    private const VERIFICATION = ['NOT_RUN', 'covered_by_local_fixture_tests'];
+
+    private const ROW_REQUIRED = ['source_guide_id', 'name', 'parent', 'generator', 'verification', 'labels', 'availability', 'guide_url', 'upstream_test', 'fixtures_and_cases', 'verification_state'];
 
     /** Every stored cell names all of these, with null where a value is not known. */
     private const CELL_FIELDS = ['id', 'owner', 'decided_in', 'disposition', 'rationale', 'native_capability', 'upstream_reference', 'evidence_gap', 'variant', 'recorded_against'];
@@ -53,17 +60,54 @@ final class SeamCoverage
     /** @var array<string, list<array{id: string, reason: string, expected: mixed, observed: mixed}>> */
     private array $findings;
 
+    /** @var array<string, true> Catalogue IDs present but refused, so decisions naming them are not reported as drift. */
+    private array $refused = [];
+
     private function __construct()
     {
         $this->findings = array_fill_keys(self::CHECKS, []);
     }
 
-    public static function project(array $catalogue, array $coverage): array
+    /**
+     * @param  string  $blob  The Git blob hash of the catalogue file's bytes, as the caller read them.
+     * @param  list<array{id: string, source_guide_id: string, package: string, versions: string}>  $packs  Bundled pack manifests.
+     */
+    public static function project(array $catalogue, array $coverage, string $blob, array $packs): array
     {
-        return (new self)->build($catalogue, $coverage);
+        return (new self)->build($catalogue, $coverage, $blob, $packs);
     }
 
-    private function build(array $catalogue, array $coverage): array
+    /** The digest a seam or cell decision is recorded against: the decision's catalogue fields, keys sorted. */
+    public static function rowDigest(array $row): string
+    {
+        return SeamGraphRecords::digest(self::sorted(array_intersect_key($row, array_flip(self::ROW_FIELDS))));
+    }
+
+    /**
+     * The default view keeps status, checks, counts, families and queues. A seam or family filter adds the matching
+     * catalogue rows and their cells. The digest always covers the whole projection, so every view of one projection shares it.
+     */
+    public static function view(array $projection, ?string $seam = null, ?string $family = null): array
+    {
+        $view = array_diff_key($projection, array_flip(['seams', 'cells']));
+        if ($seam === null && $family === null) {
+            return $view;
+        }
+        if ($seam !== null && ! in_array($seam, array_column($projection['seams'], 'id'), true)) {
+            throw new SeamError('INPUT_INVALID', 'No catalogue row has this ID. Run molly:seam coverage --json and use a source_guide_id from it.', 'seam', null, $seam);
+        }
+        if ($family !== null && ! in_array($family, array_column($projection['families'], 'id'), true)) {
+            throw new SeamError('INPUT_INVALID', 'No behavior family has this ID.', 'family', array_column($projection['families'], 'id'), $family);
+        }
+        $seams = array_values(array_filter($projection['seams'], fn (array $row): bool => ($seam === null || $row['id'] === $seam)
+            && ($family === null || in_array($family, $row['families'], true))));
+        $ids = array_column($seams, 'id');
+
+        return [...$view, 'filter' => ['seam' => $seam, 'family' => $family], 'seams' => $seams,
+            'cells' => array_values(array_filter($projection['cells'], fn (array $cell): bool => in_array($cell['source_guide_id'], $ids, true)))];
+    }
+
+    private function build(array $catalogue, array $coverage, string $blob, array $packs): array
     {
         // A schema change can rename the fields the projection reads, so it stops instead of guessing.
         foreach ([self::CATALOGUE => [$catalogue, self::CATALOGUE_SCHEMA_VERSION], self::COVERAGE => [$coverage, self::SCHEMA_VERSION]] as $file => [$value, $version]) {
@@ -71,43 +115,37 @@ final class SeamCoverage
                 throw new SeamError('COVERAGE_SCHEMA_UNSUPPORTED', 'Molly reads one schema version of this file. Review the schema change and migrate the coverage projection before relying on it.', $file, $version, $value['schema_version'] ?? null);
             }
         }
-        $rows = [];
-        $digests = [];
-        foreach ($catalogue['seams'] as $row) {
-            $id = $row['source_guide_id'];
-            if (isset($rows[$id])) {
-                $this->find('duplicate_ids', $id, 'catalogue_duplicate');
-
-                continue;
-            }
-            $rows[$id] = $row;
-            $digests[$id] = SeamGraphRecords::digest($row);
-            if (! in_array($row['availability'], self::AVAILABILITY, true)) {
-                $this->find('unsupported_values', $id, 'availability_unsupported', self::AVAILABILITY, $row['availability']);
-            }
-        }
-        uksort($rows, 'strnatcmp');
+        [$rows, $digests] = $this->rows($catalogue['seams'] ?? []);
         $frozen = is_array($coverage['catalogue'] ?? null) ? $coverage['catalogue'] : [];
         $sha256 = SeamGraphRecords::digest($catalogue);
-        if ($sha256 !== ($frozen['sha256'] ?? null)) {
-            $this->find('drift', 'catalogue', 'catalogue_changed', $frozen['sha256'] ?? null, $sha256);
+        foreach (['sha256' => $sha256, 'blob' => $blob] as $key => $observed) {
+            if ($observed !== ($frozen[$key] ?? null)) {
+                $this->find('drift', 'catalogue', 'catalogue_'.$key.'_changed', $frozen[$key] ?? null, $observed);
+            }
         }
         $families = $this->index($coverage['families'] ?? [], 'family');
         foreach ($families as $id => $family) {
             if (! is_string($family['name'] ?? null)) {
-                $this->find('unsupported_values', $id, 'field_missing', 'name', null);
+                $this->find('unsupported_values', $id, 'field_missing', null, ['name']);
             }
         }
+        $platforms = $this->platforms($this->index($coverage['platforms'] ?? [], 'package'), $rows);
         $seams = $this->seams($this->index($coverage['seams'] ?? [], 'seam'), $rows, $digests, $families);
+        $owner = $coverage['default_owner'] ?? null;
+        if (! self::issue($owner)) {
+            $this->find('unsupported_values', 'default_owner', 'owner_invalid', 'an issue ID', $owner);
+            $owner = null;
+        }
+        $packs = $this->packs($packs, $rows);
         $stored = $this->cells($this->index($coverage['cells'] ?? [], 'cell'), $rows, $digests);
 
         $cells = [];
         foreach ($rows as $id => $row) {
+            $context = ['families' => $seams[$id] ?? [], 'platforms' => $platforms[self::package($row)] ?? [], 'pack' => $packs[$id][0] ?? null, 'owner' => $owner];
             foreach (array_keys(self::LANGUAGES) as $language) {
-                $cells[] = $this->cell($row, $digests[$id], $language, $seams[$id] ?? null, $stored[$id.'/'.$language] ?? null);
+                $cells[] = $this->cell($row, $digests[$id], $language, $context, $stored[$id.'/'.$language] ?? null);
             }
         }
-        $this->complete($cells, array_keys($rows));
         $checks = [];
         foreach ($this->findings as $check => $findings) {
             usort($findings, fn (array $left, array $right): int => [$left['id'], $left['reason']] <=> [$right['id'], $right['reason']]);
@@ -115,14 +153,51 @@ final class SeamCoverage
         }
         $output = ['schema_version' => self::SCHEMA_VERSION, 'version' => self::VERSION,
             'status' => array_filter($this->findings) === [] ? 'pass' : 'fail',
-            'catalogue' => ['path' => self::CATALOGUE, 'epic' => $catalogue['epic'] ?? null, 'sha256' => $sha256,
-                'frozen' => ['commit' => $frozen['commit'] ?? null, 'blob' => $frozen['blob'] ?? null, 'sha256' => $frozen['sha256'] ?? null],
-                'adjudicated_in' => $coverage['adjudicated_in'] ?? null],
-            'checks' => $checks, 'counts' => $this->counts($rows, $cells),
-            'families' => $this->families($families, $seams, $cells), 'variants' => $this->variants($cells),
-            'seams' => $this->rows($rows, $digests, $seams), 'cells' => $cells, 'queues' => $this->queues($cells, $rows)];
+            'catalogue' => ['path' => self::CATALOGUE, 'epic' => $catalogue['epic'] ?? null, 'sha256' => $sha256, 'blob' => $blob,
+                // Nothing offline can prove the commit, so it stays labelled as unchecked provenance.
+                'frozen' => ['sha256' => $frozen['sha256'] ?? null, 'blob' => $frozen['blob'] ?? null, 'commit' => $frozen['commit'] ?? null, 'commit_checked' => false]],
+            'checks' => $checks, 'counts' => $this->counts($rows, $cells), 'families' => $this->families($families, $seams, $cells),
+            'queues' => $this->queues($cells), 'seams' => $this->provenance($rows, $digests, $seams, $platforms, $packs), 'cells' => $cells];
 
         return ['digest' => SeamGraphRecords::digest($output), ...$output];
+    }
+
+    /**
+     * Keep each catalogue row the projection can read. A row missing a field it needs is reported and not projected.
+     *
+     * @return array{0: array<string, array>, 1: array<string, string>}
+     */
+    private function rows(mixed $entries): array
+    {
+        $rows = [];
+        $digests = [];
+        foreach (is_array($entries) ? $entries : [] as $position => $row) {
+            $id = is_array($row) && is_string($row['source_guide_id'] ?? null) ? $row['source_guide_id'] : 'catalogue#'.$position;
+            $missing = is_array($row) ? array_values(array_filter(self::ROW_REQUIRED, fn (string $field): bool => $field === 'labels'
+                ? ! is_array($row['labels'] ?? null) || ! array_is_list($row['labels']) || array_filter($row['labels'], 'is_string') !== $row['labels'] || self::package($row) === null
+                : ! is_string($row[$field] ?? null))) : self::ROW_REQUIRED;
+            if ($missing !== []) {
+                $this->find('unsupported_values', $id, 'field_missing', null, $missing);
+                $this->refused[$id] = true;
+
+                continue;
+            }
+            if (isset($rows[$id])) {
+                $this->find('duplicate_ids', $id, 'catalogue_duplicate');
+
+                continue;
+            }
+            foreach (['availability' => self::AVAILABILITY, 'verification_state' => self::VERIFICATION] as $field => $allowed) {
+                if (! in_array($row[$field], $allowed, true)) {
+                    $this->find('unsupported_values', $id, $field.'_unsupported', $allowed, $row[$field]);
+                }
+            }
+            $rows[$id] = $row;
+            $digests[$id] = self::rowDigest($row);
+        }
+        uksort($rows, 'strnatcmp');
+
+        return [$rows, $digests];
     }
 
     /**
@@ -136,7 +211,7 @@ final class SeamCoverage
         foreach (is_array($entries) ? $entries : [] as $position => $entry) {
             $id = is_array($entry) && is_string($entry['id'] ?? null) ? $entry['id'] : null;
             if ($id === null) {
-                $this->find('unsupported_values', $kind.'#'.$position, 'field_missing', 'id', null);
+                $this->find('unsupported_values', $kind.'#'.$position, 'field_missing', null, ['id']);
             } elseif (isset($index[$id])) {
                 $this->find('duplicate_ids', $id, $kind.'_duplicate');
             } else {
@@ -147,18 +222,39 @@ final class SeamCoverage
         return $index;
     }
 
-    /** @return array<string, array{families: list<string>, platforms: list<string>}> */
+    /** @return array<string, list<string>> Target platforms by catalogue package. */
+    private function platforms(array $entries, array $rows): array
+    {
+        $packages = array_values(array_unique(array_map(self::package(...), $rows)));
+        $platforms = [];
+        foreach ($entries as $package => $entry) {
+            if (! in_array($package, $packages, true)) {
+                $this->find('drift', $package, 'removed_or_renamed');
+
+                continue;
+            }
+            $platforms[$package] = $this->values($package, $entry['platforms'] ?? null, self::PLATFORMS, 'platform') ?? [];
+        }
+        foreach ($packages as $package) {
+            if (! isset($entries[$package])) {
+                $this->find('omissions', $package, 'no_platform');
+            }
+        }
+
+        return $platforms;
+    }
+
+    /** @return array<string, list<string>> Families by catalogue ID, primary first. */
     private function seams(array $entries, array $rows, array $digests, array $families): array
     {
         $seams = [];
         foreach ($entries as $id => $entry) {
             if (! isset($rows[$id])) {
-                $this->find('drift', $id, 'removed_or_renamed');
+                $this->gone($id, $id);
 
                 continue;
             }
-            $seams[$id] = ['families' => $this->values($id, $entry['families'] ?? null, array_keys($families), 'family'),
-                'platforms' => $this->values($id, $entry['platforms'] ?? null, self::PLATFORMS, 'platform')];
+            $seams[$id] = $this->values($id, $entry['families'] ?? null, array_keys($families), 'family') ?? [];
             if (($entry['row_sha256'] ?? null) !== $digests[$id]) {
                 $this->find('stale_evidence', $id, 'row_changed', $entry['row_sha256'] ?? null, $digests[$id]);
             }
@@ -168,67 +264,106 @@ final class SeamCoverage
                 $this->find('omissions', $id, 'not_adjudicated');
             }
         }
+        $used = array_merge([], ...array_values($seams));
+        foreach (array_keys($families) as $family) {
+            if (! in_array($family, $used, true)) {
+                $this->find('drift', $family, 'family_unused');
+            }
+        }
         uksort($seams, 'strnatcmp');
 
         return $seams;
     }
 
     /**
-     * Keep the supported values of a non-empty family or platform list and report the rest.
+     * Read a non-empty family or platform list. Any refused value refuses the whole list, so nothing half-valid is used.
      *
-     * @return list<string>
+     * @return list<string>|null
      */
-    private function values(string $id, mixed $values, array $allowed, string $kind): array
+    private function values(string $id, mixed $values, array $allowed, string $kind): ?array
     {
         if (! is_array($values) || ! array_is_list($values) || $values === []) {
-            $this->find('omissions', $id, 'no_'.$kind);
+            $this->find('omissions', $id, 'no_'.$kind, null, $values);
 
-            return [];
+            return null;
         }
-        $kept = [];
-        foreach ($values as $value) {
+        $refused = false;
+        foreach ($values as $position => $value) {
             if (! in_array($value, $allowed, true)) {
                 $this->find('unsupported_values', $id, $kind === 'family' ? 'family_undefined' : 'platform_unsupported', $allowed, $value);
-            } elseif (in_array($value, $kept, true)) {
+                $refused = true;
+            } elseif (in_array($value, array_slice($values, 0, $position), true)) {
                 $this->find('duplicate_ids', $id, $kind.'_repeated', null, $value);
-            } else {
-                $kept[] = $value;
+                $refused = true;
             }
         }
+        if ($kind === 'platform' && in_array('any', $values, true) && count($values) > 1) {
+            $this->find('unsupported_values', $id, 'platform_contradictory', ['any'], $values);
+            $refused = true;
+        }
 
-        return $kept;
+        return $refused ? null : $values;
     }
 
-    /** Validate stored adjudications. An invalid one is reported and not used, so its cell keeps the derived value. */
+    /**
+     * Bundled packs by the catalogue row they implement, sorted by pack ID. A pack that names no catalogue row is drift.
+     *
+     * @return array<string, list<array{id: string, versions: string}>>
+     */
+    private function packs(array $packs, array $rows): array
+    {
+        usort($packs, fn (array $left, array $right): int => strcmp($left['id'], $right['id']));
+        $byRow = [];
+        foreach ($packs as $pack) {
+            if (! isset($rows[$pack['source_guide_id']])) {
+                $this->gone($pack['id'], $pack['source_guide_id']);
+
+                continue;
+            }
+            $byRow[$pack['source_guide_id']][] = ['id' => $pack['id'], 'versions' => $pack['versions']];
+        }
+
+        return $byRow;
+    }
+
+    /** Validate stored adjudications. A refused one is reported and never used, so its cell keeps the derived value. */
     private function cells(array $entries, array $rows, array $digests): array
     {
         $cells = [];
         foreach ($entries as $id => $cell) {
             [$seam, $language] = array_pad(explode('/', $id, 2), 2, null);
-            $missing = array_values(array_diff(self::CELL_FIELDS, array_keys($cell)));
             $variant = $cell['variant'] ?? null;
-            $problems = array_filter([
+            $missing = array_values(array_diff(self::CELL_FIELDS, array_keys($cell)));
+            if (is_array($variant)) {
+                $missing = [...$missing, ...array_map(fn (string $field): string => 'variant.'.$field, array_values(array_diff(self::VARIANT_FIELDS, array_keys($variant))))];
+            }
+            $reference = $cell['upstream_reference'] ?? null;
+            $claim = in_array($cell['disposition'] ?? null, self::CLAIMS, true);
+            $gap = is_string($cell['evidence_gap'] ?? null) && trim($cell['evidence_gap']) !== '';
+            $problems = array_keys(array_filter([
                 'language_unsupported' => ! isset(self::LANGUAGES[$language]),
-                'field_missing' => $missing !== [] || (is_array($variant) && array_diff(self::VARIANT_FIELDS, array_keys($variant)) !== []),
+                'field_missing' => $missing !== [],
                 'disposition_unsupported' => ! in_array($cell['disposition'] ?? null, self::DISPOSITIONS, true),
-                'owner_invalid' => ($cell['owner'] ?? null) !== 'unassigned' && ! self::issue($cell['owner'] ?? null),
+                'owner_invalid' => ! self::issue($cell['owner'] ?? null),
                 'decided_in_invalid' => ! self::issue($cell['decided_in'] ?? null),
                 'rationale_missing' => ! is_string($cell['rationale'] ?? null) || trim($cell['rationale']) === '',
-                'reference_required' => in_array($cell['disposition'] ?? null, self::CLAIMS, true) && ($cell['upstream_reference'] ?? null) === null,
-                'reference_invalid' => ($cell['upstream_reference'] ?? null) !== null && ! (is_string($cell['upstream_reference']) && str_starts_with($cell['upstream_reference'], 'https://')),
-                'gap_required' => ($cell['upstream_reference'] ?? null) === null && ! is_string($cell['evidence_gap'] ?? null),
+                'reference_required' => $claim && $reference === null,
+                'reference_invalid' => $reference !== null && ! (is_string($reference) && str_starts_with($reference, 'https://')),
+                'variant_required' => $claim && $variant === null,
                 'variant_invalid' => $variant !== null && ! is_array($variant),
-            ]);
-            foreach (array_keys($problems) as $reason) {
+                // Every cell has a version and a native capability, or says what is missing.
+                'gap_required' => ! $gap && ($reference === null || ($cell['native_capability'] ?? null) === null || ($variant['version'] ?? null) === null),
+            ]));
+            foreach ($problems as $reason) {
                 $this->find('unsupported_values', $id, $reason, null, $reason === 'field_missing' ? $missing : null);
             }
+            $platforms = is_array($variant) ? $this->values($id, $variant['platforms'] ?? null, self::PLATFORMS, 'platform') : [];
             if (! isset($rows[$seam])) {
-                $this->find('drift', $id, 'removed_or_renamed');
+                $this->gone($id, $seam);
 
                 continue;
             }
-            $platforms = is_array($variant) ? $this->values($id, $variant['platforms'] ?? null, self::PLATFORMS, 'platform') : [];
-            if ($problems !== [] || (is_array($variant) && count($platforms) !== count($variant['platforms'] ?? []))) {
+            if ($problems !== [] || $platforms === null) {
                 continue;
             }
             if ($cell['recorded_against'] !== $digests[$seam]) {
@@ -240,16 +375,18 @@ final class SeamCoverage
         return $cells;
     }
 
-    private function cell(array $row, string $digest, string $language, ?array $seam, ?array $stored): array
+    /** @param  array{families: list<string>, platforms: list<string>, pack: ?array, owner: ?string}  $context */
+    private function cell(array $row, string $digest, string $language, array $context, ?array $stored): array
     {
         $php = $language === 'php';
-        $decision = $stored ?? ($php ? $this->php($row, $seam['platforms'] ?? []) : $this->unknown($row, $language));
+        $decision = $stored ?? ($php ? $this->php($row, $context) : $this->unknown($row, $language, $context['owner']));
         $named = $decision['variant'];
         $variant = $named === null ? null : ['id' => self::variantId($language, $named), 'language' => $language, 'framework' => $named['framework'],
-            'runtime' => $named['runtime'], 'version' => $named['version'], 'platforms' => $named['platforms']];
+            'runtime' => $named['runtime'], 'version' => $named['version'], 'platforms' => $named['platforms'], 'pack' => $named['pack'] ?? null];
         $implementation = $php ? $row['availability'] : 'not_implemented';
         $verification = $php ? $row['verification_state'] : 'NOT_RUN';
         $stale = $stored !== null && $stored['recorded_against'] !== $digest;
+        // A cell is closed when it is adjudicated as having no equivalent, or claimed, executable and verified. Every other cell gets an action.
         $next = match (true) {
             $stale => 'review',
             $decision['disposition'] === 'unknown' => 'adjudicate',
@@ -266,11 +403,11 @@ final class SeamCoverage
                 'verify' => $row['verification'],
                 default => $row['parent'],
             },
-            default => $decision['owner'] === 'unassigned' ? null : $decision['owner'],
+            default => $decision['owner'],
         };
 
         return ['id' => $row['source_guide_id'].'/'.$language, 'source_guide_id' => $row['source_guide_id'], 'language' => $language,
-            'families' => $seam['families'] ?? [], 'disposition' => $decision['disposition'],
+            'families' => $context['families'], 'disposition' => $decision['disposition'],
             'mapping' => match (true) {
                 $decision['disposition'] !== 'unknown' => 'mapped',
                 $variant !== null => 'candidate',
@@ -284,8 +421,11 @@ final class SeamCoverage
             'next_action' => $next, 'tracked_by' => $tracked];
     }
 
-    /** A PHP cell is native when the catalogue pins a PHP upstream test for it. Otherwise the catalogue does not say. */
-    private function php(array $row, array $platforms): array
+    /**
+     * A PHP cell is native when the catalogue pins a PHP upstream test for it. Its version is the bundled pack's package
+     * constraint when a pack implements the row, otherwise the pinned upstream commit. The upstream test stays the reference.
+     */
+    private function php(array $row, array $context): array
     {
         $package = self::package($row);
         $common = ['owner' => $row['parent'], 'decided_in' => $row['source_guide_id'], 'upstream_reference' => $row['upstream_test']];
@@ -294,38 +434,23 @@ final class SeamCoverage
                 'rationale' => "The pinned upstream test for {$row['name']} is not a PHP file, so the catalogue does not establish a PHP disposition.",
                 'evidence_gap' => 'A person must record the PHP disposition with a PHP upstream reference.'];
         }
-        $pin = preg_match('~/blob/([0-9a-f]{40})/~', $row['upstream_test'], $match) ? $match[1] : null;
+        $pack = $context['pack'];
+        $version = $pack['versions'] ?? (preg_match('~/blob/([0-9a-f]{40})/~', $row['upstream_test'], $match) ? $match[1] : null);
 
         return [...$common, 'disposition' => 'native', 'native_capability' => $package.': '.$row['name'],
-            'rationale' => "Catalogue guide {$row['source_guide_id']} defines {$row['name']} in {$package} and pins its upstream PHP test.",
-            'evidence_gap' => $pin === null ? 'The upstream test URL names no commit.' : null,
-            'variant' => ['framework' => $package, 'runtime' => 'php', 'version' => $pin, 'platforms' => $platforms]];
+            'rationale' => "Catalogue guide {$row['source_guide_id']} defines {$row['name']} in {$package} and pins its upstream PHP test."
+                .($pack === null ? '' : " Pack {$pack['id']} supports {$package} {$pack['versions']}."),
+            'evidence_gap' => $version === null ? 'The upstream test URL names no commit and no bundled pack names a version.' : null,
+            'variant' => ['framework' => $package, 'runtime' => 'php', 'version' => $version, 'platforms' => $context['platforms'], 'pack' => $pack['id'] ?? null]];
     }
 
-    private function unknown(array $row, string $language): array
+    private function unknown(array $row, string $language, ?string $owner): array
     {
         $name = self::LANGUAGES[$language];
 
-        return ['owner' => 'unassigned', 'decided_in' => null, 'disposition' => 'unknown', 'native_capability' => null,
+        return ['owner' => $owner, 'decided_in' => null, 'disposition' => 'unknown', 'native_capability' => null,
             'upstream_reference' => null, 'variant' => null, 'evidence_gap' => "No upstream {$name} reference is recorded.",
             'rationale' => "No {$name} reference has been reviewed for {$row['name']}. Molly does not infer an equivalent from the PHP behavior."];
-    }
-
-    /** Count the projected cells against catalogue IDs times languages, without trusting how they were built. */
-    private function complete(array $cells, array $ids): void
-    {
-        $seen = array_count_values(array_column($cells, 'id'));
-        foreach ($ids as $id) {
-            foreach (array_keys(self::LANGUAGES) as $language) {
-                $count = $seen[$id.'/'.$language] ?? 0;
-                if ($count !== 1) {
-                    $this->find($count === 0 ? 'omissions' : 'duplicate_ids', $id.'/'.$language, $count === 0 ? 'cell_missing' : 'cell_repeated', 1, $count);
-                }
-            }
-        }
-        if (count($cells) !== count($ids) * count(self::LANGUAGES)) {
-            $this->find('omissions', 'cells', 'cell_count', count($ids) * count(self::LANGUAGES), count($cells));
-        }
     }
 
     private function counts(array $rows, array $cells): array
@@ -333,8 +458,7 @@ final class SeamCoverage
         $core = count(array_filter($rows, fn (array $row): bool => self::package($row) === self::CORE_PACKAGE));
         $tally = fn (array $cells): array => [
             'disposition' => self::tally($cells, 'disposition', self::DISPOSITIONS), 'mapping' => self::tally($cells, 'mapping', self::MAPPING),
-            'implementation' => self::tally($cells, 'implementation', self::IMPLEMENTATION),
-            'verification' => self::tally($cells, 'verification', array_values(array_unique(['NOT_RUN', ...array_column($cells, 'verification')])))];
+            'implementation' => self::tally($cells, 'implementation', self::IMPLEMENTATION), 'verification' => self::tally($cells, 'verification', self::VERIFICATION)];
         $languages = [];
         foreach (array_keys(self::LANGUAGES) as $language) {
             $languages[$language] = $tally(array_filter($cells, fn (array $cell): bool => $cell['language'] === $language));
@@ -344,6 +468,7 @@ final class SeamCoverage
             'cells' => count($cells), ...$tally($cells), 'by_language' => $languages];
     }
 
+    /** Count values in a fixed key order. A value outside it was already reported and is appended. */
     private static function tally(array $cells, string $field, array $keys): array
     {
         $counts = array_fill_keys($keys, 0);
@@ -367,69 +492,58 @@ final class SeamCoverage
             }
             ksort($variants, SORT_STRING);
             $rows[] = ['id' => $id, 'name' => $family['name'] ?? null,
-                'seams' => array_keys(array_filter($seams, fn (array $seam): bool => in_array($id, $seam['families'], true))),
-                'primary' => count(array_filter($seams, fn (array $seam): bool => ($seam['families'][0] ?? null) === $id)), 'variants' => array_keys($variants)];
+                'seams' => array_keys(array_filter($seams, fn (array $members): bool => in_array($id, $members, true))),
+                'primary' => count(array_filter($seams, fn (array $members): bool => ($members[0] ?? null) === $id)), 'variants' => array_keys($variants)];
         }
         usort($rows, fn (array $left, array $right): int => strcmp($left['id'], $right['id']));
 
         return $rows;
     }
 
-    private function variants(array $cells): array
-    {
-        $variants = [];
-        foreach ($cells as $cell) {
-            if ($cell['variant'] === null) {
-                continue;
-            }
-            $id = $cell['variant']['id'];
-            $variants[$id] ??= [...$cell['variant'], 'families' => [], 'cells' => []];
-            $variants[$id]['families'] = array_values(array_unique([...$variants[$id]['families'], ...$cell['families']]));
-            $variants[$id]['cells'][] = $cell['id'];
-        }
-        ksort($variants, SORT_STRING);
-
-        return array_values(array_map(function (array $variant): array {
-            sort($variant['families'], SORT_STRING);
-
-            return $variant;
-        }, $variants));
-    }
-
-    private function rows(array $rows, array $digests, array $seams): array
+    private function provenance(array $rows, array $digests, array $seams, array $platforms, array $packs): array
     {
         return array_values(array_map(fn (array $row): array => ['id' => $row['source_guide_id'], 'name' => $row['name'],
             'package' => self::package($row), 'layer' => current(array_filter($row['labels'], fn (string $label): bool => ! str_starts_with($label, 'package:'))) ?: null,
             'core' => self::package($row) === self::CORE_PACKAGE, 'guide_url' => $row['guide_url'], 'upstream_test' => $row['upstream_test'],
             'tickets' => ['parent' => $row['parent'], 'generator' => $row['generator'], 'verification' => $row['verification']],
-            'families' => $seams[$row['source_guide_id']]['families'] ?? [], 'platforms' => $seams[$row['source_guide_id']]['platforms'] ?? [],
-            'row_sha256' => $digests[$row['source_guide_id']]], $rows));
+            'packs' => array_column($packs[$row['source_guide_id']] ?? [], 'id'), 'families' => $seams[$row['source_guide_id']] ?? [],
+            'platforms' => $platforms[self::package($row)] ?? [], 'row_sha256' => $digests[$row['source_guide_id']]], $rows));
     }
 
     /**
-     * One queue per primary family and language. Each cell appears once, under its first family, and names the issue that
-     * already tracks it. Untracked items are the work no existing issue covers.
+     * One queue per primary family and language. Each open cell appears once, under its first family, as a cell ID.
+     * `issues` counts the existing issues that already track the queue's cells.
      */
-    private function queues(array $cells, array $rows): array
+    private function queues(array $cells): array
     {
         $queues = [];
         foreach ($cells as $cell) {
             if ($cell['next_action'] === null) {
                 continue;
             }
-            $family = $cell['families'][0] ?? null;
-            $key = ($family ?? 'unclassified').'/'.$cell['language'];
-            $queues[$key] ??= ['id' => $key, 'family' => $family, 'language' => $cell['language'],
-                'actions' => array_fill_keys(self::ACTIONS, 0), 'tracked' => 0, 'untracked' => 0, 'items' => []];
+            $key = ($cell['families'][0] ?? 'unclassified').'/'.$cell['language'];
+            $queues[$key] ??= ['id' => $key, 'family' => $cell['families'][0] ?? null, 'language' => $cell['language'],
+                'actions' => array_fill_keys(self::ACTIONS, 0), 'issues' => [], 'cells' => []];
             $queues[$key]['actions'][$cell['next_action']]++;
-            $queues[$key][$cell['tracked_by'] === null ? 'untracked' : 'tracked']++;
-            $row = $rows[$cell['source_guide_id']];
-            $queues[$key]['items'][] = ['cell' => $cell['id'], 'name' => $row['name'], 'guide_url' => $row['guide_url'],
-                'next_action' => $cell['next_action'], 'tracked_by' => $cell['tracked_by'], 'also_in' => array_slice($cell['families'], 1)];
+            $issue = $cell['tracked_by'] ?? 'untracked';
+            $queues[$key]['issues'][$issue] = ($queues[$key]['issues'][$issue] ?? 0) + 1;
+            $queues[$key]['cells'][] = $cell['id'];
         }
         ksort($queues, SORT_STRING);
 
-        return array_values($queues);
+        return array_values(array_map(function (array $queue): array {
+            uksort($queue['issues'], 'strnatcmp');
+
+            return $queue;
+        }, $queues));
+    }
+
+    /** A decision names a catalogue ID with no projected row. A refused row was already reported, so only a missing one is drift. */
+    private function gone(string $id, string $row): void
+    {
+        if (! isset($this->refused[$row])) {
+            $this->find('drift', $id, 'removed_or_renamed', null, $row === $id ? null : $row);
+        }
     }
 
     private function find(string $check, string $id, string $reason, mixed $expected = null, mixed $observed = null): void
@@ -444,9 +558,22 @@ final class SeamCoverage
 
     private static function package(array $row): ?string
     {
-        $label = current(array_filter($row['labels'], fn (string $label): bool => str_starts_with($label, 'package:')));
+        $label = current(array_filter(is_array($row['labels'] ?? null) ? $row['labels'] : [], fn (mixed $label): bool => is_string($label) && str_starts_with($label, 'package:')));
 
         return $label === false ? null : substr($label, strlen('package:'));
+    }
+
+    /** Sort map keys at every depth. Lists keep their order. */
+    private static function sorted(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (! array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
+
+        return array_map(self::sorted(...), $value);
     }
 
     private static function variantId(string $language, array $variant): string

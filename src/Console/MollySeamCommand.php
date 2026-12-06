@@ -19,7 +19,8 @@ class MollySeamCommand extends Command
 
     protected $signature = 'molly:seam {operation : list, inspect, compare, validate, plan, preview, write, advance, status, report, cancel, acknowledge, resume, graph, or coverage}
         {--workspace= : Consuming application directory}
-        {--seam= : Package/seam ID from list}
+        {--seam= : Package/seam ID from list, or a catalogue ID to show its coverage cells}
+        {--family= : Behavior family ID to show its coverage cells}
         {--contract= : JSON input contract file}
         {--plan= : Completed Molly planning review ID}
         {--revision= : Saved seam revision ID (optional for graph)}
@@ -39,7 +40,7 @@ class MollySeamCommand extends Command
     {
         try {
             $input = ['operation' => $this->argument('operation')];
-            foreach (['workspace', 'seam', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'recipient', 'candidate-digest', 'evidence-digest'] as $name) {
+            foreach (['workspace', 'seam', 'family', 'plan', 'revision', 'digest', 'step', 'key', 'actor', 'recipient', 'candidate-digest', 'evidence-digest'] as $name) {
                 if ($this->option($name) !== null) {
                     $input[str_replace('-', '_', $name)] = $this->option($name);
                 }
@@ -107,8 +108,12 @@ class MollySeamCommand extends Command
             warning("{$name}: ".implode('; ', array_map(fn (array $finding): string => "{$finding['id']} {$finding['reason']}", array_slice($check['findings'], 0, 5)))
                 .(count($check['findings']) > 5 ? ' and '.(count($check['findings']) - 5).' more.' : '.'));
         }
-        table(['Queue', ...SeamCoverage::ACTIONS, 'Tracked', 'Untracked'], array_map(fn (array $queue): array => [$queue['id'],
-            ...array_values($queue['actions']), $queue['tracked'], $queue['untracked']], $coverage['queues']));
-        note('Add --json for every cell, variant and queue item.');
+        table(['Queue', ...SeamCoverage::ACTIONS, 'Tracking issues'], array_map(fn (array $queue): array => [$queue['id'],
+            ...array_values($queue['actions']), count($queue['issues'])], $coverage['queues']));
+        if (isset($coverage['cells'])) {
+            table(['Cell', 'Disposition', 'Mapping', 'Next', 'Tracked by'], array_map(fn (array $cell): array => [$cell['id'], $cell['disposition'],
+                $cell['mapping'], $cell['next_action'] ?? 'closed', $cell['tracked_by'] ?? ''], $coverage['cells']));
+        }
+        note('Add --json for queue cell IDs. Add --seam=ID or --family=ID for cells, variants and provenance.');
     }
 }

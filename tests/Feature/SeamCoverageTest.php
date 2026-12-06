@@ -9,18 +9,32 @@ use Sifrious\Molly\Seams\SeamCoverage;
 use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Seams\SeamGraphRecords;
 
-/** @return array{0: array, 1: array} The bundled catalogue and coverage file. */
+/** @return array{0: array, 1: array, 2: string, 3: list<array>} The bundled catalogue, coverage file, catalogue blob hash and pack manifests. */
 function coverageInputs(): array
 {
     $packs = app(InstructionPacks::class);
 
-    return [$packs->catalogue(), $packs->coverage()];
+    return [$packs->catalogue(), $packs->coverage(), $packs->catalogueBlob(), $packs->bundledManifests()];
+}
+
+function coverageProjection(?array $catalogue = null, ?array $coverage = null, ?string $blob = null, ?array $packs = null): array
+{
+    [$bundledCatalogue, $bundledCoverage, $bundledBlob, $bundledPacks] = coverageInputs();
+
+    return SeamCoverage::project($catalogue ?? $bundledCatalogue, $coverage ?? $bundledCoverage, $blob ?? $bundledBlob, $packs ?? $bundledPacks);
 }
 
 /** @return list<string> Each finding of one check as "id reason". */
 function coverageFindings(array $coverage, string $check): array
 {
     return array_map(fn (array $finding): string => $finding['id'].' '.$finding['reason'], $coverage['checks'][$check]['findings']);
+}
+
+/** @return list<string> Every finding of every check as "check: id reason". */
+function allCoverageFindings(array $coverage): array
+{
+    return array_merge([], ...array_map(fn (string $check): array => array_map(fn (string $finding): string => $check.': '.$finding,
+        coverageFindings($coverage, $check)), SeamCoverage::CHECKS));
 }
 
 function coverageCell(array $coverage, string $id): array
@@ -46,32 +60,34 @@ function coverageWithEntry(array $coverage, string $list, string $id, callable $
     return $coverage;
 }
 
-it('projects one cell per catalogue row and language, and every catalogue check passes', function () {
-    [$catalogue] = coverageInputs();
+it('projects one cell per catalogue row and language, and every coverage check passes against the frozen catalogue', function () {
+    $catalogue = app(InstructionPacks::class)->catalogue();
+    $bytes = file_get_contents(dirname(__DIR__, 2).'/resources/seams/catalogue.json');
     $coverage = app(SeamWorkflow::class)->handle(['operation' => 'coverage']);
 
     foreach (SeamCoverage::CHECKS as $check) {
         expect($coverage['checks'][$check])->toBe(['status' => 'pass', 'findings' => []], $check);
     }
-    expect($coverage['status'])->toBe('pass')
+    expect(array_keys($coverage))->toBe(['digest', 'schema_version', 'version', 'status', 'catalogue', 'checks', 'counts', 'families', 'queues'])
+        ->and($coverage['status'])->toBe('pass')
         ->and($coverage['counts'])->toMatchArray(['rows' => 155, 'core' => 68, 'ecosystem' => 87, 'languages' => 4, 'cells' => 620])
-        ->and($coverage['counts']['disposition'])->toBe(['native' => 153, 'composed' => 0, 'partial' => 0, 'no_equivalent' => 0, 'not_applicable' => 0, 'unknown' => 467])
-        ->and($coverage['counts']['mapping'])->toBe(['mapped' => 153, 'candidate' => 4, 'unmapped' => 463])
+        ->and($coverage['counts']['disposition'])->toBe(['native' => 152, 'composed' => 0, 'partial' => 0, 'no_equivalent' => 0, 'not_applicable' => 0, 'unknown' => 468])
+        ->and($coverage['counts']['mapping'])->toBe(['mapped' => 152, 'candidate' => 4, 'unmapped' => 464])
         ->and($coverage['counts']['implementation'])->toBe(['executable' => 2, 'pending_adapter' => 153, 'not_implemented' => 465])
         ->and($coverage['counts']['verification'])->toBe(['NOT_RUN' => 618, 'covered_by_local_fixture_tests' => 2])
         // The frozen digest is the seam graph's catalogue source digest, so both projections bind to one catalogue.
         ->and($coverage['catalogue']['sha256'])->toBe(SeamGraphRecords::digest($catalogue))
-        ->and($coverage['catalogue']['frozen'])->toBe(['commit' => '862906712fdc0663ce14d2b58fa8ddc2129d0b5f',
-            'blob' => '42b0c0fbe370c629e3ace7f689ed1db51b0230aa', 'sha256' => $coverage['catalogue']['sha256']]);
+        ->and($coverage['catalogue']['blob'])->toBe(sha1('blob '.strlen($bytes)."\0".$bytes))
+        ->and($coverage['catalogue']['frozen'])->toBe(['sha256' => $coverage['catalogue']['sha256'], 'blob' => '42b0c0fbe370c629e3ace7f689ed1db51b0230aa',
+            'commit' => '862906712fdc0663ce14d2b58fa8ddc2129d0b5f', 'commit_checked' => false]);
     foreach (array_keys(SeamCoverage::LANGUAGES) as $language) {
         expect(array_sum($coverage['counts']['by_language'][$language]['disposition']))->toBe(155, $language);
     }
 });
 
-it('keeps every catalogue ID, guide link, upstream test and ticket', function () {
-    [$catalogue] = coverageInputs();
-    $coverage = SeamCoverage::project(...coverageInputs());
-    $seams = array_column($coverage['seams'], null, 'id');
+it('keeps every catalogue ID, guide link, upstream test, ticket and pack ID', function () {
+    $catalogue = app(InstructionPacks::class)->catalogue();
+    $seams = array_column(coverageProjection()['seams'], null, 'id');
 
     expect($seams)->toHaveCount(155);
     foreach ($catalogue['seams'] as $row) {
@@ -81,18 +97,18 @@ it('keeps every catalogue ID, guide link, upstream test and ticket', function ()
             ->and($seam['upstream_test'])->toBe($row['upstream_test'])
             ->and($seam['tickets'])->toBe(['parent' => $row['parent'], 'generator' => $row['generator'], 'verification' => $row['verification']])
             ->and($seam['core'])->toBe(in_array('package:laravel/framework', $row['labels'], true))
-            ->and($seam['families'])->not->toBe([]);
+            ->and($seam['families'])->not->toBe([])
+            ->and($seam['platforms'])->not->toBe([]);
     }
+    expect(array_filter(array_column($seams, 'packs', 'id')))->toBe(['MME-6433' => ['laravel-framework/controllers'], 'MME-6444' => ['laravel-framework/commands']]);
 });
 
-it('gives every cell an owner, rationale, version or gap, reference or gap, native capability or gap and a family', function () {
-    $coverage = SeamCoverage::project(...coverageInputs());
-
-    foreach ($coverage['cells'] as $cell) {
+it('gives every cell an issue owner, a rationale, a family, and a version, reference and native capability or an evidence gap', function () {
+    foreach (coverageProjection()['cells'] as $cell) {
         expect(array_keys($cell))->toBe(['id', 'source_guide_id', 'language', 'families', 'disposition', 'mapping', 'implementation', 'verification',
             'owner', 'rationale', 'variant', 'native_capability', 'upstream_reference', 'evidence_gap', 'decided_in', 'source', 'recorded_against',
             'stale', 'next_action', 'tracked_by'])
-            ->and($cell['owner'])->toMatch('/\A(unassigned|MME-[0-9]+)\z/')
+            ->and($cell['owner'])->toMatch('/\AMME-[0-9]+\z/')
             ->and(trim($cell['rationale']))->not->toBe('')
             ->and($cell['families'])->not->toBe([])
             ->and($cell['upstream_reference'] ?? $cell['evidence_gap'])->not->toBeNull($cell['id'])
@@ -101,8 +117,8 @@ it('gives every cell an owner, rationale, version or gap, reference or gap, nati
     }
 });
 
-it('claims no Rust, Go or Java equivalent and derives PHP only from the catalogue', function () {
-    $coverage = SeamCoverage::project(...coverageInputs());
+it('claims no Rust, Go or Java equivalent and gives unadjudicated cells to the family expansion issue', function () {
+    $coverage = coverageProjection();
     $others = array_filter($coverage['cells'], fn (array $cell): bool => $cell['language'] !== 'php');
     $adjudicated = array_column(array_filter($others, fn (array $cell): bool => $cell['source'] === 'adjudication'), 'owner', 'id');
     ksort($adjudicated);
@@ -111,29 +127,42 @@ it('claims no Rust, Go or Java equivalent and derives PHP only from the catalogu
         ->and(array_unique(array_column($others, 'implementation')))->toBe(['not_implemented'])
         ->and(array_unique(array_column($others, 'verification')))->toBe(['NOT_RUN'])
         ->and($adjudicated)->toBe(array_fill_keys(['MME-6433/go', 'MME-6433/java', 'MME-6433/rust', 'MME-6444/go', 'MME-6444/java', 'MME-6444/rust'], 'MME-9410'))
-        ->and(coverageCell($coverage, 'MME-6421/rust'))->toMatchArray(['disposition' => 'unknown', 'mapping' => 'unmapped', 'owner' => 'unassigned',
+        ->and(array_count_values(array_column($others, 'owner')))->toBe(['MME-9411' => 459, 'MME-9410' => 6])
+        ->and(coverageCell($coverage, 'MME-6421/rust'))->toMatchArray(['disposition' => 'unknown', 'mapping' => 'unmapped', 'owner' => 'MME-9411',
             'source' => 'none', 'variant' => null, 'upstream_reference' => null, 'evidence_gap' => 'No upstream Rust reference is recorded.',
-            'next_action' => 'adjudicate', 'tracked_by' => null])
+            'next_action' => 'adjudicate', 'tracked_by' => 'MME-9411'])
         ->and(coverageCell($coverage, 'MME-6433/rust'))->toMatchArray(['disposition' => 'unknown', 'mapping' => 'candidate', 'decided_in' => 'MME-9408',
             'upstream_reference' => 'https://docs.rs/axum/latest/axum/handler/index.html', 'next_action' => 'adjudicate', 'tracked_by' => 'MME-9410'])
         ->and(coverageCell($coverage, 'MME-6433/rust')['variant'])->toBe(['id' => 'rust:axum:unspecified:unpinned:any', 'language' => 'rust',
-            'framework' => 'axum', 'runtime' => null, 'version' => null, 'platforms' => ['any']])
+            'framework' => 'axum', 'runtime' => null, 'version' => null, 'platforms' => ['any'], 'pack' => null])
         ->and(coverageCell($coverage, 'MME-6444/go'))->toMatchArray(['mapping' => 'unmapped', 'variant' => null, 'tracked_by' => 'MME-9410']);
+});
+
+it('derives PHP cells from the catalogue and its packs, except where the catalogue itself names an evidence gap', function () {
+    $coverage = coverageProjection();
+    $controllers = array_values(array_filter(app(InstructionPacks::class)->catalogue()['seams'], fn (array $row): bool => $row['source_guide_id'] === 'MME-6433'))[0];
 
     // The pinned upstream tests for Mix and Sail are JavaScript and shell, so the catalogue does not establish a PHP disposition.
     foreach (['MME-6574' => 'MME-7042', 'MME-6575' => 'MME-7045'] as $seam => $parent) {
         expect(coverageCell($coverage, $seam.'/php'))->toMatchArray(['disposition' => 'unknown', 'source' => 'catalogue', 'variant' => null,
             'next_action' => 'adjudicate', 'tracked_by' => $parent]);
     }
-    expect(coverageCell($coverage, 'MME-6421/php'))->toMatchArray(['disposition' => 'native', 'owner' => 'MME-6583', 'decided_in' => 'MME-6421', 'source' => 'catalogue'])
+    // Only the catalogue's prose says the pinned SuperNative accessibility test is not executable, so a stored adjudication records it.
+    expect(coverageCell($coverage, 'MME-6540/php'))->toMatchArray(['disposition' => 'unknown', 'source' => 'adjudication', 'owner' => 'MME-6940',
+        'evidence_gap' => 'Catalogue fixtures text for MME-6540: "Evidence gap: inspected demo AccessibilityTest.php contains imports/comments/helper only, no executable test at pinned commit."',
+        'next_action' => 'adjudicate', 'tracked_by' => 'MME-6940'])
+        ->and(coverageCell($coverage, 'MME-6421/php'))->toMatchArray(['disposition' => 'native', 'owner' => 'MME-6583', 'decided_in' => 'MME-6421', 'source' => 'catalogue'])
         ->and(coverageCell($coverage, 'MME-6421/php')['variant'])->toMatchArray(['framework' => 'laravel/framework', 'runtime' => 'php',
-            'version' => 'aad74d9d01406901dbb6e359092cf5e261b62b09', 'platforms' => ['any']])
+            'version' => 'aad74d9d01406901dbb6e359092cf5e261b62b09', 'platforms' => ['any'], 'pack' => null])
+        // An executable PHP cell names its pack and the package constraint; the pinned upstream test stays its reference.
+        ->and(coverageCell($coverage, 'MME-6433/php')['variant'])->toMatchArray(['version' => '^12.0 || ^13.0', 'pack' => 'laravel-framework/controllers'])
+        ->and(coverageCell($coverage, 'MME-6433/php')['upstream_reference'])->toBe($controllers['upstream_test'])
         ->and(coverageCell($coverage, 'MME-6518/php')['variant']['platforms'])->toBe(['android', 'ios'])
         ->and(coverageCell($coverage, 'MME-6530/php')['variant']['platforms'])->toBe(['linux', 'macos', 'windows']);
 });
 
 it('keeps mapped, implemented and verified as separate states with the next action each one needs', function () {
-    $coverage = SeamCoverage::project(...coverageInputs());
+    $coverage = coverageProjection();
 
     expect(coverageCell($coverage, 'MME-6433/php'))->toMatchArray(['mapping' => 'mapped', 'implementation' => 'executable',
         'verification' => 'covered_by_local_fixture_tests', 'next_action' => null, 'tracked_by' => null])
@@ -144,125 +173,192 @@ it('keeps mapped, implemented and verified as separate states with the next acti
 });
 
 it('maps families many-to-many to seams and variants', function () {
-    $coverage = SeamCoverage::project(...coverageInputs());
+    $coverage = coverageProjection();
     $families = array_column($coverage['families'], null, 'id');
-    $variants = array_column($coverage['variants'], null, 'id');
-    $framework = 'php:laravel/framework:php:aad74d9d01406901dbb6e359092cf5e261b62b09:any';
+    $pinned = 'php:laravel/framework:php:aad74d9d01406901dbb6e359092cf5e261b62b09:any';
+    $pinnedCells = array_filter($coverage['cells'], fn (array $cell): bool => ($cell['variant']['id'] ?? null) === $pinned);
 
     expect(array_keys($families))->toBe(['async-queues-workflows', 'di-domain-actions', 'io-cache-config', 'persistence-transactions',
         'routing-validation-auth', 'tooling-operations-providers', 'ui-native-admin'])
         ->and(array_sum(array_column($coverage['families'], 'primary')))->toBe(155)
-        // Notifications belong to two families, and one Laravel variant serves every family.
+        // Notifications belong to two families, and one pinned Laravel variant serves every family.
         ->and($families['async-queues-workflows']['seams'])->toContain('MME-6440')
         ->and($families['io-cache-config']['seams'])->toContain('MME-6440')
-        ->and($variants[$framework]['families'])->toBe(array_keys($families))
-        ->and($variants[$framework]['cells'])->toHaveCount(68)
-        ->and($families['routing-validation-auth']['variants'])->toContain('rust:axum:unspecified:unpinned:any', 'go:net/http:unspecified:unpinned:any', $framework);
+        ->and($pinnedCells)->toHaveCount(66)
+        ->and(array_values(array_unique(array_merge(...array_column($pinnedCells, 'families')))))->toEqualCanonicalizing(array_keys($families))
+        ->and($families['routing-validation-auth']['variants'])->toContain('rust:axum:unspecified:unpinned:any', 'go:net/http:unspecified:unpinned:any',
+            'php:laravel/framework:php:^12.0 || ^13.0:any', $pinned);
 });
 
-it('queues each open cell once by primary family and language and names the issue that already tracks it', function () {
-    $coverage = SeamCoverage::project(...coverageInputs());
-    $items = array_merge(...array_column($coverage['queues'], 'items'));
+it('queues every open cell once by primary family and language and counts the issues that already track it', function () {
+    $coverage = coverageProjection();
+    $queued = array_merge(...array_column($coverage['queues'], 'cells'));
     $tickets = array_column($coverage['seams'], 'tickets', 'id');
     $open = array_column(array_filter($coverage['cells'], fn (array $cell): bool => $cell['next_action'] !== null), 'id');
+    $issues = [];
+    foreach ($coverage['queues'] as $queue) {
+        foreach ($queue['issues'] as $issue => $count) {
+            $issues[$queue['language'] === 'php' ? 'php' : $issue] = ($issues[$queue['language'] === 'php' ? 'php' : $issue] ?? 0) + $count;
+        }
+    }
 
     expect($coverage['queues'])->toHaveCount(28)
-        ->and(array_column($items, 'cell'))->toEqualCanonicalizing($open)
-        ->and(array_column($items, 'cell'))->toHaveCount(618)
-        ->and(array_sum(array_column($coverage['queues'], 'untracked')))->toBe(459)
-        ->and(array_sum(array_column($coverage['queues'], 'tracked')))->toBe(159);
+        ->and($queued)->toEqualCanonicalizing($open)
+        ->and($queued)->toHaveCount(618)
+        ->and(array_column(array_filter($coverage['cells'], fn (array $cell): bool => $cell['next_action'] === null), 'id'))->toBe(['MME-6433/php', 'MME-6444/php'])
+        ->and($issues)->toEqualCanonicalizing(['php' => 153, 'MME-9411' => 459, 'MME-9410' => 6]);
     foreach ($coverage['queues'] as $queue) {
         expect($queue['id'])->toBe($queue['family'].'/'.$queue['language'])
-            ->and($queue['tracked'] + $queue['untracked'])->toBe(count($queue['items']))
-            ->and(array_sum($queue['actions']))->toBe(count($queue['items']));
-        foreach ($queue['items'] as $item) {
-            $cell = coverageCell($coverage, $item['cell']);
-            expect($cell['families'][0])->toBe($queue['family'])->and($item['also_in'])->toBe(array_slice($cell['families'], 1));
+            ->and(array_sum($queue['actions']))->toBe(count($queue['cells']))
+            ->and(array_sum($queue['issues']))->toBe(count($queue['cells']));
+        foreach ($queue['cells'] as $id) {
+            $cell = coverageCell($coverage, $id);
+            expect($cell['families'][0])->toBe($queue['family']);
             if ($cell['language'] === 'php') {
                 // Existing Laravel issues already track every PHP cell, so the queue names them instead of proposing new ones.
-                expect(array_values($tickets[$cell['source_guide_id']]))->toContain($item['tracked_by']);
+                expect(array_values($tickets[$cell['source_guide_id']]))->toContain($cell['tracked_by']);
             }
         }
     }
 });
 
-it('reports a catalogue row without an adjudication as an omission', function () {
+it('reports a catalogue row or package without an adjudication as an omission', function () {
     [$catalogue, $file] = coverageInputs();
     $file['seams'] = array_values(array_filter($file['seams'], fn (array $seam): bool => $seam['id'] !== 'MME-6421'));
-    $coverage = SeamCoverage::project($catalogue, $file);
+    $file['platforms'] = array_values(array_filter($file['platforms'], fn (array $entry): bool => $entry['id'] !== 'laravel/valet'));
+    $coverage = coverageProjection(coverage: $file);
 
     expect($coverage['status'])->toBe('fail')
-        ->and(coverageFindings($coverage, 'omissions'))->toBe(['MME-6421 not_adjudicated'])
+        ->and(coverageFindings($coverage, 'omissions'))->toBe(['MME-6421 not_adjudicated', 'laravel/valet no_platform'])
         ->and($coverage['counts']['cells'])->toBe(620)
         ->and(coverageCell($coverage, 'MME-6421/php')['families'])->toBe([])
+        ->and(coverageCell($coverage, 'MME-6569/php')['variant']['platforms'])->toBe([])
         ->and(array_column($coverage['queues'], 'id'))->toContain('unclassified/php');
 
-    $added = $catalogue;
-    $added['seams'][] = [...$catalogue['seams'][0], 'source_guide_id' => 'MME-99999', 'name' => 'Unreviewed seam'];
-    $coverage = SeamCoverage::project($added, coverageInputs()[1]);
+    $catalogue['seams'][] = [...$catalogue['seams'][0], 'source_guide_id' => 'MME-99999', 'name' => 'Unreviewed seam'];
+    $coverage = coverageProjection($catalogue);
     expect(coverageFindings($coverage, 'omissions'))->toBe(['MME-99999 not_adjudicated'])
-        ->and(coverageFindings($coverage, 'drift'))->toBe(['catalogue catalogue_changed'])
+        ->and(coverageFindings($coverage, 'drift'))->toBe(['catalogue catalogue_sha256_changed'])
         ->and($coverage['counts']['cells'])->toBe(624);
 });
 
-it('reports repeated catalogue, seam, cell and family IDs', function () {
+it('reports repeated catalogue, seam, cell, family and package IDs', function () {
     [$catalogue, $file] = coverageInputs();
     $catalogue['seams'][] = $catalogue['seams'][0];
-    $file['seams'][] = $file['seams'][0];
-    $file['cells'][] = $file['cells'][0];
+    foreach (['seams', 'cells', 'families', 'platforms'] as $list) {
+        $file[$list][] = $file[$list][0];
+    }
     $file = coverageWithEntry($file, 'seams', 'MME-6422', fn (array $seam): array => [...$seam, 'families' => [...$seam['families'], ...$seam['families']]]);
-    $coverage = SeamCoverage::project($catalogue, $file);
+    $coverage = coverageProjection($catalogue, $file);
 
     expect(coverageFindings($coverage, 'duplicate_ids'))->toBe(['MME-6421 catalogue_duplicate', 'MME-6421 seam_duplicate',
-        'MME-6422 family_repeated', $file['cells'][0]['id'].' cell_duplicate'])
+        'MME-6422 family_repeated', $file['cells'][0]['id'].' cell_duplicate', 'filament/actions package_duplicate', 'routing-validation-auth family_duplicate'])
         ->and($coverage['counts']['cells'])->toBe(620);
 });
 
-it('reports a renamed or removed catalogue ID as drift', function () {
+it('reports renamed or removed IDs, unused families and a changed catalogue file as drift', function () {
     [$catalogue, $file] = coverageInputs();
-    $coverage = SeamCoverage::project(catalogueWithRow($catalogue, 'MME-6421', fn (array $row): array => [...$row, 'source_guide_id' => 'MME-6421A']), $file);
+    $coverage = coverageProjection(catalogueWithRow($catalogue, 'MME-6421', fn (array $row): array => [...$row, 'source_guide_id' => 'MME-6421A']));
 
-    expect(coverageFindings($coverage, 'drift'))->toBe(['MME-6421 removed_or_renamed', 'catalogue catalogue_changed'])
+    expect(coverageFindings($coverage, 'drift'))->toBe(['MME-6421 removed_or_renamed', 'catalogue catalogue_sha256_changed'])
         ->and(coverageFindings($coverage, 'omissions'))->toBe(['MME-6421A not_adjudicated']);
 
-    $coverage = SeamCoverage::project(catalogueWithRow($catalogue, 'MME-6444', null), $file);
+    $coverage = coverageProjection(catalogueWithRow($catalogue, 'MME-6444', null));
     expect(coverageFindings($coverage, 'drift'))->toBe(['MME-6444 removed_or_renamed', 'MME-6444/go removed_or_renamed',
-        'MME-6444/java removed_or_renamed', 'MME-6444/rust removed_or_renamed', 'catalogue catalogue_changed'])
+        'MME-6444/java removed_or_renamed', 'MME-6444/rust removed_or_renamed', 'catalogue catalogue_sha256_changed', 'laravel-framework/commands removed_or_renamed'])
         ->and($coverage['counts']['cells'])->toBe(616);
+
+    $file['families'][] = ['id' => 'orphan', 'name' => 'Orphan'];
+    $file['platforms'][] = ['id' => 'acme/retired', 'platforms' => ['any']];
+    $coverage = coverageProjection(coverage: $file, blob: str_repeat('0', 40));
+    expect(coverageFindings($coverage, 'drift'))->toBe(['acme/retired removed_or_renamed', 'catalogue catalogue_blob_changed', 'orphan family_unused']);
 });
 
 it('refuses unsupported platforms, languages, dispositions and owners', function () {
-    [$catalogue, $file] = coverageInputs();
-    $file = coverageWithEntry($file, 'seams', 'MME-6530', fn (array $seam): array => [...$seam, 'platforms' => ['macOS']]);
+    $file = coverageInputs()[1];
+    $file = coverageWithEntry($file, 'platforms', 'nativephp/desktop', fn (array $entry): array => [...$entry, 'platforms' => ['macOS']]);
+    $file = coverageWithEntry($file, 'platforms', 'laravel/framework', fn (array $entry): array => [...$entry, 'platforms' => ['any', 'ios']]);
     $file = coverageWithEntry($file, 'cells', 'MME-6433/rust', fn (array $cell): array => [...$cell, 'variant' => [...$cell['variant'], 'platforms' => ['wasm']]]);
     $file = coverageWithEntry($file, 'cells', 'MME-6433/go', fn (array $cell): array => [...$cell, 'disposition' => 'equivalent', 'owner' => 'Mary']);
     $file = coverageWithEntry($file, 'cells', 'MME-6433/java', fn (array $cell): array => [...$cell, 'id' => 'MME-6433/kotlin']);
-    $coverage = SeamCoverage::project($catalogue, $file);
+    $file['default_owner'] = 'unassigned';
+    $coverage = coverageProjection(coverage: $file);
 
     expect(coverageFindings($coverage, 'unsupported_values'))->toBe(['MME-6433/go disposition_unsupported', 'MME-6433/go owner_invalid',
-        'MME-6433/kotlin language_unsupported', 'MME-6433/rust platform_unsupported', 'MME-6530 platform_unsupported'])
-        // A refused adjudication is not used; its cell keeps the unknown disposition a missing adjudication has.
-        ->and(coverageCell($coverage, 'MME-6433/rust'))->toMatchArray(['source' => 'none', 'disposition' => 'unknown', 'owner' => 'unassigned'])
-        ->and(coverageCell($coverage, 'MME-6530/php')['variant']['platforms'])->toBe([]);
+        'MME-6433/kotlin language_unsupported', 'MME-6433/rust platform_unsupported', 'default_owner owner_invalid',
+        'laravel/framework platform_contradictory', 'nativephp/desktop platform_unsupported'])
+        // A refused adjudication is not used; its cell shows what a missing adjudication shows.
+        ->and(coverageCell($coverage, 'MME-6433/rust'))->toMatchArray(['source' => 'none', 'disposition' => 'unknown', 'owner' => null, 'tracked_by' => null])
+        ->and(coverageCell($coverage, 'MME-6530/php')['variant']['platforms'])->toBe([])
+        ->and(array_column($coverage['queues'], 'issues', 'id')['routing-validation-auth/rust'])->toHaveKey('untracked');
 });
 
-it('refuses an equivalence claim without an upstream reference', function () {
-    [$catalogue, $file] = coverageInputs();
+it('refuses an equivalence claim without a reference, a variant, or a version and native capability or gap', function () {
+    $file = coverageInputs()[1];
     $file = coverageWithEntry($file, 'cells', 'MME-6444/go', fn (array $cell): array => [...$cell, 'disposition' => 'native']);
-    $coverage = SeamCoverage::project($catalogue, $file);
+    $file = coverageWithEntry($file, 'cells', 'MME-6433/rust', fn (array $cell): array => [...$cell, 'disposition' => 'native', 'evidence_gap' => null]);
+    $file = coverageWithEntry($file, 'cells', 'MME-6433/go', fn (array $cell): array => [...$cell, 'disposition' => 'native',
+        'variant' => [...$cell['variant'], 'version' => '1.27'], 'evidence_gap' => null]);
+    $coverage = coverageProjection(coverage: $file);
 
-    expect(coverageFindings($coverage, 'unsupported_values'))->toBe(['MME-6444/go reference_required'])
+    expect(coverageFindings($coverage, 'unsupported_values'))->toBe(['MME-6433/rust gap_required', 'MME-6444/go reference_required', 'MME-6444/go variant_required'])
+        // A pinned version, a native capability and a reference need no gap, so this claim is accepted.
+        ->and(coverageCell($coverage, 'MME-6433/go'))->toMatchArray(['disposition' => 'native', 'mapping' => 'mapped', 'next_action' => 'implement'])
+        ->and(coverageCell($coverage, 'MME-6433/rust'))->toMatchArray(['disposition' => 'unknown', 'source' => 'none'])
         ->and(coverageCell($coverage, 'MME-6444/go'))->toMatchArray(['disposition' => 'unknown', 'source' => 'none']);
 });
 
-it('marks evidence stale when its catalogue row changes after it was recorded', function () {
-    [$catalogue, $file] = coverageInputs();
-    $coverage = SeamCoverage::project(catalogueWithRow($catalogue, 'MME-6433', fn (array $row): array => [...$row, 'name' => 'HTTP controllers']), $file);
+it('closes a cell adjudicated as having no equivalent only under an issue owner', function () {
+    $file = coverageWithEntry(coverageInputs()[1], 'cells', 'MME-6444/java', fn (array $cell): array => [...$cell, 'disposition' => 'no_equivalent']);
+    $coverage = coverageProjection(coverage: $file);
+
+    expect(coverageCell($coverage, 'MME-6444/java'))->toMatchArray(['disposition' => 'no_equivalent', 'mapping' => 'mapped', 'owner' => 'MME-9410', 'next_action' => null])
+        ->and(array_merge(...array_column($coverage['queues'], 'cells')))->not->toContain('MME-6444/java');
+
+    $coverage = coverageProjection(coverage: coverageWithEntry($file, 'cells', 'MME-6444/java', fn (array $cell): array => [...$cell, 'owner' => 'unassigned']));
+    expect(coverageFindings($coverage, 'unsupported_values'))->toBe(['MME-6444/java owner_invalid'])
+        ->and(coverageCell($coverage, 'MME-6444/java'))->toMatchArray(['disposition' => 'unknown', 'next_action' => 'adjudicate', 'tracked_by' => 'MME-9411']);
+});
+
+it('marks decisions stale when a catalogue field they depend on changes, and only then', function () {
+    $catalogue = coverageInputs()[0];
+    $coverage = coverageProjection(catalogueWithRow($catalogue, 'MME-6433', fn (array $row): array => [...$row, 'name' => 'HTTP Controllers']));
 
     expect(coverageFindings($coverage, 'stale_evidence'))->toBe(['MME-6433 row_changed', 'MME-6433/go row_changed', 'MME-6433/java row_changed', 'MME-6433/rust row_changed'])
-        ->and(coverageFindings($coverage, 'drift'))->toBe(['catalogue catalogue_changed'])
+        ->and(coverageFindings($coverage, 'drift'))->toBe(['catalogue catalogue_sha256_changed'])
         ->and(coverageCell($coverage, 'MME-6433/rust'))->toMatchArray(['stale' => true, 'next_action' => 'review'])
         ->and(coverageCell($coverage, 'MME-6433/php')['stale'])->toBeFalse();
+
+    // Recording a PHP result changes verification_state, which no family, platform or cell decision depends on.
+    $coverage = coverageProjection(catalogueWithRow($catalogue, 'MME-6421', fn (array $row): array => [...$row, 'verification_state' => 'covered_by_local_fixture_tests']));
+    expect(allCoverageFindings($coverage))->toBe(['drift: catalogue catalogue_sha256_changed'])
+        ->and(array_keys($coverage['counts']['verification']))->toBe(['NOT_RUN', 'covered_by_local_fixture_tests']);
+
+    // Reordering keys inside every row changes no decision digest.
+    $sorted = $catalogue;
+    $sorted['seams'] = array_map(function (array $row): array {
+        ksort($row);
+
+        return $row;
+    }, $catalogue['seams']);
+    expect(allCoverageFindings(coverageProjection($sorted)))->toBe(['drift: catalogue catalogue_sha256_changed']);
+});
+
+it('reports malformed catalogue rows and adjudications instead of failing or using them', function () {
+    [$catalogue, $file] = coverageInputs();
+    unset($catalogue['seams'][0]['availability']);
+    $file = coverageWithEntry($file, 'cells', 'MME-6433/rust', fn (array $cell): array => [...$cell, 'variant' => [...$cell['variant'], 'platforms' => 'any']]);
+    $file = coverageWithEntry($file, 'cells', 'MME-6433/go', fn (array $cell): array => [...$cell, 'variant' => [...$cell['variant'], 'platforms' => []]]);
+    $coverage = coverageProjection($catalogue, $file);
+
+    expect(coverageFindings($coverage, 'unsupported_values'))->toBe(['MME-6421 field_missing'])
+        ->and($coverage['checks']['unsupported_values']['findings'][0]['observed'])->toBe(['availability'])
+        ->and(coverageFindings($coverage, 'omissions'))->toBe(['MME-6433/go no_platform', 'MME-6433/rust no_platform'])
+        // The refused row is reported once, not again as a removed ID under drift.
+        ->and(coverageFindings($coverage, 'drift'))->toBe(['catalogue catalogue_sha256_changed'])
+        ->and($coverage['counts']['cells'])->toBe(616)
+        ->and(coverageCell($coverage, 'MME-6433/rust')['source'])->toBe('none')
+        ->and(coverageCell($coverage, 'MME-6433/go')['source'])->toBe('none');
 });
 
 it('stops on a catalogue or coverage schema it cannot read', function (string $file) {
@@ -273,31 +369,51 @@ it('stops on a catalogue or coverage schema it cannot read', function (string $f
         $coverage['schema_version'] = 2;
     }
 
-    expect(fn () => SeamCoverage::project($catalogue, $coverage))->toThrow(SeamError::class, 'COVERAGE_SCHEMA_UNSUPPORTED');
+    expect(fn () => coverageProjection($catalogue, $coverage))->toThrow(SeamError::class, 'COVERAGE_SCHEMA_UNSUPPORTED');
 })->with(['catalogue', 'coverage']);
 
 it('projects the same cells and queues whatever order the inputs list them in', function () {
-    [$catalogue, $file] = coverageInputs();
-    $first = SeamCoverage::project($catalogue, $file);
+    [$catalogue, $file, $blob, $packs] = coverageInputs();
+    $first = SeamCoverage::project($catalogue, $file, $blob, $packs);
     $catalogue['seams'] = array_reverse($catalogue['seams']);
-    $file['seams'] = array_reverse($file['seams']);
-    $file['cells'] = array_reverse($file['cells']);
-    $file['families'] = array_reverse($file['families']);
-    $reordered = SeamCoverage::project($catalogue, $file);
+    foreach (['seams', 'cells', 'families', 'platforms'] as $list) {
+        $file[$list] = array_reverse($file[$list]);
+    }
+    $reordered = SeamCoverage::project($catalogue, $file, $blob, array_reverse($packs));
 
-    expect(SeamCoverage::project(...coverageInputs())['digest'])->toBe($first['digest']);
-    foreach (['counts', 'families', 'variants', 'seams', 'cells', 'queues'] as $key) {
+    expect(coverageProjection()['digest'])->toBe($first['digest']);
+    foreach (['counts', 'families', 'queues', 'seams', 'cells'] as $key) {
         expect($reordered[$key])->toBe($first[$key], $key);
     }
 });
 
-it('returns the same coverage from Artisan and the read-only MCP tool, and summarizes it without --json', function () {
-    $expected = app(SeamWorkflow::class)->handle(['operation' => 'coverage']);
+it('returns cells only for a seam or family filter, with one digest for every view', function () {
+    $full = coverageProjection();
+    $seam = SeamCoverage::view($full, 'MME-6433');
+    $family = SeamCoverage::view($full, family: 'di-domain-actions');
+    $both = SeamCoverage::view($full, 'MME-6460', 'tooling-operations-providers');
 
-    expect(Artisan::call('molly:seam', ['operation' => 'coverage', '--json' => true]))->toBe(0)
+    expect(SeamCoverage::view($full))->not->toHaveKeys(['cells', 'seams', 'filter'])
+        ->and(array_column($seam['cells'], 'id'))->toBe(['MME-6433/php', 'MME-6433/rust', 'MME-6433/go', 'MME-6433/java'])
+        ->and(array_column($seam['seams'], 'id'))->toBe(['MME-6433'])
+        ->and($family['cells'])->toHaveCount(4 * count(array_column($full['families'], 'seams', 'id')['di-domain-actions']))
+        ->and(array_column($both['seams'], 'id'))->toBe(['MME-6460'])
+        ->and(array_unique([$seam['digest'], $family['digest'], $both['digest'], SeamCoverage::view($full)['digest']]))->toBe([$full['digest']])
+        ->and(fn () => SeamCoverage::view($full, 'MME-1'))->toThrow(SeamError::class, 'INPUT_INVALID')
+        ->and(fn () => SeamCoverage::view($full, family: 'admin'))->toThrow(SeamError::class, 'INPUT_INVALID');
+});
+
+it('returns the same coverage from Artisan and the read-only MCP tool for the same arguments, and summarizes it without --json', function (array $arguments) {
+    $expected = app(SeamWorkflow::class)->handle(['operation' => 'coverage', ...$arguments]);
+    $options = [];
+    foreach ($arguments as $name => $value) {
+        $options['--'.$name] = $value;
+    }
+
+    expect(Artisan::call('molly:seam', ['operation' => 'coverage', ...$options, '--json' => true]))->toBe(0)
         ->and(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR))->toBe($expected);
     $structured = null;
-    MollyServer::tool(MollySeamRead::class, ['operation' => 'coverage'])->assertOk()
+    MollyServer::tool(MollySeamRead::class, ['operation' => 'coverage', ...$arguments])->assertOk()
         ->assertStructuredContent(function ($json) use (&$structured) {
             $structured = $json->toArray();
 
@@ -305,9 +421,16 @@ it('returns the same coverage from Artisan and the read-only MCP tool, and summa
         });
     expect($structured)->toBe($expected);
 
-    expect(Artisan::call('molly:seam', ['operation' => 'coverage']))->toBe(0);
+    expect(Artisan::call('molly:seam', ['operation' => 'coverage', ...$options]))->toBe(0);
     $output = Artisan::output();
     expect($output)->toContain('620 cells from 155 catalogue rows')
         ->and($output)->toContain('All 5 coverage checks pass')
-        ->and($output)->toContain('routing-validation-auth');
-});
+        ->and($output)->toContain('routing-validation-auth/rust');
+    if ($arguments !== []) {
+        expect($output)->toContain('MME-6433/rust');
+    }
+})->with([
+    'default view' => [[]],
+    'one seam' => [['seam' => 'MME-6433']],
+    'one family' => [['family' => 'routing-validation-auth']],
+]);
