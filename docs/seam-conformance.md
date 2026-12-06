@@ -62,7 +62,7 @@ Coverage does not mark a record stale when the installed Laravel, Testbench, Pes
 
 A lane is a Laravel major and a PHP minor, such as Laravel 13 on PHP 8.4. Each conformance file holds one executed PHP record, and its `id` and `revision.php` name the lane that recorded it. `composer.json` allows PHP `^8.3` and `illuminate/*` `^12.0|^13.0`, so the suite also runs on other lanes. The full-plan tests compare their fresh record by lane:
 
-- On the recorded lane, the whole record must match, package versions included. A patch or minor release of Laravel, Testbench, Pest or PHPUnit therefore fails the test until the record is rewritten.
+- On the recorded lane, the whole record must match, package versions included. A patch or minor release of Laravel, Testbench, Pest or PHPUnit therefore fails the test until the record is rewritten, and when nothing but package versions differ the failure lists them.
 - On another lane, the test compares everything except the `id`, `revision.packages`, `revision.php` and each failing assertion's `message`. The installed Laravel and PHPUnit word those messages, so another lane may word them differently. The test still fails when an exit code, a step state, a RED classification, a failing test name, the generated test digest or a pack, contract or invariants digest differs.
 - `tests/Feature/SeamCoverageTest.php` requires exactly one executed PHP record per file on every lane. Only on the recorded lane does it also require the record's ID and PHP minor to be this run's; elsewhere that test is skipped with the two lanes in its reason.
 
@@ -76,7 +76,7 @@ git diff resources/seams/packs
 vendor/bin/pest tests/Feature/SeamExecutionTest.php
 ```
 
-The update run writes the record and then fails each test it rewrote, so a rewrite never counts as a passing run. The new record replaces the executed PHP record of any lane, so running the update on another lane moves the recorded lane; the diff shows the changed `id` and `revision.php`.
+The update run writes the record and then fails each test it rewrote, so a rewrite never counts as a passing run. Off the recorded lane, `MOLLY_UPDATE_SEAM_CONFORMANCE=1` writes nothing and fails, naming both lanes; only `MOLLY_UPDATE_SEAM_CONFORMANCE=move-lane` replaces the recorded lane's record with this run's.
 
 ## Current results
 
