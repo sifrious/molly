@@ -109,7 +109,7 @@ final class LessonMap
      * One Tarpit check or seam with each mapped lesson and its local state.
      *
      * @param  'tarpit'|'seam'  $kind
-     * @param  ?array{digests: array<string, string>, versions: array<string, list<int>>}  $local  The digest of each mapped pack version the Tuitor packs folder holds, and every version number it holds per pack, or null when there is no such folder.
+     * @param  ?array{digests: array<string, string>, versions: array<string, list<int>>, unreadable: list<string>}  $local  The digest of each mapped pack version the Tuitor packs folder holds, every version number it holds per pack, and the pack references Molly could not read there; null when there is no such folder.
      */
     public static function subject(array $map, string $kind, string $id, ?array $local): array
     {
@@ -166,6 +166,7 @@ final class LessonMap
         $installed = $local['digests'][$ref] ?? null;
         [$availability, $reason] = match (true) {
             $local === null => ['unavailable', 'TUITOR_PACKS_NOT_FOUND'],
+            in_array($ref, $local['unreadable'], true) => ['unavailable', 'PACK_UNREADABLE'],
             $installed === null => ['unavailable', 'PACK_NOT_INSTALLED'],
             $installed !== $checked => ['stale', 'PACK_DIGEST_CHANGED'],
             default => ['current', null],

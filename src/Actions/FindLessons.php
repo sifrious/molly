@@ -70,37 +70,65 @@ final class FindLessons
 
     /**
      * Tuitor keeps each pack version at <packs>/<pack_id>/<version>/. For each mapped pack, list the version numbers
-     * present and hash the files of the mapped version. No pack file is decoded, so no lesson text can reach the result.
+     * present and hash the files of the mapped version. A pack Molly cannot read is listed under unreadable and the
+     * others are still checked. No pack file is decoded, so no lesson text can reach the result.
      *
-     * @param  array<int, string>  $refs
+     * @param  list<string>  $refs
      */
     private function local(string $root, array $refs): array
     {
-        $local = ['digests' => [], 'versions' => []];
+        $local = ['digests' => [], 'versions' => [], 'unreadable' => []];
         foreach ($refs as $ref) {
             [$id, $version] = LessonMap::pack($ref);
-            $versions = array_map('intval', array_filter(array_map('basename', glob($root.'/'.$id.'/*', GLOB_ONLYDIR) ?: []),
-                fn (string $name): bool => preg_match('/\A[1-9][0-9]*\z/', $name) === 1));
-            sort($versions);
-            $local['versions'][$id] = $versions;
-            if (in_array($version, $versions, true)) {
-                $local['digests'][$ref] = LessonMap::packDigest($this->hashes($root.'/'.$id.'/'.$version));
+            try {
+                $local['versions'][$id] = $versions = $this->versions($root, $id);
+                if (in_array($version, $versions, true)) {
+                    $local['digests'][$ref] = LessonMap::packDigest($this->hashes($root.'/'.$id.'/'.$version));
+                }
+            } catch (\RuntimeException|\ErrorException) {
+                // RuntimeException covers the directory iterator's UnexpectedValueException; ErrorException is a warning Laravel converted.
+                $local['unreadable'][] = $ref;
             }
         }
 
         return $local;
     }
 
+    /** @return list<int> The version folders the packs folder holds for one pack, in order. Throws when Molly cannot list them. */
+    private function versions(string $root, string $id): array
+    {
+        $this->readable($root);
+        if (! is_dir($root.'/'.$id)) {
+            return [];
+        }
+        $this->readable($root.'/'.$id);
+        $versions = array_map('intval', array_filter(array_map('basename', glob($root.'/'.$id.'/*', GLOB_ONLYDIR) ?: []),
+            fn (string $name): bool => preg_match('/\A[1-9][0-9]*\z/', $name) === 1));
+        sort($versions);
+
+        return $versions;
+    }
+
     /** @return array<string, string> Every regular file under the folder, as Tuitor hashes it: symbolic links are left out. */
     private function hashes(string $folder): array
     {
+        $this->readable($folder);
         $hashes = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->isFile() && ! $file->isLink()) {
-                $hashes[substr($file->getPathname(), strlen($folder) + 1)] = (string) hash_file('sha256', $file->getPathname());
+                $this->readable($file->getPathname());
+                $hashes[substr($file->getPathname(), strlen($folder) + 1)] = hash_file('sha256', $file->getPathname()) ?: throw new \RuntimeException('Unreadable file.');
             }
         }
 
         return $hashes;
+    }
+
+    /** Checking a folder or file first keeps PHP's own permission warning out of the output. */
+    private function readable(string $path): void
+    {
+        if (! is_readable($path) || (is_dir($path) && ! is_executable($path))) {
+            throw new \RuntimeException('Unreadable folder.');
+        }
     }
 }

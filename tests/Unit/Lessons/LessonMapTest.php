@@ -37,14 +37,17 @@ it('reports every lesson as unavailable when there is no Tuitor packs folder, an
 });
 
 it('marks a lesson current only when the installed digest matches the checked one', function () {
-    $local = ['digests' => ['first-01@1' => str_repeat('a', 64), 'second-01@2' => str_repeat('c', 64)], 'versions' => ['first-01' => [1, 3], 'second-01' => [2]]];
+    $local = ['digests' => ['first-01@1' => str_repeat('a', 64), 'second-01@2' => str_repeat('c', 64)], 'versions' => ['first-01' => [1, 3], 'second-01' => [2]], 'unreadable' => []];
 
     [$first, $second] = LessonMap::subject(lessonMap(), 'seam', 'MME-10', $local)['lessons'];
-    $missing = LessonMap::subject(lessonMap(), 'tarpit', 'D', ['digests' => [], 'versions' => ['first-01' => [2]]])['lessons'][0];
+    $missing = LessonMap::subject(lessonMap(), 'tarpit', 'D', ['digests' => [], 'versions' => ['first-01' => [2]], 'unreadable' => []])['lessons'][0];
+    [$unreadable, $other] = LessonMap::subject(lessonMap(), 'seam', 'MME-10', [...$local, 'unreadable' => ['first-01@1']])['lessons'];
 
     expect($first)->toMatchArray(['availability' => 'current', 'reason' => null, 'installed_digest' => str_repeat('a', 64), 'newer_versions' => [3]])
         ->and($second)->toMatchArray(['availability' => 'stale', 'reason' => 'PACK_DIGEST_CHANGED', 'installed_digest' => str_repeat('c', 64)])
-        ->and($missing)->toMatchArray(['availability' => 'unavailable', 'reason' => 'PACK_NOT_INSTALLED', 'newer_versions' => [2]]);
+        ->and($missing)->toMatchArray(['availability' => 'unavailable', 'reason' => 'PACK_NOT_INSTALLED', 'newer_versions' => [2]])
+        ->and($unreadable)->toMatchArray(['availability' => 'unavailable', 'reason' => 'PACK_UNREADABLE'])
+        ->and($other)->toBe($second);
 });
 
 it('names every gap, unknown identifier, repeated pack and unused digest in the map', function () {

@@ -19,10 +19,43 @@ require_once __DIR__.'/../Support/SeamFixtures.php';
 
 beforeEach(function () {
     $this->tuitorPacks = sys_get_temp_dir().'/molly-tuitor-'.bin2hex(random_bytes(6));
+    $this->lockedPaths = [];
     config(['molly.tuitor.packs' => $this->tuitorPacks]);
 });
 
-afterEach(fn () => File::deleteDirectory($this->tuitorPacks));
+afterEach(function () {
+    foreach (array_reverse($this->lockedPaths) as $path) {
+        chmod($path, is_dir($path) ? 0755 : 0644);
+    }
+    File::deleteDirectory($this->tuitorPacks);
+});
+
+/** Take every permission away from a path; afterEach gives them back, last locked first. */
+function lockLessonPath(string $path): void
+{
+    test()->lockedPaths = [...test()->lockedPaths, $path];
+    chmod($path, 0000);
+    clearstatcache();
+}
+
+/** Run a callback with environment variables set as an .env file would set them, then restore the old values. */
+function withLessonEnv(array $values, Closure $callback): mixed
+{
+    $old = array_map(fn (string $name): array => [$_SERVER[$name] ?? null, $_ENV[$name] ?? null, getenv($name)], array_combine(array_keys($values), array_keys($values)));
+    foreach ($values as $name => $value) {
+        $_SERVER[$name] = $_ENV[$name] = $value;
+        putenv("{$name}={$value}");
+    }
+    try {
+        return $callback();
+    } finally {
+        foreach ($old as $name => [$server, $env, $put]) {
+            $server === null ? $_SERVER = array_diff_key($_SERVER, [$name => true]) : $_SERVER[$name] = $server;
+            $env === null ? $_ENV = array_diff_key($_ENV, [$name => true]) : $_ENV[$name] = $env;
+            putenv($put === false ? $name : "{$name}={$put}");
+        }
+    }
+}
 
 /** A pack version folder whose Tuitor digest is LESSON_FIXTURE_DIGEST. The symbolic link and .DS_Store do not count. */
 function writeLessonFixturePack(string $folder): void
@@ -112,6 +145,38 @@ it('hashes the local pack as Tuitor does, marks a changed copy stale, names newe
     expect($result['subjects'][0]['lessons'][0])->toMatchArray(['availability' => 'stale', 'reason' => 'PACK_DIGEST_CHANGED', 'newer_versions' => [2]])
         ->and($result['subjects'][0]['lessons'][0]['installed_digest'])->not->toBe(LESSON_FIXTURE_DIGEST)
         ->and(strtolower(json_encode($result)))->not->toContain('secret');
+});
+
+it('reports a pack Molly cannot read as PACK_UNREADABLE, checks the others, and prints no PHP warning', function () {
+    skipWhenRootIgnoresPermissions();
+    writeLessonFixturePack($this->tuitorPacks.'/laravel-03/1');
+    writeLessonFixturePack($this->tuitorPacks.'/design-patterns-02/1');
+    $reasons = fn (): array => array_column(lessonCli(['subject' => 'MME-6461'])['subjects'][0]['lessons'], 'reason', 'pack_id');
+
+    foreach (['/laravel-03/1/pack.json', '/laravel-03/1/starter', '/laravel-03/1', '/laravel-03'] as $locked) {
+        lockLessonPath($this->tuitorPacks.$locked);
+
+        expect($reasons())->toBe(['design-patterns-02' => 'PACK_DIGEST_CHANGED', 'laravel-03' => 'PACK_UNREADABLE'], $locked);
+        chmod($this->tuitorPacks.$locked, str_contains($locked, '.json') ? 0644 : 0755);
+    }
+    lockLessonPath($this->tuitorPacks);
+    $result = lessonCli(['subject' => 'MME-6461']);
+
+    expect($result['tuitor']['found'])->toBeTrue()
+        ->and(array_column($result['subjects'][0]['lessons'], 'reason'))->toBe(['PACK_UNREADABLE', 'PACK_UNREADABLE'])
+        ->and(lessonMcp(['subject' => 'MME-6461']))->toBe($result)
+        ->and(Artisan::call('molly:lesson', ['subject' => 'MME-6461']))->toBe(0)
+        ->and(Artisan::output())->toContain('PACK_UNREADABLE')->not->toContain('Warning')->not->toContain('Permission denied')->not->toContain('No Tuitor packs folder');
+});
+
+it('treats an empty MOLLY_TUITOR_PACKS or TUITOR_HOME as unset, as Tuitor does', function () {
+    $packs = fn (array $env): string => withLessonEnv([...['MOLLY_TUITOR_PACKS' => '', 'TUITOR_HOME' => '', 'HOME' => '/home/learner'], ...$env],
+        fn (): string => (require dirname(__DIR__, 2).'/config/molly.php')['tuitor']['packs']);
+
+    expect($packs([]))->toBe('/home/learner/.tuitor/packs')
+        ->and($packs(['HOME' => '/home/learner/']))->toBe('/home/learner/.tuitor/packs')
+        ->and($packs(['TUITOR_HOME' => '/opt/tuitor']))->toBe('/opt/tuitor/packs')
+        ->and($packs(['TUITOR_HOME' => '/opt/tuitor', 'MOLLY_TUITOR_PACKS' => '/srv/packs']))->toBe('/srv/packs');
 });
 
 /** @return array{0: string, 1: SeamRevision, 2: Run} A written seam revision with one review whose findings are D, then Z. */

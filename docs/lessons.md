@@ -26,6 +26,7 @@ Each subject has `kind` (`tarpit` or `seam`), `id`, `status` (`mapped` or `unmap
 | `current` | `null` | The local copy of the pack version has the digest Molly checked. |
 | `stale` | `PACK_DIGEST_CHANGED` | The local copy differs from the version Molly checked. Check the mapping against it before you rely on it. |
 | `unavailable` | `PACK_NOT_INSTALLED` | The packs folder has no copy of this pack version. |
+| `unavailable` | `PACK_UNREADABLE` | Molly could not list or read this pack's folder or one of its files, or the packs folder itself. The other packs are still checked, and the command exits 0. |
 | `unavailable` | `TUITOR_PACKS_NOT_FOUND` | There is no Tuitor packs folder. The command still names the lesson and exits 0. |
 
 `newer_versions` lists higher versions of the same pack found in the folder. Tuitor does not change a published pack version, so a newer version does not make the checked one stale; it means the map can be checked against the newer version too.
@@ -34,7 +35,7 @@ Each subject has `kind` (`tarpit` or `seam`), `id`, `status` (`mapped` or `unmap
 
 ## Where Molly looks for Tuitor
 
-Molly reads the folder in `molly.tuitor.packs`, set with `MOLLY_TUITOR_PACKS`. By default it is `$TUITOR_HOME/packs`, or `~/.tuitor/packs` when `TUITOR_HOME` is not set. That is where Tuitor keeps each pack version a learner starts by name, and it keeps a copy only after every file matched the catalog's hashes. A folder you name yourself can hold draft packs: there, `current` means the files match the version Molly checked, not that Tuitor published it.
+Molly reads the folder in `molly.tuitor.packs`, set with `MOLLY_TUITOR_PACKS`. By default it is `$TUITOR_HOME/packs`, or `~/.tuitor/packs` when `TUITOR_HOME` is not set. An empty `MOLLY_TUITOR_PACKS` or `TUITOR_HOME` counts as not set, as it does for Tuitor. That is where Tuitor keeps each pack version a learner starts by name, and it keeps a copy only after every file matched the catalog's hashes. A folder you name yourself can hold draft packs: there, `current` means the files match the version Molly checked, not that Tuitor published it.
 
 For each pack the result names, Molly lists the version folders and hashes every file of the mapped version. It never decodes or shows a file's contents, so it cannot return lesson text or answers.
 
