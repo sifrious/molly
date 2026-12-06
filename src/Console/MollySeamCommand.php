@@ -110,7 +110,9 @@ class MollySeamCommand extends Command
         }
         table(['Queue', ...SeamCoverage::ACTIONS, 'Tracking issues'], array_map(fn (array $queue): array => [$queue['id'],
             ...array_values($queue['actions']), count($queue['issues'])], $coverage['queues']));
-        if (isset($coverage['cells'])) {
+        if (isset($coverage['filter']) && $coverage['seams'] === []) {
+            warning('No catalogue row matches both --seam='.$coverage['filter']['seam'].' and --family='.$coverage['filter']['family'].'.');
+        } elseif (isset($coverage['cells'])) {
             table(['Cell', 'Disposition', 'Mapping', 'Next', 'Tracked by'], array_map(fn (array $cell): array => [$cell['id'], $cell['disposition'],
                 $cell['mapping'], $cell['next_action'] ?? 'closed', $cell['tracked_by'] ?? ''], $coverage['cells']));
         }

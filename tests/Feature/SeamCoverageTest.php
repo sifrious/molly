@@ -274,6 +274,19 @@ it('reports renamed or removed IDs, unused families and a changed catalogue file
     expect(coverageFindings($coverage, 'drift'))->toBe(['acme/retired removed_or_renamed', 'catalogue catalogue_blob_changed', 'orphan family_unused']);
 });
 
+it('refuses a bundled pack that names a catalogue row of another package', function () {
+    [$catalogue, $file, $blob, $packs] = coverageInputs();
+    // Point the laravel/framework commands pack at MME-6569, a laravel/valet row.
+    $packs = array_map(fn (array $pack): array => $pack['id'] === 'laravel-framework/commands' ? [...$pack, 'source_guide_id' => 'MME-6569'] : $pack, $packs);
+    $coverage = SeamCoverage::project($catalogue, $file, $blob, $packs);
+
+    expect(coverageFindings($coverage, 'drift'))->toBe(['laravel-framework/commands pack_package_mismatch'])
+        ->and($coverage['checks']['drift']['findings'][0])->toMatchArray(['expected' => 'laravel/valet', 'observed' => 'laravel/framework'])
+        ->and(coverageCell($coverage, 'MME-6569/php')['variant']['pack'])->toBeNull()
+        ->and(coverageCell($coverage, 'MME-6444/php')['variant']['pack'])->toBeNull()
+        ->and(array_column(SeamCoverage::view($coverage, 'MME-6569')['seams'], 'packs'))->toBe([[]]);
+});
+
 it('refuses unsupported platforms, languages, dispositions and owners', function () {
     $file = coverageInputs()[1];
     $file = coverageWithEntry($file, 'platforms', 'nativephp/desktop', fn (array $entry): array => [...$entry, 'platforms' => ['macOS']]);
@@ -434,3 +447,13 @@ it('returns the same coverage from Artisan and the read-only MCP tool for the sa
     'one seam' => [['seam' => 'MME-6433']],
     'one family' => [['family' => 'routing-validation-auth']],
 ]);
+
+it('says when no catalogue row matches both a seam and a family filter', function () {
+    $arguments = ['operation' => 'coverage', '--seam' => 'MME-6433', '--family' => 'ui-native-admin'];
+
+    expect(Artisan::call('molly:seam', [...$arguments, '--json' => true]))->toBe(0)
+        ->and(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR))->toMatchArray([
+            'filter' => ['seam' => 'MME-6433', 'family' => 'ui-native-admin'], 'seams' => [], 'cells' => []])
+        ->and(Artisan::call('molly:seam', $arguments))->toBe(0)
+        ->and(Artisan::output())->toContain('No catalogue row matches both --seam=MME-6433 and --family=ui-native-admin.');
+});
