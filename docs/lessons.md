@@ -15,11 +15,13 @@ Without a subject, the command lists every entry. The `molly_lesson` MCP tool ta
 
 `resources/tuitor/lessons.json` has one entry for each Tarpit check from A to G and one for each of the 155 seams in `resources/seams/catalogue.json`. An entry lists Tuitor packs as `pack_id@version`. An empty entry means no Tuitor lesson covers that check or seam yet, and the result says `unmapped`. Run `php artisan molly:lesson` to see which entries are mapped.
 
+`withheld` names entries that have a Tuitor lesson Molly does not name yet, each with a public reason. Their entry stays empty and the result says `withheld` with that reason, so a withheld seam never reads as one without a lesson. The NativePHP seams `MME-6520`, `MME-6522`, `MME-6536` and `MME-6538` are withheld until the Tuitor content license decision (MME-9020).
+
 For each pack, the map records the digest Molly checked it against: the SHA-256 that Tuitor itself computes for a pack version folder, over the SHA-256 of every file in it. The map holds no lesson text, concept, standard, hint or answer. The result names `map.path` and `map.sha256`, so you can tell which map produced it.
 
 ## Reading the result
 
-Each subject has `kind` (`tarpit` or `seam`), `id`, `status` (`mapped` or `unmapped`) and `lessons`. Each lesson has the pack ID, version, `checked_digest`, `installed_digest`, `availability`, `reason`, `newer_versions` and `command`:
+Each subject has `kind` (`tarpit` or `seam`), `id`, `status` (`mapped`, `unmapped` or `withheld`), `reason` (the public reason for a withheld entry, otherwise `null`) and `lessons`. Each lesson has the pack ID, version, `checked_digest`, `installed_digest`, `availability`, `reason`, `newer_versions` and `command`:
 
 | `availability` | `reason` | Meaning |
 | --- | --- | --- |

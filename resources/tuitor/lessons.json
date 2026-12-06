@@ -13,7 +13,7 @@
     "B": [],
     "C": [],
     "D": ["design-patterns-03@1"],
-    "E": ["design-patterns-01@1"],
+    "E": [],
     "F": [],
     "G": []
   },
@@ -39,7 +39,7 @@
     "MME-6439": [],
     "MME-6440": [],
     "MME-6441": [],
-    "MME-6442": [],
+    "MME-6442": ["laravel-02@1"],
     "MME-6443": [],
     "MME-6444": [],
     "MME-6445": [],
@@ -173,5 +173,11 @@
     "MME-6573": [],
     "MME-6574": [],
     "MME-6575": []
+  },
+  "withheld": {
+    "MME-6520": "withheld until the Tuitor content license decision (MME-9020)",
+    "MME-6522": "withheld until the Tuitor content license decision (MME-9020)",
+    "MME-6536": "withheld until the Tuitor content license decision (MME-9020)",
+    "MME-6538": "withheld until the Tuitor content license decision (MME-9020)"
   }
 }

@@ -89,15 +89,44 @@ function lessonMcp(array $arguments): array
     return $structured;
 }
 
-it('gives every Tarpit check and every catalogue seam exactly one entry in the bundled map', function () {
-    $text = File::get(dirname(__DIR__, 2).'/'.LessonMap::PATH);
-    $ids = array_column(json_decode(File::get(dirname(__DIR__, 2).'/resources/seams/catalogue.json'), true, flags: JSON_THROW_ON_ERROR)['seams'], 'source_guide_id');
-    // json_decode keeps the last of two equal keys, so count the keys in the text.
-    preg_match_all('/^\s*"(MME-\d+|[A-G])"\s*:/m', $text, $keys);
+/**
+ * Every key that appears twice in one object of a JSON text. json_decode keeps only the last of two equal keys,
+ * so a repeated entry or pack digest would pass every check made on the decoded map.
+ *
+ * @return list<string>
+ */
+function duplicateJsonKeys(string $json): array
+{
+    preg_match_all('/"(?:[^"\\\\]|\\\\.)*"|[{}\[\]:]/', $json, $match);
+    $tokens = $match[0];
+    $open = $duplicates = [];
+    foreach ($tokens as $position => $token) {
+        if ($token === '{' || $token === '[') {
+            $open[] = [];
+        } elseif ($token === '}' || $token === ']') {
+            array_pop($open);
+        } elseif (($tokens[$position + 1] ?? null) === ':') {
+            $key = json_decode($token, flags: JSON_THROW_ON_ERROR);
+            if (isset($open[array_key_last($open)][$key])) {
+                $duplicates[] = $key;
+            }
+            $open[array_key_last($open)][$key] = true;
+        }
+    }
 
-    expect(LessonMap::problems(json_decode($text, true, flags: JSON_THROW_ON_ERROR), $ids))->toBe([])
+    return $duplicates;
+}
+
+it('gives every Tarpit check and every catalogue seam exactly one entry in the bundled map, with no repeated key', function () {
+    $text = File::get(dirname(__DIR__, 2).'/'.LessonMap::PATH);
+    $map = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+    $ids = array_column(json_decode(File::get(dirname(__DIR__, 2).'/resources/seams/catalogue.json'), true, flags: JSON_THROW_ON_ERROR)['seams'], 'source_guide_id');
+
+    expect(duplicateJsonKeys('{"a": {"b": 1, "b\\"": [{"b": 2}], "b": 3}, "c": {"b": 4}}'))->toBe(['b'])
+        ->and(duplicateJsonKeys($text))->toBe([])
+        ->and(LessonMap::problems($map, $ids))->toBe([])
         ->and($ids)->toHaveCount(155)
-        ->and($keys[1])->toBe([...LessonMap::TARPIT_CODES, ...$ids]);
+        ->and([...array_keys($map['tarpit']), ...array_keys($map['seams'])])->toBe([...LessonMap::TARPIT_CODES, ...$ids]);
 });
 
 it('says plainly that Tuitor is absent, lists the lesson as unavailable, and exits successfully', function () {
@@ -109,10 +138,22 @@ it('says plainly that Tuitor is absent, lists the lesson as unavailable, and exi
         ->and($result['subjects'][0])->toMatchArray(['kind' => 'tarpit', 'id' => 'D', 'status' => 'mapped'])
         ->and($result['subjects'][0]['lessons'][0])->toMatchArray(['pack_id' => 'design-patterns-03', 'version' => 1, 'installed_digest' => null,
             'availability' => 'unavailable', 'reason' => 'TUITOR_PACKS_NOT_FOUND', 'command' => 'tuitor start design-patterns-03@1'])
-        ->and(lessonCli(['subject' => 'A'])['subjects'][0])->toBe(['kind' => 'tarpit', 'id' => 'A', 'status' => 'unmapped', 'lessons' => []]);
+        ->and(lessonCli(['subject' => 'A'])['subjects'][0])->toBe(['kind' => 'tarpit', 'id' => 'A', 'status' => 'unmapped', 'reason' => null, 'lessons' => []]);
 
     expect(Artisan::call('molly:lesson', ['subject' => 'D']))->toBe(0)
         ->and(Artisan::output())->toContain('No Tuitor packs folder at '.$this->tuitorPacks)->toContain('A passing Molly check is not mastery.');
+});
+
+it('says a withheld seam is withheld, with its public reason, and does not call it unmapped', function () {
+    $reason = 'withheld until the Tuitor content license decision (MME-9020)';
+    $withheld = array_values(array_filter(lessonCli([])['subjects'], fn (array $subject): bool => $subject['status'] === 'withheld'));
+
+    expect(array_column($withheld, 'id'))->toBe(['MME-6520', 'MME-6522', 'MME-6536', 'MME-6538'])
+        ->and(array_unique(array_column($withheld, 'reason')))->toBe([$reason])
+        ->and(lessonMcp(['subject' => 'MME-6520']))->toBe(lessonCli(['subject' => 'MME-6520']));
+
+    expect(Artisan::call('molly:lesson', ['subject' => 'MME-6520']))->toBe(0)
+        ->and(Artisan::output())->toContain("Withheld: MME-6520, {$reason}.")->not->toContain('No Tuitor lesson is mapped');
 });
 
 it('returns the same JSON through molly:lesson and molly_lesson, for one seam and for every entry', function () {
