@@ -317,8 +317,15 @@ it('fails an update run after rewriting the PHP record, so a rewrite never count
     $previous = getenv(SEAM_CONFORMANCE_UPDATE_FLAG);
     try {
         putenv(SEAM_CONFORMANCE_UPDATE_FLAG.'=1');
-        expect(fn () => assertSeamConformanceRecord('commands', $record, $path))
-            ->toThrow(AssertionFailedError::class, 'run tests/Feature/SeamExecutionTest.php again without '.SEAM_CONFORMANCE_UPDATE_FLAG);
+        try {
+            assertSeamConformanceRecord('commands', $record, $path);
+            $thrown = null;
+        } catch (Throwable $exception) {
+            $thrown = $exception;
+        }
+        // A plain failure: PHPUnit's incomplete and skipped results extend AssertionFailedError and would let the run exit 0.
+        expect($thrown === null ? null : get_class($thrown))->toBe(AssertionFailedError::class)
+            ->and($thrown?->getMessage())->toContain('run tests/Feature/SeamExecutionTest.php again without '.SEAM_CONFORMANCE_UPDATE_FLAG);
         // Without the flag the same helper only reads, and the edited limitation no longer matches the bundled file.
         putenv(SEAM_CONFORMANCE_UPDATE_FLAG);
         expect(fn () => assertSeamConformanceRecord('commands', $record))->toThrow(AssertionFailedError::class, 'no longer matches this run');
