@@ -113,7 +113,7 @@ pub fn call(request: &[u8]) -> (Status, Value) {
 
     if envelope.get("contract").and_then(Value::as_str) != Some(CONTRACT) {
         return failure(
-            capability,
+            capability.filter(|name| CAPABILITIES.iter().any(|served| served.id == *name)),
             "contract_mismatch",
             &format!("This binary speaks {CONTRACT}."),
         );
@@ -125,7 +125,10 @@ pub fn call(request: &[u8]) -> (Status, Value) {
 
     let Some(input) = envelope.get("input").and_then(Value::as_object) else {
         return failure(
-            Some(capability),
+            CAPABILITIES
+                .iter()
+                .any(|served| served.id == capability)
+                .then_some(capability),
             "request_invalid",
             "The request needs an input object.",
         );
@@ -134,13 +137,14 @@ pub fn call(request: &[u8]) -> (Status, Value) {
     match capability {
         "clever.line-count" => line_count(input),
         "redaction.redact" => redact(input),
-        other => (
+        // The caller's capability id is not echoed back: it is caller text.
+        _ => (
             Status::Unsupported,
             result(
                 Status::Unsupported,
-                Some(other),
+                None,
                 Value::Null,
-                json!({"code": "capability_unsupported", "message": format!("This binary does not serve {other}.")}),
+                json!({"code": "capability_unsupported", "message": "This binary does not serve that capability. See capabilities --json."}),
             ),
         ),
     }

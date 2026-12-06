@@ -105,6 +105,7 @@ fn every_case_matches_php() {
     let cases = manifest["cases"].as_array().expect("cases is a list");
     let mut mismatches = Vec::new();
     let mut unsupported = 0;
+    let mut superset = 0;
 
     for case in cases {
         let name = case["name"].as_str().expect("name is a string");
@@ -151,11 +152,41 @@ fn every_case_matches_php() {
             other => panic!("unknown mode {other}"),
         };
 
+        // A "superset" case is one where Rust deliberately redacts more than the PHP that
+        // generated the corpus. It must still redact everything PHP redacted.
+        let wanted = if case["rust"].as_str() == Some("superset") {
+            superset += 1;
+            let php = case["expected"].to_string();
+            let rust = case["rust_expected"].to_string();
+            assert!(
+                case["reason"]
+                    .as_str()
+                    .is_some_and(|reason| !reason.is_empty()),
+                "{name}: a superset case needs a reason"
+            );
+            for marker in php.match_indices("[redacted:").map(|(at, _)| {
+                let end = php[at..].find(']').map_or(php.len(), |end| at + end + 1);
+                &php[at..end]
+            }) {
+                assert!(
+                    rust.contains(marker),
+                    "{name}: rust_expected drops {marker}"
+                );
+            }
+            assert!(
+                rust.matches("[redacted:").count() > php.matches("[redacted:").count(),
+                "{name}: a superset case must redact more than PHP"
+            );
+            &case["rust_expected"]
+        } else {
+            &case["expected"]
+        };
+
         // Compare as text so key order counts, as it does in PHP arrays.
-        let (actual, expected) = (actual.to_string(), case["expected"].to_string());
+        let (actual, expected) = (actual.to_string(), wanted.to_string());
 
         if actual != expected {
-            mismatches.push(format!("{name}:\n  php  {expected}\n  rust {actual}"));
+            mismatches.push(format!("{name}:\n  want {expected}\n  rust {actual}"));
         }
     }
 
@@ -170,6 +201,33 @@ fn every_case_matches_php() {
         unsupported >= 3,
         "the corpus keeps cases the port must refuse"
     );
+    assert!(
+        superset >= 4,
+        "the corpus keeps the unterminated-quote cases"
+    );
+}
+
+/// Gage's repro on #169: a secret before an unterminated `="` line must be redacted.
+#[test]
+fn a_secret_before_an_unterminated_quote_is_still_redacted() {
+    for content in [
+        "A=1\nMY_TOKEN=synthetic-abcdefghijklmnopqrstuvwx\nB=\"\n",
+        "A=1\nMY_TOKEN=synthetic-abcdefghijklmnopqrstuvwx\nB=\"",
+        "MY_TOKEN=synthetic-abcdefghijklmnopqrstuvwx\nB=\"open\nstill open\n",
+    ] {
+        let workspace = Workspace::build(
+            "unterminated",
+            &serde_json::json!({"kind": "file", "content": content}),
+        );
+        let env = read_workspace_env(Some(&workspace.0)).expect("readable");
+        let redactor = Redactor::new(&[], &env);
+
+        assert_eq!(
+            redactor.text(b"x synthetic-abcdefghijklmnopqrstuvwx y"),
+            b"x [redacted:MY_TOKEN] y",
+            "{content:?}"
+        );
+    }
 }
 
 #[test]

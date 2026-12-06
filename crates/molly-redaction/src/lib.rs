@@ -26,8 +26,8 @@ const MIN_LENGTH: usize = 8;
 /// A name and value pair from an environment, in the order PHP reads them.
 pub type EnvPair = (String, Vec<u8>);
 
-/// What reading `<workspace>/.env` produced.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What reading `<workspace>/.env` produced. `Debug` prints names and counts, never values.
+#[derive(Clone, PartialEq, Eq)]
 pub enum WorkspaceEnv {
     /// No readable regular file: missing, a directory, a symlink, or no workspace.
     Absent,
@@ -168,10 +168,41 @@ pub fn read_workspace_env(workspace: Option<&Path>) -> Result<WorkspaceEnv, Dote
     }
 }
 
-/// Replaces secrets in text and JSON values.
-#[derive(Debug, Clone)]
+/// Replaces secrets in text and JSON values. `Debug` prints a count, never the secrets.
+#[derive(Clone)]
 pub struct Redactor {
     secrets: Vec<(Vec<u8>, String)>,
+}
+
+impl std::fmt::Debug for Redactor {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Redactor")
+            .field(
+                "secrets",
+                &format_args!("[{} redacted]", self.secrets.len()),
+            )
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for WorkspaceEnv {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WorkspaceEnv::Used(pairs) => {
+                let names: Vec<&str> = pairs.iter().map(|(name, _)| name.as_str()).collect();
+                write!(formatter, "Used({names:?}, values redacted)")
+            }
+            other => write!(
+                formatter,
+                "{}",
+                match other {
+                    WorkspaceEnv::Absent => "Absent",
+                    _ => "Invalid",
+                }
+            ),
+        }
+    }
 }
 
 impl Redactor {
@@ -285,5 +316,26 @@ impl Redactor {
             }
             other => other.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod debug_tests {
+    use super::{Redactor, WorkspaceEnv};
+
+    #[test]
+    fn debug_output_never_contains_secret_values() {
+        let env = WorkspaceEnv::Used(vec![(
+            "API_TOKEN".to_owned(),
+            b"synthetic-debug-canary-1".to_vec(),
+        )]);
+        let redactor = Redactor::new(
+            &[("A_KEY".to_owned(), b"synthetic-debug-canary-2".to_vec())],
+            &env,
+        );
+        let printed = format!("{env:?} {redactor:?}");
+
+        assert!(!printed.contains("canary"), "{printed}");
+        assert!(printed.contains("API_TOKEN"));
     }
 }

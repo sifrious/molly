@@ -142,10 +142,11 @@ fn process_lines(lines: &[&[u8]]) -> Vec<Vec<u8>> {
         }
     }
 
-    if multiline {
-        output.push(buffer.join(&b'\n'));
-    }
-
+    // A quoted value that never closes is dropped and the entries before it still
+    // count, as in phpdotenv 5.7 and older. phpdotenv 5.8.x instead emits the dangling
+    // value so the whole file fails to parse and PHP reads no workspace variables.
+    // Consumers can run either version, so Rust takes the behavior that keeps more
+    // secrets: it never redacts less than PHP (MME-9508, Gage QA on #169).
     output
 }
 

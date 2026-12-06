@@ -15,8 +15,11 @@ declare(strict_types=1);
  * reaches the corpus: getenv() is cleared and refilled from `process`, $_ENV from `env`, and
  * $_SERVER from `server`. A `.env` for the case is written into a fresh temporary workspace.
  * A case marked "rust": "unsupported" is one the Rust port must refuse rather than answer.
+ * A case marked "rust": "superset" carries "rust_expected" and a "reason": Rust deliberately
+ * redacts more than this PHP there, for example because phpdotenv versions disagree.
  */
 
+use Composer\InstalledVersions;
 use Sifrious\Molly\Redaction\SecretRedactor;
 
 $root = dirname(__DIR__, 2);
@@ -121,6 +124,7 @@ $json = json_encode([
     'source_sha256' => hash_file('sha256', $source),
     'cases_sha256' => hash('sha256', $raw),
     'generator' => 'scripts/parity/redaction.php',
+    'phpdotenv' => InstalledVersions::getPrettyVersion('vlucas/phpdotenv'),
     'cases' => $expected,
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
 
@@ -180,7 +184,9 @@ if ($mode === '--live') {
 
         $result = json_decode($out, true);
         $want = ($case['rust'] ?? 'ok') === 'unsupported' ? 3 : 0;
-        $matches = $code === $want && ($want === 3 || json_encode($result['output']['value']) === json_encode($case['expected']));
+        // A "superset" case is one where Rust deliberately redacts more than this PHP; see its reason.
+        $rustExpected = array_key_exists('rust_expected', $case) ? $case['rust_expected'] : $case['expected'];
+        $matches = $code === $want && ($want === 3 || json_encode($result['output']['value']) === json_encode($rustExpected));
 
         if (! $matches) {
             $failures++;
