@@ -27,11 +27,11 @@ Molly's PHP tests run each contract through the full seam plan and compare the r
 | Field | Meaning |
 | --- | --- |
 | `id`, `language`, `framework` | The variant, such as `php:laravel-13:pest` or `rust:axum:tower`. A PHP ID names the major version of the installed `laravel/framework`, so the tests write a Laravel 14 result as `php:laravel-14:pest`. |
-| `status` | `PASS` or `FAIL` for a variant that ran. `BLOCKED` when a dependency is missing, `NOT_RUN` when the variant could run but was not run. |
-| `revision` | For an executed record: the pack ID, `pack_version`, `pack_sha256`, the `contract_sha256` it ran, the installed package versions and the PHP minor version, such as `8.4`. Otherwise null. |
+| `status` | `PASS` or `FAIL` for a variant that ran. `BLOCKED` when a toolchain or dependency is missing from the machine. `NOT_RUN` when nothing is missing from the machine but the variant was not run: the repository has no lane for it, as for Laravel 12, or running it was not approved, as for Rust. |
+| `revision` | For an executed record: the pack ID, `pack_version`, `pack_sha256`, the `contract_sha256` it ran, the `invariants_sha256` of the file's invariant statements, the installed package versions and the PHP minor version, such as `8.4`. Otherwise null. |
 | `command`, `exit_code` | The command that decided the status, the POST run of the protected test for PHP, and its exit code. |
 | `artifact_sha256` | The SHA-256 of the generated protected test the person locked. |
-| `invariants` | The invariant IDs the run proved. An invariant it does not list was not checked. For PHP they are derived, not typed: a test-level invariant counts only when the generated test makes its assertion (`assertStatus`, `assertExactJson`, `expectsOutput` and so on), `baseline-assertion-failure` only when PRE failed by assertion on missing behavior, and `targeted-sensitivity` only when the mutated copy failed the negative control's case. |
+| `invariants` | The invariant IDs the run proved. An invariant it does not list was not checked. For PHP they are derived, not typed: a test-level invariant counts only when the generated test makes its assertion (`assertStatus`, `assertExactJson`, `expectsOutput` and so on), `baseline-assertion-failure` only when PRE failed by assertion on missing behavior, and `targeted-sensitivity` only when the mutated copy failed the negative control's case. Every invariant a file declares must be on one of those lists in `tests/Support/SeamFixtures.php`, or on `SEAM_CONFORMANCE_UNASSERTED_INVARIANTS` with the reason nothing asserts it, as for `separate-process`. The derivation matches the assertion, not its value, so the statement is what says the value is exact; `invariants_sha256` makes a reworded statement stale. |
 | `steps` | Each plan attempt in order: step, state, error code, RED classification, and every process it started with its command, exit code and failing tests. |
 | `blocker` | Why a `BLOCKED` or `NOT_RUN` record did not run, with what was probed and when. |
 | `limitation` | What the record does not prove. |
@@ -54,11 +54,21 @@ Commands replace the PHP binary with `php`, the workspace path with nothing, the
 | `invariant_undefined` | Names an invariant the file does not define. |
 | `language_unsupported`, `evidence_status_unsupported`, `field_missing`, `limitation_missing` | Has a value outside the supported set, or lacks a field. |
 
-A repeated record ID is reported under `duplicate_ids`. A file whose `source_guide_id` is not the pack's row is drift (`conformance_row_mismatch`). An executed record whose `pack_sha256` or `contract_sha256` no longer matches the bundled pack or the file's contract is kept, marked `stale`, and reported under `stale_evidence` as `pack_changed` or `contract_changed`.
+A repeated record ID is reported under `duplicate_ids`. A file whose `source_guide_id` is not the pack's row is drift (`conformance_row_mismatch`). An executed record whose `pack_sha256`, `contract_sha256` or `invariants_sha256` no longer matches the bundled pack, the file's contract or the file's invariants is kept, marked `stale`, and reported under `stale_evidence` as `pack_changed`, `contract_changed` or `invariants_changed`.
 
-Coverage does not mark a record stale when the installed Laravel, Testbench, Pest or PHPUnit version or the PHP minor changes, because it reads only the bundled files. `tests/Feature/SeamExecutionTest.php` catches those changes instead: its fresh record no longer matches the file, so the test fails until the record is rewritten. A different Laravel major also changes the variant ID, so the file then holds a PHP result the suite no longer produces, and `tests/Feature/SeamCoverageTest.php` fails too.
+Coverage does not mark a record stale when the installed Laravel, Testbench, Pest or PHPUnit version or the PHP minor changes, because it reads only the bundled files. The lane rule below decides what `tests/Feature/SeamExecutionTest.php` does instead.
 
-The two full-plan tests in `tests/Feature/SeamExecutionTest.php` rebuild the PHP record from their own run and fail when it differs from the file. After an intended change to the pack, the contract, the test adapter, the installed packages or the PHP minor, rewrite the record, review the diff and run the file again without the flag:
+## Lanes
+
+A lane is a Laravel major and a PHP minor, such as Laravel 13 on PHP 8.4. Each conformance file holds one executed PHP record, and its `id` and `revision.php` name the lane that recorded it. `composer.json` allows PHP `^8.3` and `illuminate/*` `^12.0|^13.0`, so the suite also runs on other lanes. The full-plan tests compare their fresh record by lane:
+
+- On the recorded lane, the whole record must match, package versions included. A patch or minor release of Laravel, Testbench, Pest or PHPUnit therefore fails the test until the record is rewritten.
+- On another lane, the test compares everything except the `id`, `revision.packages`, `revision.php` and each failing assertion's `message`. The installed Laravel and PHPUnit word those messages, so another lane may word them differently. The test still fails when an exit code, a step state, a RED classification, a failing test name, the generated test digest or a pack, contract or invariants digest differs.
+- `tests/Feature/SeamCoverageTest.php` requires exactly one executed PHP record per file on every lane. Only on the recorded lane does it also require the record's ID and PHP minor to be this run's; elsewhere that test is skipped with the two lanes in its reason.
+
+## Rewriting the PHP record
+
+The two full-plan tests in `tests/Feature/SeamExecutionTest.php` rebuild the PHP record from their own run and fail when it differs from the file. After an intended change to the pack, the contract, the invariants, the test adapter or the installed packages, rewrite the record on the recorded lane, review the diff and run the file again without the flag:
 
 ```bash
 MOLLY_UPDATE_SEAM_CONFORMANCE=1 vendor/bin/pest tests/Feature/SeamExecutionTest.php
@@ -66,7 +76,7 @@ git diff resources/seams/packs
 vendor/bin/pest tests/Feature/SeamExecutionTest.php
 ```
 
-The update run writes the record and then fails each test it rewrote, so a rewrite never counts as a passing run.
+The update run writes the record and then fails each test it rewrote, so a rewrite never counts as a passing run. The new record replaces the executed PHP record of any lane, so running the update on another lane moves the recorded lane; the diff shows the changed `id` and `revision.php`.
 
 ## Current results
 
@@ -120,6 +130,6 @@ Sources: [Laravel Rust testing](https://laravel.com/rust/docs/testing), [Laravel
 ## Limits
 
 - One case per seam. Input-bearing requests, command options, validation failures and the `Content-Type` header are not in the shared contract yet.
-- Only Laravel 13 has run. The pack accepts `^12.0 || ^13.0`.
+- Only Laravel 13 on PHP 8.4 is recorded. The pack accepts `^12.0 || ^13.0`. Other lanes run the suite against the lane-free fields only.
 - The PHP fixture is an Orchestra Testbench application, not a `laravel/laravel` skeleton.
 - A `BLOCKED` or `NOT_RUN` record describes the machine that recorded it. It says nothing about whether the variant would pass.

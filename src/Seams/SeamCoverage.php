@@ -56,8 +56,8 @@ final class SeamCoverage
     /** Every conformance variant record names all of these, with null where a value does not apply. */
     private const RECORD_FIELDS = ['id', 'language', 'framework', 'status', 'revision', 'command', 'exit_code', 'artifact_sha256', 'invariants', 'steps', 'blocker', 'limitation'];
 
-    /** An executed record names the pack, contract, packages and PHP minor version it ran, so a later edit to the pack or contract marks it stale. */
-    private const REVISION_FIELDS = ['pack', 'pack_version', 'pack_sha256', 'contract_sha256', 'packages', 'php'];
+    /** An executed record names the pack, contract, invariants, packages and PHP minor version it ran, so a later edit to the pack, contract or invariants marks it stale. */
+    private const REVISION_FIELDS = ['pack', 'pack_version', 'pack_sha256', 'contract_sha256', 'invariants_sha256', 'packages', 'php'];
 
     /** The only conformance file schema this version reads. */
     private const CONFORMANCE_SCHEMA_VERSION = 1;
@@ -342,7 +342,8 @@ final class SeamCoverage
                 continue;
             }
             $byRow[$pack['source_guide_id']][] = ['id' => $pack['id'], 'versions' => $pack['versions'], 'pack_version' => $pack['pack_version'] ?? null,
-                'steps' => $pack['steps'] ?? [], 'digest' => $pack['digest'] ?? null, 'conformance' => $pack['conformance'] ?? null];
+                'steps' => $pack['steps'] ?? [], 'digest' => $pack['digest'] ?? null, 'conformance' => $pack['conformance'] ?? null,
+                'conformance_error' => $pack['conformance_error'] ?? null];
         }
 
         return $byRow;
@@ -402,9 +403,10 @@ final class SeamCoverage
      * of another schema version or malformed is reported for its pack and none of its records are used. A record that
      * is incomplete, names an unsupported language, status or invariant, ran without an executable adapter, or claims a
      * pack, pack version, Laravel major, exit code or set of steps its pack and run do not support is reported and never
-     * used. An executed record whose pack or shared contract changed since it ran is kept and marked stale.
+     * used. An executed record whose pack, shared contract or invariant statements changed since it ran is kept and
+     * marked stale.
      *
-     * @param  array<string, list<array{id: string, versions: string, pack_version: ?string, steps: list<string>, digest: ?string, conformance: array|string|null}>>  $packs
+     * @param  array<string, list<array{id: string, versions: string, pack_version: ?string, steps: list<string>, digest: ?string, conformance: ?array, conformance_error: ?string}>>  $packs
      * @return array<string, list<array>> Records by "row/language", sorted by record ID and pack.
      */
     private function evidence(array $packs, array $rows): array
@@ -412,14 +414,13 @@ final class SeamCoverage
         $evidence = [];
         foreach ($packs as $row => $implementations) {
             foreach ($implementations as $pack) {
-                $file = $pack['conformance'];
-                if ($file === null) {
+                if ($pack['conformance_error'] !== null) {
+                    $this->find('unsupported_values', $pack['id'], 'conformance_invalid', 'a JSON object', $pack['conformance_error']);
+
                     continue;
                 }
-                // InstructionPacks passes the read error instead of the file when it is not a readable JSON object.
-                if (! is_array($file)) {
-                    $this->find('unsupported_values', $pack['id'], 'conformance_invalid', 'a JSON object', $file);
-
+                $file = $pack['conformance'];
+                if ($file === null) {
                     continue;
                 }
                 if (($file['schema_version'] ?? null) !== self::CONFORMANCE_SCHEMA_VERSION) {
@@ -439,6 +440,7 @@ final class SeamCoverage
                     continue;
                 }
                 $contract = SeamGraphRecords::digest(self::sorted($file['contract']));
+                $statements = SeamGraphRecords::digest(self::sorted($file['invariants']));
                 $invariants = array_column($file['invariants'], 'id');
                 $seen = [];
                 foreach ($file['variants'] as $position => $record) {
@@ -485,7 +487,8 @@ final class SeamCoverage
                     }
                     $stale = false;
                     if ($executed) {
-                        foreach (['pack_sha256' => [$pack['digest'], 'pack_changed'], 'contract_sha256' => [$contract, 'contract_changed']] as $key => [$current, $reason]) {
+                        foreach (['pack_sha256' => [$pack['digest'], 'pack_changed'], 'contract_sha256' => [$contract, 'contract_changed'],
+                            'invariants_sha256' => [$statements, 'invariants_changed']] as $key => [$current, $reason]) {
                             if ($revision[$key] !== $current) {
                                 $this->find('stale_evidence', $id, $reason, $revision[$key], $current);
                                 $stale = true;
