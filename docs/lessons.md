@@ -1,0 +1,64 @@
+# Tuitor lessons for findings and seams
+
+`molly:lesson` names the Tuitor lesson for a Tarpit check, a catalogue seam, or one saved Tarpit finding. Tuitor is a separate command-line tutor that checks lesson work in a directory of the learner's own. Molly points at a lesson. Tuitor teaches it and keeps the learning record.
+
+```bash
+php artisan molly:lesson D
+php artisan molly:lesson MME-6461 --json
+php artisan molly:lesson --revision=REVISION_ID --finding=ATTEMPT_ID:0
+php artisan molly:lesson
+```
+
+Without a subject, the command lists every entry. The `molly_lesson` MCP tool takes `subject`, or `revision`, `finding` and `workspace`, and returns the same JSON as `molly:lesson --json`.
+
+## The lesson map
+
+`resources/tuitor/lessons.json` has one entry for each Tarpit check from A to G and one for each of the 155 seams in `resources/seams/catalogue.json`. An entry lists Tuitor packs as `pack_id@version`. An empty entry means no Tuitor lesson covers that check or seam yet, and the result says `unmapped`. Run `php artisan molly:lesson` to see which entries are mapped.
+
+For each pack, the map records the digest Molly checked it against: the SHA-256 that Tuitor itself computes for a pack version folder, over the SHA-256 of every file in it. The map holds no lesson text, concept, standard, hint or answer. The result names `map.path` and `map.sha256`, so you can tell which map produced it.
+
+## Reading the result
+
+Each subject has `kind` (`tarpit` or `seam`), `id`, `status` (`mapped` or `unmapped`) and `lessons`. Each lesson has the pack ID, version, `checked_digest`, `installed_digest`, `availability`, `reason`, `newer_versions` and `command`:
+
+| `availability` | `reason` | Meaning |
+| --- | --- | --- |
+| `current` | `null` | The local copy of the pack version has the digest Molly checked. |
+| `stale` | `PACK_DIGEST_CHANGED` | The local copy differs from the version Molly checked. Check the mapping against it before you rely on it. |
+| `unavailable` | `PACK_NOT_INSTALLED` | The packs folder has no copy of this pack version. |
+| `unavailable` | `TUITOR_PACKS_NOT_FOUND` | There is no Tuitor packs folder. The command still names the lesson and exits 0. |
+
+`newer_versions` lists higher versions of the same pack found in the folder. Tuitor does not change a published pack version, so a newer version does not make the checked one stale; it means the map can be checked against the newer version too.
+
+`command` is the Tuitor command that opens the lesson, such as `tuitor start design-patterns-03@1`. Tuitor fetches the pack from its published catalog the first time. Run the command in a new, empty directory outside your project: Tuitor writes starter files and its own workspace into the current directory, and those belong nowhere near your protected tests or production code.
+
+## Where Molly looks for Tuitor
+
+Molly reads the folder in `molly.tuitor.packs`, set with `MOLLY_TUITOR_PACKS`. By default it is `$TUITOR_HOME/packs`, or `~/.tuitor/packs` when `TUITOR_HOME` is not set. That is where Tuitor keeps each pack version a learner starts by name, and it keeps a copy only after every file matched the catalog's hashes. A folder you name yourself can hold draft packs: there, `current` means the files match the version Molly checked, not that Tuitor published it.
+
+For each pack the result names, Molly lists the version folders and hashes the files of the mapped version. It never opens a pack file, so it cannot return lesson text or answers.
+
+## Lessons from a finding
+
+`--revision` and `--finding` read the [seam graph](seams.md#seam-graph) for that revision. The finding key is the `key` of a `finding` node, `ATTEMPT_ID:POSITION`. Molly takes the finding's Tarpit code and the catalogue seam that the revision's pack implements, and returns the lessons for both. `--workspace` defaults to the application root.
+
+The `finding` object holds the revision, the key, the code, the seam, the finding's `reference` (`accepted` or `rejected`, as in the graph) and `graph_digest`. It leaves out the finding's problem text, file and line.
+
+## What Molly does not do
+
+- Molly sends nothing and needs no account. No source code leaves the machine, and there is no upload option.
+- Molly records no learning evidence and keeps no mastery flag. A passing Molly check is engineering evidence, not mastery. Tuitor keeps the learner's attempts and hints.
+- Molly does not read Tuitor's approval records. Whether a lesson is published is Tuitor's decision: `tuitor start` with a pack name fetches only published packs.
+- These are not built yet: a scratch exercise made from the finding's own code, locally generated lessons, and recording assistance, hint, retention or transfer evidence.
+
+## Errors
+
+| Code | Meaning |
+| --- | --- |
+| `LESSON_SUBJECT_UNKNOWN` | The subject is not a Tarpit check from A to G or a catalogue seam ID. |
+| `FINDING_UNKNOWN` | The revision's graph has no finding with that key. |
+| `FINDING_CODE_INVALID` | The finding has no Tarpit code from A to G, so no lesson can be chosen. |
+| `INPUT_INVALID` | A subject was combined with a finding, a finding came without its revision, or an unknown field was sent. |
+| `LESSON_MAP_INVALID` | The bundled map does not cover every Tarpit check and catalogue seam exactly once. |
+
+Each error exits 1. With `--json`, the error is printed as `{"error": {...}}` in the shape `molly:seam` uses.
