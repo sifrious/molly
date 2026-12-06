@@ -7,14 +7,17 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use molly_redaction::{DotenvError, EnvPair, Redactor, WorkspaceEnv, read_workspace_env};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 
 pub const CONTRACT: &str = "molly-core/1";
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const LINE_COUNT_CORPUS: &[u8] =
     include_bytes!("../../../resources/parity/line-classifier/expected.json");
+const REDACTION_CORPUS: &[u8] = include_bytes!("../../../resources/parity/redaction/expected.json");
 
 /// A capability the binary serves, and the parity corpus it was built against.
 struct Capability {
@@ -23,11 +26,18 @@ struct Capability {
     corpus_bytes: &'static [u8],
 }
 
-const CAPABILITIES: &[Capability] = &[Capability {
-    id: "clever.line-count",
-    corpus: "resources/parity/line-classifier/expected.json",
-    corpus_bytes: LINE_COUNT_CORPUS,
-}];
+const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "clever.line-count",
+        corpus: "resources/parity/line-classifier/expected.json",
+        corpus_bytes: LINE_COUNT_CORPUS,
+    },
+    Capability {
+        id: "redaction.redact",
+        corpus: "resources/parity/redaction/expected.json",
+        corpus_bytes: REDACTION_CORPUS,
+    },
+];
 
 /// How a call ended; the process exit code follows from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +133,7 @@ pub fn call(request: &[u8]) -> (Status, Value) {
 
     match capability {
         "clever.line-count" => line_count(input),
+        "redaction.redact" => redact(input),
         other => (
             Status::Unsupported,
             result(
@@ -182,6 +193,127 @@ fn line_count(input: &Map<String, Value>) -> (Status, Value) {
             Status::Ok,
             capability,
             json!({"code": counts.code, "comment": counts.comment, "blank": counts.blank}),
+            Value::Null,
+        ),
+    )
+}
+
+/// `redaction.redact`: redact a string, a JSON value or a settings snapshot.
+///
+/// The caller sends the environment pairs PHP would read (`getenv()`, `$_ENV`, `$_SERVER`,
+/// in that order) so the answer does not depend on this process's own environment. A
+/// workspace `.env` that uses a form this port cannot resolve is `unsupported`, so the
+/// caller falls back to PHP rather than getting a weaker redaction.
+fn redact(input: &Map<String, Value>) -> (Status, Value) {
+    let capability = Some("redaction.redact");
+
+    if input.keys().any(|name| {
+        !matches!(
+            name.as_str(),
+            "mode" | "value" | "environment" | "workspace"
+        )
+    }) {
+        return failure(
+            capability,
+            "input_invalid",
+            "Input accepts only mode, value, environment and workspace.",
+        );
+    }
+
+    let mode = input
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+
+    if !matches!(mode, "text" | "value" | "settings") {
+        return failure(
+            capability,
+            "input_invalid",
+            "Input needs a mode of text, value or settings.",
+        );
+    }
+
+    let Some(value) = input.get("value") else {
+        return failure(capability, "input_invalid", "Input needs a value.");
+    };
+
+    let Some(pairs) = input.get("environment").and_then(Value::as_array) else {
+        return failure(
+            capability,
+            "input_invalid",
+            "Input needs an environment array.",
+        );
+    };
+
+    let mut environment: Vec<EnvPair> = Vec::with_capacity(pairs.len());
+
+    for pair in pairs {
+        let name = pair.get("name").and_then(Value::as_str);
+        let value = pair.get("value").and_then(Value::as_str);
+
+        let (Some(name), Some(value)) = (name, value) else {
+            return failure(
+                capability,
+                "input_invalid",
+                "Each environment entry needs a name and a value string.",
+            );
+        };
+
+        environment.push((name.to_owned(), value.as_bytes().to_vec()));
+    }
+
+    let workspace = match input.get("workspace") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) => Some(path.as_str()),
+        Some(_) => {
+            return failure(
+                capability,
+                "input_invalid",
+                "workspace must be a string or null.",
+            );
+        }
+    };
+
+    let workspace_environment = match read_workspace_env(workspace.map(Path::new)) {
+        Ok(environment) => environment,
+        Err(DotenvError::Unsupported(form)) => {
+            return (
+                Status::Unsupported,
+                result(
+                    Status::Unsupported,
+                    capability,
+                    Value::Null,
+                    json!({"code": "dotenv_unsupported", "message": format!("The workspace .env uses {form}, which molly-core does not resolve.")}),
+                ),
+            );
+        }
+        Err(DotenvError::Invalid) => WorkspaceEnv::Invalid,
+    };
+
+    let redactor = Redactor::new(&environment, &workspace_environment);
+
+    let redacted = if mode == "text" {
+        let Some(text) = value.as_str() else {
+            return failure(
+                capability,
+                "input_invalid",
+                "Text mode needs a string value.",
+            );
+        };
+
+        Value::String(String::from_utf8_lossy(&redactor.text(text.as_bytes())).into_owned())
+    } else if mode == "value" {
+        redactor.value(value)
+    } else {
+        redactor.settings(value)
+    };
+
+    (
+        Status::Ok,
+        result(
+            Status::Ok,
+            capability,
+            json!({"value": redacted}),
             Value::Null,
         ),
     )
