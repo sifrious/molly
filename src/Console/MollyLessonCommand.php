@@ -46,6 +46,9 @@ class MollyLessonCommand extends Command
         if ($result['finding'] !== null) {
             $finding = $result['finding'];
             info("Finding {$finding['key']} is Tarpit {$finding['code']}".($finding['seam'] === null ? '.' : " in seam {$finding['seam']}."));
+            if ($finding['snapshot'] === 'rejected') {
+                warning('The seam lesson is unknown: this revision\'s saved snapshot no longer matches its digest, so Molly cannot tell which seam the finding belongs to. Only the Tarpit lesson is listed.');
+            }
         }
         $rows = [];
         foreach ($result['subjects'] as $subject) {

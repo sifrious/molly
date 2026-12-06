@@ -1,6 +1,7 @@
 <?php
 
 use Sifrious\Molly\Lessons\LessonMap;
+use Sifrious\Molly\Seams\SeamError;
 
 function lessonMap(array $overrides = []): array
 {
@@ -65,18 +66,39 @@ it('names every gap, unknown identifier, repeated pack and unused digest in the 
         ->toBe(['tarpit: D must list distinct packs from packs; an empty list means unmapped.']);
 });
 
-it('reads a finding code and the seam its revision is an instance of from a seam graph', function () {
-    $graph = ['nodes' => [
+it('reads a finding code, its graph reference and the seam its revision is an instance of from a seam graph', function () {
+    $graph = ['coverage' => ['revision' => ['snapshot' => 'verified']], 'nodes' => [
         ['id' => 'n1', 'type' => 'revision', 'key' => 'r', 'metadata' => []],
         ['id' => 'n2', 'type' => 'pack', 'key' => 'laravel-framework/controllers', 'metadata' => []],
         ['id' => 'n3', 'type' => 'seam', 'key' => 'MME-6433', 'metadata' => []],
-        ['id' => 'n4', 'type' => 'finding', 'key' => 'run:0', 'metadata' => ['code' => 'D', 'reference' => 'rejected']],
+        ['id' => 'n4', 'type' => 'finding', 'key' => 'run:0', 'metadata' => ['code' => 'D', 'reference' => 'rejected', 'reason' => 'line_invalid']],
     ], 'edges' => [
         ['relation' => 'instance_of', 'from' => 'n1', 'to' => 'n2'],
         ['relation' => 'implements', 'from' => 'n2', 'to' => 'n3'],
     ]];
+    $rejected = [...$graph, 'coverage' => ['revision' => ['snapshot' => 'rejected']], 'edges' => []];
 
-    expect(LessonMap::finding($graph, 'run:0'))->toBe(['code' => 'D', 'seam' => 'MME-6433', 'reference' => 'rejected'])
-        ->and(LessonMap::finding($graph, 'run:1'))->toBeNull()
-        ->and(LessonMap::finding([...$graph, 'edges' => []], 'run:0'))->toBe(['code' => 'D', 'seam' => null, 'reference' => 'rejected']);
+    expect(LessonMap::finding($graph, 'run:0'))->toBe(['code' => 'D', 'seam' => 'MME-6433', 'reference' => 'rejected', 'reason' => 'line_invalid', 'snapshot' => 'verified'])
+        ->and(LessonMap::finding($rejected, 'run:0'))->toBe(['code' => 'D', 'seam' => null, 'reference' => 'rejected', 'reason' => 'line_invalid', 'snapshot' => 'rejected'])
+        ->and(fn () => LessonMap::finding($graph, 'run:1'))->toThrow(SeamError::class, 'FINDING_UNKNOWN');
+});
+
+it('chooses the finding code and its mapped seam, one named subject, or every entry in map order', function () {
+    $finding = fn (?string $code, ?string $seam): array => ['code' => $code, 'seam' => $seam];
+
+    expect(LessonMap::subjects(lessonMap(), null, $finding('D', 'MME-10')))->toBe([['tarpit', 'D'], ['seam', 'MME-10']])
+        ->and(LessonMap::subjects(lessonMap(), null, $finding('D', null)))->toBe([['tarpit', 'D']])
+        ->and(LessonMap::subjects(lessonMap(), null, $finding('D', 'MME-404')))->toBe([['tarpit', 'D']])
+        ->and(LessonMap::subjects(lessonMap(), 'G', null))->toBe([['tarpit', 'G']])
+        ->and(LessonMap::subjects(lessonMap(), 'MME-11', null))->toBe([['seam', 'MME-11']])
+        ->and(LessonMap::subjects(lessonMap(), null, null))->toBe([...array_map(fn (string $code): array => ['tarpit', $code], LessonMap::TARPIT_CODES), ['seam', 'MME-10'], ['seam', 'MME-11']])
+        ->and(fn () => LessonMap::subjects(lessonMap(), null, $finding(null, 'MME-10')))->toThrow(SeamError::class, 'FINDING_CODE_INVALID')
+        ->and(fn () => LessonMap::subjects(lessonMap(), 'MME-404', null))->toThrow(SeamError::class, 'LESSON_SUBJECT_UNKNOWN')
+        ->and(fn () => LessonMap::subjects(lessonMap(), 'd', null))->toThrow(SeamError::class, 'LESSON_SUBJECT_UNKNOWN');
+});
+
+it('names each pack the chosen subjects need once', function () {
+    expect(LessonMap::refs(lessonMap(), [['tarpit', 'D'], ['seam', 'MME-10'], ['seam', 'MME-11']]))->toBe(['first-01@1', 'second-01@2'])
+        ->and(LessonMap::refs(lessonMap(), [['tarpit', 'A']]))->toBe([])
+        ->and(LessonMap::refs(lessonMap(), []))->toBe([]);
 });
