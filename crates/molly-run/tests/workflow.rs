@@ -108,3 +108,45 @@ fn code_is_taken_from_the_first_fence_only() {
     assert_eq!(extract_code("no code here"), None);
     assert_eq!(extract_code("```rust\n\n```"), None);
 }
+
+#[test]
+fn a_stage_with_zero_attempts_is_refused() {
+    let text = workflow_text().replace("max_attempts: 2", "max_attempts: 0");
+
+    assert!(
+        matches!(refused(&text), WorkflowError::Policy(message) if message.contains("max_attempts"))
+    );
+
+    let text = workflow_text().replace("retry_to: verify, max_attempts: 1", "retry_to: verify, max_attempts: 0");
+
+    assert!(
+        matches!(refused(&text), WorkflowError::Policy(message) if message.contains("max_attempts"))
+    );
+}
+
+#[test]
+fn a_zero_context_budget_is_refused() {
+    let text = workflow_text().replace("max_context_tokens: 4096", "max_context_tokens: 0");
+
+    assert!(
+        matches!(refused(&text), WorkflowError::Policy(message) if message.contains("max_context_tokens"))
+    );
+}
+
+#[test]
+fn duplicate_stages_are_refused() {
+    let second_patch = workflow_text().replace(
+        "  - { id: verify, uses: verification.independent }\n",
+        "  - { id: verify, uses: verification.independent }\n  - { id: implement-again, uses: agent.patch, model: \"qwen2.5-coder:7b\" }\n",
+    );
+
+    assert!(
+        matches!(refused(&second_patch), WorkflowError::Policy(message) if message.contains("duplicate"))
+    );
+
+    let same_id = workflow_text().replace("{ id: inspect,", "{ id: verify,");
+
+    assert!(
+        matches!(refused(&same_id), WorkflowError::Policy(message) if message.contains("duplicate"))
+    );
+}

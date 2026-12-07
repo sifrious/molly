@@ -1,0 +1,40 @@
+{
+  "id": "pilot-workflow-zero-attempts",
+  "title": "Refuse a workflow stage with max_attempts: 0",
+  "description": "In load_workflow, any stage whose max_attempts is Some(0) must be refused with WorkflowError::Policy, and the policy message must contain the text `max_attempts` (for example \"max_attempts must be at least 1\"). This applies to every stage, including agent.patch and agent.repair. Stages with no max_attempts stay valid. Keep every existing check unchanged.",
+  "repo": "molly",
+  "symbols": [
+    "load_workflow"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-run/tests/workflow.rs",
+    "protected tests are unchanged",
+    "every existing refusal still works"
+  ],
+  "authorized_files": [
+    "crates/molly-run/src/workflow.rs"
+  ],
+  "protected": [
+    "crates/molly-run/tests/workflow.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-run",
+        "--test",
+        "workflow",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+diff --git a/crates/molly-run/src/workflow.rs b/crates/molly-run/src/workflow.rs
+index 604e2a0..d50b484 100644
+--- a/crates/molly-run/src/workflow.rs
++++ b/crates/molly-run/src/workflow.rs
+@@ -142,6 +142,21 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
+             return policy("agent.patch needs a local model");
+         }
+     }
++    if let Some(stage) = workflow.stage("agent.repair") {
++        if stage.max_attempts == Some(0) {
++            return Err(WorkflowError::Policy("max_attempts must be at least 1".to_string()));
++        }
++    }
++    if let Some(stage) = workflow.stage("graph.retrieve") {
++        if stage.max_attempts == Some(0) {
++            return Err(WorkflowError::Policy("max_attempts must be at least 1".to_string()));
++        }
++    }
++    if let Some(stage) = workflow.stage("evidence.finalize") {
++        if stage.max_attempts == Some(0) {
++            return Err(WorkflowError::Policy("max_attempts must be at least 1".to_string()));
++        }
++    }
+ 
+     Ok(workflow)
+ }
