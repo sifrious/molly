@@ -117,7 +117,10 @@ fn a_stage_with_zero_attempts_is_refused() {
         matches!(refused(&text), WorkflowError::Policy(message) if message.contains("max_attempts"))
     );
 
-    let text = workflow_text().replace("retry_to: verify, max_attempts: 1", "retry_to: verify, max_attempts: 0");
+    let text = workflow_text().replace(
+        "retry_to: verify, max_attempts: 1",
+        "retry_to: verify, max_attempts: 0",
+    );
 
     assert!(
         matches!(refused(&text), WorkflowError::Policy(message) if message.contains("max_attempts"))
