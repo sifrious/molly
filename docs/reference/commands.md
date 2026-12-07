@@ -50,6 +50,7 @@ Paths must be under `app/`, `routes/`, `resources/`, or `tests/`.
 | `molly:setup --agent=amp [--no-login]` | Saves Amp as the agent and connects its MCP client. |
 | `molly:settings` | Shows global settings from `~/.molly/settings.json`. |
 | `molly:settings-set --patch=JSON` | Merges a JSON patch into global settings. |
+| `molly:usage [--cached]` | Shows each coding agent and model provider: plan, quota, reset time, recent usage, cost class (`local`, `subscription`, or `metered`), availability, and freshness, with a local-first suggestion of which one gets the next task. Saves the snapshot under `~/.molly/usage/`; `--cached` shows the last snapshot without measuring. Reads only and never sends a paid request. See [Usage and subscriptions](../settings.md#usage-and-subscriptions). |
 | `molly:project-init [PATH]` | Adds Molly to an existing Laravel project: Composer, `.molly/` and `/storage/molly/` in `.gitignore`, config, migrations, graphs. The project must be in a Git repository whose HEAD commit contains its files; otherwise it fails with `WORKSPACE_NOT_GIT` or `WORKSPACE_REVISION_MISSING` before writing anything. |
 | `molly:project-new [PATH]` | Creates a new Laravel project, commits it with the Git identity already configured, installs Molly, and registers it with source `new`. |
 | `molly:projects` | Lists projects in the shared registry Bloom also reads. |

@@ -336,9 +336,9 @@ struct StatusBadge: View {
     /// Only an explicit pass reads as green. Skipped, not run, and unknown stay neutral.
     private var color: Color {
         switch status?.lowercased() {
-        case "completed", "passed", "pass", "ready", "ok", "approved", "running_ok": return .green
-        case "failed", "fail", "error", "blocked": return .red
-        case "running", "pending", "queued", "claimed": return .orange
+        case "completed", "passed", "pass", "ready", "ok", "approved", "running_ok", "available": return .green
+        case "failed", "fail", "error", "blocked", "exhausted", "unavailable": return .red
+        case "running", "pending", "queued", "claimed", "busy": return .orange
         default: return .secondary
         }
     }
