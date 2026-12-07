@@ -13,6 +13,7 @@
 //! (MME-9524) are not here.
 
 pub mod durable;
+pub mod journal;
 pub mod runid;
 pub mod workflow;
 
@@ -22,6 +23,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms};
+use journal::{Command as Step, Journal};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
 use serde::Deserialize;
@@ -361,9 +363,14 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     }
     let store = Store::open(&state_dir).map_err(io("state"))?;
 
-    // A concluded run is a receipt: replaying it changes nothing.
+    // A concluded run is a receipt: replaying it changes nothing. If a journal is
+    // present it is still verified, so tampering is caught on replay as well as resume.
     if let Some(state) = store.state() {
         if state["concluded"] == true {
+            let journal = store.dir.join("journal.jsonl");
+            if journal.is_file() {
+                Journal::verify(&journal).map_err(io("journal"))?;
+            }
             return summary_from(&state["result"], &store, &options.evidence_root, true);
         }
         if state["task_sha256"] != sha256_hex(&task_bytes).as_str()
@@ -379,6 +386,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
     let epoch = lease.epoch;
     let mut log = Checkpoints::open(&store, epoch).map_err(io("checkpoints"))?;
+    let mut journal = Journal::open(&store, epoch, &run_id).map_err(io("journal"))?;
     let resumed = !matches!(previous, Previous::None);
     let checkpoint = |log: &mut Checkpoints, kind: &str, data: Value| {
         log.append(kind, &data).map_err(io("checkpoint"))
@@ -435,6 +443,16 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 json!({"lease": lease.public(), "previous_epoch": epoch, "previous_holder": holder, "expired_at_ms": expired_at_ms, "attempt": state["attempt"]}),
             )?;
         }
+    }
+
+    // Receipts are projections of the journal: rebuild any that are missing or differ.
+    let rebuilt = journal.project_all().map_err(io("receipts"))?;
+    if !rebuilt.is_empty() {
+        checkpoint(
+            &mut log,
+            "receipts.rebuilt_from_journal",
+            json!({"receipts": rebuilt}),
+        )?;
     }
 
     state["lease"] = lease.public();
@@ -536,16 +554,21 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         };
         let text = prompt(&task, &pack, failure.as_deref());
         let prompt_sha = sha256_hex(text.as_bytes());
-        let key = sha256_hex(format!("{run_id}|{attempts}|{prompt_sha}").as_bytes());
-        let name = format!("model-{attempts:03}");
+        let command = Step::ModelRequest {
+            attempt: attempts,
+            stage: stage.to_owned(),
+            prompt_sha256: prompt_sha.clone(),
+        };
+        let key = command.key(&run_id);
 
         // Requests a crashed holder sent but never got a receipt for were still sent.
-        for (_, interrupted) in store.receipts(&format!("interrupted-{attempts:03}-")) {
+        // The journal remembers them.
+        for interrupted in journal.interrupted(attempts) {
             requests.push(interrupted);
         }
 
-        let receipt = match store.receipt(&name) {
-            Some(receipt) if receipt["key"] == key.as_str() => {
+        let receipt = match journal.result(&command).cloned() {
+            Some(receipt) => {
                 checkpoint(
                     &mut log,
                     "model.receipt_reused",
@@ -556,26 +579,12 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             _ => {
                 // A request an earlier holder sent without writing a receipt was still
                 // sent: account for it once, then send it again.
-                let mut lost_epochs: Vec<u64> = log
-                    .all()
-                    .iter()
-                    .filter(|line| {
-                        line["event"] == "model.requested" && line["data"]["key"] == key.as_str()
-                    })
-                    .filter_map(|line| line["epoch"].as_u64())
-                    .filter(|sent| *sent < epoch)
-                    .collect();
-                lost_epochs.dedup();
-                for lost in lost_epochs {
-                    let interrupted = format!("interrupted-{attempts:03}-e{lost}");
-                    if store.receipt(&interrupted).is_some() {
-                        continue;
-                    }
+                for lost in journal.lost_epochs(&command) {
                     let record = json!({"attempt": attempts, "stage": stage, "model": model, "prompt_sha256": prompt_sha, "outcome": "interrupted", "verdict": "NOT_RUN", "epoch": lost, "note": "Sent before the holder was killed; the reply was lost, so the request is sent again."});
                     lease.check().map_err(RunError::Lease)?;
-                    store
-                        .put_receipt(&interrupted, &record)
-                        .map_err(io("receipt"))?;
+                    journal
+                        .interrupt(&command, lost, &record)
+                        .map_err(io("journal"))?;
                     checkpoint(
                         &mut log,
                         "model.request_interrupted",
@@ -585,6 +594,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 }
 
                 lease.check().map_err(RunError::Lease)?;
+                journal.begin(&command).map_err(io("journal"))?;
                 checkpoint(
                     &mut log,
                     "model.requested",
@@ -607,7 +617,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 receipt["request_ms"] = json!(elapsed_ms(request_started));
                 // Fence: a holder that lost its lease must not record a receipt.
                 lease.check().map_err(RunError::Lease)?;
-                store.put_receipt(&name, &receipt).map_err(io("receipt"))?;
+                journal
+                    .complete(&command, &receipt)
+                    .map_err(io("journal"))?;
                 checkpoint(
                     &mut log,
                     "model.receipt",
@@ -655,9 +667,12 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             json!({"attempt": attempts, "diff_sha256": diff_sha}),
         )?;
 
-        let verify_name = format!("verify-{attempts:03}");
-        let verification = match store.receipt(&verify_name) {
-            Some(receipt) if receipt["diff_sha256"] == diff_sha.as_str() => {
+        let verify_command = Step::Verify {
+            attempt: attempts,
+            diff_sha256: diff_sha.clone(),
+        };
+        let verification = match journal.result(&verify_command).cloned() {
+            Some(receipt) => {
                 checkpoint(
                     &mut log,
                     "verification.reused",
@@ -667,6 +682,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             }
             _ => {
                 lease.check().map_err(RunError::Lease)?;
+                journal.begin(&verify_command).map_err(io("journal"))?;
                 checkpoint(
                     &mut log,
                     "verification.started",
@@ -684,9 +700,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                     call_verifier(options, &trusted, &base, &store.dir.join("task.json"), &out);
                 let receipt = json!({"attempt": attempts, "diff_sha256": diff_sha, "diff": diff, "verdict": outcome, "epoch": epoch});
                 lease.check().map_err(RunError::Lease)?;
-                store
-                    .put_receipt(&verify_name, &receipt)
-                    .map_err(io("receipt"))?;
+                journal
+                    .complete(&verify_command, &receipt)
+                    .map_err(io("journal"))?;
                 checkpoint(
                     &mut log,
                     "verification.verdict",
@@ -840,9 +856,10 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     write_manifest(&evidence)?;
 
     lease.check().map_err(RunError::Lease)?;
-    store
-        .put_receipt("finalize", &summary)
-        .map_err(io("receipt"))?;
+    journal.begin(&Step::Conclude).map_err(io("journal"))?;
+    journal
+        .complete(&Step::Conclude, &summary)
+        .map_err(io("journal"))?;
     state["status"] = json!(match outcome.as_str() {
         "PASS" => "succeeded",
         "REVIEW_REQUIRED" => "needs_input",
@@ -948,14 +965,14 @@ fn is_write_atomic_tmp(name: &str) -> bool {
 /// - empty (or only leftover temp files), for a new named start;
 /// - `run.json` plus only a run's own files, for resume;
 /// - the files a starter writes before `run.json` (`receipts/`, `work/`, the lease,
-///   checkpoints), so a second process in a start race reaches `already_leased`
-///   instead of "holds no run".
+///   checkpoints, journal), so a second process in a start race reaches
+///   `already_leased` instead of "holds no run".
 ///
 /// Refused: a directory that holds only `task.json` and/or `workflow.yaml` (or any
 /// other mix that is not a run and not a start in flight), so those files are not
 /// overwritten.
 fn is_a_run_directory(dir: &Path) -> bool {
-    const KEPT: [&str; 8] = [
+    const KEPT: [&str; 9] = [
         "run.json",
         "checkpoints.jsonl",
         "lease.json",
@@ -964,14 +981,17 @@ fn is_a_run_directory(dir: &Path) -> bool {
         "work",
         "task.json",
         "workflow.yaml",
+        "journal.jsonl",
     ];
-    // Created by Store::open / Lease::acquire / Checkpoints::open before run.json.
-    const IN_FLIGHT: [&str; 5] = [
+    // Created by Store::open / Lease::acquire / Checkpoints::open / the journal
+    // before run.json.
+    const IN_FLIGHT: [&str; 6] = [
         "receipts",
         "work",
         "lease.json",
         "lease.lock",
         "checkpoints.jsonl",
+        "journal.jsonl",
     ];
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
