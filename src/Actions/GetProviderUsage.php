@@ -38,7 +38,7 @@ final class GetProviderUsage
         try {
             return $this->measure($cached, $now);
         } catch (Throwable $exception) {
-            throw new \RuntimeException($this->scrubber()->text($exception->getMessage()), 0, $exception);
+            throw new \RuntimeException($this->scrubber()->errorText($exception->getMessage()), 0, $exception);
         }
     }
 
