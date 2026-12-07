@@ -1,0 +1,231 @@
+//! Run ids and the directories made from them.
+//!
+//! A run id names a directory under the state root and one under the evidence root, so it
+//! is a path component and must never be able to leave its root. The task file is an
+//! input to the loop, so a task `id` is untrusted too: it is turned into a run id here,
+//! not joined into a path as it is.
+//!
+//! Three layers, so one mistake does not open a hole:
+//! 1. An explicit or derived run id must be 1 to 100 characters of `a-z`, `0-9` and `-`.
+//! 2. A task id that looks like a path (a separator, a leading dot, a NUL) is refused,
+//!    rather than quietly rewritten into something that names a different directory.
+//! 3. The directory is created directly under the canonical root, a symlink is refused,
+//!    and its canonical parent is checked to be that root.
+
+use std::path::{Path, PathBuf};
+
+use molly_verify::sha256_hex;
+
+use crate::RunError;
+
+const MAX_RUN_ID: usize = 100;
+/// Room for `-` and a 12 character hash after the task id part.
+const MAX_TASK_PART: usize = 60;
+
+fn refuse(message: impl Into<String>) -> RunError {
+    RunError::Task(message.into())
+}
+
+/// Check a run id (explicit or derived). Returns it unchanged when it is acceptable.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] when it is empty, longer than 100 characters, or has a
+/// character outside `a-z`, `0-9` and `-`.
+pub fn valid(id: &str) -> Result<String, RunError> {
+    let ok = !id.is_empty()
+        && id.len() <= MAX_RUN_ID
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+
+    if ok {
+        Ok(id.to_owned())
+    } else {
+        Err(refuse(
+            "A run id is 1 to 100 characters of a-z, 0-9 and '-'.",
+        ))
+    }
+}
+
+/// Derive a run id from a task id and a nonce. The result always passes [`valid`].
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] when the task id looks like a path: it contains `/`, `\`
+/// or a NUL byte, or starts with a dot. Those are refused, not rewritten, because a
+/// rewritten `../victim/` would still be an attempt to name another directory.
+pub fn derive(task_id: &str, nonce: &str) -> Result<String, RunError> {
+    if task_id.contains(['/', '\\', '\0']) || task_id.starts_with('.') {
+        return Err(refuse(
+            "A task id must not contain a path separator or start with a dot.",
+        ));
+    }
+
+    let mut part = String::new();
+    for character in task_id.chars() {
+        let mapped = if character.is_ascii_alphanumeric() {
+            character.to_ascii_lowercase()
+        } else {
+            '-'
+        };
+        if mapped == '-' && (part.is_empty() || part.ends_with('-')) {
+            continue;
+        }
+        part.push(mapped);
+    }
+    part.truncate(MAX_TASK_PART);
+    let part = part.trim_end_matches('-');
+    let part = if part.is_empty() { "task" } else { part };
+    let hash = sha256_hex(nonce.as_bytes());
+
+    valid(&format!("{part}-{}", hash.get(..12).unwrap_or("run")))
+}
+
+/// Make `<root>/<id>` and prove it is directly under `root`.
+///
+/// `allow_existing` is for an intended resume only. Without it, a directory that already
+/// exists is refused, so a derived id can never write into somebody else's directory.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] for an invalid id, a symlink, an existing directory when
+/// `allow_existing` is false, or a result that is not directly under the root, and
+/// [`RunError::Io`] when the directory cannot be made.
+pub fn create_contained(root: &Path, id: &str, allow_existing: bool) -> Result<PathBuf, RunError> {
+    let id = valid(id)?;
+    std::fs::create_dir_all(root).map_err(|error| RunError::Io(format!("mkdir root: {error}")))?;
+    let real_root = root
+        .canonicalize()
+        .map_err(|error| RunError::Io(format!("root: {error}")))?;
+    let dir = real_root.join(&id);
+
+    match std::fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err(refuse("A run directory must not be a symlink."));
+        }
+        Ok(metadata) if !metadata.is_dir() => {
+            return Err(refuse("A run directory path is taken by a file."));
+        }
+        Ok(_) if !allow_existing => {
+            return Err(refuse(
+                "That run directory already exists; refusing to write into it.",
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&dir)
+                .map_err(|error| RunError::Io(format!("mkdir run directory: {error}")))?;
+        }
+        Err(error) => return Err(RunError::Io(format!("run directory: {error}"))),
+    }
+
+    let real = dir
+        .canonicalize()
+        .map_err(|error| RunError::Io(format!("run directory: {error}")))?;
+    if real.parent() != Some(real_root.as_path()) {
+        return Err(refuse("A run directory must be directly under its root."));
+    }
+
+    Ok(root.join(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        std::env::temp_dir().join(format!(
+            "molly-runid-{label}-{}-{nanos}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn a_derived_id_is_always_valid() {
+        for task_id in [
+            "m1-fix-add",
+            "Fix Add!",
+            "UPPER_case",
+            "  ",
+            "é",
+            &"x".repeat(500),
+        ] {
+            let id = derive(task_id, "nonce").expect("derives");
+            assert_eq!(valid(&id).expect("valid"), id, "{task_id:?}");
+            assert!(id.len() <= MAX_RUN_ID);
+        }
+        assert!(derive("Fix Add!", "n").expect("ok").starts_with("fix-add-"));
+        assert!(derive("  ", "n").expect("ok").starts_with("task-"));
+    }
+
+    #[test]
+    fn path_like_task_ids_are_refused() {
+        for task_id in [
+            "../x",
+            "a/b",
+            "trailing/",
+            "../victim/",
+            "..",
+            ".hidden",
+            "/abs",
+            "a\\b",
+            "a\0b",
+        ] {
+            assert!(derive(task_id, "nonce").is_err(), "{task_id:?}");
+        }
+    }
+
+    #[test]
+    fn explicit_ids_follow_the_same_rule() {
+        for id in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "UPPER",
+            "x y",
+            "a\nb",
+            &"a".repeat(101),
+        ] {
+            assert!(valid(id).is_err(), "{id:?}");
+        }
+        assert!(valid("run-1").is_ok());
+    }
+
+    #[test]
+    fn a_directory_is_made_directly_under_the_root_and_not_reused() {
+        let root = temp("make");
+        let dir = create_contained(&root, "run-1", false).expect("created");
+        assert!(dir.is_dir());
+        assert_eq!(dir.parent(), Some(root.as_path()));
+        assert!(create_contained(&root, "run-1", false).is_err(), "no reuse");
+        assert!(
+            create_contained(&root, "run-1", true).is_ok(),
+            "resume is allowed"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_run_directory_is_refused_even_when_resuming() {
+        let root = temp("link");
+        let elsewhere = temp("link-target");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::create_dir_all(&elsewhere).expect("target");
+        std::os::unix::fs::symlink(&elsewhere, root.join("run-1")).expect("symlink");
+        assert!(create_contained(&root, "run-1", true).is_err());
+        assert!(create_contained(&root, "run-1", false).is_err());
+        assert_eq!(std::fs::read_dir(&elsewhere).expect("dir").count(), 0);
+    }
+
+    #[test]
+    fn an_invalid_id_creates_nothing() {
+        let root = temp("invalid");
+        assert!(create_contained(&root, "../x", false).is_err());
+        assert!(!root.exists() || std::fs::read_dir(&root).expect("dir").count() == 0);
+    }
+}
