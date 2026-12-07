@@ -32,7 +32,7 @@
     {
       "check": "fresh_workspace",
       "result": "pass",
-      "detail": "/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89212-1796599380567061000/workspace"
+      "detail": "<workspace>"
     },
     {
       "check": "apply",
@@ -64,7 +64,7 @@
       "stdout_sha256": "fc9db792cda815b72415de2a598370f0ed92010a71b31a251b576d65c7c4f3e1",
       "stderr_sha256": "840917acba92f8d248bbda39abe12407a1ded5779ced4070e9ed265b15095a03",
       "stdout_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 3 tests\ntest word_count_of_blank_text_is_zero ... ok\ntest word_count_splits_on_any_whitespace ... ok\ntest capitalize_uppercases_the_first_character ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
-      "stderr_tail": "   Compiling m1words v0.1.0 (/private/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89212-1796599380567061000/workspace)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s\n     Running unittests src/lib.rs (/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89212-1796599380567061000/target/debug/build/m1words/930b7c0b14bde7af/out/m1words-930b7c0b14bde7af)\n     Running tests/words.rs (/var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/molly-verify-89212-1796599380567061000/target/debug/build/m1words/c8137131d53cef47/out/words-c8137131d53cef47)\n   Doc-tests m1words\n"
+      "stderr_tail": "   Compiling m1words v0.1.0 (<workspace>)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s\n     Running unittests src/lib.rs (<verifier scratch>/target/debug/build/m1words/930b7c0b14bde7af/out/m1words-930b7c0b14bde7af)\n     Running tests/words.rs (<verifier scratch>/target/debug/build/m1words/c8137131d53cef47/out/words-c8137131d53cef47)\n   Doc-tests m1words\n"
     }
   ]
 }
