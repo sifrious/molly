@@ -73,7 +73,7 @@ molly-core run --task <pilot>/<task>/task.json \
   --workflow <pilot>/workflow.yaml --evidence <pilot>/evidence
 ```
 
-Copy `crates/molly-run/fixtures/m1/workflow.yaml` and raise `max_context_tokens` if the file and tests need it. The command prints one JSON line: `run_id`, `verdict`, `evidence`, `attempts`, `failed_attempts`, `model_requests`, tokens and `wall_ms`. Exit codes are 0 for `PASS`, 1 for `FAIL` and 3 for anything else.
+Copy `crates/molly-run/fixtures/m1/workflow.yaml` and raise `max_context_tokens` if the file and tests need it. The command prints one JSON line: `run_id`, `verdict`, `evidence`, `attempts`, `failed_attempts`, `model_requests`, tokens and `wall_ms`. Exit codes are 0 for `PASS`, 1 for `FAIL`, 2 for a usage error (for example a missing flag), and 3 for any other verdict (`NOT_RUN` or `REVIEW_REQUIRED`).
 
 On a shared machine, keep `-j 2` and `--test-threads=2` in the verification command and check memory before you start.
 
