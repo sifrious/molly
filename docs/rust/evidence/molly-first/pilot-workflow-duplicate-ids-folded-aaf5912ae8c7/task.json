@@ -1,0 +1,40 @@
+{
+  "id": "pilot-workflow-duplicate-ids-folded",
+  "title": "Compare stage ids without case or surrounding space",
+  "description": "In load_workflow, two stages whose ids differ only by letter case or surrounding whitespace are duplicates and must be refused with WorkflowError::Policy. The policy message must contain the word `duplicate`. Examples: id Inspect next to id inspect; id \"inspect \" (trailing space, quoted in YAML) next to id inspect. Keep the existing exact-match refusal, and keep every other check unchanged. Do not change how stage `uses` types are compared.",
+  "repo": "molly",
+  "symbols": [
+    "load_workflow"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-run/tests/workflow.rs",
+    "protected tests are unchanged",
+    "ids that differ only by case or surrounding space are refused"
+  ],
+  "authorized_files": [
+    "crates/molly-run/src/workflow.rs"
+  ],
+  "protected": [
+    "crates/molly-run/tests/workflow.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-run",
+        "--test",
+        "workflow",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

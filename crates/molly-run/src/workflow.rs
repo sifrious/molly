@@ -159,7 +159,8 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     // Check for duplicate stage IDs
     let mut seen_ids = std::collections::HashSet::new();
     for stage in &workflow.stages {
-        if !seen_ids.insert(&stage.id) {
+        let normalized_id = stage.id.trim().to_lowercase();
+        if !seen_ids.insert(normalized_id) {
             return Err(WorkflowError::Policy(format!(
                 "duplicate stage id {}",
                 stage.id
