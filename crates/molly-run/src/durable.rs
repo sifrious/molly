@@ -110,7 +110,15 @@ pub(crate) fn read_existing_regular(path: &Path) -> std::io::Result<Option<Strin
     }
 }
 
-pub(crate) fn refuse_if_over_size(path: &Path, cap: u64, what: &str) -> std::io::Result<()> {
+/// Refuse when the file is already over `cap`, or when writing `adding` more
+/// bytes would put it over `cap`. `adding` is 0 for open/verify, so a file of
+/// exactly `cap` bytes can still be read and replayed.
+pub(crate) fn refuse_if_over_size(
+    path: &Path,
+    cap: u64,
+    adding: u64,
+    what: &str,
+) -> std::io::Result<()> {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return Ok(());
     };
@@ -120,13 +128,31 @@ pub(crate) fn refuse_if_over_size(path: &Path, cap: u64, what: &str) -> std::io:
             format!("{what} is a symlink; refusing to follow it"),
         ));
     }
-    if meta.len() > cap {
+    if meta.len() > cap || meta.len().saturating_add(adding) > cap {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!("{what} is over {cap} bytes; refusing to open or append"),
         ));
     }
     Ok(())
+}
+
+/// Create `path` as a real directory, or use it if it already is one. A symlink
+/// is refused so receipts or work cannot be pointed outside the run directory.
+pub(crate) fn ensure_real_dir(path: &Path, what: &str) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir_all(path),
+        Err(error) => Err(error),
+        Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{what} is a symlink; refusing to follow it"),
+        )),
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{what} is not a directory"),
+        )),
+    }
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -160,8 +186,8 @@ impl Store {
     ///
     /// Returns the I/O error when the directories cannot be created.
     pub fn open(dir: &Path) -> std::io::Result<Self> {
-        std::fs::create_dir_all(dir.join("receipts"))?;
-        std::fs::create_dir_all(dir.join("work"))?;
+        ensure_real_dir(&dir.join("receipts"), "receipts")?;
+        ensure_real_dir(&dir.join("work"), "work")?;
 
         Ok(Self {
             dir: dir.to_path_buf(),
@@ -231,6 +257,7 @@ impl Store {
                 format!("receipt name {name:?} is not a plain file name"),
             ));
         }
+        ensure_real_dir(&self.dir.join("receipts"), "receipts")?;
         write_atomic(
             &self.dir.join("receipts").join(format!("{name}.json")),
             &serde_json::to_vec_pretty(receipt).unwrap_or_default(),
@@ -274,7 +301,7 @@ impl Checkpoints {
     /// Returns the I/O error when the log cannot be read or opened.
     pub fn open(store: &Store, epoch: u64) -> std::io::Result<Self> {
         let path = store.dir.join("checkpoints.jsonl");
-        refuse_if_over_size(&path, CHECKPOINTS_MAX_BYTES, "checkpoints.jsonl")?;
+        refuse_if_over_size(&path, CHECKPOINTS_MAX_BYTES, 0, "checkpoints.jsonl")?;
         let text = read_existing_regular(&path)?.unwrap_or_default();
 
         // Only the last line can be torn by a crash: a write that never finished has no
@@ -328,7 +355,6 @@ impl Checkpoints {
     ///
     /// Returns the I/O error when the line cannot be written or synced.
     pub fn append(&mut self, kind: &str, data: &Value) -> std::io::Result<()> {
-        refuse_if_over_size(&self.path, CHECKPOINTS_MAX_BYTES, "checkpoints.jsonl")?;
         let line = json!({
             "seq": self.seq,
             "epoch": self.epoch,
@@ -336,6 +362,13 @@ impl Checkpoints {
             "event": kind,
             "data": data,
         });
+        let adding = u64::try_from(line.to_string().len().saturating_add(1)).unwrap_or(u64::MAX);
+        refuse_if_over_size(
+            &self.path,
+            CHECKPOINTS_MAX_BYTES,
+            adding,
+            "checkpoints.jsonl",
+        )?;
         self.file.write_all(format!("{line}\n").as_bytes())?;
         self.file.sync_data()?;
         self.seq += 1;
@@ -490,8 +523,9 @@ where
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 // This section only reads or writes lease.json, a few milliseconds.
-                // A lock older than one second is a killed holder, not a live one.
-                // (The previous ten-second window stalled a waiter for about 11s.)
+                // A lock older than four seconds is a killed holder, not a live one.
+                // (The previous ten-second window stalled a waiter for about 11s;
+                // one second made a paused holder's lock 10x easier to steal.)
                 if lock_is_stale(&lock) {
                     let _ = std::fs::remove_file(&lock);
                 } else if now_ms().saturating_sub(started) > 15_000 {
@@ -515,7 +549,7 @@ fn lock_is_stale(lock: &Path) -> bool {
         .and_then(|meta| meta.modified())
         .ok()
         .and_then(|modified| modified.elapsed().ok())
-        .is_some_and(|age| age > Duration::from_secs(1))
+        .is_some_and(|age| age > Duration::from_secs(4))
 }
 
 fn unpredictable_token() -> String {
@@ -968,16 +1002,20 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_lock_is_taken_in_about_one_second_not_ten() {
+    fn a_stale_lock_is_taken_in_about_four_seconds_not_ten() {
         let dir = dir("stale-lock");
-        // A leftover lock with a current mtime is stale after one second, not ten.
+        // A leftover lock with a current mtime is stale after four seconds, not ten.
         std::fs::write(dir.join("lease.lock"), "leftover\n").expect("lock");
         let started = std::time::Instant::now();
         let (lease, _) = Lease::acquire(&dir, "r", 1_000).expect("took stale lock");
         let elapsed = started.elapsed();
         assert!(
-            elapsed < Duration::from_secs(2),
-            "stale lock took {elapsed:?}, expected well under 2s"
+            elapsed < Duration::from_secs(7),
+            "stale lock took {elapsed:?}, expected well under the old 11s"
+        );
+        assert!(
+            elapsed >= Duration::from_secs(3),
+            "stale lock took {elapsed:?}, expected the 4s threshold to be waited out"
         );
         assert_eq!(lease.epoch, 1);
     }
@@ -1020,7 +1058,36 @@ mod tests {
         let dir = dir("checkpoint-cap");
         let path = dir.join("checkpoints.jsonl");
         std::fs::write(&path, vec![b'x'; 64]).expect("write");
-        let error = refuse_if_over_size(&path, 32, "checkpoints.jsonl").expect_err("cap");
+        let error = refuse_if_over_size(&path, 32, 0, "checkpoints.jsonl").expect_err("cap");
         assert!(error.to_string().contains("over 32 bytes"), "{error}");
+        std::fs::write(&path, vec![b"x"[0]; 32]).expect("exact");
+        refuse_if_over_size(&path, 32, 0, "checkpoints.jsonl").expect("exact cap still opens");
+        let error = refuse_if_over_size(&path, 32, 1, "checkpoints.jsonl").expect_err("append");
+        assert!(error.to_string().contains("over 32 bytes"), "{error}");
+        assert_eq!(std::fs::read(&path).expect("untouched").len(), 32);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_receipts_or_work_dir_is_refused() {
+        let receipts_dir = dir("symlink-dirs");
+        let outside = receipts_dir.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, receipts_dir.join("receipts")).expect("symlink");
+        let error = Store::open(&receipts_dir).expect_err("receipts");
+        assert!(error.to_string().contains("symlink"), "{error}");
+        assert!(
+            std::fs::read_dir(&outside)
+                .expect("outside")
+                .next()
+                .is_none(),
+            "outside must stay empty"
+        );
+        let work_dir = dir("symlink-work");
+        let outside = work_dir.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, work_dir.join("work")).expect("symlink");
+        let error = Store::open(&work_dir).expect_err("work");
+        assert!(error.to_string().contains("symlink"), "{error}");
     }
 }

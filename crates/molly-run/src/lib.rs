@@ -24,7 +24,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms, write_atomic};
+use durable::{
+    Checkpoints, Lease, LeaseError, Previous, Store, ensure_real_dir, now_ms, write_atomic,
+};
 use journal::{Command as Step, Journal, JournalWriteError};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
@@ -320,6 +322,42 @@ pub fn extract_code(reply: &str) -> Option<String> {
     (!code.trim().is_empty()).then_some(code)
 }
 
+/// Releases the lease on drop unless it was already released or is no longer ours,
+/// so a cap refusal (or any other mid-run error) does not hold the lease until TTL.
+struct HeldLease {
+    inner: Option<Lease>,
+}
+
+impl HeldLease {
+    fn new(lease: Lease) -> Self {
+        Self { inner: Some(lease) }
+    }
+
+    fn release(&mut self) -> Result<(), LeaseError> {
+        match self.inner.take() {
+            Some(lease) => lease.release(),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::ops::Deref for HeldLease {
+    type Target = Lease;
+    fn deref(&self) -> &Lease {
+        self.inner.as_ref().expect("lease already released")
+    }
+}
+
+impl Drop for HeldLease {
+    fn drop(&mut self) {
+        if let Some(lease) = self.inner.take() {
+            if lease.check().is_ok() {
+                let _ = lease.release();
+            }
+        }
+    }
+}
+
 /// Run a task end to end, durably. A run with an existing state directory resumes:
 /// work that has a receipt is reused, an expired lease is reclaimed, and a run that
 /// already concluded returns its stored summary without doing anything.
@@ -428,6 +466,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
 
     let (lease, previous) =
         Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
+    let mut lease = HeldLease::new(lease);
     let epoch = lease.epoch;
     let mut log = Checkpoints::open(&store, epoch).map_err(io("checkpoints"))?;
     let mut journal =
@@ -526,6 +565,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let base = state["base"].as_str().unwrap_or_default().to_owned();
 
     // Every epoch works in a fresh candidate worktree, so a crash mid-write cannot leak.
+    ensure_real_dir(&store.dir.join("work"), "work").map_err(io("work"))?;
     let candidate = store.dir.join("work").join(format!("candidate-e{epoch}"));
     if !candidate.is_dir() {
         git(
@@ -642,10 +682,17 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 let mut receipt = json!({"key": key, "attempt": attempts, "stage": stage, "model": model, "prompt_sha256": prompt_sha, "epoch": epoch});
                 match ollama(&options.ollama_url, &model, &text) {
                     Ok(reply) => {
-                        receipt["response"] = reply["response"].clone();
-                        receipt["prompt_tokens"] = reply["prompt_eval_count"].clone();
-                        receipt["completion_tokens"] = reply["eval_count"].clone();
-                        receipt["total_duration_ns"] = reply["total_duration"].clone();
+                        const MODEL_REPLY_MAX_BYTES: usize = 4 * 1024 * 1024;
+                        let response = reply["response"].as_str().unwrap_or_default();
+                        if response.len() > MODEL_REPLY_MAX_BYTES {
+                            receipt["error"] =
+                                json!(format!("model reply is over {MODEL_REPLY_MAX_BYTES} bytes"));
+                        } else {
+                            receipt["response"] = reply["response"].clone();
+                            receipt["prompt_tokens"] = reply["prompt_eval_count"].clone();
+                            receipt["completion_tokens"] = reply["eval_count"].clone();
+                            receipt["total_duration_ns"] = reply["total_duration"].clone();
+                        }
                     }
                     Err(error) => {
                         receipt["error"] =
@@ -1007,9 +1054,10 @@ fn initial_run_state(run_id: &str, task_bytes: &[u8], workflow_bytes: &[u8]) -> 
     })
 }
 
-/// A leftover from [`durable::write_atomic`]: a regular file named `.{name}.{pid}.tmp`.
-/// Directories (even `.sub.tmp`) and other `.*.tmp` names are not leftovers.
-fn is_write_atomic_tmp(dir: &Path, name: &str) -> bool {
+/// A leftover from [`durable::write_atomic`]: a name of the form `.{name}.{pid}.tmp`
+/// with no path separator. Directories (even `.sub.tmp`) and other `.*.tmp` names
+/// are not leftovers.
+fn is_write_atomic_tmp_name(name: &str) -> bool {
     let Some(stem) = name
         .strip_prefix('.')
         .and_then(|name| name.strip_suffix(".tmp"))
@@ -1019,20 +1067,12 @@ fn is_write_atomic_tmp(dir: &Path, name: &str) -> bool {
     let Some((file, pid)) = stem.rsplit_once('.') else {
         return false;
     };
-    if file.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
-        return false;
-    }
-    if name
-        .as_bytes()
-        .iter()
-        .any(|byte| *byte == b'/' || *byte == 0x5c)
-    {
-        return false;
-    }
-    match std::fs::symlink_metadata(dir.join(name)) {
-        Ok(metadata) => metadata.is_file(),
-        Err(_) => false,
-    }
+    !file.is_empty()
+        && pid.bytes().all(|byte| byte.is_ascii_digit())
+        && !name
+            .as_bytes()
+            .iter()
+            .any(|byte| *byte == b'/' || *byte == 0x5c)
 }
 
 /// A directory may be used with `--run-id` only if it is a run, not a coincidence
@@ -1048,24 +1088,13 @@ fn is_write_atomic_tmp(dir: &Path, name: &str) -> bool {
 /// Leftover `write_atomic` temp files (`.{name}.{pid}.tmp` regular files) do not
 /// block a start or resume: a starter mid-claim of `run.json` must still reach
 /// `already_leased`, not "holds no run". A `.*.tmp` directory is not a leftover.
+/// The decision is made in one pass. A matching temp that vanishes mid-check
+/// (renamed to `run.json`) is treated as in-flight, and `run.json` is re-checked
+/// before the directory is refused.
 ///
 /// Refused: any mix without `run.json`, including `{task.json, work/}` and a
-/// tmp-only directory, so those files are not overwritten and junk is not adopted.
-fn tmp_files_are_fresh(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    entries.filter_map(Result::ok).any(|entry| {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        is_write_atomic_tmp(dir, &name)
-            && std::fs::metadata(dir.join(&name))
-                .and_then(|meta| meta.modified())
-                .ok()
-                .and_then(|modified| modified.elapsed().ok())
-                .is_some_and(|age| age <= Duration::from_secs(1))
-    })
-}
-
+/// tmp-only directory of stale leftovers, so those files are not overwritten and
+/// junk is not adopted.
 fn is_a_run_directory(dir: &Path) -> bool {
     const KEPT: [&str; 9] = [
         "run.json",
@@ -1091,23 +1120,52 @@ fn is_a_run_directory(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
-    let mut leftover_tmp = false;
+    let mut in_flight_tmp = false;
+    let mut saw_tmp = false;
     let mut names = Vec::new();
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if is_write_atomic_tmp(dir, &name) {
-            leftover_tmp = true;
+        if !is_write_atomic_tmp_name(&name) {
+            names.push(name);
             continue;
         }
-        names.push(name);
+        saw_tmp = true;
+        match std::fs::symlink_metadata(dir.join(&name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // The starter renamed the temp to run.json between listing and the stat.
+                in_flight_tmp = true;
+            }
+            Err(_) => {}
+            Ok(meta) if !meta.is_file() => names.push(name),
+            Ok(meta) => {
+                let fresh = meta
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.elapsed().ok())
+                    .is_some_and(|age| age <= Duration::from_secs(1));
+                if fresh {
+                    in_flight_tmp = true;
+                } else {
+                    // stale leftover; ignored unless this is the only content
+                }
+            }
+        }
+    }
+    let has_run_json = names.iter().any(|name| name == "run.json")
+        || match std::fs::symlink_metadata(dir.join("run.json")) {
+            Ok(meta) => meta.is_file(),
+            Err(_) => false,
+        };
+    if has_run_json {
+        return names.iter().all(|name| KEPT.contains(&name.as_str()));
     }
     if names.is_empty() {
-        // A starter mid-claim of run.json leaves a fresh temp. An older leftover is junk.
-        return !leftover_tmp || tmp_files_are_fresh(dir);
+        // Truly empty is a new start. A mid-claim temp (fresh or just renamed)
+        // is in-flight. Only stale leftovers are junk.
+        return in_flight_tmp || !saw_tmp;
     }
     let kept = names.iter().all(|name| KEPT.contains(&name.as_str()));
-    kept && (names.iter().any(|name| name == "run.json")
-        || names.iter().all(|name| IN_FLIGHT.contains(&name.as_str())))
+    kept && names.iter().all(|name| IN_FLIGHT.contains(&name.as_str()))
 }
 
 fn elapsed_ms(since: Instant) -> u64 {
