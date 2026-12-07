@@ -14,7 +14,9 @@
 
 pub mod durable;
 pub mod journal;
+mod local_url;
 pub mod runid;
+pub mod tracker;
 pub mod workflow;
 
 use std::fmt::Write as _;
@@ -23,7 +25,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms};
-use journal::{Command as Step, Journal};
+use journal::{Command as Step, Journal, JournalWriteError};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
 use serde::Deserialize;
@@ -61,6 +63,8 @@ pub struct Options {
     /// Resume or replay this run when its state exists; otherwise start it.
     pub run_id: Option<String>,
     pub lease_ttl_ms: u64,
+    /// Post run progress to Linear from the journal. `None` (the default) posts nothing.
+    pub tracker: Option<tracker::TrackerConfig>,
 }
 
 /// One item in the bounded context pack, with the reason it was chosen.
@@ -116,6 +120,13 @@ impl std::fmt::Display for RunError {
 
 fn io<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> RunError + '_ {
     move |error| RunError::Io(format!("{context}: {error}"))
+}
+
+fn journal_err(error: JournalWriteError) -> RunError {
+    match error {
+        JournalWriteError::Lease(error) => RunError::Lease(error),
+        JournalWriteError::Io(error) => RunError::Io(format!("journal: {error}")),
+    }
 }
 
 /// Load and check a task file.
@@ -371,6 +382,19 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             if journal.is_file() {
                 Journal::verify(&journal).map_err(io("journal"))?;
             }
+            // Replaying changes nothing about the run. A tracker that missed a post
+            // earlier gets another try, under the lease, and posts only what is missing.
+            if let Some(config) = &options.tracker
+                && let Ok((lease, _)) = Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms)
+            {
+                if let (Ok(mut log), Ok(mut journal)) = (
+                    Checkpoints::open(&store, lease.epoch),
+                    Journal::open_fenced(&store, lease.epoch, &run_id, Some(&lease)),
+                ) {
+                    let _ = tracker::sync(config, &run_id, &mut journal, &mut log, &lease);
+                }
+                let _ = lease.release();
+            }
             return summary_from(&state["result"], &store, &options.evidence_root, true);
         }
         if state["task_sha256"] != sha256_hex(&task_bytes).as_str()
@@ -386,7 +410,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
     let epoch = lease.epoch;
     let mut log = Checkpoints::open(&store, epoch).map_err(io("checkpoints"))?;
-    let mut journal = Journal::open(&store, epoch, &run_id).map_err(io("journal"))?;
+    let mut journal =
+        Journal::open_fenced(&store, epoch, &run_id, Some(&lease)).map_err(journal_err)?;
     let resumed = !matches!(previous, Previous::None);
     let checkpoint = |log: &mut Checkpoints, kind: &str, data: Value| {
         log.append(kind, &data).map_err(io("checkpoint"))
@@ -584,7 +609,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                     lease.check().map_err(RunError::Lease)?;
                     journal
                         .interrupt(&command, lost, &record)
-                        .map_err(io("journal"))?;
+                        .map_err(journal_err)?;
                     checkpoint(
                         &mut log,
                         "model.request_interrupted",
@@ -594,7 +619,11 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 }
 
                 lease.check().map_err(RunError::Lease)?;
-                journal.begin(&command).map_err(io("journal"))?;
+                journal.begin(&command).map_err(journal_err)?;
+                if let Some(config) = &options.tracker {
+                    tracker::sync(config, &run_id, &mut journal, &mut log, &lease)
+                        .map_err(journal_err)?;
+                }
                 checkpoint(
                     &mut log,
                     "model.requested",
@@ -617,9 +646,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 receipt["request_ms"] = json!(elapsed_ms(request_started));
                 // Fence: a holder that lost its lease must not record a receipt.
                 lease.check().map_err(RunError::Lease)?;
-                journal
-                    .complete(&command, &receipt)
-                    .map_err(io("journal"))?;
+                journal.complete(&command, &receipt).map_err(journal_err)?;
                 checkpoint(
                     &mut log,
                     "model.receipt",
@@ -682,7 +709,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             }
             _ => {
                 lease.check().map_err(RunError::Lease)?;
-                journal.begin(&verify_command).map_err(io("journal"))?;
+                journal.begin(&verify_command).map_err(journal_err)?;
                 checkpoint(
                     &mut log,
                     "verification.started",
@@ -702,12 +729,16 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 lease.check().map_err(RunError::Lease)?;
                 journal
                     .complete(&verify_command, &receipt)
-                    .map_err(io("journal"))?;
+                    .map_err(journal_err)?;
                 checkpoint(
                     &mut log,
                     "verification.verdict",
                     json!({"attempt": attempts, "outcome": outcome["outcome"], "blockers": outcome["blockers"]}),
                 )?;
+                if let Some(config) = &options.tracker {
+                    tracker::sync(config, &run_id, &mut journal, &mut log, &lease)
+                        .map_err(journal_err)?;
+                }
                 receipt
             }
         };
@@ -856,10 +887,10 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     write_manifest(&evidence)?;
 
     lease.check().map_err(RunError::Lease)?;
-    journal.begin(&Step::Conclude).map_err(io("journal"))?;
+    journal.begin(&Step::Conclude).map_err(journal_err)?;
     journal
         .complete(&Step::Conclude, &summary)
-        .map_err(io("journal"))?;
+        .map_err(journal_err)?;
     state["status"] = json!(match outcome.as_str() {
         "PASS" => "succeeded",
         "REVIEW_REQUIRED" => "needs_input",
@@ -868,6 +899,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     state["concluded"] = json!(true);
     state["result"] = summary.clone();
     store.save_state(&mut state).map_err(io("state"))?;
+    if let Some(config) = &options.tracker {
+        tracker::sync(config, &run_id, &mut journal, &mut log, &lease).map_err(journal_err)?;
+    }
     lease.release().map_err(RunError::Lease)?;
 
     let _ = git(
@@ -1055,27 +1089,13 @@ fn call_verifier(
 ///
 /// Returns [`RunError::Task`] for any other scheme or host.
 pub fn check_local_model_url(url: &str) -> Result<(), RunError> {
-    let refuse = || {
-        RunError::Task(format!(
-            "local_only: the model endpoint must be http:// on a loopback address (127.0.0.1, [::1] or localhost), not {url:?}"
-        ))
-    };
-    let rest = url.strip_prefix("http://").ok_or_else(refuse)?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if authority.contains('@') {
-        return Err(refuse());
-    }
-    let host = if let Some(bracketed) = authority.strip_prefix('[') {
-        bracketed.split(']').next().unwrap_or_default()
+    if local_url::is_loopback_http(url) {
+        Ok(())
     } else {
-        authority.split(':').next().unwrap_or_default()
-    };
-    let loopback = host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback());
-
-    if loopback { Ok(()) } else { Err(refuse()) }
+        Err(RunError::Task(format!(
+            "local_only: the model endpoint must be http:// on a loopback address (127.0.0.1, [::1] or localhost), not {url:?}"
+        )))
+    }
 }
 
 fn ollama(url: &str, model: &str, prompt: &str) -> Result<Value, String> {
@@ -1156,6 +1176,10 @@ mod local_only_tests {
             "http://127.0.0.1.example.com:11434",
             "http://user@evil.example:11434",
             "http://127.0.0.1@evil.example:11434",
+            "http://localhost:1@10.0.0.45:11434",
+            "http://localhost.:11434",
+            "http://localhost.evil.com:11434",
+            "http://127.0.0.1%2eevil.com:11434",
             "ftp://127.0.0.1",
             "",
         ] {

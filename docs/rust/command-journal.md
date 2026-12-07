@@ -25,6 +25,11 @@ Append-only, fsynced, and hash-chained (`prev_sha256` is the sha256 of the previ
 - `interrupted`: an intent from an older epoch with no result. The request was still
   sent, so it is accounted once and the command runs again.
 - `torn_tail_discarded`: a crash left an unterminated last line; it was dropped. A bad line followed by more content is not a torn tail: it is `journal_corrupt`.
+- `tracker`: an optional tracker post for a journal subject (MME-9531).
+
+When the journal is opened under a live lease, every append re-validates that holder
+and epoch under `lease.lock`. A process that has lost the lease cannot write a line,
+so a stale holder cannot fork the hash chain.
 
 ## Recovery
 
