@@ -515,6 +515,33 @@ it('rewrites file:///Users paths as file://<path> and scrubs other drive letters
         ->toBe('http://127.0.0.1:11434/api/tags');
 });
 
+it('scrubs a file:// URL under the HOME prefix to file://<path> with no leftover suffix', function (): void {
+    $slash = chr(47);
+    $home = $slash.'Users'.$slash.'ada-secret';
+    $scrubber = new UsagePathScrubber([$home]);
+    $url = 'file:'.$slash.$slash.$slash.'Users'.$slash.'ada-secret'.$slash.'.claude'.$slash.'projects'.$slash.'locked';
+
+    expect($scrubber->text($url))->toBe('file://<path>')
+        ->and($scrubber->text($url))->not->toContain('.claude')
+        ->and($scrubber->text($url))->not->toBe('file://<path>/.claude/projects/locked');
+});
+
+it('does not rewrite /Users/ inside http:// or https:// URL paths', function (): void {
+    $slash = chr(47);
+    $path = $slash.'Users'.$slash.'ada'.$slash.'docs';
+    $https = 'https://example.com'.$path;
+    $http = 'http://example.com'.$path;
+    $scrubber = new UsagePathScrubber([]);
+    $withHome = new UsagePathScrubber([$slash.'Users'.$slash.'ada']);
+
+    expect($scrubber->text($https))->toBe($https)
+        ->and($scrubber->text($http))->toBe($http)
+        ->and($withHome->text($https))->toBe($https)
+        ->and($withHome->text($http))->toBe($http)
+        ->and($scrubber->text($path))->toBe('<path>')
+        ->and($withHome->text($path))->toBe('<path>'.$slash.'docs');
+});
+
 it('prints the Claude Code help text on the usage page when no logs are found', function (): void {
     fakeUsageHost([['name' => 'small:7b', 'size' => 4_700_000_000, 'digest' => 'x']]);
     (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->mollyHome.'/no-such-claude']]));

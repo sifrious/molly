@@ -32,13 +32,33 @@ final class UsagePathScrubber
 
     public function text(string $text): string
     {
+        // Hold http(s) URLs so a user-home path segment inside them is not rewritten.
+        $held = [];
+        $text = preg_replace_callback(
+            '#https?://[^\s\'"<>]+#i',
+            static function (array $match) use (&$held): string {
+                $held[] = $match[0];
+
+                return "\x1e".'HTTPURL'.(count($held) - 1)."\x1e";
+            },
+            $text,
+        ) ?? $text;
+
+        // File URLs first, so a file URL whose path is under HOME becomes
+        // file://<path> with no leftover suffix, instead of file://<path>/….
+        $text = preg_replace(self::fileUrlPattern(), 'file://<path>', $text) ?? $text;
+
         foreach ($this->prefixes as $prefix) {
             $text = str_replace($prefix, '<path>', $text);
         }
 
-        $text = preg_replace(self::fileUrlPattern(), 'file://<path>', $text) ?? $text;
+        $text = preg_replace(self::fallbackPattern(), '<path>', $text) ?? $text;
 
-        return preg_replace(self::fallbackPattern(), '<path>', $text) ?? $text;
+        foreach ($held as $index => $url) {
+            $text = str_replace("\x1e".'HTTPURL'.$index."\x1e", $url, $text);
+        }
+
+        return $text;
     }
 
     /**
