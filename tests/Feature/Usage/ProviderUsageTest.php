@@ -15,6 +15,7 @@ use Sifrious\Molly\Usage\OllamaUsageCollector;
 use Sifrious\Molly\Usage\ProviderUsage;
 use Sifrious\Molly\Usage\RoutingAdvisor;
 use Sifrious\Molly\Usage\UsageCollector;
+use Sifrious\Molly\Usage\UsagePathScrubber;
 use Sifrious\Molly\Usage\UsageSnapshotStore;
 
 /*
@@ -419,5 +420,88 @@ it('returns JSON at memory_limit=128M for 400k distinct Claude Code entries over
         ->and($claude['recent']['last_7d']['requests'])->toBe(400_000)
         ->and($claude['recent']['last_7d']['output_tokens'])->toBe(400_000)
         ->and($claude['used'])->toBe(400_000)
+        ->and($result['stdout'])->not->toContain($this->mollyHome);
+});
+
+it('scrubs macOS, Linux and temp paths, and keeps the packaged scrubber free of a user-home path literal', function (): void {
+    $separator = chr(47);
+    $literal = $separator.'Users'.$separator;
+    $source = file_get_contents(dirname(__DIR__, 3).'/src/Usage/UsagePathScrubber.php');
+
+    expect($source)->not->toContain($literal);
+
+    $scrubber = new UsagePathScrubber([]);
+    $mac = $separator.'Users'.$separator.'ada/.claude/projects/locked';
+    $linux = $separator.'home'.$separator.'ada/.claude/projects/locked';
+    $tmp = $separator.'tmp'.$separator.'molly-usage/latest.json';
+    $folders = $separator.'var'.$separator.'folders'.$separator.'xx/T/molly-usage/latest.json';
+
+    expect($scrubber->text('USAGE_UNWRITABLE: Molly could not write '.$mac.' (denied)'))
+        ->toBe('USAGE_UNWRITABLE: Molly could not write <path> (denied)')
+        ->and($scrubber->text('SETTINGS_INVALID: '.$linux.' is not valid JSON.'))
+        ->toBe('SETTINGS_INVALID: <path> is not valid JSON.')
+        ->and($scrubber->text($tmp))->toBe('<path>')
+        ->and($scrubber->text($folders))->toBe('<path>')
+        ->and($scrubber->text('USAGE_UNWRITABLE: Molly could not write '.$mac.' (denied)'))->not->toContain($literal);
+});
+
+it('scrubs absolute paths from SETTINGS_INVALID in molly:usage --json', function (): void {
+    File::put($this->mollyHome.'/settings.json', '{not json');
+
+    expect(Artisan::call('molly:usage', ['--json' => true]))->not->toBe(0);
+    $output = Artisan::output();
+    $payload = json_decode($output, true);
+
+    expect($payload['status'] ?? null)->toBe('error')
+        ->and($payload['error'] ?? '')->toStartWith('SETTINGS_INVALID:')
+        ->and($output)->not->toContain($this->mollyHome)
+        ->and($output)->not->toContain(chr(47).'Users'.chr(47))
+        ->and($output)->toContain('<path>');
+});
+
+it('scrubs absolute paths from USAGE_UNWRITABLE in molly:usage --json', function (): void {
+    fakeUsageHost([['name' => 'small:7b', 'size' => 4_700_000_000, 'digest' => 'x']]);
+    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->claude]]));
+    File::ensureDirectoryExists($this->mollyHome.'/usage');
+    chmod($this->mollyHome.'/usage', 0555);
+
+    expect(Artisan::call('molly:usage', ['--json' => true]))->not->toBe(0);
+    $output = Artisan::output();
+    $payload = json_decode($output, true);
+
+    expect($payload['status'] ?? null)->toBe('error')
+        ->and($payload['error'] ?? '')->toStartWith('USAGE_UNWRITABLE:')
+        ->and($output)->not->toContain($this->mollyHome)
+        ->and($output)->not->toContain(chr(47).'Users'.chr(47))
+        ->and($output)->toContain('<path>');
+});
+
+it('returns JSON at memory_limit=128M for 600k distinct Claude Code entries over 7 days', function (): void {
+    set_time_limit(180);
+    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->claude]]));
+    $handle = fopen($this->claude.'/projects/demo/many.jsonl', 'wb');
+    $stamp = gmdate('Y-m-d\TH:i:s\Z', time() - 60);
+    $buf = '';
+    for ($i = 0; $i < 600_000; $i++) {
+        $buf .= '{"type":"assistant","timestamp":"'.$stamp.'","requestId":"r'.$i.'","message":{"id":"m'.$i.'","model":"claude-test","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
+        if (strlen($buf) > 1_000_000) {
+            fwrite($handle, $buf);
+            $buf = '';
+        }
+    }
+    fwrite($handle, $buf);
+    fclose($handle);
+
+    $result = runUsageAt128M($this->mollyHome);
+    expect($result['exit'])->toBe(0, $result['stderr'].substr($result['stdout'], 0, 800));
+    $payload = json_decode($result['stdout'], true);
+    $claude = collect($payload['providers'] ?? [])->firstWhere('provider', 'claude-code');
+
+    expect($payload['status'] ?? null)->toBe('ok')
+        ->and($claude['provider'])->toBe('claude-code')
+        ->and($claude['cost_class'])->toBe('subscription')
+        ->and($claude['recent']['last_7d']['requests'])->toBe(600_000)
+        ->and($claude['recent']['last_7d']['output_tokens'])->toBe(600_000)
+        ->and($claude['used'])->toBe(600_000)
         ->and($result['stdout'])->not->toContain($this->mollyHome);
 });
