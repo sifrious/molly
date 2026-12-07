@@ -4,6 +4,8 @@
 
 Written December 6, 2026 against `main` at `88806a0`, and revised the same day for Mary's handoff "Molly — Rust-native autonomous execution". The handoff itself is [handoff-2026-12-06.md](handoff-2026-12-06.md). Every ticket, its relations, the acceptance checklist and the M0 to M5 order are in [ticket-graph.md](ticket-graph.md), generated from Linear by `scripts/linear/ticket-graph.php`; Linear stays the source of truth.
 
+The operating procedure for running a change through the loop is [Molly first](../operating/molly-first.md).
+
 **Target.** Molly runs as a standalone Rust program. Operating Molly needs no PHP runtime, Laravel, Bloom, Burdgen or external coding harness. The PHP package stays installable for existing consumers as a bridge: it calls the Rust core through `molly-core/1`, or keeps its PHP implementation where a slice is not ported. PHP can still be *invoked* as a project's test runner (Pest) when Molly works on a PHP project; that is the project's dependency, not Molly's.
 
 **Method.** Build vertically. The first milestone is one end-to-end, independently verified run on a small Rust fixture repo (see "Standalone target and Milestone 1"). The deterministic ports continue alongside and become tools for the verifier and graph. Every port is still proven equal to the PHP code on a shared fixture corpus, so existing consumers see identical behavior.

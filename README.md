@@ -112,6 +112,8 @@ Start with [Getting started](docs/getting-started.md). Then:
 
 The full index is in the [documentation overview](docs/overview.md).
 
+Maintainers routing a change through the local loop should start at [Molly first](docs/operating/molly-first.md). The Rust rebuild notes are indexed in [docs/rust](docs/rust/README.md).
+
 ## Status
 
 Molly 0.2 is in prelaunch. The latest tag is `v0.1.3`, and these pages describe the current source, which you install from the candidate zip above until `v0.2.0` is published. From Artisan, that source can ask a local model for a small change, run the Pest test you named, and save the run. The native Bloom checks (M04, the desktop app screens) passed 16 of 16 on release candidate 18, commit `6bb6fb26`. The Studio record is [pull request 130, comment 6161166682](https://github.com/sifrious/molly/pull/130#issuecomment-6161166682).

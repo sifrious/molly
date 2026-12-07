@@ -40,6 +40,8 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 
 ## For maintainers
 
+- [Molly first](operating/molly-first.md) is the operating procedure for routing a change through `molly-core run` and the independent verifier.
+- The Rust rebuild plan, ticket graph and verifier isolation notes are indexed in [docs/rust](rust/README.md).
 - [Contributing](contributing.md) covers the package tests and CI.
 - [Publishing](publishing.md) covers the docs link check and the checklist for switching the install line to v1.
 - [Work packages](work-packages.md) is the alpha backlog.
