@@ -3,6 +3,8 @@
 //! mandatory policy: independent verification, local-only inference, and finalizing
 //! only after verification passed. MME-9524 generalizes this.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -92,6 +94,30 @@ impl Workflow {
     pub fn stage(&self, uses: &str) -> Option<&Stage> {
         self.stages.iter().find(|stage| stage.uses == uses)
     }
+
+    /// A stage whose id matches `id` after trimming and ASCII case folding.
+    #[must_use]
+    pub fn stage_by_id(&self, id: &str) -> Option<&Stage> {
+        let key = normalize_stage_id(id);
+        self.stages
+            .iter()
+            .find(|stage| normalize_stage_id(&stage.id) == key)
+    }
+}
+
+fn normalize_stage_id(id: &str) -> String {
+    id.trim().to_ascii_lowercase()
+}
+
+/// After trimming, a stage id or `retry_to` must be non-empty ASCII `[A-Za-z0-9_-]`.
+///
+/// Unicode case folding (`Straße` vs `STRASSE`) is not used: no case-folding crate is
+/// in the lockfile, and these identifiers are ASCII names like `inspect`.
+fn is_allowed_stage_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
 /// Parse and check a workflow.
@@ -101,7 +127,7 @@ impl Workflow {
 /// [`WorkflowError::Parse`] for bad YAML or unknown keys, [`WorkflowError::Policy`] for a
 /// workflow that would bypass mandatory policy.
 pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
-    let workflow: Workflow =
+    let mut workflow: Workflow =
         serde_yaml::from_slice(bytes).map_err(|error| WorkflowError::Parse(error.to_string()))?;
     let policy = |message: &str| Err(WorkflowError::Policy(message.to_owned()));
 
@@ -156,19 +182,20 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
         }
     }
 
-    // Check for duplicate stage IDs
-    let mut seen_ids = std::collections::HashSet::new();
+    // Duplicates are reported with the ids as written, before trimming, so a
+    // trailing space stays visible inside the quotes.
+    let mut seen_ids = HashMap::new();
     for stage in &workflow.stages {
-        let normalized_id = stage.id.trim().to_lowercase();
-        if !seen_ids.insert(normalized_id) {
+        let key = normalize_stage_id(&stage.id);
+        if let Some(first) = seen_ids.get(&key) {
             return Err(WorkflowError::Policy(format!(
-                "duplicate stage id {}",
+                "duplicate stage id \"{first}\" and \"{}\"",
                 stage.id
             )));
         }
+        seen_ids.insert(key, stage.id.clone());
     }
 
-    // Check for duplicate stage types
     let mut seen_uses = std::collections::HashSet::new();
     for stage in &workflow.stages {
         if !seen_uses.insert(&stage.uses) {
@@ -176,6 +203,34 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
                 "duplicate stage type {}",
                 stage.uses
             )));
+        }
+    }
+
+    for stage in &mut workflow.stages {
+        stage.id = stage.id.trim().to_owned();
+        if let Some(retry_to) = stage.retry_to.as_mut() {
+            *retry_to = retry_to.trim().to_owned();
+        }
+    }
+
+    for stage in &workflow.stages {
+        if !is_allowed_stage_id(&stage.id) {
+            return Err(WorkflowError::Policy(format!(
+                "stage id \"{}\" must match [A-Za-z0-9_-]",
+                stage.id
+            )));
+        }
+        if let Some(retry_to) = &stage.retry_to {
+            if !is_allowed_stage_id(retry_to) {
+                return Err(WorkflowError::Policy(format!(
+                    "retry_to \"{retry_to}\" must match [A-Za-z0-9_-]"
+                )));
+            }
+            if workflow.stage_by_id(retry_to).is_none() {
+                return Err(WorkflowError::Policy(format!(
+                    "retry_to \"{retry_to}\" does not name a stage"
+                )));
+            }
         }
     }
 
