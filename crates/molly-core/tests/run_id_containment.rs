@@ -1,0 +1,179 @@
+//! A task id is untrusted input and must not choose where a run writes (MME-9517).
+//!
+//! The run id derived from the task id names a directory under `--evidence`. A task id
+//! such as `../../escaped` used to be joined into that path as written. These tests run
+//! the real binary on a task file with a hostile `id` and check that it refuses, exits
+//! non-zero, and creates nothing outside the evidence root or inside an existing
+//! directory the id points at. No model is needed: the refusal comes first.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
+}
+
+struct Sandbox {
+    root: PathBuf,
+    tag: String,
+}
+
+impl Sandbox {
+    fn new(label: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let tag = format!("{label}{}x{nanos}", std::process::id());
+        let root = std::env::temp_dir().join(format!("molly-contain-{tag}"));
+        std::fs::create_dir_all(root.join("evidence")).expect("evidence root");
+        Self { root, tag }
+    }
+
+    fn evidence(&self) -> PathBuf {
+        self.root.join("evidence")
+    }
+
+    /// Write a task file whose `id` is `id`, pointing at the real fixture repository.
+    fn task(&self, id: &str) -> PathBuf {
+        let mut task: Value = serde_json::from_slice(
+            &std::fs::read(fixtures().join("task.json")).expect("read task"),
+        )
+        .expect("task json");
+        task["id"] = Value::String(id.to_owned());
+        task["repo"] = Value::String(fixtures().join("calc").to_string_lossy().into_owned());
+        let path = self.root.join("task.json");
+        std::fs::write(&path, serde_json::to_vec(&task).expect("json")).expect("write task");
+        path
+    }
+
+    fn run(&self, id: &str) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .args(["run", "--task"])
+            .arg(self.task(id))
+            .arg("--workflow")
+            .arg(fixtures().join("workflow.yaml"))
+            .arg("--evidence")
+            .arg(self.evidence())
+            // Nothing listens here; a refusal must come before any model request.
+            .args(["--ollama", "http://127.0.0.1:9"])
+            .output()
+            .expect("molly-core runs")
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn assert_refused(&self, output: &Output, what: &str) {
+        assert!(
+            !output.status.success(),
+            "{what}: must exit non-zero\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("task id"),
+            "{what}: says why\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            Self::names(&self.evidence()).is_empty(),
+            "{what}: nothing in the evidence root: {:?}",
+            Self::names(&self.evidence())
+        );
+        let mut expected = vec!["evidence".to_owned(), "task.json".to_owned()];
+        if self.root.join("victim").exists() {
+            expected.push("victim".to_owned());
+        }
+        expected.sort();
+        assert_eq!(
+            Self::names(&self.root),
+            expected,
+            "{what}: nothing beside the evidence root"
+        );
+    }
+}
+
+#[test]
+fn a_task_id_that_climbs_out_of_the_root_is_refused() {
+    let sandbox = Sandbox::new("climb");
+    let id = format!("../../escaped-by-task-id-{}", sandbox.tag);
+    let output = sandbox.run(&id);
+    sandbox.assert_refused(&output, "../../escaped");
+
+    // The old behaviour wrote to <evidence>/../../escaped-<tag>-<hash>.
+    let temp = std::env::temp_dir();
+    let leaked: Vec<String> = Sandbox::names(&temp)
+        .into_iter()
+        .filter(|name| name.starts_with(&format!("escaped-by-task-id-{}", sandbox.tag)))
+        .collect();
+    assert!(leaked.is_empty(), "escaped the root: {leaked:?}");
+}
+
+#[test]
+fn a_task_id_with_a_parent_segment_is_refused() {
+    let sandbox = Sandbox::new("parent");
+    let output = sandbox.run("../x");
+    sandbox.assert_refused(&output, "../x");
+}
+
+#[test]
+fn a_task_id_with_a_separator_is_refused() {
+    let sandbox = Sandbox::new("sep");
+    let output = sandbox.run("a/b");
+    sandbox.assert_refused(&output, "a/b");
+}
+
+#[test]
+fn a_task_id_with_a_trailing_slash_is_refused() {
+    let sandbox = Sandbox::new("trail");
+    let output = sandbox.run("m1-fix-add/");
+    sandbox.assert_refused(&output, "trailing slash");
+}
+
+#[test]
+fn a_task_id_pointing_into_an_existing_directory_is_refused_and_leaves_it_untouched() {
+    let sandbox = Sandbox::new("victim");
+    let victim = sandbox.root.join("victim");
+    std::fs::create_dir_all(&victim).expect("victim dir");
+    std::fs::write(victim.join("keep.txt"), "mine").expect("sentinel");
+
+    let output = sandbox.run("../victim/");
+    sandbox.assert_refused(&output, "../victim/");
+
+    assert_eq!(
+        Sandbox::names(&victim),
+        ["keep.txt"],
+        "victim directory untouched"
+    );
+    assert_eq!(
+        std::fs::read_to_string(victim.join("keep.txt")).expect("read"),
+        "mine"
+    );
+}
+
+#[test]
+fn an_awkward_but_harmless_task_id_is_made_safe_and_stays_in_the_root() {
+    let sandbox = Sandbox::new("safe");
+    let output = sandbox.run("Fix Add!");
+    // No model is reachable, so the verdict is NOT_RUN. What matters is where it wrote.
+    let summary: Value = serde_json::from_slice(&output.stdout).expect("summary json");
+    assert_eq!(summary["verdict"], "NOT_RUN");
+
+    let names = Sandbox::names(&sandbox.evidence());
+    assert_eq!(names.len(), 1, "one bundle: {names:?}");
+    assert!(names[0].starts_with("fix-add-"), "{names:?}");
+    assert!(
+        names[0]
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        "{names:?}"
+    );
+}

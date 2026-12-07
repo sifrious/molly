@@ -10,6 +10,7 @@
 //! Durability (MME-9526), the dashboard (MME-9527), graph RAG beyond lexical search
 //! (MME-9525) and workflow customization beyond this subset (MME-9524) are not here.
 
+pub mod runid;
 pub mod workflow;
 
 use std::fmt::Write as _;
@@ -329,15 +330,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         .unwrap_or(0);
     let model = implement.model.clone().unwrap_or_default();
 
-    let run_id = format!(
-        "{}-{}",
-        task.id,
-        sha256_hex(format!("{:?}", std::time::SystemTime::now()).as_bytes())
-            .get(..12)
-            .unwrap_or("run")
-    );
-    let evidence = options.evidence_root.join(&run_id);
-    std::fs::create_dir_all(&evidence).map_err(io("mkdir evidence"))?;
+    // The task file is untrusted input: its id never becomes a path as written.
+    let run_id = runid::derive(&task.id, &format!("{:?}", std::time::SystemTime::now()))?;
+    let evidence = runid::create_contained(&options.evidence_root, &run_id, false)?;
     std::fs::write(evidence.join("task.json"), &task_bytes).map_err(io("write"))?;
     std::fs::write(evidence.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
     events.push(
