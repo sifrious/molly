@@ -247,3 +247,46 @@ fn a_whitespace_only_stage_id_is_refused_with_the_id_as_written() {
         "the original whitespace should stay visible in the error: {message}"
     );
 }
+
+#[test]
+fn a_newline_in_a_stage_id_is_escaped_in_the_error() {
+    let text = workflow_text().replace("{ id: conclude,", "{ id: \"inspect\\n\",");
+    let WorkflowError::Policy(message) = refused(&text) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        !message.contains('\n'),
+        "a raw newline must not split the error: {message:?}"
+    );
+    assert!(
+        message.contains("\"inspect\\n\""),
+        "the newline should be escaped the way Rust Debug quotes it: {message}"
+    );
+}
+
+#[test]
+fn a_tab_in_a_stage_id_is_escaped_in_the_error() {
+    let text = workflow_text().replace("{ id: conclude,", "{ id: \"inspect\\t\",");
+    let WorkflowError::Policy(message) = refused(&text) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        message.contains("\"inspect\\t\""),
+        "the tab should be escaped the way Rust Debug quotes it: {message}"
+    );
+}
+
+#[test]
+fn a_whitespace_only_retry_to_is_refused_with_the_value_as_written() {
+    let text = workflow_text().replace("retry_to: verify,", "retry_to: \"   \",");
+    let WorkflowError::Policy(message) = refused(&text) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        message.contains("retry_to \"   \" is empty after trimming"),
+        "the original whitespace should stay visible in the error: {message}"
+    );
+}

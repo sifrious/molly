@@ -68,7 +68,7 @@ Keep `protected` to the test files that the verification command actually runs. 
 
 ### Workflow stage ids
 
-Stage ids, and `retry_to` values, must be non-empty ASCII `[A-Za-z0-9_-]` after surrounding whitespace is trimmed. The trimmed value is what is stored: a unique `" inspect"` becomes `inspect`. Comparison is ASCII case-insensitive, so `retry_to: " Verify"` still names the stage `verify`. The stored `retry_to` keeps its written case (`Verify`). Duplicate and empty-after-trim errors quote the id as it was written, so a trailing or all-space value stays visible.
+Stage ids, and `retry_to` values, must be non-empty ASCII `[A-Za-z0-9_-]` after surrounding whitespace is trimmed. The trimmed value is what is stored: a unique `" inspect"` becomes `inspect`. Comparison is ASCII case-insensitive, so `retry_to: " Verify"` still names the stage `verify`. The stored `retry_to` keeps its written case (`Verify`). Duplicate and empty-after-trim errors quote the id or `retry_to` as it was written, so a trailing or all-space value stays visible. Tab and newline are escaped the way Rust's `{:?}` formats a string (`\t`, `\n`), so the error stays on one line.
 
 ### 4. Run it
 

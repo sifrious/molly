@@ -183,13 +183,14 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     }
 
     // Duplicates are reported with the ids as written, before trimming, so a
-    // trailing space stays visible inside the quotes.
+    // trailing space stays visible inside the quotes. Tab and newline are
+    // escaped with Rust's Debug quoting so the error stays on one line.
     let mut seen_ids = HashMap::new();
     for stage in &workflow.stages {
         let key = normalize_stage_id(&stage.id);
         if let Some(first) = seen_ids.get(&key) {
             return Err(WorkflowError::Policy(format!(
-                "duplicate stage id \"{first}\" and \"{}\"",
+                "duplicate stage id {first:?} and {:?}",
                 stage.id
             )));
         }
@@ -209,12 +210,18 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     for stage in &mut workflow.stages {
         if stage.id.trim().is_empty() {
             return Err(WorkflowError::Policy(format!(
-                "stage id \"{}\" is empty after trimming",
+                "stage id {:?} is empty after trimming",
                 stage.id
             )));
         }
         stage.id = stage.id.trim().to_owned();
         if let Some(retry_to) = stage.retry_to.as_mut() {
+            if retry_to.trim().is_empty() {
+                return Err(WorkflowError::Policy(format!(
+                    "retry_to {:?} is empty after trimming",
+                    retry_to
+                )));
+            }
             *retry_to = retry_to.trim().to_owned();
         }
     }
@@ -222,19 +229,19 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     for stage in &workflow.stages {
         if !is_allowed_stage_id(&stage.id) {
             return Err(WorkflowError::Policy(format!(
-                "stage id \"{}\" must match [A-Za-z0-9_-]",
+                "stage id {:?} must match [A-Za-z0-9_-]",
                 stage.id
             )));
         }
         if let Some(retry_to) = &stage.retry_to {
             if !is_allowed_stage_id(retry_to) {
                 return Err(WorkflowError::Policy(format!(
-                    "retry_to \"{retry_to}\" must match [A-Za-z0-9_-]"
+                    "retry_to {retry_to:?} must match [A-Za-z0-9_-]"
                 )));
             }
             if workflow.stage_by_id(retry_to).is_none() {
                 return Err(WorkflowError::Policy(format!(
-                    "retry_to \"{retry_to}\" does not name a stage"
+                    "retry_to {retry_to:?} does not name a stage"
                 )));
             }
         }
