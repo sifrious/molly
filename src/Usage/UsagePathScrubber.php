@@ -36,24 +36,51 @@ final class UsagePathScrubber
             $text = str_replace($prefix, '<path>', $text);
         }
 
+        $text = preg_replace(self::fileUrlPattern(), 'file://<path>', $text) ?? $text;
+
         return preg_replace(self::fallbackPattern(), '<path>', $text) ?? $text;
     }
 
     /**
-     * Absolute home and temp prefixes, built without writing a user-home path
-     * literal into the packaged source.
+     * Like text(), and also redacts ~/… home-shorthand paths. Use this for
+     * exception and other dynamic error strings, not for fixed help text
+     * that documents ~/.claude or similar locations.
      */
+    public function errorText(string $text): string
+    {
+        $text = $this->text($text);
+
+        return preg_replace(self::homeShorthandPattern(), '<path>', $text) ?? $text;
+    }
+
+    /** Patterns are built without writing a user-home path literal into the packaged source. */
+    private static function fileUrlPattern(): string
+    {
+        $s = chr(47);
+        $rest = '[^\s\'"<>]+';
+        $roots = '(?:Users|home|root|opt|Volumes|tmp|private'.$s.'var'.$s.'folders|var'.$s.'folders|private'.$s.'tmp)';
+
+        return '#file:'.$s.'+'.$roots.'(?:'.$s.$rest.'|$)#';
+    }
+
+    private static function homeShorthandPattern(): string
+    {
+        $s = chr(47);
+        $b = chr(92);
+
+        return '#~['.$s.$b.$b.'][^\s\'"<>]+#';
+    }
+
     private static function fallbackPattern(): string
     {
         $s = chr(47);
         $b = chr(92);
         $rest = '[^\s\'"<>]+';
-        $sep = '['.$s.$b.$b.']';
         // Drive paths use a lookbehind so "http://", "INVALID:" and "UNWRITABLE:" are left alone.
+        // A second slash after the colon is a URL (http://); D:/data is a path.
         $windowsBack = '(?<![A-Za-z0-9])[A-Za-z]:'.$b.$b.$rest;
-        $windowsFwd = '(?<![A-Za-z0-9])[A-Za-z]:'.$s.'(?:Users|home|root|opt|Volumes|tmp)(?:'.$s.$rest.'|$)';
+        $windowsFwd = '(?<![A-Za-z0-9])[A-Za-z]:'.$s.'(?!'.$s.')'.$rest;
         $unc = '(?<![A-Za-z0-9:])(?:'.$b.$b.$b.$b.'|'.$s.$s.')'.$rest;
-        $tilde = '~'.$sep.$rest;
         $unix = '(?<![A-Za-z]:)(?:'
             .$s.'Users'.$s
             .'|'.$s.'home'.$s
@@ -66,7 +93,7 @@ final class UsagePathScrubber
             .'|'.$s.'tmp'.$s
             .')'.$rest;
 
-        return '#'.$windowsBack.'|'.$windowsFwd.'|'.$unc.'|'.$tilde.'|'.$unix.'#';
+        return '#'.$windowsBack.'|'.$windowsFwd.'|'.$unc.'|'.$unix.'#';
     }
 
     public function walk(mixed $value): mixed
