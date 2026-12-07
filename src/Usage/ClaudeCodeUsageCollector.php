@@ -307,38 +307,73 @@ final class ClaudeCodeUsageCollector implements UsageCollector
         }
     }
 
-    /** @return array{0: ?int, 1: bool, 2: int} */
+    /**
+     * Sorts the packed (time, output) timeline in place and walks it one record at a
+     * time, so hundreds of thousands of requests never become two PHP arrays.
+     *
+     * @return array{0: ?int, 1: bool, 2: int}
+     */
     private static function activeBlock(string $timeline, int $now): array
     {
         $count = intdiv(strlen($timeline), 8);
         if ($count === 0) {
             return [null, false, 0];
         }
-        $times = [];
-        $outputs = [];
-        for ($i = 0; $i < $count; $i++) {
-            $row = unpack('Vtime/Voutput', $timeline, $i * 8);
-            $times[] = $row['time'];
-            $outputs[] = $row['output'];
-        }
-        array_multisort($times, SORT_NUMERIC, $outputs);
+        $sorted = self::sortPacked($timeline);
         $blockStart = null;
         for ($i = 0; $i < $count; $i++) {
-            if ($blockStart === null || $times[$i] >= $blockStart + self::BLOCK_SECONDS) {
-                $blockStart = intdiv($times[$i], 3600) * 3600;
+            $time = unpack('V', $sorted, $i * 8)[1];
+            if ($blockStart === null || $time >= $blockStart + self::BLOCK_SECONDS) {
+                $blockStart = intdiv($time, 3600) * 3600;
             }
         }
         $active = $blockStart !== null && $now < $blockStart + self::BLOCK_SECONDS;
         $used = 0;
         if ($active) {
             for ($i = 0; $i < $count; $i++) {
-                if ($times[$i] >= $blockStart) {
-                    $used += $outputs[$i];
+                $row = unpack('Vtime/Voutput', $sorted, $i * 8);
+                if ($row['time'] >= $blockStart) {
+                    $used += $row['output'];
                 }
             }
         }
 
         return [$blockStart, $active, $used];
+    }
+
+    /** LSD radix sort of 8-byte little-endian (time, output) records by time. */
+    private static function sortPacked(string $data): string
+    {
+        $count = intdiv(strlen($data), 8);
+        if ($count <= 1) {
+            return $data;
+        }
+        $src = $data;
+        $dst = $data;
+        for ($byte = 0; $byte < 4; $byte++) {
+            $tally = array_fill(0, 256, 0);
+            for ($i = 0; $i < $count; $i++) {
+                $tally[ord($src[$i * 8 + $byte])]++;
+            }
+            $start = 0;
+            for ($bucket = 0; $bucket < 256; $bucket++) {
+                $size = $tally[$bucket];
+                $tally[$bucket] = $start;
+                $start += $size;
+            }
+            for ($i = 0; $i < $count; $i++) {
+                $from = $i * 8;
+                $to = $tally[ord($src[$from + $byte])]++ * 8;
+                for ($k = 0; $k < 8; $k++) {
+                    $dst[$to + $k] = $src[$from + $k];
+                }
+            }
+            $swap = $src;
+            $src = $dst;
+            $dst = $swap;
+        }
+
+        return $src;
     }
 
     private static function emptyTotals(): array

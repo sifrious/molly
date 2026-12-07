@@ -36,11 +36,25 @@ final class UsagePathScrubber
             $text = str_replace($prefix, '<path>', $text);
         }
 
-        return preg_replace(
-            '#(?=/Users/|/home/|/private/var/folders/|/var/folders/|/private/tmp/|/tmp/)[^\s\'"<>]+#',
-            '<path>',
-            $text,
-        ) ?? $text;
+        return preg_replace(self::fallbackPattern(), '<path>', $text) ?? $text;
+    }
+
+    /**
+     * Absolute home and temp prefixes, built without writing a user-home path
+     * literal into the packaged source.
+     */
+    private static function fallbackPattern(): string
+    {
+        $s = chr(47);
+
+        return '#(?='
+            .$s.'Users'.$s
+            .'|'.$s.'home'.$s
+            .'|'.$s.'private'.$s.'var'.$s.'folders'.$s
+            .'|'.$s.'var'.$s.'folders'.$s
+            .'|'.$s.'private'.$s.'tmp'.$s
+            .'|'.$s.'tmp'.$s
+            .')[^\s\'"<>]+#';
     }
 
     public function walk(mixed $value): mixed

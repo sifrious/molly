@@ -35,6 +35,21 @@ final class GetProviderUsage
     /** @return array<string, mixed> */
     public function handle(bool $cached = false, ?DateTimeImmutable $now = null): array
     {
+        try {
+            return $this->measure($cached, $now);
+        } catch (Throwable $exception) {
+            throw new \RuntimeException($this->scrubber()->text($exception->getMessage()), 0, $exception);
+        }
+    }
+
+    private function scrubber(): UsagePathScrubber
+    {
+        return UsagePathScrubber::fromEnvironment(getenv('HOME') ?: null, $this->settings->home());
+    }
+
+    /** @return array<string, mixed> */
+    private function measure(bool $cached, ?DateTimeImmutable $now): array
+    {
         $now ??= ProviderUsage::now();
         $usage = $this->settings->read()->toArray()['usage'] ?? MollySettings::DEFAULTS['usage'];
         $usage = is_array($usage) ? $usage : MollySettings::DEFAULTS['usage'];
@@ -54,8 +69,7 @@ final class GetProviderUsage
         }
 
         $advice = $this->advisor->advise($records, $allowMetered);
-        $scrubber = UsagePathScrubber::fromEnvironment(getenv('HOME') ?: null, $this->settings->home());
-        $payload = $scrubber->walk([
+        $payload = $this->scrubber()->walk([
             'schema' => ProviderUsage::SCHEMA,
             'observed_at' => $observedAt,
             'from_snapshot' => $snapshot !== null,
