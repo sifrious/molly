@@ -35,7 +35,7 @@ final class UsagePathScrubber
         // Hold http(s) URLs so a user-home path segment inside them is not rewritten.
         $held = [];
         $text = preg_replace_callback(
-            '#https?://[^\s\'"<>]+#i',
+            self::httpUrlPattern(),
             static function (array $match) use (&$held): string {
                 $held[] = $match[0];
 
@@ -73,7 +73,19 @@ final class UsagePathScrubber
         return preg_replace(self::homeShorthandPattern(), '<path>', $text) ?? $text;
     }
 
-    /** Patterns are built without writing a user-home path literal into the packaged source. */
+    /**
+     * Well-formed http(s) URLs. The run stops at whitespace, quotes, brackets,
+     * braces, comma and semicolon, so a path that follows a terminator is still
+     * scrubbed. A host is required: an empty host is left in place so path
+     * rules can scrub it.
+     *
+     * Patterns are built without writing a user-home path literal into the packaged source.
+     */
+    private static function httpUrlPattern(): string
+    {
+        return '#https?://(?!/)[^\s\'"<>()\[\]{},;]+#i';
+    }
+
     private static function fileUrlPattern(): string
     {
         $s = chr(47);
