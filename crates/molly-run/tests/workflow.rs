@@ -168,3 +168,69 @@ fn duplicate_stage_ids_are_compared_without_case_or_surrounding_space() {
         matches!(refused(&padded), WorkflowError::Policy(message) if message.contains("duplicate"))
     );
 }
+
+#[test]
+fn a_duplicate_stage_id_error_names_both_ids_in_quotes() {
+    let padded = workflow_text().replace("{ id: conclude,", "{ id: \"inspect \",");
+    let WorkflowError::Policy(message) = refused(&padded) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        message.contains("\"inspect \"") && message.contains("\"inspect\""),
+        "both colliding ids should be quoted so trailing space is visible: {message}"
+    );
+}
+
+#[test]
+fn stored_stage_ids_and_retry_to_are_trimmed() {
+    let text = workflow_text()
+        .replace("{ id: inspect,", "{ id: \" inspect\",")
+        .replace("retry_to: verify,", "retry_to: \" Verify\",");
+    let workflow = load_workflow(text.as_bytes()).expect("padded unique ids still load");
+
+    let inspect = workflow
+        .stages
+        .iter()
+        .find(|stage| stage.uses == "graph.retrieve")
+        .expect("inspect");
+    assert_eq!(inspect.id, "inspect");
+
+    let repair = workflow.stage("agent.repair").expect("repair");
+    assert_eq!(repair.retry_to.as_deref(), Some("Verify"));
+    assert_eq!(
+        workflow
+            .stage_by_id(repair.retry_to.as_deref().unwrap())
+            .map(|stage| stage.id.as_str()),
+        Some("verify")
+    );
+}
+
+#[test]
+fn a_non_ascii_stage_id_is_refused() {
+    let text = workflow_text().replace("{ id: conclude,", "{ id: \"Straße\",");
+    let WorkflowError::Policy(message) = refused(&text) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        message.contains("Straße")
+            && (message.contains("ASCII")
+                || message.contains("[A-Za-z0-9_-]")
+                || message.contains("[a-z0-9_-]")),
+        "the error should name the id and the ASCII rule: {message}"
+    );
+}
+
+#[test]
+fn retry_to_must_name_a_stage() {
+    let text = workflow_text().replace("retry_to: verify,", "retry_to: missing,");
+    let WorkflowError::Policy(message) = refused(&text) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        message.contains("retry_to"),
+        "a dangling retry_to should be refused: {message}"
+    );
+}
