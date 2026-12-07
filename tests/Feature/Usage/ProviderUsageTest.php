@@ -542,6 +542,39 @@ it('does not rewrite /Users/ inside http:// or https:// URL paths', function ():
         ->and($withHome->text($path))->toBe('<path>'.$slash.'docs');
 });
 
+it('stops a held http(s) URL at each terminator so a following path is still scrubbed', function (string $stop): void {
+    $slash = chr(47);
+    $home = $slash.'Users'.$slash.'ada-secret';
+    $scrubber = new UsagePathScrubber([$home]);
+    $input = 'https://example.com/foo'.$stop.$home.$slash.'.claude'.$slash.'x';
+
+    expect($scrubber->text($input))->toBe('https://example.com/foo'.$stop.'<path>/.claude/x')
+        ->and($scrubber->text($input))->not->toContain('ada-secret');
+})->with(['(', ')', '[', ']', '{', '}', ',', ';', "'", '"']);
+
+it('scrubs a path that follows a parenthesized URL with no space, matching main', function (): void {
+    $slash = chr(47);
+    $home = $slash.'Users'.$slash.'ada-secret';
+    $scrubber = UsagePathScrubber::fromEnvironment($home, $home.$slash.'.molly');
+    $input = 'see (https://example.com/foo)'.$home.$slash.'.claude'.$slash.'x';
+
+    expect($scrubber->text($input))->toBe('see (https://example.com/foo)<path>/.claude/x')
+        ->and($scrubber->text($input))->not->toContain('ada-secret');
+});
+
+it('does not hold an http URL with an empty host, so the path is scrubbed', function (): void {
+    $slash = chr(47);
+    $home = $slash.'Users'.$slash.'ada-secret';
+    $empty = 'http:'.$slash.$slash.$slash.'Users'.$slash.'ada-secret'.$slash.'x';
+    $withHome = new UsagePathScrubber([$home]);
+    $fallback = new UsagePathScrubber([]);
+
+    expect($withHome->text($empty))->toBe('http://<path>/x')
+        ->and($withHome->text($empty))->not->toContain('ada-secret')
+        ->and($fallback->text($empty))->toBe('http:/<path>')
+        ->and($fallback->text($empty))->not->toContain('ada-secret');
+});
+
 it('prints the Claude Code help text on the usage page when no logs are found', function (): void {
     fakeUsageHost([['name' => 'small:7b', 'size' => 4_700_000_000, 'digest' => 'x']]);
     (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->mollyHome.'/no-such-claude']]));
