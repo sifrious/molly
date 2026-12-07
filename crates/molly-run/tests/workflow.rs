@@ -153,3 +153,18 @@ fn duplicate_stages_are_refused() {
         matches!(refused(&same_id), WorkflowError::Policy(message) if message.contains("duplicate"))
     );
 }
+
+#[test]
+fn duplicate_stage_ids_are_compared_without_case_or_surrounding_space() {
+    let folded = workflow_text().replace("{ id: conclude,", "{ id: Inspect,");
+
+    assert!(
+        matches!(refused(&folded), WorkflowError::Policy(message) if message.contains("duplicate"))
+    );
+
+    let padded = workflow_text().replace("{ id: conclude,", "{ id: \"inspect \",");
+
+    assert!(
+        matches!(refused(&padded), WorkflowError::Policy(message) if message.contains("duplicate"))
+    );
+}
