@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Settings → Usage and subscriptions: `molly:usage --json` lists each coding agent and model
 /// provider with its plan, quota, reset time, recent usage, cost class, availability and
-/// freshness, and the provider Molly would give the next task. Read-only: the screen never
-/// changes a setting or sends a provider request. Metered spend is switched on through the
-/// `usage.allow_metered` setting on the Settings screen.
+/// freshness, and the provider Molly would give the next task. This screen is read-only: it
+/// never changes a setting or sends a provider request. Metered spend is allowed only when
+/// the `usage.allow_metered` global setting is true. Change that setting with
+/// `molly:settings-set`, or in the Usage group on the Settings form.
 struct MollyUsageView: View {
     var body: some View {
         CommandView(["molly:usage", "--json"]) { json, _ in
@@ -29,7 +30,7 @@ struct UsageForm: View {
                 FieldRow("Order", text: (json.at("recommendation.order")?.array ?? []).compactMap(\.string).joined(separator: " → "))
                 FieldRow("Metered spend", text: json.at("policy.allow_metered")?.bool == true ? "Allowed" : "Off")
                 FieldRow("Measured", json["observed_at"])
-                Text("Molly prefers free local models, then subscriptions you already pay for. Metered API keys are never suggested unless usage.allow_metered is on in Settings.")
+                Text("Molly prefers free local models, then subscriptions you already pay for. Metered API keys are never suggested unless usage.allow_metered is true in global settings.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

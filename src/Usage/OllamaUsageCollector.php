@@ -76,6 +76,21 @@ final class OllamaUsageCollector implements UsageCollector
         )];
     }
 
+    public function failure(DateTimeImmutable $now, array $settings): array
+    {
+        return [new ProviderUsage(
+            provider: 'ollama',
+            label: 'Ollama (local models)',
+            costClass: ProviderUsage::COST_LOCAL,
+            availability: ProviderUsage::UNAVAILABLE,
+            source: 'Ollama /api/tags and /api/ps on loopback; vm_stat and sysctl for memory',
+            observedAt: $now,
+            plan: 'Free, runs on this machine',
+            confidence: 'unknown',
+            notes: ['The collector failed. The error was omitted because it may contain a local path.'],
+        )];
+    }
+
     private static function measured(mixed $fact): mixed
     {
         return is_array($fact) && ($fact['status'] ?? null) === 'measured' ? $fact['value'] : null;

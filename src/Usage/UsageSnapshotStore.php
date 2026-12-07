@@ -25,6 +25,12 @@ final class UsageSnapshotStore
         return $this->directory().'/latest.json';
     }
 
+    /** Path shown in command output, relative to MOLLY_HOME so the home folder is not leaked. */
+    public function displayPath(): string
+    {
+        return 'usage/latest.json';
+    }
+
     public function historyPath(): string
     {
         return $this->directory().'/history.jsonl';

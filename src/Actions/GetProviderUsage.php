@@ -12,6 +12,7 @@ use Sifrious\Molly\Usage\OllamaUsageCollector;
 use Sifrious\Molly\Usage\ProviderUsage;
 use Sifrious\Molly\Usage\RoutingAdvisor;
 use Sifrious\Molly\Usage\UsageCollector;
+use Sifrious\Molly\Usage\UsagePathScrubber;
 use Sifrious\Molly\Usage\UsageSnapshotStore;
 use Throwable;
 
@@ -53,18 +54,19 @@ final class GetProviderUsage
         }
 
         $advice = $this->advisor->advise($records, $allowMetered);
-        $payload = [
+        $scrubber = UsagePathScrubber::fromEnvironment(getenv('HOME') ?: null, $this->settings->home());
+        $payload = $scrubber->walk([
             'schema' => ProviderUsage::SCHEMA,
             'observed_at' => $observedAt,
             'from_snapshot' => $snapshot !== null,
-            'snapshot_path' => $this->snapshots->latestPath(),
+            'snapshot_path' => $this->snapshots->displayPath(),
             'policy' => [
                 'order' => [ProviderUsage::COST_LOCAL, ProviderUsage::COST_SUBSCRIPTION, ProviderUsage::COST_METERED],
                 'allow_metered' => $allowMetered,
             ],
             'providers' => $advice['providers'],
             'recommendation' => $advice['recommendation'],
-        ];
+        ]);
 
         if ($snapshot === null) {
             $this->snapshots->write(array_diff_key($payload, ['snapshot_path' => true, 'from_snapshot' => true]));
@@ -91,18 +93,10 @@ final class GetProviderUsage
                 foreach ($collector->collect($now, $usage) as $record) {
                     $records[] = $record->toArray($now);
                 }
-            } catch (Throwable $exception) {
-                $name = strtolower(preg_replace('/(?<!^)[A-Z]/', '-$0', class_basename($collector)) ?? 'collector');
-                $records[] = (new ProviderUsage(
-                    provider: $name,
-                    label: class_basename($collector),
-                    costClass: ProviderUsage::COST_LOCAL,
-                    availability: ProviderUsage::UNAVAILABLE,
-                    source: class_basename($collector),
-                    observedAt: $now,
-                    confidence: 'unknown',
-                    notes: ['The collector failed: '.$exception->getMessage()],
-                ))->toArray($now);
+            } catch (Throwable) {
+                foreach ($collector->failure($now, $usage) as $record) {
+                    $records[] = $record->toArray($now);
+                }
             }
         }
 
