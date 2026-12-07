@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -633,5 +633,49 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
                     !nested.exists()
                 }),
         "the default state root was not created inside the trusted worktree"
+    );
+}
+
+#[test]
+fn a_tmp_to_run_json_flip_never_exits_1_holds_no_run() {
+    // A flipper cycles a fresh run dir through empty → `.run.json.<pid>.tmp` →
+    // `run.json` → gone, while 150 starters start. None of them may exit 1
+    // "holds no run".
+    // A short Answer, not Hang: a starter that wins must finish quickly so 150 starts stay bounded.
+    let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
+    let mut holds_no_run = 0;
+    for n in 0..150 {
+        let id: &'static str = Box::leak(format!("t-{n}").into_boxed_str());
+        let run = Run::new(id, &model.url);
+        let dir = run.state();
+        std::fs::create_dir_all(&dir).expect("state dir");
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flipper = {
+            let dir = dir.clone();
+            let stop = std::sync::Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let tmp = dir.join(".run.json.1.tmp");
+                let run_json = dir.join("run.json");
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_file(&run_json);
+                    let _ = std::fs::remove_file(&tmp);
+                    let _ = std::fs::write(&tmp, "{}");
+                    let _ = std::fs::rename(&tmp, &run_json);
+                    let _ = std::fs::remove_file(&run_json);
+                }
+            })
+        };
+        let output = run.command().output().expect("start");
+        stop.store(true, Ordering::Relaxed);
+        let _ = flipper.join();
+        let code = output.status.code().unwrap_or(-1);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if code == 1 && stderr.contains("holds no run") {
+            holds_no_run += 1;
+        }
+    }
+    assert_eq!(
+        holds_no_run, 0,
+        "{holds_no_run} of 150 starters exited 1 holds-no-run"
     );
 }

@@ -289,7 +289,7 @@ impl Journal {
         lease: Option<&Lease>,
     ) -> Result<Self, JournalWriteError> {
         let path = store.dir.join("journal.jsonl");
-        refuse_if_over_size(&path, JOURNAL_MAX_BYTES, "journal.jsonl")?;
+        refuse_if_over_size(&path, JOURNAL_MAX_BYTES, 0, "journal.jsonl")?;
         let text = read_existing_regular(&path)?.unwrap_or_default();
 
         let (complete, torn) = classify_lines(&text)?;
@@ -328,7 +328,7 @@ impl Journal {
     ///
     /// Returns an I/O error, or `journal_corrupt` when the chain or a line is broken.
     pub fn verify(path: &Path) -> std::io::Result<()> {
-        refuse_if_over_size(path, JOURNAL_MAX_BYTES, "journal.jsonl")?;
+        refuse_if_over_size(path, JOURNAL_MAX_BYTES, 0, "journal.jsonl")?;
         let text = read_existing_regular(path)?.ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "journal.jsonl is missing")
         })?;
@@ -376,12 +376,13 @@ impl Journal {
     }
 
     fn write_line(&mut self, mut body: Value) -> std::io::Result<()> {
-        refuse_if_over_size(&self.path, JOURNAL_MAX_BYTES, "journal.jsonl")?;
         body["seq"] = json!(self.seq);
         body["epoch"] = json!(self.epoch);
         body["at_ms"] = json!(now_ms());
         body["prev_sha256"] = json!(self.last_sha);
         let line = body.to_string();
+        let adding = u64::try_from(line.len().saturating_add(1)).unwrap_or(u64::MAX);
+        refuse_if_over_size(&self.path, JOURNAL_MAX_BYTES, adding, "journal.jsonl")?;
         self.file.write_all(format!("{line}\n").as_bytes())?;
         self.file.sync_data()?;
         self.last_sha = sha256_hex(line.as_bytes());
