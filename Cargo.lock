@@ -523,6 +523,7 @@ dependencies = [
 name = "molly-verify"
 version = "0.1.0"
 dependencies = [
+ "molly-redaction",
  "serde",
  "serde_json",
  "sha2",
