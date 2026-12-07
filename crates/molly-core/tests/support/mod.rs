@@ -1,0 +1,233 @@
+//! Shared helpers for the journal and tracker end-to-end tests: the real `molly-core`
+//! binary, a scripted fake Ollama and a fake Linear. Nothing here touches the network.
+#![allow(dead_code)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+pub const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+pub const WRONG: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+
+#[derive(Clone)]
+pub enum Reply {
+    /// Accept the request and never answer, like a model mid-generation.
+    Hang,
+    Answer(&'static str),
+}
+
+pub struct FakeOllama {
+    pub url: String,
+    hits: Arc<AtomicUsize>,
+}
+
+impl FakeOllama {
+    pub fn hits(&self) -> usize {
+        self.hits.load(Ordering::SeqCst)
+    }
+}
+
+fn read_request(stream: &std::net::TcpStream) -> (String, Vec<u8>) {
+    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    let mut length = 0usize;
+    let mut head = String::new();
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap_or(0);
+        }
+        head.push_str(&line);
+    }
+    let mut body = vec![0; length];
+    let _ = reader.read_exact(&mut body);
+    (head, body)
+}
+
+pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    let script = Arc::new(Mutex::new(script));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let counter = Arc::clone(&counter);
+            let script = Arc::clone(&script);
+            std::thread::spawn(move || {
+                let _ = read_request(&stream);
+                let index = counter.fetch_add(1, Ordering::SeqCst);
+                let reply = {
+                    let script = script.lock().expect("lock");
+                    script[index.min(script.len() - 1)].clone()
+                };
+                match reply {
+                    Reply::Hang => std::thread::sleep(Duration::from_secs(300)),
+                    Reply::Answer(text) => {
+                        let payload = json!({"response": text, "prompt_eval_count": 100, "eval_count": 10, "total_duration": 1_000_000, "done": true}).to_string();
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                            payload.len()
+                        );
+                    }
+                }
+            });
+        }
+    });
+    FakeOllama { url, hits }
+}
+
+pub struct Run {
+    pub root: PathBuf,
+    pub run_id: &'static str,
+    pub ollama: String,
+    pub extra: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl Run {
+    pub fn new(run_id: &'static str, ollama: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        Self {
+            root: std::env::temp_dir()
+                .join(format!("molly-jt-{run_id}-{}-{nanos}", std::process::id())),
+            run_id,
+            ollama: ollama.to_owned(),
+            extra: Vec::new(),
+            env: Vec::new(),
+        }
+    }
+
+    pub fn command(&self) -> Command {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
+        command
+            .args(["run", "--task"])
+            .arg(fixtures.join("task.json"))
+            .arg("--workflow")
+            .arg(fixtures.join("workflow.yaml"))
+            .arg("--evidence")
+            .arg(self.root.join("evidence"))
+            .arg("--state")
+            .arg(self.root.join("state"))
+            .args([
+                "--run-id",
+                self.run_id,
+                "--lease-ttl-ms",
+                "2000",
+                "--ollama",
+                &self.ollama,
+            ])
+            .args(&self.extra);
+        for (name, value) in &self.env {
+            command.env(name, value);
+        }
+        command
+    }
+
+    pub fn spawn(&self) -> Child {
+        self.command()
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn molly-core")
+    }
+
+    pub fn once(&self) -> (i32, Value) {
+        let output = self.command().output().expect("molly-core runs");
+        let document = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": String::from_utf8_lossy(&output.stderr)})
+        });
+        (output.status.code().unwrap_or(-1), document)
+    }
+
+    pub fn state(&self) -> PathBuf {
+        self.root.join("state").join(self.run_id)
+    }
+
+    fn lines(&self, file: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.state().join(file))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    }
+
+    pub fn checkpoints(&self) -> Vec<Value> {
+        self.lines("checkpoints.jsonl")
+    }
+
+    pub fn journal(&self) -> Vec<Value> {
+        self.lines("journal.jsonl")
+    }
+
+    pub fn events(&self) -> Vec<String> {
+        self.checkpoints()
+            .iter()
+            .map(|line| line["event"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    pub fn receipt(&self, name: &str) -> Value {
+        serde_json::from_slice(
+            &std::fs::read(self.state().join("receipts").join(format!("{name}.json")))
+                .expect("receipt"),
+        )
+        .expect("json")
+    }
+
+    pub fn wait_for_lease_expiry(&self) {
+        let lease: Value = serde_json::from_slice(
+            &std::fs::read(self.state().join("lease.json")).expect("lease.json"),
+        )
+        .expect("json");
+        let expires = lease["renewed_at_ms"].as_u64().expect("renewed")
+            + lease["ttl_ms"].as_u64().expect("ttl");
+        loop {
+            let now = u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("clock")
+                    .as_millis(),
+            )
+            .expect("ms");
+            if now > expires + 50 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+pub fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !ready() {
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// SIGKILL: no destructor, no cleanup, no lease release.
+pub fn kill_9(child: &mut Child) {
+    child.kill().expect("SIGKILL");
+    let status = child.wait().expect("wait");
+    assert!(
+        status.code().is_none(),
+        "the run ended on its own ({status}) before it was killed"
+    );
+}

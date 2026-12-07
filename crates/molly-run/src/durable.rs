@@ -80,6 +80,20 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
+/// A receipt file stem: 1 to 100 characters of `A-Z`, `a-z`, `0-9`, `-` or `_`.
+///
+/// The name is joined under `receipts/`, so a separator, `..`, or an absolute path
+/// would leave the run directory. Those are refused here, even if a caller already
+/// derived a name from a trusted command.
+#[must_use]
+pub fn valid_receipt_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
 /// One run's state directory.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -132,8 +146,15 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error from [`write_atomic`].
+    /// Returns the I/O error from [`write_atomic`], or
+    /// [`std::io::ErrorKind::InvalidInput`] when `name` is not a plain file name.
     pub fn put_receipt(&self, name: &str, receipt: &Value) -> std::io::Result<()> {
+        if !valid_receipt_name(name) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("receipt name {name:?} is not a plain file name"),
+            ));
+        }
         write_atomic(
             &self.dir.join("receipts").join(format!("{name}.json")),
             &serde_json::to_vec_pretty(receipt).unwrap_or_default(),
@@ -778,5 +799,28 @@ mod tests {
             .collect();
         assert_eq!(names, ["model-001", "model-002"]);
         assert_eq!(store.receipt("verify-001").expect("receipt")["n"], 9);
+    }
+    #[test]
+    fn a_hostile_receipt_name_is_refused_and_writes_nothing_outside_the_run() {
+        let dir = dir("receipt-escape");
+        let store = Store::open(&dir).expect("store");
+        let outside = dir.parent().expect("parent").join("escape-175.json");
+        for name in [
+            "../../../escape-175",
+            "../escape-175",
+            "/tmp/ABS-ESCAPE-175",
+        ] {
+            let error = store.put_receipt(name, &json!({"n": 1})).expect_err(name);
+            assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::InvalidInput,
+                "{name}: {error}"
+            );
+            assert!(
+                !dir.join("receipts").join(format!("{name}.json")).exists(),
+                "{name} must not be joined as a path"
+            );
+        }
+        assert!(!outside.exists(), "nothing was written beside the run dir");
     }
 }
