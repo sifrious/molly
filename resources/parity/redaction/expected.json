@@ -3,7 +3,7 @@
     "capability": "redaction.redact",
     "source": "src/Redaction/SecretRedactor.php",
     "source_sha256": "7ffcf59450f9f827307635dfe9fc5c71f717486af281b3bae2ad020249bffcd5",
-    "cases_sha256": "8b37ee269e6282d5afa91ddd103ab69731478c3f0b5891fd42891ffa6bcb2da9",
+    "cases_sha256": "296493d6378c8f80c8295123a300f3d3bfe8c6961257ab62898804956586bc41",
     "generator": "scripts/parity/redaction.php",
     "phpdotenv": "v5.8.1",
     "cases": [
@@ -1100,7 +1100,7 @@
             },
             "rust": "superset",
             "rust_expected": "x [redacted:MY_TOKEN] y",
-            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP 5.8.1 redacts and exactly what PHP 5.7 redacts. It never redacts less.",
+            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP with phpdotenv 5.8.1 redacts, and so never less than PHP does with 5.7 or older either.",
             "expected": "x dotenv-value-aaaa1111 y"
         },
         {
@@ -1116,7 +1116,7 @@
             },
             "rust": "superset",
             "rust_expected": "x [redacted:A_KEY] y",
-            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP 5.8.1 redacts and exactly what PHP 5.7 redacts. It never redacts less.",
+            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP with phpdotenv 5.8.1 redacts, and so never less than PHP does with 5.7 or older either.",
             "expected": "x dotenv-value-aaaa1111 y"
         },
         {
@@ -1145,7 +1145,7 @@
             },
             "rust": "superset",
             "rust_expected": "[redacted:A_KEY] [redacted:B_SECRET] [redacted:C_TOKEN]",
-            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP 5.8.1 redacts and exactly what PHP 5.7 redacts. It never redacts less.",
+            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP with phpdotenv 5.8.1 redacts, and so never less than PHP does with 5.7 or older either.",
             "expected": "dotenv-value-aaaa1111 dotenv-value-bbbb2222 dotenv-value-cccc3333"
         },
         {
@@ -1161,7 +1161,7 @@
             },
             "rust": "superset",
             "rust_expected": "[redacted:A_KEY] dotenv-value-bbbb2222",
-            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP 5.8.1 redacts and exactly what PHP 5.7 redacts. It never redacts less.",
+            "reason": "phpdotenv 5.8.x rejects a file whose quoted value never closes, so PHP reads no workspace variables. phpdotenv 5.7 and older drop only the unterminated value and keep earlier entries. Consumers may run either, so Rust keeps the earlier entries: it redacts a superset of what PHP with phpdotenv 5.8.1 redacts, and so never less than PHP does with 5.7 or older either.",
             "expected": "dotenv-value-aaaa1111 dotenv-value-bbbb2222"
         },
         {
