@@ -73,13 +73,16 @@ fn evidence_root(label: &str) -> PathBuf {
 }
 
 fn run(ollama: &str, label: &str) -> (i32, Value, PathBuf) {
+    let root = evidence_root(label);
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .args(["run", "--task"])
         .arg(fixtures().join("task.json"))
         .arg("--workflow")
         .arg(fixtures().join("workflow.yaml"))
         .arg("--evidence")
-        .arg(evidence_root(label))
+        .arg(root.join("evidence"))
+        .arg("--state")
+        .arg(root.join("state"))
         .args(["--ollama", ollama])
         .output()
         .expect("molly-core runs");
