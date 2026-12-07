@@ -11,10 +11,10 @@
 //! from everything it shows. This is not MME-9527's revision-bound recovery proof.
 
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use molly_redaction::{EnvPair, Redactor, WorkspaceEnv};
 use serde_json::{Value, json};
@@ -141,6 +141,34 @@ fn task_title(dir: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A real directory, not a symlink. `is_dir` follows links; this does not.
+fn real_run_dir(path: PathBuf) -> Option<PathBuf> {
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        None
+    } else {
+        Some(path)
+    }
+}
+
+/// The run directory whose listing name is exactly `id`.
+///
+/// The comparison uses the directory entry's name, not `join`, so a request
+/// for `upper` cannot open a directory named `UPPER` on a case-insensitive
+/// filesystem. Symlinked run directories are refused.
+fn resolve_run_dir(root: &Path, id: &str) -> Option<PathBuf> {
+    if !valid_id(id) {
+        return None;
+    }
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
+        if entry.file_name() != id {
+            continue;
+        }
+        return real_run_dir(entry.path());
+    }
+    None
+}
+
 /// Every run under the state root, newest first.
 #[must_use]
 pub fn list_runs(sources: &Sources) -> Vec<Value> {
@@ -150,10 +178,10 @@ pub fn list_runs(sources: &Sources) -> Vec<Value> {
         .flatten()
         .filter_map(|entry| {
             let id = entry.file_name().to_string_lossy().into_owned();
-            let dir = entry.path();
-            if !valid_id(&id) || !dir.is_dir() {
+            if !valid_id(&id) {
                 return None;
             }
+            let dir = real_run_dir(entry.path())?;
             let state = read_json(&dir.join("run.json"))?;
             Some(json!({
                 "run_id": id,
@@ -224,10 +252,7 @@ fn diff_stats(diff: &str) -> Value {
 /// One run's stages, timeline and evidence, scrubbed. `None` when the run does not exist.
 #[must_use]
 pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
-    if !valid_id(id) {
-        return None;
-    }
-    let dir = sources.state.join(id);
+    let dir = resolve_run_dir(&sources.state, id)?;
     let state = read_json(&dir.join("run.json"))?;
     let task = read_json(&dir.join("task.json")).unwrap_or(Value::Null);
     let checkpoints: Vec<Value> = std::fs::read_to_string(dir.join("checkpoints.jsonl"))
@@ -720,27 +745,63 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8], head_o
     }
 }
 
+/// Read one header or request line, refusing it once it exceeds `max` bytes
+/// rather than buffering the rest first.
+fn read_line_capped(reader: &mut impl BufRead, max: usize) -> Option<String> {
+    let mut line = String::new();
+    let mut limited = reader.take(u64::try_from(max).ok()?.saturating_add(1));
+    match limited.read_line(&mut line) {
+        Ok(0) => None,
+        Ok(_) if line.len() > max => None,
+        Ok(_) => Some(line),
+        Err(_) => None,
+    }
+}
+
+fn remaining_timeout(started: Instant, deadline: Duration) -> Option<Duration> {
+    let remaining = deadline.saturating_sub(started.elapsed());
+    if remaining.is_zero() {
+        None
+    } else {
+        Some(remaining)
+    }
+}
+
 /// Answer one HTTP request.
 pub fn handle(mut stream: TcpStream, sources: &Sources) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    const HEADER_DEADLINE: Duration = Duration::from_secs(5);
+    let started = Instant::now();
+    let _ = stream.set_read_timeout(Some(HEADER_DEADLINE));
     let Ok(clone) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(clone);
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() || request_line.len() > 2048 {
+    let Some(request_line) = read_line_capped(&mut reader, 2048) else {
         return;
-    }
+    };
     let mut host = String::new();
+    let mut seen_host = false;
+    let mut duplicate_host = false;
     for _ in 0..100 {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" || line == "\n" {
+        let Some(timeout) = remaining_timeout(started, HEADER_DEADLINE) else {
+            return;
+        };
+        let _ = stream.set_read_timeout(Some(timeout));
+        let Some(line) = read_line_capped(&mut reader, 2048) else {
+            return;
+        };
+        if line == "\r\n" || line == "\n" {
             break;
         }
         if let Some((name, value)) = line.split_once(':')
             && name.eq_ignore_ascii_case("host")
         {
-            value.trim().clone_into(&mut host);
+            if seen_host {
+                duplicate_host = true;
+            } else {
+                value.trim().clone_into(&mut host);
+                seen_host = true;
+            }
         }
     }
 
@@ -762,6 +823,16 @@ pub fn handle(mut stream: TcpStream, sources: &Sources) {
         );
         return;
     }
+    if duplicate_host {
+        respond(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain",
+            b"duplicate host\n",
+            false,
+        );
+        return;
+    }
     if !host_is_loopback(&host) {
         respond(
             &mut stream,
@@ -774,13 +845,20 @@ pub fn handle(mut stream: TcpStream, sources: &Sources) {
     }
 
     match path {
-        "/" => respond(
-            &mut stream,
-            "200 OK",
-            HTML,
-            index_html(&list_runs(sources)).as_bytes(),
-            head_only,
-        ),
+        "/" => {
+            let scrubbed = Scrubber::new(sources).value(&Value::Array(list_runs(sources)));
+            let runs = match &scrubbed {
+                Value::Array(runs) => runs.as_slice(),
+                _ => &[],
+            };
+            respond(
+                &mut stream,
+                "200 OK",
+                HTML,
+                index_html(runs).as_bytes(),
+                head_only,
+            )
+        }
         "/api/runs" => {
             let runs = Scrubber::new(sources).value(&Value::Array(list_runs(sources)));
             respond(
@@ -901,5 +979,65 @@ mod tests {
         assert!(run_view(&sources, "../etc").is_none());
         assert!(run_view(&sources, "a/b").is_none());
         assert!(run_view(&sources, "").is_none());
+    }
+
+    fn scratch(label: &str) -> (Sources, PathBuf) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let root = std::env::temp_dir().join(format!(
+            "molly-dash-unit-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        let state = root.join("state");
+        std::fs::create_dir_all(&state).expect("state");
+        (
+            Sources {
+                state,
+                evidence: root.join("evidence"),
+            },
+            root,
+        )
+    }
+
+    fn plant_run(dir: &std::path::Path, status: &str) {
+        std::fs::create_dir_all(dir).expect("run dir");
+        std::fs::write(
+            dir.join("run.json"),
+            format!(
+                "{{\"status\":\"{status}\",\"concluded\":true,\"created_at_ms\":1,\"result\":{{\"verdict\":\"PASS\",\"attempts\":1}}}}"
+            ),
+        )
+        .expect("run.json");
+    }
+
+    #[test]
+    fn list_runs_skips_symlinks_and_matches_ids_case_sensitively() {
+        let (sources, root) = scratch("case");
+        plant_run(&sources.state.join("good-run"), "ok");
+        plant_run(&sources.state.join("UPPER"), "folded");
+        std::os::unix::fs::symlink(
+            sources.state.join("good-run"),
+            sources.state.join("r-symlink"),
+        )
+        .expect("symlink");
+
+        let listed = list_runs(&sources);
+        let ids: Vec<&str> = listed
+            .iter()
+            .filter_map(|run| run["run_id"].as_str())
+            .collect();
+        assert_eq!(ids, ["good-run"], "{ids:?}");
+        assert!(run_view(&sources, "good-run").is_some());
+        assert!(
+            run_view(&sources, "r-symlink").is_none(),
+            "a symlinked run dir must not be opened"
+        );
+        assert!(
+            run_view(&sources, "upper").is_none(),
+            "upper must not open UPPER on a case-insensitive filesystem"
+        );
+        assert!(run_view(&sources, "UPPER").is_none());
+        let _ = std::fs::remove_dir_all(root);
     }
 }
