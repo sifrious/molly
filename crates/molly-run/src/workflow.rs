@@ -207,6 +207,12 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     }
 
     for stage in &mut workflow.stages {
+        if stage.id.trim().is_empty() {
+            return Err(WorkflowError::Policy(format!(
+                "stage id \"{}\" is empty after trimming",
+                stage.id
+            )));
+        }
         stage.id = stage.id.trim().to_owned();
         if let Some(retry_to) = stage.retry_to.as_mut() {
             *retry_to = retry_to.trim().to_owned();
