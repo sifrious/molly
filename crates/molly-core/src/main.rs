@@ -219,13 +219,24 @@ fn tracker_config(
                         "--tracker linear needs a token in the {variable} environment variable."
                     ))
                 })?;
-            Ok(Some(molly_run::tracker::TrackerConfig {
-                url: optional("--tracker-url")
-                    .unwrap_or("https://api.linear.app/graphql")
-                    .to_owned(),
-                issue: issue.to_owned(),
+            let url = optional("--tracker-url")
+                .unwrap_or("https://api.linear.app/graphql")
+                .to_owned();
+            if let Some(error) = molly_run::tracker::tracker_url_error(&url) {
+                return Err(Failure::Usage(format!("--tracker-url: {error}")));
+            }
+            let loaded = molly_run::tracker::load_codename_map().map_err(Failure::Usage)?;
+            if loaded.missing {
+                eprintln!(
+                    "tracker.warn: no Linear scrub map (empty or missing); posted bodies will not substitute private names"
+                );
+            }
+            Ok(Some(molly_run::tracker::TrackerConfig::new(
+                url,
+                issue.to_owned(),
                 token,
-            }))
+                loaded.names,
+            )))
         }
         Some(other) => Err(Failure::Usage(format!(
             "Unknown tracker {other:?}; only linear is supported."

@@ -92,8 +92,8 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
 /// lands, the caller sees a 500) to model a holder killed between post and record.
 ///
 /// Each request is handled on its own thread so a held response does not block a later
-/// holder. `fake_linear_holding_first_comment` records the first `commentCreate` and
-/// withholds the HTTP response until [`FakeLinear::release`].
+/// holder. `fake_linear_holding_first_comment` and `fake_linear_holding_first_request`
+/// withhold that HTTP response until [`FakeLinear::release`].
 pub struct FakeLinear {
     pub url: String,
     pub comments: Arc<Mutex<Vec<(String, String)>>>,
@@ -103,21 +103,34 @@ pub struct FakeLinear {
 }
 
 pub fn fake_linear(lose_first_response: bool) -> FakeLinear {
-    fake_linear_inner(lose_first_response, false)
+    fake_linear_inner(lose_first_response, Hold::None)
 }
 
 /// Record the first comment, then hold the HTTP response until [`FakeLinear::release`].
 pub fn fake_linear_holding_first_comment() -> FakeLinear {
-    fake_linear_inner(false, true)
+    fake_linear_inner(false, Hold::FirstComment)
 }
 
-fn fake_linear_inner(lose_first_response: bool, hold_first_comment: bool) -> FakeLinear {
+/// Hold the first HTTP response (the issue query on a tracker retry) until release.
+pub fn fake_linear_holding_first_request() -> FakeLinear {
+    fake_linear_inner(false, Hold::FirstRequest)
+}
+
+#[derive(Clone, Copy)]
+enum Hold {
+    None,
+    FirstComment,
+    FirstRequest,
+}
+
+fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}/graphql", listener.local_addr().expect("addr"));
     let comments: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let calls = Arc::new(AtomicUsize::new(0));
     let auth: Arc<Mutex<Vec<String>>> = Arc::default();
-    let hold = Arc::new((Mutex::new(hold_first_comment), Condvar::new()));
+    let hold_kind = hold;
+    let hold = Arc::new((Mutex::new(!matches!(hold_kind, Hold::None)), Condvar::new()));
     let (c, n, a, h) = (
         Arc::clone(&comments),
         Arc::clone(&calls),
@@ -125,17 +138,21 @@ fn fake_linear_inner(lose_first_response: bool, hold_first_comment: bool) -> Fak
         Arc::clone(&hold),
     );
     let lose = Arc::new(std::sync::atomic::AtomicBool::new(lose_first_response));
-    let still_holding_first = Arc::new(std::sync::atomic::AtomicBool::new(hold_first_comment));
+    let still_holding_first = Arc::new(std::sync::atomic::AtomicBool::new(!matches!(
+        hold_kind,
+        Hold::None
+    )));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let (c, n, a, h, lose, still) = (
+            let (c, n, a, h, lose, still, hold_kind) = (
                 Arc::clone(&c),
                 Arc::clone(&n),
                 Arc::clone(&a),
                 Arc::clone(&h),
                 Arc::clone(&lose),
                 Arc::clone(&still_holding_first),
+                hold_kind,
             );
             std::thread::spawn(move || {
                 let mut stream = stream;
@@ -176,10 +193,12 @@ fn fake_linear_inner(lose_first_response: bool, hold_first_comment: bool) -> Fak
                         }
                     }
                 } else {
+                    let wait = matches!(hold_kind, Hold::FirstRequest)
+                        && still.swap(false, Ordering::SeqCst);
                     (
                         200,
                         json!({"data": {"issue": {"id": "00000000-0000-4000-8000-000000000001"}}}),
-                        false,
+                        wait,
                     )
                 };
                 if wait {

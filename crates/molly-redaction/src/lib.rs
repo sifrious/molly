@@ -12,6 +12,8 @@
 mod dotenv;
 mod strtr;
 
+pub use strtr::{strtr, strtr_ignore_ascii_case};
+
 use std::path::Path;
 use std::sync::OnceLock;
 
