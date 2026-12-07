@@ -5,6 +5,7 @@
 //! when a call fails. Output for each capability matches the PHP implementation.
 
 mod contract;
+mod dashboard;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -17,6 +18,11 @@ const USAGE: &str = "Usage:
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
                                                    Same --run-id resumes a killed run or replays a finished one.
+                 [--demo]                          Print the run's stages as plain text instead of JSON.
+  molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
+                                                   One persisted run's stages, from saved state and receipts.
+  molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
+                                                   Read-only local dashboard of persisted runs (loopback only).
   molly-core --version";
 
 enum Failure {
@@ -57,6 +63,8 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["clever", "line-count", rest @ ..] => line_count(rest).map(|output| (output, 0)),
         ["verify", rest @ ..] => verify(rest),
         ["run", rest @ ..] => run_task(rest),
+        ["show", id, rest @ ..] => show(id, rest),
+        ["serve", rest @ ..] => serve(rest),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }
@@ -175,6 +183,13 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
 /// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
 /// lease or this one lost it.
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
+    let demo = args.contains(&"--demo");
+    let args: Vec<&str> = args
+        .iter()
+        .copied()
+        .filter(|arg| *arg != "--demo")
+        .collect();
+    let args = args.as_slice();
     let pairs = flags(
         args,
         &[
@@ -204,17 +219,24 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         None => 10_000,
     };
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
+    // The loop runs git and the verifier in other directories, so relative paths are
+    // resolved against the caller's directory once, here.
+    let absolute = |path: &str| {
+        std::path::absolute(path).map_err(|error| Failure::Read(format!("{path}: {error}")))
+    };
+    let state_arg = optional("--state").unwrap_or(".molly/runs");
+    let evidence_arg = required(&pairs, "--evidence")?;
     let options = molly_run::Options {
-        task: required(&pairs, "--task")?.into(),
-        workflow: required(&pairs, "--workflow")?.into(),
-        evidence_root: required(&pairs, "--evidence")?.into(),
+        task: absolute(required(&pairs, "--task")?)?,
+        workflow: absolute(required(&pairs, "--workflow")?)?,
+        evidence_root: absolute(evidence_arg)?,
         verifier,
         ollama_url: pairs
             .iter()
             .find(|(name, _)| *name == "--ollama")
             .map_or("http://127.0.0.1:11434", |(_, value)| *value)
             .to_owned(),
-        state_root: optional("--state").unwrap_or(".molly/runs").into(),
+        state_root: absolute(state_arg)?,
         run_id: optional("--run-id").map(str::to_owned),
         lease_ttl_ms,
     };
@@ -257,5 +279,86 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         _ => 3,
     };
 
+    if demo {
+        let sources = dashboard::Sources {
+            state: options.state_root.clone(),
+            evidence: options.evidence_root.clone(),
+        };
+        let text = dashboard::run_view(&sources, &summary.run_id).map_or_else(
+            || format!("Molly run {}  {}", summary.run_id, summary.verdict),
+            |view| dashboard::run_text(&view),
+        );
+        return Ok((
+            format!(
+                "{}\nSee it in the dashboard: molly-core serve --state {} --evidence {}\n  then open http://127.0.0.1:8790/runs/{}",
+                text.trim_end(),
+                state_arg,
+                evidence_arg,
+                summary.run_id
+            ),
+            code,
+        ));
+    }
+
     Ok((document.to_string(), code))
+}
+
+fn dashboard_sources(pairs: &[(&str, &str)]) -> dashboard::Sources {
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    dashboard::Sources {
+        state: optional("--state").unwrap_or(".molly/runs").into(),
+        evidence: optional("--evidence").unwrap_or(".molly/evidence").into(),
+    }
+}
+
+/// `molly-core show`: one run's stages as plain text (or scrubbed JSON with --json).
+fn show(id: &str, args: &[&str]) -> Result<(String, u8), Failure> {
+    let json = args.contains(&"--json");
+    let args: Vec<&str> = args
+        .iter()
+        .copied()
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let pairs = flags(&args, &["--state", "--evidence"])?;
+    let sources = dashboard_sources(&pairs);
+    let view = dashboard::run_view(&sources, id)
+        .ok_or_else(|| Failure::Read(format!("No persisted run named {id:?}.")))?;
+
+    Ok((
+        if json {
+            view.to_string()
+        } else {
+            dashboard::run_text(&view).trim_end().to_owned()
+        },
+        0,
+    ))
+}
+
+/// `molly-core serve`: the read-only dashboard. Loopback only; runs until killed.
+fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--state", "--evidence", "--port", "--addr"])?;
+    let sources = dashboard_sources(&pairs);
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    let address =
+        dashboard::loopback(optional("--addr").unwrap_or("127.0.0.1")).ok_or_else(|| {
+            Failure::Usage("--addr must be a loopback address such as 127.0.0.1 or ::1.".to_owned())
+        })?;
+    let port = optional("--port")
+        .unwrap_or("8790")
+        .parse::<u16>()
+        .map_err(|_| Failure::Usage("--port must be a number from 0 to 65535.".to_owned()))?;
+    dashboard::serve(std::net::SocketAddr::new(address, port), &sources)
+        .map_err(|error| Failure::Read(format!("serve: {error}")))?;
+
+    Ok((String::new(), 0))
 }
