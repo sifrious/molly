@@ -98,6 +98,35 @@ fn assert_clean(text: &str, root: &Path) {
     }
 }
 
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("dest");
+    for entry in std::fs::read_dir(from).expect("read") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("ty").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("copy");
+        }
+    }
+}
+
+fn get_raw(address: &str, request: &str) -> (u16, String) {
+    let mut stream = TcpStream::connect(address).expect("connect");
+    stream.write_all(request.as_bytes()).expect("write");
+    let mut response = String::new();
+    let _ = stream.read_to_string(&mut response);
+    let status = response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .unwrap_or(0);
+    let body = response
+        .split_once("\r\n\r\n")
+        .map_or(String::new(), |(_, body)| body.to_owned());
+    (status, body)
+}
+
 #[test]
 fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
     let root = root("loop");
@@ -230,6 +259,102 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
         refused.status.code(),
         Some(2),
         "a non-loopback bind must be refused"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_index_page_scrubs_a_real_run_title_that_holds_a_home_path() {
+    let root = root("index-scrub");
+    let state = root.join("state");
+    let evidence = root.join("evidence");
+    let fixture = root.join("fixture");
+    copy_tree(&fixtures(), &fixture);
+    let home = std::env::var("HOME").expect("HOME");
+    let title = format!("Fix add in {home}/work/private-project");
+    let task_path = fixture.join("task.json");
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&task_path).expect("task")).expect("json");
+    task["title"] = json!(title);
+    std::fs::write(&task_path, serde_json::to_vec_pretty(&task).expect("write")).expect("save");
+
+    let model = fake_ollama(vec![FIXED.to_owned()]);
+    let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .args(["run", "--run-id", "repro-1", "--task"])
+        .arg(&task_path)
+        .arg("--workflow")
+        .arg(fixture.join("workflow.yaml"))
+        .arg("--evidence")
+        .arg(&evidence)
+        .arg("--state")
+        .arg(&state)
+        .args(["--ollama", &model])
+        .output()
+        .expect("molly-core run");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .args(["serve", "--port", "0", "--state"])
+        .arg(&state)
+        .arg("--evidence")
+        .arg(&evidence)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("serve");
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut first)
+        .expect("banner");
+    let _server = Server(child);
+    let address = first
+        .trim()
+        .strip_prefix("Serving Molly runs read-only at http://")
+        .and_then(|rest| rest.strip_suffix('/'))
+        .expect("banner names the address")
+        .to_owned();
+
+    let (status, index) = get(&address, "GET", "/", &address);
+    assert_eq!(status, 200);
+    assert!(index.contains("repro-1"), "{index}");
+    assert_clean(&index, &root);
+    assert!(!index.contains(&home), "the index leaked HOME in\n{index}");
+    assert!(
+        index.contains("&lt;home&gt;/work/private-project"),
+        "expected the scrubbed title in\n{index}"
+    );
+
+    let (status, api) = get(&address, "GET", "/api/runs", &address);
+    assert_eq!(status, 200);
+    assert_clean(&api, &root);
+    assert!(api.contains("<home>/work/private-project"), "{api}");
+
+    let (status, page) = get(&address, "GET", "/runs/repro-1", &address);
+    assert_eq!(status, 200);
+    assert_clean(&page, &root);
+
+    let (status, _) = get_raw(
+        &address,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {address}\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert_eq!(status, 400, "duplicate Host must be refused");
+
+    let long = format!(
+        "GET /{} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n",
+        "a".repeat(3000)
+    );
+    let (status, body) = get_raw(&address, &long);
+    assert!(
+        status == 0 || status >= 400,
+        "an over-long request line must not be served as 200 ({status}) {body}"
     );
 
     let _ = std::fs::remove_dir_all(&root);
