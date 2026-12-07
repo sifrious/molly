@@ -22,9 +22,9 @@ pub mod workflow;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms};
+use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms, write_atomic};
 use journal::{Command as Step, Journal, JournalWriteError};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
@@ -367,19 +367,39 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let resuming = options.state_root.join(&run_id).join("run.json").is_file();
     runid::check_contained(&options.evidence_root, &run_id, resuming)?;
     let state_dir = runid::create_contained(&options.state_root, &run_id, resume_intended)?;
+    // Inspect what is already there before creating receipts/ or work/.
+    Lease::inspect(&state_dir).map_err(RunError::Lease)?;
+    let existing = Store::load_state(&state_dir).map_err(io("state"))?;
     if resume_intended && !is_a_run_directory(&state_dir) {
         return Err(RunError::Task(
             "That run directory exists but holds no run; refusing to use it.".to_owned(),
         ));
     }
+    // Claim an empty start with run.json before receipts/ and work/, so a second
+    // starter sees a run and reaches already_leased instead of "holds no run".
+    let existing = match existing {
+        Some(state) => Some(state),
+        None => {
+            let pending = initial_run_state(&run_id, &task_bytes, &workflow_bytes);
+            write_atomic(
+                &state_dir.join("run.json"),
+                &serde_json::to_vec_pretty(&pending).unwrap_or_default(),
+            )
+            .map_err(io("state"))?;
+            Some(pending)
+        }
+    };
     let store = Store::open(&state_dir).map_err(io("state"))?;
 
     // A concluded run is a receipt: replaying it changes nothing. If a journal is
     // present it is still verified, so tampering is caught on replay as well as resume.
-    if let Some(state) = store.state() {
+    if let Some(state) = existing.as_ref() {
         if state["concluded"] == true {
             let journal = store.dir.join("journal.jsonl");
-            if journal.is_file() {
+            if durable::read_existing_regular(&journal)
+                .map_err(io("journal"))?
+                .is_some()
+            {
                 Journal::verify(&journal).map_err(io("journal"))?;
             }
             // Replaying changes nothing about the run. A tracker that missed a post
@@ -417,19 +437,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         log.append(kind, &data).map_err(io("checkpoint"))
     };
 
-    let mut state = store.state().unwrap_or_else(|| {
-        json!({
-            "contract": "molly-run-state/1",
-            "run": format!("run:{run_id}"),
-            "attempt": format!("attempt:{run_id}:1"),
-            "status": "pending",
-            "version": 0,
-            "concluded": false,
-            "task_sha256": sha256_hex(&task_bytes),
-            "workflow_sha256": sha256_hex(&workflow_bytes),
-            "created_at_ms": now_ms(),
-        })
-    });
+    let mut state =
+        existing.unwrap_or_else(|| initial_run_state(&run_id, &task_bytes, &workflow_bytes));
 
     match &previous {
         Previous::None => {
@@ -887,10 +896,12 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     write_manifest(&evidence)?;
 
     lease.check().map_err(RunError::Lease)?;
-    journal.begin(&Step::Conclude).map_err(journal_err)?;
-    journal
-        .complete(&Step::Conclude, &summary)
-        .map_err(journal_err)?;
+    if journal.result(&Step::Conclude).is_none() {
+        journal.begin(&Step::Conclude).map_err(journal_err)?;
+        journal
+            .complete(&Step::Conclude, &summary)
+            .map_err(journal_err)?;
+    }
     state["status"] = json!(match outcome.as_str() {
         "PASS" => "succeeded",
         "REVIEW_REQUIRED" => "needs_input",
@@ -982,29 +993,79 @@ fn existing_evidence(evidence_root: &Path, stored: &str) -> PathBuf {
     }
 }
 
-/// A leftover from [`durable::write_atomic`]: `.{name}.{pid}.tmp`.
-fn is_write_atomic_tmp(name: &str) -> bool {
-    name.starts_with('.')
-        && name.ends_with(".tmp")
-        && !name
-            .as_bytes()
-            .iter()
-            .any(|byte| *byte == b'/' || *byte == 0x5c)
+fn initial_run_state(run_id: &str, task_bytes: &[u8], workflow_bytes: &[u8]) -> Value {
+    json!({
+        "contract": "molly-run-state/1",
+        "run": format!("run:{run_id}"),
+        "attempt": format!("attempt:{run_id}:1"),
+        "status": "pending",
+        "version": 0,
+        "concluded": false,
+        "task_sha256": sha256_hex(task_bytes),
+        "workflow_sha256": sha256_hex(workflow_bytes),
+        "created_at_ms": now_ms(),
+    })
+}
+
+/// A leftover from [`durable::write_atomic`]: a regular file named `.{name}.{pid}.tmp`.
+/// Directories (even `.sub.tmp`) and other `.*.tmp` names are not leftovers.
+fn is_write_atomic_tmp(dir: &Path, name: &str) -> bool {
+    let Some(stem) = name
+        .strip_prefix('.')
+        .and_then(|name| name.strip_suffix(".tmp"))
+    else {
+        return false;
+    };
+    let Some((file, pid)) = stem.rsplit_once('.') else {
+        return false;
+    };
+    if file.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    if name
+        .as_bytes()
+        .iter()
+        .any(|byte| *byte == b'/' || *byte == 0x5c)
+    {
+        return false;
+    }
+    match std::fs::symlink_metadata(dir.join(name)) {
+        Ok(metadata) => metadata.is_file(),
+        Err(_) => false,
+    }
 }
 
 /// A directory may be used with `--run-id` only if it is a run, not a coincidence
-/// of run-file names. Leftover `write_atomic` `.*.tmp` files are ignored.
+/// of run-file names.
 ///
 /// Allowed:
-/// - empty (or only leftover temp files), for a new named start;
-/// - `run.json` plus only a run's own files, for resume;
+/// - truly empty, for a new named start;
+/// - `run.json` plus only a run's own files, for resume or replay;
 /// - the files a starter writes before `run.json` (`receipts/`, `work/`, the lease,
 ///   checkpoints, journal), so a second process in a start race reaches
 ///   `already_leased` instead of "holds no run".
 ///
-/// Refused: a directory that holds only `task.json` and/or `workflow.yaml` (or any
-/// other mix that is not a run and not a start in flight), so those files are not
-/// overwritten.
+/// Leftover `write_atomic` temp files (`.{name}.{pid}.tmp` regular files) do not
+/// block a start or resume: a starter mid-claim of `run.json` must still reach
+/// `already_leased`, not "holds no run". A `.*.tmp` directory is not a leftover.
+///
+/// Refused: any mix without `run.json`, including `{task.json, work/}` and a
+/// tmp-only directory, so those files are not overwritten and junk is not adopted.
+fn tmp_files_are_fresh(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(Result::ok).any(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        is_write_atomic_tmp(dir, &name)
+            && std::fs::metadata(dir.join(&name))
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age <= Duration::from_secs(1))
+    })
+}
+
 fn is_a_run_directory(dir: &Path) -> bool {
     const KEPT: [&str; 9] = [
         "run.json",
@@ -1018,7 +1079,7 @@ fn is_a_run_directory(dir: &Path) -> bool {
         "journal.jsonl",
     ];
     // Created by Store::open / Lease::acquire / Checkpoints::open / the journal
-    // before run.json.
+    // before run.json. Kept so an older in-flight start still reaches already_leased.
     const IN_FLIGHT: [&str; 6] = [
         "receipts",
         "work",
@@ -1030,19 +1091,23 @@ fn is_a_run_directory(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
-    let names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| !is_write_atomic_tmp(name))
-        .collect();
+    let mut leftover_tmp = false;
+    let mut names = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_write_atomic_tmp(dir, &name) {
+            leftover_tmp = true;
+            continue;
+        }
+        names.push(name);
+    }
     if names.is_empty() {
-        return true;
+        // A starter mid-claim of run.json leaves a fresh temp. An older leftover is junk.
+        return !leftover_tmp || tmp_files_are_fresh(dir);
     }
-    if !names.iter().all(|name| KEPT.contains(&name.as_str())) {
-        return false;
-    }
-    names.iter().any(|name| name == "run.json")
-        || names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
+    let kept = names.iter().all(|name| KEPT.contains(&name.as_str()));
+    kept && (names.iter().any(|name| name == "run.json")
+        || names.iter().all(|name| IN_FLIGHT.contains(&name.as_str())))
 }
 
 fn elapsed_ms(since: Instant) -> u64 {

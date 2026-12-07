@@ -27,6 +27,8 @@ Append-only, fsynced, and hash-chained (`prev_sha256` is the sha256 of the previ
 - `torn_tail_discarded`: a crash left an unterminated last line; it was dropped. A bad line followed by more content is not a torn tail: it is `journal_corrupt`.
 - `tracker`: an optional tracker post for a journal subject (MME-9531).
 
+A `journal.jsonl` (or `checkpoints.jsonl`) that is a symlink is refused; the file is never followed. A journal or checkpoint log over 32 MiB is refused as well, so a run cannot fill the disk.
+
 When the journal is opened under a live lease, every append re-validates that holder
 and epoch under `lease.lock`. A process that has lost the lease cannot write a line,
 so a stale holder cannot fork the hash chain.

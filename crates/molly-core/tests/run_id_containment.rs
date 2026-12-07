@@ -282,7 +282,16 @@ fn a_stray_write_atomic_tmp_does_not_block_resume() {
     assert_eq!(summary["verdict"], "NOT_RUN");
     let dir = sandbox.state().join("fresh-run");
     assert!(dir.join("run.json").is_file(), "run.json was written");
-    std::fs::write(dir.join(".run.json.4242.tmp"), "leftover").expect("plant tmp");
+    let leftover = dir.join(".run.json.4242.tmp");
+    std::fs::write(&leftover, "leftover").expect("plant tmp");
+    // Older than the 1s in-flight window, so this is junk, not a starter mid-claim.
+    assert!(
+        std::process::Command::new("touch")
+            .args(["-t", "202001010000", &leftover.to_string_lossy()])
+            .status()
+            .expect("touch")
+            .success()
+    );
 
     let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
 
@@ -327,18 +336,154 @@ fn a_directory_that_holds_only_run_file_names_is_refused() {
 }
 
 #[test]
-fn a_planted_tmp_without_run_json_is_treated_as_an_empty_start() {
+fn a_planted_tmp_without_run_json_is_not_adopted_as_a_fresh_start() {
     let sandbox = Sandbox::new("tmponly");
     let dir = sandbox.state().join("fresh-run");
     std::fs::create_dir_all(&dir).expect("directory");
-    std::fs::write(dir.join(".run.json.4242.tmp"), "leftover").expect("plant tmp");
+    let leftover = dir.join(".run.json.4242.tmp");
+    std::fs::write(&leftover, "leftover").expect("plant tmp");
+    // Older than the 1s in-flight window, so this is junk, not a starter mid-claim.
+    assert!(
+        std::process::Command::new("touch")
+            .args(["-t", "202001010000", &leftover.to_string_lossy()])
+            .status()
+            .expect("touch")
+            .success()
+    );
 
     let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
 
-    let summary: Value = serde_json::from_slice(&output.stdout).expect("summary");
-    assert_eq!(summary["verdict"], "NOT_RUN", "{summary}");
+    assert!(!output.status.success(), "must exit non-zero");
     assert!(
-        dir.join("run.json").is_file(),
-        "the run was allowed to start"
+        String::from_utf8_lossy(&output.stderr).contains("holds no run"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !dir.join("run.json").exists(),
+        "a tmp-only directory must not be adopted"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".run.json.4242.tmp")).expect("tmp"),
+        "leftover",
+        "the leftover was left alone"
+    );
+    assert!(!dir.join("receipts").exists());
+    assert!(!dir.join("work").exists());
+    assert!(Sandbox::names(&sandbox.evidence()).is_empty());
+}
+
+#[test]
+fn a_tmp_named_directory_is_not_treated_as_empty() {
+    let sandbox = Sandbox::new("subtmp");
+    let dir = sandbox.state().join("fresh-run");
+    std::fs::create_dir_all(dir.join(".sub.tmp")).expect("subdir");
+    std::fs::write(dir.join(".sub.tmp").join("junk"), "nope").expect("junk");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    assert!(!output.status.success(), "must exit non-zero");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("holds no run"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!dir.join("run.json").exists());
+    assert!(!dir.join("receipts").exists());
+    assert!(!dir.join("work").exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".sub.tmp").join("junk")).expect("junk"),
+        "nope",
+        "the planted directory was left alone"
+    );
+    assert!(Sandbox::names(&sandbox.evidence()).is_empty());
+}
+
+#[test]
+fn a_directory_with_task_json_and_work_is_refused() {
+    let sandbox = Sandbox::new("taskwork");
+    let dir = sandbox.state().join("fresh-run");
+    std::fs::create_dir_all(dir.join("work")).expect("work");
+    std::fs::write(dir.join("task.json"), "{\"id\":\"leave-me\"}").expect("task");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    assert!(!output.status.success(), "must exit non-zero");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("holds no run"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("task.json")).expect("task"),
+        "{\"id\":\"leave-me\"}",
+        "task.json was not overwritten"
+    );
+    assert!(!dir.join("run.json").exists());
+    assert!(!dir.join("receipts").exists());
+    assert_eq!(
+        Sandbox::names(&dir.join("work")),
+        Vec::<String>::new(),
+        "work/ was not written into"
+    );
+    assert!(Sandbox::names(&sandbox.evidence()).is_empty());
+}
+
+#[test]
+fn a_garbage_lease_is_refused_before_receipts_or_work_are_created() {
+    let sandbox = Sandbox::new("garblease");
+    let dir = sandbox.state().join("fresh-run");
+    std::fs::create_dir_all(&dir).expect("directory");
+    std::fs::write(dir.join("lease.json"), "{ not json").expect("lease");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(4),
+        "corrupt lease must be lease_io_error\n{text}"
+    );
+    assert!(text.contains("lease_io_error"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("lease.json")).expect("lease"),
+        "{ not json",
+        "the garbage lease was left alone"
+    );
+    assert!(!dir.join("run.json").exists());
+    assert!(!dir.join("receipts").exists());
+    assert!(!dir.join("work").exists());
+    assert!(Sandbox::names(&sandbox.evidence()).is_empty());
+}
+
+#[test]
+fn a_truncated_run_json_on_a_concluded_run_is_refused() {
+    let sandbox = Sandbox::new("truncated");
+    let first = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+    let summary: Value = serde_json::from_slice(&first.stdout).expect("summary");
+    assert_eq!(summary["verdict"], "NOT_RUN");
+    let path = sandbox.state().join("fresh-run").join("run.json");
+    let bytes = std::fs::read(&path).expect("run.json");
+    assert!(bytes.len() > 8, "run.json should be a complete object");
+    let truncated = &bytes[..bytes.len() / 2];
+    std::fs::write(&path, truncated).expect("truncate");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    assert!(
+        !output.status.success(),
+        "truncated concluded run.json must be refused, not rebuilt\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("run.json is unreadable"), "{stderr}");
+    assert_eq!(
+        std::fs::read(&path).expect("left alone"),
+        truncated,
+        "run.json was not rewritten as a new epoch"
     );
 }
