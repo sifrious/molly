@@ -272,3 +272,73 @@ fn a_symlinked_run_directory_is_refused() {
         "link target untouched"
     );
 }
+
+#[test]
+fn a_stray_write_atomic_tmp_does_not_block_resume() {
+    let sandbox = Sandbox::new("straytmp");
+    // First start creates a real run (no model, so NOT_RUN) under an explicit id.
+    let first = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+    let summary: Value = serde_json::from_slice(&first.stdout).expect("summary");
+    assert_eq!(summary["verdict"], "NOT_RUN");
+    let dir = sandbox.state().join("fresh-run");
+    assert!(dir.join("run.json").is_file(), "run.json was written");
+    std::fs::write(dir.join(".run.json.4242.tmp"), "leftover").expect("plant tmp");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "resume must not be refused\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let replay: Value = serde_json::from_slice(&output.stdout).expect("replay");
+    assert_eq!(replay["replayed"], true);
+    assert_eq!(replay["verdict"], "NOT_RUN");
+}
+
+#[test]
+fn a_directory_that_holds_only_run_file_names_is_refused() {
+    let sandbox = Sandbox::new("onlynames");
+    let dir = sandbox.state().join("fresh-run");
+    std::fs::create_dir_all(&dir).expect("directory");
+    std::fs::write(dir.join("task.json"), "{\"id\":\"leave-me\"}").expect("task");
+    std::fs::write(dir.join("workflow.yaml"), "name: leave-me\n").expect("workflow");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    assert!(!output.status.success(), "must exit non-zero");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("holds no run"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("task.json")).expect("task"),
+        "{\"id\":\"leave-me\"}",
+        "task.json was not overwritten"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("workflow.yaml")).expect("workflow"),
+        "name: leave-me\n",
+        "workflow.yaml was not overwritten"
+    );
+    assert!(Sandbox::names(&sandbox.evidence()).is_empty());
+}
+
+#[test]
+fn a_planted_tmp_without_run_json_is_treated_as_an_empty_start() {
+    let sandbox = Sandbox::new("tmponly");
+    let dir = sandbox.state().join("fresh-run");
+    std::fs::create_dir_all(&dir).expect("directory");
+    std::fs::write(dir.join(".run.json.4242.tmp"), "leftover").expect("plant tmp");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    let summary: Value = serde_json::from_slice(&output.stdout).expect("summary");
+    assert_eq!(summary["verdict"], "NOT_RUN", "{summary}");
+    assert!(
+        dir.join("run.json").is_file(),
+        "the run was allowed to start"
+    );
+}

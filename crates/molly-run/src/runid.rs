@@ -135,8 +135,17 @@ pub fn create_contained(root: &Path, id: &str, allow_existing: bool) -> Result<P
     let dir = real_root.join(&id);
 
     if !inspect(&dir, allow_existing)? {
-        std::fs::create_dir(&dir)
-            .map_err(|error| RunError::Io(format!("mkdir run directory: {error}")))?;
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Another process created it between inspect and mkdir. A resume may
+                // share it; a new derived id must still be refused.
+                inspect(&dir, allow_existing)?;
+            }
+            Err(error) => {
+                return Err(RunError::Io(format!("mkdir run directory: {error}")));
+            }
+        }
     }
 
     let real = dir
