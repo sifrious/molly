@@ -149,7 +149,9 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     for stage in &workflow.stages {
         if let Some(max_attempts) = stage.max_attempts {
             if max_attempts == 0 {
-                return Err(WorkflowError::Policy("max_attempts must be at least 1".to_string()));
+                return Err(WorkflowError::Policy(
+                    "max_attempts must be at least 1".to_string(),
+                ));
             }
         }
     }
@@ -158,7 +160,10 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     let mut seen_ids = std::collections::HashSet::new();
     for stage in &workflow.stages {
         if !seen_ids.insert(&stage.id) {
-            return Err(WorkflowError::Policy(format!("duplicate stage id {}", stage.id)));
+            return Err(WorkflowError::Policy(format!(
+                "duplicate stage id {}",
+                stage.id
+            )));
         }
     }
 
@@ -166,7 +171,10 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     let mut seen_uses = std::collections::HashSet::new();
     for stage in &workflow.stages {
         if !seen_uses.insert(&stage.uses) {
-            return Err(WorkflowError::Policy(format!("duplicate stage type {}", stage.uses)));
+            return Err(WorkflowError::Policy(format!(
+                "duplicate stage type {}",
+                stage.uses
+            )));
         }
     }
 
