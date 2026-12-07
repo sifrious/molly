@@ -82,6 +82,40 @@ pub fn derive(task_id: &str, nonce: &str) -> Result<String, RunError> {
     valid(&format!("{part}-{}", hash.get(..12).unwrap_or("run")))
 }
 
+/// What is at `<root>/<id>` before anything is made there.
+fn inspect(dir: &Path, allow_existing: bool) -> Result<bool, RunError> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            Err(refuse("A run directory must not be a symlink."))
+        }
+        Ok(metadata) if !metadata.is_dir() => {
+            Err(refuse("A run directory path is taken by a file."))
+        }
+        Ok(_) if !allow_existing => Err(refuse(
+            "That run directory already exists; refusing to write into it.",
+        )),
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(RunError::Io(format!("run directory: {error}"))),
+    }
+}
+
+/// Check that `<root>/<id>` could be used, without making anything. Run this before any
+/// work that costs something, so a refusal does not come after a model request.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] for an invalid id, a symlink, a file, or an existing
+/// directory when `allow_existing` is false.
+pub fn check_contained(root: &Path, id: &str, allow_existing: bool) -> Result<(), RunError> {
+    let id = valid(id)?;
+    match root.canonicalize() {
+        Ok(real_root) => inspect(&real_root.join(id), allow_existing).map(|_| ()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(RunError::Io(format!("root: {error}"))),
+    }
+}
+
 /// Make `<root>/<id>` and prove it is directly under `root`.
 ///
 /// `allow_existing` is for an intended resume only. Without it, a directory that already
@@ -100,24 +134,9 @@ pub fn create_contained(root: &Path, id: &str, allow_existing: bool) -> Result<P
         .map_err(|error| RunError::Io(format!("root: {error}")))?;
     let dir = real_root.join(&id);
 
-    match std::fs::symlink_metadata(&dir) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            return Err(refuse("A run directory must not be a symlink."));
-        }
-        Ok(metadata) if !metadata.is_dir() => {
-            return Err(refuse("A run directory path is taken by a file."));
-        }
-        Ok(_) if !allow_existing => {
-            return Err(refuse(
-                "That run directory already exists; refusing to write into it.",
-            ));
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir(&dir)
-                .map_err(|error| RunError::Io(format!("mkdir run directory: {error}")))?;
-        }
-        Err(error) => return Err(RunError::Io(format!("run directory: {error}"))),
+    if !inspect(&dir, allow_existing)? {
+        std::fs::create_dir(&dir)
+            .map_err(|error| RunError::Io(format!("mkdir run directory: {error}")))?;
     }
 
     let real = dir
@@ -220,6 +239,17 @@ mod tests {
         assert!(create_contained(&root, "run-1", true).is_err());
         assert!(create_contained(&root, "run-1", false).is_err());
         assert_eq!(std::fs::read_dir(&elsewhere).expect("dir").count(), 0);
+    }
+
+    #[test]
+    fn a_check_makes_nothing_and_applies_the_same_rules() {
+        let root = temp("check");
+        assert!(check_contained(&root, "run-1", false).is_ok());
+        assert!(!root.exists(), "a check creates nothing");
+        assert!(check_contained(&root, "../x", false).is_err());
+        create_contained(&root, "run-1", false).expect("created");
+        assert!(check_contained(&root, "run-1", false).is_err());
+        assert!(check_contained(&root, "run-1", true).is_ok());
     }
 
     #[test]
