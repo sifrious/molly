@@ -146,7 +146,8 @@ fn process_lines(lines: &[&[u8]]) -> Vec<Vec<u8>> {
     // count, as in phpdotenv 5.7 and older. phpdotenv 5.8.x instead emits the dangling
     // value so the whole file fails to parse and PHP reads no workspace variables.
     // Consumers can run either version, so Rust takes the behavior that keeps more
-    // secrets: it never redacts less than PHP (MME-9508, Gage QA on #169).
+    // secrets: it redacts a superset of what PHP with phpdotenv 5.8.1 redacts, and never
+    // less than PHP does with 5.7 or older (MME-9508, Gage QA on #169).
     output
 }
 
