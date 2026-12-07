@@ -6,6 +6,7 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [Ticket graph](ticket-graph.md)
 - [December 6 handoff](handoff-2026-12-06.md)
 - [What `isolation: limited` means](verifier-isolation.md)
+- [Local durable execution](durable-local.md)
 - [Molly first](../operating/molly-first.md), the operating procedure for routing a change through `molly-core run`
 
 Milestone 1 evidence lives under `evidence/`.

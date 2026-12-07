@@ -319,6 +319,16 @@ pub fn extract_code(reply: &str) -> Option<String> {
 #[allow(clippy::too_many_lines)]
 pub fn run(options: &Options) -> Result<Summary, RunError> {
     let started = Instant::now();
+    // Resolve relative --state / --evidence against the caller's cwd before any
+    // git command runs with a different cwd (the trusted worktree). Otherwise the
+    // default `.molly/runs` is interpreted inside the trusted copy and writing
+    // the candidate fails.
+    let options = Options {
+        state_root: absolute_from_cwd(&options.state_root, "state")?,
+        evidence_root: absolute_from_cwd(&options.evidence_root, "evidence")?,
+        ..options.clone()
+    };
+    let options = &options;
     check_local_model_url(&options.ollama_url)?;
     let (task, task_bytes) = load_task(&options.task)?;
     let workflow_bytes = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
@@ -856,6 +866,14 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     summary_from(&summary, &store, &options.evidence_root, false)
 }
 
+/// An absolute path for a root, resolved against the process's current directory.
+///
+/// [`std::path::absolute`] is used rather than `canonicalize`, because the directory
+/// may not exist yet (the default `--state` is `.molly/runs`).
+fn absolute_from_cwd(path: &Path, what: &str) -> Result<PathBuf, RunError> {
+    std::path::absolute(path).map_err(|error| RunError::Io(format!("{what}: {error}")))
+}
+
 /// `dir/relative`, but only when `relative` is a plain relative path with no `..`.
 fn relative_inside(dir: &Path, relative: &str) -> Option<PathBuf> {
     let path = Path::new(relative);
@@ -879,11 +897,10 @@ fn summary_from(
     Ok(Summary {
         run_id: result["run_id"].as_str().unwrap_or_default().to_owned(),
         verdict: result["verdict"].as_str().unwrap_or("NOT_RUN").to_owned(),
-        evidence: relative_inside(
+        evidence: existing_evidence(
             evidence_root,
             result["evidence"].as_str().unwrap_or_default(),
-        )
-        .unwrap_or_else(|| evidence_root.to_path_buf()),
+        ),
         attempts: count("attempts"),
         failed_attempts: count("failed_attempts"),
         model_requests: count("model_requests"),
@@ -897,8 +914,46 @@ fn summary_from(
     })
 }
 
-/// A directory is a run's if it is empty, or holds only the files a run keeps there.
-/// Anything else is somebody else's directory and is never written into.
+/// The path of the evidence bundle under `evidence_root`, when that directory exists.
+///
+/// `result.evidence` is stored as a path relative to the evidence root, so a replay
+/// with a different `--evidence` must not print a path under the new root that is
+/// not there. When the bundle is present it is canonicalized (the real path); when
+/// it is not, the summary carries an empty path rather than a missing one.
+fn existing_evidence(evidence_root: &Path, stored: &str) -> PathBuf {
+    let Some(path) = relative_inside(evidence_root, stored) else {
+        return PathBuf::new();
+    };
+    if path.is_dir() {
+        path.canonicalize().unwrap_or(path)
+    } else {
+        PathBuf::new()
+    }
+}
+
+/// A leftover from [`durable::write_atomic`]: `.{name}.{pid}.tmp`.
+fn is_write_atomic_tmp(name: &str) -> bool {
+    name.starts_with('.')
+        && name.ends_with(".tmp")
+        && !name
+            .as_bytes()
+            .iter()
+            .any(|byte| *byte == b'/' || *byte == 0x5c)
+}
+
+/// A directory may be used with `--run-id` only if it is a run, not a coincidence
+/// of run-file names. Leftover `write_atomic` `.*.tmp` files are ignored.
+///
+/// Allowed:
+/// - empty (or only leftover temp files), for a new named start;
+/// - `run.json` plus only a run's own files, for resume;
+/// - the files a starter writes before `run.json` (`receipts/`, `work/`, the lease,
+///   checkpoints), so a second process in a start race reaches `already_leased`
+///   instead of "holds no run".
+///
+/// Refused: a directory that holds only `task.json` and/or `workflow.yaml` (or any
+/// other mix that is not a run and not a start in flight), so those files are not
+/// overwritten.
 fn is_a_run_directory(dir: &Path) -> bool {
     const KEPT: [&str; 8] = [
         "run.json",
@@ -910,11 +965,30 @@ fn is_a_run_directory(dir: &Path) -> bool {
         "task.json",
         "workflow.yaml",
     ];
-    std::fs::read_dir(dir).is_ok_and(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .all(|entry| KEPT.contains(&entry.file_name().to_string_lossy().as_ref()))
-    })
+    // Created by Store::open / Lease::acquire / Checkpoints::open before run.json.
+    const IN_FLIGHT: [&str; 5] = [
+        "receipts",
+        "work",
+        "lease.json",
+        "lease.lock",
+        "checkpoints.jsonl",
+    ];
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !is_write_atomic_tmp(name))
+        .collect();
+    if names.is_empty() {
+        return true;
+    }
+    if !names.iter().all(|name| KEPT.contains(&name.as_str())) {
+        return false;
+    }
+    names.iter().any(|name| name == "run.json")
+        || names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
 }
 
 fn elapsed_ms(since: Instant) -> u64 {

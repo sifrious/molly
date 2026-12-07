@@ -111,6 +111,10 @@ impl Run {
     }
 
     fn command(&self) -> Command {
+        self.command_with(&self.root.join("evidence"))
+    }
+
+    fn command_with(&self, evidence: &Path) -> Command {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
         let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
         command
@@ -119,7 +123,7 @@ impl Run {
             .arg("--workflow")
             .arg(fixtures.join("workflow.yaml"))
             .arg("--evidence")
-            .arg(self.root.join("evidence"))
+            .arg(evidence)
             .arg("--state")
             .arg(self.root.join("state"))
             .args([
@@ -465,5 +469,169 @@ fn a_corrupt_lease_blocks_the_run_instead_of_repeating_the_model_request() {
         std::fs::read_to_string(run.state().join("checkpoints.jsonl")).expect("checkpoints"),
         checkpoints_before,
         "nothing was recorded by the refused attempt"
+    );
+}
+
+#[test]
+fn a_six_way_start_race_gives_the_losers_already_leased() {
+    let model = fake_ollama(vec![Reply::Hang]);
+    let run = Run::new("start-race", &model.url);
+    let mut children: Vec<Child> = (0..6)
+        .map(|_| {
+            run.command()
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("spawn")
+        })
+        .collect();
+
+    wait_until("five starters have lost the race", || {
+        children
+            .iter_mut()
+            .filter_map(|child| child.try_wait().ok().flatten())
+            .count()
+            >= 5
+    });
+
+    let mut codes = Vec::new();
+    let mut still_running = 0;
+    for child in &mut children {
+        match child.try_wait().expect("try_wait") {
+            Some(status) => {
+                let code = status.code().unwrap_or(-1);
+                // Drain stderr so a "holds no run" failure is visible.
+                let mut stderr = String::new();
+                if let Some(mut pipe) = child.stderr.take() {
+                    let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
+                }
+                assert_ne!(
+                    code, 1,
+                    "a loser must not exit 1 holds-no-run; got {code}: {stderr}"
+                );
+                codes.push(code);
+            }
+            None => still_running += 1,
+        }
+    }
+    assert_eq!(
+        still_running, 1,
+        "exactly one holder should still be running: {codes:?}"
+    );
+    assert_eq!(codes.len(), 5, "{codes:?}");
+    assert!(
+        codes.iter().all(|code| *code == 4),
+        "losers must exit 4 already_leased, not {codes:?}"
+    );
+
+    for child in &mut children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[test]
+fn replay_with_a_different_evidence_root_prints_a_path_that_exists_or_nothing() {
+    let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
+    let run = Run::new("replay-evidence", &model.url);
+    let (code, first) = run.once();
+    assert_eq!(code, 0, "{first}");
+    let original = PathBuf::from(first["evidence"].as_str().expect("evidence"));
+    assert!(original.is_dir(), "the real bundle is at {original:?}");
+    assert!(original.join("accounting.json").is_file());
+
+    let other = run.root.join("other-evidence");
+    std::fs::create_dir_all(&other).expect("other root");
+    let output = run.command_with(&other).output().expect("replay");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let replay: Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(replay["replayed"], true);
+
+    let printed = replay["evidence"].as_str().unwrap_or_default();
+    let fake = other.join(run.run_id);
+    assert_ne!(
+        PathBuf::from(printed),
+        fake,
+        "must not print a path under the new root that is not there"
+    );
+    if !printed.is_empty() {
+        assert!(
+            Path::new(printed).is_dir(),
+            "a printed evidence path must exist: {printed}"
+        );
+    }
+    assert!(!fake.exists(), "nothing was written under the other root");
+    assert!(
+        original.join("accounting.json").is_file(),
+        "the real bundle is untouched"
+    );
+}
+
+#[test]
+fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
+    // The default --state is `.molly/runs`. git worktree add runs with cwd set to the
+    // trusted copy, so a relative state root used to be created inside that copy and
+    // writing the candidate failed with "No such file or directory".
+    let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
+    let run = Run::new("relative-state", &model.url);
+    let cwd = run.root.join("caller");
+    std::fs::create_dir_all(&cwd).expect("caller cwd");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .current_dir(&cwd)
+        .args(["run", "--task"])
+        .arg(fixtures.join("task.json"))
+        .arg("--workflow")
+        .arg(fixtures.join("workflow.yaml"))
+        .arg("--evidence")
+        .arg("evidence")
+        .args([
+            "--run-id",
+            "relative-state",
+            "--lease-ttl-ms",
+            "2000",
+            "--ollama",
+        ])
+        .arg(&run.ollama)
+        .output()
+        .expect("molly-core runs");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let summary: Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(summary["verdict"], "PASS", "{summary}");
+
+    let state = cwd.join(".molly/runs/relative-state");
+    assert!(
+        state.join("run.json").is_file(),
+        "state is under the caller cwd"
+    );
+    assert!(
+        cwd.join("evidence/relative-state/accounting.json")
+            .is_file(),
+        "relative --evidence is also under the caller cwd"
+    );
+    assert!(
+        !cwd.join(".molly/runs/relative-state/work").exists()
+            || std::fs::read_dir(cwd.join(".molly/runs/relative-state/work"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .all(|entry| {
+                    let nested = entry.path().join(".molly");
+                    !nested.exists()
+                }),
+        "the default state root was not created inside the trusted worktree"
     );
 }
