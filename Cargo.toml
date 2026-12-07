@@ -32,6 +32,7 @@ serde_yaml = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["json"] }
+url = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

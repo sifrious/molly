@@ -7,7 +7,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -87,6 +87,144 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
     FakeOllama { url, hits }
 }
 
+/// A fake Linear GraphQL endpoint. It records every comment by id, refuses a repeated id
+/// the way a unique key would, and can lose the response to the first comment (the post
+/// lands, the caller sees a 500) to model a holder killed between post and record.
+///
+/// Each request is handled on its own thread so a held response does not block a later
+/// holder. `fake_linear_holding_first_comment` records the first `commentCreate` and
+/// withholds the HTTP response until [`FakeLinear::release`].
+pub struct FakeLinear {
+    pub url: String,
+    pub comments: Arc<Mutex<Vec<(String, String)>>>,
+    pub calls: Arc<AtomicUsize>,
+    pub auth: Arc<Mutex<Vec<String>>>,
+    hold: Arc<(Mutex<bool>, Condvar)>,
+}
+
+pub fn fake_linear(lose_first_response: bool) -> FakeLinear {
+    fake_linear_inner(lose_first_response, false)
+}
+
+/// Record the first comment, then hold the HTTP response until [`FakeLinear::release`].
+pub fn fake_linear_holding_first_comment() -> FakeLinear {
+    fake_linear_inner(false, true)
+}
+
+fn fake_linear_inner(lose_first_response: bool, hold_first_comment: bool) -> FakeLinear {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}/graphql", listener.local_addr().expect("addr"));
+    let comments: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let auth: Arc<Mutex<Vec<String>>> = Arc::default();
+    let hold = Arc::new((Mutex::new(hold_first_comment), Condvar::new()));
+    let (c, n, a, h) = (
+        Arc::clone(&comments),
+        Arc::clone(&calls),
+        Arc::clone(&auth),
+        Arc::clone(&hold),
+    );
+    let lose = Arc::new(std::sync::atomic::AtomicBool::new(lose_first_response));
+    let still_holding_first = Arc::new(std::sync::atomic::AtomicBool::new(hold_first_comment));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let (c, n, a, h, lose, still) = (
+                Arc::clone(&c),
+                Arc::clone(&n),
+                Arc::clone(&a),
+                Arc::clone(&h),
+                Arc::clone(&lose),
+                Arc::clone(&still_holding_first),
+            );
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let (head, body) = read_request(&stream);
+                n.fetch_add(1, Ordering::SeqCst);
+                for line in head.lines() {
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("authorization:") {
+                        a.lock().expect("lock").push(value.trim().to_owned());
+                    }
+                }
+                let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                let query = request["query"].as_str().unwrap_or_default();
+                let variables = &request["variables"];
+                let (status, payload, wait) = if query.contains("commentCreate") {
+                    let id = variables["id"].as_str().unwrap_or_default().to_owned();
+                    let mut comments = c.lock().expect("lock");
+                    if comments.iter().any(|(known, _)| *known == id) {
+                        (
+                            200,
+                            json!({"errors": [{"message": "Comment with this id already exists"}]}),
+                            false,
+                        )
+                    } else {
+                        comments.push((
+                            id,
+                            variables["body"].as_str().unwrap_or_default().to_owned(),
+                        ));
+                        drop(comments);
+                        if lose.swap(false, Ordering::SeqCst) {
+                            (500, json!({"errors": [{"message": "lost"}]}), false)
+                        } else {
+                            let wait = still.swap(false, Ordering::SeqCst);
+                            (
+                                200,
+                                json!({"data": {"commentCreate": {"success": true}}}),
+                                wait,
+                            )
+                        }
+                    }
+                } else {
+                    (
+                        200,
+                        json!({"data": {"issue": {"id": "00000000-0000-4000-8000-000000000001"}}}),
+                        false,
+                    )
+                };
+                if wait {
+                    let (lock, cvar) = &*h;
+                    let mut holding = lock.lock().expect("lock");
+                    while *holding {
+                        holding = cvar.wait(holding).expect("wait");
+                    }
+                }
+                let payload = payload.to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+            });
+        }
+    });
+    FakeLinear {
+        url,
+        comments,
+        calls,
+        auth,
+        hold,
+    }
+}
+
+impl FakeLinear {
+    pub fn bodies(&self) -> Vec<String> {
+        self.comments
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|(_, body)| body.clone())
+            .collect()
+    }
+
+    /// Let a held first-comment response finish.
+    pub fn release(&self) {
+        let (lock, cvar) = &*self.hold;
+        *lock.lock().expect("lock") = false;
+        cvar.notify_all();
+    }
+}
+
 pub struct Run {
     pub root: PathBuf,
     pub run_id: &'static str,
@@ -108,6 +246,22 @@ impl Run {
             extra: Vec::new(),
             env: Vec::new(),
         }
+    }
+
+    pub fn with_tracker(mut self, url: &str, token: &str) -> Self {
+        self.extra = [
+            "--tracker",
+            "linear",
+            "--tracker-issue",
+            "MME-9531",
+            "--tracker-url",
+            url,
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        self.env
+            .push(("LINEAR_API_KEY".to_owned(), token.to_owned()));
+        self
     }
 
     pub fn command(&self) -> Command {

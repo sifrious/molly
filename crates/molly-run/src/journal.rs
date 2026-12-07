@@ -33,7 +33,9 @@ use std::path::{Path, PathBuf};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
-use crate::durable::{Store, now_ms, valid_receipt_name, write_atomic};
+use crate::durable::{
+    self, Lease, LeaseError, LeaseFence, Store, now_ms, valid_receipt_name, write_atomic,
+};
 
 /// One typed, idempotent step of a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +135,37 @@ pub struct Journal {
     run_id: String,
     last_sha: String,
     replay: Replay,
+    fence: Option<LeaseFence>,
+}
+
+/// An error from a journal write: I/O, or the holder no longer has the lease.
+#[derive(Debug)]
+pub enum JournalWriteError {
+    Io(std::io::Error),
+    Lease(LeaseError),
+}
+
+impl std::fmt::Display for JournalWriteError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            JournalWriteError::Io(error) => write!(formatter, "{error}"),
+            JournalWriteError::Lease(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for JournalWriteError {}
+
+impl From<std::io::Error> for JournalWriteError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<LeaseError> for JournalWriteError {
+    fn from(error: LeaseError) -> Self {
+        Self::Lease(error)
+    }
 }
 
 fn corrupt(seq: usize, why: &str) -> std::io::Error {
@@ -236,6 +269,24 @@ impl Journal {
     ///
     /// Returns an I/O error, or `journal_corrupt` when the chain or a line is broken.
     pub fn open(store: &Store, epoch: u64, run_id: &str) -> std::io::Result<Self> {
+        Self::open_fenced(store, epoch, run_id, None).map_err(|error| match error {
+            JournalWriteError::Io(error) => error,
+            JournalWriteError::Lease(error) => std::io::Error::other(error.to_string()),
+        })
+    }
+
+    /// Open the journal and refuse every later append unless `lease` is still live.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error, `journal_corrupt`, or a lease error if a torn tail cannot
+    /// be recorded because the lease was lost.
+    pub fn open_fenced(
+        store: &Store,
+        epoch: u64,
+        run_id: &str,
+        lease: Option<&Lease>,
+    ) -> Result<Self, JournalWriteError> {
         let path = store.dir.join("journal.jsonl");
         let mut text = String::new();
         if let Ok(mut file) = File::open(&path) {
@@ -259,6 +310,7 @@ impl Journal {
             run_id: run_id.to_owned(),
             last_sha: previous,
             replay,
+            fence: lease.map(Lease::fence),
         };
         if torn.is_some() {
             journal.append_raw(json!({"phase": "torn_tail_discarded"}))?;
@@ -321,7 +373,7 @@ impl Journal {
         Ok(())
     }
 
-    fn append_raw(&mut self, mut body: Value) -> std::io::Result<()> {
+    fn write_line(&mut self, mut body: Value) -> std::io::Result<()> {
         body["seq"] = json!(self.seq);
         body["epoch"] = json!(self.epoch);
         body["at_ms"] = json!(now_ms());
@@ -334,6 +386,20 @@ impl Journal {
         self.seq += 1;
 
         Ok(())
+    }
+
+    /// Append one line. When the journal is fenced, this re-validates the holder and
+    /// epoch under `lease.lock` so a stale writer cannot break the hash chain after a
+    /// takeover.
+    fn append_raw(&mut self, body: Value) -> Result<(), JournalWriteError> {
+        if let Some(fence) = self.fence.clone() {
+            durable::with_lock_result(&fence.dir, || {
+                durable::assert_live_holder(&fence)?;
+                self.write_line(body).map_err(JournalWriteError::Io)
+            })
+        } else {
+            self.write_line(body).map_err(JournalWriteError::Io)
+        }
     }
 
     fn entry(&self, command: &Command, phase: &str) -> Value {
@@ -360,8 +426,8 @@ impl Journal {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error from the append.
-    pub fn begin(&mut self, command: &Command) -> std::io::Result<()> {
+    /// Returns the I/O error from the append, or a lease error when the fence is lost.
+    pub fn begin(&mut self, command: &Command) -> Result<(), JournalWriteError> {
         let body = self.entry(command, "intent");
         self.append_raw(body)
     }
@@ -370,13 +436,16 @@ impl Journal {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error from the append or the receipt write.
-    pub fn complete(&mut self, command: &Command, result: &Value) -> std::io::Result<()> {
+    /// Returns the I/O error from the append or the receipt write, or a lease error
+    /// when the fence is lost.
+    pub fn complete(&mut self, command: &Command, result: &Value) -> Result<(), JournalWriteError> {
         let mut body = self.entry(command, "result");
         body["result"] = result.clone();
         body["result_sha256"] = json!(sha256_hex(result.to_string().as_bytes()));
         self.append_raw(body)?;
-        self.store.put_receipt(&command.receipt_name(), result)
+        self.store
+            .put_receipt(&command.receipt_name(), result)
+            .map_err(JournalWriteError::Io)
     }
 
     /// Epochs older than this one that began `command` and never recorded a result or an
@@ -409,13 +478,14 @@ impl Journal {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error from the append or the receipt write.
+    /// Returns the I/O error from the append or the receipt write, or a lease error
+    /// when the fence is lost.
     pub fn interrupt(
         &mut self,
         command: &Command,
         lost_epoch: u64,
         record: &Value,
-    ) -> std::io::Result<()> {
+    ) -> Result<(), JournalWriteError> {
         let name = format!(
             "interrupted-{:03}-e{lost_epoch}",
             command.attempt().unwrap_or(0)
@@ -425,7 +495,9 @@ impl Journal {
         body["lost_epoch"] = json!(lost_epoch);
         body["result"] = record.clone();
         self.append_raw(body)?;
-        self.store.put_receipt(&name, record)
+        self.store
+            .put_receipt(&name, record)
+            .map_err(JournalWriteError::Io)
     }
 
     /// Interrupted-request records for one attempt, from the journal, in order.
@@ -480,8 +552,12 @@ impl Journal {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error from the append.
-    pub fn record_tracker(&mut self, subject: &str, comment_id: &str) -> std::io::Result<()> {
+    /// Returns the I/O error from the append, or a lease error when the fence is lost.
+    pub fn record_tracker(
+        &mut self,
+        subject: &str,
+        comment_id: &str,
+    ) -> Result<(), JournalWriteError> {
         self.append_raw(json!({"phase": "tracker", "subject": subject, "comment_id": comment_id}))
     }
 
@@ -758,5 +834,39 @@ mod tests {
             );
         }
         assert!(!outside.exists());
+    }
+
+    #[test]
+    fn append_refuses_to_write_after_the_lease_is_lost() {
+        let store = store("lease-fence");
+        let (lease, _) = Lease::acquire(&store.dir, "run-a", 60_000).expect("lease");
+        let mut journal =
+            Journal::open_fenced(&store, lease.epoch, "run-a", Some(&lease)).expect("open");
+        journal.begin(&model(1)).expect("begin");
+        let path = store.dir.join("journal.jsonl");
+        let before = std::fs::read_to_string(&path).expect("read");
+        drop(lease);
+        std::fs::write(
+            store.dir.join("lease.json"),
+            serde_json::to_vec(&json!({
+                "lease_id": "lease:run-a:2",
+                "token": "foreign-token",
+                "holder": {"pid": 1, "node": "local"},
+                "epoch": 2,
+                "acquired_at_ms": now_ms(),
+                "renewed_at_ms": now_ms(),
+                "ttl_ms": 60_000,
+                "released": false,
+            }))
+            .expect("json"),
+        )
+        .expect("plant foreign lease");
+        let error = journal
+            .record_tracker("started", "comment-id")
+            .expect_err("a stale holder must not append");
+        assert!(matches!(error, JournalWriteError::Lease(_)), "{error}");
+        assert!(error.to_string().contains("foreign_lease"), "{error}");
+        assert_eq!(before, std::fs::read_to_string(&path).expect("read"));
+        Journal::verify(&path).expect("the chain is intact");
     }
 }

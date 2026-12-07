@@ -353,7 +353,39 @@ fn read_lease(path: &Path) -> Result<Option<Value>, LeaseError> {
 }
 
 /// A short critical section across processes: a lock file created exclusively.
+/// What a journal append needs in order to refuse a write after the lease is lost.
+#[derive(Debug, Clone)]
+pub(crate) struct LeaseFence {
+    pub(crate) dir: PathBuf,
+    pub(crate) token: String,
+    pub(crate) epoch: u64,
+}
+
+/// Re-read `lease.json` and confirm this holder and epoch still own a live lease.
+pub(crate) fn assert_live_holder(fence: &LeaseFence) -> Result<(), LeaseError> {
+    let lease =
+        read_lease(&fence.dir.join("lease.json"))?.ok_or(LeaseError::Lost("foreign_lease"))?;
+    if lease["token"] != fence.token.as_str() || lease["epoch"].as_u64() != Some(fence.epoch) {
+        return Err(LeaseError::Lost("foreign_lease"));
+    }
+    if !live(&lease, now_ms()) {
+        return Err(LeaseError::Lost("lease_expired"));
+    }
+    Ok(())
+}
+
 fn with_lock<T>(dir: &Path, body: impl FnOnce() -> Result<T, LeaseError>) -> Result<T, LeaseError> {
+    with_lock_result(dir, body)
+}
+
+/// Run `body` while holding `lease.lock`, so a takeover cannot finish mid-write.
+pub(crate) fn with_lock_result<T, E>(
+    dir: &Path,
+    body: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E>
+where
+    E: From<LeaseError>,
+{
     let lock = dir.join("lease.lock");
     let started = now_ms();
 
@@ -371,12 +403,12 @@ fn with_lock<T>(dir: &Path, body: impl FnOnce() -> Result<T, LeaseError>) -> Res
                 if stale {
                     let _ = std::fs::remove_file(&lock);
                 } else if now_ms().saturating_sub(started) > 15_000 {
-                    return Err(LeaseError::Io("lease.lock is busy".to_owned()));
+                    return Err(E::from(LeaseError::Io("lease.lock is busy".to_owned())));
                 } else {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
-            Err(error) => return Err(lease_io(error)),
+            Err(error) => return Err(E::from(lease_io(error))),
         }
     }
 
@@ -574,6 +606,16 @@ impl Lease {
     #[must_use]
     pub fn public(&self) -> Value {
         json!({"lease_id": self.id, "epoch": self.epoch, "holder": {"pid": std::process::id(), "node": "local"}, "ttl_ms": self.ttl_ms})
+    }
+
+    /// The data a journal writer needs to re-validate this holder under the lease lock.
+    #[must_use]
+    pub(crate) fn fence(&self) -> LeaseFence {
+        LeaseFence {
+            dir: self.dir.clone(),
+            token: self.token.clone(),
+            epoch: self.epoch,
+        }
     }
 
     /// Release the lease so the next process acquires it without waiting.

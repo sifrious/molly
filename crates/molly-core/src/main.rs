@@ -17,6 +17,7 @@ const USAGE: &str = "Usage:
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
+                 [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
@@ -179,6 +180,59 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     Ok((document.to_string(), code))
 }
 
+/// The opt-in Linear tracker (MME-9531). Off unless `--tracker linear` is given. The token
+/// comes from the environment (`LINEAR_API_KEY`, or the variable named by
+/// `--tracker-token-env`) and is never accepted on the command line.
+fn tracker_config(
+    pairs: &[(&str, &str)],
+) -> Result<Option<molly_run::tracker::TrackerConfig>, Failure> {
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    match optional("--tracker") {
+        None => {
+            if ["--tracker-issue", "--tracker-url", "--tracker-token-env"]
+                .iter()
+                .any(|flag| optional(flag).is_some())
+            {
+                return Err(Failure::Usage(
+                    "--tracker linear is needed to use the other --tracker flags.".to_owned(),
+                ));
+            }
+            Ok(None)
+        }
+        Some("linear") => {
+            let issue = optional("--tracker-issue").ok_or_else(|| {
+                Failure::Usage(
+                    "--tracker linear needs --tracker-issue (such as MME-123).".to_owned(),
+                )
+            })?;
+            let variable = optional("--tracker-token-env").unwrap_or("LINEAR_API_KEY");
+            let token = std::env::var(variable)
+                .ok()
+                .filter(|token| !token.trim().is_empty())
+                .ok_or_else(|| {
+                    Failure::Usage(format!(
+                        "--tracker linear needs a token in the {variable} environment variable."
+                    ))
+                })?;
+            Ok(Some(molly_run::tracker::TrackerConfig {
+                url: optional("--tracker-url")
+                    .unwrap_or("https://api.linear.app/graphql")
+                    .to_owned(),
+                issue: issue.to_owned(),
+                token,
+            }))
+        }
+        Some(other) => Err(Failure::Usage(format!(
+            "Unknown tracker {other:?}; only linear is supported."
+        ))),
+    }
+}
+
 /// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
 /// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
 /// lease or this one lost it.
@@ -200,6 +254,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--run-id",
             "--state",
             "--lease-ttl-ms",
+            "--tracker",
+            "--tracker-issue",
+            "--tracker-url",
+            "--tracker-token-env",
         ],
     )?;
     let optional = |name: &str| {
@@ -239,6 +297,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         state_root: absolute(state_arg)?,
         run_id: optional("--run-id").map(str::to_owned),
         lease_ttl_ms,
+        tracker: tracker_config(&pairs)?,
     };
     let summary = match molly_run::run(&options) {
         Ok(summary) => summary,
