@@ -1,0 +1,112 @@
+# Molly first: routing code changes through the local loop
+
+> For maintainers and the agents that work on this portfolio. This describes what `molly-core run` can take today (Milestone 1, MME-9517 and MME-9523), how to run it, what to record, and when direct coding is still allowed. Update it whenever the loop or verifier gains a capability.
+
+The rule: **the model proposes, Rust enforces, the independent verifier decides.** If a change fits the loop, it goes through the loop. The person or agent that opens the pull request still reviews the diff. A `PASS` means the scope checks held and the protected tests ran and passed. It does not mean the change is good, and it does not mean the code was contained (see [What `isolation: limited` means](../rust/verifier-isolation.md)).
+
+## What the loop supports today
+
+| Area | Today |
+| --- | --- |
+| Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
+| Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, `verification` (`[{ "cmd": [...], "timeout_s": N }]`) |
+| Target repository | A plain directory. The loop copies it (skipping `target/`, refusing symlinks), runs `git init`, and commits it as the frozen base. It does not run on an existing checkout. |
+| Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `qwen2.5-coder:7b`. |
+| Edits | One file: the model returns the complete new contents of `authorized_files[0]`. No multi-file changes, no bounded edits yet (MME-9364). |
+| Context | Lexical: the authorized file, plus files under the repository's top-level `tests/` that mention a task symbol, within `retrieval.max_context_tokens`. Tests in nested crates (`crates/<name>/tests/`) are not picked up. |
+| Attempts | `implement` `max_attempts` plus one `repair` that sees the verifier's blockers. |
+| Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. Any other command (Pest, PHPUnit, `cargo fmt`, `cargo clippy`, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
+| Refusals | Empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Local paths are scrubbed. |
+| Not yet | PHP or Laravel targets, non-cargo per-test confirmation, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
+
+## When to use the loop
+
+Use it when **all** of these hold:
+
+1. The target is Rust and its tests run with `cargo test`.
+2. The change fits in one source file that is not a build-control file, and that file plus the tests you show the model fits in the context budget (roughly 6,000 tokens, or 24 KB).
+3. The behavior can be stated as a test that fails today. You write that test first.
+4. No new dependency, feature flag or manifest change is needed.
+
+Typical fits: a validation rule, a refusal, a parser edge case, a bug with a failing test, a small pure function.
+
+## How to run it
+
+### 1. Write the failing test first
+
+Add the test to the crate's test file in a fresh worktree of `origin/main`. Run it and confirm it fails for the right reason. That test is the contract. The model never sees a passing version of it, and the verifier refuses any change to it.
+
+### 2. Export a clean copy of the repository
+
+The loop copies its `repo` directory into a new git repository, so give it a directory with no `.git` entry. Never point `repo` at a checkout or a linked worktree.
+
+```bash
+rsync -a --exclude .git --exclude target --exclude vendor --exclude node_modules \
+  <worktree>/ <pilot>/<task>/repo/
+```
+
+Do not use `git archive` for this repository: `export-ignore` attributes drop `crates/`, `docs/` and the Cargo files.
+
+### 3. Write the task
+
+```json
+{
+  "id": "short-kebab-id",
+  "title": "Refuse a zero retrieval budget",
+  "description": "State the behavior precisely, including the exact error text the test checks. If the test is not under the top-level tests/ directory, the model will not see it, so describe it here.",
+  "repo": "repo",
+  "symbols": ["load_workflow"],
+  "acceptance": ["cargo test passes for crates/molly-run/tests/workflow.rs", "protected tests are unchanged"],
+  "authorized_files": ["crates/molly-run/src/workflow.rs"],
+  "protected": ["crates/molly-run/tests/workflow.rs", "Cargo.toml", "Cargo.lock"],
+  "verification": [{"cmd": ["cargo", "test", "--offline", "-j", "2", "-p", "molly-run", "--test", "workflow", "--", "--test-threads=2"], "timeout_s": 900}]
+}
+```
+
+Keep `protected` to the test files that the verification command actually runs. The verifier requires every `#[test]` in every protected file to be reported `ok`. Protecting a directory of fixture crates that the command does not run turns every correct patch into `FAIL` with `tests_not_confirmed`. Other files are already safe: anything outside `authorized_files` is refused.
+
+### 4. Run it
+
+```bash
+molly-core run --task <pilot>/<task>/task.json \
+  --workflow <pilot>/workflow.yaml --evidence <pilot>/evidence
+```
+
+Copy `crates/molly-run/fixtures/m1/workflow.yaml` and raise `max_context_tokens` if the file and tests need it. The command prints one JSON line: `run_id`, `verdict`, `evidence`, `attempts`, `failed_attempts`, `model_requests`, tokens and `wall_ms`. Exit codes are 0 for `PASS`, 1 for `FAIL` and 3 for anything else.
+
+On a shared machine, keep `-j 2` and `--test-threads=2` in the verification command and check memory before you start.
+
+### 5. Review and land
+
+1. Read `candidate.diff` yourself. A `PASS` is necessary, not sufficient.
+2. Apply it verbatim to a branch from `origin/main` and commit it with the test, as the loop's commit.
+3. Run the checks the loop does not run yet: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and the full `cargo test`. Put any formatting or review edits in a **separate** commit, so the loop's output stays visible.
+4. In this repository, copy the evidence bundle to `docs/rust/evidence/<lane>/<run id>/` and check it with `shasum -a 256 -c bundle.sha256`.
+5. In the pull request body, give the ticket (`Refs <ticket>`), the run ids, the model, the verdicts and the evidence paths relative to the repository. Commits carry no tool attribution trailers.
+
+## What to record on the ticket
+
+For every run, `PASS` or not:
+
+* run id, verdict, attempts and failed attempts, model, prompt and completion tokens, wall time;
+* the evidence path relative to the repository, and the `bundle.sha256` result;
+* the verdict's blockers, if any, and what you changed in the task before running again;
+* your own review of the diff, and any edits you made after the loop;
+* the line "isolation: limited (MME-7375)".
+
+## When direct coding is allowed
+
+Code directly, and say which reason applies on the ticket, when:
+
+| Reason | Gap that ends it |
+| --- | --- |
+| The target is PHP or Laravel, or the tests run with Pest or PHPUnit. | Pest/PHPUnit per-test confirmation in the verifier, and the PHP target path in the loop (MME-9517, MME-9523). |
+| The change needs more than one file, a new file, or a large file. | Bounded and multi-file edits (MME-9364). |
+| The change touches `Cargo.toml`, `Cargo.lock`, `build.rs` or another manifest. | None planned. Build-control files stay human-authored. |
+| The work is UI, browser, rendering or visual. | Browser and visual evidence in the verifier. |
+| It needs cancellation, rollback or a long-running process. | MME-9526 and the cancellation acceptance on MME-9517. |
+| Two task revisions in a row ended in `FAIL` and the diffs show the model cannot do it. | Better retrieval and models (MME-9525, MME-9365). |
+| A security fix is needed immediately. | None. Still run it through the loop afterward if it fits, as a check. |
+
+Falling back is not a failure. Record it, so the gap list stays accurate.
