@@ -16,4 +16,14 @@ interface UsageCollector
      * @return list<ProviderUsage>
      */
     public function collect(DateTimeImmutable $now, array $settings): array;
+
+    /**
+     * Records to use when collect() throws. They must keep this collector's provider
+     * ids and cost classes, and must not include the exception message: those often
+     * contain absolute local paths.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<ProviderUsage>
+     */
+    public function failure(DateTimeImmutable $now, array $settings): array;
 }

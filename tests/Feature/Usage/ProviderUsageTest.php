@@ -70,6 +70,50 @@ function usageRecord(string $provider, string $cost, string $availability, strin
     return ['provider' => $provider, 'label' => ucfirst($provider), 'cost_class' => $cost, 'availability' => $availability, 'freshness' => $freshness, 'resets_at' => null];
 }
 
+function unlockUsageTree(string $path): void
+{
+    if (! is_dir($path)) {
+        return;
+    }
+    @chmod($path, 0700);
+    $handle = @opendir($path);
+    if ($handle === false) {
+        return;
+    }
+    while (($name = readdir($handle)) !== false) {
+        if ($name === '.' || $name === '..') {
+            continue;
+        }
+        $child = $path.'/'.$name;
+        if (is_dir($child) && ! is_link($child)) {
+            unlockUsageTree($child);
+        } else {
+            @chmod($child, 0600);
+        }
+    }
+    closedir($handle);
+}
+
+/** @return array{exit: int|null, stdout: string, stderr: string} */
+function runUsageAt128M(string $mollyHome): array
+{
+    $root = dirname(__DIR__, 3);
+    $env = getenv();
+    $env = is_array($env) ? $env : [];
+    $env['MOLLY_HOME'] = $mollyHome;
+    $env['HOME'] = $mollyHome.'/isolated-home';
+    unset($env['ANTHROPIC_API_KEY'], $env['OPENAI_API_KEY'], $env['XAI_API_KEY'], $env['CLAUDE_CONFIG_DIR']);
+    $process = new Symfony\Component\Process\Process(
+        [PHP_BINARY, '-d', 'memory_limit=128M', '-d', 'display_errors=stderr', $root.'/vendor/bin/testbench', 'molly:usage', '--json'],
+        $root,
+        $env,
+    );
+    $process->setTimeout(180);
+    $process->run();
+
+    return ['exit' => $process->getExitCode(), 'stdout' => $process->getOutput(), 'stderr' => $process->getErrorOutput()];
+}
+
 beforeEach(function (): void {
     $this->mollyHome = sys_get_temp_dir().'/molly-usage-'.Str::uuid();
     $this->claude = $this->mollyHome.'/claude-config';
@@ -80,6 +124,7 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
+    unlockUsageTree($this->mollyHome);
     File::deleteDirectory($this->mollyHome);
     putenv('MOLLY_HOME');
     unset($_ENV['MOLLY_HOME']);
@@ -230,7 +275,7 @@ it('prints the usage page JSON, saves a snapshot, and reads it back with --cache
     expect(Artisan::call('molly:usage', ['--json' => true]))->toBe(0);
     $payload = json_decode(Artisan::output(), true);
 
-    expect($payload)->toMatchArray(['status' => 'ok', 'schema' => 'molly.provider-usage/1', 'from_snapshot' => false])
+    expect($payload)->toMatchArray(['status' => 'ok', 'schema' => 'molly.provider-usage/1', 'from_snapshot' => false, 'snapshot_path' => 'usage/latest.json'])
         ->and(array_column($payload['providers'], 'provider'))->toBe(['ollama', 'claude-code', 'cursor', 'anthropic-api', 'openai-api', 'xai-api'])
         ->and($payload['recommendation'])->toMatchArray(['policy' => 'local_first', 'allow_metered' => false, 'next' => 'ollama', 'order' => ['ollama', 'claude-code']])
         ->and(collect($payload['providers'])->firstWhere('provider', 'claude-code')['used'])->toBe(42)
@@ -256,7 +301,21 @@ it('keeps showing other providers when one collector fails', function (): void {
     {
         public function collect(DateTimeImmutable $now, array $settings): array
         {
-            throw new RuntimeException('boom');
+            throw new RuntimeException('boom at /Users/example/.claude/projects/locked');
+        }
+
+        public function failure(DateTimeImmutable $now, array $settings): array
+        {
+            return [new ProviderUsage(
+                provider: 'demo-agent',
+                label: 'Demo',
+                costClass: ProviderUsage::COST_SUBSCRIPTION,
+                availability: ProviderUsage::UNAVAILABLE,
+                source: 'Demo',
+                observedAt: $now,
+                confidence: 'unknown',
+                notes: ['The collector failed. The error was omitted because it may contain a local path.'],
+            )];
         }
     };
     $action = new GetProviderUsage(
@@ -269,7 +328,96 @@ it('keeps showing other providers when one collector fails', function (): void {
 
     $payload = $action->handle(now: usageNow());
 
-    expect($payload['providers'][0]['availability'])->toBe('unavailable')
-        ->and($payload['providers'][0]['notes'][0])->toContain('boom')
+    expect($payload['providers'][0]['provider'])->toBe('demo-agent')
+        ->and($payload['providers'][0]['cost_class'])->toBe('subscription')
+        ->and($payload['providers'][0]['availability'])->toBe('unavailable')
+        ->and(json_encode($payload))->not->toContain('boom')
+        ->and(json_encode($payload))->not->toContain('/Users/example')
         ->and(count($payload['providers']))->toBe(5);
+});
+
+it('skips an unreadable Claude Code folder, keeps the claude-code record, and never writes a local path', function (): void {
+    fakeUsageHost([['name' => 'small:7b', 'size' => 4_700_000_000, 'digest' => 'x']]);
+    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->claude]]));
+    File::put($this->claude.'/projects/demo/s.jsonl', claudeLine(gmdate('Y-m-d\TH:i:s\Z', time() - 60), 'ok', 7));
+    $locked = $this->claude.'/projects/locked';
+    File::ensureDirectoryExists($locked);
+    chmod($locked, 0000);
+
+    expect(Artisan::call('molly:usage', ['--json' => true]))->toBe(0);
+    $output = Artisan::output();
+    $payload = json_decode($output, true);
+    $latest = (string) file_get_contents($this->mollyHome.'/usage/latest.json');
+    $history = (string) file_get_contents($this->mollyHome.'/usage/history.jsonl');
+    $claude = collect($payload['providers'])->firstWhere('provider', 'claude-code');
+    $blob = $output.$latest.$history;
+
+    expect($payload['snapshot_path'])->toBe('usage/latest.json')
+        ->and($claude['provider'])->toBe('claude-code')
+        ->and($claude['cost_class'])->toBe('subscription')
+        ->and($claude['availability'])->toBe('available')
+        ->and($claude['used'])->toBe(7)
+        ->and($claude['details']['skipped_unreadable'])->toBe(1)
+        ->and($blob)->not->toContain($this->mollyHome)
+        ->and($blob)->not->toContain($this->claude)
+        ->and($blob)->not->toContain('/Users/')
+        ->and($blob)->not->toContain('claude-code-usage-collector')
+        ->and(array_column($payload['providers'], 'provider'))->toBe(['ollama', 'claude-code', 'cursor', 'anthropic-api', 'openai-api', 'xai-api']);
+});
+
+it('returns JSON at memory_limit=128M when a log line is 60 MB and contains usage', function (): void {
+    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->claude]]));
+    $handle = fopen($this->claude.'/projects/demo/huge.jsonl', 'wb');
+    fwrite($handle, '{"type":"assistant","timestamp":"'.gmdate('Y-m-d\TH:i:s\Z', time() - 120).'","message":{"id":"huge","model":"claude-test","content":[{"type":"text","text":"');
+    $left = 60_000_000;
+    $chunk = str_repeat('a', 1_000_000);
+    while ($left > 0) {
+        $n = min($left, 1_000_000);
+        fwrite($handle, $n === 1_000_000 ? $chunk : str_repeat('a', $n));
+        $left -= $n;
+    }
+    fwrite($handle, '"}],"usage":{"input_tokens":1,"output_tokens":1}}}'."\n");
+    fwrite($handle, claudeLine(gmdate('Y-m-d\TH:i:s\Z', time() - 60), 'ok', 11));
+    fclose($handle);
+
+    $result = runUsageAt128M($this->mollyHome);
+    expect($result['exit'])->toBe(0, $result['stderr'].substr($result['stdout'], 0, 800));
+    $payload = json_decode($result['stdout'], true);
+    $claude = collect($payload['providers'] ?? [])->firstWhere('provider', 'claude-code');
+
+    expect($payload['status'] ?? null)->toBe('ok')
+        ->and($claude['cost_class'])->toBe('subscription')
+        ->and($claude['details']['skipped_overlong_lines'])->toBe(1)
+        ->and($claude['used'])->toBe(11)
+        ->and($result['stdout'])->not->toContain($this->mollyHome);
+});
+
+it('returns JSON at memory_limit=128M for 400k distinct Claude Code entries over 7 days', function (): void {
+    set_time_limit(180);
+    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->claude]]));
+    $handle = fopen($this->claude.'/projects/demo/many.jsonl', 'wb');
+    $stamp = gmdate('Y-m-d\TH:i:s\Z', time() - 60);
+    $buf = '';
+    for ($i = 0; $i < 400_000; $i++) {
+        $buf .= '{"type":"assistant","timestamp":"'.$stamp.'","requestId":"r'.$i.'","message":{"id":"m'.$i.'","model":"claude-test","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
+        if (strlen($buf) > 1_000_000) {
+            fwrite($handle, $buf);
+            $buf = '';
+        }
+    }
+    fwrite($handle, $buf);
+    fclose($handle);
+
+    $result = runUsageAt128M($this->mollyHome);
+    expect($result['exit'])->toBe(0, $result['stderr'].substr($result['stdout'], 0, 800));
+    $payload = json_decode($result['stdout'], true);
+    $claude = collect($payload['providers'] ?? [])->firstWhere('provider', 'claude-code');
+
+    expect($payload['status'] ?? null)->toBe('ok')
+        ->and($claude['provider'])->toBe('claude-code')
+        ->and($claude['cost_class'])->toBe('subscription')
+        ->and($claude['recent']['last_7d']['requests'])->toBe(400_000)
+        ->and($claude['recent']['last_7d']['output_tokens'])->toBe(400_000)
+        ->and($claude['used'])->toBe(400_000)
+        ->and($result['stdout'])->not->toContain($this->mollyHome);
 });

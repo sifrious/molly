@@ -87,4 +87,24 @@ final class CredentialedProviders implements UsageCollector
 
         return $records;
     }
+
+    public function failure(DateTimeImmutable $now, array $settings): array
+    {
+        $records = [];
+        foreach (self::PROVIDERS as $id => $provider) {
+            $records[] = new ProviderUsage(
+                provider: $id,
+                label: $provider['label'],
+                costClass: $provider['cost_class'],
+                availability: ProviderUsage::UNAVAILABLE,
+                source: $provider['env'] === null ? 'No local source yet' : "Presence of {$provider['env']} (the value is never read into the record)",
+                observedAt: $now,
+                plan: $provider['cost_class'] === ProviderUsage::COST_METERED ? 'Pay as you go' : null,
+                confidence: 'unknown',
+                notes: ['The collector failed. The error was omitted because it may contain a local path.'],
+            );
+        }
+
+        return $records;
+    }
 }

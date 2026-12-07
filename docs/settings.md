@@ -46,11 +46,11 @@ Then it suggests which provider gets the next task. The policy is local first: a
 | Provider | What Molly reads | Credentials |
 | --- | --- | --- |
 | Ollama | Installed and loaded models from the loopback API, memory from `vm_stat` and `sysctl` | None |
-| Claude Code | Token usage in local logs under `~/.claude/projects`. The plan tier and remaining quota are not in those logs, so Molly estimates the reset from five-hour session blocks and reads a logged usage-limit message as exhausted. | None |
+| Claude Code | Token usage in local logs under `~/.claude/projects`. The plan tier and remaining quota are not in those logs, so Molly estimates the reset from five-hour session blocks and reads a logged usage-limit message as exhausted. Logs are read as a stream: unreadable folders and lines longer than 64 KB are skipped and counted, and a large 7-day log is summed without keeping one row per request. | None |
 | Cursor | Nothing yet; shown as not configured | Not yet supported |
 | Anthropic, OpenAI, and xAI APIs | Only whether `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `XAI_API_KEY` is set. The key itself is never read into a record, and no balance request is sent. | Your own key, in Molly's environment |
 
-Each measurement is saved to `~/.molly/usage/latest.json` and appended to `~/.molly/usage/history.jsonl`. `molly:usage --cached` shows the last snapshot without measuring again. Records never hold keys, message text, or absolute local paths.
+Each measurement is saved to `~/.molly/usage/latest.json` and appended to `~/.molly/usage/history.jsonl`. The command output names that file as `usage/latest.json`, relative to `MOLLY_HOME`. `molly:usage --cached` shows the last snapshot without measuring again. Records, snapshots and error notes never hold keys, message text, or absolute local paths.
 
 ## Runs remember their settings
 
