@@ -468,7 +468,8 @@ it('scrubs Windows, home-shorthand, volume, root, opt and UNC paths without touc
         ->and($scrubber->text('SETTINGS_INVALID: '.$mixed.' is not valid JSON.'))
         ->toBe('SETTINGS_INVALID: <path> is not valid JSON.')
         ->and($scrubber->text($mixed))->not->toStartWith('C:')
-        ->and($scrubber->text($tilde))->toBe('<path>')
+        ->and($scrubber->text($tilde))->toBe($tilde)
+        ->and($scrubber->errorText($tilde))->toBe('<path>')
         ->and($scrubber->text('wrote '.$volumes))->toBe('wrote <path>')
         ->and($scrubber->text($root))->toBe('<path>')
         ->and($scrubber->text($opt))->toBe('<path>')
@@ -480,6 +481,54 @@ it('scrubs Windows, home-shorthand, volume, root, opt and UNC paths without touc
         ->toBe('http://127.0.0.1:11434/api/tags')
         ->and($scrubber->text('optional setting stays'))
         ->toBe('optional setting stays');
+});
+
+it('leaves fixed Claude Code help text that mentions ~/.claude intact, and only scrubs that shorthand in error text', function (): void {
+    $scrubber = new UsagePathScrubber([]);
+    $source = 'Local Claude Code logs (~/.claude/projects/*/*.jsonl)';
+    $note = 'No Claude Code logs were found. Molly reads ~/.claude/projects, $CLAUDE_CONFIG_DIR/projects, or the folder in usage.claude_code_dir.';
+
+    expect($scrubber->text($source))->toBe($source)
+        ->and($scrubber->walk(['source' => $source, 'notes' => [$note]]))
+        ->toBe(['source' => $source, 'notes' => [$note]])
+        ->and($scrubber->text($source))->not->toContain('Local Claude Code logs (<path>')
+        ->and($scrubber->text($note))->not->toContain('Molly reads <path>')
+        ->and($scrubber->errorText('USAGE_UNWRITABLE: Molly could not write ~/.claude/projects/locked (denied)'))
+        ->toBe('USAGE_UNWRITABLE: Molly could not write <path> (denied)');
+});
+
+it('rewrites file:///Users paths as file://<path> and scrubs other drive letters such as D:/data', function (): void {
+    $slash = chr(47);
+    $back = chr(92);
+    $scrubber = new UsagePathScrubber([]);
+    $fileUsers = 'file:'.$slash.$slash.$slash.'Users'.$slash.'ada'.$slash.'.claude'.$slash.'projects'.$slash.'locked';
+    $fileBare = 'file:'.$slash.$slash.$slash.'Users';
+    $drive = 'D:'.$slash.'data'.$slash.'x.jsonl';
+    $driveBack = 'D:'.$back.'data'.$back.'x.jsonl';
+
+    expect($scrubber->text($fileUsers))->toBe('file://<path>')
+        ->and($scrubber->text($fileBare))->toBe('file://<path>')
+        ->and($scrubber->text($fileUsers))->not->toBe('file:/<path>')
+        ->and($scrubber->text('log at '.$drive))->toBe('log at <path>')
+        ->and($scrubber->text($driveBack))->toBe('<path>')
+        ->and($scrubber->text('http://127.0.0.1:11434/api/tags'))
+        ->toBe('http://127.0.0.1:11434/api/tags');
+});
+
+it('prints the Claude Code help text on the usage page when no logs are found', function (): void {
+    fakeUsageHost([['name' => 'small:7b', 'size' => 4_700_000_000, 'digest' => 'x']]);
+    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->mollyHome.'/no-such-claude']]));
+
+    expect(Artisan::call('molly:usage', ['--json' => true]))->toBe(0);
+    $payload = json_decode(Artisan::output(), true);
+    $claude = collect($payload['providers'] ?? [])->firstWhere('provider', 'claude-code');
+    $source = 'Local Claude Code logs (~/.claude/projects/*/*.jsonl)';
+    $note = 'No Claude Code logs were found. Molly reads ~/.claude/projects, $CLAUDE_CONFIG_DIR/projects, or the folder in usage.claude_code_dir.';
+
+    expect($claude['source'] ?? null)->toBe($source)
+        ->and($claude['notes'] ?? [])->toContain($note)
+        ->and(Artisan::output())->not->toContain('Local Claude Code logs (<path>')
+        ->and(Artisan::output())->not->toContain('Molly reads <path>');
 });
 
 it('scrubs absolute paths from SETTINGS_INVALID in molly:usage --json', function (): void {
