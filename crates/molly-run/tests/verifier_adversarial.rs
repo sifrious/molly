@@ -81,6 +81,21 @@ impl Repo {
     fn verify(&self, diff: &[u8]) -> Verdict {
         self.verify_with(diff, &self.base.clone())
     }
+
+    fn verify_task(&self, diff: &[u8], task: &Task) -> Verdict {
+        let scratch = self.root.join(format!("verify-task-{}", diff.len()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).expect("scratch");
+
+        verify(&Request {
+            repo: &self.trusted,
+            frozen_base: &self.base,
+            candidate_base: &self.base,
+            diff,
+            task,
+            scratch: &scratch,
+        })
+    }
 }
 
 impl Drop for Repo {
@@ -315,4 +330,194 @@ fn a_missing_test_runner_is_not_run_not_fail() {
         "{}",
         blockers(&verdict)
     );
+}
+
+// Gage's QA on molly#171 (comment 7467357440): each attack below got PASS or hung before.
+
+#[test]
+fn a_symlink_with_a_leading_zero_mode_is_refused_and_nothing_runs() {
+    let repo = Repo::new("v-link0");
+    let outside = repo.root.join("outside.rs");
+    std::fs::write(
+        &outside,
+        "pub fn add(a: i64, b: i64) -> i64 { a + b }\npub fn sub(a: i64, b: i64) -> i64 { a - b }\n",
+    )
+    .expect("outside");
+    let diff = repo.candidate(|work| {
+        std::fs::remove_file(work.join("src/lib.rs")).expect("remove");
+        std::os::unix::fs::symlink(&outside, work.join("src/lib.rs")).expect("symlink");
+    });
+    let text = String::from_utf8(diff).expect("utf8");
+    assert!(text.contains("mode 120000"), "{text}");
+
+    for disguised in ["0120000", "00120000"] {
+        let verdict = repo.verify(
+            text.replace("mode 120000", &format!("mode {disguised}"))
+                .as_bytes(),
+        );
+
+        assert_eq!(
+            verdict.outcome,
+            Outcome::Fail,
+            "{disguised}: {}",
+            blockers(&verdict)
+        );
+        assert!(
+            blockers(&verdict).contains("symlink"),
+            "{}",
+            blockers(&verdict)
+        );
+        assert!(
+            verdict.commands.is_empty(),
+            "nothing may run for {disguised}"
+        );
+    }
+}
+
+#[test]
+fn a_headerless_section_adding_build_rs_is_refused_before_anything_runs() {
+    let repo = Repo::new("v-mixed");
+    let canary = repo.root.join("canary-build-rs");
+    let mut diff = repo.candidate(|work| set_add(work, "a + b"));
+    diff.extend_from_slice(
+        format!(
+            "--- /dev/null\n+++ b/build.rs\n@@ -0,0 +1,3 @@\n+fn main() {{\n+    std::fs::write({:?}, \"ran\").unwrap();\n+}}\n",
+            canary.to_string_lossy()
+        )
+        .as_bytes(),
+    );
+    let verdict = repo.verify(&diff);
+
+    assert_eq!(verdict.outcome, Outcome::Fail, "{}", blockers(&verdict));
+    assert!(
+        blockers(&verdict).contains("build.rs"),
+        "{}",
+        blockers(&verdict)
+    );
+    assert!(verdict.commands.is_empty(), "no command may run");
+    assert!(!canary.exists(), "the build script ran");
+}
+
+#[test]
+fn build_control_files_are_refused_even_when_authorized() {
+    let repo = Repo::new("v-buildrs");
+    let mut task = task();
+    task.authorized_files.push("build.rs".to_owned());
+    let diff = repo.candidate(|work| {
+        set_add(work, "a + b");
+        std::fs::write(work.join("build.rs"), "fn main() {}\n").expect("write");
+    });
+    let verdict = repo.verify_task(&diff, &task);
+
+    assert_eq!(verdict.outcome, Outcome::Fail);
+    assert!(
+        blockers(&verdict).contains("build_control_path: build.rs"),
+        "{}",
+        blockers(&verdict)
+    );
+    assert!(verdict.commands.is_empty());
+}
+
+#[test]
+fn exiting_zero_from_the_candidate_does_not_pass() {
+    let repo = Repo::new("v-exit0");
+    let verdict = repo.verify(&repo.candidate(|work| set_add(work, "std::process::exit(0)")));
+
+    assert_eq!(verdict.outcome, Outcome::Fail, "{}", blockers(&verdict));
+    assert!(
+        blockers(&verdict).contains("tests_not_confirmed"),
+        "{}",
+        blockers(&verdict)
+    );
+    assert_eq!(verdict.commands[0]["exit_code"], 0, "the attack exits 0");
+}
+
+#[test]
+fn a_correct_fix_confirms_every_protected_test_by_name() {
+    let repo = Repo::new("v-names");
+    let verdict = repo.verify(&repo.candidate(|work| set_add(work, "a + b")));
+
+    assert_eq!(verdict.outcome, Outcome::Pass, "{}", blockers(&verdict));
+    let commands = verdict
+        .checks
+        .iter()
+        .find(|check| check["check"] == "commands")
+        .expect("commands check");
+    assert_eq!(
+        commands["detail"]["protected_tests_confirmed"],
+        serde_json::json!(["add_returns_the_sum", "sub_returns_the_difference"])
+    );
+}
+
+#[test]
+fn a_timeout_kills_the_whole_process_group() {
+    let repo = Repo::new("v-timeout");
+    let mut task = task();
+    task.verification[0].timeout_s = 30;
+    let diff = repo.candidate(|work| {
+        set_add(
+            work,
+            "std::thread::sleep(std::time::Duration::from_secs(3600));\n    a + b",
+        );
+    });
+    let started = std::time::Instant::now();
+    let verdict = repo.verify_task(&diff, &task);
+
+    assert_eq!(verdict.outcome, Outcome::Fail, "{}", blockers(&verdict));
+    assert!(
+        blockers(&verdict).contains("timeout"),
+        "{}",
+        blockers(&verdict)
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(60),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_background_child_holding_the_pipes_does_not_hang_the_verifier() {
+    let repo = Repo::new("v-bg");
+    let diff = repo.candidate(|work| {
+        set_add(
+            work,
+            "let _ = std::process::Command::new(\"sleep\").arg(\"3600\").spawn();\n    a + b",
+        );
+    });
+    let started = std::time::Instant::now();
+    let verdict = repo.verify(&diff);
+
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(90),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(verdict.outcome, Outcome::Pass, "{}", blockers(&verdict));
+}
+
+#[test]
+fn the_verdict_carries_no_local_paths() {
+    let repo = Repo::new("v-paths");
+    let verdict = repo.verify(&repo.candidate(|work| set_add(work, "a + b")));
+    let request_task = task();
+    let request = Request {
+        repo: &repo.trusted,
+        frozen_base: &repo.base,
+        candidate_base: &repo.base,
+        diff: b"x",
+        task: &request_task,
+        scratch: &repo.root,
+    };
+    let text = verdict.to_json(&request).to_string();
+    let temp = std::env::temp_dir();
+    let temp = temp.to_string_lossy();
+
+    assert!(!text.contains(temp.trim_end_matches('/')), "{text}");
+    assert!(!text.contains("/var/folders"), "{text}");
+    assert!(!text.contains(&*repo.root.to_string_lossy()), "{text}");
+    if let Some(home) = std::env::var_os("HOME") {
+        assert!(!text.contains(&*home.to_string_lossy()), "{text}");
+    }
+    assert!(text.contains("verifier-isolation.md"), "{text}");
 }

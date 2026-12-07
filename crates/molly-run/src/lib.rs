@@ -310,6 +310,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         lines: Vec::new(),
         started: Instant::now(),
     };
+    check_local_model_url(&options.ollama_url)?;
     let (task, task_bytes) = load_task(&options.task)?;
     let workflow_bytes = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
     let workflow = load_workflow(&workflow_bytes).map_err(RunError::Workflow)?;
@@ -340,7 +341,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             "task_sha256": sha256_hex(&task_bytes),
             "workflow": workflow.name,
             "workflow_sha256": sha256_hex(&workflow_bytes),
-            "php_on_path": which("php"),
+            "php_on_path": which("php").is_some(),
         }),
     );
 
@@ -567,8 +568,41 @@ fn call_verifier(
     }
 }
 
+/// The workflow says `inference: local-only`, so the model endpoint must be plain HTTP on
+/// a loopback address: `127.0.0.0/8`, `[::1]` or `localhost`. Nothing else is contacted.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] for any other scheme or host.
+pub fn check_local_model_url(url: &str) -> Result<(), RunError> {
+    let refuse = || {
+        RunError::Task(format!(
+            "local_only: the model endpoint must be http:// on a loopback address (127.0.0.1, [::1] or localhost), not {url:?}"
+        ))
+    };
+    let rest = url.strip_prefix("http://").ok_or_else(refuse)?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Err(refuse());
+    }
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback());
+
+    if loopback { Ok(()) } else { Err(refuse()) }
+}
+
 fn ollama(url: &str, model: &str, prompt: &str) -> Result<Value, String> {
-    let response = ureq::post(&format!("{url}/api/generate"))
+    check_local_model_url(url).map_err(|error| error.to_string())?;
+    let agent = ureq::AgentBuilder::new().redirects(0).build();
+    let response = agent
+        .post(&format!("{url}/api/generate"))
         .timeout(std::time::Duration::from_secs(600))
         .send_json(json!({"model": model, "prompt": prompt, "stream": false, "options": {"temperature": 0}}))
         .map_err(|error| error.to_string())?;
@@ -619,4 +653,33 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<String>) -> Result<(), RunEr
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod local_only_tests {
+    use super::check_local_model_url;
+
+    #[test]
+    fn only_loopback_http_model_endpoints_are_accepted() {
+        for good in [
+            "http://127.0.0.1:11434",
+            "http://localhost:11434",
+            "http://[::1]:11434",
+            "http://127.0.0.2:11434/",
+        ] {
+            assert!(check_local_model_url(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "http://gage-nonlocal.invalid:11434",
+            "https://127.0.0.1:11434",
+            "http://10.0.0.5:11434",
+            "http://127.0.0.1.example.com:11434",
+            "http://user@evil.example:11434",
+            "http://127.0.0.1@evil.example:11434",
+            "ftp://127.0.0.1",
+            "",
+        ] {
+            assert!(check_local_model_url(bad).is_err(), "{bad}");
+        }
+    }
 }

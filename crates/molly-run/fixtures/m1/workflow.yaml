@@ -1,4 +1,4 @@
-# Milestone 1 workflow: a strict subset of the format in Mary's December 6 handoff.
+# Milestone 1 workflow: a strict subset of the format in the December 6 handoff.
 # MME-9524 generalizes it. Unknown keys are refused.
 version: 1
 name: m1-bug-repair

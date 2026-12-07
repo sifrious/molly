@@ -1,4 +1,4 @@
-//! The Milestone 1 workflow loader: a strict subset of the format in Mary's December 6
+//! The Milestone 1 workflow loader: a strict subset of the format in the December 6
 //! handoff. Unknown keys are refused, and so is any workflow that would bypass the
 //! mandatory policy: independent verification, local-only inference, and finalizing
 //! only after verification passed. MME-9524 generalizes this.
