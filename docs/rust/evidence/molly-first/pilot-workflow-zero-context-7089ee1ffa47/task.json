@@ -1,0 +1,40 @@
+{
+  "id": "pilot-workflow-zero-context",
+  "title": "Refuse a zero retrieval budget",
+  "description": "In load_workflow, a workflow whose retrieval.max_context_tokens is 0 must be refused with WorkflowError::Policy, and the message must contain the text `max_context_tokens` (for example \"retrieval.max_context_tokens must be at least 1\"). Keep every existing check unchanged.",
+  "repo": "molly",
+  "symbols": [
+    "load_workflow"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-run/tests/workflow.rs",
+    "protected tests are unchanged",
+    "every existing refusal still works"
+  ],
+  "authorized_files": [
+    "crates/molly-run/src/workflow.rs"
+  ],
+  "protected": [
+    "crates/molly-run/tests/workflow.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-run",
+        "--test",
+        "workflow",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

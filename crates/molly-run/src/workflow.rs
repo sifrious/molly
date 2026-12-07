@@ -120,6 +120,9 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     if workflow.retrieval.strategy != "lexical" || !workflow.retrieval.require_provenance {
         return policy("Milestone 1 supports lexical retrieval with provenance only");
     }
+    if workflow.retrieval.max_context_tokens == 0 {
+        return policy("retrieval.max_context_tokens must be at least 1");
+    }
     if let Some(stage) = workflow
         .stages
         .iter()
@@ -140,6 +143,30 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     if let Some(stage) = workflow.stage("agent.patch") {
         if stage.model.as_deref().is_none_or(str::is_empty) {
             return policy("agent.patch needs a local model");
+        }
+    }
+
+    for stage in &workflow.stages {
+        if let Some(max_attempts) = stage.max_attempts {
+            if max_attempts == 0 {
+                return Err(WorkflowError::Policy("max_attempts must be at least 1".to_string()));
+            }
+        }
+    }
+
+    // Check for duplicate stage IDs
+    let mut seen_ids = std::collections::HashSet::new();
+    for stage in &workflow.stages {
+        if !seen_ids.insert(&stage.id) {
+            return Err(WorkflowError::Policy(format!("duplicate stage id {}", stage.id)));
+        }
+    }
+
+    // Check for duplicate stage types
+    let mut seen_uses = std::collections::HashSet::new();
+    for stage in &workflow.stages {
+        if !seen_uses.insert(&stage.uses) {
+            return Err(WorkflowError::Policy(format!("duplicate stage type {}", stage.uses)));
         }
     }
 

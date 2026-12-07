@@ -1,0 +1,18 @@
+diff --git a/crates/molly-run/src/workflow.rs b/crates/molly-run/src/workflow.rs
+index 604e2a0..fa4cb94 100644
+--- a/crates/molly-run/src/workflow.rs
++++ b/crates/molly-run/src/workflow.rs
+@@ -143,5 +143,13 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
+         }
+     }
+ 
++    for stage in &workflow.stages {
++        if let Some(max_attempts) = stage.max_attempts {
++            if max_attempts == 0 {
++                return Err(WorkflowError::Policy("max_attempts must be at least 1".to_string()));
++            }
++        }
++    }
++
+     Ok(workflow)
+ }
