@@ -335,6 +335,27 @@ impl Journal {
         Ok(())
     }
 
+    /// Read the complete lines of an existing journal without rewriting it.
+    ///
+    /// A torn last line is tolerated and omitted, as with [`verify`]. Mid-file
+    /// corruption or a broken chain is [`journal_corrupt`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error, or `journal_corrupt` when the chain or a line is broken.
+    pub fn read_entries(path: &Path) -> std::io::Result<Vec<Value>> {
+        let text = std::fs::read_to_string(path)?;
+        let (complete, _) = classify_lines(&text)?;
+        replay_lines(&complete)?;
+        complete
+            .iter()
+            .map(|line| {
+                serde_json::from_str(line)
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+            })
+            .collect()
+    }
+
     fn fold(replay: &mut Replay, entry: &Value, index: usize) -> std::io::Result<()> {
         let key = entry["key"].as_str().unwrap_or_default().to_owned();
         let epoch = entry["epoch"].as_u64().unwrap_or(0);

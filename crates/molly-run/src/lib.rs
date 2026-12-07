@@ -384,16 +384,36 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             }
             // Replaying changes nothing about the run. A tracker that missed a post
             // earlier gets another try, under the lease, and posts only what is missing.
-            if let Some(config) = &options.tracker
-                && let Ok((lease, _)) = Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms)
-            {
-                if let (Ok(mut log), Ok(mut journal)) = (
-                    Checkpoints::open(&store, lease.epoch),
-                    Journal::open_fenced(&store, lease.epoch, &run_id, Some(&lease)),
-                ) {
-                    let _ = tracker::sync(config, &run_id, &mut journal, &mut log, &lease);
+            // When nothing is pending, skip the lease so concurrent replays exit 0 and a
+            // read-only state directory still returns the receipt.
+            if let Some(config) = &options.tracker {
+                let pending = if journal.is_file() {
+                    let entries = Journal::read_entries(&journal).map_err(io("journal"))?;
+                    !tracker::unposted(&run_id, &entries).is_empty()
+                } else {
+                    false
+                };
+                if !pending {
+                    return summary_from(&state["result"], &store, &options.evidence_root, true);
                 }
-                let _ = lease.release();
+                // Same fence as a live run: a stale replay must exit 4, not 0.
+                let (lease, _) = Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms)
+                    .map_err(RunError::Lease)?;
+                let synced = (|| -> Result<(), JournalWriteError> {
+                    let mut log = Checkpoints::open(&store, lease.epoch)?;
+                    let mut journal =
+                        Journal::open_fenced(&store, lease.epoch, &run_id, Some(&lease))?;
+                    tracker::sync(config, &run_id, &mut journal, &mut log, &lease)?;
+                    Ok(())
+                })();
+                let released = lease.release();
+                match synced {
+                    Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
+                    other => {
+                        released.map_err(RunError::Lease)?;
+                        other.map_err(journal_err)?;
+                    }
+                }
             }
             return summary_from(&state["result"], &store, &options.evidence_root, true);
         }

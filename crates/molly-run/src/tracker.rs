@@ -14,11 +14,14 @@
 //! A tracker failure never changes a run's verdict: it is checkpointed as
 //! `tracker.failed` and retried on the next replay. The token is read from the
 //! environment by the caller, never written to state, receipts, evidence or logs, and is
-//! removed from any error text.
+//! removed from any error text. Linear error text in `tracker.failed` is also passed
+//! through the scrub map.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use molly_redaction::strtr_ignore_ascii_case;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
@@ -34,6 +37,8 @@ pub struct TrackerConfig {
     /// The issue to comment on, such as `MME-9531`.
     pub issue: String,
     pub token: String,
+    /// Private-codename substitutions from the Linear scrub map. Hidden in `Debug`.
+    pub(crate) names: Vec<(Vec<u8>, String)>,
 }
 
 impl std::fmt::Debug for TrackerConfig {
@@ -44,6 +49,19 @@ impl std::fmt::Debug for TrackerConfig {
             .field("issue", &self.issue)
             .field("token", &"<hidden>")
             .finish()
+    }
+}
+
+impl TrackerConfig {
+    /// Build a config. The caller has already checked the URL and loaded the map.
+    #[must_use]
+    pub fn new(url: String, issue: String, token: String, names: Vec<(Vec<u8>, String)>) -> Self {
+        Self {
+            url,
+            issue,
+            token,
+            names,
+        }
     }
 }
 
@@ -147,8 +165,139 @@ pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
     found
 }
 
-fn allowed_url(url: &str) -> bool {
-    local_url::is_https_or_loopback_http(url)
+/// Updates that do not yet have a `tracker` journal record.
+#[must_use]
+pub fn unposted(run_id: &str, entries: &[Value]) -> Vec<Update> {
+    updates(run_id, entries)
+        .into_iter()
+        .filter(|update| {
+            !entries.iter().any(|entry| {
+                entry["phase"] == "tracker" && entry["subject"] == update.subject.as_str()
+            })
+        })
+        .collect()
+}
+
+/// Why `--tracker-url` was refused, if it was.
+#[must_use]
+pub fn tracker_url_error(url: &str) -> Option<String> {
+    local_url::check_https_or_loopback_http(url)
+        .err()
+        .map(|error| error.to_string())
+}
+
+/// The loaded Linear scrub map. `Debug` hides the keys.
+pub struct ScrubMap {
+    /// Private name → public substitute pairs, in file order (later keys win).
+    pub names: Vec<(Vec<u8>, String)>,
+    /// True when no map file was present or the object was empty.
+    pub missing: bool,
+}
+
+impl std::fmt::Debug for ScrubMap {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ScrubMap")
+            .field("names", &format_args!("{} entries", self.names.len()))
+            .field("missing", &self.missing)
+            .finish()
+    }
+}
+
+/// Load the Linear scrub map (private name → public substitute).
+///
+/// `MOLLY_SCRUB_MAP` overrides the default `~/.config/molly/linear-scrub.json`.
+/// A missing default file, or an empty object, is an empty map (`missing` is true).
+/// A default path that exists but is not a readable regular file (a directory or a
+/// dangling symlink) is an error, the same as an explicit path that cannot be read.
+/// A named path that cannot be read, or a file that is not a JSON object of strings,
+/// is an error so a bad map cannot leak.
+pub fn load_codename_map() -> Result<ScrubMap, String> {
+    load_codename_map_at(
+        std::env::var_os("MOLLY_SCRUB_MAP").map(PathBuf::from),
+        std::env::var_os("HOME").map(PathBuf::from),
+    )
+}
+
+fn load_codename_map_at(
+    explicit: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Result<ScrubMap, String> {
+    let (path, required) = match explicit {
+        Some(path) => (path, true),
+        None => {
+            let Some(home) = home else {
+                return Ok(ScrubMap {
+                    names: Vec::new(),
+                    missing: true,
+                });
+            };
+            (home.join(".config/molly/linear-scrub.json"), false)
+        }
+    };
+    match inspect_scrub_map_path(&path, required)? {
+        None => Ok(ScrubMap {
+            names: Vec::new(),
+            missing: true,
+        }),
+        Some(path) => {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|error| format!("cannot read scrub map {}: {error}", path.display()))?;
+            let names = parse_codename_map(&text)?;
+            let missing = names.is_empty();
+            Ok(ScrubMap { names, missing })
+        }
+    }
+}
+
+fn inspect_scrub_map_path(path: &Path, required: bool) -> Result<Option<PathBuf>, String> {
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => Ok(None),
+        Err(error) => Err(format!("cannot read scrub map {}: {error}", path.display())),
+        Ok(meta) => {
+            let regular = if meta.is_symlink() {
+                std::fs::metadata(path)
+                    .map(|target| target.is_file())
+                    .unwrap_or(false)
+            } else {
+                meta.is_file()
+            };
+            if regular {
+                Ok(Some(path.to_path_buf()))
+            } else {
+                Err(format!(
+                    "cannot read scrub map {}: not a readable file",
+                    path.display()
+                ))
+            }
+        }
+    }
+}
+
+fn parse_codename_map(text: &str) -> Result<Vec<(Vec<u8>, String)>, String> {
+    let value: Value = serde_json::from_str(text).map_err(|error| format!("scrub map: {error}"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "scrub map must be a JSON object of string substitutes".to_owned())?;
+    let mut names = Vec::with_capacity(object.len());
+    for (key, value) in object {
+        if key.is_empty() {
+            return Err("scrub map keys must not be empty".to_owned());
+        }
+        let substitute = value
+            .as_str()
+            .ok_or_else(|| "scrub map must be a JSON object of string substitutes".to_owned())?;
+        names.push((key.as_bytes().to_vec(), substitute.to_owned()));
+    }
+    Ok(names)
+}
+
+fn apply_names(names: &[(Vec<u8>, String)], text: &str) -> String {
+    if names.is_empty() {
+        return text.to_owned();
+    }
+    String::from_utf8(strtr_ignore_ascii_case(text.as_bytes(), names))
+        .unwrap_or_else(|error| String::from_utf8_lossy(&error.into_bytes()).into_owned())
 }
 
 fn scrub(token: &str, text: impl std::fmt::Display) -> String {
@@ -156,8 +305,8 @@ fn scrub(token: &str, text: impl std::fmt::Display) -> String {
 }
 
 fn graphql(config: &TrackerConfig, query: &str, variables: &Value) -> Result<Value, String> {
-    if !allowed_url(&config.url) {
-        return Err("tracker url must be https (or http on loopback)".to_owned());
+    if let Some(error) = tracker_url_error(&config.url) {
+        return Err(error.to_string());
     }
     let agent = ureq::AgentBuilder::new().redirects(0).build();
     let response = agent
@@ -202,8 +351,18 @@ pub fn sync(
     let note = |log: &mut Checkpoints, event: &str, data: Value| {
         let _ = log.append(event, &data);
     };
+    if config.names.is_empty() {
+        note(
+            log,
+            "tracker.warn",
+            json!({"reason": "no scrub map (empty or missing)"}),
+        );
+    }
     let fail = |log: &mut Checkpoints, mut data: Value| {
-        let scrubbed = scrub(&config.token, data["error"].as_str().unwrap_or_default());
+        let scrubbed = apply_names(
+            &config.names,
+            &scrub(&config.token, data["error"].as_str().unwrap_or_default()),
+        );
         data["error"] = json!(scrubbed);
         note(log, "tracker.failed", data);
     };
@@ -235,10 +394,11 @@ pub fn sync(
     for update in pending {
         lease.check().map_err(JournalWriteError::Lease)?;
         let id = comment_id(run_id, &update.subject);
+        let body = apply_names(&config.names, &update.body);
         let outcome = graphql(
             config,
             "mutation($id: String!, $issueId: String!, $body: String!) { commentCreate(input: {id: $id, issueId: $issueId, body: $body}) { success } }",
-            &json!({"id": id, "issueId": issue, "body": update.body}),
+            &json!({"id": id, "issueId": issue, "body": body}),
         );
         let done = match outcome {
             Ok(document) => match first_error(&document) {
@@ -294,29 +454,150 @@ mod tests {
 
     #[test]
     fn only_https_or_loopback_http_urls_are_allowed() {
-        assert!(allowed_url("https://api.linear.app/graphql"));
-        assert!(allowed_url("http://127.0.0.1:9/graphql"));
-        assert!(allowed_url("http://localhost:9/graphql"));
-        assert!(allowed_url("http://[::1]:9/graphql"));
-        assert!(allowed_url("http://127.0.0.2/graphql"));
-        assert!(!allowed_url("http://api.linear.app/graphql"));
-        assert!(!allowed_url("http://evil.example/graphql"));
-        assert!(!allowed_url("file:///etc/passwd"));
+        assert!(tracker_url_error("https://api.linear.app/graphql").is_none());
+        assert!(tracker_url_error("http://127.0.0.1:9/graphql").is_none());
+        assert!(tracker_url_error("http://localhost:9/graphql").is_none());
+        assert!(tracker_url_error("http://[::1]:9/graphql").is_none());
+        assert!(tracker_url_error("http://127.0.0.2/graphql").is_none());
+        assert!(tracker_url_error("http://api.linear.app/graphql").is_some());
+        assert!(tracker_url_error("http://evil.example/graphql").is_some());
+        assert!(tracker_url_error("file:///etc/passwd").is_some());
         // userinfo: the host is the LAN address, not localhost
-        assert!(!allowed_url("http://localhost:1@10.0.0.45:9/graphql"));
-        assert!(!allowed_url("http://127.0.0.1:1@10.0.0.45:9/graphql"));
-        assert!(!allowed_url(
-            "https://user:lin_api_SECRET@api.linear.app/graphql"
-        ));
+        assert!(tracker_url_error("http://localhost:1@10.0.0.45:9/graphql").is_some());
+        assert!(tracker_url_error("http://127.0.0.1:1@10.0.0.45:9/graphql").is_some());
+        assert!(tracker_url_error("https://user:lin_api_SECRET@api.linear.app/graphql").is_some());
         // suffix / sibling names
-        assert!(!allowed_url("http://localhost./graphql"));
-        assert!(!allowed_url("http://localhost.evil.com/graphql"));
-        assert!(!allowed_url("http://127.0.0.1.evil.com/graphql"));
+        assert!(tracker_url_error("http://localhost./graphql").is_some());
+        assert!(tracker_url_error("http://localhost.evil.com/graphql").is_some());
+        assert!(tracker_url_error("http://127.0.0.1.evil.com/graphql").is_some());
         // percent-encoded hosts
-        assert!(!allowed_url("http://localhost%2eevil.com/graphql"));
-        assert!(!allowed_url("http://127.0.0.1%2eevil.com/graphql"));
-        assert!(!allowed_url("http://%6cocalhost/graphql"));
-        assert!(!allowed_url("http://::1/graphql"));
+        assert!(tracker_url_error("http://localhost%2eevil.com/graphql").is_some());
+        assert!(tracker_url_error("http://127.0.0.1%2eevil.com/graphql").is_some());
+        assert!(tracker_url_error("http://%6cocalhost/graphql").is_some());
+        assert!(tracker_url_error("http://::1/graphql").is_some());
+        assert_eq!(
+            tracker_url_error("https://user:pass@api.linear.app/graphql").as_deref(),
+            Some("userinfo not allowed")
+        );
+        assert_eq!(
+            tracker_url_error("http://evil.example/graphql").as_deref(),
+            Some("tracker url must be https (or http on loopback)")
+        );
+    }
+
+    #[test]
+    fn posted_payloads_use_the_public_substitutes_from_the_scrub_map() {
+        let names = parse_codename_map(
+            r#"{"z-codename-fixture":"public-run","ZPrivateName":"public-name"}"#,
+        )
+        .expect("map");
+        let body = "Molly run `z-codename-fixture` started. Mentions ZPrivateName.";
+        let scrubbed = apply_names(&names, body);
+        assert_eq!(
+            scrubbed,
+            "Molly run `public-run` started. Mentions public-name."
+        );
+        assert!(!scrubbed.contains("z-codename-fixture"));
+        assert!(!scrubbed.contains("ZPrivateName"));
+        assert!(parse_codename_map("[]").is_err());
+        assert!(parse_codename_map(r#"{"":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn case_variant_names_are_scrubbed_in_every_posted_field() {
+        // Fixture names only. Keys match ASCII-case-insensitively; values stay as written.
+        let names = parse_codename_map(
+            r#"{"zq-run":"pub-run","ZqBeta":"public-beta","zqtest":"pubtest","zq-codename-alpha":"public-alpha"}"#,
+        )
+        .expect("map");
+        let entries = vec![
+            json!({"phase": "intent", "epoch": 1, "command": "ZQTEST_Command", "key": "k1"}),
+            json!({"phase": "result", "command": "verify", "key": "k2", "inputs": {"attempt": 1}, "result": {"diff_sha256": "aa", "verdict": {"outcome": "PASS", "checks": [{"check": "commands", "detail": {"protected_tests_confirmed": ["zqtest_exact", "ZQTEST_upper", "azqtestb_embedded", "ZqBeta_exact", "zqbeta_lower", "ZQBETA_upper"]}}]}}}),
+            json!({"phase": "result", "command": "conclude", "key": "k3", "result": {"verdict": "PASS", "attempts": 1, "failed_attempts": 0, "prompt_tokens": 1, "completion_tokens": 1}}),
+        ];
+        let found = updates("ZQ-run", &entries);
+        assert_eq!(found.len(), 3);
+        let bodies: Vec<String> = found
+            .iter()
+            .map(|update| apply_names(&names, &update.body))
+            .collect();
+        // Every posted field (run id, first command, evidence path, protected tests, conclusion).
+        let joined = bodies.join(
+            "
+",
+        );
+        for leaked in [
+            "ZQ-run",
+            "zq-run",
+            "ZQTEST_Command",
+            "zqtest_exact",
+            "ZQTEST_upper",
+            "azqtestb_embedded",
+            "ZqBeta_exact",
+            "zqbeta_lower",
+            "ZQBETA_upper",
+            "ZqBeta",
+            "zqtest",
+        ] {
+            assert!(
+                !joined.contains(leaked),
+                "private name leaked ({leaked}): {joined}"
+            );
+        }
+        assert!(bodies[0].contains("`pub-run`"), "{}", bodies[0]);
+        assert!(bodies[0].contains("`pubtest_Command`"), "{}", bodies[0]);
+        assert!(
+            bodies[1].contains("<evidence>/pub-run/verify/"),
+            "{}",
+            bodies[1]
+        );
+        assert!(
+            bodies[1].contains(
+                "protected tests confirmed: pubtest_exact, pubtest_upper, apubtestb_embedded, public-beta_exact, public-beta_lower, public-beta_upper"
+            ),
+            "{}",
+            bodies[1]
+        );
+        assert!(bodies[2].contains("`pub-run`"), "{}", bodies[2]);
+        assert!(bodies[2].contains("<evidence>/pub-run/"), "{}", bodies[2]);
+    }
+
+    #[test]
+    fn tracker_failed_error_text_is_codename_scrubbed() {
+        let names = parse_codename_map(r#"{"ZqBeta":"public-beta"}"#).expect("map");
+        let scrubbed = apply_names(&names, "Linear refused ZqBeta and zqbeta_lower");
+        assert_eq!(scrubbed, "Linear refused public-beta and public-beta_lower");
+        assert!(!scrubbed.to_ascii_lowercase().contains("zqbeta"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_default_map_that_is_a_directory_or_dangling_symlink_is_an_error() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let home =
+            std::env::temp_dir().join(format!("molly-scrub-home-{}-{nanos}", std::process::id()));
+        let dir = home.join(".config/molly");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("linear-scrub.json");
+
+        std::fs::create_dir(&path).expect("map dir");
+        let error = load_codename_map_at(None, Some(home.clone())).expect_err("dir");
+        assert!(error.contains("not a readable file"), "{error}");
+        std::fs::remove_dir(&path).expect("rmdir");
+
+        std::os::unix::fs::symlink(dir.join("missing-target.json"), &path).expect("symlink");
+        let error = load_codename_map_at(None, Some(home.clone())).expect_err("dangling");
+        assert!(error.contains("not a readable file"), "{error}");
+        std::fs::remove_file(&path).expect("unlink");
+
+        let loaded = load_codename_map_at(None, Some(home.clone())).expect("missing");
+        assert!(loaded.missing && loaded.names.is_empty());
+
+        std::fs::write(&path, "{}").expect("empty");
+        let loaded = load_codename_map_at(None, Some(home)).expect("empty");
+        assert!(loaded.missing && loaded.names.is_empty());
     }
 
     #[test]
@@ -343,8 +624,11 @@ mod tests {
             url: "https://x".to_owned(),
             issue: "MME-1".to_owned(),
             token: "lin_api_SECRET".to_owned(),
+            names: vec![(b"secret-codename".to_vec(), "public-name".to_owned())],
         };
-        assert!(!format!("{config:?}").contains("SECRET"));
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("SECRET"));
+        assert!(!shown.contains("secret-codename"));
     }
 
     #[test]

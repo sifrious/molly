@@ -48,9 +48,59 @@ pub fn strtr(text: &[u8], pairs: &[(Vec<u8>, String)]) -> Vec<u8> {
     output
 }
 
+/// Like [`strtr`], but keys match ASCII-case-insensitively.
+///
+/// Only ASCII letters are folded (`A`–`Z` / `a`–`z`). That is cheap and UTF-8-safe:
+/// those bytes never appear as UTF-8 continuation bytes. Non-ASCII letters are compared
+/// exactly. Keys that are equal under this folding follow the same last-pair-wins rule
+/// as a repeated exact key. The longest match still wins, and replaced text is not
+/// scanned again.
+pub fn strtr_ignore_ascii_case(text: &[u8], pairs: &[(Vec<u8>, String)]) -> Vec<u8> {
+    // Later pairs win for keys that are equal under ASCII case folding.
+    let mut unique: HashMap<Vec<u8>, &str> = HashMap::new();
+    for (key, replacement) in pairs {
+        if key.is_empty() {
+            continue;
+        }
+        unique.insert(key.to_ascii_lowercase(), replacement.as_str());
+    }
+    let mut buckets: Vec<Vec<(Vec<u8>, &str)>> = vec![Vec::new(); 256];
+    for (key, replacement) in unique {
+        buckets[usize::from(key[0])].push((key, replacement));
+    }
+    for bucket in &mut buckets {
+        bucket.sort_by(|left, right| right.0.len().cmp(&left.0.len()).then(left.0.cmp(&right.0)));
+    }
+
+    let mut output = Vec::with_capacity(text.len());
+    let mut index = 0;
+
+    while index < text.len() {
+        let rest = &text[index..];
+        let hit = buckets[usize::from(rest[0].to_ascii_lowercase())]
+            .iter()
+            .find(|(key, _)| {
+                rest.len() >= key.len() && rest[..key.len()].eq_ignore_ascii_case(key)
+            });
+
+        match hit {
+            Some((key, replacement)) => {
+                output.extend_from_slice(replacement.as_bytes());
+                index += key.len();
+            }
+            None => {
+                output.push(rest[0]);
+                index += 1;
+            }
+        }
+    }
+
+    output
+}
+
 #[cfg(test)]
 mod tests {
-    use super::strtr;
+    use super::{strtr, strtr_ignore_ascii_case};
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(Vec<u8>, String)> {
         list.iter()
@@ -103,6 +153,38 @@ mod tests {
         assert!(
             elapsed < std::time::Duration::from_secs(3),
             "strtr took {elapsed:?} on 10 MB"
+        );
+    }
+
+    #[test]
+    fn ascii_case_variants_match_and_the_longest_key_still_wins() {
+        let out = strtr_ignore_ascii_case(
+            b"ZQTEST_upper zqbeta_lower ZQBETA_upper azqtestb_embedded ZqBeta_exact",
+            &pairs(&[
+                ("ZqBeta", "public-beta"),
+                ("zqtest", "pubtest"),
+                ("zq", "short"),
+            ]),
+        );
+        assert_eq!(
+            out,
+            b"pubtest_upper public-beta_lower public-beta_upper apubtestb_embedded public-beta_exact"
+        );
+    }
+
+    #[test]
+    fn a_case_variant_key_takes_the_later_replacement() {
+        assert_eq!(
+            strtr_ignore_ascii_case(b"ZqBeta", &pairs(&[("ZqBeta", "a"), ("zqbeta", "b")])),
+            b"b"
+        );
+    }
+
+    #[test]
+    fn exact_strtr_stays_case_sensitive() {
+        assert_eq!(
+            strtr(b"zqbeta ZqBeta", &pairs(&[("ZqBeta", "public-beta")])),
+            b"zqbeta public-beta"
         );
     }
 }
