@@ -57,7 +57,8 @@ crates/
   molly-knowledge/              RUST-07
   molly-settings/, molly-journal/   RUST-08 (may stay one crate until a second caller exists)
   molly-mcp/                    RUST-10
-  molly-run/                    RUST-11, split further when started
+  molly-run/                    RUST-11: the standalone task loop (Milestone 1)
+  molly-verify/                 MME-9523: the independent verifier, run as `molly-core verify` in its own process
 resources/parity/<capability>/  shared corpus: cases/ and expected.json
 scripts/parity/<capability>.php corpus generator: --write, --check, --live
 ```
@@ -86,7 +87,7 @@ Slices 3, 4 and 6 can run in parallel after slice 1.
 
 Following the handoff's "fastest implementation sequence":
 
-1. **Native execution and verification foundation** (MME-9504, MME-9506, MME-9517, MME-9523). Milestone 1 is the smallest end-to-end run. One small Rust fixture repo and one structured task go through these steps: frozen criteria and authorized files, base revision, isolated workspace, lexical retrieval, local Ollama patch, the independent verifier in a fresh workspace, bounded repair, and an evidence bundle. It runs with no PHP on `PATH`. The design is on MME-9517 and MME-9523.
+1. **Native execution and verification foundation** (MME-9504, MME-9506, MME-9517, MME-9523). Milestone 1 is the smallest end-to-end run. One small Rust fixture repo and one structured task go through these steps: frozen criteria and authorized files, base revision, isolated workspace, lexical retrieval, local Ollama patch, the independent verifier in a fresh workspace, bounded repair, and an evidence bundle. It runs with no PHP on `PATH`. The design is on MME-9517 and MME-9523. The isolated workspace is a separate git worktree and verifier process, not an OS sandbox: every verdict reports `isolation: limited` (MME-7375) on macOS and Linux alike, and `docs/rust/verifier-isolation.md` (#171) lists what that does and does not stop.
 2. **Three parallel workstreams.**
    * Workflow engine: MME-9524, declarative and versioned, reusing Logres contracts, with no second scheduler.
    * Graph RAG: MME-9525 under MME-9513.

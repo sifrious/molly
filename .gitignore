@@ -22,3 +22,6 @@ bloom-plugin/Surfaces/.swiftpm/
 
 # Rust build output
 /target/
+
+# Local, private name map for scripts/linear/ticket-graph.php (never commit)
+/scripts/linear/*.local.json

@@ -19,8 +19,12 @@ declare(strict_types=1);
  * (id, title, url, status, assignee, labels, parentId, relations.blocks/blockedBy/relatedTo).
  *
  * The snapshot keeps titles only for tickets on the map. Relations to tickets off the map keep
- * their key and drop the title, URLs drop the title slug, and private product names listed under
- * "scrub" are replaced, because this repository is public.
+ * their key and drop the title, URLs drop the title slug, and private product names are replaced,
+ * because this repository is public. The replacement map is never committed: --fetch and --import
+ * read it from MOLLY_LINEAR_SCRUB, scripts/linear/linear-scrub.local.json (gitignored) or
+ * ~/.config/molly/linear-scrub.json, check it against scrubSet.sha256 in ticket-graph.json, and
+ * refuse to run without it. --render and --check only read the committed, already-scrubbed
+ * snapshot. See scripts/linear/README.md.
  */
 
 $root = dirname(__DIR__, 2);
@@ -52,16 +56,52 @@ function mapTickets(array $config): array
     return $tickets;
 }
 
-function scrub(string $text, array $config): string
+/**
+ * The private-name replacement map. Fails closed: no map, an unreadable map or a map that does
+ * not match the committed hash stops the script before any title is written.
+ *
+ * @return array<string, string>
+ */
+function loadScrub(array $config, string $root): array
 {
-    return strtr($text, $config['scrub']);
+    $home = getenv('HOME') ?: '';
+    $candidates = array_filter([
+        getenv('MOLLY_LINEAR_SCRUB') ?: null,
+        $root.'/scripts/linear/linear-scrub.local.json',
+        $home === '' ? null : $home.'/.config/molly/linear-scrub.json',
+    ]);
+    foreach ($candidates as $file) {
+        if (! is_file($file)) {
+            continue;
+        }
+        $map = json_decode((string) file_get_contents($file), true);
+        if (! is_array($map) || array_is_list($map) && $map !== []) {
+            fwrite(STDERR, "The scrub map at {$file} is not a JSON object of name => replacement.\n");
+            exit(2);
+        }
+        ksort($map);
+        $hash = hash('sha256', (string) json_encode($map, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        if ($hash !== ($config['scrubSet']['sha256'] ?? null)) {
+            fwrite(STDERR, "The scrub map at {$file} does not match scrubSet.sha256 in ticket-graph.json. Update one or the other on purpose.\n");
+            exit(2);
+        }
+
+        return array_map('strval', $map);
+    }
+    fwrite(STDERR, "No scrub map found. Set MOLLY_LINEAR_SCRUB or create ~/.config/molly/linear-scrub.json (see scripts/linear/README.md). Refusing to write titles unscrubbed.\n");
+    exit(2);
+}
+
+function scrub(string $text, array $map): string
+{
+    return strtr($text, $map);
 }
 
 /**
  * @param  list<array<string, mixed>>  $issues  MCP-shaped issues
  * @return array<string, mixed>
  */
-function normalize(array $issues, array $config, string $fetchedAt): array
+function normalize(array $issues, array $config, string $fetchedAt, array $scrub): array
 {
     $onMap = mapTickets($config);
     $out = [];
@@ -84,7 +124,7 @@ function normalize(array $issues, array $config, string $fetchedAt): array
         sort($labels);
         $out[$key] = [
             'key' => $key,
-            'title' => scrub((string) $issue['title'], $config),
+            'title' => scrub((string) $issue['title'], $scrub),
             'url' => preg_replace('~(/issue/[A-Z]+-[0-9]+)/.*$~', '$1', (string) $issue['url']),
             'status' => (string) ($issue['status'] ?? ''),
             'assignee' => isset($issue['assignee']) ? (string) $issue['assignee'] : null,
@@ -338,7 +378,8 @@ $writeSnapshot = static function (array $snapshot) use ($snapshotFile): void {
 
 switch ($mode) {
     case '--fetch':
-        $snapshot = normalize(fetchFromLinear(array_keys(mapTickets($config))), $config, date('c'));
+        $scrub = loadScrub($config, $root);
+        $snapshot = normalize(fetchFromLinear(array_keys(mapTickets($config))), $config, date('c'), $scrub);
         $writeSnapshot($snapshot);
         file_put_contents($mapFile, render($snapshot, $config));
         echo 'Wrote '.count($snapshot['issues'])." tickets.\n";
@@ -353,7 +394,7 @@ switch ($mode) {
         $list = array_is_list($data) ? $data : array_values($data);
         $dateAt = array_search('--date', $args, true);
         $date = $dateAt !== false && isset($args[$dateAt + 1]) ? $args[$dateAt + 1] : date('c');
-        $snapshot = normalize($list, $config, $date);
+        $snapshot = normalize($list, $config, $date, loadScrub($config, $root));
         $writeSnapshot($snapshot);
         file_put_contents($mapFile, render($snapshot, $config));
         echo 'Wrote '.count($snapshot['issues'])." tickets.\n";
