@@ -76,5 +76,17 @@ let big = await MollyRunner().run(Invocation(executable: "/bin/sh", arguments: [
 check(noHostOutcome.failure == .noHost && noHostOutcome.exitCode == -1, "no host never starts a process")
 check(big.stdout.count == 300_000 && big.stderr == "err\n", "large output does not block the pipe")
 
+// Usage and subscriptions
+let usage = JSONValue.parse("{\"providers\":[{\"provider\":\"openai-api\",\"cost_class\":\"metered\",\"routing\":{\"eligible\":false,\"rank\":null,\"reason\":\"Metered spend is off.\"}},{\"provider\":\"claude-code\",\"cost_class\":\"subscription\",\"routing\":{\"eligible\":true,\"rank\":2,\"reason\":\"Included.\"}},{\"provider\":\"ollama\",\"cost_class\":\"local\",\"freshness\":\"live\",\"observed_at\":\"2026-12-07T04:00:00Z\",\"routing\":{\"eligible\":true,\"rank\":1,\"reason\":\"Free.\"}},{\"provider\":\"cursor\",\"cost_class\":\"subscription\",\"routing\":{\"eligible\":false,\"reason\":\"Not configured.\"}}]}")!
+let usageOrder = UsageFormat.ordered(usage["providers"]!.array!).compactMap { $0["provider"]?.string }
+check(usageOrder == ["ollama", "claude-code", "cursor", "openai-api"], "usage lists eligible providers in routing order, then the rest local, subscription, metered")
+check(UsageFormat.amount(.number(46_805_123_072), unit: "bytes_memory") == "46.8 GB", "memory reads in GB")
+check(UsageFormat.amount(.number(1500), unit: "output_tokens") == "1.5k output tokens", "tokens read in thousands")
+check(UsageFormat.amount(.null, unit: "output_tokens") == nil, "an unread amount stays unreported")
+check(UsageFormat.route(usage["providers"]!.array![2]["routing"]) == "Use #1: Free.", "eligible route names its rank")
+check(UsageFormat.route(usage["providers"]!.array![0]["routing"]) == "Not used: Metered spend is off.", "ineligible route says why")
+check(UsageFormat.freshness(usage["providers"]!.array![2]) == "live (read 2026-12-07T04:00:00Z)", "freshness names when Molly read it")
+check(UsageFormat.cost("metered").contains("costs money"), "metered cost says it costs money")
+
 print("\(passed) passed, \(failures.count) failed")
 exit(failures.isEmpty ? 0 : 1)
