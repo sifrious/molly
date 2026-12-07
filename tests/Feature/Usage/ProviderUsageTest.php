@@ -103,6 +103,10 @@ function runUsageAt128M(string $mollyHome): array
     $env = is_array($env) ? $env : [];
     $env['MOLLY_HOME'] = $mollyHome;
     $env['HOME'] = $mollyHome.'/isolated-home';
+    // In-process tests rewrite Testbench's shared bootstrap cache without Molly's
+    // provider. A private cache keeps molly:* commands visible, as testbenchProcess() does.
+    $env['APP_PACKAGES_CACHE'] = $mollyHome.'/packages.php';
+    $env['APP_SERVICES_CACHE'] = $mollyHome.'/services.php';
     unset($env['ANTHROPIC_API_KEY'], $env['OPENAI_API_KEY'], $env['XAI_API_KEY'], $env['CLAUDE_CONFIG_DIR']);
     $process = new Symfony\Component\Process\Process(
         [PHP_BINARY, '-d', 'memory_limit=128M', '-d', 'display_errors=stderr', $root.'/vendor/bin/testbench', 'molly:usage', '--json'],
@@ -443,6 +447,39 @@ it('scrubs macOS, Linux and temp paths, and keeps the packaged scrubber free of 
         ->and($scrubber->text($tmp))->toBe('<path>')
         ->and($scrubber->text($folders))->toBe('<path>')
         ->and($scrubber->text('USAGE_UNWRITABLE: Molly could not write '.$mac.' (denied)'))->not->toContain($literal);
+});
+
+it('scrubs Windows, home-shorthand, volume, root, opt and UNC paths without touching URLs or API routes', function (): void {
+    $slash = chr(47);
+    $back = chr(92);
+    $scrubber = new UsagePathScrubber([]);
+
+    $windows = 'C:'.$back.'Users'.$back.'ada'.$back.'.claude'.$back.'projects'.$back.'locked';
+    $mixed = 'C:'.$slash.'Users'.$slash.'ada'.$slash.'.claude'.$slash.'projects'.$slash.'locked';
+    $tilde = '~'.$slash.'.claude'.$slash.'projects'.$slash.'locked';
+    $volumes = $slash.'Volumes'.$slash.'Data'.$slash.'.molly'.$slash.'usage'.$slash.'latest.json';
+    $root = $slash.'root'.$slash.'.molly'.$slash.'settings.json';
+    $opt = $slash.'opt'.$slash.'homebrew'.$slash.'bin'.$slash.'ollama';
+    $unc = $back.$back.'fileserver'.$back.'share'.$back.'molly'.$back.'usage'.$back.'latest.json';
+    $uncForward = $slash.$slash.'fileserver'.$slash.'share'.$slash.'molly'.$slash.'usage'.$slash.'latest.json';
+
+    expect($scrubber->text('USAGE_UNWRITABLE: Molly could not write '.$windows.' (denied)'))
+        ->toBe('USAGE_UNWRITABLE: Molly could not write <path> (denied)')
+        ->and($scrubber->text('SETTINGS_INVALID: '.$mixed.' is not valid JSON.'))
+        ->toBe('SETTINGS_INVALID: <path> is not valid JSON.')
+        ->and($scrubber->text($mixed))->not->toStartWith('C:')
+        ->and($scrubber->text($tilde))->toBe('<path>')
+        ->and($scrubber->text('wrote '.$volumes))->toBe('wrote <path>')
+        ->and($scrubber->text($root))->toBe('<path>')
+        ->and($scrubber->text($opt))->toBe('<path>')
+        ->and($scrubber->text('USAGE_UNWRITABLE: '.$unc))->toBe('USAGE_UNWRITABLE: <path>')
+        ->and($scrubber->text($uncForward))->toBe('<path>')
+        ->and($scrubber->text('Ollama /api/tags and /api/ps on loopback'))
+        ->toBe('Ollama /api/tags and /api/ps on loopback')
+        ->and($scrubber->text('http://127.0.0.1:11434/api/tags'))
+        ->toBe('http://127.0.0.1:11434/api/tags')
+        ->and($scrubber->text('optional setting stays'))
+        ->toBe('optional setting stays');
 });
 
 it('scrubs absolute paths from SETTINGS_INVALID in molly:usage --json', function (): void {

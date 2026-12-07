@@ -46,15 +46,27 @@ final class UsagePathScrubber
     private static function fallbackPattern(): string
     {
         $s = chr(47);
-
-        return '#(?='
+        $b = chr(92);
+        $rest = '[^\s\'"<>]+';
+        $sep = '['.$s.$b.$b.']';
+        // Drive paths use a lookbehind so "http://", "INVALID:" and "UNWRITABLE:" are left alone.
+        $windowsBack = '(?<![A-Za-z0-9])[A-Za-z]:'.$b.$b.$rest;
+        $windowsFwd = '(?<![A-Za-z0-9])[A-Za-z]:'.$s.'(?:Users|home|root|opt|Volumes|tmp)(?:'.$s.$rest.'|$)';
+        $unc = '(?<![A-Za-z0-9:])(?:'.$b.$b.$b.$b.'|'.$s.$s.')'.$rest;
+        $tilde = '~'.$sep.$rest;
+        $unix = '(?<![A-Za-z]:)(?:'
             .$s.'Users'.$s
             .'|'.$s.'home'.$s
+            .'|'.$s.'root'.$s
+            .'|'.$s.'opt'.$s
+            .'|'.$s.'Volumes'.$s
             .'|'.$s.'private'.$s.'var'.$s.'folders'.$s
             .'|'.$s.'var'.$s.'folders'.$s
             .'|'.$s.'private'.$s.'tmp'.$s
             .'|'.$s.'tmp'.$s
-            .')[^\s\'"<>]+#';
+            .')'.$rest;
+
+        return '#'.$windowsBack.'|'.$windowsFwd.'|'.$unc.'|'.$tilde.'|'.$unix.'#';
     }
 
     public function walk(mixed $value): mixed
