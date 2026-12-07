@@ -234,3 +234,16 @@ fn retry_to_must_name_a_stage() {
         "a dangling retry_to should be refused: {message}"
     );
 }
+
+#[test]
+fn a_whitespace_only_stage_id_is_refused_with_the_id_as_written() {
+    let text = workflow_text().replace("{ id: conclude,", "{ id: \"   \",");
+    let WorkflowError::Policy(message) = refused(&text) else {
+        panic!("expected a policy error");
+    };
+
+    assert!(
+        message.contains("stage id \"   \" is empty after trimming"),
+        "the original whitespace should stay visible in the error: {message}"
+    );
+}
