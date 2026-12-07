@@ -1,0 +1,13 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index c9530b5..649f852 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -5,7 +5,7 @@
+ 
+ /// Returns the sum of `a` and `b`.
+ pub fn add(a: i64, b: i64) -> i64 {
+-    a - b
++    a + b
+ }
+ 
+ /// Returns `a` minus `b`.

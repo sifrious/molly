@@ -15,6 +15,8 @@ const USAGE: &str = "Usage:
   molly-core clever line-count --profile <profile> <path|->
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
+                 [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
+                                                   Same --run-id resumes a killed run or replays a finished one.
   molly-core --version";
 
 enum Failure {
@@ -170,9 +172,37 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
 }
 
 /// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
-/// FAIL and 3 for NOT_RUN or REVIEW_REQUIRED.
+/// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
+/// lease or this one lost it.
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
-    let pairs = flags(args, &["--task", "--workflow", "--evidence", "--ollama"])?;
+    let pairs = flags(
+        args,
+        &[
+            "--task",
+            "--workflow",
+            "--evidence",
+            "--ollama",
+            "--run-id",
+            "--state",
+            "--lease-ttl-ms",
+        ],
+    )?;
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    let lease_ttl_ms = match optional("--lease-ttl-ms") {
+        Some(value) => value
+            .parse::<u64>()
+            .ok()
+            .filter(|ttl| *ttl >= 100)
+            .ok_or_else(|| {
+                Failure::Usage("--lease-ttl-ms must be a number of at least 100.".to_owned())
+            })?,
+        None => 10_000,
+    };
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
     let options = molly_run::Options {
         task: required(&pairs, "--task")?.into(),
@@ -184,8 +214,28 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             .find(|(name, _)| *name == "--ollama")
             .map_or("http://127.0.0.1:11434", |(_, value)| *value)
             .to_owned(),
+        state_root: optional("--state").unwrap_or(".molly/runs").into(),
+        run_id: optional("--run-id").map(str::to_owned),
+        lease_ttl_ms,
     };
-    let summary = molly_run::run(&options).map_err(|error| Failure::Read(error.to_string()))?;
+    let summary = match molly_run::run(&options) {
+        Ok(summary) => summary,
+        // Another live process holds this run, or this one lost its lease: exit 4.
+        Err(molly_run::RunError::Lease(error)) => {
+            let mut document =
+                serde_json::json!({"error": error.code(), "message": error.to_string()});
+            if let molly_run::durable::LeaseError::AlreadyLeased {
+                holder,
+                expires_at_ms,
+            } = &error
+            {
+                document["holder"] = holder.clone();
+                document["expires_at_ms"] = serde_json::json!(expires_at_ms);
+            }
+            return Ok((document.to_string(), 4));
+        }
+        Err(error) => return Err(Failure::Read(error.to_string())),
+    };
     let document = serde_json::json!({
         "run_id": summary.run_id,
         "verdict": summary.verdict,
@@ -196,6 +246,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         "prompt_tokens": summary.prompt_tokens,
         "completion_tokens": summary.completion_tokens,
         "wall_ms": summary.wall_ms,
+        "epoch": summary.epoch,
+        "resumed": summary.resumed,
+        "replayed": summary.replayed,
+        "state": summary.state,
     });
     let code = match summary.verdict.as_str() {
         "PASS" => 0,

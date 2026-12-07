@@ -48,7 +48,15 @@ impl Sandbox {
         path
     }
 
+    fn state(&self) -> PathBuf {
+        self.root.join("state")
+    }
+
     fn run(&self, id: &str) -> Output {
+        self.run_with(id, &[])
+    }
+
+    fn run_with(&self, id: &str, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_molly-core"))
             .args(["run", "--task"])
             .arg(self.task(id))
@@ -56,6 +64,9 @@ impl Sandbox {
             .arg(fixtures().join("workflow.yaml"))
             .arg("--evidence")
             .arg(self.evidence())
+            .arg("--state")
+            .arg(self.state())
+            .args(extra)
             // Nothing listens here; a refusal must come before any model request.
             .args(["--ollama", "http://127.0.0.1:9"])
             .output()
@@ -88,6 +99,7 @@ impl Sandbox {
             "{what}: nothing in the evidence root: {:?}",
             Self::names(&self.evidence())
         );
+        // The state root is never made for a refused run, and nothing is made beside it.
         let mut expected = vec!["evidence".to_owned(), "task.json".to_owned()];
         if self.root.join("victim").exists() {
             expected.push("victim".to_owned());
@@ -169,11 +181,94 @@ fn an_awkward_but_harmless_task_id_is_made_safe_and_stays_in_the_root() {
 
     let names = Sandbox::names(&sandbox.evidence());
     assert_eq!(names.len(), 1, "one bundle: {names:?}");
+    assert_eq!(
+        Sandbox::names(&sandbox.state()),
+        names,
+        "state matches the bundle"
+    );
     assert!(names[0].starts_with("fix-add-"), "{names:?}");
     assert!(
         names[0]
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
         "{names:?}"
+    );
+}
+
+#[test]
+fn an_explicit_run_id_that_is_a_path_is_refused_and_creates_nothing() {
+    for bad in ["../x", "a/b", "../victim/", "..", "UPPER", ""] {
+        let sandbox = Sandbox::new("explicit");
+        let victim = sandbox.root.join("victim");
+        std::fs::create_dir_all(&victim).expect("victim dir");
+
+        let output = sandbox.run_with("m1-fix-add", &["--run-id", bad]);
+
+        assert!(!output.status.success(), "{bad:?} must exit non-zero");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("run id"),
+            "{bad:?}: says why\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(Sandbox::names(&sandbox.evidence()).is_empty(), "{bad:?}");
+        assert!(!sandbox.state().exists(), "{bad:?}: no state root made");
+        assert!(
+            Sandbox::names(&victim).is_empty(),
+            "{bad:?}: victim untouched"
+        );
+    }
+}
+
+#[test]
+fn an_explicit_run_id_naming_a_directory_that_is_not_a_run_is_refused() {
+    let sandbox = Sandbox::new("notarun");
+    let other = sandbox.state().join("precious");
+    std::fs::create_dir_all(&other).expect("directory");
+    std::fs::write(other.join("keep.txt"), "mine").expect("sentinel");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "precious"]);
+
+    assert!(!output.status.success(), "must exit non-zero");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("holds no run"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(Sandbox::names(&other), ["keep.txt"], "directory untouched");
+    assert!(Sandbox::names(&sandbox.evidence()).is_empty());
+}
+
+#[test]
+fn an_explicit_run_id_cannot_write_into_an_existing_evidence_directory() {
+    let sandbox = Sandbox::new("evidence");
+    let taken = sandbox.evidence().join("fresh-run");
+    std::fs::create_dir_all(&taken).expect("directory");
+    std::fs::write(taken.join("keep.txt"), "mine").expect("sentinel");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
+
+    assert!(!output.status.success(), "must exit non-zero");
+    assert_eq!(Sandbox::names(&taken), ["keep.txt"], "directory untouched");
+    assert!(
+        !sandbox.state().join("fresh-run").exists(),
+        "refused before state was made"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_run_directory_is_refused() {
+    let sandbox = Sandbox::new("symlink");
+    let elsewhere = sandbox.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("target");
+    std::fs::create_dir_all(sandbox.state()).expect("state root");
+    std::os::unix::fs::symlink(&elsewhere, sandbox.state().join("linked")).expect("symlink");
+
+    let output = sandbox.run_with("m1-fix-add", &["--run-id", "linked"]);
+
+    assert!(!output.status.success(), "must exit non-zero");
+    assert!(
+        Sandbox::names(&elsewhere).is_empty(),
+        "link target untouched"
     );
 }

@@ -7,9 +7,12 @@
 //! verifier (`molly-core verify`, a separate process) decides. The loop never decides
 //! PASS. Everything is written to an evidence bundle.
 //!
-//! Durability (MME-9526), the dashboard (MME-9527), graph RAG beyond lexical search
-//! (MME-9525) and workflow customization beyond this subset (MME-9524) are not here.
+//! Runs are durable (MME-9526, see [`durable`]): state, checkpoints, a lease and
+//! idempotent receipts let a run killed mid-way resume. The dashboard (MME-9527), graph
+//! RAG beyond lexical search (MME-9525) and workflow customization beyond this subset
+//! (MME-9524) are not here.
 
+pub mod durable;
 pub mod runid;
 pub mod workflow;
 
@@ -18,8 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms};
 use molly_redaction::{Redactor, WorkspaceEnv};
-use molly_verify::{git, scratch_dir, sha256_hex};
+use molly_verify::{git, sha256_hex};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -50,6 +54,11 @@ pub struct Options {
     /// The `molly-core` binary, run as `molly-core verify` in its own process.
     pub verifier: PathBuf,
     pub ollama_url: String,
+    /// Where run state lives: `<state_root>/<run_id>/` (MME-9526).
+    pub state_root: PathBuf,
+    /// Resume or replay this run when its state exists; otherwise start it.
+    pub run_id: Option<String>,
+    pub lease_ttl_ms: u64,
 }
 
 /// One item in the bounded context pack, with the reason it was chosen.
@@ -75,6 +84,13 @@ pub struct Summary {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub wall_ms: u64,
+    /// The lease epoch that concluded the run: 1 unless it was recovered.
+    pub epoch: u64,
+    /// True when this run recovered from an earlier holder.
+    pub resumed: bool,
+    /// True when the run had already concluded and nothing was done.
+    pub replayed: bool,
+    pub state: PathBuf,
 }
 
 /// Errors that stop a run before the verifier can be asked.
@@ -83,6 +99,7 @@ pub enum RunError {
     Task(String),
     Workflow(WorkflowError),
     Io(String),
+    Lease(LeaseError),
 }
 
 impl std::fmt::Display for RunError {
@@ -90,6 +107,7 @@ impl std::fmt::Display for RunError {
         match self {
             RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
             RunError::Workflow(error) => write!(formatter, "{error}"),
+            RunError::Lease(error) => write!(formatter, "{error}"),
         }
     }
 }
@@ -289,34 +307,18 @@ pub fn extract_code(reply: &str) -> Option<String> {
     (!code.trim().is_empty()).then_some(code)
 }
 
-struct Events {
-    lines: Vec<Value>,
-    started: Instant,
-}
-
-impl Events {
-    fn push(&mut self, kind: &str, data: Value) {
-        self.lines.push(json!({
-            "seq": self.lines.len(),
-            "ms": elapsed_ms(self.started),
-            "event": kind,
-            "data": data,
-        }));
-    }
-}
-
-/// Run one task end to end.
+/// Run a task end to end, durably. A run with an existing state directory resumes:
+/// work that has a receipt is reused, an expired lease is reclaimed, and a run that
+/// already concluded returns its stored summary without doing anything.
 ///
 /// # Errors
 ///
-/// Returns [`RunError`] when the task, workflow or workspace cannot be set up. Model and
-/// verification problems are not errors; they end in a verdict.
+/// Returns [`RunError`] when the task, workflow or workspace cannot be set up, or
+/// [`RunError::Lease`] when another live process holds the run or this process loses
+/// its lease. Model and verification problems are not errors; they end in a verdict.
 #[allow(clippy::too_many_lines)]
 pub fn run(options: &Options) -> Result<Summary, RunError> {
-    let mut events = Events {
-        lines: Vec::new(),
-        started: Instant::now(),
-    };
+    let started = Instant::now();
     check_local_model_url(&options.ollama_url)?;
     let (task, task_bytes) = load_task(&options.task)?;
     let workflow_bytes = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
@@ -329,72 +331,181 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         .and_then(|stage| stage.max_attempts)
         .unwrap_or(0);
     let model = implement.model.clone().unwrap_or_default();
+    // The task file is untrusted input: its id never becomes a path as written. An
+    // explicit --run-id names a run to start or resume; a derived id is always new.
+    let resume_intended = options.run_id.is_some();
+    let run_id = match &options.run_id {
+        Some(id) => runid::valid(id)?,
+        None => runid::derive(&task.id, &format!("{:?}", std::time::SystemTime::now()))?,
+    };
+    // Refuse before anything is made and before the first model request.
+    runid::check_contained(&options.state_root, &run_id, resume_intended)?;
+    // Evidence may already exist only for a run that already has state to resume.
+    let resuming = options.state_root.join(&run_id).join("run.json").is_file();
+    runid::check_contained(&options.evidence_root, &run_id, resuming)?;
+    let state_dir = runid::create_contained(&options.state_root, &run_id, resume_intended)?;
+    if resume_intended && !is_a_run_directory(&state_dir) {
+        return Err(RunError::Task(
+            "That run directory exists but holds no run; refusing to use it.".to_owned(),
+        ));
+    }
+    let store = Store::open(&state_dir).map_err(io("state"))?;
 
-    // The task file is untrusted input: its id never becomes a path as written.
-    let run_id = runid::derive(&task.id, &format!("{:?}", std::time::SystemTime::now()))?;
-    let evidence = runid::create_contained(&options.evidence_root, &run_id, false)?;
-    std::fs::write(evidence.join("task.json"), &task_bytes).map_err(io("write"))?;
-    std::fs::write(evidence.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
-    events.push(
-        "run.started",
+    // A concluded run is a receipt: replaying it changes nothing.
+    if let Some(state) = store.state() {
+        if state["concluded"] == true {
+            return summary_from(&state["result"], &store, &options.evidence_root, true);
+        }
+        if state["task_sha256"] != sha256_hex(&task_bytes).as_str()
+            || state["workflow_sha256"] != sha256_hex(&workflow_bytes).as_str()
+        {
+            return Err(RunError::Task(
+                "stale_attempt: the task or workflow changed since this run started".to_owned(),
+            ));
+        }
+    }
+
+    let (lease, previous) =
+        Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
+    let epoch = lease.epoch;
+    let mut log = Checkpoints::open(&store, epoch).map_err(io("checkpoints"))?;
+    let resumed = !matches!(previous, Previous::None);
+    let checkpoint = |log: &mut Checkpoints, kind: &str, data: Value| {
+        log.append(kind, &data).map_err(io("checkpoint"))
+    };
+
+    let mut state = store.state().unwrap_or_else(|| {
         json!({
-            "run_id": run_id,
+            "contract": "molly-run-state/1",
+            "run": format!("run:{run_id}"),
+            "attempt": format!("attempt:{run_id}:1"),
+            "status": "pending",
+            "version": 0,
+            "concluded": false,
             "task_sha256": sha256_hex(&task_bytes),
-            "workflow": workflow.name,
             "workflow_sha256": sha256_hex(&workflow_bytes),
-            "php_on_path": which("php").is_some(),
-        }),
-    );
+            "created_at_ms": now_ms(),
+        })
+    });
 
-    let scratch = scratch_dir("run");
-    let trusted = scratch.join("trusted");
-    let fixture = options
-        .task
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join(&task.repo);
-    let base = materialize(&fixture, &trusted)?;
-    events.push("base.frozen", json!({"base": base}));
+    match &previous {
+        Previous::None => {
+            std::fs::write(store.dir.join("task.json"), &task_bytes).map_err(io("write"))?;
+            std::fs::write(store.dir.join("workflow.yaml"), &workflow_bytes)
+                .map_err(io("write"))?;
+            checkpoint(&mut log, "lease.acquired", lease.public())?;
+            checkpoint(
+                &mut log,
+                "run.started",
+                json!({
+                    "run_id": run_id,
+                    "task_sha256": sha256_hex(&task_bytes),
+                    "workflow": workflow.name,
+                    "workflow_sha256": sha256_hex(&workflow_bytes),
+                    "php_on_path": which("php").is_some(),
+                }),
+            )?;
+        }
+        Previous::Released { epoch } => {
+            checkpoint(
+                &mut log,
+                "lease.acquired",
+                json!({"lease": lease.public(), "previous_epoch": epoch}),
+            )?;
+        }
+        Previous::Expired {
+            epoch,
+            holder,
+            expired_at_ms,
+        } => {
+            // Logres: an expired Lease's non-terminal Attempt is reclaimed with a new Lease.
+            checkpoint(
+                &mut log,
+                "lease.recovered",
+                json!({"lease": lease.public(), "previous_epoch": epoch, "previous_holder": holder, "expired_at_ms": expired_at_ms, "attempt": state["attempt"]}),
+            )?;
+        }
+    }
 
-    let candidate = scratch.join("candidate");
-    git(
-        &trusted,
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "--detach",
-            &candidate.to_string_lossy(),
-            &base,
-        ],
-    )
-    .map_err(io("worktree"))?;
-    events.push(
+    state["lease"] = lease.public();
+    state["status"] = json!("preparing");
+    store.save_state(&mut state).map_err(io("state"))?;
+
+    // The base revision is frozen once. A crash before it was recorded leaves a partial
+    // repository under an older epoch's name, which is never reused.
+    //
+    // `run.json` names it relative to the run directory, so no absolute local path is
+    // written into state.
+    let reusable = match (state["base"].as_str(), state["trusted"].as_str()) {
+        (Some(base), Some(relative)) => relative_inside(&store.dir, relative)
+            .filter(|path| path.is_dir())
+            .map(|path| (base.to_owned(), path)),
+        _ => None,
+    };
+    let trusted = if let Some((base, path)) = reusable {
+        checkpoint(&mut log, "base.reused", json!({"base": base}))?;
+        path
+    } else {
+        lease.check().map_err(RunError::Lease)?;
+        let relative = format!("work/trusted-e{epoch}");
+        let trusted = store.dir.join(&relative);
+        let fixture = options
+            .task
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(&task.repo);
+        let base = materialize(&fixture, &trusted)?;
+        state["base"] = json!(base);
+        state["trusted"] = json!(relative);
+        store.save_state(&mut state).map_err(io("state"))?;
+        checkpoint(&mut log, "base.frozen", json!({"base": base}))?;
+        trusted
+    };
+    let base = state["base"].as_str().unwrap_or_default().to_owned();
+
+    // Every epoch works in a fresh candidate worktree, so a crash mid-write cannot leak.
+    let candidate = store.dir.join("work").join(format!("candidate-e{epoch}"));
+    if !candidate.is_dir() {
+        git(
+            &trusted,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &candidate.to_string_lossy(),
+                &base,
+            ],
+        )
+        .map_err(io("worktree"))?;
+    }
+    checkpoint(
+        &mut log,
         "workspace.acquired",
-        json!({"isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)"}),
-    );
+        json!({"candidate": format!("candidate-e{epoch}"), "isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)"}),
+    )?;
 
     let (pack, dropped) = retrieve(&candidate, &task, workflow.retrieval.max_context_tokens);
     let pack_json: Vec<Value> = pack
         .iter()
         .map(|item| json!({"path": item.path, "reason": item.reason, "revision": base, "sha256": sha256_hex(item.content.as_bytes()), "bytes": item.content.len()}))
         .collect();
-    std::fs::write(
-        evidence.join("pack.json"),
-        serde_json::to_vec_pretty(
-            &json!({"strategy": "lexical", "items": pack_json, "dropped": dropped}),
-        )
-        .unwrap_or_default(),
-    )
-    .map_err(io("write"))?;
-    events.push(
+    let pack_document = json!({"strategy": "lexical", "items": pack_json, "dropped": dropped});
+    checkpoint(
+        &mut log,
         "context.packed",
         json!({"items": pack_json.len(), "dropped": dropped.len()}),
-    );
-    events.push(
-        "deterministic.skipped",
-        json!({"reason": "no deterministic fixer applies to this task"}),
-    );
+    )?;
+    if !resumed {
+        checkpoint(
+            &mut log,
+            "deterministic.skipped",
+            json!({"reason": "no deterministic fixer applies to this task"}),
+        )?;
+    }
+
+    state["status"] = json!("running");
+    store.save_state(&mut state).map_err(io("state"))?;
 
     let redactor = Redactor::new(&[], &WorkspaceEnv::Absent);
     let mut requests: Vec<Value> = Vec::new();
@@ -403,7 +514,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let max_implement = implement.max_attempts.unwrap_or(1);
     let total_attempts = max_implement + repair_attempts;
     let mut attempts = 0;
-    let verify_root = evidence.join("verify");
+    let mut last_diff = String::new();
+    let mut verify_receipts: Vec<Value> = Vec::new();
 
     while attempts < total_attempts {
         attempts += 1;
@@ -412,38 +524,112 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         } else {
             "implement"
         };
-        let attempt_started = Instant::now();
         let text = prompt(&task, &pack, failure.as_deref());
-        let reply = ollama(&options.ollama_url, &model, &text);
-        let mut record = json!({"attempt": attempts, "stage": stage, "model": model, "prompt_sha256": sha256_hex(text.as_bytes())});
+        let prompt_sha = sha256_hex(text.as_bytes());
+        let key = sha256_hex(format!("{run_id}|{attempts}|{prompt_sha}").as_bytes());
+        let name = format!("model-{attempts:03}");
 
-        let code = match reply {
-            Ok(reply) => {
-                record["prompt_tokens"] = reply["prompt_eval_count"].clone();
-                record["completion_tokens"] = reply["eval_count"].clone();
-                record["total_duration_ns"] = reply["total_duration"].clone();
-                let body = reply["response"].as_str().unwrap_or_default();
-                record["response_sha256"] = json!(sha256_hex(body.as_bytes()));
-                extract_code(body)
+        // Requests a crashed holder sent but never got a receipt for were still sent.
+        for (_, interrupted) in store.receipts(&format!("interrupted-{attempts:03}-")) {
+            requests.push(interrupted);
+        }
+
+        let receipt = match store.receipt(&name) {
+            Some(receipt) if receipt["key"] == key.as_str() => {
+                checkpoint(
+                    &mut log,
+                    "model.receipt_reused",
+                    json!({"attempt": attempts, "key": key}),
+                )?;
+                receipt
             }
-            Err(error) => {
-                record["outcome"] = json!("model_unavailable");
-                record["error"] = json!(redactor.text(error.as_bytes()).escape_ascii().to_string());
-                record["verdict"] = json!("NOT_RUN");
-                record["duration_ms"] = json!(elapsed_ms(attempt_started));
-                requests.push(record);
-                verdict = json!({"outcome": "NOT_RUN", "blockers": ["local_model_unavailable"]});
-                events.push("model.unavailable", json!({"attempt": attempts}));
-                break;
+            _ => {
+                // A request an earlier holder sent without writing a receipt was still
+                // sent: account for it once, then send it again.
+                let mut lost_epochs: Vec<u64> = log
+                    .all()
+                    .iter()
+                    .filter(|line| {
+                        line["event"] == "model.requested" && line["data"]["key"] == key.as_str()
+                    })
+                    .filter_map(|line| line["epoch"].as_u64())
+                    .filter(|sent| *sent < epoch)
+                    .collect();
+                lost_epochs.dedup();
+                for lost in lost_epochs {
+                    let interrupted = format!("interrupted-{attempts:03}-e{lost}");
+                    if store.receipt(&interrupted).is_some() {
+                        continue;
+                    }
+                    let record = json!({"attempt": attempts, "stage": stage, "model": model, "prompt_sha256": prompt_sha, "outcome": "interrupted", "verdict": "NOT_RUN", "epoch": lost, "note": "Sent before the holder was killed; the reply was lost, so the request is sent again."});
+                    lease.check().map_err(RunError::Lease)?;
+                    store
+                        .put_receipt(&interrupted, &record)
+                        .map_err(io("receipt"))?;
+                    checkpoint(
+                        &mut log,
+                        "model.request_interrupted",
+                        json!({"attempt": attempts, "key": key, "epoch": lost}),
+                    )?;
+                    requests.push(record);
+                }
+
+                lease.check().map_err(RunError::Lease)?;
+                checkpoint(
+                    &mut log,
+                    "model.requested",
+                    json!({"attempt": attempts, "key": key}),
+                )?;
+                let request_started = Instant::now();
+                let mut receipt = json!({"key": key, "attempt": attempts, "stage": stage, "model": model, "prompt_sha256": prompt_sha, "epoch": epoch});
+                match ollama(&options.ollama_url, &model, &text) {
+                    Ok(reply) => {
+                        receipt["response"] = reply["response"].clone();
+                        receipt["prompt_tokens"] = reply["prompt_eval_count"].clone();
+                        receipt["completion_tokens"] = reply["eval_count"].clone();
+                        receipt["total_duration_ns"] = reply["total_duration"].clone();
+                    }
+                    Err(error) => {
+                        receipt["error"] =
+                            json!(redactor.text(error.as_bytes()).escape_ascii().to_string());
+                    }
+                }
+                receipt["request_ms"] = json!(elapsed_ms(request_started));
+                // Fence: a holder that lost its lease must not record a receipt.
+                lease.check().map_err(RunError::Lease)?;
+                store.put_receipt(&name, &receipt).map_err(io("receipt"))?;
+                checkpoint(
+                    &mut log,
+                    "model.receipt",
+                    json!({"attempt": attempts, "key": key}),
+                )?;
+                receipt
             }
         };
 
-        let Some(code) = code else {
+        let mut record = json!({"attempt": attempts, "stage": stage, "model": model, "prompt_sha256": prompt_sha, "prompt_tokens": receipt["prompt_tokens"], "completion_tokens": receipt["completion_tokens"], "total_duration_ns": receipt["total_duration_ns"], "request_ms": receipt["request_ms"]});
+
+        if let Some(error) = receipt["error"].as_str() {
+            record["outcome"] = json!("model_unavailable");
+            record["error"] = json!(error);
+            record["verdict"] = json!("NOT_RUN");
+            requests.push(record);
+            verdict = json!({"outcome": "NOT_RUN", "blockers": ["local_model_unavailable"]});
+            checkpoint(&mut log, "model.unavailable", json!({"attempt": attempts}))?;
+            break;
+        }
+
+        let body = receipt["response"].as_str().unwrap_or_default();
+        record["response_sha256"] = json!(sha256_hex(body.as_bytes()));
+        let Some(code) = extract_code(body) else {
             record["outcome"] = json!("invalid_output");
             record["verdict"] = json!("NOT_RUN");
-            record["duration_ms"] = json!(elapsed_ms(attempt_started));
             requests.push(record);
-            events.push("model.invalid_output", json!({"attempt": attempts}));
+            checkpoint(
+                &mut log,
+                "model.invalid_output",
+                json!({"attempt": attempts}),
+            )?;
             failure = Some("Your reply had no ```rust code block.".to_owned());
             continue;
         };
@@ -452,19 +638,58 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         std::fs::write(candidate.join(&task.authorized_files[0]), code)
             .map_err(io("write candidate"))?;
         let diff = git(&candidate, &["diff", &base]).map_err(io("git diff"))?;
-        let attempt_dir = verify_root.join(format!("attempt-{attempts}"));
-        std::fs::create_dir_all(&attempt_dir).map_err(io("mkdir"))?;
-        std::fs::write(attempt_dir.join("candidate.diff"), &diff).map_err(io("write"))?;
-        std::fs::write(evidence.join("candidate.diff"), &diff).map_err(io("write"))?;
-        events.push(
+        let diff_sha = sha256_hex(diff.as_bytes());
+        checkpoint(
+            &mut log,
             "patch.applied",
-            json!({"attempt": attempts, "diff_sha256": sha256_hex(diff.as_bytes())}),
-        );
+            json!({"attempt": attempts, "diff_sha256": diff_sha}),
+        )?;
 
-        verdict = call_verifier(options, &trusted, &base, &options.task, &attempt_dir);
-        events.push("verification.verdict", json!({"attempt": attempts, "outcome": verdict["outcome"], "blockers": verdict["blockers"]}));
+        let verify_name = format!("verify-{attempts:03}");
+        let verification = match store.receipt(&verify_name) {
+            Some(receipt) if receipt["diff_sha256"] == diff_sha.as_str() => {
+                checkpoint(
+                    &mut log,
+                    "verification.reused",
+                    json!({"attempt": attempts}),
+                )?;
+                receipt
+            }
+            _ => {
+                lease.check().map_err(RunError::Lease)?;
+                checkpoint(
+                    &mut log,
+                    "verification.started",
+                    json!({"attempt": attempts}),
+                )?;
+                // Each epoch's verifier writes its own directory, so a verifier orphaned
+                // by a killed holder cannot overwrite the live one's output.
+                let out = store
+                    .dir
+                    .join("work")
+                    .join(format!("verify-{attempts:03}-e{epoch}"));
+                std::fs::create_dir_all(&out).map_err(io("mkdir"))?;
+                std::fs::write(out.join("candidate.diff"), &diff).map_err(io("write"))?;
+                let outcome =
+                    call_verifier(options, &trusted, &base, &store.dir.join("task.json"), &out);
+                let receipt = json!({"attempt": attempts, "diff_sha256": diff_sha, "diff": diff, "verdict": outcome, "epoch": epoch});
+                lease.check().map_err(RunError::Lease)?;
+                store
+                    .put_receipt(&verify_name, &receipt)
+                    .map_err(io("receipt"))?;
+                checkpoint(
+                    &mut log,
+                    "verification.verdict",
+                    json!({"attempt": attempts, "outcome": outcome["outcome"], "blockers": outcome["blockers"]}),
+                )?;
+                receipt
+            }
+        };
+
+        verdict = verification["verdict"].clone();
+        last_diff = diff;
+        verify_receipts.push(verification);
         record["verdict"] = verdict["outcome"].clone();
-        record["duration_ms"] = json!(elapsed_ms(attempt_started));
         requests.push(record);
 
         // Only a FAIL is worth a repair. PASS is done; NOT_RUN and REVIEW_REQUIRED go to the supervisor.
@@ -486,14 +711,21 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     }
 
     // Every attempt produced invalid output: nothing was ever verified.
-    if requests
-        .iter()
-        .all(|record| record["outcome"] == "invalid_output")
-        && !requests.is_empty()
+    if !requests.is_empty()
+        && requests.iter().all(|record| {
+            matches!(
+                record["outcome"].as_str(),
+                Some("invalid_output" | "interrupted")
+            )
+        })
     {
         verdict = json!({"outcome": "NOT_RUN", "blockers": ["no_valid_patch"]});
     }
 
+    // Finalize: the bundle is rebuilt from receipts, so redoing it after a crash writes
+    // the same files.
+    lease.check().map_err(RunError::Lease)?;
+    let outcome = verdict["outcome"].as_str().unwrap_or("NOT_RUN").to_owned();
     let prompt_tokens: u64 = requests
         .iter()
         .filter_map(|record| record["prompt_tokens"].as_u64())
@@ -502,23 +734,68 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         .iter()
         .filter_map(|record| record["completion_tokens"].as_u64())
         .sum();
+    let failed_attempts = requests
+        .iter()
+        .filter(|record| record["verdict"] != "PASS")
+        .count();
+    let wall_ms = elapsed_ms(started);
+    let evidence = runid::create_contained(&options.evidence_root, &run_id, resuming)?;
+    let summary = json!({
+        "run_id": run_id,
+        "verdict": outcome,
+        // Relative to the evidence root, so no absolute local path is written into state.
+        "evidence": run_id,
+        "attempts": attempts,
+        "failed_attempts": failed_attempts,
+        "model_requests": requests.len(),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "wall_ms": wall_ms,
+        "epoch": epoch,
+        "resumed": resumed,
+    });
+    checkpoint(
+        &mut log,
+        "run.concluded",
+        json!({"outcome": outcome, "attempts": attempts, "failed_attempts": failed_attempts, "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "wall_ms": wall_ms, "epoch": epoch, "finalized": outcome == "PASS"}),
+    )?;
+
+    std::fs::write(evidence.join("task.json"), &task_bytes).map_err(io("write"))?;
+    std::fs::write(evidence.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
+    std::fs::write(
+        evidence.join("pack.json"),
+        serde_json::to_vec_pretty(&pack_document).unwrap_or_default(),
+    )
+    .map_err(io("write"))?;
     let mut lines = String::new();
     for record in &requests {
         let _ = writeln!(lines, "{record}");
     }
     std::fs::write(evidence.join("model-requests.jsonl"), lines).map_err(io("write"))?;
+    if !last_diff.is_empty() {
+        std::fs::write(evidence.join("candidate.diff"), &last_diff).map_err(io("write"))?;
+    }
+    for receipt in &verify_receipts {
+        let dir = evidence
+            .join("verify")
+            .join(format!("attempt-{}", receipt["attempt"]));
+        std::fs::create_dir_all(&dir).map_err(io("mkdir"))?;
+        std::fs::write(
+            dir.join("candidate.diff"),
+            receipt["diff"].as_str().unwrap_or_default(),
+        )
+        .map_err(io("write"))?;
+        std::fs::write(
+            dir.join("verdict.json"),
+            serde_json::to_vec_pretty(&receipt["verdict"]).unwrap_or_default(),
+        )
+        .map_err(io("write"))?;
+    }
     std::fs::write(
         evidence.join("verdict.json"),
         serde_json::to_vec_pretty(&verdict).unwrap_or_default(),
     )
     .map_err(io("write"))?;
-
-    let outcome = verdict["outcome"].as_str().unwrap_or("NOT_RUN").to_owned();
-    let failed_attempts = requests
-        .iter()
-        .filter(|record| record["verdict"] != "PASS")
-        .count();
-    let wall_ms = elapsed_ms(events.started);
     let accounting = json!({
         "outcome": outcome,
         "attempts": requests,
@@ -526,36 +803,45 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             "model_requests": requests.len(),
             "failed_attempts": failed_attempts,
             "invalid_outputs": requests.iter().filter(|record| record["outcome"] == "invalid_output").count(),
+            "interrupted_requests": requests.iter().filter(|record| record["outcome"] == "interrupted").count(),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "model_ns": requests.iter().filter_map(|record| record["total_duration_ns"].as_u64()).sum::<u64>(),
-            "wall_ms": wall_ms,
+            "wall_ms_this_epoch": wall_ms,
+            "epochs": epoch,
         },
-        "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output or could not reach the model.",
+        "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once.",
     });
     std::fs::write(
         evidence.join("accounting.json"),
         serde_json::to_vec_pretty(&accounting).unwrap_or_default(),
     )
     .map_err(io("write"))?;
-    events.push(
-        "run.concluded",
-        json!({
-            "outcome": outcome,
-            "attempts": attempts,
-            "failed_attempts": failed_attempts,
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "wall_ms": wall_ms,
-            "finalized": outcome == "PASS",
-        }),
-    );
-    let mut lines = String::new();
-    for event in &events.lines {
-        let _ = writeln!(lines, "{event}");
+    let mut events = String::new();
+    for line in log.all() {
+        let _ = writeln!(events, "{line}");
     }
-    std::fs::write(evidence.join("events.jsonl"), lines).map_err(io("write"))?;
+    std::fs::write(evidence.join("events.jsonl"), events).map_err(io("write"))?;
+    std::fs::write(
+        evidence.join("run-state.json"),
+        serde_json::to_vec_pretty(&json!({"run": state["run"], "attempt": state["attempt"], "lease": lease.public(), "base": base, "epochs": epoch})).unwrap_or_default(),
+    )
+    .map_err(io("write"))?;
     write_manifest(&evidence)?;
+
+    lease.check().map_err(RunError::Lease)?;
+    store
+        .put_receipt("finalize", &summary)
+        .map_err(io("receipt"))?;
+    state["status"] = json!(match outcome.as_str() {
+        "PASS" => "succeeded",
+        "REVIEW_REQUIRED" => "needs_input",
+        _ => "failed",
+    });
+    state["concluded"] = json!(true);
+    state["result"] = summary.clone();
+    store.save_state(&mut state).map_err(io("state"))?;
+    lease.release().map_err(RunError::Lease)?;
 
     let _ = git(
         &trusted,
@@ -566,18 +852,68 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             &candidate.to_string_lossy(),
         ],
     );
-    let _ = std::fs::remove_dir_all(&scratch);
+
+    summary_from(&summary, &store, &options.evidence_root, false)
+}
+
+/// `dir/relative`, but only when `relative` is a plain relative path with no `..`.
+fn relative_inside(dir: &Path, relative: &str) -> Option<PathBuf> {
+    let path = Path::new(relative);
+    let plain = path.components().next().is_some()
+        && path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+
+    plain.then(|| dir.join(path))
+}
+
+fn summary_from(
+    result: &Value,
+    store: &Store,
+    evidence_root: &Path,
+    replayed: bool,
+) -> Result<Summary, RunError> {
+    let number = |key: &str| result[key].as_u64().unwrap_or(0);
+    let count = |key: &str| usize::try_from(number(key)).unwrap_or(usize::MAX);
 
     Ok(Summary {
-        run_id,
-        verdict: outcome,
-        evidence,
-        attempts,
-        failed_attempts,
-        model_requests: requests.len(),
-        prompt_tokens,
-        completion_tokens,
-        wall_ms,
+        run_id: result["run_id"].as_str().unwrap_or_default().to_owned(),
+        verdict: result["verdict"].as_str().unwrap_or("NOT_RUN").to_owned(),
+        evidence: relative_inside(
+            evidence_root,
+            result["evidence"].as_str().unwrap_or_default(),
+        )
+        .unwrap_or_else(|| evidence_root.to_path_buf()),
+        attempts: count("attempts"),
+        failed_attempts: count("failed_attempts"),
+        model_requests: count("model_requests"),
+        prompt_tokens: number("prompt_tokens"),
+        completion_tokens: number("completion_tokens"),
+        wall_ms: number("wall_ms"),
+        epoch: number("epoch"),
+        resumed: result["resumed"] == true,
+        replayed,
+        state: store.dir.clone(),
+    })
+}
+
+/// A directory is a run's if it is empty, or holds only the files a run keeps there.
+/// Anything else is somebody else's directory and is never written into.
+fn is_a_run_directory(dir: &Path) -> bool {
+    const KEPT: [&str; 8] = [
+        "run.json",
+        "checkpoints.jsonl",
+        "lease.json",
+        "lease.lock",
+        "receipts",
+        "work",
+        "task.json",
+        "workflow.yaml",
+    ];
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .all(|entry| KEPT.contains(&entry.file_name().to_string_lossy().as_ref()))
     })
 }
 
