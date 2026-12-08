@@ -15,6 +15,11 @@ function parityWorkspace(?array $workspace): ?string
         return null;
     }
 
+    // "encoding": "latin1" writes each character up to U+00FF as that one byte.
+    if (($workspace['encoding'] ?? null) === 'latin1') {
+        $workspace['content'] = mb_convert_encoding($workspace['content'], 'ISO-8859-1', 'UTF-8');
+    }
+
     $path = sys_get_temp_dir().'/molly-pest-parity-'.bin2hex(random_bytes(6));
     mkdir($path);
 

@@ -14,13 +14,14 @@ mod strtr;
 
 pub use strtr::{strtr, strtr_ignore_ascii_case};
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::bytes::{NoExpand, Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
-pub use dotenv::{DotenvError, parse_dotenv};
+pub use dotenv::{DotenvError, parse_dotenv, parse_dotenv_tolerant};
 
 /// Values shorter than this, or plain words, are too common to replace safely.
 const MIN_LENGTH: usize = 8;
@@ -33,9 +34,11 @@ pub type EnvPair = (String, Vec<u8>);
 pub enum WorkspaceEnv {
     /// No readable regular file: missing, a directory, a symlink, or no workspace.
     Absent,
-    /// The file parsed; these are its variables.
+    /// The file parsed, or phpdotenv rejected it and the tolerant fallback read it; these are
+    /// its variables.
     Used(Vec<EnvPair>),
-    /// The file is not valid dotenv. PHP treats that as an empty environment, and so does this.
+    /// The file is not valid dotenv and the tolerant fallback found no `KEY=VALUE` line in
+    /// it, so there is nothing to redact from it.
     Invalid,
 }
 
@@ -136,12 +139,18 @@ fn is_php_int_key(key: &str) -> bool {
 }
 
 /// Read `<workspace>/.env` the way `SecretRedactor::workspaceEnvironment()` does: only a
-/// regular file that is not a symlink and is readable.
+/// regular file that is not a symlink and is readable. When phpdotenv 5.8.1 would reject the
+/// file, PHP reads it line by line instead of reading nothing, and so does this
+/// ([`parse_dotenv_tolerant`]). A file that ends inside a quoted value keeps the entries
+/// phpdotenv 5.7 and older read as well. PHP parses a file with many backslashes or dollar
+/// signs with an exact linear port of phpdotenv rather than phpdotenv itself, which gives
+/// the same values, so the size of a file never changes what is read.
 ///
 /// # Errors
 ///
 /// Returns [`DotenvError::Unsupported`] when the file uses a form this port does not
-/// resolve, such as variable interpolation. The caller must not guess.
+/// resolve, such as variable interpolation, in a valid file or on any line the tolerant
+/// fallback reads. The caller must not guess.
 pub fn read_workspace_env(workspace: Option<&Path>) -> Result<WorkspaceEnv, DotenvError> {
     let Some(workspace) = workspace.filter(|path| !path.as_os_str().is_empty()) else {
         return Ok(WorkspaceEnv::Absent);
@@ -163,9 +172,30 @@ pub fn read_workspace_env(workspace: Option<&Path>) -> Result<WorkspaceEnv, Dote
         return Ok(WorkspaceEnv::Absent);
     };
 
-    match parse_dotenv(&content) {
-        Ok(pairs) => Ok(WorkspaceEnv::Used(pairs)),
-        Err(DotenvError::Invalid) => Ok(WorkspaceEnv::Invalid),
+    match dotenv::parse_checked(&content) {
+        Ok((mut pairs, false)) => {
+            // A bad quote can swallow later secret lines into a value phpdotenv accepts.
+            if dotenv::joins_a_secret_line(&content) {
+                pairs.extend(parse_dotenv_tolerant(&content)?);
+            }
+
+            Ok(WorkspaceEnv::Used(pairs))
+        }
+        Ok((mut pairs, true)) => {
+            // Repeated pairs change nothing: the redactor keeps the first name for a value.
+            pairs.extend(parse_dotenv_tolerant(&content)?);
+
+            Ok(WorkspaceEnv::Used(pairs))
+        }
+        Err(DotenvError::Invalid) => {
+            let pairs = parse_dotenv_tolerant(&content)?;
+
+            Ok(if pairs.is_empty() {
+                WorkspaceEnv::Invalid
+            } else {
+                WorkspaceEnv::Used(pairs)
+            })
+        }
         Err(unsupported) => Err(unsupported),
     }
 }
@@ -217,12 +247,10 @@ impl Redactor {
             _ => &[],
         };
         let mut secrets: Vec<(Vec<u8>, String)> = Vec::new();
+        let mut known: HashSet<&[u8]> = HashSet::new();
 
         for (name, value) in environment.iter().chain(from_workspace) {
-            if is_secret_name(name)
-                && worth_redacting(value)
-                && !secrets.iter().any(|(known, _)| known == value)
-            {
+            if is_secret_name(name) && worth_redacting(value) && known.insert(value.as_slice()) {
                 secrets.push((value.clone(), format!("[redacted:{name}]")));
             }
         }

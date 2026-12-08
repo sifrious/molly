@@ -250,13 +250,21 @@ fn every_redaction_case_matches_php_through_the_contract() {
                 .join(format!("molly-core-redact-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).expect("workspace is created");
-            let content = case["workspace"]["content"].as_str().unwrap_or_default();
+            let text = case["workspace"]["content"].as_str().unwrap_or_default();
+            // "encoding": "latin1" writes each character up to U+00FF as that one byte.
+            let content: Vec<u8> = if case["workspace"]["encoding"] == "latin1" {
+                text.chars()
+                    .map(|c| u8::try_from(u32::from(c)).expect("a latin1 character"))
+                    .collect()
+            } else {
+                text.as_bytes().to_vec()
+            };
 
             match case["workspace"]["kind"].as_str().expect("kind") {
-                "file" => std::fs::write(path.join(".env"), content).expect("env is written"),
+                "file" => std::fs::write(path.join(".env"), &content).expect("env is written"),
                 "directory" => std::fs::create_dir(path.join(".env")).expect("env dir"),
                 "symlink" => {
-                    std::fs::write(path.join("target.env"), content).expect("target");
+                    std::fs::write(path.join("target.env"), &content).expect("target");
                     std::os::unix::fs::symlink(path.join("target.env"), path.join(".env"))
                         .expect("symlink");
                 }
