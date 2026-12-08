@@ -16,7 +16,8 @@ declare(strict_types=1);
  * $_SERVER from `server`. A `.env` for the case is written into a fresh temporary workspace.
  * A case marked "rust": "unsupported" is one the Rust port must refuse rather than answer.
  * A case marked "rust": "superset" carries "rust_expected" and a "reason": Rust deliberately
- * redacts more than this PHP there, for example because phpdotenv versions disagree.
+ * redacts more than this PHP there, for example a dotted name the PHP .env fallback skips. Every
+ * other case must match PHP exactly, so Rust never redacts less than PHP.
  */
 
 use Composer\InstalledVersions;
@@ -57,11 +58,22 @@ function removeTree(string $path): void
     rmdir($path);
 }
 
-/** Build the workspace for a case. Returns its path, or null when the case has none. */
+/**
+ * Build the workspace for a case. Returns its path, or null when the case has none. With
+ * "encoding": "latin1", each character of the content up to U+00FF is written as that one
+ * byte, so a case can hold bytes that are not UTF-8.
+ */
 function makeWorkspace(?array $workspace): ?string
 {
     if ($workspace === null) {
         return null;
+    }
+    if (($workspace['encoding'] ?? null) === 'latin1') {
+        $bytes = mb_convert_encoding($workspace['content'], 'ISO-8859-1', 'UTF-8');
+        if (mb_convert_encoding($bytes, 'UTF-8', 'ISO-8859-1') !== $workspace['content']) {
+            throw new RuntimeException('A latin1 workspace holds a character past U+00FF');
+        }
+        $workspace['content'] = $bytes;
     }
     $path = sys_get_temp_dir().'/molly-parity-'.bin2hex(random_bytes(6));
     mkdir($path);
