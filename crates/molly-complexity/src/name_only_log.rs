@@ -13,14 +13,14 @@ pub struct FileTouches {
     pub authors: Vec<String>,
 }
 
-/// The commit count and the touched paths in first‑seen order.
+/// The commit count and the touched paths in first-seen order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LogAggregate {
     pub commits: usize,
     pub per_file: Vec<FileTouches>,
 }
 
-/// Aggregate name‑only git log output the way PHP's `NameOnlyLogParser::aggregate` does.
+/// Aggregate name-only git log output the way PHP's `NameOnlyLogParser::aggregate` does.
 pub fn aggregate_name_only_log(output: &str) -> LogAggregate {
     let mut commits = 0usize;
     let mut marker = String::new();
@@ -34,9 +34,9 @@ pub fn aggregate_name_only_log(output: &str) -> LogAggregate {
         if line.is_empty() {
             continue;
         }
-        if line.starts_with('@') {
+        if let Some(rest) = line.strip_prefix('@') {
             commits += 1;
-            marker = line[1..].to_string();
+            marker = rest.to_string();
         } else {
             let path = line.to_string();
             let idx = match per_file.iter().position(|f| f.path == path) {
