@@ -1,5 +1,5 @@
 {
-    "fetched_at": "2026-12-06T18:42:00-05:00",
+    "fetched_at": "2026-12-08T19:30:00-05:00",
     "source": "Linear",
     "missing": [],
     "issues": {
@@ -209,9 +209,14 @@
             "blocks": [],
             "related": [
                 "MME-5341",
+                "MME-9313",
                 "MME-9359",
+                "MME-9367",
+                "MME-9413",
+                "MME-9502",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9526"
             ]
         },
         "MME-9054": {
@@ -414,6 +419,8 @@
             ],
             "related": [
                 "MME-5212",
+                "MME-7375",
+                "MME-9310",
                 "MME-9359",
                 "MME-9360",
                 "MME-9361",
@@ -434,12 +441,15 @@
                 "MME-9515",
                 "MME-9516",
                 "MME-9517",
+                "MME-9523",
                 "MME-9524",
                 "MME-9525",
                 "MME-9526",
                 "MME-9527",
                 "MME-9528",
-                "MME-9529"
+                "MME-9529",
+                "MME-9538",
+                "MME-9540"
             ]
         },
         "MME-9359": {
@@ -464,7 +474,9 @@
                 "MME-9361",
                 "MME-9398",
                 "MME-9502",
-                "MME-9517"
+                "MME-9517",
+                "MME-9533",
+                "MME-9535"
             ]
         },
         "MME-9360": {
@@ -583,7 +595,9 @@
                 "MME-9306",
                 "MME-9313",
                 "MME-9361",
-                "MME-9365"
+                "MME-9365",
+                "MME-9517",
+                "MME-9538"
             ]
         },
         "MME-9365": {
@@ -673,6 +687,8 @@
                 "MME-6577",
                 "MME-6619",
                 "MME-6652",
+                "MME-9106",
+                "MME-9122",
                 "MME-9261",
                 "MME-9262",
                 "MME-9273",
@@ -689,6 +705,8 @@
                 "MME-9412",
                 "MME-9501",
                 "MME-9502",
+                "MME-9503",
+                "MME-9507",
                 "MME-9512"
             ]
         },
@@ -811,7 +829,11 @@
                 "MME-9315",
                 "MME-9502",
                 "MME-9524",
-                "MME-9528"
+                "MME-9526",
+                "MME-9527",
+                "MME-9528",
+                "MME-9531",
+                "MME-9543"
             ]
         },
         "MME-9416": {
@@ -840,6 +862,7 @@
                 "MME-9446",
                 "MME-9447",
                 "MME-9449",
+                "MME-9500",
                 "MME-9526"
             ]
         },
@@ -857,7 +880,10 @@
                 "MME-5212",
                 "MME-5414",
                 "MME-5885",
+                "MME-7375",
                 "MME-9061",
+                "MME-9295",
+                "MME-9310",
                 "MME-9313",
                 "MME-9359",
                 "MME-9365",
@@ -868,6 +894,7 @@
                 "MME-9401",
                 "MME-9403",
                 "MME-9405",
+                "MME-9413",
                 "MME-9523",
                 "MME-9525",
                 "MME-9526",
@@ -878,7 +905,7 @@
             "key": "MME-9504",
             "title": "MOLLY-RUST-01 — Cargo workspace scaffold and Clever line classifier port with PHP parity corpus",
             "url": "https://linear.app/sifirous/issue/MME-9504",
-            "status": "In Progress",
+            "status": "Done",
             "assignee": null,
             "labels": [],
             "parent": "MME-9502",
@@ -896,7 +923,7 @@
             "key": "MME-9506",
             "title": "MOLLY-RUST-02 — Versioned molly-core JSON contract and opt-in PHP bridge with PHP fallback",
             "url": "https://linear.app/sifirous/issue/MME-9506",
-            "status": "In Progress",
+            "status": "Done",
             "assignee": null,
             "labels": [],
             "parent": "MME-9502",
@@ -924,7 +951,8 @@
                 "MME-9504",
                 "MME-9506",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9530"
             ]
         },
         "MME-9510": {
@@ -940,7 +968,8 @@
             "related": [
                 "MME-9313",
                 "MME-9523",
-                "MME-9525"
+                "MME-9525",
+                "MME-9539"
             ]
         },
         "MME-9511": {
@@ -960,7 +989,8 @@
                 "MME-5212",
                 "MME-9313",
                 "MME-9523",
-                "MME-9525"
+                "MME-9525",
+                "MME-9539"
             ]
         },
         "MME-9512": {
@@ -974,11 +1004,13 @@
             "blockedBy": [],
             "blocks": [],
             "related": [
+                "MME-6576",
                 "MME-9313",
                 "MME-9399",
                 "MME-9400",
                 "MME-9523",
-                "MME-9525"
+                "MME-9525",
+                "MME-9539"
             ]
         },
         "MME-9513": {
@@ -994,7 +1026,8 @@
             "related": [
                 "MME-5237",
                 "MME-9313",
-                "MME-9363"
+                "MME-9363",
+                "MME-9539"
             ]
         },
         "MME-9514": {
@@ -1009,7 +1042,10 @@
             "blocks": [],
             "related": [
                 "MME-9313",
-                "MME-9526"
+                "MME-9526",
+                "MME-9531",
+                "MME-9533",
+                "MME-9535"
             ]
         },
         "MME-9515": {
@@ -1048,7 +1084,7 @@
             "title": "MOLLY-RUST-11 — Standalone Rust task loop: task intake, isolated workspace, local inference, patch apply, handoff to the independent verifier",
             "url": "https://linear.app/sifirous/issue/MME-9517",
             "status": "In Progress",
-            "assignee": null,
+            "assignee": "Mary Perry",
             "labels": [],
             "parent": "MME-9502",
             "blockedBy": [],
@@ -1059,6 +1095,7 @@
                 "MME-7375",
                 "MME-9313",
                 "MME-9359",
+                "MME-9364",
                 "MME-9504",
                 "MME-9506",
                 "MME-9508",
@@ -1068,7 +1105,8 @@
                 "MME-9526",
                 "MME-9527",
                 "MME-9528",
-                "MME-9529"
+                "MME-9529",
+                "MME-9537"
             ]
         },
         "MME-9523": {
@@ -1087,6 +1125,7 @@
                 "MME-6579",
                 "MME-6580",
                 "MME-7375",
+                "MME-9313",
                 "MME-9502",
                 "MME-9504",
                 "MME-9508",
@@ -1099,7 +1138,8 @@
                 "MME-9526",
                 "MME-9527",
                 "MME-9528",
-                "MME-9529"
+                "MME-9529",
+                "MME-9539"
             ]
         },
         "MME-9524": {
@@ -1116,7 +1156,8 @@
                 "MME-9313",
                 "MME-9405",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9539"
             ]
         },
         "MME-9525": {
@@ -1139,7 +1180,9 @@
                 "MME-9511",
                 "MME-9512",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9538",
+                "MME-9539"
             ]
         },
         "MME-9526": {
@@ -1153,20 +1196,32 @@
             "blockedBy": [],
             "blocks": [],
             "related": [
+                "MME-7375",
                 "MME-9059",
+                "MME-9297",
+                "MME-9299",
+                "MME-9310",
                 "MME-9313",
+                "MME-9405",
+                "MME-9413",
                 "MME-9416",
                 "MME-9502",
                 "MME-9514",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9528",
+                "MME-9531",
+                "MME-9533",
+                "MME-9541",
+                "MME-9542",
+                "MME-9543"
             ]
         },
         "MME-9527": {
             "key": "MME-9527",
             "title": "MOLLY-DASH-PROOF: Revision-bound proof that Molly's native runs integrate with the durable workflow dashboard and recover",
             "url": "https://linear.app/sifirous/issue/MME-9527",
-            "status": "Backlog",
+            "status": "Done",
             "assignee": null,
             "labels": [],
             "parent": "MME-9405",
@@ -1176,10 +1231,14 @@
                 "MME-9059",
                 "MME-9061",
                 "MME-9313",
+                "MME-9405",
                 "MME-9502",
                 "MME-9515",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9531",
+                "MME-9533",
+                "MME-9541"
             ]
         },
         "MME-9528": {
@@ -1198,7 +1257,12 @@
                 "MME-9405",
                 "MME-9516",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9526",
+                "MME-9531",
+                "MME-9533",
+                "MME-9535",
+                "MME-9541"
             ]
         },
         "MME-9529": {
@@ -1215,7 +1279,9 @@
                 "MME-5885",
                 "MME-9313",
                 "MME-9517",
-                "MME-9523"
+                "MME-9523",
+                "MME-9538",
+                "MME-9540"
             ]
         }
     }
