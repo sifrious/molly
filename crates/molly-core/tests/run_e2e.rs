@@ -194,6 +194,14 @@ fn a_failed_warmup_stops_the_run_before_the_first_attempt() {
     assert_eq!(summary["model_requests"], 0);
     assert_eq!(hits.load(Ordering::SeqCst), 1, "only the warm-up was sent");
     assert!(events(&evidence).contains("\"ok\":false"));
+    let warmup = events(&evidence)
+        .lines()
+        .find(|line| line.contains("\"event\":\"model.warmup\""))
+        .expect("warm-up event")
+        .to_owned();
+    let warmup: Value = serde_json::from_str(&warmup).expect("warm-up json");
+    let error = warmup["data"]["error"].as_str().expect("error text");
+    assert!(error.contains("404"), "{error}");
     let verdict = read_json(
         &PathBuf::from(summary["evidence"].as_str().expect("evidence")).join("verdict.json"),
     );

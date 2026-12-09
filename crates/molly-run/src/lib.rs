@@ -612,11 +612,11 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             true,
         );
         warmup_failed = result.is_err();
-        checkpoint(
-            &mut log,
-            "model.warmup",
-            json!({"model": model, "ok": result.is_ok(), "request_ms": elapsed_ms(warmup_started), "keep_alive": keep_alive}),
-        )?;
+        let mut data = json!({"model": model, "ok": result.is_ok(), "request_ms": elapsed_ms(warmup_started), "keep_alive": keep_alive});
+        if let Err(error) = &result {
+            data["error"] = json!(redactor.text(error.as_bytes()).escape_ascii().to_string());
+        }
+        checkpoint(&mut log, "model.warmup", data)?;
     }
     let mut requests: Vec<Value> = Vec::new();
     let mut verdict = json!({"outcome": "NOT_RUN", "blockers": ["no_attempt"]});
