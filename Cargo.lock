@@ -521,6 +521,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "molly-phpjson"
+version = "0.1.0"
+
+[[package]]
 name = "molly-redaction"
 version = "0.1.0"
 dependencies = [
