@@ -14,7 +14,9 @@ fn scratch(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("packs/x")).expect("scratch dir");
     std::fs::write(dir.join("packs/x/pack.json"), "{}").expect("pack file");
 
-    dir
+    // PHP resolves the root with `realpath`, so the paths it returns start with the real root
+    // (on macOS `/var` is `/private/var`).
+    std::fs::canonicalize(&dir).expect("real scratch dir")
 }
 
 #[test]
@@ -116,4 +118,54 @@ fn refuses_a_dangling_symlink() {
             "packs/gone/pack.json"
         ))
     );
+}
+
+// The root cases below are checked against `tests/pack_path_roots.tsv`, which
+// `tests/pack_path_roots.php` produces by running PHP's `PackFiles::path`.
+
+fn expand(template: &str, tmp: &std::path::Path, real: &std::path::Path, name: &str) -> String {
+    template
+        .replace("{REAL}", &real.to_string_lossy())
+        .replace("{TMP}", &tmp.to_string_lossy())
+        .replace("{NAME}", name)
+}
+
+fn shorten(text: &str, tmp: &std::path::Path, real: &std::path::Path) -> String {
+    text.replace(&*real.to_string_lossy(), "{REAL}")
+        .replace(&*tmp.to_string_lossy(), "{TMP}")
+}
+
+#[cfg(unix)]
+#[test]
+fn root_handling_matches_php_on_every_golden() {
+    let name = format!("molly-seams-roots-{}", std::process::id());
+    let tmp = std::env::temp_dir().join(&name);
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join("sub")).expect("sub");
+    std::fs::write(tmp.join("f.txt"), "x").expect("file");
+    std::os::unix::fs::symlink(tmp.join("sub"), tmp.join("link-to-dir")).expect("link");
+    std::os::unix::fs::symlink(tmp.join("nowhere"), tmp.join("broken-link")).expect("link");
+    let real = std::fs::canonicalize(&tmp).expect("real");
+
+    let goldens = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pack_path_roots.tsv"),
+    )
+    .expect("goldens");
+    let mut checked = 0;
+    for line in goldens.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields.len(), 3, "{line:?}");
+        let root = expand(fields[0], &tmp, &real, &name);
+        let actual = match resolve_pack_path(std::path::Path::new(&root), fields[1]) {
+            Ok(path) => shorten(&path.to_string_lossy(), &tmp, &real),
+            Err(error) => format!("ERR:{}", shorten(&error.to_string(), &tmp, &real)),
+        };
+        assert_eq!(
+            actual, fields[2],
+            "root {:?} path {:?}",
+            fields[0], fields[1]
+        );
+        checked += 1;
+    }
+    assert!(checked >= 15, "only {checked} root cases");
 }

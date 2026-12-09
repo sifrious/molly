@@ -1,0 +1,47 @@
+{TMP}	a/b.json	{REAL}/a/b.json
+{REAL}	a/b.json	{REAL}/a/b.json
+{TMP}/	a/b.json	{REAL}/a/b.json
+{TMP}/.	a/b.json	{REAL}/a/b.json
+{TMP}/./	a/b.json	{REAL}/a/b.json
+{TMP}/../{NAME}	a/b.json	{REAL}/a/b.json
+{TMP}/sub/..	a/b.json	{REAL}/a/b.json
+{TMP}//sub	a/b.json	{REAL}/sub/a/b.json
+{TMP}/sub	a/b.json	{REAL}/sub/a/b.json
+{TMP}/nope	a/b.json	ERR:WORKSPACE_INVALID: {TMP}/nope does not exist. Choose an existing project directory.
+{TMP}/f.txt	a/b.json	ERR:WORKSPACE_INVALID: {TMP}/f.txt is not a directory. Choose an existing project directory.
+{TMP}/link-to-dir	a/b.json	{REAL}/sub/a/b.json
+{TMP}/broken-link	a/b.json	ERR:WORKSPACE_INVALID: {TMP}/broken-link does not exist. Choose an existing project directory.
+{TMP}/nope/../sub	a/b.json	ERR:WORKSPACE_INVALID: {TMP}/nope/../sub does not exist. Choose an existing project directory.
+/definitely/not/here	a/b.json	ERR:WORKSPACE_INVALID: /definitely/not/here does not exist. Choose an existing project directory.
+{TMP}	a	{REAL}/a
+{REAL}	a	{REAL}/a
+{TMP}/	a	{REAL}/a
+{TMP}/.	a	{REAL}/a
+{TMP}/./	a	{REAL}/a
+{TMP}/../{NAME}	a	{REAL}/a
+{TMP}/sub/..	a	{REAL}/a
+{TMP}//sub	a	{REAL}/sub/a
+{TMP}/sub	a	{REAL}/sub/a
+{TMP}/nope	a	ERR:WORKSPACE_INVALID: {TMP}/nope does not exist. Choose an existing project directory.
+{TMP}/f.txt	a	ERR:WORKSPACE_INVALID: {TMP}/f.txt is not a directory. Choose an existing project directory.
+{TMP}/link-to-dir	a	{REAL}/sub/a
+{TMP}/broken-link	a	ERR:WORKSPACE_INVALID: {TMP}/broken-link does not exist. Choose an existing project directory.
+{TMP}/nope/../sub	a	ERR:WORKSPACE_INVALID: {TMP}/nope/../sub does not exist. Choose an existing project directory.
+/definitely/not/here	a	ERR:WORKSPACE_INVALID: /definitely/not/here does not exist. Choose an existing project directory.
+{TMP}	packs/x/pack.json	{REAL}/packs/x/pack.json
+{REAL}	packs/x/pack.json	{REAL}/packs/x/pack.json
+{TMP}/	packs/x/pack.json	{REAL}/packs/x/pack.json
+{TMP}/.	packs/x/pack.json	{REAL}/packs/x/pack.json
+{TMP}/./	packs/x/pack.json	{REAL}/packs/x/pack.json
+{TMP}/../{NAME}	packs/x/pack.json	{REAL}/packs/x/pack.json
+{TMP}/sub/..	packs/x/pack.json	{REAL}/packs/x/pack.json
+{TMP}//sub	packs/x/pack.json	{REAL}/sub/packs/x/pack.json
+{TMP}/sub	packs/x/pack.json	{REAL}/sub/packs/x/pack.json
+{TMP}/nope	packs/x/pack.json	ERR:WORKSPACE_INVALID: {TMP}/nope does not exist. Choose an existing project directory.
+{TMP}/f.txt	packs/x/pack.json	ERR:WORKSPACE_INVALID: {TMP}/f.txt is not a directory. Choose an existing project directory.
+{TMP}/link-to-dir	packs/x/pack.json	{REAL}/sub/packs/x/pack.json
+{TMP}/broken-link	packs/x/pack.json	ERR:WORKSPACE_INVALID: {TMP}/broken-link does not exist. Choose an existing project directory.
+{TMP}/nope/../sub	packs/x/pack.json	ERR:WORKSPACE_INVALID: {TMP}/nope/../sub does not exist. Choose an existing project directory.
+/definitely/not/here	packs/x/pack.json	ERR:WORKSPACE_INVALID: /definitely/not/here does not exist. Choose an existing project directory.
+{TMP}/nope	../x	ERR:PATH_OUTSIDE_WORKSPACE: Use a relative path without hidden segments or traversal.
+{TMP}/f.txt	.hidden	ERR:PATH_OUTSIDE_WORKSPACE: Use a relative path without hidden segments or traversal.

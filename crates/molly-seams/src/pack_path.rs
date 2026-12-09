@@ -39,7 +39,35 @@ pub fn is_allowed_relative_path(relative: &str) -> bool {
     !expecting_segment && seen_segment
 }
 
-/// Join `relative` onto `root`, refusing disallowed paths and any segment that is a symlink.
+/// `new Workspace($root)`: `realpath($root)` that must be a directory, else `WORKSPACE_INVALID`.
+fn workspace_path(root: &Path) -> Result<PathBuf, SeamError> {
+    if let Ok(real) = std::fs::canonicalize(root) {
+        if real.is_dir() {
+            return Ok(real);
+        }
+    }
+    let shown = root.to_string_lossy();
+    let what = if root.exists() {
+        "is not a directory"
+    } else {
+        "does not exist"
+    };
+
+    Err(SeamError::new(
+        "WORKSPACE_INVALID",
+        &format!("{shown} {what}. Choose an existing project directory."),
+        &shown,
+    ))
+}
+
+/// `PackFiles::path($root, $relative)`: refuse disallowed paths, resolve `root` as PHP's
+/// `Workspace` does (`realpath`, which must be a directory), then join `relative` and refuse
+/// any segment that is a symlink. The result starts with the resolved root.
+///
+/// # Errors
+///
+/// `PATH_OUTSIDE_WORKSPACE` for a disallowed path or a symlink, `WORKSPACE_INVALID` for a root
+/// that is missing or not a directory. The path check comes first, as in PHP.
 pub fn resolve_pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamError> {
     if !is_allowed_relative_path(relative) {
         return Err(SeamError::new(
@@ -49,7 +77,7 @@ pub fn resolve_pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamErr
         ));
     }
 
-    let mut path = root.to_path_buf();
+    let mut path = workspace_path(root)?;
     for piece in relative.split('/') {
         path.push(piece);
         match std::fs::symlink_metadata(&path) {

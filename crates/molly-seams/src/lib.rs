@@ -7,6 +7,6 @@ mod canonical;
 mod error;
 mod pack_path;
 
-pub use canonical::canonical_json;
+pub use canonical::{CanonicalError, canonical_json, canonical_json_from_text};
 pub use error::SeamError;
 pub use pack_path::{is_allowed_relative_path, resolve_pack_path};
