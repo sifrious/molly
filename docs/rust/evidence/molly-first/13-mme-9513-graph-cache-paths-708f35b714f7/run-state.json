@@ -1,0 +1,15 @@
+{
+  "run": "run:13-mme-9513-graph-cache-paths-708f35b714f7",
+  "attempt": "attempt:13-mme-9513-graph-cache-paths-708f35b714f7:1",
+  "lease": {
+    "lease_id": "lease:13-mme-9513-graph-cache-paths-708f35b714f7:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 66547,
+      "node": "local"
+    },
+    "ttl_ms": 120000
+  },
+  "base": "ed21316e6024a8e4bee8f7dbe5a70ca9fbf28295",
+  "epochs": 1
+}

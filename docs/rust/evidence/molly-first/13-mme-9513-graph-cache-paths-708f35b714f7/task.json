@@ -1,0 +1,40 @@
+{
+  "id": "13-mme-9513-graph-cache-paths",
+  "title": "Port GraphCache root and path resolution",
+  "description": "Implement the todo!() bodies in crates/molly-knowledge/src/graph_cache.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-knowledge/tests/graph_cache.rs (not visible to you) and compare against outputs captured from the PHP class. Replace every todo!() in the file completely: no todo!() or unimplemented!() may remain in the functions you own, and remove any placeholder line such as `use sha2 as _;` once the crate is really used. Allowed crates: serde_json (preserve_order), sha2 0.10, std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9513 graph-cache-paths: Port GraphCache root and path resolution\n\nBase: `origin/molly-q/mme-9513-graph-scaffold`. File to change: `crates/molly-knowledge/src/graph_cache.rs`. Test (protected, not visible to the loop): `crates/molly-knowledge/tests/graph_cache.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `root([\"/explicit\", \"/mh\", \"/home/u\"]) -> /explicit`\n- `root([\"/explicit/\", null, \"/home/u\"]) -> /explicit/`\n- `root([null, \"/mh\", \"/home/u\"]) -> /mh/graph-cache`\n- `root([null, \"/mh/\", \"/home/u\"]) -> /mh/graph-cache`\n- `root([null, \"\", \"/home/u\"]) -> /home/u/.molly/graph-cache`\n- `root([null, null, \"/home/u\"]) -> /home/u/.molly/graph-cache`\n- `root([null, null, null]) -> /var/folders/1b/dk3hzjb529v0y2n_cm_6lp180000gn/T/.molly/graph-cache`\n- `root([null, \"C:\\\\mh\\\\\", \"/home/u\"]) -> C:/mh/graph-cache`\n- `root([\"C:\\\\r\", null, null]) -> C:\\r`\n- `path('laravel', 'laravel/framework', 'v11.9.2') -> /r/laravel/laravel__framework/v11.9.2/snapshot.json`\n- `path('nativephp', 'nativephp/desktop', '2.0.0') -> /r/nativephp/nativephp__desktop/2.0.0/snapshot.json`\n- `path('x', 'a/b/c', '1') -> /r/x/a__b__c/1/snapshot.json`\n\n## Requirements\n\n- PHP `rtrim($x, \"/\")` removes every trailing slash: `trim_end_matches('/')`.\n- `HOME` empty or unset falls back to `tmp_dir`; `MOLLY_HOME` empty is treated as unset.\n- Delete the `#[allow(unused_variables)]` attribute from every function you implement.\n\n## PHP source being ported\n\n- `src/Knowledge/GraphCache.php:23`\n```php\n    public function root(): string\n    {\n        if ($this->root !== null) {\n```\n- `src/Knowledge/GraphCache.php:37`\n```php\n    public function path(string $namespace, string $package, string $exactVersion): string\n    {\n        $safePackage = str_replace('/', '__', $package);\n```\n- `src/Knowledge/GraphCache.php:29`\n```php\n        $env = getenv('MOLLY_HOME');\n        $home = (is_string($env) && $env !== '')\n            ? rtrim(str_replace('\\\\', '/', $env), '/')\n```\n- `src/Knowledge/GraphCache.php:39`\n```php\n        $safePackage = str_replace('/', '__', $package);\n\n        return $this->root().'/'.$namespace.'/'.$safePackage.'/'.$exactVersion.'/snapshot.json';\n```\n\n## Similar Rust patterns already in the repo\n\n- `crates/molly-core/src/dashboard.rs:62` (`trim_end_matches`)\n```rust\n                let text = variant.to_string_lossy().trim_end_matches('/').to_owned();\n                if text.len() > 1 && text.starts_with('/') {\n```\n- `crates/molly-core/src/dashboard.rs:100` (`replace(`)\n```rust\n            text = text.replace(prefix.as_str(), label);\n        }\n```\n- `crates/molly-complexity/src/line_classifier.rs:30` (`format!(`)\n```rust\n        format!(\n            \"{{\\\"code\\\":{},\\\"comment\\\":{},\\\"blank\\\":{}}}\",\n```\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/primitive.str.html#method.trim_end_matches` (str - Rust)\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/primitive.str.html#method.replace` (str - Rust)\n",
+  "repo": "repo",
+  "symbols": [
+    "cache_root",
+    "cache_path"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-knowledge/tests/graph_cache.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-knowledge/src/graph_cache.rs"
+  ],
+  "protected": [
+    "crates/molly-knowledge/tests/graph_cache.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-knowledge",
+        "--test",
+        "graph_cache",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}
