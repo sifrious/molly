@@ -1,0 +1,12 @@
+{"seq":0,"epoch":1,"at_ms":1796780436664,"event":"lease.acquired","data":{"lease_id":"lease:01-mme-9516-tool-descriptors-0ea8dbc7ba20:1","epoch":1,"holder":{"pid":3730,"node":"local"},"ttl_ms":120000}}
+{"seq":1,"epoch":1,"at_ms":1796780436669,"event":"run.started","data":{"run_id":"01-mme-9516-tool-descriptors-0ea8dbc7ba20","task_sha256":"3007d99c9edfecf5d55c26f79646cbd2874ec73aed7e298fba5ff4ac4c2ab8a4","workflow":"m1-bug-repair","workflow_sha256":"9fcb992e5095ab38f5467a5ed7e536bd21df71000a105c51ed2f0ca77270fb7f","php_on_path":true}}
+{"seq":2,"epoch":1,"at_ms":1796780437742,"event":"base.frozen","data":{"base":"af8f970e831f6b195e88407e4dd519896c42f22e"}}
+{"seq":3,"epoch":1,"at_ms":1796780437973,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1796780437998,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1796780438002,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1796780438019,"event":"model.requested","data":{"attempt":1,"key":"0e62277d898d0631475988bf597170dd940a67a6bb642541e846538e4e61f681"}}
+{"seq":7,"epoch":1,"at_ms":1796780449945,"event":"model.receipt","data":{"attempt":1,"key":"0e62277d898d0631475988bf597170dd940a67a6bb642541e846538e4e61f681"}}
+{"seq":8,"epoch":1,"at_ms":1796780450062,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"12bd20ab6b186ce950f156c31b8b79805f479b524a8c266a5c7b3f26deb873e2"}}
+{"seq":9,"epoch":1,"at_ms":1796780450074,"event":"verification.started","data":{"attempt":1}}
+{"seq":10,"epoch":1,"at_ms":1796780453649,"event":"verification.verdict","data":{"attempt":1,"outcome":"PASS","blockers":[]}}
+{"seq":11,"epoch":1,"at_ms":1796780453656,"event":"run.concluded","data":{"outcome":"PASS","attempts":1,"failed_attempts":0,"prompt_tokens":7368,"completion_tokens":478,"wall_ms":17008,"epoch":1,"finalized":true}}

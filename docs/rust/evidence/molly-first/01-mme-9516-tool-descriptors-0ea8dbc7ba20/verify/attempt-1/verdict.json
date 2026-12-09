@@ -1,0 +1,100 @@
+{
+  "verifier": "molly-verify",
+  "version": "0.1.0",
+  "task": "01-mme-9516-tool-descriptors",
+  "frozen_base": "af8f970e831f6b195e88407e4dd519896c42f22e",
+  "candidate_base": "af8f970e831f6b195e88407e4dd519896c42f22e",
+  "diff_sha256": "12bd20ab6b186ce950f156c31b8b79805f479b524a8c266a5c7b3f26deb873e2",
+  "outcome": "PASS",
+  "blockers": [],
+  "uncertainty": [
+    "Evidence separation is by process and directory, not enforced by the OS.",
+    "isolation: limited (MME-7375). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop."
+  ],
+  "checks": [
+    {
+      "check": "non_empty_diff",
+      "result": "pass",
+      "detail": 1996
+    },
+    {
+      "check": "frozen_base",
+      "result": "pass",
+      "detail": "af8f970e831f6b195e88407e4dd519896c42f22e"
+    },
+    {
+      "check": "write_scope",
+      "result": "pass",
+      "detail": [
+        "crates/molly-mcp/src/tool_descriptors.rs"
+      ]
+    },
+    {
+      "check": "fresh_workspace",
+      "result": "pass",
+      "detail": "<verifier scratch>/workspace"
+    },
+    {
+      "check": "write_scope_numstat",
+      "result": "pass",
+      "detail": [
+        "crates/molly-mcp/src/tool_descriptors.rs"
+      ]
+    },
+    {
+      "check": "apply",
+      "result": "pass",
+      "detail": null
+    },
+    {
+      "check": "write_scope_tree",
+      "result": "pass",
+      "detail": [
+        "crates/molly-mcp/src/tool_descriptors.rs"
+      ]
+    },
+    {
+      "check": "protected_integrity",
+      "result": "pass",
+      "detail": 3
+    },
+    {
+      "check": "commands",
+      "result": "pass",
+      "detail": {
+        "commands": 1,
+        "protected_tests_confirmed": [
+          "descriptors_match_php",
+          "unknown_tool_has_no_descriptor"
+        ]
+      }
+    }
+  ],
+  "commands": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-mcp",
+        "--test",
+        "tool_descriptors",
+        "--",
+        "--test-threads=2"
+      ],
+      "cwd": "<verifier workspace at frozen base + candidate diff>",
+      "exit_code": 0,
+      "timed_out": false,
+      "escaped_group": false,
+      "duration_ms": 2835,
+      "env": "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE",
+      "stdout_sha256": "dad541452bd4b3fe6fa45f68a89252a1a15f574bef344cef898b316fec84b638",
+      "stderr_sha256": "7b019ec1e1e4ec2c7bf4cdb156cab74e75e0c45b28ad729ac0268dad335d0db4",
+      "stdout_tail": "\nrunning 2 tests\ntest descriptors_match_php ... ok\ntest unknown_tool_has_no_descriptor ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+      "stderr_tail": "   Compiling zmij v1.0.23\n   Compiling serde_core v1.0.229\n   Compiling hashbrown v0.17.2\n   Compiling equivalent v1.0.3\n   Compiling serde_json v1.0.156\n   Compiling indexmap v2.14.2\n   Compiling memchr v2.8.4\n   Compiling itoa v1.0.19\n   Compiling foldhash v0.2.0\n   Compiling molly-mcp v0.1.0 (<workspace>/crates/molly-mcp)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.27s\n     Running tests/tool_descriptors.rs (<verifier scratch>/target/debug/build/molly-mcp/6b07a9bdd09cab93/out/tool_descriptors-6b07a9bdd09cab93)\n"
+    }
+  ]
+}

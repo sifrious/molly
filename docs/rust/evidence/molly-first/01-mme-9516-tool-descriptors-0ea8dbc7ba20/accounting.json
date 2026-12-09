@@ -1,0 +1,30 @@
+{
+  "outcome": "PASS",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "qwen2.5-coder:7b",
+      "prompt_sha256": "ff12ed0982ce680e72d98772e60473b77f7a4aa84a60689f1ada32a996d8bce7",
+      "prompt_tokens": 7368,
+      "completion_tokens": 478,
+      "total_duration_ns": 11891671875,
+      "request_ms": 11903,
+      "response_sha256": "1bce2c79a4a3b340d7b2b7061bd05284d4fafd43d201370659c6e3a8a17326eb",
+      "outcome": "patch_proposed",
+      "verdict": "PASS"
+    }
+  ],
+  "totals": {
+    "model_requests": 1,
+    "failed_attempts": 0,
+    "invalid_outputs": 0,
+    "interrupted_requests": 0,
+    "prompt_tokens": 7368,
+    "completion_tokens": 478,
+    "model_ns": 11891671875,
+    "wall_ms_this_epoch": 17008,
+    "epochs": 1
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

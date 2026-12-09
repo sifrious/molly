@@ -1,0 +1,40 @@
+{
+  "id": "01-mme-9516-tool-descriptors",
+  "title": "Port the MCP tool names, descriptions and read-only flags",
+  "description": "Implement the todo!() bodies in crates/molly-mcp/src/tool_descriptors.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-mcp/tests/tool_descriptors.rs (not visible to you) and compare against outputs captured from the PHP class. Replace every todo!() in the file completely: no todo!() or unimplemented!() may remain in the functions you own, and remove any placeholder line such as `use sha2 as _;` once the crate is really used. Allowed crates: serde_json (preserve_order), std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9516 tool-descriptors: Port the MCP tool names, descriptions and read-only flags\n\nBase: `origin/molly-q/mme-9515-9516-scaffold`. File to change: `crates/molly-mcp/src/tool_descriptors.rs`. Test (protected, not visible to the loop): `crates/molly-mcp/tests/tool_descriptors.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `descriptor(\"guide\") == {name: 'molly_guide', read_only: True, description: 'Read the offline planning graph, or a source passage with its citation, pinned revision, and digest. No network request is made.'}`\n- `descriptor(\"knowledge\").name == 'molly_knowledge', read_only True`\n\n## PHP source being ported\n\n- `src/Mcp/MollyGuide.php:17`\n```php\n#[Name('molly_guide')]\n#[Description('Read the offline planning graph, or a source passage with its citation, pinned revision, and digest. No network request is made.')]\n#[IsReadOnly]\n```\n- `src/Mcp/MollyGuide.php:18`\n```php\n#[Description('Read the offline planning graph, or a source passage with its citation, pinned revision, and digest. No network request is made.')]\n#[IsReadOnly]\nclass MollyGuide extends Tool\n```\n- `src/Mcp/MollyGuide.php:19`\n```php\n#[IsReadOnly]\nclass MollyGuide extends Tool\n{\n```\n- `src/Mcp/MollyConnections.php:17`\n```php\n#[Name('molly_connections')]\n#[Description('Read Amp threads linked to a task nickname or UUID, including prior exact associations. By default, read current Amp executor status. stored=true reads only saved user links and leaves connection state unknown. No work starts, no target is selected, and an Amp executor is not a verified Orb identity.')]\n#[IsReadOnly]\n```\n- `src/Mcp/MollyConnections.php:18`\n```php\n#[Description('Read Amp threads linked to a task nickname or UUID, including prior exact associations. By default, read current Amp executor status. stored=true reads only saved user links and leaves connection state unknown. No work starts, no target is selected, and an Amp executor is not a verified Orb identity.')]\n#[IsReadOnly]\nclass MollyConnections extends Tool\n```\n- `src/Mcp/MollyKnowledge.php:17`\n```php\n#[Name('molly_knowledge')]\n#[Description('Read a small, version-matched neighborhood from Molly\\'s local Laravel, NativePHP, or tarpit knowledge graph. Results contain source provenance for every node and relationship. Index with molly:knowledge:index laravel, nativephp, or tarpit. NativePHP Desktop v2 and Mobile v4 stay separate. Tarpit notes are not a quality score. Project graphs are separate and use molly:project:index.')]\n#[IsReadOnly]\n```\n- `src/Mcp/MollyKnowledge.php:18`\n```php\n#[Description('Read a small, version-matched neighborhood from Molly\\'s local Laravel, NativePHP, or tarpit knowledge graph. Results contain source provenance for every node and relationship. Index with molly:knowledge:index laravel, nativephp, or tarpit. NativePHP Desktop v2 and Mobile v4 stay separate. Tarpit notes are not a quality score. Project graphs are separate and use molly:project:index.')]\n#[IsReadOnly]\nfinal class MollyKnowledge extends Tool\n```\n\n## Similar Rust patterns already in the repo\n\n- none found\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/option/enum.Option.html` (Option in std::option - Rust)\n",
+  "repo": "repo",
+  "symbols": [
+    "ToolDescriptor",
+    "descriptor"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-mcp/tests/tool_descriptors.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-mcp/src/tool_descriptors.rs"
+  ],
+  "protected": [
+    "crates/molly-mcp/tests/tool_descriptors.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-mcp",
+        "--test",
+        "tool_descriptors",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}
