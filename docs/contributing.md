@@ -15,6 +15,31 @@ composer install
 - `python3 bin/molly-docs-check`
 - Pest on staged files under `tests/`. The flags match the old package-test job: `--fail-on-warning`, `--fail-on-risky`, and `--fail-on-phpunit-warning`. A commit that stages PHP under `src/` and no test file still finishes the hook, and it tells you to run `composer test` before you push. The full suite is too slow to run on every commit.
 
+## Push gates
+
+`.githooks/pre-push` runs the `pre-push` jobs in `lefthook.yml` before a push leaves your machine. Install [Lefthook](https://github.com/evilmartians/lefthook) once (`brew install lefthook`). The jobs run in this order and the first failure stops the push, with the job name and its output on screen:
+
+- `required tools`: `composer`, `python3`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
+- `cargo fmt`: `cargo fmt --all --check`
+- `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test`: `cargo test --workspace -- --test-threads=2`. Two threads, because the lease tests in `tracker_e2e` expire a wall-clock lease and fail on a busy machine at the default thread count
+- `composer validate`: `composer validate --strict --no-interaction`
+- `pint`: `vendor/bin/pint --test --diff=origin/main --format agent`, so only files your branch changed. The whole tree does not pass Pint today, and a full-tree check would refuse every push until that is fixed in its own change.
+- `documentation links`: `python3 bin/molly-docs-check`
+- `pest (full suite)`: the whole suite with the same flags as the pre-commit hook, with the `DB_*` environment variables unset so a shell that points at a database cannot change the result.
+
+The `cargo test` and Pest jobs unset `GIT_DIR` and the other variables git exports to a hook. Some tests build a throwaway repository and commit in it, and with `GIT_DIR` set those commands land in the repository you are pushing from.
+
+Every job runs on every push. There are no file globs, because the PHP parity tests read the Rust crates, and Lefthook passes a job it skips for "no matching push files". The hook therefore calls `lefthook run pre-push --force`. Run the same command to try the gates without pushing. Add `--job "cargo fmt"` to run one job. A full run takes several minutes, almost all of it in `cargo test` and Pest. `PATH` must include `cargo`; on a Mac with Homebrew's `rustup`, that is `/opt/homebrew/opt/rustup/bin`.
+
+`lefthook install` refuses while `core.hooksPath` is set, and `composer install` sets it. Leave `core.hooksPath` as it is: git then runs `.githooks/pre-commit` and `.githooks/pre-push`, and the second calls Lefthook. If you would rather let Lefthook own the hooks, run `lefthook install --reset-hooks-path`. The `pre-commit` job in `lefthook.yml` runs the same `.githooks/pre-commit`, so the commit checks stay. Do not do this in a clone that shares its Git directory with other worktrees, because `core.hooksPath` is shared.
+
+`git push --no-verify` skips the hook. That is a choice for a person, not for an agent. A push that skipped the gates is still not landed until the tip, the human check, and the push to `main` have happened.
+
+### Why there was no pre-push hook
+
+[MME-7380](https://linear.app/sifirous/issue/MME-7380/molly-run-the-full-suite-before-every-merge) asked for a pre-push gate and is marked Done, but `main` had no `.githooks/pre-push`. Pull request #148 added one (`.githooks/pre-push` and `bin/molly-suite`, which records a passing full-suite result per commit under `.git/molly/suite`). It was opened on top of the MME-7383 branch, not on `main`, and it merged into that branch after pull request #146 had already merged that branch's work into `main`. The hook never reached `main`. Pull request #152 carries the same commit against `main` and is still open. This page does not describe the record-based gate as current, because it is not on `main`. If #152 lands, it will conflict with `.githooks/pre-push` here, and that change should decide whether the record check or the Lefthook jobs stay.
+
 The same suite, without waiting for a commit:
 
 ```bash
