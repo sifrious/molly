@@ -1,0 +1,39 @@
+{
+  "id": "seams-canonical",
+  "title": "Port PackFiles::canonical (canonical JSON with PHP array shapes)",
+  "description": "Implement canonical_json in crates/molly-seams/src/canonical.rs (replace the todo!() body; keep the signature; you may add private helper functions; drop the underscore on the parameter). Write the JSON text by hand into a String (serde_json::Value is the input; serde_json uses preserve_order so object keys arrive in input order). No whitespace anywhere. Rules, which reproduce PHP json_decode(.., true) then ksort(SORT_STRING) then json_encode(JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION): null, true, false: literal. Number: n.to_string() (serde_json formatting, so 1.0 stays \"1.0\"). String: wrap in double quotes; write these characters as two-character or six-character escapes (shown literally, with one backslash each): double quote -> \\\", backslash -> \\\\, U+0008 -> \\b, U+000C -> \\f, newline -> \\n, carriage return -> \\r, tab -> \\t, any other char below U+0020 -> \\u plus 4 lowercase hex digits (e.g. \\u0001, \\u001f), U+2028 -> \\u2028, U+2029 -> \\u2029. Everything else, including \"/\" and non-ASCII like \"é\", is written as is. Array: \"[\" + canonical of each element joined by \",\" + \"]\", order unchanged. Object (PHP sees it as an array): if it has no entries, write \"[]\". If its keys in input order are exactly \"0\", \"1\", ..., \"n-1\", write it as an array of its values in that order. Otherwise sort the entries by key using plain byte-wise string comparison (so \"1\" < \"10\" < \"2\" and \"A\" < \"B\" < \"_\" < \"a\"); if the sorted keys are exactly \"0\", \"1\", ..., \"n-1\", write it as an array of the values in sorted order; otherwise write \"{\" + entries as canonical(key as a string) + \":\" + canonical(value) joined by \",\" + \"}\". Apply all rules recursively. Examples from the hidden tests in crates/molly-seams/tests/canonical.rs (input -> output): {\"b\":1,\"a\":2} -> {\"a\":2,\"b\":1}; {} -> []; [] -> []; {\"z\":{\"y\":[3,{\"d\":1,\"c\":2}],\"x\":null},\"a\":\"/path/é\"} -> {\"a\":\"/path/é\",\"z\":{\"x\":null,\"y\":[3,{\"c\":2,\"d\":1}]}}; {\"0\":\"a\",\"1\":\"b\"} -> [\"a\",\"b\"]; {\"1\":\"b\",\"0\":\"a\"} -> [\"a\",\"b\"]; {\"10\":\"x\",\"2\":\"y\",\"1\":\"z\"} -> {\"1\":\"z\",\"10\":\"x\",\"2\":\"y\"}; {\"B\":1,\"a\":2,\"_\":3,\"A\":4} -> {\"A\":4,\"B\":1,\"_\":3,\"a\":2}; [1.5,1.0,-0.25,0,true,false,null] unchanged; {\"k\":{}} -> {\"k\":[]}; {\"list\":[{}]} -> {\"list\":[[]]}; plus the string escapes above. The crate denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "canonical_json"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-seams/tests/canonical.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-seams/src/canonical.rs"
+  ],
+  "protected": [
+    "crates/molly-seams/tests/canonical.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-seams",
+        "--test",
+        "canonical",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

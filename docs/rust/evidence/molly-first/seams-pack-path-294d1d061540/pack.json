@@ -1,0 +1,62 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-seams/src/pack_path.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "a2ee269a5475eaca4ced46c40c8a530283dff9ea",
+      "sha256": "17fb8d26c375bd57b2b28b2bb20be9cd3325cfe19706ddaa90dce211cc290a17",
+      "bytes": 582
+    },
+    {
+      "path": "tests/Feature/SeamExecutionTest.php",
+      "reason": "protected test that references `SeamError`",
+      "revision": "a2ee269a5475eaca4ced46c40c8a530283dff9ea",
+      "sha256": "762e4938792c35f8c1c76c1a663f638b7dfadd02be5a40f621097f788be1498f",
+      "bytes": 8519
+    },
+    {
+      "path": "tests/Feature/SeamGenerationTest.php",
+      "reason": "protected test that references `SeamError`",
+      "revision": "a2ee269a5475eaca4ced46c40c8a530283dff9ea",
+      "sha256": "97c9759437765117a6654a43d122366817817dc1818e5691390dc593bcc2eeb5",
+      "bytes": 4527
+    },
+    {
+      "path": "tests/Feature/SeamInstructionPacksTest.php",
+      "reason": "protected test that references `SeamError`",
+      "revision": "a2ee269a5475eaca4ced46c40c8a530283dff9ea",
+      "sha256": "82fa44abf84ff26a388c4921b56efdd3e329d6923b9fa637323159bd60206d80",
+      "bytes": 6101
+    },
+    {
+      "path": "tests/Feature/SeamRecoveryTest.php",
+      "reason": "protected test that references `SeamError`",
+      "revision": "a2ee269a5475eaca4ced46c40c8a530283dff9ea",
+      "sha256": "506a47ca9da39d19f1f40b7f66e0ea21a6878c5dcfe97238339818a911c7f38e",
+      "bytes": 6686
+    }
+  ],
+  "dropped": [
+    {
+      "path": "tests/Feature/SeamCoverageTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 14395
+    },
+    {
+      "path": "tests/Feature/SeamGraphTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 6715
+    },
+    {
+      "path": "tests/Unit/Lessons/LessonMapTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2631
+    },
+    {
+      "path": "tests/Unit/Seams/SeamGraphTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 3061
+    }
+  ]
+}

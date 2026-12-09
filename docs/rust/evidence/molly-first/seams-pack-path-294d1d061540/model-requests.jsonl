@@ -1,0 +1,1 @@
+{"attempt":1,"stage":"implement","model":"gpt-oss:20b","prompt_sha256":"832a5396a4a7050ecbaf81f943e69502f55f1f288f5c709307b653a6959ae4f0","prompt_tokens":7696,"completion_tokens":17713,"total_duration_ns":232474283750,"request_ms":232535,"response_sha256":"1dc11593fb384dc740dad6750a16a40dfa7030591446756be2a75b69c40ce8fd","outcome":"patch_proposed","verdict":"PASS"}

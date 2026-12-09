@@ -1,0 +1,151 @@
+diff --git a/crates/molly-seams/src/canonical.rs b/crates/molly-seams/src/canonical.rs
+index 392874d..efdfc84 100644
+--- a/crates/molly-seams/src/canonical.rs
++++ b/crates/molly-seams/src/canonical.rs
+@@ -4,6 +4,144 @@
+ use serde_json::Value;
+ 
+ /// Canonical JSON for `value`, byte-identical to PHP's `PackFiles::canonical(json_decode(.., true))`.
+-pub fn canonical_json(_value: &Value) -> String {
+-    todo!("MME-9512 loop task seams-canonical")
++pub fn canonical_json(value: &Value) -> String {
++    canonical_value(value)
++}
++
++fn canonical_value(v: &Value) -> String {
++    match v {
++        Value::Null => "null".to_string(),
++        Value::Bool(b) => if *b { "true".to_string() } else { "false".to_string() },
++        Value::Number(n) => n.to_string(),
++        Value::String(s) => escape_string(s),
++        Value::Array(arr) => {
++            let mut out = String::from("[");
++            let mut first = true;
++            for elem in arr {
++                if !first {
++                    out.push(',');
++                }
++                out.push_str(&canonical_value(elem));
++                first = false;
++            }
++            out.push(']');
++            out
++        }
++        Value::Object(map) => {
++            if map.is_empty() {
++                return "[]".to_string();
++            }
++
++            // Check if keys are already sequential in input order.
++            let keys: Vec<&String> = map.keys().collect();
++            let n = keys.len();
++            let mut is_sequential = true;
++            for (i, key) in keys.iter().enumerate() {
++                if key != &i.to_string() {
++                    is_sequential = false;
++                    break;
++                }
++            }
++            if is_sequential {
++                let mut out = String::from("[");
++                let mut first = true;
++                for (_, val) in map.iter() {
++                    if !first {
++                        out.push(',');
++                    }
++                    out.push_str(&canonical_value(val));
++                    first = false;
++                }
++                out.push(']');
++                return out;
++            }
++
++            // Sort keys byte-wise.
++            let mut sorted_keys: Vec<&String> = keys.clone();
++            sorted_keys.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
++
++            // Check if sorted keys are sequential.
++            let mut sorted_sequential = true;
++            for (i, key) in sorted_keys.iter().enumerate() {
++                if key != &i.to_string() {
++                    sorted_sequential = false;
++                    break;
++                }
++            }
++            if sorted_sequential {
++                let mut out = String::from("[");
++                let mut first = true;
++                for key in sorted_keys {
++                    let val = map.get(*key).unwrap();
++                    if !first {
++                        out.push(',');
++                    }
++                    out.push_str(&canonical_value(val));
++                    first = false;
++                }
++                out.push(']');
++                return out;
++            }
++
++            // Regular object.
++            let mut out = String::from("{");
++            let mut first = true;
++            for key in sorted_keys {
++                if !first {
++                    out.push(',');
++                }
++                out.push_str(&escape_string(key));
++                out.push(':');
++                out.push_str(&canonical_value(map.get(key).unwrap()));
++                first = false;
++            }
++            out.push('}');
++            out
++        }
++    }
++}
++
++fn escape_string(s: &str) -> String {
++    let mut out = String::with_capacity(s.len() + 2);
++    out.push('"');
++    for c in s.chars() {
++        match c {
++            '"' => {
++                out.push('\\');
++                out.push('"');
++            }
++            '\\' => {
++                out.push('\\');
++                out.push('\\');
++            }
++            '\u{0008}' => {
++                out.push('\\');
++                out.push('b');
++            }
++            '\u{000C}' => {
++                out.push('\\');
++                out.push('f');
++            }
++            '\n' => {
++                out.push('\\');
++                out.push('n');
++            }
++            '\r' => {
++                out.push('\\');
++                out.push('r');
++            }
++            '\t' => {
++                out.push('\\');
++                out.push('t');
++            }
++            c if c < '\u{0020}' || c == '\u{2028}' || c == '\u{2029}' => {
++                out.push('\\');
++                out.push('u');
++                out.push_str(&format!("{:04x}", c as u32));
++            }
++            _ => out.push(c),
++        }
++    }
++    out.push('"');
++    out
+ }
