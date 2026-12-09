@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "crates/molly-complexity",
     "crates/molly-core",
+    "crates/molly-knowledge",
     "crates/molly-redaction",
     "crates/molly-run",
     "crates/molly-verify",
