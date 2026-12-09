@@ -50,8 +50,16 @@ pre-push:
     - name: cargo clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 
+    # Two test threads. The tracker_e2e lease tests expire a wall-clock lease, and
+    # with the default thread count they fail on a busy machine (6 of 14 failed at
+    # load average 12) and pass at two threads (three runs at load average 15 to 19).
+    #
+    # The test jobs also unset GIT_DIR and the other variables git exports to a hook.
+    # Some tests make a throwaway repository and commit in it. With GIT_DIR set, those
+    # git commands act on the repository being pushed from: one run added a "fixture
+    # base" commit to the pushing branch and rewrote files in its work tree.
     - name: cargo test
-      run: cargo test --workspace
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR cargo test --workspace -- --test-threads=2
 
     - name: composer validate
       run: composer validate --strict --no-interaction
@@ -66,4 +74,4 @@ pre-push:
       run: python3 bin/molly-docs-check
 
     - name: pest (full suite)
-      run: env -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning
