@@ -24,6 +24,7 @@
 /bin/molly-acceptance-gate export-ignore
 /bin/molly-candidate export-ignore
 /bin/molly-docs-check export-ignore
+/bin/molly-dependency-report export-ignore
 /bin/molly-docs-walkthrough export-ignore
 /bin/molly-release-gates export-ignore
 /bloom-plugin/Surfaces/Tests export-ignore
