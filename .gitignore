@@ -25,3 +25,5 @@ bloom-plugin/Surfaces/.swiftpm/
 
 # Local, private name map for scripts/linear/ticket-graph.php (never commit)
 /scripts/linear/*.local.json
+__pycache__/
+*.pyc
