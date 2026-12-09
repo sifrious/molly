@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Local checks that come from repeated review comments (MME-9630).
+
+    molly-gate-checks refs     [--message-file FILE | --range A..B | --text-file FILE]
+    molly-gate-checks codename [--message-file FILE | --range A..B]
+    molly-gate-checks tests    [--range A..B]
+
+refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or Resolves
+          before a MME ticket id. Write "Refs MME-1234". A final slice may be allowed by
+          a person with MOLLY_FINAL_SLICE=MME-1234, which allows that ticket only.
+codename  Rule 1. Fails when a private codename appears, ASCII case-insensitively, in a
+          commit message, an added line, or a changed file name. The word list is the
+          Linear scrub map: $MOLLY_SCRUB_MAP, else ~/.config/molly/linear-scrub.json. It
+          lives outside this public repository and is never printed. A missing list
+          fails the check. To run without a list, point MOLLY_SCRUB_MAP at a file that
+          holds {} on purpose.
+tests     Rule 4. Prints REVIEW REQUIRED when production code under crates/*/src or src/
+          changed and no test changed. It always exits 0: it cannot judge whether the
+          tests cover edges, boundaries or negative cases. It never stays silent.
+
+Every finding prints file:line, the rule id and the review comment that motivated it.
+Nothing here uses the network.
+"""
+import argparse
+import functools
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SOURCES = {
+    'molly-codename-leak': 'https://github.com/sifrious/molly/pull/188#issuecomment-7475225225',
+    'molly-closes-instead-of-refs': 'https://github.com/sifrious/molly/pull/214#issuecomment-7541214984 and https://github.com/sifrious/molly/pull/195#issuecomment-7540177990',
+    'molly-production-change-without-test': 'https://github.com/sifrious/molly/pull/208#issuecomment-7542186605',
+}
+
+# A closing keyword (GitHub's list, every tense) followed by a reference: MME-1234, #1234,
+# owner/repo#1234 or a Linear issue URL. A keyword alone on a line ("Closed", "Fixes:") is also
+# refused, because the reference may sit on the next line or in a trailer.
+KEYWORD = r'(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)'
+REFERENCE = r'(?:\[)?(?:https?://linear\.app/[^\s/]+/issue/)?(?P<ticket>MME-\d+|(?:[\w.-]+/[\w.-]+)?#\d+)'
+CLOSING = re.compile(rf'\b(?P<verb>{KEYWORD})\b[\s:]+{REFERENCE}', re.IGNORECASE)
+BARE_CLOSING = re.compile(rf'^\s*(?P<verb>{KEYWORD})\s*[:.!]?\s*$', re.IGNORECASE)
+PRODUCTION = re.compile(r'^(crates/[^/]+/src/.+\.rs|src/.+\.php)$')
+TEST_PATH = re.compile(r'^(tests/.+|crates/[^/]+/tests/.+)$')
+RUST_TEST_LINE = re.compile(r'#\[(?:cfg\(test\)|test\b|[a-z_:]+::test\b)')
+
+
+def git(*args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k in ('GIT_SSH_COMMAND',)}
+    result = subprocess.run(['git', *args], capture_output=True, text=True, env=env)
+    if result.returncode != 0:
+        fail(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def fail(message):
+    print(f'molly-gate-checks: {message}', file=sys.stderr)
+    sys.exit(2)
+
+
+@functools.lru_cache(maxsize=1)
+def hide_path():
+    return redactor()
+
+
+def report(path, line, rule, text):
+    """Print one finding. A path that holds a codename is replaced, whatever rule found it."""
+    print(f'{hide_path()(path)}:{line}: [{rule}] {text}')
+    print(f'    source: {SOURCES[rule]}')
+
+
+def split_range(value):
+    if '..' not in value:
+        fail(f'--range must look like origin/main..HEAD, got {value}')
+    base, _, head = value.partition('..')
+    return base, head or 'HEAD'
+
+
+def check_refs_text(label, text, findings):
+    allowed = os.environ.get('MOLLY_FINAL_SLICE', '').strip().upper()
+    for number, line in enumerate(text.splitlines(), start=1):
+        if line.startswith('#') and label.endswith('COMMIT_EDITMSG'):
+            continue
+        for match in CLOSING.finditer(line):
+            ticket = match.group('ticket').upper()
+            if ticket == allowed:
+                continue
+            findings.append((label, number, f'"{match.group(0)}" closes {ticket} when the change merges. Write "Refs {ticket}" and let a person close the ticket, or set MOLLY_FINAL_SLICE={ticket} for a final slice.'))
+        bare = BARE_CLOSING.match(line)
+        if bare:
+            findings.append((label, number, f'"{bare.group("verb")}" on a line of its own reads as a closing keyword for a reference that follows. Write "Refs MME-1234" instead.'))
+
+
+def command_refs(args):
+    findings = []
+    if args.message_file:
+        check_refs_text(args.message_file, Path(args.message_file).read_text(errors='replace'), findings)
+    elif args.text_file:
+        check_refs_text(args.text_file, Path(args.text_file).read_text(errors='replace'), findings)
+    elif args.range:
+        base, head = split_range(args.range)
+        for sha in git('rev-list', f'{base}..{head}').split():
+            check_refs_text(f'commit {sha[:12]}', git('show', '-s', '--format=%B', sha), findings)
+    else:
+        fail('refs needs --message-file, --text-file or --range')
+    for label, number, text in findings:
+        report(label, number, 'molly-closes-instead-of-refs', text)
+    if findings:
+        print(f'molly-gate-checks refs: {len(findings)} finding(s).', file=sys.stderr)
+        return 1
+    print('molly-gate-checks refs: no Closes, Fixes or Resolves before a MME ticket id.')
+    return 0
+
+
+def load_codenames(strict=True):
+    override = os.environ.get('MOLLY_SCRUB_MAP')
+    path = Path(override).expanduser() if override else Path.home() / '.config/molly/linear-scrub.json'
+    if not path.is_file():
+        if not strict:
+            return []
+        fail(f'codename list not found at {path}. Create it, or set MOLLY_SCRUB_MAP to a file that holds {{}} on purpose. The check does not pass without a list.')
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        fail(f'cannot read codename list {path}: {error}')
+    if isinstance(data, dict):
+        words = list(data.keys())
+    elif isinstance(data, list):
+        words = [w for w in data if isinstance(w, str)]
+    else:
+        fail(f'codename list {path} must be a JSON object or array')
+    words = [w.strip() for w in words if isinstance(w, str) and w.strip()]
+    return [re.compile(re.escape(w), re.IGNORECASE | re.ASCII) for w in words]
+
+
+def redactor():
+    """Return a function that hides a path containing a codename. Without a list it changes nothing.
+
+    A finding names a file by path. The path itself can hold the codename, so it is replaced
+    by a placeholder with the entry number, in the same way the matched word is never printed.
+    """
+    try:
+        patterns = load_codenames(strict=False)
+    except SystemExit:
+        patterns = []
+
+    def hide(path):
+        index = first_hit(patterns, path) if patterns else None
+        return f'<path withheld: contains codename #{index} of the list>' if index is not None else path
+
+    return hide
+
+
+def first_hit(patterns, text):
+    for index, pattern in enumerate(patterns, start=1):
+        if pattern.search(text):
+            return index
+    return None
+
+
+def added_lines(base, head):
+    """Yield (path, line number, text) for every added line of base...head."""
+    diff = git('diff', '--no-color', '--unified=0', '--no-ext-diff', f'{base}...{head}')
+    path = None
+    number = 0
+    for line in diff.splitlines():
+        if line.startswith('+++ '):
+            path = line[6:] if line.startswith('+++ b/') else None
+        elif line.startswith('@@'):
+            match = re.search(r'\+(\d+)', line)
+            number = int(match.group(1)) if match else 0
+        elif line.startswith('+') and path:
+            yield path, number, line[1:]
+            number += 1
+
+
+def command_codename(args):
+    patterns = load_codenames()
+    findings = []
+
+    def check(label, number, text, what):
+        index = first_hit(patterns, text)
+        if index is not None:
+            findings.append((label, number, f'{what} contains private codename #{index} of the list (not printed). Use the public name.'))
+
+    if args.message_file:
+        for number, line in enumerate(Path(args.message_file).read_text(errors='replace').splitlines(), start=1):
+            check(args.message_file, number, line, 'commit message')
+    elif args.range:
+        base, head = split_range(args.range)
+        for sha in git('rev-list', f'{base}..{head}').split():
+            for number, line in enumerate(git('show', '-s', '--format=%B', sha).splitlines(), start=1):
+                check(f'commit {sha[:12]}', number, line, 'commit message')
+        for name in git('diff', '--name-only', f'{base}...{head}').splitlines():
+            check(name, 0, name, 'file name')
+        for path, number, text in added_lines(base, head):
+            check(path, number, text, 'added line')
+    else:
+        fail('codename needs --message-file or --range')
+
+    for label, number, text in findings:
+        report(label, number, 'molly-codename-leak', text)
+    if findings:
+        print(f'molly-gate-checks codename: {len(findings)} finding(s). This repository is public.', file=sys.stderr)
+        return 1
+    print(f'molly-gate-checks codename: checked {len(patterns)} codename(s) case-insensitively; none found.')
+    return 0
+
+
+def command_tests(args):
+    base, head = split_range(args.range or 'origin/main..HEAD')
+    names = git('diff', '--name-only', '--no-renames', f'{base}...{head}').splitlines()
+    production = [n for n in names if PRODUCTION.match(n)]
+    if not production:
+        print('molly-gate-checks tests: no production code under crates/*/src or src/ changed. Nothing to review here.')
+        return 0
+    test_files = [n for n in names if TEST_PATH.match(n)]
+    inline = sorted({p for p, _, text in added_lines(base, head) if PRODUCTION.match(p) and p.endswith('.rs') and RUST_TEST_LINE.search(text)})
+    if test_files or inline:
+        print(f'molly-gate-checks tests: {len(production)} production file(s) changed with {len(test_files)} test file(s) and {len(inline)} inline test module(s) changed.')
+        print('molly-gate-checks tests: this does not show the tests cover edges, boundaries or negative cases. A reviewer still decides that.')
+        return 0
+    for name in production:
+        report(name, 1, 'molly-production-change-without-test', 'REVIEW REQUIRED: production code changed and no test changed on this branch.')
+    print(f'molly-gate-checks tests: REVIEW REQUIRED. {len(production)} production file(s) changed with no test change. Add edge, boundary and negative tests, or say in the PR why none apply.')
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    refs = sub.add_parser('refs')
+    refs.add_argument('--message-file')
+    refs.add_argument('--text-file')
+    refs.add_argument('--range')
+    code = sub.add_parser('codename')
+    code.add_argument('--message-file')
+    code.add_argument('--range')
+    tests = sub.add_parser('tests')
+    tests.add_argument('--range')
+    args = parser.parse_args()
+    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests}[args.command](args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

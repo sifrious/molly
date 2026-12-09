@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Runs the local Semgrep OSS rules in .semgrep/ (MME-9630). Local only: the rules are read
+# from this directory, metrics and the version check are off, and there is no login, no
+# registry config and no `semgrep ci`. A missing semgrep fails. Run from anywhere.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+if ! command -v semgrep >/dev/null 2>&1; then
+    echo "molly-semgrep: semgrep is not on PATH. Install the OSS CLI (brew install semgrep), then run again." >&2
+    exit 1
+fi
+
+export SEMGREP_SEND_METRICS=off
+export SEMGREP_ENABLE_VERSION_CHECK=0
+
+semgrep test .semgrep/
+exec semgrep scan --config .semgrep/ --metrics=off --disable-version-check --error --quiet \
+    --exclude .semgrep --exclude target --exclude vendor --exclude node_modules --exclude .git "$@" .

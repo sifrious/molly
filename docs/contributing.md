@@ -15,11 +15,14 @@ composer install
 - `python3 bin/molly-docs-check`
 - Pest on staged files under `tests/`. The flags match the old package-test job: `--fail-on-warning`, `--fail-on-risky`, and `--fail-on-phpunit-warning`. A commit that stages PHP under `src/` and no test file still finishes the hook, and it tells you to run `composer test` before you push. The full suite is too slow to run on every commit.
 
+The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes`, `Fixes` or `Resolves` before a `MME-` ticket id, and on a private codename. See [Review-comment checks](#review-comment-checks).
+
 ## Push gates
 
 `.githooks/pre-push` runs the `pre-push` jobs in `lefthook.yml` before a push leaves your machine. Install [Lefthook](https://github.com/evilmartians/lefthook) once (`brew install lefthook`). The jobs run in this order and the first failure stops the push, with the job name and its output on screen:
 
-- `required tools`: `composer`, `python3`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
+- `required tools`: `composer`, `python3`, `semgrep`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
+- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about eight seconds and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first.
 - `cargo fmt`: `cargo fmt --all --check`
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test`: `cargo test --workspace`, run once at the default thread count. The end-to-end tests start `molly-core` with a 30 s lease and make a killed or paused holder's lease expire by backdating `lease.json` (`Run::expire_lease` in the test support), so they do not wait on a wall clock or depend on machine load. One test, `a_killed_holders_lease_expires_by_wall_clock_alone`, still waits out a short real lease. The job unsets `GIT_DIR` and the other variables git exports to a hook, because some tests make a throwaway repository and commit in it.
@@ -37,6 +40,41 @@ Every job runs on every push. There are no file globs, because the PHP parity te
 `lefthook install` refuses while `core.hooksPath` is set, and `composer install` sets it. Leave `core.hooksPath` as it is: git then runs `.githooks/pre-commit` and `.githooks/pre-push`, and the second calls Lefthook. If you would rather let Lefthook own the hooks, run `lefthook install --reset-hooks-path`. The `pre-commit` job in `lefthook.yml` runs the same `.githooks/pre-commit`, so the commit checks stay. Do not do this in a clone that shares its Git directory with other worktrees, because `core.hooksPath` is shared.
 
 `git push --no-verify` skips the hook. That is a choice for a person, not for an agent. A push that skipped the gates is still not landed until the tip, the human check, and the push to `main` have happened.
+
+### Review-comment checks
+
+These come from review comments that repeated across pull requests ([MME-9630](https://linear.app/sifirous/issue/MME-9630)). Every finding prints the file, the line, the rule id and the review comment it came from. All of them run on your machine. Semgrep runs the open source CLI against the rules in this repository, with metrics and the version check off. There is no login, no registry rule set and no `semgrep ci`.
+
+| Rule | Where | What it does |
+| --- | --- | --- |
+| 1. Private codename | `commit-msg` hook and the `private codenames` push job | Fails when a codename appears in a commit message, an added line or a file name, ignoring ASCII case. |
+| 2. `Closes` instead of `Refs` | `commit-msg` hook and the `commit messages` push job | Fails on `Closes`, `Fixes` or `Resolves` in any tense followed by `MME-1234`, `#1234`, `owner/repo#1234` or a Linear issue URL, and on one of those words alone on a line (`Closed`, `Fixes:`). Write `Refs MME-1234`. |
+| 4. Production code without a test | `tests accompany production code` push job | Prints `REVIEW REQUIRED` when `crates/*/src` or `src/` changed and no test did. It never fails the push and it never stays silent. |
+| 5. Linear search inside a loop over the same collection | `semgrep rules` push job | Advisory Semgrep rule for Rust and PHP, in `.semgrep/`. |
+
+Rules 3 and 6 are not implemented: no review comment was found to base them on.
+
+**The codename list is not in this repository.** Rule 1 reads the Linear scrub map: `$MOLLY_SCRUB_MAP`, else `~/.config/molly/linear-scrub.json`, the same file the tracker reads. The check prints which entry matched by number and never prints the word. A file path that holds a codename is withheld too: the finding names the entry number in place of the path. Tests in `tests/Gates` check this for a file name, a nested path, file content and a commit message, run directly and through the Lefthook job. Other tools in the push (Pint, Semgrep, cargo) print the paths they report, so a file whose name holds a codename can still show up in their output. A missing list fails the check, because passing without one would hide a leak. If you have no list, point `MOLLY_SCRUB_MAP` at a file that contains `{}`: that is a choice to skip the check, and the output says it checked zero names.
+
+**Rule 2 is a message check, not a Semgrep rule.** It cannot tell whether a slice is partial, so it refuses every closing keyword. For the final slice of a ticket, a person sets `MOLLY_FINAL_SLICE=MME-1234` for that commit or push, which allows that ticket only. Check a pull request body before you submit it:
+
+```bash
+python3 bin/molly-gate-checks refs --text-file pr-body.md
+```
+
+Run the checks by hand:
+
+```bash
+bin/molly-semgrep                                   # semgrep test .semgrep/, then scan the repository
+python3 bin/molly-gate-checks refs --range origin/main..HEAD
+python3 bin/molly-gate-checks codename --range origin/main..HEAD
+python3 bin/molly-gate-checks tests --range origin/main..HEAD
+python3 -m unittest discover -s tests/Gates -p 'test_*.py'
+```
+
+`semgrep test .semgrep/` runs the positive and negative fixtures next to each rule (`# ruleid:` lines must match, `# ok:` lines must not). The scan excludes `.semgrep`, `target` and `vendor`. The Python tests use a made-up codename and a temporary Git repository, and they unset the `GIT_*` variables so a hook cannot leak into them.
+
+The Semgrep rule is a heuristic. It sees a search of the same name that the loop iterates, and it misses a search hidden behind a helper or a closure. A finding means "look at this"; if the collection is small and capped, say so in a comment.
 
 ### Why there was no pre-push hook
 
