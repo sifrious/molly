@@ -1,7 +1,7 @@
 //! Just-in-time context packs for agent adapters, ported from
 //! `src/Knowledge/ContextPack.php`. A pack is not raw graph storage.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The schema name every pack carries.
 pub const SCHEMA: &str = "molly.context_pack.v1";
@@ -28,7 +28,10 @@ impl ContextPack {
         reason: &str,
     ) -> Result<Self, String> {
         if !["advisory", "empty", "unavailable"].contains(&status) {
-            return Err("CONTEXT_PACK_STATUS_INVALID: status must be advisory, empty, or unavailable.".to_string());
+            return Err(
+                "CONTEXT_PACK_STATUS_INVALID: status must be advisory, empty, or unavailable."
+                    .to_string(),
+            );
         }
         Ok(ContextPack {
             status: status.to_string(),
@@ -45,16 +48,26 @@ impl ContextPack {
     /// `selection_reason`, `nodes`, `edges`, `sources`, in that order, copied from the item)
     /// and `reason`.
     pub fn to_value(&self) -> Value {
-        let concepts = self.items.iter().map(|item| item["concept"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
-        let neighborhoods = self.items.iter().map(|item| json!({
-            "concept": item["concept"].as_str().unwrap_or_default(),
-            "matched": item["matched"],
-            "truncated": item["truncated"],
-            "selection_reason": item["selection_reason"],
-            "nodes": item["nodes"],
-            "edges": item["edges"],
-            "sources": item["sources"],
-        })).collect::<Vec<_>>();
+        let concepts = self
+            .items
+            .iter()
+            .map(|item| item["concept"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>();
+        let neighborhoods = self
+            .items
+            .iter()
+            .map(|item| {
+                json!({
+                    "concept": item["concept"].as_str().unwrap_or_default(),
+                    "matched": item["matched"],
+                    "truncated": item["truncated"],
+                    "selection_reason": item["selection_reason"],
+                    "nodes": item["nodes"],
+                    "edges": item["edges"],
+                    "sources": item["sources"],
+                })
+            })
+            .collect::<Vec<_>>();
         json!({
             "schema": SCHEMA,
             "status": self.status,
