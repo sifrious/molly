@@ -216,3 +216,49 @@ fn an_object_with_many_keys_decodes_quickly_and_keeps_php_duplicate_semantics() 
     assert_eq!(keys, ["b", "a", "1", "01"]);
     assert_eq!(array.get(&Key::Str("b".into())), Some(&Value::Int(3)));
 }
+
+/// PHP charges 2 more parser-stack slots for an array or object that already holds an
+/// earlier element or member. Each row is (opener, middle value, closer, the largest nesting
+/// php84 8.4.23 accepts at depth 2147483647); one level deeper is `Syntax error`.
+/// The numbers come from a binary search against `json_decode`.
+#[test]
+fn nesting_after_an_earlier_element_costs_more_like_php() {
+    let rows: [(&str, &str, &str, usize); 9] = [
+        ("[1,", "2", "]", 2_499),
+        ("[1,2,3,", "4", "]", 2_499),
+        ("[[],", "1", "]", 2_499),
+        (r#"[{"a":1},"#, "1", "]", 2_498),
+        (r#"{"a":1,"b":"#, "2", "}", 1_666),
+        (r#"{"a":1,"b":2,"c":"#, "3", "}", 1_666),
+        (r#"{"a":{},"b":"#, "1", "}", 1_666),
+        (r#"{"a":{},"b":"#, "{}", "}", 1_665),
+        (r#"["x",{"k":"#, "1", "}]", 1_249),
+    ];
+    for (open, middle, close, most) in rows {
+        let text = |n: usize| format!("{}{middle}{}", open.repeat(n), close.repeat(n));
+        assert!(
+            decode(&text(most), PHP_MAX_DEPTH).is_ok(),
+            "{open} x {most}"
+        );
+        assert_eq!(
+            decode(&text(most + 1), PHP_MAX_DEPTH),
+            Err(DecodeError::Syntax),
+            "{open} x {}",
+            most + 1
+        );
+    }
+}
+
+/// PHP checks for empty input before it checks the depth argument.
+#[test]
+fn empty_input_is_a_syntax_error_before_the_depth_is_checked() {
+    for depth in [0, 1, 512, PHP_MAX_DEPTH + 1] {
+        assert_eq!(decode("", depth), Err(DecodeError::Syntax), "{depth}");
+    }
+    // Whitespace is not empty: PHP reports the depth argument first.
+    assert_eq!(
+        decode(" ", PHP_MAX_DEPTH + 1),
+        Err(DecodeError::DepthTooLarge)
+    );
+    assert_eq!(decode(" ", 0), Err(DecodeError::BadDepth));
+}
