@@ -1,7 +1,9 @@
 //! PHP's value model: scalars and one ordered array type with integer or string keys.
 
+use std::collections::HashMap;
+
 /// A PHP array key. PHP turns a string such as `"12"` into the integer key 12.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
     Int(i64),
     Str(String),
@@ -49,9 +51,20 @@ pub enum Value {
 }
 
 /// A PHP array: ordered, with unique keys. Setting an existing key keeps its position.
-#[derive(Debug, Clone, PartialEq, Default)]
+///
+/// `index` maps each key to its place in `entries`, so `get` and `set` are constant time
+/// instead of a linear scan (which was quadratic when decoding an object with many keys).
+/// Every method that changes `entries` keeps `index` in step.
+#[derive(Debug, Clone, Default)]
 pub struct Array {
     entries: Vec<(Key, Value)>,
+    index: HashMap<Key, usize>,
+}
+
+impl PartialEq for Array {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
 }
 
 impl Array {
@@ -63,13 +76,12 @@ impl Array {
     /// A list: keys `0..n`.
     #[must_use]
     pub fn from_list(items: Vec<Value>) -> Self {
-        let entries = items
-            .into_iter()
-            .enumerate()
-            .map(|(index, value)| (Key::Int(i64::try_from(index).unwrap_or(i64::MAX)), value))
-            .collect();
+        let mut array = Self::new();
+        for (index, value) in items.into_iter().enumerate() {
+            array.push_new(Key::Int(i64::try_from(index).unwrap_or(i64::MAX)), value);
+        }
 
-        Self { entries }
+        array
     }
 
     #[must_use]
@@ -88,22 +100,32 @@ impl Array {
 
     #[must_use]
     pub fn get(&self, key: &Key) -> Option<&Value> {
-        self.entries
-            .iter()
-            .find(|(existing, _)| existing == key)
-            .map(|(_, value)| value)
+        self.index
+            .get(key)
+            .map(|&position| &self.entries[position].1)
     }
 
     /// `$array[$key] = $value`: replace in place, or append.
     pub fn set(&mut self, key: Key, value: Value) {
-        match self
-            .entries
-            .iter_mut()
-            .find(|(existing, _)| *existing == key)
-        {
-            Some(slot) => slot.1 = value,
-            None => self.entries.push((key, value)),
+        match self.index.get(&key) {
+            Some(&position) => self.entries[position].1 = value,
+            None => self.push_new(key, value),
         }
+    }
+
+    /// Append a key that is not present yet.
+    fn push_new(&mut self, key: Key, value: Value) {
+        self.index.insert(key.clone(), self.entries.len());
+        self.entries.push((key, value));
+    }
+
+    fn reindex(&mut self) {
+        self.index = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(position, (key, _))| (key.clone(), position))
+            .collect();
     }
 
     /// `array_is_list`: the keys are `0, 1, 2, ...` in order. An empty array is a list.
@@ -129,17 +151,17 @@ impl Array {
                 .as_bytes()
                 .cmp(right.0.to_text().as_bytes())
         });
+        self.reindex();
     }
 
     /// Apply `change` to every value, keeping the keys (`array_map` on one array).
     #[must_use]
     pub fn map_values(&self, mut change: impl FnMut(&Value) -> Value) -> Array {
-        Array {
-            entries: self
-                .entries
-                .iter()
-                .map(|(key, value)| (key.clone(), change(value)))
-                .collect(),
+        let mut array = Array::new();
+        for (key, value) in &self.entries {
+            array.push_new(key.clone(), change(value));
         }
+
+        array
     }
 }

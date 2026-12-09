@@ -1,7 +1,7 @@
 //! The cases from the QA comments on #194 and #195, stated outright. `goldens.rs` checks
 //! the same inputs against PHP's own output; these keep them readable.
 
-use molly_phpjson::{Array, Key, Options, Value, decode, encode, key_from_str};
+use molly_phpjson::{Array, DecodeError, Key, Options, Value, decode, encode, key_from_str};
 
 fn plain(input: &str) -> String {
     encode(&decode(input, 512).expect("decodes"), Options::default()).expect("encodes")
@@ -108,4 +108,111 @@ fn setting_an_existing_key_keeps_its_place_and_is_assoc_follows_php() {
 
     assert!(!Array::new().is_assoc(), "an empty array is not assoc");
     assert!(!Array::from_list(vec![Value::Null]).is_assoc());
+}
+
+fn nested_arrays(n: usize) -> String {
+    format!("{}{}", "[".repeat(n), "]".repeat(n))
+}
+
+fn nested_objects(n: usize) -> String {
+    format!("{}1{}", "{\"a\":".repeat(n), "}".repeat(n))
+}
+
+const PHP_MAX_DEPTH: usize = 2_147_483_647;
+
+/// PHP 8.4.23 accepts 4,998 nested arrays and 2,499 nested objects, and refuses one more
+/// with `Syntax error` (its bison parser stack).
+#[test]
+fn nesting_stops_where_php_parser_stack_stops() {
+    assert!(decode(&nested_arrays(4_998), PHP_MAX_DEPTH).is_ok());
+    assert_eq!(
+        decode(&nested_arrays(4_999), PHP_MAX_DEPTH),
+        Err(DecodeError::Syntax)
+    );
+    assert!(decode(&nested_objects(2_499), PHP_MAX_DEPTH).is_ok());
+    assert_eq!(
+        decode(&nested_objects(2_500), PHP_MAX_DEPTH),
+        Err(DecodeError::Syntax)
+    );
+    // Mixed: object and array alternate, 1,666 pairs (cost 6 each).
+    let mixed = |n: usize| format!("{}1{}", "{\"a\":[".repeat(n), "]}".repeat(n));
+    assert!(decode(&mixed(1_666), PHP_MAX_DEPTH).is_ok());
+    assert_eq!(
+        decode(&mixed(1_667), PHP_MAX_DEPTH),
+        Err(DecodeError::Syntax)
+    );
+}
+
+/// The caller's `depth` still applies below the parser stack limit.
+#[test]
+fn the_depth_argument_still_limits_nesting() {
+    assert!(decode(&nested_arrays(511), 512).is_ok());
+    assert_eq!(decode(&nested_arrays(512), 512), Err(DecodeError::Depth));
+    assert_eq!(decode("[]", 1), Err(DecodeError::Depth));
+}
+
+/// Very deep input is refused, not a stack overflow, even on a 2 MiB thread.
+#[test]
+fn deep_input_on_a_small_stack_is_refused() {
+    let handle = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            let arrays = decode(&nested_arrays(100_000), PHP_MAX_DEPTH);
+            let objects = decode(&nested_objects(100_000), PHP_MAX_DEPTH);
+            (arrays.err(), objects.err())
+        })
+        .expect("thread");
+    assert_eq!(
+        handle.join().expect("no stack overflow"),
+        (Some(DecodeError::Syntax), Some(DecodeError::Syntax))
+    );
+}
+
+/// `depth` must be in 1..=2147483647, as PHP's checks say.
+#[test]
+fn depth_outside_php_range_is_refused() {
+    assert_eq!(decode("1", 0), Err(DecodeError::BadDepth));
+    assert!(decode("1", PHP_MAX_DEPTH).is_ok());
+    assert_eq!(
+        decode("1", PHP_MAX_DEPTH + 1),
+        Err(DecodeError::DepthTooLarge)
+    );
+    assert_eq!(
+        DecodeError::DepthTooLarge.to_string(),
+        "Argument #3 ($depth) must be less than 2147483647"
+    );
+}
+
+/// An object with 100,000 keys decodes in well under a second (it took 9.9 s with the
+/// linear key scan), and duplicate keys keep the first position and the last value.
+#[test]
+fn an_object_with_many_keys_decodes_quickly_and_keeps_php_duplicate_semantics() {
+    let n = 100_000;
+    let text = format!(
+        "{{{}}}",
+        (0..n)
+            .map(|i| format!("\"k{i}\":{i}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let started = std::time::Instant::now();
+    let value = decode(&text, 512).expect("decodes");
+    let elapsed = started.elapsed();
+    let Value::Array(array) = &value else {
+        panic!("object");
+    };
+    assert_eq!(array.len(), n);
+    assert_eq!(
+        array.get(&Key::Str("k99999".into())),
+        Some(&Value::Int(99_999))
+    );
+    assert!(elapsed.as_secs_f64() < 2.0, "took {elapsed:?}");
+
+    let duplicates = decode(r#"{"b":1,"a":2,"b":3,"1":4,"01":5}"#, 512).expect("decodes");
+    let Value::Array(array) = duplicates else {
+        panic!("object");
+    };
+    let keys: Vec<String> = array.iter().map(|(key, _)| key.to_text()).collect();
+    assert_eq!(keys, ["b", "a", "1", "01"]);
+    assert_eq!(array.get(&Key::Str("b".into())), Some(&Value::Int(3)));
 }
