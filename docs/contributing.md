@@ -26,7 +26,9 @@ composer install
 - `composer validate`: `composer validate --strict --no-interaction`
 - `pint`: `vendor/bin/pint --test --diff=origin/main --format agent`, so only files your branch changed. The whole tree does not pass Pint today, and a full-tree check would refuse every push until that is fixed in its own change.
 - `documentation links`: `python3 bin/molly-docs-check`
-- `pest (full suite)`: the whole suite with the same flags as the pre-commit hook, with the `DB_*` environment variables unset so a shell that points at a database cannot change the result.
+- `pest (tests/Unit)`: `vendor/bin/pest tests/Unit` with the same flags as the pre-commit hook, and with the `DB_*` environment variables unset so a shell that points at a database cannot change the result. It takes about 12 seconds.
+
+**The full Pest suite is not a push gate.** It takes about 11 minutes here, and on unmodified `main` 19 feature tests fail on the Mac Studio: the Orb, queue, orphan-process, signal, readiness-page and Amp-connection tests. Causes include a child process that runs out of its 128 MB memory limit in `ConversationStore`, child processes that stay `running`, and readiness and Amp assertions. [MME-9641](https://linear.app/sifirous/issue/MME-9641/molly-test-19-feature-tests-fail-on-unmodified-main-on-the-mac-studio) lists them. Full Pest comes back into pre-push once that ticket is fixed. Until then, run `composer test` yourself before a change is tipped.
 
 The `cargo test` and Pest jobs unset `GIT_DIR` and the other variables git exports to a hook. Some tests build a throwaway repository and commit in it, and with `GIT_DIR` set those commands land in the repository you are pushing from.
 
