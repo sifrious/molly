@@ -7,6 +7,7 @@ pub mod citation;
 pub mod composer_lock;
 pub mod context_pack;
 pub mod graph_cache;
+pub mod graph_cache_entry;
 pub mod graph_manifest;
 pub mod graph_query;
 pub mod graph_result;

@@ -6,4 +6,6 @@
 pub mod connections_input;
 pub mod guide_input;
 pub mod knowledge_input;
+pub mod plan_input;
 pub mod tool_descriptors;
+pub mod verify_input;
