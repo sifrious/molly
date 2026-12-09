@@ -477,6 +477,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
+name = "molly-bloom"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "molly-complexity"
 version = "0.1.0"
 dependencies = [
@@ -504,6 +511,13 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "molly-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
