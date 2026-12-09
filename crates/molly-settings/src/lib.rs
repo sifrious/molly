@@ -7,5 +7,8 @@
 mod settings;
 mod store_path;
 
-pub use settings::{SCHEMA_VERSION, defaults, from_overrides, merge};
+pub use settings::{
+    SCHEMA_VERSION, SettingsError, defaults, from_overrides, from_overrides_text, merge, to_json,
+    to_pretty_json,
+};
 pub use store_path::{HomeEnv, settings_home, settings_path};
