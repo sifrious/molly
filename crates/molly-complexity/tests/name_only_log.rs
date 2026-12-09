@@ -112,3 +112,67 @@ fn php_case_8() {
         }
     );
 }
+
+/// The straightforward quadratic version, as the reference for the large-log test.
+fn naive(output: &str) -> LogAggregate {
+    let mut commits = 0;
+    let mut marker = String::new();
+    let mut per_file: Vec<FileTouches> = Vec::new();
+    for raw in output.split('\n') {
+        let line = raw.trim_end_matches('\r');
+        if raw.is_empty() || line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('@') {
+            commits += 1;
+            marker = rest.to_string();
+            continue;
+        }
+        let at = match per_file.iter().position(|f| f.path == line) {
+            Some(at) => at,
+            None => {
+                per_file.push(FileTouches {
+                    path: line.to_string(),
+                    touches: 0,
+                    authors: Vec::new(),
+                });
+                per_file.len() - 1
+            }
+        };
+        per_file[at].touches += 1;
+        if !per_file[at].authors.contains(&marker) {
+            per_file[at].authors.push(marker.clone());
+        }
+    }
+    LogAggregate { commits, per_file }
+}
+
+/// 20,000 distinct files over 17,000 commits and 40 markers: the result matches the
+/// reference, and it stays linear. The quadratic version took 4.7 s on this size in a debug build.
+#[test]
+fn a_log_with_twenty_thousand_files_matches_the_reference_and_is_fast() {
+    let mut log = String::new();
+    let mut state = 12_345u64;
+    for commit in 0..17_000 {
+        log.push_str(&format!("@author{}\r\n", commit % 40));
+        for _ in 0..6 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            log.push_str(&format!("src/file{:05}.php\n", (state >> 40) % 20_000));
+        }
+        log.push('\n');
+    }
+
+    let started = std::time::Instant::now();
+    let fast = aggregate_name_only_log(&log);
+    let elapsed = started.elapsed();
+
+    assert_eq!(fast, naive(&log));
+    assert!(
+        fast.per_file.len() > 19_000,
+        "{} files",
+        fast.per_file.len()
+    );
+    assert!(elapsed.as_secs_f64() < 2.0, "took {elapsed:?}");
+}

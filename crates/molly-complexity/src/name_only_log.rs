@@ -5,6 +5,8 @@
 //! line is a touched path. A path that literally starts with `@` is misread as a commit, exactly
 //! like the PHP class; that ambiguity is documented, not fixed.
 
+use std::collections::{HashMap, HashSet};
+
 /// One touched path: how many commits touched it and which markers touched it, first seen first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileTouches {
@@ -23,8 +25,12 @@ pub struct LogAggregate {
 /// Aggregate name-only git log output the way PHP's `NameOnlyLogParser::aggregate` does.
 pub fn aggregate_name_only_log(output: &str) -> LogAggregate {
     let mut commits = 0usize;
-    let mut marker = String::new();
+    let mut marker = "";
     let mut per_file: Vec<FileTouches> = Vec::new();
+    // Hash lookups keep this linear in the log size (PHP's arrays are hash maps too);
+    // `per_file` stays the first-seen order.
+    let mut index_of: HashMap<&str, usize> = HashMap::new();
+    let mut seen_authors: HashSet<(usize, &str)> = HashSet::new();
 
     for raw_line in output.split('\n') {
         if raw_line.is_empty() {
@@ -36,24 +42,20 @@ pub fn aggregate_name_only_log(output: &str) -> LogAggregate {
         }
         if let Some(rest) = line.strip_prefix('@') {
             commits += 1;
-            marker = rest.to_string();
+            marker = rest;
         } else {
-            let path = line.to_string();
-            let idx = match per_file.iter().position(|f| f.path == path) {
-                Some(i) => i,
-                None => {
-                    per_file.push(FileTouches {
-                        path: path.clone(),
-                        touches: 0,
-                        authors: Vec::new(),
-                    });
-                    per_file.len() - 1
-                }
-            };
+            let idx = *index_of.entry(line).or_insert_with(|| {
+                per_file.push(FileTouches {
+                    path: line.to_string(),
+                    touches: 0,
+                    authors: Vec::new(),
+                });
+                per_file.len() - 1
+            });
             let file = &mut per_file[idx];
             file.touches += 1;
-            if !file.authors.contains(&marker) {
-                file.authors.push(marker.clone());
+            if seen_authors.insert((idx, marker)) {
+                file.authors.push(marker.to_string());
             }
         }
     }
