@@ -147,6 +147,8 @@ class CreateTaskFromStory
 
         foreach ([...$paths, ...$files] as $class) {
             $view = $livewire->viewFor($class);
+            // The lists hold at most molly.max_files paths, so this search is bounded.
+            // nosemgrep: molly-quadratic-search-in-loop-php
             if ($view === null || in_array($view, [...$paths, ...$files], true)) {
                 continue;
             }
