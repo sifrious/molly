@@ -590,6 +590,26 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     store.save_state(&mut state).map_err(io("state"))?;
 
     let redactor = Redactor::new(&[], &WorkspaceEnv::Absent);
+    let request_timeout_s = implement
+        .request_timeout_s
+        .unwrap_or(DEFAULT_REQUEST_TIMEOUT_S);
+    let keep_alive = implement.keep_alive;
+    if implement.warmup == Some(true) {
+        let warmup_started = Instant::now();
+        let result = ollama(
+            &options.ollama_url,
+            &model,
+            "",
+            request_timeout_s,
+            keep_alive,
+            true,
+        );
+        checkpoint(
+            &mut log,
+            "model.warmup",
+            json!({"model": model, "ok": result.is_ok(), "request_ms": elapsed_ms(warmup_started), "keep_alive": keep_alive}),
+        )?;
+    }
     let mut requests: Vec<Value> = Vec::new();
     let mut verdict = json!({"outcome": "NOT_RUN", "blockers": ["no_attempt"]});
     let mut failure: Option<String> = None;
@@ -673,7 +693,14 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 )?;
                 let request_started = Instant::now();
                 let mut receipt = json!({"key": key, "attempt": attempts, "stage": stage, "model": model, "prompt_sha256": prompt_sha, "epoch": epoch});
-                match ollama(&options.ollama_url, &model, &text) {
+                match ollama(
+                    &options.ollama_url,
+                    &model,
+                    &text,
+                    request_timeout_s,
+                    keep_alive,
+                    false,
+                ) {
                     Ok(reply) => {
                         receipt["response"] = reply["response"].clone();
                         receipt["prompt_tokens"] = reply["prompt_eval_count"].clone();
@@ -1151,13 +1178,38 @@ pub fn check_local_model_url(url: &str) -> Result<(), RunError> {
     }
 }
 
-fn ollama(url: &str, model: &str, prompt: &str) -> Result<Value, String> {
+/// Default seconds allowed for one model request, when the stage sets no
+/// `request_timeout_s`.
+pub const DEFAULT_REQUEST_TIMEOUT_S: u64 = 600;
+
+/// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the
+/// workflow sets it, so Ollama's own default applies otherwise.
+fn generate_body(model: &str, prompt: &str, keep_alive: Option<i64>, warmup: bool) -> Value {
+    let mut body =
+        json!({"model": model, "prompt": prompt, "stream": false, "options": {"temperature": 0}});
+    if warmup {
+        body["options"]["num_predict"] = json!(1);
+    }
+    if let Some(keep_alive) = keep_alive {
+        body["keep_alive"] = json!(keep_alive);
+    }
+    body
+}
+
+fn ollama(
+    url: &str,
+    model: &str,
+    prompt: &str,
+    timeout_s: u64,
+    keep_alive: Option<i64>,
+    warmup: bool,
+) -> Result<Value, String> {
     check_local_model_url(url).map_err(|error| error.to_string())?;
     let agent = ureq::AgentBuilder::new().redirects(0).build();
     let response = agent
         .post(&format!("{url}/api/generate"))
-        .timeout(std::time::Duration::from_secs(600))
-        .send_json(json!({"model": model, "prompt": prompt, "stream": false, "options": {"temperature": 0}}))
+        .timeout(std::time::Duration::from_secs(timeout_s))
+        .send_json(generate_body(model, prompt, keep_alive, warmup))
         .map_err(|error| error.to_string())?;
 
     response
@@ -1238,5 +1290,29 @@ mod local_only_tests {
         ] {
             assert!(check_local_model_url(bad).is_err(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod generate_body_tests {
+    use super::generate_body;
+    use serde_json::json;
+
+    #[test]
+    fn keep_alive_is_sent_only_when_the_workflow_sets_it() {
+        let plain = generate_body("m", "p", None, false);
+        assert!(plain.get("keep_alive").is_none());
+        assert_eq!(plain["options"], json!({"temperature": 0}));
+
+        let pinned = generate_body("m", "p", Some(-1), false);
+        assert_eq!(pinned["keep_alive"], json!(-1));
+    }
+
+    #[test]
+    fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
+        let warm = generate_body("m", "", Some(-1), true);
+        assert_eq!(warm["prompt"], json!(""));
+        assert_eq!(warm["options"]["num_predict"], json!(1));
+        assert_eq!(warm["keep_alive"], json!(-1));
     }
 }

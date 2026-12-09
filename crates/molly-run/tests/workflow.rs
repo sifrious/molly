@@ -290,3 +290,52 @@ fn a_whitespace_only_retry_to_is_refused_with_the_value_as_written() {
         "the original whitespace should stay visible in the error: {message}"
     );
 }
+
+fn with_implement_keys(keys: &str) -> String {
+    workflow_text().replace("max_attempts: 2 }", &format!("max_attempts: 2, {keys} }}"))
+}
+
+#[test]
+fn request_limits_on_the_implement_stage_load() {
+    let workflow = load_workflow(
+        with_implement_keys("request_timeout_s: 1800, keep_alive: -1, warmup: true").as_bytes(),
+    )
+    .expect("loads");
+    let stage = workflow.stage("agent.patch").expect("agent.patch");
+
+    assert_eq!(stage.request_timeout_s, Some(1800));
+    assert_eq!(stage.keep_alive, Some(-1));
+    assert_eq!(stage.warmup, Some(true));
+}
+
+#[test]
+fn a_workflow_without_request_limits_leaves_them_unset() {
+    let workflow = load_workflow(workflow_text().as_bytes()).expect("loads");
+    let stage = workflow.stage("agent.patch").expect("agent.patch");
+
+    assert_eq!(stage.request_timeout_s, None);
+    assert_eq!(stage.keep_alive, None);
+    assert_eq!(stage.warmup, None);
+}
+
+#[test]
+fn a_zero_request_timeout_is_refused() {
+    let error = refused(&with_implement_keys("request_timeout_s: 0"));
+
+    assert!(
+        error
+            .to_string()
+            .contains("request_timeout_s must be at least 1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_keep_alive_below_minus_one_is_refused() {
+    let error = refused(&with_implement_keys("keep_alive: -2"));
+
+    assert!(
+        error.to_string().contains("keep_alive must be -1"),
+        "{error}"
+    );
+}
