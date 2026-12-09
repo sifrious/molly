@@ -35,6 +35,7 @@ pub fn canonical_json(value: &Value) -> Result<String, EncodeError> {
         &ordered(value),
         Options {
             preserve_zero_fraction: true,
+            ..Options::default()
         },
     )
 }
