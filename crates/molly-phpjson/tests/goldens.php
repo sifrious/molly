@@ -3,11 +3,13 @@
 // Regenerates tests/goldens.tsv from PHP itself:
 //   php crates/molly-phpjson/tests/goldens.php > crates/molly-phpjson/tests/goldens.tsv
 //
-// Each line is: input TAB depth TAB plain TAB preserved
+// Each line is: input TAB depth TAB plain TAB preserved TAB escaped TAB pretty
 //   input     the JSON text, with \, TAB, CR and LF written as \\, \t, \r, \n
 //   depth     the depth given to json_decode
 //   plain     json_encode(json_decode(input, true, depth), UNESCAPED_SLASHES|UNESCAPED_UNICODE)
 //   preserved the same with JSON_PRESERVE_ZERO_FRACTION
+//   escaped   json_encode(..., UNESCAPED_SLASHES): non-ASCII is escaped (the settings flags)
+//   pretty    json_encode(..., PRETTY_PRINT|UNESCAPED_SLASHES): what SettingsStore writes
 // A failure prints ERR:decode or ERR:encode instead.
 
 function escape(string $text): string
@@ -15,7 +17,7 @@ function escape(string $text): string
     return strtr($text, ['\\' => '\\\\', "\t" => '\\t', "\r" => '\\r', "\n" => '\\n']);
 }
 
-function run(string $input, int $depth, int $extra): string
+function run(string $input, int $depth, int $flags): string
 {
     try {
         $value = json_decode($input, true, $depth, JSON_THROW_ON_ERROR);
@@ -25,7 +27,7 @@ function run(string $input, int $depth, int $extra): string
         return 'ERR:decode';
     }
     try {
-        return escape(json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | $extra));
+        return escape(json_encode($value, JSON_THROW_ON_ERROR | $flags));
     } catch (JsonException) {
         return 'ERR:encode';
     }
@@ -70,6 +72,15 @@ foreach ([
     '"\\ud800\\u0041"', '"\\ud83d\\ude00"', '"\\u0000"', '{"\\u0000a":1}', '{"":1}', '{"a":1,"a":2}',
     '{"0":1,"0":2}', '[1]x', ' [1] ', "\t\n\r [1]\n", "\u{feff}[1]", '"\\/"', '"/"', '"\\u2028"', "\"\u{2028}\"",
     "\"\u{2029}\"", '"\\u007f"', '"\\u001f"', '"\\b\\f\\n\\r\\t"', '"é"', '"\\u00e9"', '"😀"', '"\\"\\\\"',
+] as $text) {
+    $add($text);
+}
+
+// Unicode and pretty printing.
+foreach ([
+    '"日本語"', '"\\u65e5\\u672c"', '"\\ud83d\\ude00 x"', '{"😀":"é"}', "[\"\u{7f}\"]", '"a\\u0000b"',
+    '{"a":[1,{"b":[]},{}],"c":{"d":[[]]}}', '[[],{},[[]],{"a":{}}]', '{"k":"v/w"}', '[1,[2,[3]]]', '{"a":1,"b":[true,null]}',
+    '"\\u00e9\\u2028"', '"ÿ￿"',
 ] as $text) {
     $add($text);
 }
@@ -146,5 +157,7 @@ for ($i = 0; $i < 1500; $i++) {
 }
 
 foreach ($inputs as [$text, $depth]) {
-    echo escape($text), "\t", $depth, "\t", run($text, $depth, 0), "\t", run($text, $depth, JSON_PRESERVE_ZERO_FRACTION), "\n";
+    $base = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+    echo escape($text), "\t", $depth, "\t", run($text, $depth, $base), "\t", run($text, $depth, $base | JSON_PRESERVE_ZERO_FRACTION),
+    "\t", run($text, $depth, JSON_UNESCAPED_SLASHES), "\t", run($text, $depth, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
 }

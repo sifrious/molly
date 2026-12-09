@@ -23,17 +23,12 @@ fn unescape(text: &str) -> String {
     out
 }
 
-fn rust(input: &str, depth: usize, preserve_zero_fraction: bool) -> String {
+fn rust(input: &str, depth: usize, options: Options) -> String {
     let value = match decode(input, depth) {
         Ok(value) => value,
         Err(_) => return "ERR:decode".to_owned(),
     };
-    match encode(
-        &value,
-        Options {
-            preserve_zero_fraction,
-        },
-    ) {
+    match encode(&value, options) {
         Ok(text) => text
             .replace('\\', "\\\\")
             .replace('\t', "\\t")
@@ -54,16 +49,45 @@ fn rust_matches_php_on_every_golden() {
 
     for line in goldens.lines() {
         let fields: Vec<&str> = line.split('\t').collect();
-        assert_eq!(fields.len(), 4, "malformed golden line: {line:?}");
+        assert_eq!(fields.len(), 6, "malformed golden line: {line:?}");
         let input = unescape(fields[0]);
         let depth: usize = fields[1].parse().expect("depth");
 
-        for (preserve, expected) in [(false, fields[2]), (true, fields[3])] {
+        let plain = Options::default();
+        let cases = [
+            ("plain", plain, fields[2]),
+            (
+                "preserved",
+                Options {
+                    preserve_zero_fraction: true,
+                    ..plain
+                },
+                fields[3],
+            ),
+            (
+                "escaped",
+                Options {
+                    escape_unicode: true,
+                    ..plain
+                },
+                fields[4],
+            ),
+            (
+                "pretty",
+                Options {
+                    escape_unicode: true,
+                    pretty_print: true,
+                    ..plain
+                },
+                fields[5],
+            ),
+        ];
+        for (name, options, expected) in cases {
             checked += 1;
-            let actual = rust(&input, depth, preserve);
+            let actual = rust(&input, depth, options);
             if actual != expected {
                 failures.push(format!(
-                    "input {:?} depth {depth} preserve {preserve}\n  php:  {expected}\n  rust: {actual}",
+                    "input {:?} depth {depth} {name}\n  php:  {expected}\n  rust: {actual}",
                     fields[0]
                 ));
             }

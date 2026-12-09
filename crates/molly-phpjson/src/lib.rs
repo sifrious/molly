@@ -6,9 +6,9 @@
 //!
 //! [`Value`] is shaped like a PHP value. [`Array`] is an ordered map with integer or string
 //! keys, as in PHP. [`decode`] turns the text into those values and [`encode`] prints them
-//! with `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE` and, optionally,
-//! `JSON_PRESERVE_ZERO_FRACTION`. The expected output in `tests/goldens.tsv` comes from PHP
-//! itself: `tests/goldens.php` regenerates it.
+//! with `JSON_UNESCAPED_SLASHES` and, through [`Options`], `JSON_UNESCAPED_UNICODE` (the
+//! default here), `JSON_PRESERVE_ZERO_FRACTION` and `JSON_PRETTY_PRINT`. The expected output
+//! in `tests/goldens.tsv` comes from PHP itself: `tests/goldens.php` regenerates it.
 
 mod array;
 mod decode;
