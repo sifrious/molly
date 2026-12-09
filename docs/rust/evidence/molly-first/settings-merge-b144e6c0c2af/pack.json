@@ -1,0 +1,157 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-settings/src/settings.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+      "sha256": "ca93cefdc8092acecd04283ce400fed081ba8c9371919cc6b206a719f0696426",
+      "bytes": 731
+    },
+    {
+      "path": "tests/Feature/CommitReviewTest.php",
+      "reason": "protected test that references `merge`",
+      "revision": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+      "sha256": "5c454b7459850272d27b8a8782455f72e556377e8b1532bd79ae214db5a2b14f",
+      "bytes": 8195
+    },
+    {
+      "path": "tests/Feature/GraphBootstrapTest.php",
+      "reason": "protected test that references `merge`",
+      "revision": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+      "sha256": "3d779bb0571bf323e7aed12edc83496e46acf5a930c885c0b653c15703dddc4d",
+      "bytes": 13100
+    },
+    {
+      "path": "tests/Feature/HandoffTest.php",
+      "reason": "protected test that references `merge`",
+      "revision": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+      "sha256": "d73e3f4e06b5d7abf3636c70d9fdfc72b86814f44a5c2b9ebf15f6b5ba133f37",
+      "bytes": 7191
+    },
+    {
+      "path": "tests/Feature/MollySettingsTest.php",
+      "reason": "protected test that references `defaults`",
+      "revision": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+      "sha256": "f1a0eb096ca932eda3881bd1653c38cd4e4556eab42317854d8e8b03d5345590",
+      "bytes": 3422
+    }
+  ],
+  "dropped": [
+    {
+      "path": "tests/Feature/Hardware/InspectHardwareTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2415
+    },
+    {
+      "path": "tests/Feature/HumanDecisionTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2498
+    },
+    {
+      "path": "tests/Feature/LessonCommandTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4408
+    },
+    {
+      "path": "tests/Feature/McpToolsTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4433
+    },
+    {
+      "path": "tests/Feature/ModelMemoryTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 3125
+    },
+    {
+      "path": "tests/Feature/PlanningGuideTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1081
+    },
+    {
+      "path": "tests/Feature/ProjectGraphTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2737
+    },
+    {
+      "path": "tests/Feature/RecordPullRequestLifecycleTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2038
+    },
+    {
+      "path": "tests/Feature/RustCoreBridgeTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2307
+    },
+    {
+      "path": "tests/Feature/SeamCoverageTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 14395
+    },
+    {
+      "path": "tests/Feature/TaskJournalTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 7475
+    },
+    {
+      "path": "tests/Feature/WebTasksTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4181
+    },
+    {
+      "path": "tests/Fixtures/graphs/glossary.json",
+      "reason": "over max_context_tokens",
+      "tokens": 972
+    },
+    {
+      "path": "tests/Fixtures/graphs/project.json",
+      "reason": "over max_context_tokens",
+      "tokens": 1389
+    },
+    {
+      "path": "tests/Fixtures/tui/glossary-json.txt",
+      "reason": "over max_context_tokens",
+      "tokens": 1326
+    },
+    {
+      "path": "tests/Fixtures/tui/glossary.txt",
+      "reason": "over max_context_tokens",
+      "tokens": 1211
+    },
+    {
+      "path": "tests/Unit/Actions/BootstrapProjectKnowledgeGraphsInjectionTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1581
+    },
+    {
+      "path": "tests/Unit/Contracts/ContractFixtures.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1074
+    },
+    {
+      "path": "tests/Unit/Knowledge/GraphCacheTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2463
+    },
+    {
+      "path": "tests/Unit/Knowledge/GraphManifestTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1064
+    },
+    {
+      "path": "tests/Unit/Knowledge/GraphSnapshotTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1031
+    },
+    {
+      "path": "tests/Unit/Mcp/MollyTaskContractTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1158
+    },
+    {
+      "path": "tests/Unit/ModelFit/TrustedModelCatalogueTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 3280
+    }
+  ]
+}

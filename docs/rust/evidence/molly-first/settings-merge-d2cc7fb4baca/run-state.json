@@ -1,0 +1,15 @@
+{
+  "run": "run:settings-merge-d2cc7fb4baca",
+  "attempt": "attempt:settings-merge-d2cc7fb4baca:1",
+  "lease": {
+    "lease_id": "lease:settings-merge-d2cc7fb4baca:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 76641,
+      "node": "local"
+    },
+    "ttl_ms": 10000
+  },
+  "base": "c7784f024612e9b67255931f9a224d85b479ffcb",
+  "epochs": 1
+}

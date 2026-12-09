@@ -1,0 +1,22 @@
+{"seq":0,"epoch":1,"at_ms":1796776235423,"event":"lease.acquired","data":{"lease_id":"lease:settings-merge-d2cc7fb4baca:1","epoch":1,"holder":{"pid":76641,"node":"local"},"ttl_ms":10000}}
+{"seq":1,"epoch":1,"at_ms":1796776235437,"event":"run.started","data":{"run_id":"settings-merge-d2cc7fb4baca","task_sha256":"392b61a40b5eab8d764f45955f51d156a47f38643864e6463beffca2109046a8","workflow":"m1-bug-repair","workflow_sha256":"33435a62c7583817eb84f3f08053cb34024cc079618758c036b94f15b4a3dedb","php_on_path":true}}
+{"seq":2,"epoch":1,"at_ms":1796776237021,"event":"base.frozen","data":{"base":"c7784f024612e9b67255931f9a224d85b479ffcb"}}
+{"seq":3,"epoch":1,"at_ms":1796776237672,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1796776237720,"event":"context.packed","data":{"items":5,"dropped":23}}
+{"seq":5,"epoch":1,"at_ms":1796776237730,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1796776237800,"event":"model.requested","data":{"attempt":1,"key":"51eb8b7dc3eeb650c2d42264c4b8025a53821f6d3cbfebf56988b48c9a31b1d0"}}
+{"seq":7,"epoch":1,"at_ms":1796776510079,"event":"model.receipt","data":{"attempt":1,"key":"51eb8b7dc3eeb650c2d42264c4b8025a53821f6d3cbfebf56988b48c9a31b1d0"}}
+{"seq":8,"epoch":1,"at_ms":1796776510286,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"cdac0184685680331b88d9b980a19e743456b5e84fb5d19949369b5b6c7835ba"}}
+{"seq":9,"epoch":1,"at_ms":1796776510296,"event":"verification.started","data":{"attempt":1}}
+{"seq":10,"epoch":1,"at_ms":1796776513177,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-settings --test settings_merge -- --test-threads=2 (exit 101); failing tests: php_case_7, php_case_9"]}}
+{"seq":11,"epoch":1,"at_ms":1796776513186,"event":"model.requested","data":{"attempt":2,"key":"21655b5bba27393131d02bfa5d4e81d24419d58beeddcf023848a74a02441618"}}
+{"seq":12,"epoch":1,"at_ms":1796776601544,"event":"model.receipt","data":{"attempt":2,"key":"21655b5bba27393131d02bfa5d4e81d24419d58beeddcf023848a74a02441618"}}
+{"seq":13,"epoch":1,"at_ms":1796776601634,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"b882597ff4ba87ea3d0a8f92ae5a39f5488440c4eced044d543c304de47a97c8"}}
+{"seq":14,"epoch":1,"at_ms":1796776601643,"event":"verification.started","data":{"attempt":2}}
+{"seq":15,"epoch":1,"at_ms":1796776604900,"event":"verification.verdict","data":{"attempt":2,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-settings --test settings_merge -- --test-threads=2 (exit 101); failing tests: php_case_9"]}}
+{"seq":16,"epoch":1,"at_ms":1796776604912,"event":"model.requested","data":{"attempt":3,"key":"35408086c54054759ce1162e6ce8bb9fb6d60f9df894b5aa354aeba0aa812ed7"}}
+{"seq":17,"epoch":1,"at_ms":1796776865870,"event":"model.receipt","data":{"attempt":3,"key":"35408086c54054759ce1162e6ce8bb9fb6d60f9df894b5aa354aeba0aa812ed7"}}
+{"seq":18,"epoch":1,"at_ms":1796776866071,"event":"patch.applied","data":{"attempt":3,"diff_sha256":"cf54795dcede7b7e5e68bfb8ec0c806c9eebe0bb7c032fa379cc052c8909e934"}}
+{"seq":19,"epoch":1,"at_ms":1796776866082,"event":"verification.started","data":{"attempt":3}}
+{"seq":20,"epoch":1,"at_ms":1796776868763,"event":"verification.verdict","data":{"attempt":3,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-settings --test settings_merge -- --test-threads=2 (exit 101)"]}}
+{"seq":21,"epoch":1,"at_ms":1796776868772,"event":"run.concluded","data":{"outcome":"FAIL","attempts":3,"failed_attempts":3,"prompt_tokens":30415,"completion_tokens":29683,"wall_ms":633415,"epoch":1,"finalized":false}}

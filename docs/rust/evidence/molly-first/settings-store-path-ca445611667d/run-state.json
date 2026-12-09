@@ -1,0 +1,15 @@
+{
+  "run": "run:settings-store-path-ca445611667d",
+  "attempt": "attempt:settings-store-path-ca445611667d:1",
+  "lease": {
+    "lease_id": "lease:settings-store-path-ca445611667d:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 66899,
+      "node": "local"
+    },
+    "ttl_ms": 10000
+  },
+  "base": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+  "epochs": 1
+}
