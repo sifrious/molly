@@ -147,6 +147,61 @@ fn warmup_sends_one_extra_request_before_the_first_attempt_and_records_it() {
     assert!(!events(&plain_evidence).contains("model.warmup"));
 }
 
+/// A server that answers every request with `404 model not found`, like Ollama for an
+/// uninstalled tag. Returns its URL and a counter of requests.
+fn missing_model_server() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            counter.fetch_add(1, Ordering::SeqCst);
+            let payload = json!({"error": "model not found"}).to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+        }
+    });
+    (url, hits)
+}
+
+#[test]
+fn a_failed_warmup_stops_the_run_before_the_first_attempt() {
+    let (url, hits) = missing_model_server();
+    let workflow = workflow_with_warmup("warmup-failed");
+    let (code, summary, evidence) = run_with_workflow(&url, "warmup-failed", &workflow);
+
+    assert_eq!(code, 3, "{summary}");
+    assert_eq!(summary["verdict"], "NOT_RUN");
+    assert_eq!(summary["attempts"], 0);
+    assert_eq!(summary["model_requests"], 0);
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "only the warm-up was sent");
+    assert!(events(&evidence).contains("\"ok\":false"));
+    let verdict = read_json(
+        &PathBuf::from(summary["evidence"].as_str().expect("evidence")).join("verdict.json"),
+    );
+    let blockers = verdict["blockers"].to_string();
+    assert!(blockers.contains("warmup_failed"), "{blockers}");
+    assert!(blockers.contains("local_model_unavailable"), "{blockers}");
+}
+
 fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).expect("read")).expect("json")
 }
