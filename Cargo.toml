@@ -10,6 +10,7 @@ members = [
     "crates/molly-phpjson",
     "crates/molly-redaction",
     "crates/molly-run",
+    "crates/molly-settings",
     "crates/molly-verify",
 ]
 # Fixture repos are standalone crates copied into temporary repos, never built here.
@@ -27,6 +28,7 @@ rust-version = "1.85"
 molly-complexity = { path = "crates/molly-complexity" }
 molly-redaction = { path = "crates/molly-redaction" }
 molly-run = { path = "crates/molly-run" }
+molly-settings = { path = "crates/molly-settings" }
 molly-verify = { path = "crates/molly-verify" }
 base64 = "0.23"
 jsonschema = { version = "0.64", default-features = false }
