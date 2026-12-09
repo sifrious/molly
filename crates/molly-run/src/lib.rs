@@ -270,6 +270,14 @@ pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, 
     (pack, dropped)
 }
 
+/// Add `blocker` to a verdict's blockers, creating the list when it is missing.
+fn add_blocker(verdict: &mut Value, blocker: &str) {
+    match verdict["blockers"].as_array_mut() {
+        Some(list) => list.push(json!(blocker)),
+        None => verdict["blockers"] = json!([blocker]),
+    }
+}
+
 fn prompt(task: &Task, pack: &[PackItem], failure: Option<&str>) -> String {
     let target = &task.authorized_files[0];
     let mut text = format!(
@@ -589,6 +597,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let total_attempts = max_implement + repair_attempts;
     let mut attempts = 0;
     let mut last_diff = String::new();
+    let mut last_prompt_sha: Option<String> = None;
     let mut verify_receipts: Vec<Value> = Vec::new();
 
     while attempts < total_attempts {
@@ -600,6 +609,18 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         };
         let text = prompt(&task, &pack, failure.as_deref());
         let prompt_sha = sha256_hex(text.as_bytes());
+        // Deterministic decoding answers an unchanged prompt the same way: stop instead.
+        if stage == "repair" && feedback::no_progress(last_prompt_sha.as_deref(), &prompt_sha) {
+            checkpoint(
+                &mut log,
+                "repair.no_progress",
+                json!({"attempt": attempts, "reason": "unchanged_prompt"}),
+            )?;
+            attempts -= 1;
+            add_blocker(&mut verdict, "repair_no_progress");
+            break;
+        }
+        last_prompt_sha = Some(prompt_sha.clone());
         let command = Step::ModelRequest {
             attempt: attempts,
             stage: stage.to_owned(),
@@ -709,6 +730,23 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             .map_err(io("write candidate"))?;
         let diff = git(&candidate, &["diff", &base]).map_err(io("git diff"))?;
         let diff_sha = sha256_hex(diff.as_bytes());
+        // A repair that returns the candidate that just failed is not re-verified.
+        let last_sha = sha256_hex(last_diff.as_bytes());
+        if stage == "repair"
+            && !last_diff.is_empty()
+            && feedback::no_progress(Some(&last_sha), &diff_sha)
+        {
+            record["outcome"] = json!("no_progress");
+            record["verdict"] = json!("FAIL");
+            requests.push(record);
+            checkpoint(
+                &mut log,
+                "repair.no_progress",
+                json!({"attempt": attempts, "reason": "unchanged_candidate", "diff_sha256": diff_sha}),
+            )?;
+            add_blocker(&mut verdict, "repair_no_progress");
+            break;
+        }
         checkpoint(
             &mut log,
             "patch.applied",
@@ -775,13 +813,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             break;
         }
 
-        let tail = verdict["commands"]
-            .as_array()
-            .and_then(|commands| commands.last())
-            .and_then(|command| command["stdout_tail"].as_str())
-            .unwrap_or_default()
-            .to_owned();
-        failure = Some(format!("{}\n{tail}", verdict["blockers"]));
+        failure = Some(feedback::repair_feedback(&verdict, &last_diff));
 
         if attempts >= max_implement && repair_attempts == 0 {
             break;
