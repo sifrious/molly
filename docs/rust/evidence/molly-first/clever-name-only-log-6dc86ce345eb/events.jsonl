@@ -1,0 +1,22 @@
+{"seq":0,"epoch":1,"at_ms":1796775898694,"event":"lease.acquired","data":{"lease_id":"lease:clever-name-only-log-6dc86ce345eb:1","epoch":1,"holder":{"pid":66892,"node":"local"},"ttl_ms":10000}}
+{"seq":1,"epoch":1,"at_ms":1796775898710,"event":"run.started","data":{"run_id":"clever-name-only-log-6dc86ce345eb","task_sha256":"420217ab9d09d700eb1eef5c0e06ae33cb209f22a43442f5dff6da7f30d2aa4f","workflow":"m1-bug-repair","workflow_sha256":"9fcb992e5095ab38f5467a5ed7e536bd21df71000a105c51ed2f0ca77270fb7f","php_on_path":true}}
+{"seq":2,"epoch":1,"at_ms":1796775900759,"event":"base.frozen","data":{"base":"7b2303aae3e8e971813649daf85b4650e7300bbc"}}
+{"seq":3,"epoch":1,"at_ms":1796775901716,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1796775901783,"event":"context.packed","data":{"items":1,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1796775901790,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1796775901849,"event":"model.requested","data":{"attempt":1,"key":"c8c0a2668e62aa173f5c14304c5f027f386e057f4138aee96e61c9e2726db2a2"}}
+{"seq":7,"epoch":1,"at_ms":1796775907026,"event":"model.receipt","data":{"attempt":1,"key":"c8c0a2668e62aa173f5c14304c5f027f386e057f4138aee96e61c9e2726db2a2"}}
+{"seq":8,"epoch":1,"at_ms":1796775907098,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"47a596b6d3f6948c87b9601a6183bb5eb486f679a19098d39202201a4d6cedaf"}}
+{"seq":9,"epoch":1,"at_ms":1796775907107,"event":"verification.started","data":{"attempt":1}}
+{"seq":10,"epoch":1,"at_ms":1796775910459,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-complexity --test name_only_log -- --test-threads=2 (exit 101)"]}}
+{"seq":11,"epoch":1,"at_ms":1796775910470,"event":"model.requested","data":{"attempt":2,"key":"504988b41c926016212273cb982b109e5fb2dace31e835fb58b5fd77d9f6ab97"}}
+{"seq":12,"epoch":1,"at_ms":1796775961787,"event":"model.receipt","data":{"attempt":2,"key":"504988b41c926016212273cb982b109e5fb2dace31e835fb58b5fd77d9f6ab97"}}
+{"seq":13,"epoch":1,"at_ms":1796775961867,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"47a596b6d3f6948c87b9601a6183bb5eb486f679a19098d39202201a4d6cedaf"}}
+{"seq":14,"epoch":1,"at_ms":1796775961877,"event":"verification.started","data":{"attempt":2}}
+{"seq":15,"epoch":1,"at_ms":1796775965535,"event":"verification.verdict","data":{"attempt":2,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-complexity --test name_only_log -- --test-threads=2 (exit 101)"]}}
+{"seq":16,"epoch":1,"at_ms":1796775965548,"event":"model.requested","data":{"attempt":3,"key":"e1ade3365849ac886a0a52e5bd8c933210124ff312fc23a6ccfffbe155d159c9"}}
+{"seq":17,"epoch":1,"at_ms":1796775987647,"event":"model.receipt","data":{"attempt":3,"key":"e1ade3365849ac886a0a52e5bd8c933210124ff312fc23a6ccfffbe155d159c9"}}
+{"seq":18,"epoch":1,"at_ms":1796775987727,"event":"patch.applied","data":{"attempt":3,"diff_sha256":"47a596b6d3f6948c87b9601a6183bb5eb486f679a19098d39202201a4d6cedaf"}}
+{"seq":19,"epoch":1,"at_ms":1796775987736,"event":"verification.started","data":{"attempt":3}}
+{"seq":20,"epoch":1,"at_ms":1796775990845,"event":"verification.verdict","data":{"attempt":3,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-complexity --test name_only_log -- --test-threads=2 (exit 101)"]}}
+{"seq":21,"epoch":1,"at_ms":1796775990853,"event":"run.concluded","data":{"outcome":"FAIL","attempts":3,"failed_attempts":3,"prompt_tokens":2855,"completion_tokens":1344,"wall_ms":92248,"epoch":1,"finalized":false}}

@@ -1,0 +1,41 @@
+{
+  "id": "clever-name-only-log",
+  "title": "Port NameOnlyLogParser::aggregate",
+  "description": "Implement aggregate_name_only_log in crates/molly-complexity/src/name_only_log.rs (replace the todo!() body, keep the types, signature and docs; rename _output to output). It must match PHP exactly: 1) Split the input on \"\\n\" and skip empty pieces (PHP strtok skips empty tokens, so leading, trailing and repeated newlines produce nothing). 2) Remove every trailing \"\\r\" from each piece (PHP rtrim($line, \"\\r\")); if the piece is then empty, skip it. Do not trim spaces. 3) The marker starts as the empty string \"\". If the line starts with \"@\": commits += 1 and the marker becomes the rest of the line after the \"@\" (may be empty). 4) Otherwise the whole line is a path: find its FileTouches in per_file (create it at the end of per_file the first time the path is seen, touches 0, no authors), add 1 to touches, and push the current marker onto authors only if it is not already there. per_file stays in first-seen order of paths and authors stays in first-seen order of markers. A path seen before any \"@\" line gets the marker \"\". Examples from the hidden tests in crates/molly-complexity/tests/name_only_log.rs: \"\" -> commits 0, no files. \"@alice\\nsrc/a.php\\nsrc/b.php\\n\\n@bob\\nsrc/a.php\\n\" -> commits 2, [src/a.php touches 2 authors [alice, bob], src/b.php 1 [alice]]. \"@alice\\r\\nsrc/a.php\\r\\n\\r\\n@alice\\r\\nsrc/a.php\\r\\r\\n\" -> commits 2, [src/a.php 2 [alice]]. \"orphan.txt\\n@x\\n\" -> commits 1, [orphan.txt 1 [\"\"]]. \"@a\\n@b\\nf\\n\" -> commits 2, [f 1 [b]]. \"@a\\nz.txt\\nb.txt\\n@b\\nb.txt\\nz.txt\\n\" -> commits 2, [z.txt 2 [a,b], b.txt 2 [a,b]]. \"@a\\n src/x.php\\nx.php  \\n\\r\\n\" -> commits 1, [\" src/x.php\" 1 [a], \"x.php  \" 1 [a]]. No new dependencies; the crate denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "aggregate_name_only_log",
+    "LogAggregate",
+    "FileTouches"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-complexity/tests/name_only_log.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-complexity/src/name_only_log.rs"
+  ],
+  "protected": [
+    "crates/molly-complexity/tests/name_only_log.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-complexity",
+        "--test",
+        "name_only_log",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "run": "run:clever-name-only-log-580f3a9ab55c",
+  "attempt": "attempt:clever-name-only-log-580f3a9ab55c:1",
+  "lease": {
+    "lease_id": "lease:clever-name-only-log-580f3a9ab55c:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 76631,
+      "node": "local"
+    },
+    "ttl_ms": 10000
+  },
+  "base": "f5305cbe87cd523192ae3e3a1b0d01d0494cb1ae",
+  "epochs": 1
+}
