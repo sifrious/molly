@@ -4,4 +4,5 @@
 /// byte. That is a nowdoc whose closing marker is indented 12 spaces, so PHP strips 12 leading
 /// spaces from every line, and the string has no trailing newline. The `schema_metadata` row
 /// insert in `apply()` is not part of the DDL. It is empty until the port lands.
+// molly-queue: stub, not ported yet
 pub const DDL: &str = "";

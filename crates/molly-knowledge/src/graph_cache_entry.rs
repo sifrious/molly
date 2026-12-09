@@ -11,8 +11,9 @@ pub const SCHEMA_VERSION: u64 = 2;
 /// exist or cannot be read). It returns `None` (a cache miss) when:
 ///
 /// - `contents` is `None`;
-/// - the contents are not valid JSON, or decode to something that is not an object (or a JSON
-///   array, which PHP reads as an array);
+/// - the contents are not valid JSON;
+/// - the decoded JSON is a top-level scalar or null (`null`, `5`, `"str"`, `true`): a miss, and
+///   it does not throw. A top-level JSON array (`[]`) is a miss as well;
 /// - `schema_version` is not the integer 2 (the string `"2"` and `2.0` do not match, PHP uses
 ///   `!==`);
 /// - `namespace`, `package` or `exact_version` differs from the arguments (strict comparison);
@@ -31,8 +32,8 @@ pub fn read_entry(
 
 /// Mirrors the validation in `GraphCache::hydrateSnapshot`, used by `get` and `put`.
 ///
-/// The snapshot version is `graph_version_key` when present, else `exact_version`; it must be a
-/// non-empty string. The snapshot is checked as `GraphSnapshot::fromArray` does, with this
+/// The snapshot version is `graph_version_key` when present and not null, else `exact_version`
+/// (PHP `??`, so a key that is present but null also falls back); it must be a non-empty string. The snapshot is checked as `GraphSnapshot::fromArray` does, with this
 /// namespace and that version, except that `sources`, `nodes` and `edges` that are missing or not
 /// arrays become empty lists, rows that are not arrays become empty rows, and a node or edge row
 /// that has `sourceIds` but no `source_ids` uses `sourceIds` as its `source_ids`.
@@ -45,10 +46,14 @@ pub fn entry_is_valid(namespace: &str, payload: &Value) -> bool {
 ///
 /// `Ok` is the exact text written to the file: the JSON object with keys in this order
 /// `schema_version` (2), `namespace`, `package`, `exact_version`, `graph_version_key`
-/// (`snapshot.graph_version_key` when present, else `exact_version`), `built_at` (the given
-/// timestamp), `sources`, `nodes`, `edges` (from `snapshot`, missing ones are an error in PHP, so
-/// they are required here), pretty printed with 4-space indentation, `/` not escaped, non-ASCII
+/// (`snapshot.graph_version_key` when present and not null, else `exact_version`, PHP `??`),
+/// `built_at` (the given timestamp; PHP uses `gmdate('c')`, which always ends in `+00:00`, never
+/// `Z`), `sources`, `nodes`, `edges` (from `snapshot`), pretty printed with 4-space indentation, `/` not escaped, non-ASCII
 /// escaped as `\uXXXX`, and a trailing newline. Extra keys of `snapshot` are dropped.
+///
+/// A `sources`, `nodes` or `edges` key that is missing from `snapshot` is only a PHP 8 warning,
+/// and the written file has `null` for it (for example `"sources": null`); a key that is present
+/// but null, or a string, is written as is. This is not an error.
 ///
 /// `Err("KNOWLEDGE_SNAPSHOT_INVALID: Cache put rejected a malformed graph snapshot.")` when the
 /// candidate is malformed (see `entry_is_valid`).
