@@ -7,9 +7,9 @@ use Sifrious\Molly\GraphDelta\Freshness;
 final readonly class LearningPathView
 {
     /**
-     * @param list<LearningStepView> $steps
-     * @param list<string> $prerequisites
-     * @param list<string> $gaps
+     * @param  list<LearningStepView>  $steps
+     * @param  list<string>  $prerequisites
+     * @param  list<string>  $gaps
      */
     public function __construct(
         public string $id,
