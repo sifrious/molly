@@ -31,3 +31,13 @@ pub fn check_requested(installed: &str, requested: Option<&str>) -> Result<Strin
         None => Ok(installed.to_string()),
     }
 }
+
+/// Mirrors `LaravelVersion::installedMajor` for a version string that the caller already looked
+/// up (`None` when no installed version could be found). PHP throws
+/// `KNOWLEDGE_VERSION_UNKNOWN: Molly could not determine the installed Laravel major version.`
+/// when the version is not a string or has no ASCII digit run, so this returns that message as
+/// `Err`. Otherwise it is `Ok` with the first ASCII digit run, as `major_from_version` finds it.
+#[allow(unused_variables)]
+pub fn known_major(version: Option<&str>) -> Result<String, String> {
+    todo!("MME-9513: map a missing installed version to KNOWLEDGE_VERSION_UNKNOWN")
+}

@@ -33,3 +33,13 @@ pub fn descriptor(tool: &str) -> Option<ToolDescriptor> {
         _ => None,
     }
 }
+
+/// The `inputSchema` of a tool as Laravel MCP's `Tool::toArray` publishes it in `tools/list`:
+/// the tool's `schema()` wrapped as an object schema (`{"properties": {...}, "type": "object",
+/// "required": [...]}`), as compact JSON with the keys in the order PHP produces them. The
+/// tool key is the same short key as `descriptor` (`"guide"`, `"connections"`, `"knowledge"`).
+/// Any other key gives `None`.
+#[allow(unused_variables)]
+pub fn input_schema(tool: &str) -> Option<&'static str> {
+    todo!("MME-9516: port the tool input schemas")
+}
