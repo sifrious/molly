@@ -40,7 +40,7 @@ SOURCES = {
 # owner/repo#1234 or a Linear issue URL. A keyword alone on a line ("Closed", "Fixes:") is also
 # refused, because the reference may sit on the next line or in a trailer.
 KEYWORD = r'(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)'
-REFERENCE = r'(?:\[)?(?:https?://linear\.app/[^\s/]+/issue/)?(?P<ticket>MME-\d+|(?:[\w.-]+/[\w.-]+)?#\d+)'
+REFERENCE = r'(?:\[)?(?:https?://linear\.app/[^\s/]+/issue/)?(?P<ticket>MME-\d+|GH-\d+|(?:[\w.-]+/[\w.-]+)?#\d+)'
 CLOSING = re.compile(rf'\b(?P<verb>{KEYWORD})\b[\s:]+{REFERENCE}', re.IGNORECASE)
 BARE_CLOSING = re.compile(rf'^\s*(?P<verb>{KEYWORD})\s*[:.!]?\s*$', re.IGNORECASE)
 PRODUCTION = re.compile(r'^(crates/[^/]+/src/.+\.rs|src/.+\.php)$')
