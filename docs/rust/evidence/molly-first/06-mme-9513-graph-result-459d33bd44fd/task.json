@@ -1,0 +1,40 @@
+{
+  "id": "06-mme-9513-graph-result",
+  "title": "Port GraphResult toArray",
+  "description": "Implement the todo!() bodies in crates/molly-knowledge/src/graph_result.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-knowledge/tests/graph_result.rs (not visible to you) and compare against outputs captured from the PHP class. Allowed crates: serde_json (preserve_order), sha2 0.10, std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9513 graph-result: Port GraphResult toArray\n\nBase: `origin/molly-q/mme-9513-knowledge-scaffold`. File to change: `crates/molly-knowledge/src/graph_result.rs`. Test (protected, not visible to the loop): `crates/molly-knowledge/tests/graph_result.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `{\"namespace\":\"project\",\"version\":\"abc\",\"concept\":\"users\",\"nodes\":[],\"edges\":[],\"truncated\":false}`\n\n## PHP source being ported\n\n- `src/Knowledge/GraphResult.php:21`\n```php\n    public function toArray(): array\n    {\n        return [\n```\n\n## Similar Rust patterns already in the repo\n\n- `crates/molly-core/src/contract.rs:75` (`json!({`)\n```rust\n            json!({\n                \"id\": capability.id,\n```\n- `crates/molly-redaction/src/dotenv.rs:48` (`Map::new()`)\n```rust\n    let mut positions: HashMap<String, usize> = HashMap::new();\n    let mut interpolates = false;\n```\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.156/tests/macros/mod.rs:3` (serde_json 1.0.156)\n```rust\nmacro_rules! json_str {\n    ([]) => {\n```\n",
+  "repo": "repo",
+  "symbols": [
+    "GraphResult",
+    "to_value"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-knowledge/tests/graph_result.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-knowledge/src/graph_result.rs"
+  ],
+  "protected": [
+    "crates/molly-knowledge/tests/graph_result.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-knowledge",
+        "--test",
+        "graph_result",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}
