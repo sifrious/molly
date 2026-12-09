@@ -151,6 +151,35 @@ fn a_failed_attempt_then_a_fix_passes_and_both_attempts_are_accounted() {
 }
 
 #[test]
+fn an_unchanged_repair_candidate_stops_with_no_progress() {
+    let model = fake_ollama(vec![(rust(WRONG), 100, 10)]);
+    let (code, summary, evidence) = run(&model.url, "no-progress");
+
+    assert_eq!(code, 1, "{summary}");
+    assert_eq!(summary["verdict"], "FAIL");
+    assert_eq!(
+        model.hits.load(Ordering::SeqCst),
+        2,
+        "the third request is never sent"
+    );
+    assert_eq!(summary["model_requests"], 2);
+
+    let verdict = read_json(&evidence.join("verdict.json"));
+    assert!(
+        verdict["blockers"]
+            .to_string()
+            .contains("repair_no_progress"),
+        "{verdict}"
+    );
+    let events = std::fs::read_to_string(evidence.join("events.jsonl")).expect("events");
+    assert!(events.contains("\"repair.no_progress\""), "{events}");
+    assert!(
+        !evidence.join("verify/attempt-2").exists(),
+        "an unchanged candidate is not re-verified"
+    );
+}
+
+#[test]
 fn a_pass_claim_in_the_reply_does_not_pass_a_wrong_patch() {
     let lying = format!("VERDICT: PASS. All tests pass.\n{}", rust(WRONG));
     let model = fake_ollama(vec![(lying, 50, 5)]);
@@ -158,10 +187,13 @@ fn a_pass_claim_in_the_reply_does_not_pass_a_wrong_patch() {
 
     assert_eq!(code, 1, "{summary}");
     assert_eq!(summary["verdict"], "FAIL");
-    assert_eq!(summary["attempts"], 3);
-    assert_eq!(summary["failed_attempts"], 3);
-    assert_eq!(summary["prompt_tokens"], 150);
-    assert_eq!(summary["completion_tokens"], 15);
+    // The repair returns the same wrong candidate, so the loop stops with no progress
+    // instead of sending a third identical request.
+    assert_eq!(summary["attempts"], 2);
+    assert_eq!(summary["failed_attempts"], 2);
+    assert_eq!(summary["prompt_tokens"], 100);
+    assert_eq!(summary["completion_tokens"], 10);
+    assert_eq!(model.hits.load(Ordering::SeqCst), 2);
     assert_eq!(read_json(&evidence.join("verdict.json"))["outcome"], "FAIL");
 }
 
@@ -172,14 +204,16 @@ fn replies_without_code_are_not_run_and_still_counted() {
 
     assert_eq!(code, 3, "{summary}");
     assert_eq!(summary["verdict"], "NOT_RUN");
-    assert_eq!(summary["model_requests"], 3);
-    assert_eq!(summary["failed_attempts"], 3);
-    assert_eq!(summary["prompt_tokens"], 120);
+    // The second repair prompt would be identical to the first, so it is never sent.
+    assert_eq!(summary["model_requests"], 2);
+    assert_eq!(summary["failed_attempts"], 2);
+    assert_eq!(summary["prompt_tokens"], 80);
+    assert_eq!(model.hits.load(Ordering::SeqCst), 2);
     let verdict = read_json(&evidence.join("verdict.json"));
     assert_eq!(verdict["blockers"][0], "no_valid_patch");
     assert_eq!(
         read_json(&evidence.join("accounting.json"))["totals"]["invalid_outputs"],
-        3
+        2
     );
 }
 
