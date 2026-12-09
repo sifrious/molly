@@ -10,7 +10,7 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 
-class StartSavedTask implements ShouldQueue, ShouldBeUnique
+class StartSavedTask implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
