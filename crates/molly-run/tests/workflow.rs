@@ -12,6 +12,16 @@ fn workflow_text() -> String {
     std::fs::read_to_string(fixture().join("workflow.yaml")).expect("workflow")
 }
 
+/// The fixture without the request-limit keys it ships with.
+fn workflow_without_request_limits() -> String {
+    let text = workflow_text().replace(
+        ", request_timeout_s: 1800, keep_alive: -1, warmup: true",
+        "",
+    );
+    assert!(!text.contains("warmup"));
+    text
+}
+
 fn refused(text: &str) -> WorkflowError {
     load_workflow(text.as_bytes()).expect_err("workflow must be refused")
 }
@@ -292,7 +302,8 @@ fn a_whitespace_only_retry_to_is_refused_with_the_value_as_written() {
 }
 
 fn with_implement_keys(keys: &str) -> String {
-    workflow_text().replace("max_attempts: 2 }", &format!("max_attempts: 2, {keys} }}"))
+    workflow_without_request_limits()
+        .replace("max_attempts: 2 }", &format!("max_attempts: 2, {keys} }}"))
 }
 
 #[test]
@@ -309,8 +320,22 @@ fn request_limits_on_the_implement_stage_load() {
 }
 
 #[test]
-fn a_workflow_without_request_limits_leaves_them_unset() {
+/// Only the workflow file is checked here. That the shipped workflow really sends one
+/// warm-up before the first attempt is checked end to end, against a fake Ollama, by
+/// `the_shipped_workflow_warms_up_once_before_the_first_attempt_and_records_it` in
+/// `molly-core/tests/run_e2e.rs`.
+fn the_shipped_workflow_sets_warmup_keep_alive_and_a_1800_s_timeout() {
     let workflow = load_workflow(workflow_text().as_bytes()).expect("loads");
+    let stage = workflow.stage("agent.patch").expect("agent.patch");
+
+    assert_eq!(stage.request_timeout_s, Some(1800));
+    assert_eq!(stage.keep_alive, Some(-1));
+    assert_eq!(stage.warmup, Some(true));
+}
+
+#[test]
+fn a_workflow_without_request_limits_leaves_them_unset() {
+    let workflow = load_workflow(workflow_without_request_limits().as_bytes()).expect("loads");
     let stage = workflow.stage("agent.patch").expect("agent.patch");
 
     assert_eq!(stage.request_timeout_s, None);

@@ -1209,6 +1209,19 @@ fn generate_body(model: &str, prompt: &str, keep_alive: Option<i64>, warmup: boo
     body
 }
 
+/// The message for a failed `/api/generate` request. Ollama answers 404 for a model it
+/// does not have, so that case names the model and the command that fixes it.
+fn request_error(model: &str, error: ureq::Error) -> String {
+    match error {
+        ureq::Error::Status(404, _) => {
+            format!(
+                "model `{model}` is not installed in Ollama (status code 404); run `ollama pull {model}`"
+            )
+        }
+        other => other.to_string(),
+    }
+}
+
 fn ollama(
     url: &str,
     model: &str,
@@ -1223,7 +1236,7 @@ fn ollama(
         .post(&format!("{url}/api/generate"))
         .timeout(std::time::Duration::from_secs(timeout_s))
         .send_json(generate_body(model, prompt, keep_alive, warmup))
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| request_error(model, error))?;
 
     response
         .into_json::<Value>()
@@ -1308,7 +1321,7 @@ mod local_only_tests {
 
 #[cfg(test)]
 mod generate_body_tests {
-    use super::generate_body;
+    use super::{generate_body, request_error};
     use serde_json::json;
 
     #[test]
@@ -1319,6 +1332,20 @@ mod generate_body_tests {
 
         let pinned = generate_body("m", "p", Some(-1), false);
         assert_eq!(pinned["keep_alive"], json!(-1));
+    }
+
+    #[test]
+    fn a_404_names_the_missing_model_and_the_pull_command() {
+        let response = ureq::Response::new(404, "Not Found", "").expect("response");
+        let message = request_error("nemotron-x:1b", ureq::Error::Status(404, response));
+        assert!(
+            message.contains("`nemotron-x:1b` is not installed"),
+            "{message}"
+        );
+        assert!(message.contains("ollama pull nemotron-x:1b"), "{message}");
+
+        let other = ureq::Response::new(500, "Server Error", "").expect("response");
+        assert!(request_error("m", ureq::Error::Status(500, other)).contains("500"));
     }
 
     #[test]
