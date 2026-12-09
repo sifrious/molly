@@ -1,0 +1,15 @@
+[package]
+name = "molly-mcp"
+description = "Molly's Rust MCP server pieces, ported from src/Mcp."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
