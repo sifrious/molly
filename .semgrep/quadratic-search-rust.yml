@@ -1,0 +1,47 @@
+rules:
+  - id: molly-quadratic-search-in-loop-rust
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      Linear search of `$C` inside a loop over `$C` is quadratic. Build a HashMap
+      or HashSet from `$C` before the loop, or iterate once and carry the state.
+      Source: review comments, molly #210 "Decoding an object is quadratic in
+      its number of keys" (https://github.com/sifrious/molly/pull/210#issuecomment-7540137543)
+      and molly #177 "both fallbacks have a new quadratic path"
+      (https://github.com/sifrious/molly/pull/177#issuecomment-7471065480).
+      Advisory heuristic: it only sees a search of the same name that the loop
+      iterates. If the collection is capped small, say so in a comment and move on.
+    metadata:
+      ticket: MME-9630
+      rule: 5
+      sources:
+        - https://github.com/sifrious/molly/pull/210#issuecomment-7540137543
+        - https://github.com/sifrious/molly/pull/177#issuecomment-7471065480
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              for $X in $C.iter() { ... }
+          - pattern-either:
+              - pattern: $C.contains(...)
+              - pattern: $C.iter().position(...)
+              - pattern: $C.iter().rposition(...)
+              - pattern: $C.iter().any(...)
+              - pattern: $C.iter().find(...)
+      - patterns:
+          - pattern-inside: |
+              for $X in &$C { ... }
+          - pattern-either:
+              - pattern: $C.contains(...)
+              - pattern: $C.iter().position(...)
+              - pattern: $C.iter().rposition(...)
+              - pattern: $C.iter().any(...)
+              - pattern: $C.iter().find(...)
+      - patterns:
+          - pattern-inside: |
+              for $X in $C { ... }
+          - pattern-either:
+              - pattern: $C.contains(...)
+              - pattern: $C.iter().position(...)
+              - pattern: $C.iter().rposition(...)
+              - pattern: $C.iter().any(...)
+              - pattern: $C.iter().find(...)
