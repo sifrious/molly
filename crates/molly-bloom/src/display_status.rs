@@ -32,12 +32,33 @@ impl DisplayStatus {
 
     /// The backing string of the case (`->value` in PHP).
     pub fn as_str(self) -> &'static str {
-        todo!("MME-9515: port DisplayStatus value")
+        match self {
+            DisplayStatus::Pending => "pending",
+            DisplayStatus::Preparing => "preparing",
+            DisplayStatus::Running => "running",
+            DisplayStatus::AwaitingApproval => "awaiting_approval",
+            DisplayStatus::Approved => "approved",
+            DisplayStatus::Failed => "failed",
+            DisplayStatus::Stopped => "stopped",
+            DisplayStatus::HandedOff => "handed_off",
+            DisplayStatus::Merged => "merged",
+        }
     }
 
     /// `DisplayStatus::tryFrom`: the case whose backing string equals `value` exactly (case
     /// sensitive, no trimming), or `None`.
-    pub fn from_value(_value: &str) -> Option<Self> {
-        todo!("MME-9515: port DisplayStatus::tryFrom")
+    pub fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "pending" => Some(DisplayStatus::Pending),
+            "preparing" => Some(DisplayStatus::Preparing),
+            "running" => Some(DisplayStatus::Running),
+            "awaiting_approval" => Some(DisplayStatus::AwaitingApproval),
+            "approved" => Some(DisplayStatus::Approved),
+            "failed" => Some(DisplayStatus::Failed),
+            "stopped" => Some(DisplayStatus::Stopped),
+            "handed_off" => Some(DisplayStatus::HandedOff),
+            "merged" => Some(DisplayStatus::Merged),
+            _ => None,
+        }
     }
 }
