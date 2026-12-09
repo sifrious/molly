@@ -1,0 +1,42 @@
+{
+  "id": "07-mme-9513-context-pack",
+  "title": "Port ContextPack status check and toArray",
+  "description": "Implement the todo!() bodies in crates/molly-knowledge/src/context_pack.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-knowledge/tests/context_pack.rs (not visible to you) and compare against outputs captured from the PHP class. Allowed crates: serde_json (preserve_order), sha2 0.10, std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9513 context-pack: Port ContextPack status check and toArray\n\nBase: `origin/molly-q/mme-9513-knowledge-scaffold`. File to change: `crates/molly-knowledge/src/context_pack.rs`. Test (protected, not visible to the loop): `crates/molly-knowledge/tests/context_pack.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `{\"schema\":\"molly.context_pack.v1\",\"status\":\"empty\",\"version\":null,\"query\":{\"prompt_digest\":\"d2\",\"files\":[],\"test_path\":\"\",\"needles\":[],\"concepts\":[]},\"items\":[],\"concepts\":[],\"neighborhoods\":[],\"reason\":\"no concepts matched\"}`\n- `status \"Advisory\" -> Err('CONTEXT_PACK_STATUS_INVALID: status must be advisory, empty, or unavailable.')`\n\n## PHP source being ported\n\n- `src/Knowledge/ContextPack.php:25`\n```php\n        if (! in_array($this->status, ['advisory', 'empty', 'unavailable'], true)) {\n            throw new \\InvalidArgumentException('CONTEXT_PACK_STATUS_INVALID: status must be advisory, empty, or unavailable.');\n        }\n```\n- `src/Knowledge/ContextPack.php:31`\n```php\n    public function toArray(): array\n    {\n        $concepts = array_values(array_map(fn (array $item): string => (string) $item['concept'], $this->items));\n```\n- `src/Knowledge/ContextPack.php:34`\n```php\n        $neighborhoods = array_map(fn (array $item): array => [\n            'concept' => $item['concept'],\n            'matched' => $item['matched'],\n```\n- `src/Knowledge/ContextPack.php:45`\n```php\n            'schema' => self::SCHEMA,\n            'status' => $this->status,\n            'version' => $this->version,\n```\n\n## Similar Rust patterns already in the repo\n\n- `crates/molly-core/src/contract.rs:75` (`json!({`)\n```rust\n            json!({\n                \"id\": capability.id,\n```\n- `crates/molly-redaction/src/dotenv.rs:48` (`Map::new()`)\n```rust\n    let mut positions: HashMap<String, usize> = HashMap::new();\n    let mut interpolates = false;\n```\n- `crates/molly-core/src/contract.rs:112` (`.get(\"`)\n```rust\n    let capability = envelope.get(\"capability\").and_then(Value::as_str);\n\n```\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.156/tests/macros/mod.rs:3` (serde_json 1.0.156)\n```rust\nmacro_rules! json_str {\n    ([]) => {\n```\n- `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.156/src/value/mod.rs:332` (serde_json 1.0.156)\n```rust\n    /// });\n    /// assert_eq!(object[\"B\"][0], json!(\"b\"));\n    ///\n    /// assert_eq!(object[\"D\"], json!(null));\n    /// assert_eq!(object[0][\"x\"][\"y\"][\"z\"], json!(null));\n    /// ```\n    pub fn get<I: Index>(&self, index: I) -> Option<&Value> {\n        index.index_into(self)\n```\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/iter/trait.Iterator.html#method.map` (Iterator in std::iter - Rust)\n",
+  "repo": "repo",
+  "symbols": [
+    "ContextPack",
+    "new",
+    "to_value",
+    "SCHEMA"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-knowledge/tests/context_pack.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-knowledge/src/context_pack.rs"
+  ],
+  "protected": [
+    "crates/molly-knowledge/tests/context_pack.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-knowledge",
+        "--test",
+        "context_pack",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}
