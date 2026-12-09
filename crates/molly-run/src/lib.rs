@@ -13,6 +13,7 @@
 //! (MME-9524) are not here.
 
 pub mod durable;
+pub mod feedback;
 pub mod journal;
 mod local_url;
 pub mod runid;

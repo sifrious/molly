@@ -1,0 +1,97 @@
+//! The repair feedback contract: blockers, stdout and stderr tails, the previous candidate, and
+//! the no-progress stop.
+
+use molly_run::feedback::{DIFF_CHARS, TAIL_CHARS, no_progress, repair_feedback};
+use serde_json::json;
+
+#[test]
+fn blockers_come_first_as_compact_json() {
+    let verdict = json!({"outcome": "FAIL", "blockers": ["command_failed: cargo test (exit 101)"]});
+    assert_eq!(
+        repair_feedback(&verdict, ""),
+        "Blockers: [\"command_failed: cargo test (exit 101)\"]"
+    );
+}
+
+#[test]
+fn missing_blockers_are_an_empty_list() {
+    assert_eq!(
+        repair_feedback(&json!({"outcome": "FAIL"}), ""),
+        "Blockers: []"
+    );
+}
+
+#[test]
+fn includes_stderr_so_compile_errors_reach_the_model() {
+    let verdict = json!({
+        "blockers": ["command_failed: cargo test (exit 101)"],
+        "commands": [
+            {"stdout_tail": "old", "stderr_tail": "old"},
+            {"stdout_tail": "", "stderr_tail": "error[E0282]: type annotations needed for `Vec<_>`\n"}
+        ]
+    });
+    assert_eq!(
+        repair_feedback(&verdict, ""),
+        "Blockers: [\"command_failed: cargo test (exit 101)\"]\n\n<stderr>\nerror[E0282]: type annotations needed for `Vec<_>`\n</stderr>"
+    );
+}
+
+#[test]
+fn includes_stdout_then_stderr_of_the_last_command() {
+    let verdict = json!({
+        "blockers": [],
+        "commands": [{"stdout_tail": "test a ... FAILED\n", "stderr_tail": "warning: x\n"}]
+    });
+    assert_eq!(
+        repair_feedback(&verdict, ""),
+        "Blockers: []\n\n<stdout>\ntest a ... FAILED\n</stdout>\n\n<stderr>\nwarning: x\n</stderr>"
+    );
+}
+
+#[test]
+fn whitespace_only_tails_are_left_out() {
+    let verdict =
+        json!({"blockers": [], "commands": [{"stdout_tail": " \n", "stderr_tail": "\n"}]});
+    assert_eq!(repair_feedback(&verdict, ""), "Blockers: []");
+}
+
+#[test]
+fn tails_keep_the_last_characters() {
+    let long = format!("{}{}", "é".repeat(10), "x".repeat(TAIL_CHARS));
+    let verdict = json!({"blockers": [], "commands": [{"stderr_tail": long}]});
+    assert_eq!(
+        repair_feedback(&verdict, ""),
+        format!(
+            "Blockers: []\n\n<stderr>\n{}\n</stderr>",
+            "x".repeat(TAIL_CHARS)
+        )
+    );
+}
+
+#[test]
+fn includes_the_previous_candidate() {
+    let verdict = json!({"blockers": ["b"]});
+    assert_eq!(
+        repair_feedback(&verdict, "diff --git a/x b/x\n+fn f() {}\n"),
+        "Blockers: [\"b\"]\n\n<previous_attempt>\ndiff --git a/x b/x\n+fn f() {}\n</previous_attempt>"
+    );
+}
+
+#[test]
+fn previous_candidate_keeps_the_first_characters() {
+    let diff = format!("{}{}", "d".repeat(DIFF_CHARS), "é".repeat(10));
+    assert_eq!(
+        repair_feedback(&json!({"blockers": []}), &diff),
+        format!(
+            "Blockers: []\n\n<previous_attempt>\n{}\n</previous_attempt>",
+            "d".repeat(DIFF_CHARS)
+        )
+    );
+}
+
+#[test]
+fn identical_prompt_hashes_are_no_progress() {
+    assert!(no_progress(Some("abc"), "abc"));
+    assert!(!no_progress(Some("abc"), "abd"));
+    assert!(!no_progress(None, "abc"));
+}
