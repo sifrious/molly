@@ -18,7 +18,10 @@ impl GraphResult {
     /// `nodes`, `edges`, `truncated`.
     pub fn to_value(&self) -> Value {
         let mut map = Map::new();
-        map.insert("namespace".to_string(), Value::String(self.namespace.clone()));
+        map.insert(
+            "namespace".to_string(),
+            Value::String(self.namespace.clone()),
+        );
         map.insert("version".to_string(), Value::String(self.version.clone()));
         map.insert("concept".to_string(), Value::String(self.concept.clone()));
         map.insert("nodes".to_string(), Value::Array(self.nodes.clone()));
