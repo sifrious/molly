@@ -27,7 +27,7 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test`: `cargo test --workspace -- --test-threads=2`. Two threads, because the lease tests in `tracker_e2e` expire a wall-clock lease and fail on a busy machine at the default thread count. Even at two threads a lease test can still time out under heavy load, so a failed `cargo test` run is repeated once and the second result decides. A real failure fails both runs
 - `composer validate`: `composer validate --strict --no-interaction`
-- `pint`: `vendor/bin/pint --test --diff=origin/main --format agent`, so only files your branch changed. The whole tree does not pass Pint today, and a full-tree check would refuse every push until that is fixed in its own change.
+- `pint`: `vendor/bin/pint --test --format agent`, the whole tree. `pint.json` leaves out `tests/Fixtures/test-authoring/bad-inlined-home-counter.php` and `tests/Fixtures/test-authoring/rc9-hello-counter/HelloCounterTest.rc9.php`, because tests read them byte for byte as deliberately badly formatted input.
 - `documentation links`: `python3 bin/molly-docs-check`
 - `pest (tests/Unit)`: `vendor/bin/pest tests/Unit` with the same flags as the pre-commit hook, and with the `DB_*` environment variables unset so a shell that points at a database cannot change the result. It takes about 12 seconds.
 
