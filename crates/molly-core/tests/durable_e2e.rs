@@ -118,6 +118,8 @@ struct Run {
     root: PathBuf,
     run_id: &'static str,
     ollama: String,
+    /// Lease TTL passed to `molly-core`. Long, so a live run never depends on machine load.
+    lease_ttl_ms: u64,
 }
 
 impl Run {
@@ -133,7 +135,13 @@ impl Run {
             root,
             run_id,
             ollama: ollama.to_owned(),
+            lease_ttl_ms: 30_000,
         }
+    }
+
+    fn with_lease_ttl_ms(mut self, ttl_ms: u64) -> Self {
+        self.lease_ttl_ms = ttl_ms;
+        self
     }
 
     fn command(&self) -> Command {
@@ -156,7 +164,7 @@ impl Run {
                 "--run-id",
                 self.run_id,
                 "--lease-ttl-ms",
-                "2000",
+                &self.lease_ttl_ms.to_string(),
                 "--ollama",
                 &self.ollama,
             ]);
@@ -202,7 +210,28 @@ impl Run {
             .collect()
     }
 
-    /// Wait out the killed holder's lease, which no heartbeat renews any more.
+    /// Make the holder's lease read as expired now, without waiting out its TTL. Call it
+    /// only once the holder can no longer renew: killed with SIGKILL or stopped with
+    /// SIGSTOP. It backdates `renewed_at_ms` past the TTL, so the next process sees what
+    /// it would see after the real wall-clock expiry. A real expiry is covered by
+    /// `a_killed_holders_lease_expires_by_wall_clock_alone` and by the unit tests in molly-run.
+    fn expire_lease(&self) {
+        let path = self.state().join("lease.json");
+        let mut lease: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("lease.json")).expect("lease json");
+        let ttl = lease["ttl_ms"].as_u64().expect("ttl");
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_millis(),
+        )
+        .expect("ms");
+        lease["renewed_at_ms"] = Value::from(now.saturating_sub(ttl + 1000));
+        std::fs::write(&path, serde_json::to_vec(&lease).expect("lease bytes")).expect("backdate");
+    }
+
+    /// Wait out the killed holder's lease by wall clock, which no heartbeat renews any more.
     fn wait_for_lease_expiry(&self) {
         let lease: Value = serde_json::from_slice(
             &std::fs::read(self.state().join("lease.json")).expect("lease.json"),
@@ -246,6 +275,29 @@ fn kill_9(child: &mut Child) {
     );
 }
 
+/// The one end-to-end test of real expiry. Every other test backdates the lease with
+/// `expire_lease`, so none of them waits out a TTL or depends on machine load. Here the
+/// holder is killed at once, so a slow machine can only make the wait longer, never fail it.
+#[test]
+fn a_killed_holders_lease_expires_by_wall_clock_alone() {
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED, 100, 10)]);
+    let run = Run::new("kill-wall-clock", &model.url).with_lease_ttl_ms(1500);
+    let mut child = run.spawn();
+    wait_until("the first model request", || model.hits() >= 1);
+    kill_9(&mut child);
+
+    run.wait_for_lease_expiry();
+
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(summary["resumed"], true);
+    assert_eq!(summary["epoch"], 2);
+    assert!(
+        run.events().iter().any(|event| event == "lease.recovered"),
+        "an expired lease is reclaimed"
+    );
+}
+
 #[test]
 fn kill_9_during_a_model_request_then_restart_recovers_and_counts_the_lost_request() {
     let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED, 100, 10)]);
@@ -259,7 +311,7 @@ fn kill_9_during_a_model_request_then_restart_recovers_and_counts_the_lost_reque
     assert_eq!(refused["error"], "already_leased");
 
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -380,7 +432,7 @@ fn kill_9_after_the_model_receipt_reuses_it_instead_of_asking_again() {
         run.events().iter().any(|event| event == "model.receipt")
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -425,7 +477,7 @@ fn a_resumed_run_does_not_warm_the_model_again_once_the_first_request_has_a_rece
         run.events().iter().any(|event| event == "model.receipt")
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
     assert_eq!(model.hits(), 1, "one request");
     assert_eq!(model.warmups(), 1, "one warm-up before the first request");
 
@@ -448,7 +500,7 @@ fn a_changed_task_cannot_resume_a_killed_run() {
     let mut child = run.spawn();
     wait_until("the first model request", || model.hits() >= 1);
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     // Point the same run id at a different task.
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
@@ -476,7 +528,7 @@ fn killed_during_the_model(run_id: &'static str) -> (FakeOllama, Run) {
     let mut child = run.spawn();
     wait_until("the first model request", || model.hits() >= 1);
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
     (model, run)
 }
 
@@ -649,7 +701,7 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
             "--run-id",
             "relative-state",
             "--lease-ttl-ms",
-            "2000",
+            "30000",
             "--ollama",
         ])
         .arg(&run.ollama)
