@@ -3,6 +3,7 @@
 /tests export-ignore
 /.github export-ignore
 /.githooks export-ignore
+/lefthook.yml export-ignore
 /.agents export-ignore
 /build export-ignore
 /_site export-ignore
