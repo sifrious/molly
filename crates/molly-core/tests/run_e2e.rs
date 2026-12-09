@@ -19,7 +19,16 @@ const WRONG: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: 
 /// A fake Ollama that answers `/api/generate` with scripted replies, repeating the last.
 struct FakeOllama {
     url: String,
+    /// Model requests that are not warm-ups: the ones that consume a scripted reply.
     hits: Arc<AtomicUsize>,
+    /// Warm-up requests (empty prompt, one token). They get an empty answer and no scripted reply.
+    warmups: Arc<AtomicUsize>,
+}
+
+/// A warm-up request is an empty prompt that asks for one token.
+fn is_warmup(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|value| value["prompt"] == "" && value["options"]["num_predict"] == 1)
 }
 
 fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
@@ -27,6 +36,8 @@ fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let hits = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&hits);
+    let warmups = Arc::new(AtomicUsize::new(0));
+    let warm_counter = Arc::clone(&warmups);
     let replies = Arc::new(Mutex::new(replies));
 
     std::thread::spawn(move || {
@@ -45,6 +56,16 @@ fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            if is_warmup(&body) {
+                warm_counter.fetch_add(1, Ordering::SeqCst);
+                let payload = json!({"response": "", "done": true}).to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+                continue;
+            }
             let index = counter.fetch_add(1, Ordering::SeqCst);
             let script = replies.lock().expect("lock");
             let (text, prompt, completion) = script[index.min(script.len() - 1)].clone();
@@ -58,7 +79,7 @@ fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
         }
     });
 
-    FakeOllama { url, hits }
+    FakeOllama { url, hits, warmups }
 }
 
 fn fixtures() -> PathBuf {
@@ -102,13 +123,11 @@ fn run(ollama: &str, label: &str) -> (i32, Value, PathBuf) {
     run_with_workflow(ollama, label, &fixtures().join("workflow.yaml"))
 }
 
-fn workflow_with_warmup(label: &str) -> PathBuf {
+fn workflow_without_warmup(label: &str) -> PathBuf {
     let text = std::fs::read_to_string(fixtures().join("workflow.yaml"))
         .expect("workflow")
-        .replace(
-            "max_attempts: 2 }",
-            "max_attempts: 2, keep_alive: -1, warmup: true }",
-        );
+        .replace(", keep_alive: -1, warmup: true", "");
+    assert!(!text.contains("warmup"));
     let path = evidence_root(label).with_extension("workflow.yaml");
     std::fs::write(&path, text).expect("write workflow");
     path
@@ -131,20 +150,21 @@ fn events(evidence: &Path) -> String {
 }
 
 #[test]
-fn warmup_sends_one_extra_request_before_the_first_attempt_and_records_it() {
-    let plain = fake_ollama(vec![(String::new(), 1, 1)]);
-    let (_, _, plain_evidence) = run(&plain.url, "no-warmup");
-
+fn the_shipped_workflow_warms_up_once_before_the_first_attempt_and_records_it() {
     let warm = fake_ollama(vec![(String::new(), 1, 1)]);
-    let workflow = workflow_with_warmup("warmup");
-    let (_, _, warm_evidence) = run_with_workflow(&warm.url, "warmup", &workflow);
+    let (_, _, warm_evidence) = run(&warm.url, "warmup");
+    assert_eq!(warm.warmups.load(Ordering::SeqCst), 1);
+    assert!(events(&warm_evidence).contains("\"event\":\"model.warmup\""));
 
+    let plain = fake_ollama(vec![(String::new(), 1, 1)]);
+    let workflow = workflow_without_warmup("no-warmup");
+    let (_, _, plain_evidence) = run_with_workflow(&plain.url, "no-warmup", &workflow);
+    assert_eq!(plain.warmups.load(Ordering::SeqCst), 0);
+    assert!(!events(&plain_evidence).contains("model.warmup"));
     assert_eq!(
         warm.hits.load(Ordering::SeqCst),
-        plain.hits.load(Ordering::SeqCst) + 1
+        plain.hits.load(Ordering::SeqCst)
     );
-    assert!(events(&warm_evidence).contains("\"event\":\"model.warmup\""));
-    assert!(!events(&plain_evidence).contains("model.warmup"));
 }
 
 /// A server that answers every request with `404 model not found`, like Ollama for an
@@ -185,8 +205,8 @@ fn missing_model_server() -> (String, Arc<AtomicUsize>) {
 #[test]
 fn a_failed_warmup_stops_the_run_before_the_first_attempt() {
     let (url, hits) = missing_model_server();
-    let workflow = workflow_with_warmup("warmup-failed");
-    let (code, summary, evidence) = run_with_workflow(&url, "warmup-failed", &workflow);
+    // The shipped workflow already sets `warmup: true`.
+    let (code, summary, evidence) = run(&url, "warmup-failed");
 
     assert_eq!(code, 3, "{summary}");
     assert_eq!(summary["verdict"], "NOT_RUN");
@@ -331,7 +351,10 @@ fn replies_without_code_are_not_run_and_still_counted() {
 
 #[test]
 fn an_unreachable_model_is_not_run_not_fail() {
-    let (code, summary, evidence) = run("http://127.0.0.1:9", "offline");
+    // Without the shipped warm-up, so the failure is the first attempt's (a warm-up failure
+    // is covered by `a_failed_warmup_stops_the_run_before_the_first_attempt`).
+    let workflow = workflow_without_warmup("offline");
+    let (code, summary, evidence) = run_with_workflow("http://127.0.0.1:9", "offline", &workflow);
 
     assert_eq!(code, 3, "{summary}");
     assert_eq!(summary["verdict"], "NOT_RUN");

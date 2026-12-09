@@ -11,11 +11,18 @@ use serde_json::{Value, json};
 const WRONG: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
 const FIXED: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
 
+/// A warm-up request is an empty prompt that asks for one token.
+fn is_warmup(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|value| value["prompt"] == "" && value["options"]["num_predict"] == 1)
+}
+
 fn fake_ollama(replies: Vec<String>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     std::thread::spawn(move || {
-        for (index, stream) in listener.incoming().enumerate() {
+        let mut index = 0;
+        for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let mut reader = BufReader::new(stream.try_clone().expect("clone"));
             let mut length = 0usize;
@@ -30,7 +37,17 @@ fn fake_ollama(replies: Vec<String>) -> String {
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            if is_warmup(&body) {
+                let payload = json!({"response": "", "done": true}).to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+                continue;
+            }
             let text = format!("```rust\n{}```\n", replies[index.min(replies.len() - 1)]);
+            index += 1;
             let payload = json!({"response": text, "prompt_eval_count": 100, "eval_count": 10, "total_duration": 1_000_000, "done": true}).to_string();
             let _ = write!(
                 stream,

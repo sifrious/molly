@@ -33,6 +33,12 @@ impl FakeOllama {
     }
 }
 
+/// A warm-up request is an empty prompt that asks for one token.
+fn is_warmup(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|value| value["prompt"] == "" && value["options"]["num_predict"] == 1)
+}
+
 fn read_request(stream: &std::net::TcpStream) -> (String, Vec<u8>) {
     let mut reader = BufReader::new(stream.try_clone().expect("clone"));
     let mut length = 0usize;
@@ -64,7 +70,16 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             let counter = Arc::clone(&counter);
             let script = Arc::clone(&script);
             std::thread::spawn(move || {
-                let _ = read_request(&stream);
+                let (_, body) = read_request(&stream);
+                if is_warmup(&body) {
+                    let payload = json!({"response": "", "done": true}).to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                        payload.len()
+                    );
+                    return;
+                }
                 let index = counter.fetch_add(1, Ordering::SeqCst);
                 let reply = {
                     let script = script.lock().expect("lock");

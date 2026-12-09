@@ -6,7 +6,7 @@ what one local run did, from saved state and receipts, and nothing else.
 
 ## Run a fresh loop and open it
 
-From the repository root, with local Ollama running and `qwen2.5-coder:7b` pulled:
+From the repository root, with local Ollama running and `nemotron-3.5-super:120b-a12b-nvfp4` pulled (79 GB; the first request after loading it takes minutes, which the workflow's `warmup` absorbs). To use a smaller model, set `model` on the `implement` and `repair` stages of a copy of the workflow:
 
 ```sh
 cargo build -p molly-core

@@ -30,12 +30,25 @@ enum Reply {
 
 struct FakeOllama {
     url: String,
+    /// Model requests that are not warm-ups: the ones that consume a scripted reply.
     hits: Arc<AtomicUsize>,
+    /// Warm-up requests (empty prompt, one token), counted on the wire.
+    warmups: Arc<AtomicUsize>,
+}
+
+/// A warm-up request is an empty prompt that asks for one token.
+fn is_warmup(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|value| value["prompt"] == "" && value["options"]["num_predict"] == 1)
 }
 
 impl FakeOllama {
     fn hits(&self) -> usize {
         self.hits.load(Ordering::SeqCst)
+    }
+
+    fn warmups(&self) -> usize {
+        self.warmups.load(Ordering::SeqCst)
     }
 }
 
@@ -44,12 +57,15 @@ fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let hits = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&hits);
+    let warmups = Arc::new(AtomicUsize::new(0));
+    let warm_counter = Arc::clone(&warmups);
     let script = Arc::new(Mutex::new(script));
 
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let counter = Arc::clone(&counter);
+            let warm_counter = Arc::clone(&warm_counter);
             let script = Arc::clone(&script);
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().expect("clone"));
@@ -65,6 +81,16 @@ fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
                 }
                 let mut body = vec![0; length];
                 let _ = reader.read_exact(&mut body);
+                if is_warmup(&body) {
+                    warm_counter.fetch_add(1, Ordering::SeqCst);
+                    let payload = json!({"response": "", "done": true}).to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                        payload.len()
+                    );
+                    return;
+                }
                 let index = counter.fetch_add(1, Ordering::SeqCst);
                 let reply = {
                     let script = script.lock().expect("lock");
@@ -85,14 +111,13 @@ fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
         }
     });
 
-    FakeOllama { url, hits }
+    FakeOllama { url, hits, warmups }
 }
 
 struct Run {
     root: PathBuf,
     run_id: &'static str,
     ollama: String,
-    workflow: Option<PathBuf>,
 }
 
 impl Run {
@@ -108,14 +133,7 @@ impl Run {
             root,
             run_id,
             ollama: ollama.to_owned(),
-            workflow: None,
         }
-    }
-
-    /// Use this workflow file instead of the shipped fixture.
-    fn with_workflow(mut self, workflow: PathBuf) -> Self {
-        self.workflow = Some(workflow);
-        self
     }
 
     fn command(&self) -> Command {
@@ -129,11 +147,7 @@ impl Run {
             .args(["run", "--task"])
             .arg(fixtures.join("task.json"))
             .arg("--workflow")
-            .arg(
-                self.workflow
-                    .clone()
-                    .unwrap_or_else(|| fixtures.join("workflow.yaml")),
-            )
+            .arg(fixtures.join("workflow.yaml"))
             .arg("--evidence")
             .arg(evidence)
             .arg("--state")
@@ -401,28 +415,24 @@ fn kill_9_after_the_model_receipt_reuses_it_instead_of_asking_again() {
 
 #[test]
 fn a_resumed_run_does_not_warm_the_model_again_once_the_first_request_has_a_receipt() {
+    // The shipped workflow sets `warmup: true`. `hits` counts real requests and `warmups`
+    // counts warm-up requests, both on the wire, so a repeated warm-up is caught even if
+    // it is not recorded as a `model.warmup` event.
     let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
-    let text = std::fs::read_to_string(fixtures.join("workflow.yaml"))
-        .expect("workflow")
-        .replace(
-            "max_attempts: 2 }",
-            "max_attempts: 2, keep_alive: -1, warmup: true }",
-        );
-    let path = std::env::temp_dir().join(format!("molly-warm-{}.yaml", std::process::id()));
-    std::fs::write(&path, text).expect("write workflow");
-    let run = Run::new("kill-after-receipt-warm", &model.url).with_workflow(path);
+    let run = Run::new("kill-after-receipt-warm", &model.url);
     let mut child = run.spawn();
     wait_until("the model receipt", || {
         run.events().iter().any(|event| event == "model.receipt")
     });
     kill_9(&mut child);
     run.wait_for_lease_expiry();
-    assert_eq!(model.hits(), 2, "one warm-up and one request");
+    assert_eq!(model.hits(), 1, "one request");
+    assert_eq!(model.warmups(), 1, "one warm-up before the first request");
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
-    assert_eq!(model.hits(), 2, "the resume sent nothing to the model");
+    assert_eq!(model.hits(), 1, "the resume sent nothing to the model");
+    assert_eq!(model.warmups(), 1, "the resume sent no second warm-up");
     let warmups = run
         .events()
         .iter()
