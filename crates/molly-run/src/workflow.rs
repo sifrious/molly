@@ -49,6 +49,14 @@ pub struct Stage {
     pub id: String,
     pub uses: String,
     pub model: Option<String>,
+    /// Seconds allowed for one model request (default 600). Reasoning models can need more.
+    pub request_timeout_s: Option<u64>,
+    /// How long Ollama keeps the model loaded after a request: seconds, or -1 for forever.
+    /// Omitted: Ollama's own default (5 minutes).
+    pub keep_alive: Option<i64>,
+    /// Send one empty request before the first attempt, so loading and first-prompt
+    /// costs are not charged to a timed attempt.
+    pub warmup: Option<bool>,
     pub max_attempts: Option<usize>,
     pub when: Option<String>,
     pub retry_to: Option<String>,
@@ -179,6 +187,15 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
                     "max_attempts must be at least 1".to_string(),
                 ));
             }
+        }
+    }
+
+    for stage in &workflow.stages {
+        if stage.request_timeout_s == Some(0) {
+            return policy("request_timeout_s must be at least 1");
+        }
+        if stage.keep_alive.is_some_and(|keep_alive| keep_alive < -1) {
+            return policy("keep_alive must be -1 (forever) or a number of seconds");
         }
     }
 

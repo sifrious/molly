@@ -72,13 +72,13 @@ fn evidence_root(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!("molly-e2e-{label}-{}-{nanos}", std::process::id()))
 }
 
-fn run(ollama: &str, label: &str) -> (i32, Value, PathBuf) {
+fn run_with_workflow(ollama: &str, label: &str, workflow: &Path) -> (i32, Value, PathBuf) {
     let root = evidence_root(label);
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .args(["run", "--task"])
         .arg(fixtures().join("task.json"))
         .arg("--workflow")
-        .arg(fixtures().join("workflow.yaml"))
+        .arg(workflow)
         .arg("--evidence")
         .arg(root.join("evidence"))
         .arg("--state")
@@ -96,6 +96,55 @@ fn run(ollama: &str, label: &str) -> (i32, Value, PathBuf) {
     let evidence = PathBuf::from(summary["evidence"].as_str().expect("evidence path"));
 
     (output.status.code().unwrap_or(-1), summary, evidence)
+}
+
+fn run(ollama: &str, label: &str) -> (i32, Value, PathBuf) {
+    run_with_workflow(ollama, label, &fixtures().join("workflow.yaml"))
+}
+
+fn workflow_with_warmup(label: &str) -> PathBuf {
+    let text = std::fs::read_to_string(fixtures().join("workflow.yaml"))
+        .expect("workflow")
+        .replace(
+            "max_attempts: 2 }",
+            "max_attempts: 2, keep_alive: -1, warmup: true }",
+        );
+    let path = evidence_root(label).with_extension("workflow.yaml");
+    std::fs::write(&path, text).expect("write workflow");
+    path
+}
+
+fn events(evidence: &Path) -> String {
+    let mut found = Vec::new();
+    let mut stack = vec![evidence.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read evidence") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().is_some_and(|name| name == "events.jsonl") {
+                found.push(std::fs::read_to_string(&path).expect("events"));
+            }
+        }
+    }
+    found.join("\n")
+}
+
+#[test]
+fn warmup_sends_one_extra_request_before_the_first_attempt_and_records_it() {
+    let plain = fake_ollama(vec![(String::new(), 1, 1)]);
+    let (_, _, plain_evidence) = run(&plain.url, "no-warmup");
+
+    let warm = fake_ollama(vec![(String::new(), 1, 1)]);
+    let workflow = workflow_with_warmup("warmup");
+    let (_, _, warm_evidence) = run_with_workflow(&warm.url, "warmup", &workflow);
+
+    assert_eq!(
+        warm.hits.load(Ordering::SeqCst),
+        plain.hits.load(Ordering::SeqCst) + 1
+    );
+    assert!(events(&warm_evidence).contains("\"event\":\"model.warmup\""));
+    assert!(!events(&plain_evidence).contains("model.warmup"));
 }
 
 fn read_json(path: &Path) -> Value {
