@@ -1,0 +1,69 @@
+diff --git a/crates/molly-run/src/feedback.rs b/crates/molly-run/src/feedback.rs
+index 3ff6879..ed7cd1e 100644
+--- a/crates/molly-run/src/feedback.rs
++++ b/crates/molly-run/src/feedback.rs
+@@ -1,10 +1,3 @@
+-//! What the repair stage is told after a failed verification.
+-//!
+-//! The verifier keeps bounded tails of each command's stdout and stderr. cargo prints compiler
+-//! errors on stderr, so a repair that saw only stdout was repairing blind. The model also never
+-//! saw its own failed candidate, and with deterministic decoding an unchanged prompt returns the
+-//! same reply, so an unchanged repair prompt is a "no progress" stop rather than another request.
+-
+ use serde_json::Value;
+ 
+ /// At most this many characters from the end of each command's stdout and stderr tails.
+@@ -15,11 +8,49 @@ pub const DIFF_CHARS: usize = 6000;
+ 
+ /// The `<verification>` body for a repair prompt: blockers, the last command's output tails and
+ /// the previous candidate diff.
+-pub fn repair_feedback(_verdict: &Value, _previous_diff: &str) -> String {
+-    todo!("MME-9502 loop task repair-feedback")
++pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
++    let mut result = String::new();
++
++    // Blockers
++    if let Some(blockers) = verdict.get("blockers") {
++        if let Some(blockers_array) = blockers.as_array() {
++            result.push_str(&format!("Blockers: {}\n\n", serde_json::to_string(blockers_array).unwrap_or_else(|_| "[]".to_string())));
++        } else {
++            result.push_str("Blockers: []\n\n");
++        }
++    } else {
++        result.push_str("Blockers: []\n\n");
++    }
++
++    // Last command's output tails
++    if let Some(commands) = verdict.get("commands") {
++        if let Some(commands_array) = commands.as_array() {
++            if let Some(last_command) = commands_array.last() {
++                if let Some(stdout_tail) = last_command.get("stdout_tail") {
++                    if let Some(stderr_tail) = last_command.get("stderr_tail") {
++                        let stdout_tail = stdout_tail.as_str().unwrap_or_default().trim_end();
++                        let stderr_tail = stderr_tail.as_str().unwrap_or_default().trim_end();
++                        if !stdout_tail.is_empty() {
++                            result.push_str(&format!("<stdout>\n{}\n</stdout>\n\n", &stdout_tail.chars().rev().take(TAIL_CHARS).rev().collect::<String>()));
++                        }
++                        if !stderr_tail.is_empty() {
++                            result.push_str(&format!("<stderr>\n{}\n</stderr>\n\n", &stderr_tail.chars().rev().take(TAIL_CHARS).rev().collect::<String>()));
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    // Previous candidate diff
++    if !previous_diff.trim_end().is_empty() {
++        result.push_str(&format!("<previous_attempt>\n{}\n</previous_attempt>\n\n", &previous_diff.chars().take(DIFF_CHARS).collect::<String>()));
++    }
++
++    result.trim_end().to_string()
+ }
+ 
+ /// True when a repair prompt is byte-identical to the previous one (same prompt hash).
+-pub fn no_progress(_previous_prompt_sha: Option<&str>, _prompt_sha: &str) -> bool {
+-    todo!("MME-9502 loop task repair-feedback")
++pub fn no_progress(previous: Option<&str>, current: &str) -> bool {
++    previous == Some(current)
+ }

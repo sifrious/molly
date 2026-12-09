@@ -1,0 +1,13 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-run/src/feedback.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "62da086f3e633bf0885ce6eca10df2a796cdba89",
+      "sha256": "99a4e4d728451c5f4a4abc9af7bb9803d8b4c741dcb58d56a06f1ad7042129f3",
+      "bytes": 1203
+    }
+  ],
+  "dropped": []
+}

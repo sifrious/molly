@@ -1,0 +1,30 @@
+{
+  "outcome": "PASS",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "gpt-oss:20b",
+      "prompt_sha256": "787c200e5bd0febc98f16fa998ee81f5e6b199ef242f194e02efbf264ad22983",
+      "prompt_tokens": 969,
+      "completion_tokens": 2078,
+      "total_duration_ns": 27933051125,
+      "request_ms": 27944,
+      "response_sha256": "6e3c7303af82f96880cf1c0cb8c2a1cef1bd9dd784aa91bcf3b8600be093be95",
+      "outcome": "patch_proposed",
+      "verdict": "PASS"
+    }
+  ],
+  "totals": {
+    "model_requests": 1,
+    "failed_attempts": 0,
+    "invalid_outputs": 0,
+    "interrupted_requests": 0,
+    "prompt_tokens": 969,
+    "completion_tokens": 2078,
+    "model_ns": 27933051125,
+    "wall_ms_this_epoch": 44963,
+    "epochs": 1
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}
