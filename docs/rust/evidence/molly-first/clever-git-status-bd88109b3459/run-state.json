@@ -1,0 +1,15 @@
+{
+  "run": "run:clever-git-status-bd88109b3459",
+  "attempt": "attempt:clever-git-status-bd88109b3459:1",
+  "lease": {
+    "lease_id": "lease:clever-git-status-bd88109b3459:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 66898,
+      "node": "local"
+    },
+    "ttl_ms": 10000
+  },
+  "base": "7b2303aae3e8e971813649daf85b4650e7300bbc",
+  "epochs": 1
+}
