@@ -1,14 +1,20 @@
-//! `json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE [| JSON_PRESERVE_ZERO_FRACTION])`.
+//! `json_encode($value, JSON_UNESCAPED_SLASHES [| JSON_UNESCAPED_UNICODE] [| JSON_PRESERVE_ZERO_FRACTION]
+//! [| JSON_PRETTY_PRINT])`.
 
 use crate::array::{Array, Key, Value};
 use crate::float;
 
-/// The `json_encode` flags beyond the two always set (`JSON_UNESCAPED_SLASHES`,
-/// `JSON_UNESCAPED_UNICODE`).
+/// The `json_encode` flags. `JSON_UNESCAPED_SLASHES` is always set; the default also sets
+/// `JSON_UNESCAPED_UNICODE` and prints compactly.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
     /// `JSON_PRESERVE_ZERO_FRACTION`: print `1.0` as `1.0` instead of `1`.
     pub preserve_zero_fraction: bool,
+    /// Leave out `JSON_UNESCAPED_UNICODE`: print every non-ASCII character as `\uXXXX`
+    /// (a surrogate pair above U+FFFF), as PHP does by default.
+    pub escape_unicode: bool,
+    /// `JSON_PRETTY_PRINT`: four-space indent, `": "` after a key, one item per line.
+    pub pretty_print: bool,
 }
 
 /// Why a value did not encode.
@@ -65,7 +71,7 @@ fn write_value(
             }
             out.push_str(&float::format(*number, options.preserve_zero_fraction));
         }
-        Value::Str(text) => write_string(text, out),
+        Value::Str(text) => write_string(text, options, out),
         Value::Array(array) => write_array(array, options, depth, out)?,
     }
 
@@ -87,22 +93,38 @@ fn write_array(
         if index > 0 {
             out.push(',');
         }
+        if options.pretty_print {
+            newline(depth + 1, out);
+        }
         if !list {
             match key {
-                Key::Int(number) => write_string(&number.to_string(), out),
-                Key::Str(text) => write_string(text, out),
+                Key::Int(number) => write_string(&number.to_string(), options, out),
+                Key::Str(text) => write_string(text, options, out),
             }
             out.push(':');
+            if options.pretty_print {
+                out.push(' ');
+            }
         }
         write_value(value, options, depth + 1, out)?;
+    }
+    if options.pretty_print && !array.is_empty() {
+        newline(depth, out);
     }
     out.push(if list { ']' } else { '}' });
 
     Ok(())
 }
 
+fn newline(depth: usize, out: &mut String) {
+    out.push('\n');
+    for _ in 0..depth {
+        out.push_str("    ");
+    }
+}
+
 /// U+2028 and U+2029 stay escaped: there is no `JSON_UNESCAPED_LINE_TERMINATORS`.
-fn write_string(text: &str, out: &mut String) {
+fn write_string(text: &str, options: Options, out: &mut String) {
     use std::fmt::Write as _;
 
     out.push('"');
@@ -120,6 +142,12 @@ fn write_string(text: &str, out: &mut String) {
             }
             character if (character as u32) < 0x20 => {
                 let _ = write!(out, "\\u{:04x}", character as u32);
+            }
+            character if options.escape_unicode && !character.is_ascii() => {
+                let mut units = [0u16; 2];
+                for unit in character.encode_utf16(&mut units) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
             }
             character => out.push(character),
         }

@@ -12,6 +12,7 @@ fn preserved(input: &str) -> String {
         &decode(input, 512).expect("decodes"),
         Options {
             preserve_zero_fraction: true,
+            ..Options::default()
         },
     )
     .expect("encodes")
