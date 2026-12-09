@@ -10,6 +10,7 @@ members = [
     "crates/molly-phpjson",
     "crates/molly-redaction",
     "crates/molly-run",
+    "crates/molly-seams",
     "crates/molly-settings",
     "crates/molly-verify",
 ]
@@ -28,6 +29,7 @@ rust-version = "1.85"
 molly-complexity = { path = "crates/molly-complexity" }
 molly-redaction = { path = "crates/molly-redaction" }
 molly-run = { path = "crates/molly-run" }
+molly-seams = { path = "crates/molly-seams" }
 molly-verify = { path = "crates/molly-verify" }
 base64 = "0.23"
 jsonschema = { version = "0.64", default-features = false }
