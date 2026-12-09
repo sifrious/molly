@@ -36,8 +36,9 @@ impl GraphSnapshot {
     ///    `Each edge needs string fields and source_ids list.` and `Edge source_ids must be
     ///    strings.` All are prefixed `KNOWLEDGE_SNAPSHOT_INVALID: `.
     /// 5. `location`, `revision` and `digest` of a source are kept only when they are strings,
-    ///    otherwise they become null. `metadata` is kept when it is an array or object, otherwise
-    ///    it becomes the empty array.
+    ///    otherwise they become null. `metadata` of a source, a node or an edge is kept when it is
+    ///    an array or object, otherwise it becomes the empty array (nodes and edges never reject a
+    ///    non-array `metadata`).
     /// 6. The constructor checks, in this order: duplicate ids per kind (sources, nodes, edges):
     ///    `KNOWLEDGE_ID_DUPLICATE: Duplicate <source|node|edge> id in the snapshot.`; every record
     ///    must share the snapshot namespace and version: `KNOWLEDGE_SCOPE_INVALID: Snapshot records

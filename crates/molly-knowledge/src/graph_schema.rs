@@ -1,6 +1,7 @@
 //! The graph store's SQL schema, ported from `src/Knowledge/GraphSchema.php`.
 
-/// The DDL PHP runs to create the graph tables, byte for byte: every `CREATE TABLE` and
-/// `CREATE ... INDEX` statement in `GraphSchema.php`, in file order, with the same line breaks,
-/// indentation and `;` separators. It is empty until the port lands.
+/// The string that `GraphSchema::ddl()` in `src/Knowledge/GraphSchema.php` returns, byte for
+/// byte. That is a nowdoc whose closing marker is indented 12 spaces, so PHP strips 12 leading
+/// spaces from every line, and the string has no trailing newline. The `schema_metadata` row
+/// insert in `apply()` is not part of the DDL. It is empty until the port lands.
 pub const DDL: &str = "";
