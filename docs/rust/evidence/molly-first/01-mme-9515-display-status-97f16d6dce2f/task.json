@@ -1,0 +1,41 @@
+{
+  "id": "01-mme-9515-display-status",
+  "title": "Port the DisplayStatus enum values",
+  "description": "Implement the todo!() bodies in crates/molly-bloom/src/display_status.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-bloom/tests/display_status.rs (not visible to you) and compare against outputs captured from the PHP class. Allowed crates: serde_json (preserve_order), std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9515 display-status: Port the DisplayStatus enum values\n\nBase: `origin/main`. File to change: `crates/molly-bloom/src/display_status.rs`. Test (protected, not visible to the loop): `crates/molly-bloom/tests/display_status.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `ALL as_str order: pending, preparing, running, awaiting_approval, approved, failed, stopped, handed_off, merged`\n- `from_value(\"Pending\") == None, from_value(\"pending\\n\") == None, from_value(\"awaiting_approval\") == Some(AwaitingApproval)`\n\n## PHP source being ported\n\n- `src/Contracts/DisplayStatus.php:5`\n```php\nenum DisplayStatus: string\n{\n    case Pending = 'pending';\n```\n- `src/Contracts/DisplayStatus.php:10`\n```php\n    case AwaitingApproval = 'awaiting_approval';\n    case Approved = 'approved';\n    case Failed = 'failed';\n```\n- `src/Contracts/DisplayStatus.php:14`\n```php\n    case HandedOff = 'handed_off';\n    case Merged = 'merged';\n}\n```\n\n## Similar Rust patterns already in the repo\n\n- `crates/molly-verify/src/lib.rs:41` (`pub fn as_str`)\n```rust\n    pub fn as_str(self) -> &'static str {\n        match self {\n```\n- `crates/molly-core/src/contract.rs:53` (`match self {`)\n```rust\n        match self {\n            Status::Ok => 0,\n```\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/option/enum.Option.html` (Option in std::option - Rust)\n",
+  "repo": "repo",
+  "symbols": [
+    "DisplayStatus",
+    "as_str",
+    "from_value"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-bloom/tests/display_status.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-bloom/src/display_status.rs"
+  ],
+  "protected": [
+    "crates/molly-bloom/tests/display_status.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-bloom",
+        "--test",
+        "display_status",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}
