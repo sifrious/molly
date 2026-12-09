@@ -42,5 +42,8 @@ pub fn cache_root(
 /// `root` is used as given (no trimming).
 pub fn cache_path(root: &str, namespace: &str, package: &str, exact_version: &str) -> String {
     let safe_package = package.replace('/', "__");
-    format!("{}/{}/{}/{}/snapshot.json", root, namespace, safe_package, exact_version)
+    format!(
+        "{}/{}/{}/{}/snapshot.json",
+        root, namespace, safe_package, exact_version
+    )
 }
