@@ -58,7 +58,7 @@ pub fn resolve_pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamErr
                     "PATH_OUTSIDE_WORKSPACE",
                     "Instruction files cannot pass through symbolic links.",
                     relative,
-                ))
+                ));
             }
             _ => {}
         }
