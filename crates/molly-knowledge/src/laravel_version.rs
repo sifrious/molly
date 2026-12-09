@@ -4,15 +4,18 @@
 /// without the `u` modifier, so non-ASCII digits never match. Leading zeros are kept.
 /// `None` when there is no ASCII digit.
 pub fn major_from_version(version: &str) -> Option<String> {
-    version
-        .char_indices()
-        .find_map(|(i, c)| {
-            if c.is_ascii_digit() {
-                Some(version[i..].chars().take_while(|&c| c.is_ascii_digit()).collect())
-            } else {
-                None
-            }
-        })
+    version.char_indices().find_map(|(i, c)| {
+        if c.is_ascii_digit() {
+            Some(
+                version[i..]
+                    .chars()
+                    .take_while(|&c| c.is_ascii_digit())
+                    .collect(),
+            )
+        } else {
+            None
+        }
+    })
 }
 
 /// Mirrors `LaravelVersion::current` once the installed major is known: `Ok(installed)`
@@ -21,7 +24,10 @@ pub fn major_from_version(version: &str) -> Option<String> {
 pub fn check_requested(installed: &str, requested: Option<&str>) -> Result<String, String> {
     match requested {
         Some(req) if req.is_empty() || req == installed => Ok(installed.to_string()),
-        Some(req) => Err(format!("KNOWLEDGE_VERSION_MISMATCH: Laravel {} is installed, not Laravel {}.", installed, req)),
+        Some(req) => Err(format!(
+            "KNOWLEDGE_VERSION_MISMATCH: Laravel {} is installed, not Laravel {}.",
+            installed, req
+        )),
         None => Ok(installed.to_string()),
     }
 }
