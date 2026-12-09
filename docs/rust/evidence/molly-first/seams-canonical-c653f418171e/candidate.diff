@@ -1,0 +1,55 @@
+diff --git a/crates/molly-seams/src/canonical.rs b/crates/molly-seams/src/canonical.rs
+index 392874d..dd05eac 100644
+--- a/crates/molly-seams/src/canonical.rs
++++ b/crates/molly-seams/src/canonical.rs
+@@ -1,9 +1,45 @@
+-//! Port of `PackFiles::canonical` in `src/Seams/PackFiles.php`: the canonical JSON bytes PHP
+-//! hashes and compares, including the shapes PHP's decoder gives JSON objects.
+-
+ use serde_json::Value;
+ 
++fn escape_string(s: &str) -> String {
++    s.chars().map(|c| match c {
++        '\\' => r"\\",
++        '"' => r#"\""#,
++        '\x08' => r"\b",
++        '\x0c' => r"\f",
++        '\n' => r"\n",
++        '\r' => r"\r",
++        '\t' => r"\t",
++        '\x00'..='\x1f' | '\x20' => format!(r"\u{:04x}", c as u32),
++        '\u{2028}' => r"\u2028",
++        '\u{2029}' => r"\u2029",
++        _ => c.to_string(),
++    }).collect()
++}
++
++fn canonical_array(value: &Value) -> String {
++    let mut arr = value.as_array().unwrap().iter().map(canonical_json).collect::<Vec<_>>();
++    arr.sort_unstable();
++    format!("[{}]", arr.join(","))
++}
++
++fn canonical_object(value: &Value) -> String {
++    let mut obj = value.as_object().unwrap().iter().map(|(k, v)| (k, canonical_json(v))).collect::<Vec<_>>();
++    obj.sort_unstable_by_key(|&(k, _)| k);
++    if obj.iter().enumerate().all(|(i, (k, _))| k == &format!("{}", i)) {
++        format!("[{}]", obj.iter().map(|(_, v)| v).collect::<Vec<_>>().join(","))
++    } else {
++        format!("{{{}}}", obj.iter().map(|(k, v)| format!("{}:{}", escape_string(k), v)).collect::<Vec<_>>().join(",")))
++    }
++}
++
+ /// Canonical JSON for `value`, byte-identical to PHP's `PackFiles::canonical(json_decode(.., true))`.
+-pub fn canonical_json(_value: &Value) -> String {
+-    todo!("MME-9512 loop task seams-canonical")
++pub fn canonical_json(value: &Value) -> String {
++    match value {
++        Value::Null => "null".to_string(),
++        Value::Bool(b) => if *b { "true".to_string() } else { "false".to_string() },
++        Value::Number(n) => n.to_string(),
++        Value::String(s) => format!("\"{}\"", escape_string(s)),
++        Value::Array(arr) => canonical_array(arr),
++        Value::Object(obj) => canonical_object(obj),
++    }
+ }
