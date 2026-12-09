@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs the push gates listed under pre-push in lefthook.yml. MME-7380 asked for a
+# pre-push full-suite gate, but the branch that added one never reached main
+# (see docs/contributing.md), so this hook is new. A missing lefthook fails the
+# push. git push --no-verify skips it, which is for a human to choose.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+if ! command -v lefthook >/dev/null 2>&1; then
+    echo "pre-push: lefthook is not on PATH. Install it (brew install lefthook), then push again." >&2
+    exit 1
+fi
+
+[[ -f lefthook.yml ]] || { echo "pre-push: lefthook.yml is missing from $root." >&2; exit 1; }
+
+exec lefthook run pre-push --force --no-auto-install "$@"
