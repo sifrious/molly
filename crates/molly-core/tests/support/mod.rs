@@ -259,12 +259,18 @@ impl FakeLinear {
     }
 }
 
+/// Long enough that no stall a loaded machine produces can expire the lease of a live run.
+/// Tests that need an expired lease call [`Run::expire_lease`] instead of waiting.
+pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
+
 pub struct Run {
     pub root: PathBuf,
     pub run_id: &'static str,
     pub ollama: String,
     pub extra: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Lease TTL passed to `molly-core`. Long, so a run does not depend on machine load.
+    pub lease_ttl_ms: u64,
 }
 
 impl Run {
@@ -279,6 +285,7 @@ impl Run {
             ollama: ollama.to_owned(),
             extra: Vec::new(),
             env: Vec::new(),
+            lease_ttl_ms: DEFAULT_LEASE_TTL_MS,
         }
     }
 
@@ -314,7 +321,7 @@ impl Run {
                 "--run-id",
                 self.run_id,
                 "--lease-ttl-ms",
-                "2000",
+                &self.lease_ttl_ms.to_string(),
                 "--ollama",
                 &self.ollama,
             ])
@@ -376,6 +383,28 @@ impl Run {
         .expect("json")
     }
 
+    /// Make the holder's lease read as expired now, without waiting out its TTL. Call it
+    /// only once the holder can no longer renew: killed with SIGKILL or stopped with
+    /// SIGSTOP. It backdates `renewed_at_ms` past the TTL, so the next process sees what
+    /// it would see after the real wall-clock expiry. A real expiry is covered by
+    /// `a_killed_holders_lease_expires_by_wall_clock_alone` and by the unit tests in molly-run.
+    pub fn expire_lease(&self) {
+        let path = self.state().join("lease.json");
+        let mut lease: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("lease.json")).expect("lease json");
+        let ttl = lease["ttl_ms"].as_u64().expect("ttl");
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_millis(),
+        )
+        .expect("ms");
+        lease["renewed_at_ms"] = Value::from(now.saturating_sub(ttl + 1000));
+        std::fs::write(&path, serde_json::to_vec(&lease).expect("lease bytes")).expect("backdate");
+    }
+
+    /// Wait out the lease by wall clock. Only for a test of real expiry, with a short TTL.
     pub fn wait_for_lease_expiry(&self) {
         let lease: Value = serde_json::from_slice(
             &std::fs::read(self.state().join("lease.json")).expect("lease.json"),
