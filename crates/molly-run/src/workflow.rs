@@ -89,6 +89,9 @@ impl std::fmt::Display for WorkflowError {
     }
 }
 
+/// The longest `request_timeout_s` a workflow may ask for: 24 hours.
+pub const MAX_REQUEST_TIMEOUT_S: u64 = 86_400;
+
 const KNOWN_STAGES: &[&str] = &[
     "graph.retrieve",
     "agent.patch",
@@ -191,8 +194,26 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     }
 
     for stage in &workflow.stages {
+        if stage.uses != "agent.patch"
+            && (stage.request_timeout_s.is_some()
+                || stage.keep_alive.is_some()
+                || stage.warmup.is_some())
+        {
+            return Err(WorkflowError::Policy(format!(
+                "request_timeout_s, keep_alive and warmup are read from the agent.patch stage only (stage {:?} would ignore them)",
+                stage.id
+            )));
+        }
         if stage.request_timeout_s == Some(0) {
             return policy("request_timeout_s must be at least 1");
+        }
+        if stage
+            .request_timeout_s
+            .is_some_and(|seconds| seconds > MAX_REQUEST_TIMEOUT_S)
+        {
+            return Err(WorkflowError::Policy(format!(
+                "request_timeout_s must be at most {MAX_REQUEST_TIMEOUT_S} (24 hours)"
+            )));
         }
         if stage.keep_alive.is_some_and(|keep_alive| keep_alive < -1) {
             return policy("keep_alive must be -1 (forever) or a number of seconds");

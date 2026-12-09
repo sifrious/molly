@@ -594,7 +594,14 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         .request_timeout_s
         .unwrap_or(DEFAULT_REQUEST_TIMEOUT_S);
     let keep_alive = implement.keep_alive;
-    if implement.warmup == Some(true) {
+    // A resumed run whose first request already has a receipt does not need the model warm.
+    let first_request = Step::ModelRequest {
+        attempt: 1,
+        stage: "implement".to_owned(),
+        prompt_sha256: sha256_hex(prompt(&task, &pack, None).as_bytes()),
+    };
+    let mut warmup_failed = false;
+    if implement.warmup == Some(true) && journal.result(&first_request).is_none() {
         let warmup_started = Instant::now();
         let result = ollama(
             &options.ollama_url,
@@ -604,6 +611,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             keep_alive,
             true,
         );
+        warmup_failed = result.is_err();
         checkpoint(
             &mut log,
             "model.warmup",
@@ -612,6 +620,11 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     }
     let mut requests: Vec<Value> = Vec::new();
     let mut verdict = json!({"outcome": "NOT_RUN", "blockers": ["no_attempt"]});
+    if warmup_failed {
+        // The model did not answer an empty request: the first attempt would fail the same way.
+        verdict =
+            json!({"outcome": "NOT_RUN", "blockers": ["local_model_unavailable", "warmup_failed"]});
+    }
     let mut failure: Option<String> = None;
     let max_implement = implement.max_attempts.unwrap_or(1);
     let total_attempts = max_implement + repair_attempts;
@@ -620,7 +633,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let mut last_prompt_sha: Option<String> = None;
     let mut verify_receipts: Vec<Value> = Vec::new();
 
-    while attempts < total_attempts {
+    while !warmup_failed && attempts < total_attempts {
         attempts += 1;
         let stage = if failure.is_some() {
             "repair"

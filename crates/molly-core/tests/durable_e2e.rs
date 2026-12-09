@@ -92,6 +92,7 @@ struct Run {
     root: PathBuf,
     run_id: &'static str,
     ollama: String,
+    workflow: Option<PathBuf>,
 }
 
 impl Run {
@@ -107,7 +108,14 @@ impl Run {
             root,
             run_id,
             ollama: ollama.to_owned(),
+            workflow: None,
         }
+    }
+
+    /// Use this workflow file instead of the shipped fixture.
+    fn with_workflow(mut self, workflow: PathBuf) -> Self {
+        self.workflow = Some(workflow);
+        self
     }
 
     fn command(&self) -> Command {
@@ -121,7 +129,11 @@ impl Run {
             .args(["run", "--task"])
             .arg(fixtures.join("task.json"))
             .arg("--workflow")
-            .arg(fixtures.join("workflow.yaml"))
+            .arg(
+                self.workflow
+                    .clone()
+                    .unwrap_or_else(|| fixtures.join("workflow.yaml")),
+            )
             .arg("--evidence")
             .arg(evidence)
             .arg("--state")
@@ -385,6 +397,38 @@ fn kill_9_after_the_model_receipt_reuses_it_instead_of_asking_again() {
             .count(),
         1
     );
+}
+
+#[test]
+fn a_resumed_run_does_not_warm_the_model_again_once_the_first_request_has_a_receipt() {
+    let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
+    let text = std::fs::read_to_string(fixtures.join("workflow.yaml"))
+        .expect("workflow")
+        .replace(
+            "max_attempts: 2 }",
+            "max_attempts: 2, keep_alive: -1, warmup: true }",
+        );
+    let path = std::env::temp_dir().join(format!("molly-warm-{}.yaml", std::process::id()));
+    std::fs::write(&path, text).expect("write workflow");
+    let run = Run::new("kill-after-receipt-warm", &model.url).with_workflow(path);
+    let mut child = run.spawn();
+    wait_until("the model receipt", || {
+        run.events().iter().any(|event| event == "model.receipt")
+    });
+    kill_9(&mut child);
+    run.wait_for_lease_expiry();
+    assert_eq!(model.hits(), 2, "one warm-up and one request");
+
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(model.hits(), 2, "the resume sent nothing to the model");
+    let warmups = run
+        .events()
+        .iter()
+        .filter(|event| *event == "model.warmup")
+        .count();
+    assert_eq!(warmups, 1, "the resume did not warm the model again");
 }
 
 #[test]

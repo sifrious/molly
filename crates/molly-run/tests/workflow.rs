@@ -339,3 +339,26 @@ fn a_keep_alive_below_minus_one_is_refused() {
         "{error}"
     );
 }
+
+#[test]
+fn a_request_timeout_above_24_hours_is_refused() {
+    let error = refused(&with_implement_keys("request_timeout_s: 86401"));
+    assert!(error.to_string().contains("at most 86400"), "{error}");
+
+    assert!(load_workflow(with_implement_keys("request_timeout_s: 86400").as_bytes()).is_ok());
+}
+
+#[test]
+fn request_keys_on_a_repair_stage_are_refused_instead_of_ignored() {
+    let text = workflow_text().replace(
+        "retry_to: verify, max_attempts: 1 }",
+        "retry_to: verify, max_attempts: 1, keep_alive: -1 }",
+    );
+    let error = refused(&text);
+
+    assert!(
+        error.to_string().contains("agent.patch stage only"),
+        "{error}"
+    );
+    assert!(error.to_string().contains("repair"), "{error}");
+}
