@@ -1,0 +1,42 @@
+{
+  "id": "repair-feedback",
+  "title": "Repair feedback: stderr tails, previous candidate, no-progress check",
+  "description": "Implement repair_feedback and no_progress in crates/molly-run/src/feedback.rs (replace the todo!() bodies; keep the constants, signatures and docs; you may add private helpers; drop underscores on parameters you use). No new dependencies. repair_feedback(verdict, previous_diff) builds a String from parts joined by a blank line (\"\\n\\n\"): 1) Always first: \"Blockers: \" + serde_json::to_string of verdict[\"blockers\"] (compact JSON), or \"Blockers: []\" when blockers is missing or not an array. 2) Take only the LAST element of the verdict[\"commands\"] array (skip if commands is missing or empty). For its \"stdout_tail\" then its \"stderr_tail\" (string fields, missing = empty): trim trailing whitespace (trim_end); if the result is empty, skip it; otherwise keep only its last TAIL_CHARS characters (count chars, not bytes) and add the part \"<stdout>\\n{text}\\n</stdout>\" (or <stderr>). 3) If previous_diff.trim_end() is not empty, keep its FIRST DIFF_CHARS characters and add \"<previous_attempt>\\n{text}\\n</previous_attempt>\". no_progress(previous, current) is true exactly when previous == Some(current). Hidden tests in crates/molly-run/tests/feedback.rs check: {\"blockers\":[\"command_failed: cargo test (exit 101)\"]} with no diff -> exactly Blockers: [\"command_failed: cargo test (exit 101)\"]; no blockers -> \"Blockers: []\"; two commands where the last has empty stdout and stderr \"error[E0282]: ...\\n\" -> blockers part + \"\\n\\n<stderr>\\nerror[E0282]: ...\\n</stderr>\" (the first command is ignored); stdout and stderr both present -> stdout part before stderr part; whitespace-only tails are left out; a stderr of 10 \"é\" then TAIL_CHARS \"x\" keeps only the x's; a diff \"diff --git a/x b/x\\n+fn f() {}\\n\" gives \"<previous_attempt>\\ndiff --git a/x b/x\\n+fn f() {}\\n</previous_attempt>\"; a diff of DIFF_CHARS \"d\" then 10 \"é\" keeps only the d's; no_progress(Some(\"abc\"),\"abc\") is true, (Some(\"abc\"),\"abd\") and (None,\"abc\") are false. The workspace denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "repair_feedback",
+    "no_progress",
+    "TAIL_CHARS",
+    "DIFF_CHARS"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-run/tests/feedback.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-run/src/feedback.rs"
+  ],
+  "protected": [
+    "crates/molly-run/tests/feedback.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-run",
+        "--test",
+        "feedback",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}
