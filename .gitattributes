@@ -26,7 +26,10 @@
 /bin/molly-docs-check export-ignore
 /bin/molly-dependency-report export-ignore
 /bin/molly-docs-walkthrough export-ignore
+/bin/molly-gate-checks export-ignore
 /bin/molly-release-gates export-ignore
+/bin/molly-semgrep export-ignore
+/.semgrep export-ignore
 /bloom-plugin/Surfaces/Tests export-ignore
 /bloom-plugin/Surfaces/.gitignore export-ignore
 /.gitattributes export-ignore

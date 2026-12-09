@@ -20,6 +20,13 @@ pre-commit:
     - name: pre-commit checks
       run: .githooks/pre-commit
 
+# Commit message checks (MME-9630): Refs instead of Closes, and no private codename.
+# git runs .githooks/commit-msg directly while core.hooksPath is .githooks.
+commit-msg:
+  jobs:
+    - name: commit message
+      run: .githooks/commit-msg {1}
+
 pre-push:
   piped: true
   jobs:
@@ -35,6 +42,7 @@ pre-push:
         need composer "Install Composer, then push again."
         need python3 "Install Python 3, then push again."
         need cargo "Install Rust with rustup, put cargo on PATH, then push again."
+        need semgrep "Install the Semgrep OSS CLI (brew install semgrep), then push again."
         if command -v cargo >/dev/null 2>&1; then
           cargo fmt --version >/dev/null 2>&1 || { echo "pre-push: rustfmt is missing. Run: rustup component add rustfmt" >&2; missing=1; }
           cargo clippy --version >/dev/null 2>&1 || { echo "pre-push: clippy is missing. Run: rustup component add clippy" >&2; missing=1; }
@@ -43,6 +51,28 @@ pre-push:
           [ -x "$tool" ] || { echo "pre-push: $tool is missing. Run composer install." >&2; missing=1; }
         done
         exit "$missing"
+
+    # MME-9630. Cheap checks first, so a bad commit message or a codename stops the
+    # push before cargo runs. They compare origin/main..HEAD, so fetch first. A missing
+    # origin/main fails the job.
+    - name: semgrep rules
+      run: bin/molly-semgrep
+
+    - name: commit messages
+      run: python3 bin/molly-gate-checks refs --range origin/main..HEAD
+
+    # The word list is the Linear scrub map, outside this public repository:
+    # $MOLLY_SCRUB_MAP or ~/.config/molly/linear-scrub.json. A missing list fails.
+    - name: private codenames
+      run: python3 bin/molly-gate-checks codename --range origin/main..HEAD
+
+    # Advisory: prints REVIEW REQUIRED when production code changed with no test change.
+    # It never fails the push, and it is never silent.
+    - name: tests accompany production code
+      run: python3 bin/molly-gate-checks tests --range origin/main..HEAD
+
+    - name: gate check tests
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR python3 -m unittest discover -s tests/Gates -p 'test_*.py'
 
     - name: cargo fmt
       run: cargo fmt --all --check
