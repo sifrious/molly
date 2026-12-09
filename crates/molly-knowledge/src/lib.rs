@@ -6,7 +6,13 @@
 pub mod citation;
 pub mod composer_lock;
 pub mod context_pack;
+pub mod graph_cache;
+pub mod graph_manifest;
 pub mod graph_query;
 pub mod graph_result;
+pub mod graph_schema;
+pub mod graph_snapshot;
 pub mod laravel_version;
+pub mod manifest_freshness;
+pub mod manifest_units;
 pub mod record_ids;
