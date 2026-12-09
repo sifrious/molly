@@ -17,36 +17,19 @@ fn normalize(s: &str) -> String {
 }
 
 /// The Molly home directory, as `SettingsStore::home()` computes it.
-pub fn settings_home(env: &HomeEnv<'_>) -> String {
-    // If molly_home is set and non‑empty, use it directly.
+pub fn settings_home<'a>(env: &HomeEnv<'a>) -> String {
+    // If molly_home is set and non-empty, use it directly.
     if let Some(v) = env.molly_home {
         if !v.is_empty() {
             return normalize(v);
         }
     }
 
-    // PHP ?: semantics: value is falsy if unset, empty string, or exactly "0".
-    let chosen = if let Some(v) = env.home {
-        if v != "" && v != "0" {
-            v
-        } else if let Some(v2) = env.userprofile {
-            if v2 != "" && v2 != "0" {
-                v2
-            } else {
-                env.temp_dir
-            }
-        } else {
-            env.temp_dir
-        }
-    } else if let Some(v) = env.userprofile {
-        if v != "" && v != "0" {
-            v
-        } else {
-            env.temp_dir
-        }
-    } else {
-        env.temp_dir
-    };
+    // PHP ?: semantics: a value is falsy if it is unset, empty or exactly "0".
+    let truthy = |value: Option<&'a str>| value.filter(|v| !v.is_empty() && *v != "0");
+    let chosen = truthy(env.home)
+        .or_else(|| truthy(env.userprofile))
+        .unwrap_or(env.temp_dir);
 
     let mut res = normalize(chosen);
     res.push_str("/.molly");
