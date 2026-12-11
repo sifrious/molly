@@ -9,12 +9,20 @@ use JsonException;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasStructuredOutput;
 use RuntimeException;
+use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Inference\InferenceAttempt;
 use Throwable;
 
 class AmpResponse
 {
     /** @return array<string, mixed> */
     public function prompt(Agent&HasStructuredOutput $agent, string $input): array
+    {
+        return InferenceTrace::observe(InferenceTrace::agentStage($agent), 'amp', null,
+            fn (InferenceAttempt $attempt): array => $this->executePrompt($agent, $input, $attempt));
+    }
+
+    private function executePrompt(Agent&HasStructuredOutput $agent, string $input, InferenceAttempt $attempt): array
     {
         $timeout = config('molly.timeout');
         if (! is_int($timeout) || $timeout < 1 || $timeout > 3600) {
@@ -44,10 +52,12 @@ class AmpResponse
             $prompt = $agent->instructions()."\n\nReturn one JSON object matching this schema:\n"
                 .json_encode($schema->object($agent->schema($schema))->toArray(), JSON_THROW_ON_ERROR)
                 ."\n\nTask data:\n".$input;
+            $attempt->dispatch();
             $result = Process::path($directory)->timeout($timeout)->input($prompt)->run([
                 'amp', '--settings-file', $settings, '--log-file', $directory.'/amp.log',
                 '--no-ide', '--no-remote-control-terminal', '--visibility', 'private', '--stream-json', '-x',
             ]);
+            $attempt->amp($result->output());
             if (! $result->successful()) {
                 throw new RuntimeException('AMP_FAILED: Amp did not finish successfully. Check the Amp CLI login and account access.');
             }
