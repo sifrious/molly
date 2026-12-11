@@ -8,7 +8,7 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 
 class ApproveTask
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ResolveDisplayStatus $displayStatus) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, approved: bool, display_status: string}
@@ -21,8 +21,7 @@ class ApproveTask
 
         $task = app(ShowTask::class)->handle($reference)
             ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $status = $this->displayStatus->handle($task);
         $run = $task->runs->last();
         if ($status === DisplayStatus::Approved) {
             return [
@@ -32,9 +31,13 @@ class ApproveTask
                 'display_status' => $status->value,
             ];
         }
-        if ($status !== DisplayStatus::AwaitingApproval) {
+        // The lifecycle file can be edited in the workspace, so the saved run must agree that the checks passed.
+        if ($status !== DisplayStatus::AwaitingApproval || $run?->status !== 'completed') {
             throw new RuntimeException('APPROVAL_NOT_REQUESTED: Approve a task only after required checks pass and Molly asks for human approval.');
         }
+
+        $digest = $this->displayStatus->digest($task);
+        $task->update(['approved_at' => now(), 'approved_run_id' => $run->id, 'approved_digest' => $digest]);
 
         $this->lifecycle->handle(
             $task->workspace,
@@ -45,6 +48,7 @@ class ApproveTask
                 'before_pull_request' => true,
                 'before_merge' => true,
                 'pull_request_opened' => false,
+                'approved_digest' => $digest,
             ],
         );
 
@@ -52,7 +56,7 @@ class ApproveTask
             'task_id' => $task->id,
             'run_id' => $run?->id,
             'approved' => true,
-            'display_status' => $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            'display_status' => $this->displayStatus->handle($task)->value,
         ];
     }
 }

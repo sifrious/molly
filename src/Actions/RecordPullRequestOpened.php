@@ -8,7 +8,7 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 
 class RecordPullRequestOpened
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ResolveDisplayStatus $displayStatus) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, pull_request_url: string, pull_request_number: int, recorded: bool, opened: false, display_status: string}
@@ -28,7 +28,7 @@ class RecordPullRequestOpened
         }
 
         $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $status = $this->displayStatus->handle($task, $log);
         $run = $task->runs->last();
         $existing = $log->latestOf($task->id, LifecycleEventType::PullRequestOpened);
         if ($existing !== null) {
@@ -73,7 +73,7 @@ class RecordPullRequestOpened
             $run?->id,
             $parsed,
             true,
-            $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            $this->displayStatus->handle($task->refresh())->value,
         );
     }
 

@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process as ProcessFacade;
+use Sifrious\Molly\Actions\ResolveDisplayStatus;
 use Sifrious\Molly\Classification\ChoiceClassification;
 use Sifrious\Molly\Classification\ChoiceClassifier;
+use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Tests\Support\FakeChoiceClassifier;
 use Sifrious\Molly\Tests\TestCase;
 use Symfony\Component\Process\Process;
@@ -62,6 +64,18 @@ function skipWhenRootIgnoresPermissions(): void
     if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
         test()->markTestSkipped('Root ignores file permissions, so this check cannot fail. Run the suite as a normal user.');
     }
+}
+
+/**
+ * Save an approval the way molly:approve does, for a test that writes lifecycle events itself.
+ */
+function recordTaskApproval(Task $task): void
+{
+    $task->update([
+        'approved_at' => now(),
+        'approved_run_id' => $task->runs()->latest('created_at')->value('id'),
+        'approved_digest' => app(ResolveDisplayStatus::class)->digest($task),
+    ]);
 }
 
 /**
