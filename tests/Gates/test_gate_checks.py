@@ -81,7 +81,7 @@ class RefsTest(Workdir):
             self.assertEqual(result.returncode, 1, text)
 
     def test_issue_number_references_fail(self):
-        for text in ('fixes #1', 'Closes #123', 'Resolved: #7', 'closes sifrious/molly#12', 'Fixed #9'):
+        for text in ('fixes #1', 'Closes #123', 'Resolved: #7', 'closes sifrious/molly#12', 'Fixed #9', 'fixes GH-4', 'Closes: gh-12', 'resolved GH-7'):
             result = run(['refs', '--message-file', self.message(f'Subject\n\n{text}\n')])
             self.assertEqual(result.returncode, 1, text)
             self.assertIn('[molly-closes-instead-of-refs]', result.stdout)
@@ -93,7 +93,7 @@ class RefsTest(Workdir):
             self.assertIn('on a line of its own', result.stdout)
 
     def test_ordinary_prose_with_those_words_passes(self):
-        for text in ('Fixed the retry loop in the tracker', 'The port closes the socket after a read', 'Resolve paths before comparing them'):
+        for text in ('Fixed the retry loop in the tracker', 'Fixed GH hooks that ran twice', 'The port closes GH-style links', 'The port closes the socket after a read', 'Resolve paths before comparing them'):
             result = run(['refs', '--message-file', self.message(f'{text}\n\nRefs MME-9630\n')])
             self.assertEqual(result.returncode, 0, text + result.stdout)
 

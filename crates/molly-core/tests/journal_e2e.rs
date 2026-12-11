@@ -53,7 +53,7 @@ fn kill_9_during_a_request_replays_the_journal_and_derives_the_interrupted_recei
     assert_eq!(intent["inputs"]["attempt"], 1);
     let key = intent["key"].as_str().expect("key").to_owned();
     assert_eq!(key.len(), 64);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -105,7 +105,7 @@ fn kill_9_after_a_result_replays_it_even_when_the_receipts_are_gone() {
             && run.state().join("receipts/model-001.json").is_file()
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let before = run.receipt("model-001");
     std::fs::remove_dir_all(run.state().join("receipts")).expect("lose every receipt");
@@ -145,7 +145,7 @@ fn a_forged_receipt_file_is_overwritten_by_the_journal() {
             && run.state().join("receipts/model-001.json").is_file()
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     // An attacker swaps the receipt for a different (wrong) patch.
     let path = run.state().join("receipts/model-001.json");
@@ -184,7 +184,7 @@ fn a_tampered_journal_stops_the_run_instead_of_guessing() {
             && run.state().join("receipts/model-001.json").is_file()
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let path = run.state().join("journal.jsonl");
     let text = std::fs::read_to_string(&path).expect("journal");
@@ -213,7 +213,7 @@ fn kill_9_during_verification_reuses_the_model_result_and_verifies_once() {
     });
     kill_9(&mut child);
     assert!(!phases(&run).contains(&"result:verify".to_owned()));
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -254,7 +254,7 @@ fn a_corrupt_middle_journal_line_stops_the_run_and_is_not_rewritten() {
             && phases(&run).contains(&"intent:verify".to_owned())
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let path = run.state().join("journal.jsonl");
     let original = std::fs::read(&path).expect("journal");
@@ -289,7 +289,7 @@ fn a_blank_line_in_the_journal_stops_the_run_and_is_not_rewritten() {
         phases(&run).contains(&"result:model_request".to_owned())
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let path = run.state().join("journal.jsonl");
     let original = std::fs::read_to_string(&path).expect("journal");
@@ -318,7 +318,7 @@ fn a_hostile_journal_receipt_name_stops_the_run_and_writes_nothing_outside() {
         phases(&run).contains(&"result:model_request".to_owned())
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let path = run.state().join("journal.jsonl");
     let original = std::fs::read_to_string(&path).expect("journal");
@@ -373,7 +373,7 @@ fn a_hostile_journal_receipt_name_stops_the_run_and_writes_nothing_outside() {
         );
         // Journal::open runs after the lease is acquired, so a refused resume still
         // holds the lease until it expires.
-        run.wait_for_lease_expiry();
+        run.expire_lease();
     }
 }
 
