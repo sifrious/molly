@@ -27,7 +27,7 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test`: `cargo test --workspace`, run once at the default thread count. The end-to-end tests start `molly-core` with a 30 s lease and make a killed or paused holder's lease expire by backdating `lease.json` (`Run::expire_lease` in the test support), so they do not wait on a wall clock or depend on machine load. One test, `a_killed_holders_lease_expires_by_wall_clock_alone`, still waits out a short real lease. The job unsets `GIT_DIR` and the other variables git exports to a hook, because some tests make a throwaway repository and commit in it.
 - `composer validate`: `composer validate --strict --no-interaction`
-- `pint`: `vendor/bin/pint --test --diff=origin/main --format agent`, so only files your branch changed. The whole tree does not pass Pint today, and a full-tree check would refuse every push until that is fixed in its own change.
+- `pint`: `vendor/bin/pint --test --format agent`, the whole tree. `pint.json` leaves out `tests/Fixtures/test-authoring/bad-inlined-home-counter.php` and `tests/Fixtures/test-authoring/rc9-hello-counter/HelloCounterTest.rc9.php`, because tests read them byte for byte as deliberately badly formatted input.
 - `documentation links`: `python3 bin/molly-docs-check`
 - `pest (tests/Unit)`: `vendor/bin/pest tests/Unit` with the same flags as the pre-commit hook, and with the `DB_*` environment variables unset so a shell that points at a database cannot change the result. It takes about 12 seconds.
 
