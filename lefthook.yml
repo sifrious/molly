@@ -95,11 +95,10 @@ pre-push:
     - name: composer validate
       run: composer validate --strict --no-interaction
 
-    # Only files this branch changed since origin/main. The whole tree does not pass
-    # Pint today, so a full-tree check would refuse every push. Fix that drift in
-    # its own change, then drop --diff.
+    # The whole tree. pint.json leaves out two test fixtures that tests read byte for byte
+    # (MME-9640).
     - name: pint
-      run: vendor/bin/pint --test --diff=origin/main --format agent
+      run: vendor/bin/pint --test --format agent
 
     - name: documentation links
       run: python3 bin/molly-docs-check
