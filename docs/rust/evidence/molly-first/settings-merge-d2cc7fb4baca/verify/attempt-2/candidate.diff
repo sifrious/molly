@@ -1,0 +1,180 @@
+diff --git a/crates/molly-settings/src/settings.rs b/crates/molly-settings/src/settings.rs
+index 77405d5..e80690d 100644
+--- a/crates/molly-settings/src/settings.rs
++++ b/crates/molly-settings/src/settings.rs
+@@ -1,18 +1,171 @@
+ //! Port of `src/Settings/MollySettings.php`: documented defaults and PHP's recursive merge.
+ 
+-use serde_json::{Map, Value};
++use serde_json::{json, Map, Value};
+ 
+ /// `MollySettings::SCHEMA_VERSION`.
+ pub const SCHEMA_VERSION: u64 = 1;
+ 
+ /// `MollySettings::DEFAULTS`, in PHP's key order.
+ pub fn defaults() -> Map<String, Value> {
+-    todo!("MME-9514 loop task settings-merge")
++    let v = json!({
++        "graph_storage": {
++            "project_database": ".molly/knowledge.sqlite",
++            "exact_version_cache": "~/.molly/graph-cache"
++        },
++        "runtime": {
++            "agent": "ollama",
++            "model": null
++        },
++        "loop": {
++            "max_iterations": 3,
++            "timeout_seconds": 180,
++            "test_timeout_seconds": 120,
++            "retry_limit": 3,
++            "continuation": "retry_on_verification_failure"
++        },
++        "stop_success": {
++            "stop_on_user_request": true,
++            "success_requires_pest": true,
++            "success_requires_tarpit": true
++        },
++        "verification": {
++            "pest": "required",
++            "tarpit": "required",
++            "parallel_join": "required",
++            "actions": {
++                "pest": "retry",
++                "tarpit": "retry",
++                "parallel_join": "retry"
++            }
++        },
++        "knowledge_sources": {
++            "laravel_graph": true,
++            "dependency_graphs": true,
++            "project_graph": true,
++            "cloud_conversation_ingest": false
++        },
++        "usage": {
++            "allow_metered": false,
++            "claude_code_dir": null,
++            "local_min_free_gb": 8
++        }
++    });
++    v.as_object().unwrap().clone()
+ }
+ 
+ /// `MollySettings::merge($base, $overrides)`, with `$overrides` decoded the way PHP decodes JSON.
+-pub fn merge(_base: &Map<String, Value>, _overrides: &Value) -> Map<String, Value> {
+-    todo!("MME-9514 loop task settings-merge")
++pub fn merge(base: &Map<String, Value>, overrides: &Value) -> Map<String, Value> {
++    match overrides {
++        Value::Object(map) => merge_object(base, map),
++        Value::Array(arr) => merge_array(base, arr),
++        _ => base.clone(),
++    }
++}
++
++fn merge_object(base: &Map<String, Value>, overrides: &Map<String, Value>) -> Map<String, Value> {
++    let mut result = base.clone();
++    for (k, v) in overrides.iter() {
++        // Skip empty overrides
++        if is_empty_value(v) {
++            continue;
++        }
++
++        let base_entry_opt = result.get(k);
++        if (v.is_object() || v.is_array())
++            && base_entry_opt
++                .filter(|be| be.is_object())
++                .map(|be| {
++                    let be_obj = be.as_object().unwrap();
++                    !be_obj.is_empty() && !is_numeric_sequence(be_obj)
++                })
++                .unwrap_or(false)
++        {
++            // Recursive merge
++            let merged = merge(
++                base_entry_opt
++                    .and_then(|be| be.as_object())
++                    .unwrap_or(&Map::new()),
++                v,
++            );
++            result.insert(k.clone(), Value::Object(merged));
++        } else {
++            result.insert(k.clone(), php_shape(v));
++        }
++    }
++    result
++}
++
++fn merge_array(base: &Map<String, Value>, overrides: &[Value]) -> Map<String, Value> {
++    let mut result = base.clone();
++    for (idx, v) in overrides.iter().enumerate() {
++        let key = idx.to_string();
++        if is_empty_value(v) {
++            continue;
++        }
++
++        let base_entry_opt = result.get(&key);
++        if (v.is_object() || v.is_array())
++            && base_entry_opt
++                .filter(|be| be.is_object())
++                .map(|be| {
++                    let be_obj = be.as_object().unwrap();
++                    !be_obj.is_empty() && !is_numeric_sequence(be_obj)
++                })
++                .unwrap_or(false)
++        {
++            let merged = merge(
++                base_entry_opt
++                    .and_then(|be| be.as_object())
++                    .unwrap_or(&Map::new()),
++                v,
++            );
++            result.insert(key.clone(), Value::Object(merged));
++        } else {
++            result.insert(key.clone(), php_shape(v));
++        }
++    }
++    result
++}
++
++/// Replace empty objects at any depth with empty arrays, mirroring PHP's `{}` → `[]` conversion.
++fn php_shape(v: &Value) -> Value {
++    match v {
++        Value::Object(map) => {
++            if map.is_empty() {
++                Value::Array(Vec::new())
++            } else {
++                let mut new_map = Map::new();
++                for (k, val) in map.iter() {
++                    new_map.insert(k.clone(), php_shape(val));
++                }
++                Value::Object(new_map)
++            }
++        }
++        Value::Array(arr) => {
++            let new_arr: Vec<Value> = arr.iter().map(|x| php_shape(x)).collect();
++            Value::Array(new_arr)
++        }
++        _ => v.clone(),
++    }
++}
++
++/// Determine if a value is an empty object or empty array.
++fn is_empty_value(v: &Value) -> bool {
++    match v {
++        Value::Object(map) => map.is_empty(),
++        Value::Array(arr) => arr.is_empty(),
++        _ => false,
++    }
++}
++
++/// Check if a map's keys are exactly "0","1",...,"n-1" in order.
++fn is_numeric_sequence(map: &Map<String, Value>) -> bool {
++    for (idx, (k, _)) in map.iter().enumerate() {
++        if k != &idx.to_string() {
++            return false;
++        }
++    }
++    true
+ }
+ 
+ /// `MollySettings::fromArray($overrides)->toArray()`.

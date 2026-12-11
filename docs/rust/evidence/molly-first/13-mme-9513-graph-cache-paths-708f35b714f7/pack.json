@@ -1,0 +1,13 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-knowledge/src/graph_cache.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "ed21316e6024a8e4bee8f7dbe5a70ca9fbf28295",
+      "sha256": "2f18a804d226c75bc62d783ee06a260e5380469dc38b9e06dc4b73b853d4e860",
+      "bytes": 1375
+    }
+  ],
+  "dropped": []
+}

@@ -1,0 +1,42 @@
+{
+  "id": "01-mme-9513-record-ids",
+  "title": "Port graph record ids (GraphNode, GraphSource and GraphEdge id())",
+  "description": "Implement the todo!() bodies in crates/molly-knowledge/src/record_ids.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-knowledge/tests/record_ids.rs (not visible to you) and compare against outputs captured from the PHP class. Allowed crates: serde_json (preserve_order), sha2 0.10, std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9513 record-ids: Port graph record ids (GraphNode, GraphSource and GraphEdge id())\n\nBase: `origin/molly-q/mme-9513-knowledge-scaffold`. File to change: `crates/molly-knowledge/src/record_ids.rs`. Test (protected, not visible to the loop): `crates/molly-knowledge/tests/record_ids.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `node_id(\"laravel\", \"11\", \"concept\", \"routing\") == \"a3d436658747d2964399145fedb6f66d2b4943df341a2a4dbeb499f640ee3f22\"`\n- `node_id(\"a\", \"b\\0c\", \"d\", \"e\") == node_id(\"a\\0b\", \"c\", \"d\", \"e\") == \"6cf635c05ee76ff433ba00d3819c2154a81aa910c78ef711fc7a3c14fa5cc38d\" (PHP joins with NUL, so these collide on purpose)`\n- `edge_id(\"laravel\", \"11\", \"depends_on\", \"a\", \"b\") == \"2b745a5000f916780a6cc2461fe23636d2880d6044a2f8e16f6292a9f8a5d163\"`\n\n## PHP source being ported\n\n- `src/Knowledge/GraphNode.php:21`\n```php\n    public function id(): string\n    {\n        return hash('sha256', implode(\"\\0\", [$this->namespace, $this->version, $this->type, $this->key]));\n```\n- `src/Knowledge/GraphNode.php:23`\n```php\n        return hash('sha256', implode(\"\\0\", [$this->namespace, $this->version, $this->type, $this->key]));\n    }\n}\n```\n- `src/Knowledge/GraphSource.php:24`\n```php\n        return hash('sha256', implode(\"\\0\", [$this->namespace, $this->version, $this->type, $this->key]));\n    }\n}\n```\n- `src/Knowledge/GraphEdge.php:23`\n```php\n        return hash('sha256', implode(\"\\0\", [$this->namespace, $this->version, $this->relation, $this->from, $this->to]));\n    }\n}\n```\n\n## Similar Rust patterns already in the repo\n\n- `crates/molly-complexity/tests/php_parity.rs:46` (`Sha256::digest`)\n```rust\n    let digest = format!(\"{:x}\", Sha256::digest(&source));\n\n```\n- `crates/molly-complexity/tests/php_parity.rs:11` (`use sha2`)\n```rust\nuse sha2::{Digest, Sha256};\n\n```\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.10.9/src/lib.rs:102` (sha2 0.10.9)\n```rust\n/// SHA-256 hasher.\npub type Sha256 = CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, U32, OidSha256>>;\n/// SHA-512/224 hasher.\n```\n- `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.10.9/src/lib.rs:20` (sha2 0.10.9)\n```rust\n//! let result = Sha256::digest(b\"hello world\");\n//! assert_eq!(result[..], hex!(\"\n```\n- `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.10.9/tests/mod.rs:15` (sha2 0.10.9)\n```rust\n    let mut h = Sha256::new();\n    feed_rand_16mib(&mut h);\n```\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/fmt/trait.LowerHex.html` (LowerHex in std::fmt - Rust)\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/primitive.slice.html#method.join` (slice - Rust)\n",
+  "repo": "repo",
+  "symbols": [
+    "node_id",
+    "source_id",
+    "edge_id",
+    "Sha256"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-knowledge/tests/record_ids.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-knowledge/src/record_ids.rs"
+  ],
+  "protected": [
+    "crates/molly-knowledge/tests/record_ids.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-knowledge",
+        "--test",
+        "record_ids",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

@@ -160,6 +160,12 @@ One class decides whether a request may classify, and every transport reports th
 | `molly.preview.url` | `null` | Passed to the renderer as `{url}`. Environment: `MOLLY_PREVIEW_URL`. |
 | `molly.preview.viewport` | `1280x720` | Recorded with each preview. Environment: `MOLLY_PREVIEW_VIEWPORT`. |
 
+## Tuitor lessons
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `molly.tuitor.packs` | `$TUITOR_HOME/packs`, else `~/.tuitor/packs` | The Tuitor packs folder `molly:lesson` checks lessons against. Environment: `MOLLY_TUITOR_PACKS`. A missing folder makes every lesson `unavailable`; it is not an error. See [Tuitor lessons](../lessons.md#where-molly-looks-for-tuitor). |
+
 ## Clever measurements
 
 `config/molly-complexity.php` controls the bundled measurements:
@@ -193,6 +199,26 @@ Molly uses the application's database and queue. It has no connection settings o
 
 The worker's record, `.molly/worker/worker.json`, holds its pid, process group, command line, queue, and start time. Its output goes to `.molly/worker/worker.log`. Molly signals the recorded process only while it is alive, still leads the recorded process group, and still runs the recorded command line. Stopping sends `SIGTERM` to the process group and `SIGKILL` after `--timeout` seconds (30 by default). `queue:work` finishes its current job before it exits on `SIGTERM`, so a `SIGKILL` can interrupt a running task; the task's agent-bus lease then expires and the task can be recovered.
 
+## Rust core (optional)
+
+Molly is a PHP package and needs nothing else. `molly-core` is an optional Rust binary that serves some measurements faster. It is off unless `MOLLY_RUST_CORE` names the binary.
+
+```bash
+cargo install --path crates/molly-core   # from a clone of this repository
+MOLLY_RUST_CORE="$HOME/.cargo/bin/molly-core"
+```
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `molly.rust_core.binary` | `null` | Path to `molly-core`, or a bare name found on `PATH`. `null` keeps every capability in PHP. Environment: `MOLLY_RUST_CORE`. |
+| `molly.rust_core.timeout` | `10` | Seconds Molly waits for one call. |
+
+Today the binary serves one capability, `clever.line-count`, which the Clever probes use. Molly asks the binary what it serves with `molly-core capabilities --json`, then sends one request per call to `molly-core call` on stdin and reads one result from stdout. The `molly-core/1` request, result and capability schemas are in `resources/contracts/molly-core/`.
+
+When the binary is missing, is not executable, does not speak `molly-core/1`, does not serve the capability, times out, exits non-zero, or prints anything the result schema rejects, Molly runs its PHP code for that call and the answer is the same. `LineClassifier::countWithEngine()` returns which engine counted and, after a fallback, the reason: `rust_core_binary_missing`, `rust_core_too_old`, `rust_core_timeout`, `rust_core_failed` or `rust_core_malformed`. Output Molly cannot validate is never read as a count.
+
+`molly:doctor` lists a Rust core check. It passes when the core is off or ready, and reports `unknown` with the reason when an opted-in binary cannot answer, since Molly still works through PHP. Each Clever count starts one process, so turn the core on to try it, not yet to speed up large scans.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -208,9 +234,12 @@ The worker's record, `.molly/worker/worker.json`, holds its pid, process group, 
 | `MOLLY_TUI` | Set to `plain` (or `off`, `0`, `false`) to print plain terminal output even in a color terminal. See [Terminal output](commands.md#terminal-output) |
 | `TYPESAFE_API_KEY` | Laravel AI's TypeSafe credential |
 | `MOLLY_KNOWLEDGE_DATABASE` | Graph file path |
+| `MOLLY_TUITOR_PACKS` | The Tuitor packs folder for `molly:lesson`. Empty counts as not set |
+| `TUITOR_HOME` | Tuitor's own home folder. `molly:lesson` reads its `packs` folder when `MOLLY_TUITOR_PACKS` is not set. Empty counts as not set |
 | `MOLLY_COMPLEXITY_ENABLED` | Force Clever on or off |
 | `MOLLY_PREVIEW_COMMAND`, `MOLLY_PREVIEW_URL`, `MOLLY_PREVIEW_VIEWPORT` | Component previews |
 | `MOLLY_WORKER_PHP_BINARY` | PHP binary for `molly:worker` |
+| `MOLLY_RUST_CORE` | Path to the optional `molly-core` binary. Unset keeps everything in PHP |
 | `MOLLY_HOME` | Where global settings, conversations, the graph cache, and local model records live. Defaults to `~/.molly`. |
 | `APP_ENV`, `QUEUE_CONNECTION` | The application's environment and queue |
 

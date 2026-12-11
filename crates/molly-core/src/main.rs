@@ -1,0 +1,434 @@
+//! `molly-core`: Molly's ported capabilities behind one command.
+//!
+//! The Laravel package calls `molly-core call` over the `molly-core/1` contract when
+//! `MOLLY_RUST_CORE` names this binary, and runs its own PHP code when it does not or
+//! when a call fails. Output for each capability matches the PHP implementation.
+
+mod contract;
+mod dashboard;
+
+use std::io::{self, Read};
+use std::process::ExitCode;
+
+const USAGE: &str = "Usage:
+  molly-core call                                  Read one molly-core/1 request on stdin, print one result.
+  molly-core capabilities --json                   List the capabilities this binary serves.
+  molly-core clever line-count --profile <profile> <path|->
+  molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
+  molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
+                 [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
+                 [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
+                                                   Same --run-id resumes a killed run or replays a finished one.
+                 [--demo]                          Print the run's stages as plain text instead of JSON.
+  molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
+                                                   One persisted run's stages, from saved state and receipts.
+  molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
+                                                   Read-only local dashboard of persisted runs (loopback only).
+  molly-core --version";
+
+enum Failure {
+    Usage(String),
+    Read(String),
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    match run(&args) {
+        Ok((output, code)) => {
+            println!("{output}");
+            ExitCode::from(code)
+        }
+        Err(Failure::Usage(message)) => {
+            eprintln!("{message}\n\n{USAGE}");
+            ExitCode::from(2)
+        }
+        Err(Failure::Read(message)) => {
+            eprintln!("{message}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run(args: &[&str]) -> Result<(String, u8), Failure> {
+    match args {
+        ["--version"] => Ok((format!("molly-core {}", env!("CARGO_PKG_VERSION")), 0)),
+        ["capabilities", "--json"] => Ok((contract::capabilities().to_string(), 0)),
+        ["call"] => {
+            let request = read_stdin()?;
+            let (status, result) = contract::call(&request);
+
+            Ok((result.to_string(), status.exit_code()))
+        }
+        ["clever", "line-count", rest @ ..] => line_count(rest).map(|output| (output, 0)),
+        ["verify", rest @ ..] => verify(rest),
+        ["run", rest @ ..] => run_task(rest),
+        ["show", id, rest @ ..] => show(id, rest),
+        ["serve", rest @ ..] => serve(rest),
+        _ => Err(Failure::Usage("Unknown command.".to_owned())),
+    }
+}
+
+fn read_stdin() -> Result<Vec<u8>, Failure> {
+    let mut buffer = Vec::new();
+    io::stdin()
+        .read_to_end(&mut buffer)
+        .map_err(|error| Failure::Read(format!("Cannot read stdin: {error}")))?;
+
+    Ok(buffer)
+}
+
+/// Print the blank, comment and code counts for one file, or stdin with `-`.
+fn line_count(args: &[&str]) -> Result<String, Failure> {
+    let ["--profile", profile, path] = args else {
+        return Err(Failure::Usage(
+            "line-count needs --profile <profile> and one path.".to_owned(),
+        ));
+    };
+
+    let contents = if *path == "-" {
+        read_stdin()?
+    } else {
+        std::fs::read(path)
+            .map_err(|error| Failure::Read(format!("Cannot read {path}: {error}")))?
+    };
+
+    Ok(molly_complexity::count_lines(&contents, profile).to_json())
+}
+
+/// Read `--name value` pairs. Every flag must be one of `allowed`, and none may repeat.
+fn flags<'a>(args: &[&'a str], allowed: &[&str]) -> Result<Vec<(&'a str, &'a str)>, Failure> {
+    let mut pairs = Vec::new();
+
+    for pair in args.chunks(2) {
+        let [name, value] = pair else {
+            return Err(Failure::Usage(format!("{} needs a value.", pair[0])));
+        };
+
+        if !allowed.contains(name) || pairs.iter().any(|(known, _)| known == name) {
+            return Err(Failure::Usage(format!("Unexpected flag {name}.")));
+        }
+
+        pairs.push((*name, *value));
+    }
+
+    Ok(pairs)
+}
+
+fn required<'a>(pairs: &[(&str, &'a str)], name: &str) -> Result<&'a str, Failure> {
+    pairs
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, value)| *value)
+        .ok_or_else(|| Failure::Usage(format!("Missing {name}.")))
+}
+
+/// `molly-core verify`: the independent verifier, in its own process. Exit 0 for PASS,
+/// 1 for FAIL and 3 for NOT_RUN or REVIEW_REQUIRED.
+fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(
+        args,
+        &[
+            "--repo",
+            "--base",
+            "--candidate-base",
+            "--task",
+            "--diff",
+            "--out",
+        ],
+    )?;
+    let task_path = required(&pairs, "--task")?;
+    let task: molly_verify::Task = serde_json::from_slice(
+        &std::fs::read(task_path)
+            .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?,
+    )
+    .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?;
+    let diff_path = required(&pairs, "--diff")?;
+    let diff =
+        std::fs::read(diff_path).map_err(|error| Failure::Read(format!("{diff_path}: {error}")))?;
+    let out = std::path::PathBuf::from(required(&pairs, "--out")?);
+    let scratch = molly_verify::scratch_dir("verify");
+
+    std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
+
+    let request = molly_verify::Request {
+        repo: std::path::Path::new(required(&pairs, "--repo")?),
+        frozen_base: required(&pairs, "--base")?,
+        candidate_base: required(&pairs, "--candidate-base")?,
+        diff: &diff,
+        task: &task,
+        scratch: &scratch,
+    };
+    let verdict = molly_verify::verify(&request);
+    let document = verdict.to_json(&request);
+    let _ = std::fs::remove_dir_all(&scratch);
+
+    std::fs::create_dir_all(&out).map_err(|error| Failure::Read(error.to_string()))?;
+    std::fs::write(
+        out.join("verdict.json"),
+        serde_json::to_vec_pretty(&document).unwrap_or_default(),
+    )
+    .map_err(|error| Failure::Read(error.to_string()))?;
+
+    let code = match verdict.outcome {
+        molly_verify::Outcome::Pass => 0,
+        molly_verify::Outcome::Fail => 1,
+        _ => 3,
+    };
+
+    Ok((document.to_string(), code))
+}
+
+/// The opt-in Linear tracker (MME-9531). Off unless `--tracker linear` is given. The token
+/// comes from the environment (`LINEAR_API_KEY`, or the variable named by
+/// `--tracker-token-env`) and is never accepted on the command line.
+fn tracker_config(
+    pairs: &[(&str, &str)],
+) -> Result<Option<molly_run::tracker::TrackerConfig>, Failure> {
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    match optional("--tracker") {
+        None => {
+            if ["--tracker-issue", "--tracker-url", "--tracker-token-env"]
+                .iter()
+                .any(|flag| optional(flag).is_some())
+            {
+                return Err(Failure::Usage(
+                    "--tracker linear is needed to use the other --tracker flags.".to_owned(),
+                ));
+            }
+            Ok(None)
+        }
+        Some("linear") => {
+            let issue = optional("--tracker-issue").ok_or_else(|| {
+                Failure::Usage(
+                    "--tracker linear needs --tracker-issue (such as MME-123).".to_owned(),
+                )
+            })?;
+            let variable = optional("--tracker-token-env").unwrap_or("LINEAR_API_KEY");
+            let token = std::env::var(variable)
+                .ok()
+                .filter(|token| !token.trim().is_empty())
+                .ok_or_else(|| {
+                    Failure::Usage(format!(
+                        "--tracker linear needs a token in the {variable} environment variable."
+                    ))
+                })?;
+            let url = optional("--tracker-url")
+                .unwrap_or("https://api.linear.app/graphql")
+                .to_owned();
+            if let Some(error) = molly_run::tracker::tracker_url_error(&url) {
+                return Err(Failure::Usage(format!("--tracker-url: {error}")));
+            }
+            let loaded = molly_run::tracker::load_codename_map().map_err(Failure::Usage)?;
+            if loaded.missing {
+                eprintln!(
+                    "tracker.warn: no Linear scrub map (empty or missing); posted bodies will not substitute private names"
+                );
+            }
+            Ok(Some(molly_run::tracker::TrackerConfig::new(
+                url,
+                issue.to_owned(),
+                token,
+                loaded.names,
+            )))
+        }
+        Some(other) => Err(Failure::Usage(format!(
+            "Unknown tracker {other:?}; only linear is supported."
+        ))),
+    }
+}
+
+/// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
+/// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
+/// lease or this one lost it.
+fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
+    let demo = args.contains(&"--demo");
+    let args: Vec<&str> = args
+        .iter()
+        .copied()
+        .filter(|arg| *arg != "--demo")
+        .collect();
+    let args = args.as_slice();
+    let pairs = flags(
+        args,
+        &[
+            "--task",
+            "--workflow",
+            "--evidence",
+            "--ollama",
+            "--run-id",
+            "--state",
+            "--lease-ttl-ms",
+            "--tracker",
+            "--tracker-issue",
+            "--tracker-url",
+            "--tracker-token-env",
+        ],
+    )?;
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    let lease_ttl_ms = match optional("--lease-ttl-ms") {
+        Some(value) => value
+            .parse::<u64>()
+            .ok()
+            .filter(|ttl| *ttl >= 100)
+            .ok_or_else(|| {
+                Failure::Usage("--lease-ttl-ms must be a number of at least 100.".to_owned())
+            })?,
+        None => 10_000,
+    };
+    let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
+    // The loop runs git and the verifier in other directories, so relative paths are
+    // resolved against the caller's directory once, here.
+    let absolute = |path: &str| {
+        std::path::absolute(path).map_err(|error| Failure::Read(format!("{path}: {error}")))
+    };
+    let state_arg = optional("--state").unwrap_or(".molly/runs");
+    let evidence_arg = required(&pairs, "--evidence")?;
+    let options = molly_run::Options {
+        task: absolute(required(&pairs, "--task")?)?,
+        workflow: absolute(required(&pairs, "--workflow")?)?,
+        evidence_root: absolute(evidence_arg)?,
+        verifier,
+        ollama_url: pairs
+            .iter()
+            .find(|(name, _)| *name == "--ollama")
+            .map_or("http://127.0.0.1:11434", |(_, value)| *value)
+            .to_owned(),
+        state_root: absolute(state_arg)?,
+        run_id: optional("--run-id").map(str::to_owned),
+        lease_ttl_ms,
+        tracker: tracker_config(&pairs)?,
+    };
+    let summary = match molly_run::run(&options) {
+        Ok(summary) => summary,
+        // Another live process holds this run, or this one lost its lease: exit 4.
+        Err(molly_run::RunError::Lease(error)) => {
+            let mut document =
+                serde_json::json!({"error": error.code(), "message": error.to_string()});
+            if let molly_run::durable::LeaseError::AlreadyLeased {
+                holder,
+                expires_at_ms,
+            } = &error
+            {
+                document["holder"] = holder.clone();
+                document["expires_at_ms"] = serde_json::json!(expires_at_ms);
+            }
+            return Ok((document.to_string(), 4));
+        }
+        Err(error) => return Err(Failure::Read(error.to_string())),
+    };
+    let document = serde_json::json!({
+        "run_id": summary.run_id,
+        "verdict": summary.verdict,
+        "evidence": summary.evidence,
+        "attempts": summary.attempts,
+        "failed_attempts": summary.failed_attempts,
+        "model_requests": summary.model_requests,
+        "prompt_tokens": summary.prompt_tokens,
+        "completion_tokens": summary.completion_tokens,
+        "wall_ms": summary.wall_ms,
+        "epoch": summary.epoch,
+        "resumed": summary.resumed,
+        "replayed": summary.replayed,
+        "state": summary.state,
+    });
+    let code = match summary.verdict.as_str() {
+        "PASS" => 0,
+        "FAIL" => 1,
+        _ => 3,
+    };
+
+    if demo {
+        let sources = dashboard::Sources {
+            state: options.state_root.clone(),
+            evidence: options.evidence_root.clone(),
+        };
+        let text = dashboard::run_view(&sources, &summary.run_id).map_or_else(
+            || format!("Molly run {}  {}", summary.run_id, summary.verdict),
+            |view| dashboard::run_text(&view),
+        );
+        return Ok((
+            format!(
+                "{}\nSee it in the dashboard: molly-core serve --state {} --evidence {}\n  then open http://127.0.0.1:8790/runs/{}",
+                text.trim_end(),
+                state_arg,
+                evidence_arg,
+                summary.run_id
+            ),
+            code,
+        ));
+    }
+
+    Ok((document.to_string(), code))
+}
+
+fn dashboard_sources(pairs: &[(&str, &str)]) -> dashboard::Sources {
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    dashboard::Sources {
+        state: optional("--state").unwrap_or(".molly/runs").into(),
+        evidence: optional("--evidence").unwrap_or(".molly/evidence").into(),
+    }
+}
+
+/// `molly-core show`: one run's stages as plain text (or scrubbed JSON with --json).
+fn show(id: &str, args: &[&str]) -> Result<(String, u8), Failure> {
+    let json = args.contains(&"--json");
+    let args: Vec<&str> = args
+        .iter()
+        .copied()
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let pairs = flags(&args, &["--state", "--evidence"])?;
+    let sources = dashboard_sources(&pairs);
+    let view = dashboard::run_view(&sources, id)
+        .ok_or_else(|| Failure::Read(format!("No persisted run named {id:?}.")))?;
+
+    Ok((
+        if json {
+            view.to_string()
+        } else {
+            dashboard::run_text(&view).trim_end().to_owned()
+        },
+        0,
+    ))
+}
+
+/// `molly-core serve`: the read-only dashboard. Loopback only; runs until killed.
+fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--state", "--evidence", "--port", "--addr"])?;
+    let sources = dashboard_sources(&pairs);
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    let address =
+        dashboard::loopback(optional("--addr").unwrap_or("127.0.0.1")).ok_or_else(|| {
+            Failure::Usage("--addr must be a loopback address such as 127.0.0.1 or ::1.".to_owned())
+        })?;
+    let port = optional("--port")
+        .unwrap_or("8790")
+        .parse::<u16>()
+        .map_err(|_| Failure::Usage("--port must be a number from 0 to 65535.".to_owned()))?;
+    dashboard::serve(std::net::SocketAddr::new(address, port), &sources)
+        .map_err(|error| Failure::Read(format!("serve: {error}")))?;
+
+    Ok((String::new(), 0))
+}

@@ -1,0 +1,18 @@
+[package]
+name = "molly-verify"
+description = "Molly's independent verifier: a separate authority from the task loop (MME-9523)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+molly-redaction.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

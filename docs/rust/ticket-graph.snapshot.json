@@ -1,0 +1,1288 @@
+{
+    "fetched_at": "2026-12-08T19:30:00-05:00",
+    "source": "Linear",
+    "missing": [],
+    "issues": {
+        "MME-5237": {
+            "key": "MME-5237",
+            "title": "Molly: inject just-in-time Laravel graph context into agent runs",
+            "url": "https://linear.app/sifirous/issue/MME-5237",
+            "status": "Done",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-5234",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5218",
+                "MME-6218",
+                "MME-9363",
+                "MME-9513",
+                "MME-9525"
+            ]
+        },
+        "MME-5239": {
+            "key": "MME-5239",
+            "title": "Molly: add recoverable local agent-bus semantics for parallel workers",
+            "url": "https://linear.app/sifirous/issue/MME-5239",
+            "status": "Done",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-5234",
+            "blockedBy": [],
+            "blocks": [
+                "MME-5306"
+            ],
+            "related": [
+                "MME-1550",
+                "MME-1552",
+                "MME-1806",
+                "MME-1818",
+                "MME-2105",
+                "MME-5142",
+                "MME-5235",
+                "MME-5296",
+                "MME-5297",
+                "MME-5343",
+                "MME-9528"
+            ]
+        },
+        "MME-5240": {
+            "key": "MME-5240",
+            "title": "Molly: model verification outcomes as PASS / FAIL / REVIEW_REQUIRED / NOT_RUN",
+            "url": "https://linear.app/sifirous/issue/MME-5240",
+            "status": "Done",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-5234",
+            "blockedBy": [],
+            "blocks": [
+                "MME-5241"
+            ],
+            "related": [
+                "MME-5235",
+                "MME-6576",
+                "MME-6579",
+                "MME-6582",
+                "MME-7378",
+                "MME-9517",
+                "MME-9523"
+            ]
+        },
+        "MME-5414": {
+            "key": "MME-5414",
+            "title": "[EPIC] Molly: file-by-file Laravel-native and Tarpit cleanup",
+            "url": "https://linear.app/sifirous/issue/MME-5414",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-5142",
+            "blockedBy": [
+                "MME-5720"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-5400",
+                "MME-5475",
+                "MME-5476",
+                "MME-5479",
+                "MME-5480",
+                "MME-5481",
+                "MME-5482",
+                "MME-5484",
+                "MME-5489",
+                "MME-5491",
+                "MME-5492",
+                "MME-5494",
+                "MME-5495",
+                "MME-5508",
+                "MME-5510",
+                "MME-5511",
+                "MME-5513",
+                "MME-5514",
+                "MME-5515",
+                "MME-5517",
+                "MME-5518",
+                "MME-5519",
+                "MME-5520",
+                "MME-5524",
+                "MME-5525",
+                "MME-5527",
+                "MME-5529",
+                "MME-5530",
+                "MME-5531",
+                "MME-5533",
+                "MME-5534",
+                "MME-5535",
+                "MME-5536",
+                "MME-5537",
+                "MME-5539",
+                "MME-5540",
+                "MME-5541",
+                "MME-5543",
+                "MME-5605",
+                "MME-5609",
+                "MME-5611",
+                "MME-5612",
+                "MME-5633",
+                "MME-5634",
+                "MME-5635",
+                "MME-5637",
+                "MME-5640",
+                "MME-5641",
+                "MME-5642",
+                "MME-5643",
+                "MME-5646",
+                "MME-5764",
+                "MME-5787",
+                "MME-5788",
+                "MME-5789",
+                "MME-5790",
+                "MME-5791",
+                "MME-5792",
+                "MME-5793",
+                "MME-5794",
+                "MME-5811",
+                "MME-9502",
+                "MME-9517"
+            ]
+        },
+        "MME-5885": {
+            "key": "MME-5885",
+            "title": "[EPIC] Molly — machine acceptance of real Bloom + standalone CLI before human prelaunch review",
+            "url": "https://linear.app/sifirous/issue/MME-5885",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": null,
+            "blockedBy": [],
+            "blocks": [
+                "MME-5341",
+                "MME-6214"
+            ],
+            "related": [
+                "MME-1792",
+                "MME-1794",
+                "MME-1795",
+                "MME-5143",
+                "MME-5211",
+                "MME-5212",
+                "MME-5235",
+                "MME-5236",
+                "MME-5294",
+                "MME-5296",
+                "MME-5339",
+                "MME-5350",
+                "MME-5544",
+                "MME-6237",
+                "MME-6238",
+                "MME-6239",
+                "MME-6240",
+                "MME-6241",
+                "MME-6242",
+                "MME-6243",
+                "MME-6244",
+                "MME-6245",
+                "MME-6246",
+                "MME-6247",
+                "MME-6248",
+                "MME-6249",
+                "MME-6250",
+                "MME-7373",
+                "MME-7381",
+                "MME-9398",
+                "MME-9402",
+                "MME-9403",
+                "MME-9502",
+                "MME-9529"
+            ]
+        },
+        "MME-7375": {
+            "key": "MME-7375",
+            "title": "Molly: isolate verification on macOS",
+            "url": "https://linear.app/sifirous/issue/MME-7375",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-5295",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5341",
+                "MME-9313",
+                "MME-9359",
+                "MME-9367",
+                "MME-9413",
+                "MME-9502",
+                "MME-9517",
+                "MME-9523",
+                "MME-9526"
+            ]
+        },
+        "MME-9054": {
+            "key": "MME-9054",
+            "title": "Build coordinated workflow graph and execution timeline",
+            "url": "https://linear.app/sifirous/issue/MME-9054",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9052"
+            ],
+            "blocks": [
+                "MME-9059",
+                "MME-9060",
+                "MME-9065",
+                "MME-9070",
+                "MME-9072"
+            ],
+            "related": [
+                "MME-9102",
+                "MME-9106",
+                "MME-9111",
+                "MME-9113",
+                "MME-9279"
+            ]
+        },
+        "MME-9055": {
+            "key": "MME-9055",
+            "title": "Build redacted workflow step and attempt inspector",
+            "url": "https://linear.app/sifirous/issue/MME-9055",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9052"
+            ],
+            "blocks": [
+                "MME-9060"
+            ],
+            "related": [
+                "MME-9059",
+                "MME-9115",
+                "MME-9118",
+                "MME-9279"
+            ]
+        },
+        "MME-9056": {
+            "key": "MME-9056",
+            "title": "Implement native Inertia live updates and reconciliation",
+            "url": "https://linear.app/sifirous/issue/MME-9056",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9052"
+            ],
+            "blocks": [
+                "MME-9059"
+            ],
+            "related": [
+                "MME-9112",
+                "MME-9279"
+            ]
+        },
+        "MME-9057": {
+            "key": "MME-9057",
+            "title": "Secure unified dashboard, traces and MCP access",
+            "url": "https://linear.app/sifirous/issue/MME-9057",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9051"
+            ],
+            "blocks": [
+                "MME-9061",
+                "MME-9066",
+                "MME-9075"
+            ],
+            "related": [
+                "MME-9070",
+                "MME-9109",
+                "MME-9115",
+                "MME-9118",
+                "MME-9120",
+                "MME-9283"
+            ]
+        },
+        "MME-9058": {
+            "key": "MME-9058",
+            "title": "Build real workflow, queue batch and tracing demonstration",
+            "url": "https://linear.app/sifirous/issue/MME-9058",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9049",
+                "MME-9051"
+            ],
+            "blocks": [
+                "MME-9059",
+                "MME-9073"
+            ],
+            "related": [
+                "MME-9278"
+            ]
+        },
+        "MME-9059": {
+            "key": "MME-9059",
+            "title": "Prove native worker interruption and workflow recovery",
+            "url": "https://linear.app/sifirous/issue/MME-9059",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9054",
+                "MME-9056",
+                "MME-9058"
+            ],
+            "blocks": [
+                "MME-9061"
+            ],
+            "related": [
+                "MME-9055",
+                "MME-9108",
+                "MME-9112",
+                "MME-9121",
+                "MME-9127",
+                "MME-9273",
+                "MME-9278",
+                "MME-9286",
+                "MME-9398",
+                "MME-9405",
+                "MME-9526",
+                "MME-9527"
+            ]
+        },
+        "MME-9061": {
+            "key": "MME-9061",
+            "title": "Independently verify unified dashboard release candidate",
+            "url": "https://linear.app/sifirous/issue/MME-9061",
+            "status": "Done",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "blockedBy": [
+                "MME-9057",
+                "MME-9059",
+                "MME-9060",
+                "MME-9066",
+                "MME-9067",
+                "MME-9068",
+                "MME-9069",
+                "MME-9070",
+                "MME-9071",
+                "MME-9072"
+            ],
+            "blocks": [
+                "MME-9062",
+                "MME-9063",
+                "MME-9064",
+                "MME-9065",
+                "MME-9074",
+                "MME-9076"
+            ],
+            "related": [
+                "MME-9107",
+                "MME-9114",
+                "MME-9117",
+                "MME-9119",
+                "MME-9286",
+                "MME-9502",
+                "MME-9527"
+            ]
+        },
+        "MME-9313": {
+            "key": "MME-9313",
+            "title": "NATIVE-17 — Molly — native Rust coding and independent verification core",
+            "url": "https://linear.app/sifirous/issue/MME-9313",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-9262",
+            "blockedBy": [
+                "MME-9295",
+                "MME-9297",
+                "MME-9299",
+                "MME-9306",
+                "MME-9307"
+            ],
+            "blocks": [
+                "MME-9367"
+            ],
+            "related": [
+                "MME-5212",
+                "MME-7375",
+                "MME-9310",
+                "MME-9359",
+                "MME-9360",
+                "MME-9361",
+                "MME-9364",
+                "MME-9365",
+                "MME-9398",
+                "MME-9403",
+                "MME-9410",
+                "MME-9502",
+                "MME-9504",
+                "MME-9506",
+                "MME-9508",
+                "MME-9510",
+                "MME-9511",
+                "MME-9512",
+                "MME-9513",
+                "MME-9514",
+                "MME-9515",
+                "MME-9516",
+                "MME-9517",
+                "MME-9523",
+                "MME-9524",
+                "MME-9525",
+                "MME-9526",
+                "MME-9527",
+                "MME-9528",
+                "MME-9529",
+                "MME-9538",
+                "MME-9540"
+            ]
+        },
+        "MME-9359": {
+            "key": "MME-9359",
+            "title": "MOLLY-MECH-01 — Inventory inference calls and freeze deterministic substitution baseline",
+            "url": "https://linear.app/sifirous/issue/MME-9359",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [],
+            "blocks": [
+                "MME-9363",
+                "MME-9365"
+            ],
+            "related": [
+                "MME-5234",
+                "MME-7375",
+                "MME-9299",
+                "MME-9313",
+                "MME-9360",
+                "MME-9361",
+                "MME-9398",
+                "MME-9502",
+                "MME-9517",
+                "MME-9533",
+                "MME-9535"
+            ]
+        },
+        "MME-9360": {
+            "key": "MME-9360",
+            "title": "MOLLY-MECH-02 — Compute Tarpit F structural findings in Clever without inference",
+            "url": "https://linear.app/sifirous/issue/MME-9360",
+            "status": "In Review",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [],
+            "blocks": [
+                "MME-9361",
+                "MME-9362",
+                "MME-9364",
+                "MME-9511"
+            ],
+            "related": [
+                "MME-7377",
+                "MME-9303",
+                "MME-9313",
+                "MME-9359",
+                "MME-9363",
+                "MME-9398",
+                "MME-9399"
+            ]
+        },
+        "MME-9361": {
+            "key": "MME-9361",
+            "title": "MOLLY-MECH-03 — Feed frozen Clever observations into Tarpit before review",
+            "url": "https://linear.app/sifirous/issue/MME-9361",
+            "status": "In Review",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [
+                "MME-9360"
+            ],
+            "blocks": [
+                "MME-9365",
+                "MME-9511"
+            ],
+            "related": [
+                "MME-7377",
+                "MME-9313",
+                "MME-9359",
+                "MME-9362",
+                "MME-9363",
+                "MME-9364",
+                "MME-9398",
+                "MME-9399"
+            ]
+        },
+        "MME-9362": {
+            "key": "MME-9362",
+            "title": "MOLLY-MECH-04 — Expand mechanical evidence across Tarpit A–G and Laravel conventions",
+            "url": "https://linear.app/sifirous/issue/MME-9362",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [
+                "MME-9360"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-5143",
+                "MME-7377",
+                "MME-9303",
+                "MME-9361",
+                "MME-9365",
+                "MME-9398",
+                "MME-9399",
+                "MME-9402",
+                "MME-9408",
+                "MME-9411"
+            ]
+        },
+        "MME-9363": {
+            "key": "MME-9363",
+            "title": "MOLLY-MECH-05 — Select generation context using verified symbol and dependency evidence",
+            "url": "https://linear.app/sifirous/issue/MME-9363",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [
+                "MME-9359"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-5237",
+                "MME-9299",
+                "MME-9303",
+                "MME-9306",
+                "MME-9360",
+                "MME-9361",
+                "MME-9365",
+                "MME-9513",
+                "MME-9525"
+            ]
+        },
+        "MME-9364": {
+            "key": "MME-9364",
+            "title": "MOLLY-MECH-06 — Support bounded source edits instead of full-file model replacements",
+            "url": "https://linear.app/sifirous/issue/MME-9364",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [
+                "MME-9360"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-9306",
+                "MME-9313",
+                "MME-9361",
+                "MME-9365",
+                "MME-9517",
+                "MME-9538"
+            ]
+        },
+        "MME-9365": {
+            "key": "MME-9365",
+            "title": "MOLLY-MECH-07 — Prove conditional inference and token savings without weaker verification",
+            "url": "https://linear.app/sifirous/issue/MME-9365",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-5212",
+            "blockedBy": [
+                "MME-9359",
+                "MME-9361"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-7377",
+                "MME-9299",
+                "MME-9313",
+                "MME-9362",
+                "MME-9363",
+                "MME-9364",
+                "MME-9402",
+                "MME-9502",
+                "MME-9525"
+            ]
+        },
+        "MME-9399": {
+            "key": "MME-9399",
+            "title": "MOLLY-WB-01 — Source-bound Tarpit and seam evidence projection",
+            "url": "https://linear.app/sifirous/issue/MME-9399",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [
+                "claude"
+            ],
+            "parent": "MME-9398",
+            "blockedBy": [],
+            "blocks": [
+                "MME-9400",
+                "MME-9401"
+            ],
+            "related": [
+                "MME-4980",
+                "MME-5472",
+                "MME-6433",
+                "MME-6444",
+                "MME-6577",
+                "MME-9262",
+                "MME-9273",
+                "MME-9300",
+                "MME-9303",
+                "MME-9360",
+                "MME-9361",
+                "MME-9362",
+                "MME-9402",
+                "MME-9403",
+                "MME-9406",
+                "MME-9408",
+                "MME-9409",
+                "MME-9410",
+                "MME-9411",
+                "MME-9412",
+                "MME-9502",
+                "MME-9512"
+            ]
+        },
+        "MME-9400": {
+            "key": "MME-9400",
+            "title": "MOLLY-WB-02 — Visualize architectural and executable behavior seams in Rabo",
+            "url": "https://linear.app/sifirous/issue/MME-9400",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [
+                "claude"
+            ],
+            "parent": "MME-9398",
+            "blockedBy": [
+                "MME-9399"
+            ],
+            "blocks": [
+                "MME-9402"
+            ],
+            "related": [
+                "MME-5219",
+                "MME-5296",
+                "MME-6577",
+                "MME-6619",
+                "MME-6652",
+                "MME-9106",
+                "MME-9122",
+                "MME-9261",
+                "MME-9262",
+                "MME-9273",
+                "MME-9300",
+                "MME-9310",
+                "MME-9332",
+                "MME-9401",
+                "MME-9403",
+                "MME-9406",
+                "MME-9408",
+                "MME-9409",
+                "MME-9410",
+                "MME-9411",
+                "MME-9412",
+                "MME-9501",
+                "MME-9502",
+                "MME-9503",
+                "MME-9507",
+                "MME-9512"
+            ]
+        },
+        "MME-9401": {
+            "key": "MME-9401",
+            "title": "MOLLY-WB-03 — Contextual Tuitor lessons and drills from Tarpit findings and seams",
+            "url": "https://linear.app/sifirous/issue/MME-9401",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [
+                "claude"
+            ],
+            "parent": "MME-9398",
+            "blockedBy": [
+                "MME-9399"
+            ],
+            "blocks": [
+                "MME-9402"
+            ],
+            "related": [
+                "MME-6442",
+                "MME-6461",
+                "MME-6462",
+                "MME-6463",
+                "MME-6464",
+                "MME-6467",
+                "MME-6520",
+                "MME-6522",
+                "MME-6536",
+                "MME-6538",
+                "MME-9020",
+                "MME-9024",
+                "MME-9137",
+                "MME-9199",
+                "MME-9332",
+                "MME-9400",
+                "MME-9408",
+                "MME-9412",
+                "MME-9502"
+            ]
+        },
+        "MME-9402": {
+            "key": "MME-9402",
+            "title": "MOLLY-WB-04 — Independently verify offline Tarpit → seam → Tuitor journey",
+            "url": "https://linear.app/sifirous/issue/MME-9402",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9398",
+            "blockedBy": [
+                "MME-9400",
+                "MME-9401"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-5885",
+                "MME-7377",
+                "MME-9024",
+                "MME-9310",
+                "MME-9362",
+                "MME-9365",
+                "MME-9399",
+                "MME-9410"
+            ]
+        },
+        "MME-9403": {
+            "key": "MME-9403",
+            "title": "MOLLY-WB-05 — Native Rust workspace and Rex/Solo parity ledger",
+            "url": "https://linear.app/sifirous/issue/MME-9403",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [
+                "claude"
+            ],
+            "parent": "MME-9398",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-1804",
+                "MME-5142",
+                "MME-5143",
+                "MME-5145",
+                "MME-5296",
+                "MME-5885",
+                "MME-9261",
+                "MME-9295",
+                "MME-9297",
+                "MME-9307",
+                "MME-9311",
+                "MME-9313",
+                "MME-9367",
+                "MME-9399",
+                "MME-9400",
+                "MME-9502"
+            ]
+        },
+        "MME-9405": {
+            "key": "MME-9405",
+            "title": "MOLLY-WB-07 — Durable workflow, Orb and native operations integration",
+            "url": "https://linear.app/sifirous/issue/MME-9405",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-9398",
+            "blockedBy": [
+                "MME-9416"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-1804",
+                "MME-1806",
+                "MME-1861",
+                "MME-9059",
+                "MME-9063",
+                "MME-9120",
+                "MME-9128",
+                "MME-9262",
+                "MME-9310",
+                "MME-9311",
+                "MME-9315",
+                "MME-9502",
+                "MME-9524",
+                "MME-9526",
+                "MME-9527",
+                "MME-9528",
+                "MME-9531",
+                "MME-9543"
+            ]
+        },
+        "MME-9416": {
+            "key": "MME-9416",
+            "title": "Hosted /mcp/orbs coding connector for the hosted assistant",
+            "url": "https://linear.app/sifirous/issue/MME-9416",
+            "status": "Done",
+            "assignee": "Mary Perry",
+            "labels": [
+                "manual"
+            ],
+            "parent": "MME-8195",
+            "blockedBy": [],
+            "blocks": [
+                "MME-9405"
+            ],
+            "related": [
+                "MME-7051",
+                "MME-9134",
+                "MME-9262",
+                "MME-9398",
+                "MME-9413",
+                "MME-9417",
+                "MME-9424",
+                "MME-9443",
+                "MME-9446",
+                "MME-9447",
+                "MME-9449",
+                "MME-9500",
+                "MME-9526"
+            ]
+        },
+        "MME-9502": {
+            "key": "MME-9502",
+            "title": "Molly Rust rebuild: execution plan for MME-9313 (standalone Rust Molly)",
+            "url": "https://linear.app/sifirous/issue/MME-9502",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9313",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5212",
+                "MME-5414",
+                "MME-5885",
+                "MME-7375",
+                "MME-9061",
+                "MME-9295",
+                "MME-9310",
+                "MME-9313",
+                "MME-9359",
+                "MME-9365",
+                "MME-9367",
+                "MME-9398",
+                "MME-9399",
+                "MME-9400",
+                "MME-9401",
+                "MME-9403",
+                "MME-9405",
+                "MME-9413",
+                "MME-9523",
+                "MME-9525",
+                "MME-9526",
+                "MME-9527"
+            ]
+        },
+        "MME-9504": {
+            "key": "MME-9504",
+            "title": "MOLLY-RUST-01 — Cargo workspace scaffold and Clever line classifier port with PHP parity corpus",
+            "url": "https://linear.app/sifirous/issue/MME-9504",
+            "status": "Done",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9506",
+                "MME-9508",
+                "MME-9517",
+                "MME-9523"
+            ]
+        },
+        "MME-9506": {
+            "key": "MME-9506",
+            "title": "MOLLY-RUST-02 — Versioned molly-core JSON contract and opt-in PHP bridge with PHP fallback",
+            "url": "https://linear.app/sifirous/issue/MME-9506",
+            "status": "Done",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9504",
+                "MME-9508",
+                "MME-9517"
+            ]
+        },
+        "MME-9508": {
+            "key": "MME-9508",
+            "title": "MOLLY-RUST-03 — Port SecretRedactor (token shapes, secret-named keys, env values) with parity corpus",
+            "url": "https://linear.app/sifirous/issue/MME-9508",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9504",
+                "MME-9506",
+                "MME-9517",
+                "MME-9523",
+                "MME-9530"
+            ]
+        },
+        "MME-9510": {
+            "key": "MME-9510",
+            "title": "MOLLY-RUST-04 — Port Clever probes (hotspots, lonely files, owned diff, welded call sites) and report JSON",
+            "url": "https://linear.app/sifirous/issue/MME-9510",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9523",
+                "MME-9525",
+                "MME-9539"
+            ]
+        },
+        "MME-9511": {
+            "key": "MME-9511",
+            "title": "MOLLY-RUST-05 — Port Tarpit F structural measurements once the PHP definitions land (#158/#159)",
+            "url": "https://linear.app/sifirous/issue/MME-9511",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [
+                "MME-9360",
+                "MME-9361"
+            ],
+            "blocks": [],
+            "related": [
+                "MME-5212",
+                "MME-9313",
+                "MME-9523",
+                "MME-9525",
+                "MME-9539"
+            ]
+        },
+        "MME-9512": {
+            "key": "MME-9512",
+            "title": "MOLLY-RUST-06 — Read and validate the seam catalogue and instruction packs in Rust",
+            "url": "https://linear.app/sifirous/issue/MME-9512",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-6576",
+                "MME-9313",
+                "MME-9399",
+                "MME-9400",
+                "MME-9523",
+                "MME-9525",
+                "MME-9539"
+            ]
+        },
+        "MME-9513": {
+            "key": "MME-9513",
+            "title": "MOLLY-RUST-07 — Knowledge graph: canonical records, deterministic snapshots and .molly/knowledge.sqlite query in Rust",
+            "url": "https://linear.app/sifirous/issue/MME-9513",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5237",
+                "MME-9313",
+                "MME-9363",
+                "MME-9539"
+            ]
+        },
+        "MME-9514": {
+            "key": "MME-9514",
+            "title": "MOLLY-RUST-08 — Settings store and journal export in Rust",
+            "url": "https://linear.app/sifirous/issue/MME-9514",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9526",
+                "MME-9531",
+                "MME-9533",
+                "MME-9535"
+            ]
+        },
+        "MME-9515": {
+            "key": "MME-9515",
+            "title": "MOLLY-RUST-09 — Terminal-first molly demo and Bloom contract emission from the Rust CLI",
+            "url": "https://linear.app/sifirous/issue/MME-9515",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9404",
+                "MME-9527"
+            ]
+        },
+        "MME-9516": {
+            "key": "MME-9516",
+            "title": "MOLLY-RUST-10 — Rust MCP server (stdio) at parity with src/Mcp read tools",
+            "url": "https://linear.app/sifirous/issue/MME-9516",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9528"
+            ]
+        },
+        "MME-9517": {
+            "key": "MME-9517",
+            "title": "MOLLY-RUST-11 — Standalone Rust task loop: task intake, isolated workspace, local inference, patch apply, handoff to the independent verifier",
+            "url": "https://linear.app/sifirous/issue/MME-9517",
+            "status": "In Progress",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5240",
+                "MME-5414",
+                "MME-7375",
+                "MME-9313",
+                "MME-9359",
+                "MME-9364",
+                "MME-9504",
+                "MME-9506",
+                "MME-9508",
+                "MME-9523",
+                "MME-9524",
+                "MME-9525",
+                "MME-9526",
+                "MME-9527",
+                "MME-9528",
+                "MME-9529",
+                "MME-9537"
+            ]
+        },
+        "MME-9523": {
+            "key": "MME-9523",
+            "title": "MOLLY-VERIFY: Independent verifier as a separate authority from the Rust task loop",
+            "url": "https://linear.app/sifirous/issue/MME-9523",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9313",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5240",
+                "MME-6578",
+                "MME-6579",
+                "MME-6580",
+                "MME-7375",
+                "MME-9313",
+                "MME-9502",
+                "MME-9504",
+                "MME-9508",
+                "MME-9510",
+                "MME-9511",
+                "MME-9512",
+                "MME-9517",
+                "MME-9524",
+                "MME-9525",
+                "MME-9526",
+                "MME-9527",
+                "MME-9528",
+                "MME-9529",
+                "MME-9539"
+            ]
+        },
+        "MME-9524": {
+            "key": "MME-9524",
+            "title": "MOLLY-FLOW: Declarative, versioned, customizable agentic workflow engine (reusing Logres contracts)",
+            "url": "https://linear.app/sifirous/issue/MME-9524",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9313",
+                "MME-9405",
+                "MME-9517",
+                "MME-9523",
+                "MME-9539"
+            ]
+        },
+        "MME-9525": {
+            "key": "MME-9525",
+            "title": "MOLLY-RAG: Rust task-conditioned graph retrieval and bounded context packs (port of MME-5237 / MME-9363)",
+            "url": "https://linear.app/sifirous/issue/MME-9525",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9513",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5237",
+                "MME-9313",
+                "MME-9363",
+                "MME-9365",
+                "MME-9502",
+                "MME-9510",
+                "MME-9511",
+                "MME-9512",
+                "MME-9517",
+                "MME-9523",
+                "MME-9538",
+                "MME-9539"
+            ]
+        },
+        "MME-9526": {
+            "key": "MME-9526",
+            "title": "MOLLY-DURABLE-LOCAL: Standalone local durable execution for the Rust runtime (no hosted connector dependency)",
+            "url": "https://linear.app/sifirous/issue/MME-9526",
+            "status": "In Progress",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9405",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-7375",
+                "MME-9059",
+                "MME-9297",
+                "MME-9299",
+                "MME-9310",
+                "MME-9313",
+                "MME-9405",
+                "MME-9413",
+                "MME-9416",
+                "MME-9502",
+                "MME-9514",
+                "MME-9517",
+                "MME-9523",
+                "MME-9528",
+                "MME-9531",
+                "MME-9533",
+                "MME-9541",
+                "MME-9542",
+                "MME-9543"
+            ]
+        },
+        "MME-9527": {
+            "key": "MME-9527",
+            "title": "MOLLY-DASH-PROOF: Revision-bound proof that Molly's native runs integrate with the durable workflow dashboard and recover",
+            "url": "https://linear.app/sifirous/issue/MME-9527",
+            "status": "Done",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9405",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-9059",
+                "MME-9061",
+                "MME-9313",
+                "MME-9405",
+                "MME-9502",
+                "MME-9515",
+                "MME-9517",
+                "MME-9523",
+                "MME-9531",
+                "MME-9533",
+                "MME-9541"
+            ]
+        },
+        "MME-9528": {
+            "key": "MME-9528",
+            "title": "MOLLY-SUPERVISE: Single-supervisor orchestration protocol (compact events, exception-only intervention)",
+            "url": "https://linear.app/sifirous/issue/MME-9528",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5239",
+                "MME-9313",
+                "MME-9405",
+                "MME-9516",
+                "MME-9517",
+                "MME-9523",
+                "MME-9526",
+                "MME-9531",
+                "MME-9533",
+                "MME-9535",
+                "MME-9541"
+            ]
+        },
+        "MME-9529": {
+            "key": "MME-9529",
+            "title": "MOLLY-SELFHOST: Self-hosting acceptance gate (Molly independently completes a task on its own repo)",
+            "url": "https://linear.app/sifirous/issue/MME-9529",
+            "status": "Backlog",
+            "assignee": null,
+            "labels": [],
+            "parent": "MME-9502",
+            "blockedBy": [],
+            "blocks": [],
+            "related": [
+                "MME-5885",
+                "MME-9313",
+                "MME-9517",
+                "MME-9523",
+                "MME-9538",
+                "MME-9540"
+            ]
+        }
+    }
+}

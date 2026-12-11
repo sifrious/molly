@@ -61,6 +61,15 @@ return [
     'knowledge' => [
         'database' => env('MOLLY_KNOWLEDGE_DATABASE', '.molly/knowledge.sqlite'),
     ],
+    /*
+     | Tuitor keeps each pack version a learner starts in <TUITOR_HOME>/packs/<pack_id>/<version>/,
+     | and TUITOR_HOME defaults to ~/.tuitor. molly:lesson reads that folder to check the lessons it
+     | names. Molly lists version folders and hashes files there; it never decodes a pack file.
+     */
+    'tuitor' => [
+        // ?: so an empty value counts as unset, as Tuitor itself reads TUITOR_HOME.
+        'packs' => env('MOLLY_TUITOR_PACKS') ?: (env('TUITOR_HOME') ?: rtrim((string) env('HOME'), '/').'/.tuitor').'/packs',
+    ],
     'preview' => [
         'command' => env('MOLLY_PREVIEW_COMMAND'),
         'url' => env('MOLLY_PREVIEW_URL'),
@@ -77,6 +86,15 @@ return [
         'confidence_threshold' => 0.8,
         'timeout' => 30,
         'instructions' => 'Which next action does this task and its test and review evidence support?',
+    ],
+    /*
+     | The optional Rust core. Null keeps every capability in PHP. Set MOLLY_RUST_CORE to the
+     | molly-core binary (cargo install --path crates/molly-core) to let Molly ask it first.
+     | A missing, old, slow or failing binary falls back to PHP. Timeout is seconds per call.
+     */
+    'rust_core' => [
+        'binary' => env('MOLLY_RUST_CORE'),
+        'timeout' => 10,
     ],
     'ui' => [
         'enabled' => env('MOLLY_UI_ENABLED', false),

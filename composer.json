@@ -97,7 +97,13 @@
             "/bloom-plugin/Surfaces/Tests",
             "/bloom-plugin/Surfaces/.gitignore",
             "/.gitattributes",
-            "/.gitignore"
+            "/.gitignore",
+            "/Cargo.toml",
+            "/Cargo.lock",
+            "/crates",
+            "/scripts",
+            "/target",
+            "/resources/parity"
         ]
     },
     "bin": [

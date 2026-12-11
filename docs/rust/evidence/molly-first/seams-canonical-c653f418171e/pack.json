@@ -1,0 +1,13 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-seams/src/canonical.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "03c2846b0b18ef23f23039d5b67cd559b2aac296",
+      "sha256": "bcd77228dcad4328007e6706b51a0331ec6543d150ca7552d2fb7d76938af349",
+      "bytes": 402
+    }
+  ],
+  "dropped": []
+}

@@ -1,0 +1,10 @@
+{"seq":0,"ms":0,"event":"run.started","data":{"run_id":"pilot-workflow-duplicate-ids-folded-aaf5912ae8c7","task_sha256":"b095dc7b48c0f0cc6a48e5b5a63e5dc468d95bbc0d56743c18eaf6393e836db8","workflow":"m1-bug-repair","workflow_sha256":"25684b2b1be5ab12d239e5121f807f686425b46c1169164177560aa96ae94459","php_on_path":true}}
+{"seq":1,"ms":1058,"event":"base.frozen","data":{"base":"15732fc1097c5a166ef3749f3e8591a50f0ddc0f"}}
+{"seq":2,"ms":1282,"event":"workspace.acquired","data":{"isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":3,"ms":1298,"event":"context.packed","data":{"items":1,"dropped":0}}
+{"seq":4,"ms":1298,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":5,"ms":13806,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"9b70614bdf294dca7712d117c21815a2b26f371fe0c26f3414995caa6eb49b6a"}}
+{"seq":6,"ms":25495,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-run --test workflow -- --test-threads=2 (exit 101)"]}}
+{"seq":7,"ms":38019,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"852b5a0d492519d78b957c1e5e8ef7f73615d2696599c7284edaef4bb09d138f"}}
+{"seq":8,"ms":51360,"event":"verification.verdict","data":{"attempt":2,"outcome":"PASS","blockers":[]}}
+{"seq":9,"ms":51361,"event":"run.concluded","data":{"outcome":"PASS","attempts":2,"failed_attempts":1,"prompt_tokens":3092,"completion_tokens":2566,"wall_ms":51360,"finalized":true}}

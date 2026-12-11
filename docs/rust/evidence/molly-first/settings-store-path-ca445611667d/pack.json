@@ -1,0 +1,13 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-settings/src/store_path.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "3102d1101fb808cbcd3bf1f3e5a558c8f352286d",
+      "sha256": "2cdc960ee6746a3d57a5615710e8f7bbdc02a287ebfdab727b781825f906831b",
+      "bytes": 819
+    }
+  ],
+  "dropped": []
+}

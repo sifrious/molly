@@ -80,6 +80,14 @@ struct SettingsForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Section("Usage") {
+                NavigationLink("Usage and subscriptions") {
+                    MollyUsageView()
+                }
+                Text("Plan, quota, reset time and recent usage for each coding agent and model provider, and which one Molly would give the next task.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             ForEach(groups.keys.sorted(), id: \.self) { group in
                 Section(group.replacingOccurrences(of: "_", with: " ")) {
                     ForEach(groups[group] ?? []) { leaf in

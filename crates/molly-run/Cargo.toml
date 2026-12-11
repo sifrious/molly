@@ -1,0 +1,21 @@
+[package]
+name = "molly-run"
+description = "Molly's standalone Rust task loop, Milestone 1 (MME-9517)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+molly-redaction.workspace = true
+molly-verify.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

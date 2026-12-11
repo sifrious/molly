@@ -1,0 +1,15 @@
+{
+  "run": "run:06-mme-9513-graph-result-459d33bd44fd",
+  "attempt": "attempt:06-mme-9513-graph-result-459d33bd44fd:1",
+  "lease": {
+    "lease_id": "lease:06-mme-9513-graph-result-459d33bd44fd:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 3818,
+      "node": "local"
+    },
+    "ttl_ms": 120000
+  },
+  "base": "4494d73509c97724f82e51cf84bce15e193ff27a",
+  "epochs": 1
+}

@@ -19,3 +19,11 @@ bloom-plugin/Surfaces/.swiftpm/
 .DS_Store
 
 /work
+
+# Rust build output
+/target/
+
+# Local, private name map for scripts/linear/ticket-graph.php (never commit)
+/scripts/linear/*.local.json
+__pycache__/
+*.pyc

@@ -1,0 +1,15 @@
+{
+  "run": "run:01-mme-9513-record-ids-12eae9644474",
+  "attempt": "attempt:01-mme-9513-record-ids-12eae9644474:1",
+  "lease": {
+    "lease_id": "lease:01-mme-9513-record-ids-12eae9644474:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 88526,
+      "node": "local"
+    },
+    "ttl_ms": 120000
+  },
+  "base": "0e6e2e885949c6a17af8fae4e28e39a0b69738a6",
+  "epochs": 1
+}

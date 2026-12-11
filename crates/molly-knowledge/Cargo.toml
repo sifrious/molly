@@ -1,0 +1,16 @@
+[package]
+name = "molly-knowledge"
+description = "Knowledge-graph records for Molly, ported from src/Knowledge."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

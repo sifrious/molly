@@ -19,7 +19,7 @@ final class LearningPathBuilder
     /**
      * Build a learning path from a template specification.
      *
-     * @param array{id: string, title: string, description: string, seed: string, namespace: string, version: string, chain: list<array{relation: string, direction: string, why: string}>, repository: string, revision_ref: string|null} $template
+     * @param  array{id: string, title: string, description: string, seed: string, namespace: string, version: string, chain: list<array{relation: string, direction: string, why: string}>, repository: string, revision_ref: string|null}  $template
      */
     public function build(array $template): LearningPathView
     {
@@ -56,7 +56,7 @@ final class LearningPathBuilder
                 revisionRef: $template['revision_ref'],
                 freshness: Freshness::Unavailable,
                 steps: [],
-                error: 'Seed concept "' . $seed . '" not found in ' . $namespace . '/' . $version . '.',
+                error: 'Seed concept "'.$seed.'" not found in '.$namespace.'/'.$version.'.',
                 templateId: $template['id'],
             );
         }
@@ -94,7 +94,7 @@ final class LearningPathBuilder
 
             if ($next === null) {
                 $currentLabel = $nodesById[$currentNodeId]['label'] ?? $currentNodeId;
-                $gaps[] = 'No ' . $link['relation'] . ' edge from "' . $currentLabel . '" in ' . $namespace . '/' . $version . '.';
+                $gaps[] = 'No '.$link['relation'].' edge from "'.$currentLabel.'" in '.$namespace.'/'.$version.'.';
                 break;
             }
 
@@ -137,8 +137,8 @@ final class LearningPathBuilder
      * Walk one named relationship from a node within the already-fetched result set.
      * Returns the first matching neighbor sorted by label for determinism.
      *
-     * @param list<array<string, mixed>> $edges
-     * @param array<string, array<string, mixed>> $nodesById
+     * @param  list<array<string, mixed>>  $edges
+     * @param  array<string, array<string, mixed>>  $nodesById
      * @return array<string, mixed>|null
      */
     private function walkEdge(array $edges, array $nodesById, string $fromNodeId, string $relation, string $direction): ?array
@@ -173,7 +173,7 @@ final class LearningPathBuilder
     }
 
     /**
-     * @param array<string, mixed> $node
+     * @param  array<string, mixed>  $node
      * @return list<LearningCitation>
      */
     private function citationsForNode(array $node): array
@@ -202,7 +202,7 @@ final class LearningPathBuilder
      * Pick the node whose key best matches the seed concept string.
      * Prefer an exact key match, then an exact label match, then first result.
      *
-     * @param list<array<string, mixed>> $nodes
+     * @param  list<array<string, mixed>>  $nodes
      * @return array<string, mixed>
      */
     private function bestSeedMatch(array $nodes, string $seed): array

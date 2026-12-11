@@ -1,0 +1,13 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-complexity/src/name_only_log.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "f5305cbe87cd523192ae3e3a1b0d01d0494cb1ae",
+      "sha256": "45e9121eca89f63d798908d01aa106aa72d0a60a9a8c68b7065adc66a2acad96",
+      "bytes": 1072
+    }
+  ],
+  "dropped": []
+}

@@ -1,0 +1,20 @@
+{"seq":0,"epoch":1,"at_ms":1796778801334,"event":"lease.acquired","data":{"lease_id":"lease:settings-store-path-5286f8392f5b:1","epoch":1,"holder":{"pid":24557,"node":"local"},"ttl_ms":10000}}
+{"seq":1,"epoch":1,"at_ms":1796778801352,"event":"run.started","data":{"run_id":"settings-store-path-5286f8392f5b","task_sha256":"7292f881b74c3178f882027ff77db6cfe1940de0017e39bc0ef4a3874e15fced","workflow":"m1-bug-repair","workflow_sha256":"9fcb992e5095ab38f5467a5ed7e536bd21df71000a105c51ed2f0ca77270fb7f","php_on_path":true}}
+{"seq":2,"epoch":1,"at_ms":1796778803906,"event":"base.frozen","data":{"base":"914533017c57b23eadcda1367ee992c68c291f74"}}
+{"seq":3,"epoch":1,"at_ms":1796778806910,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1796778806972,"event":"context.packed","data":{"items":1,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1796778806991,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1796778807050,"event":"model.requested","data":{"attempt":1,"key":"5eef5658b5c5767bddf1e2df0cf3b25ba8fbd00e3055af5431889703de7ce9b0"}}
+{"seq":7,"epoch":1,"at_ms":1796778810311,"event":"model.receipt","data":{"attempt":1,"key":"5eef5658b5c5767bddf1e2df0cf3b25ba8fbd00e3055af5431889703de7ce9b0"}}
+{"seq":8,"epoch":1,"at_ms":1796778810346,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"8ba724b62c37d0b2bef5a5fc9ce002c87b360a6e9f2e52292387d10b0ec37300"}}
+{"seq":9,"epoch":1,"at_ms":1796778810363,"event":"verification.started","data":{"attempt":1}}
+{"seq":10,"epoch":1,"at_ms":1796778813420,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-settings --test store_path -- --test-threads=2 (exit 101)"]}}
+{"seq":11,"epoch":1,"at_ms":1796778813437,"event":"model.requested","data":{"attempt":2,"key":"c4a53723ba605c293f3480066e8b018cdce0047124646dcbf4edb69e46b6ffb5"}}
+{"seq":12,"epoch":1,"at_ms":1796778864572,"event":"model.receipt","data":{"attempt":2,"key":"c4a53723ba605c293f3480066e8b018cdce0047124646dcbf4edb69e46b6ffb5"}}
+{"seq":13,"epoch":1,"at_ms":1796778864605,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"ba8941594fec9c605ee2cd997e271bbb77593f57ad38e29882fa7debdda9d85a"}}
+{"seq":14,"epoch":1,"at_ms":1796778864614,"event":"verification.started","data":{"attempt":2}}
+{"seq":15,"epoch":1,"at_ms":1796778867829,"event":"verification.verdict","data":{"attempt":2,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-settings --test store_path -- --test-threads=2 (exit 101); failing tests: php_case_10, php_case_2, php_case_4, php_case_3, php_case_5, php_case_8, php_case_9"]}}
+{"seq":16,"epoch":1,"at_ms":1796778867840,"event":"model.requested","data":{"attempt":3,"key":"150ce7072ecc1e226df28f4be362e15b3ae0c017997bba6e8502201e0e609744"}}
+{"seq":17,"epoch":1,"at_ms":1796778895777,"event":"model.receipt","data":{"attempt":3,"key":"150ce7072ecc1e226df28f4be362e15b3ae0c017997bba6e8502201e0e609744"}}
+{"seq":18,"epoch":1,"at_ms":1796778895813,"event":"repair.no_progress","data":{"attempt":3,"reason":"unchanged_candidate","diff_sha256":"ba8941594fec9c605ee2cd997e271bbb77593f57ad38e29882fa7debdda9d85a"}}
+{"seq":19,"epoch":1,"at_ms":1796778895819,"event":"run.concluded","data":{"outcome":"FAIL","attempts":3,"failed_attempts":3,"prompt_tokens":4394,"completion_tokens":912,"wall_ms":94571,"epoch":1,"finalized":false}}

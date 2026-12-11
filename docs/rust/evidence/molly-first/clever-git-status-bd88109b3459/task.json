@@ -1,0 +1,42 @@
+{
+  "id": "clever-git-status",
+  "title": "Port GitStatus values and skip reasons",
+  "description": "Implement the three methods of GitStatus in crates/molly-complexity/src/git_status.rs (replace the todo!() bodies, keep the signatures and doc comments). as_str: Ok -> \"ok\", NotFound -> \"git-not-found\", NotARepo -> \"not-a-repo\", NoCommits -> \"no-commits\". skip_reason: Ok -> None, NotFound -> Some(\"git binary not available\"), NotARepo -> Some(\"not a git repository (git rev-parse failed)\"), NoCommits -> Some(\"no commit history\"). from_value: the exact inverse of as_str, case-sensitive with no trimming; any other string (including \"\", \"OK\", \" ok\") returns None. Rename the parameter _value to value when you use it. The tests are in crates/molly-complexity/tests/git_status.rs (not visible to you): they check every value, every skip reason, that from_value(as_str(x)) == Some(x) for all four variants, and that \"\", \"OK\", \"Ok\", \" ok\", \"ok \", \"not_a_repo\", \"unavailable\" give None. No new dependencies; the crate denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "GitStatus",
+    "as_str",
+    "skip_reason",
+    "from_value"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-complexity/tests/git_status.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-complexity/src/git_status.rs"
+  ],
+  "protected": [
+    "crates/molly-complexity/tests/git_status.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-complexity",
+        "--test",
+        "git_status",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

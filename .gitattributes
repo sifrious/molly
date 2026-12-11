@@ -3,6 +3,7 @@
 /tests export-ignore
 /.github export-ignore
 /.githooks export-ignore
+/lefthook.yml export-ignore
 /.agents export-ignore
 /build export-ignore
 /_site export-ignore
@@ -23,8 +24,12 @@
 /bin/molly-acceptance-gate export-ignore
 /bin/molly-candidate export-ignore
 /bin/molly-docs-check export-ignore
+/bin/molly-dependency-report export-ignore
 /bin/molly-docs-walkthrough export-ignore
+/bin/molly-gate-checks export-ignore
 /bin/molly-release-gates export-ignore
+/bin/molly-semgrep export-ignore
+/.semgrep export-ignore
 /bloom-plugin/Surfaces/Tests export-ignore
 /bloom-plugin/Surfaces/.gitignore export-ignore
 /.gitattributes export-ignore
@@ -32,3 +37,13 @@
 
 # The model catalogue is checked against its SHA-256 file, so Git must not change its line endings.
 /resources/models/* -text
+# molly:seam coverage compares the seam catalogue's Git blob hash with its exact bytes.
+/resources/seams/catalogue.json -text
+# The Rust parity corpus tests exact bytes, including CR, CRLF and invalid UTF-8.
+/resources/parity/** -text
+# The Rust core is built from a clone; the Composer package does not ship it.
+/Cargo.toml export-ignore
+/Cargo.lock export-ignore
+/crates export-ignore
+/scripts export-ignore
+/resources/parity export-ignore

@@ -27,7 +27,7 @@ class BuildLearningPath
                 revisionRef: $revisionRef,
                 freshness: Freshness::Unavailable,
                 steps: [],
-                error: 'Template "' . $templateId . '" not found.',
+                error: 'Template "'.$templateId.'" not found.',
                 templateId: $templateId,
             );
         }
