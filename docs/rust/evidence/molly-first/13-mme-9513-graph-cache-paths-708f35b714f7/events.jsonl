@@ -1,0 +1,13 @@
+{"seq":0,"epoch":1,"at_ms":1796803064205,"event":"lease.acquired","data":{"lease_id":"lease:13-mme-9513-graph-cache-paths-708f35b714f7:1","epoch":1,"holder":{"pid":66547,"node":"local"},"ttl_ms":120000}}
+{"seq":1,"epoch":1,"at_ms":1796803064209,"event":"run.started","data":{"run_id":"13-mme-9513-graph-cache-paths-708f35b714f7","task_sha256":"4bdc66717bb2701038db0ed87d03ce63f26431c6134500c5d38cb327531e435d","workflow":"m1-bug-repair","workflow_sha256":"d173f85d8e68621d8a0e02a8cf707f29f16fb75af50950636bfb4048d2a7a973","php_on_path":true}}
+{"seq":2,"epoch":1,"at_ms":1796803066025,"event":"base.frozen","data":{"base":"ed21316e6024a8e4bee8f7dbe5a70ca9fbf28295"}}
+{"seq":3,"epoch":1,"at_ms":1796803066469,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1796803066490,"event":"context.packed","data":{"items":1,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1796803066496,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1796803066525,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":4,"keep_alive":-1}}
+{"seq":7,"epoch":1,"at_ms":1796803066537,"event":"model.requested","data":{"attempt":1,"key":"1ff452909649a9125ce9c1b8655b41e4a79ba8d120990103262ff5e6b2d53c73"}}
+{"seq":8,"epoch":1,"at_ms":1796803123506,"event":"model.receipt","data":{"attempt":1,"key":"1ff452909649a9125ce9c1b8655b41e4a79ba8d120990103262ff5e6b2d53c73"}}
+{"seq":9,"epoch":1,"at_ms":1796803123682,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"dd7f45ac309310a95e8aaafe943f59fa2b3380bda1888a46e0478b9657a97cac"}}
+{"seq":10,"epoch":1,"at_ms":1796803123693,"event":"verification.started","data":{"attempt":1}}
+{"seq":11,"epoch":1,"at_ms":1796803128636,"event":"verification.verdict","data":{"attempt":1,"outcome":"PASS","blockers":[]}}
+{"seq":12,"epoch":1,"at_ms":1796803128644,"event":"run.concluded","data":{"outcome":"PASS","attempts":1,"failed_attempts":0,"prompt_tokens":1657,"completion_tokens":4718,"wall_ms":64454,"epoch":1,"finalized":true}}
