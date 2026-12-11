@@ -1,0 +1,40 @@
+{
+  "id": "pilot-workflow-duplicate-stages",
+  "title": "Refuse duplicate stages",
+  "description": "In load_workflow, refuse with WorkflowError::Policy when two stages share the same `id`, or when two stages share the same `uses` stage type, because Workflow::stage returns only the first match and the second would be silently ignored. The policy message must contain the word `duplicate` (for example \"duplicate stage id verify\" or \"duplicate stage type agent.patch\"). Keep every existing check unchanged.",
+  "repo": "molly",
+  "symbols": [
+    "load_workflow"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-run/tests/workflow.rs",
+    "protected tests are unchanged",
+    "every existing refusal still works"
+  ],
+  "authorized_files": [
+    "crates/molly-run/src/workflow.rs"
+  ],
+  "protected": [
+    "crates/molly-run/tests/workflow.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-run",
+        "--test",
+        "workflow",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

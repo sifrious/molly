@@ -1,0 +1,41 @@
+{
+  "id": "seams-pack-path",
+  "title": "Port PackFiles::path (allowed relative paths and symlink refusal)",
+  "description": "Implement is_allowed_relative_path and resolve_pack_path in crates/molly-seams/src/pack_path.rs (replace the todo!() bodies, keep signatures and docs; drop the leading underscores on parameters you use). Do not add dependencies (no regex crate); write the check by hand. is_allowed_relative_path(relative): true exactly when relative is one or more segments of ASCII letters, digits, \"_\" or \"-\", where consecutive segments are joined by exactly one \".\" or \"/\". So it must be non-empty, start and end with a segment character, never contain two separators in a row, and contain no other characters (no spaces, backslashes, newlines or non-ASCII). Examples allowed: \"packs/laravel-framework/pack.json\", \"a\", \"a.b\", \"a-b_c/d.e.f\", \"-/_\". Refused: \"\", \"/abs\", \"../x\", \"a/../b\", \"./a\", \".hidden\", \"a//b\", \"a/\", \"a/.git/x\", \"a b\", \"a\\\\b\", \"é\", \"a..b\", \"a/b\\n\", \"a.\". resolve_pack_path(root, relative): if not allowed, return Err(SeamError::new(\"PATH_OUTSIDE_WORKSPACE\", \"Use a relative path without hidden segments or traversal.\", relative)). Otherwise start from root.to_path_buf() and for each piece of relative.split('/') push it onto the path and check std::fs::symlink_metadata(&path): if it succeeds and file_type().is_symlink() (this includes dangling symlinks), return Err(SeamError::new(\"PATH_OUTSIDE_WORKSPACE\", \"Instruction files cannot pass through symbolic links.\", relative)). A missing segment is not an error. Return Ok(path) at the end. SeamError is in crates/molly-seams/src/error.rs: pub struct SeamError { pub code: String, pub message: String, pub file: String } with SeamError::new(code: &str, message: &str, file: &str); it derives Debug, Clone, PartialEq, Eq. The hidden tests in crates/molly-seams/tests/pack_path.rs check the allowed and refused lists above, that a real file and a missing file under root resolve to root.join(relative), the traversal error for \"../x\", \"a/../b\", \".hidden\" and \"\", and the symlink error for a symlinked directory, a symlinked file and a dangling symlink. The crate denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "is_allowed_relative_path",
+    "resolve_pack_path",
+    "SeamError"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-seams/tests/pack_path.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-seams/src/pack_path.rs"
+  ],
+  "protected": [
+    "crates/molly-seams/tests/pack_path.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-seams",
+        "--test",
+        "pack_path",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

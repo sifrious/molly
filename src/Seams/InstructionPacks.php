@@ -22,6 +22,48 @@ final class InstructionPacks
         return $this->files->json($this->files->read(dirname(__DIR__, 2), 'resources/seams/catalogue.json'), 'catalogue.json');
     }
 
+    /** The recorded cross-language adjudications. SeamCoverage projects them over the catalogue. */
+    public function coverage(): array
+    {
+        return $this->files->json($this->files->read(dirname(__DIR__, 2), 'resources/seams/coverage.json'), 'coverage.json');
+    }
+
+    /** The Git blob hash of the catalogue file, computed from its bytes so the check needs no Git checkout. */
+    public function catalogueBlob(): string
+    {
+        $bytes = $this->files->read(dirname(__DIR__, 2), 'resources/seams/catalogue.json');
+
+        return sha1('blob '.strlen($bytes)."\0".$bytes);
+    }
+
+    /**
+     * The bundled pack manifests, each with its pack version, plan step IDs, pack digest and, when the pack ships one, its
+     * conformance.json: the shared cases every language variant runs and the recorded result of each variant. Molly
+     * reads conformance only from the bundled pack, never from an application override. A conformance file that is not
+     * a readable JSON object comes back as null with its read error in conformance_error, so the coverage check reports
+     * it for that pack instead of stopping.
+     *
+     * @return list<array{id: string, source_guide_id: string, package: string, versions: string, pack_version: string, steps: list<string>, digest: string, conformance: ?array, conformance_error: ?string}>
+     */
+    public function bundledManifests(): array
+    {
+        return array_map(function (string $path): array {
+            $root = dirname($path);
+            $pack = $this->load($root, basename(dirname($root)).'/'.basename($root), 'INSTRUCTION_PACK_INVALID');
+            $manifest = $pack['manifest'];
+            [$conformance, $error] = [null, null];
+            try {
+                $conformance = is_file($root.'/conformance.json') ? $this->files->json($this->files->read($root, 'conformance.json'), $root.'/conformance.json') : null;
+            } catch (SeamError $exception) {
+                $error = $exception->getMessage();
+            }
+
+            return ['id' => $manifest['seam_id'], 'source_guide_id' => $manifest['source_guide_id'],
+                'package' => $manifest['package']['name'], 'versions' => $manifest['package']['versions'], 'pack_version' => $manifest['pack_version'],
+                'steps' => array_column($pack['plan']['steps'], 'id'), 'digest' => $pack['digest'], 'conformance' => $conformance, 'conformance_error' => $error];
+        }, glob($this->bundledPath().'/*/*/manifest.json') ?: []);
+    }
+
     public function list(string $workspace): array
     {
         $rows = [];

@@ -1,0 +1,15 @@
+{
+  "run": "run:seams-canonical-16a944cc0eb3",
+  "attempt": "attempt:seams-canonical-16a944cc0eb3:1",
+  "lease": {
+    "lease_id": "lease:seams-canonical-16a944cc0eb3:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 76635,
+      "node": "local"
+    },
+    "ttl_ms": 10000
+  },
+  "base": "a2ee269a5475eaca4ced46c40c8a530283dff9ea",
+  "epochs": 1
+}

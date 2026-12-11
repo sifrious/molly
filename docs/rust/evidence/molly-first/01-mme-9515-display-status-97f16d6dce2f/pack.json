@@ -1,0 +1,67 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-bloom/src/display_status.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "ad84bd9a80eb84bf93ee333d2242db7a762f5527",
+      "sha256": "d16a9760d6125782bd79d1ccc045d0f02fd5a219cbeebffdeb4a08c9d93e35ab",
+      "bytes": 1332
+    },
+    {
+      "path": "tests/ArchitectureTest.php",
+      "reason": "protected test that references `DisplayStatus`",
+      "revision": "ad84bd9a80eb84bf93ee333d2242db7a762f5527",
+      "sha256": "05cc47f6ce32ddafc954b232f978c45567d5f5e0f6f4e5c79d282e6ae9862061",
+      "bytes": 7152
+    },
+    {
+      "path": "tests/Feature/ApproveTaskTest.php",
+      "reason": "protected test that references `DisplayStatus`",
+      "revision": "ad84bd9a80eb84bf93ee333d2242db7a762f5527",
+      "sha256": "1e73a59960d01d2ffb2e3f8ab42a32beec50fde83714622821f601f6d31fcbfb",
+      "bytes": 3095
+    },
+    {
+      "path": "tests/Feature/HandoffTest.php",
+      "reason": "protected test that references `DisplayStatus`",
+      "revision": "ad84bd9a80eb84bf93ee333d2242db7a762f5527",
+      "sha256": "d73e3f4e06b5d7abf3636c70d9fdfc72b86814f44a5c2b9ebf15f6b5ba133f37",
+      "bytes": 7191
+    },
+    {
+      "path": "tests/Feature/HumanDecisionTest.php",
+      "reason": "protected test that references `DisplayStatus`",
+      "revision": "ad84bd9a80eb84bf93ee333d2242db7a762f5527",
+      "sha256": "2e5802421000b15c4a8990647eeec56808392e04f37ea69d2be705449a543dad",
+      "bytes": 9992
+    }
+  ],
+  "dropped": [
+    {
+      "path": "tests/Feature/LifecycleRecordingTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4610
+    },
+    {
+      "path": "tests/Feature/LockProtectedTestTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2234
+    },
+    {
+      "path": "tests/Feature/McpToolsTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4433
+    },
+    {
+      "path": "tests/Feature/RecordPullRequestLifecycleTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2038
+    },
+    {
+      "path": "tests/Unit/Contracts/LifecycleLogTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1136
+    }
+  ]
+}

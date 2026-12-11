@@ -1,0 +1,15 @@
+{
+  "run": "run:07-mme-9513-context-pack-d0f7163ccdb4",
+  "attempt": "attempt:07-mme-9513-context-pack-d0f7163ccdb4:1",
+  "lease": {
+    "lease_id": "lease:07-mme-9513-context-pack-d0f7163ccdb4:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 6974,
+      "node": "local"
+    },
+    "ttl_ms": 120000
+  },
+  "base": "51f0809cffd2aa9b8902a115f2c01d73c2108a8b",
+  "epochs": 1
+}

@@ -1,0 +1,14 @@
+# Milestone 1 workflow: a strict subset of the format in the December 6 handoff.
+# MME-9524 generalizes it. Unknown keys are refused.
+version: 1
+name: m1-bug-repair
+runtime: { execution: native-rust, inference: local-only, durable: false }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: lexical, max_context_tokens: 8192, require_provenance: true }
+stages:
+  - { id: inspect, uses: graph.retrieve }
+  - { id: implement, uses: agent.patch, model: "qwen2.5-coder:7b", max_attempts: 2 }
+  - { id: verify, uses: verification.independent }
+  - { id: repair, uses: agent.repair, when: verification.failed, retry_to: verify, max_attempts: 1 }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

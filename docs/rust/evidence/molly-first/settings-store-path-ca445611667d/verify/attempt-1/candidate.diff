@@ -1,0 +1,34 @@
+diff --git a/crates/molly-settings/src/store_path.rs b/crates/molly-settings/src/store_path.rs
+index cc3d3f2..25d3b2d 100644
+--- a/crates/molly-settings/src/store_path.rs
++++ b/crates/molly-settings/src/store_path.rs
+@@ -10,12 +10,25 @@ pub struct HomeEnv<'a> {
+     pub temp_dir: &'a str,
+ }
+ 
++fn normalize(s: &str) -> String {
++    s.replace("\\", "/").trim_end_matches('/').to_string()
++}
++
+ /// The Molly home directory, as `SettingsStore::home()` computes it.
+-pub fn settings_home(_env: &HomeEnv<'_>) -> String {
+-    todo!("MME-9514 loop task settings-store-path")
++pub fn settings_home(env: &HomeEnv<'_>) -> String {
++    if let Some(v) = env.molly_home {
++        if !v.is_empty() {
++            return normalize(v);
++        }
++    }
++    let home = env.home.or(env.userprofile).or(Some(env.temp_dir));
++    normalize(home.unwrap_or(""))
++        .trim_end_matches('/')
++        .push_str("/.molly")
++        .to_string()
+ }
+ 
+ /// `settings_home(env)` followed by `/settings.json`, as `SettingsStore::path()`.
+-pub fn settings_path(_env: &HomeEnv<'_>) -> String {
+-    todo!("MME-9514 loop task settings-store-path")
++pub fn settings_path(env: &HomeEnv<'_>) -> String {
++    format!("{}{}", settings_home(env), "/settings.json")
+ }

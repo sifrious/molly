@@ -1,0 +1,62 @@
+diff --git a/crates/molly-seams/src/pack_path.rs b/crates/molly-seams/src/pack_path.rs
+index ec15acd..203b863 100644
+--- a/crates/molly-seams/src/pack_path.rs
++++ b/crates/molly-seams/src/pack_path.rs
+@@ -1,15 +1,51 @@
+-//! Port of `PackFiles::path` in `src/Seams/PackFiles.php`: where an instruction file may live.
+-
+ use std::path::{Path, PathBuf};
++use std::fs::symlink_metadata;
+ 
+ use crate::SeamError;
+ 
+ /// True when `relative` matches PHP's `~\A[a-zA-Z0-9_-]+(?:[./][a-zA-Z0-9_-]+)*\z~D`.
+-pub fn is_allowed_relative_path(_relative: &str) -> bool {
+-    todo!("MME-9512 loop task seams-pack-path")
++pub fn is_allowed_relative_path(relative: &str) -> bool {
++    if relative.is_empty() {
++        return false;
++    }
++
++    let mut segments = relative.split(|c: char| c == '/' || c == '.');
++    let mut prev_segment = segments.next();
++
++    for segment in segments {
++        if prev_segment.is_none() || segment.is_empty() || prev_segment.unwrap() == "." || segment == "." {
++            return false;
++        }
++
++        if prev_segment.unwrap() == ".." || segment == ".." {
++            return false;
++        }
++
++        if prev_segment.unwrap().ends_with('/') || segment.starts_with('/') {
++            return false;
++        }
++
++        prev_segment = Some(segment);
++    }
++
++    prev_segment.is_some() && !prev_segment.unwrap().ends_with('/')
+ }
+ 
+ /// Join `relative` onto `root`, refusing disallowed paths and any segment that is a symlink.
+-pub fn resolve_pack_path(_root: &Path, _relative: &str) -> Result<PathBuf, SeamError> {
+-    todo!("MME-9512 loop task seams-pack-path")
++pub fn resolve_pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamError> {
++    if !is_allowed_relative_path(relative) {
++        return Err(SeamError::new("PATH_OUTSIDE_WORKSPACE", "Use a relative path without hidden segments or traversal.", relative));
++    }
++
++    let mut path = root.to_path_buf();
++    for segment in relative.split('/') {
++        path.push(segment);
++        if let Ok(metadata) = symlink_metadata(&path) {
++            if metadata.file_type().is_symlink() {
++                return Err(SeamError::new("PATH_OUTSIDE_WORKSPACE", "Instruction files cannot pass through symbolic links.", relative));
++            }
++        }
++    }
++
++    Ok(path)
+ }

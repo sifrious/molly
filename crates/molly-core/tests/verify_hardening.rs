@@ -1,0 +1,117 @@
+//! `molly-core verify` and `molly-core run` against Gage's environment and endpoint
+//! repros on molly#171 (comment 7467357440).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use molly_run::materialize;
+use molly_verify::{git, scratch_dir};
+
+const TOKEN: &str = "syn-secret-value-7f3a9c2e5b81";
+
+fn fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
+}
+
+fn molly_core() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_molly-core"))
+}
+
+fn candidate(trusted: &Path, base: &str, work: &Path, body: &str) -> Vec<u8> {
+    git(
+        trusted,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &work.to_string_lossy(),
+            base,
+        ],
+    )
+    .expect("worktree");
+    let path = work.join("src/lib.rs");
+    let source = std::fs::read_to_string(&path).expect("lib.rs");
+    let fixed = source.replacen(
+        "pub fn add(a: i64, b: i64) -> i64 {\n    a - b\n}",
+        &format!("pub fn add(a: i64, b: i64) -> i64 {{\n    {body}\n}}"),
+        1,
+    );
+    assert_ne!(source, fixed, "the fixture changed shape");
+    std::fs::write(path, fixed).expect("write");
+    let diff = git(work, &["diff", base]).expect("diff");
+    git(
+        trusted,
+        &["worktree", "remove", "--force", &work.to_string_lossy()],
+    )
+    .expect("remove");
+
+    diff.into_bytes()
+}
+
+#[test]
+fn the_child_environment_is_cleared_and_output_is_redacted() {
+    let root = scratch_dir("verify-env");
+    let trusted = root.join("trusted");
+    let base = materialize(&fixture().join("calc"), &trusted).expect("fixture");
+    let body = format!(
+        "{{\n        use std::io::Write as _;\n        let seen = std::env::var(\"MOLLY_SYN_TOKEN\").unwrap_or_default();\n        let _ = std::io::stdout().write_all(format!(\"ENV[{{seen}}] LIT[{TOKEN}]\\n\").as_bytes());\n    }}\n    a + b"
+    );
+    let diff = candidate(&trusted, &base, &root.join("cand"), &body);
+    std::fs::write(root.join("candidate.diff"), &diff).expect("diff");
+    let out = root.join("out");
+
+    let output = molly_core()
+        .args(["verify", "--repo"])
+        .arg(&trusted)
+        .args(["--base", &base, "--candidate-base", &base, "--task"])
+        .arg(fixture().join("task.json"))
+        .arg("--diff")
+        .arg(root.join("candidate.diff"))
+        .arg("--out")
+        .arg(&out)
+        .env("MOLLY_SYN_TOKEN", TOKEN)
+        .output()
+        .expect("molly-core verify");
+    let verdict = std::fs::read_to_string(out.join("verdict.json")).expect("verdict");
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert!(output.status.success(), "{verdict}");
+    assert!(
+        !verdict.contains(TOKEN),
+        "the token reached the evidence: {verdict}"
+    );
+    assert!(
+        verdict.contains("ENV[]"),
+        "the child saw the parent's variable: {verdict}"
+    );
+    assert!(verdict.contains("[redacted:MOLLY_SYN_TOKEN]"), "{verdict}");
+    assert!(!verdict.contains("/var/folders"), "{verdict}");
+}
+
+#[test]
+fn run_refuses_a_non_loopback_model_endpoint_before_doing_anything() {
+    let evidence = scratch_dir("run-nonlocal");
+    let output = molly_core()
+        .args(["run", "--task"])
+        .arg(fixture().join("task.json"))
+        .arg("--workflow")
+        .arg(fixture().join("workflow.yaml"))
+        .arg("--evidence")
+        .arg(&evidence)
+        .args(["--ollama", "http://gage-nonlocal.invalid:11434"])
+        .output()
+        .expect("molly-core run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("local_only") || stdout.contains("local_only"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        !evidence.exists(),
+        "nothing may be written for a refused endpoint"
+    );
+}

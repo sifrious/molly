@@ -1,0 +1,4 @@
+{{-- hidden --}}
+<div>{{ $x }}</div>
+{{-- multi
+line --}} <p>

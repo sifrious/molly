@@ -5,7 +5,7 @@ namespace Sifrious\Molly\Knowledge;
 final readonly class LearningStepView
 {
     /**
-     * @param list<LearningCitation> $citations
+     * @param  list<LearningCitation>  $citations
      */
     public function __construct(
         public int $position,

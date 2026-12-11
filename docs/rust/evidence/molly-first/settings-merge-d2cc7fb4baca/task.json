@@ -1,0 +1,42 @@
+{
+  "id": "settings-merge",
+  "title": "Port MollySettings defaults and merge",
+  "description": "Implement defaults and merge in crates/molly-settings/src/settings.rs (replace the todo!() bodies; keep signatures, docs and from_overrides; you may add private helpers; drop underscores on parameters you use). serde_json has preserve_order, so Map keeps insertion order and insert() on an existing key keeps its position. defaults() returns exactly this object, in this key order (build it with serde_json::json! and take the object): {\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}} . merge(base, overrides) reproduces PHP MollySettings::merge on values PHP decoded from JSON: clone base; if overrides is neither an object nor an array, return the clone unchanged. Otherwise iterate the override entries in order (for an array, the keys are \"0\", \"1\", ... as strings). For each (key, value): if value is an object or an array AND the current base entry for key is an object that is non-empty and whose keys are not exactly \"0\",\"1\",...,\"n-1\" in order, replace the base entry with merge(that object, value) (recursive). Otherwise set base[key] = php_shape(value), where php_shape returns the value with every empty object at any depth replaced by an empty array (PHP decodes {} as an empty array). So an empty object or empty array override of a section leaves the section unchanged, a list override of a section adds entries \"0\",\"1\",..., a scalar override replaces the section, and unknown keys are appended at the end. Examples from the hidden tests in crates/molly-settings/tests/settings_merge.rs: {\"loop\":{\"max_iterations\":5}} changes only loop.max_iterations; {\"loop\":[]} and {\"loop\":{}} change nothing; {\"runtime\":{\"model\":\"qwen2.5-coder:7b\",\"extra\":true}} sets runtime.model and appends runtime.extra; {\"loop\":\"flat\"} makes loop the string \"flat\" in place; {\"usage\":[\"x\",\"y\"]} appends \"0\":\"x\",\"1\":\"y\" to usage; {\"runtime\":{\"model\":{}}} sets runtime.model to []; {\"new_section\":{\"a\":1}} is appended last; merge(&defaults(), &json!(null)) and with json!(\"loop\") equal defaults(). The crate denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "defaults",
+    "merge",
+    "from_overrides",
+    "SCHEMA_VERSION"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-settings/tests/settings_merge.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-settings/src/settings.rs"
+  ],
+  "protected": [
+    "crates/molly-settings/tests/settings_merge.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-settings",
+        "--test",
+        "settings_merge",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

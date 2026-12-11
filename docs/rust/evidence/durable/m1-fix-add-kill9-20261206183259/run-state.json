@@ -1,0 +1,15 @@
+{
+  "run": "run:m1-fix-add-kill9-20261206183259",
+  "attempt": "attempt:m1-fix-add-kill9-20261206183259:1",
+  "lease": {
+    "lease_id": "lease:m1-fix-add-kill9-20261206183259:2",
+    "epoch": 2,
+    "holder": {
+      "pid": 4529,
+      "node": "local"
+    },
+    "ttl_ms": 2000
+  },
+  "base": "7c7b552c9c5e4ced52f22efd7743972c28272ac8",
+  "epochs": 2
+}

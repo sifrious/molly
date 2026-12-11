@@ -44,6 +44,7 @@ use Sifrious\Molly\Console\MollyJournalCommand;
 use Sifrious\Molly\Console\MollyKnowledgeIndexCommand;
 use Sifrious\Molly\Console\MollyKnowledgePackCommand;
 use Sifrious\Molly\Console\MollyKnowledgeQueryCommand;
+use Sifrious\Molly\Console\MollyLessonCommand;
 use Sifrious\Molly\Console\MollyLinkThreadCommand;
 use Sifrious\Molly\Console\MollyLockTestCommand;
 use Sifrious\Molly\Console\MollyMergedCommand;
@@ -77,6 +78,7 @@ use Sifrious\Molly\Console\MollyStopCommand;
 use Sifrious\Molly\Console\MollyStoryCommand;
 use Sifrious\Molly\Console\MollyTaskCommand;
 use Sifrious\Molly\Console\MollyTasksCommand;
+use Sifrious\Molly\Console\MollyUsageCommand;
 use Sifrious\Molly\Console\MollyVerifyCommand;
 use Sifrious\Molly\Console\MollyWorkerCommand;
 use Sifrious\Molly\Knowledge\LaravelContainerGraph;
@@ -89,6 +91,7 @@ use Sifrious\Molly\Knowledge\LaravelValidationGraph;
 use Sifrious\Molly\Livewire\ChangeImpact;
 use Sifrious\Molly\Livewire\RunStatus;
 use Sifrious\Molly\Mcp\MollyServer;
+use Sifrious\Molly\Native\RustCore;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 
 class MollyServiceProvider extends ServiceProvider
@@ -100,6 +103,7 @@ class MollyServiceProvider extends ServiceProvider
         $this->app->bind(VerifierPermissionRequester::class, MacOsVerifierPermissionRequester::class);
         $this->app->bind(ChoiceClassifier::class, LaravelAiChoiceClassifier::class);
         $this->app->bind(ComplexityScanner::class, Clever::class);
+        $this->app->singleton(RustCore::class);
         $this->app->when(BootstrapProjectKnowledgeGraphs::class)
             ->needs('$laravelGraphs')
             ->give(function ($app) {
@@ -168,11 +172,11 @@ class MollyServiceProvider extends ServiceProvider
             MollyJournalCommand::class, MollyDecideCommand::class, MollyConnectionsCommand::class, MollyLinkThreadCommand::class, MollyAdviceCommand::class,
             MollyPlanCommand::class, MollyReviewCommitCommand::class, MollySetupCommand::class, MollyChatCommand::class,
             MollyStatusCommand::class, MollyWorkerCommand::class, MollyGlossaryCommand::class,
-            MollyProjectNewCommand::class, MollyProjectInitCommand::class, MollyProjectsCommand::class, MollyGraphsBootstrapCommand::class, MollyGraphsRetryCommand::class, MollyHostObserveCommand::class, MollyHostScenarioCommand::class, MollyInspectCommand::class, MollySettingsSetCommand::class, MollySettingsCommand::class,
+            MollyProjectNewCommand::class, MollyProjectInitCommand::class, MollyProjectsCommand::class, MollyGraphsBootstrapCommand::class, MollyGraphsRetryCommand::class, MollyHostObserveCommand::class, MollyHostScenarioCommand::class, MollyInspectCommand::class, MollySettingsSetCommand::class, MollySettingsCommand::class, MollyUsageCommand::class,
             MollyKnowledgeIndexCommand::class, MollyKnowledgeQueryCommand::class, MollyKnowledgePackCommand::class, MollyProjectIndexCommand::class, MollyProjectQueryCommand::class,
             MollyPreflightCommand::class, MollyInstallModelCommand::class, MollyStoryCommand::class, MollyVerifyCommand::class,
             MollyOrbsCommand::class, MollyOrbRegisterCommand::class, MollyOrbRevokeCommand::class, MollyQueueCommand::class,
-            MollySeamCommand::class, MollySeamExploreCommand::class,
+            MollySeamCommand::class, MollySeamExploreCommand::class, MollyLessonCommand::class,
         ]);
         if ($this->app->make(Clever::class)->enabled()) {
             $this->commands([ScanCommand::class, OwnedDiffCommand::class, WeldsCommand::class, LonelyFilesCommand::class, HotspotsCommand::class]);

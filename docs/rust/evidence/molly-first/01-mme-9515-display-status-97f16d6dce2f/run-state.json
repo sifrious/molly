@@ -1,0 +1,15 @@
+{
+  "run": "run:01-mme-9515-display-status-97f16d6dce2f",
+  "attempt": "attempt:01-mme-9515-display-status-97f16d6dce2f:1",
+  "lease": {
+    "lease_id": "lease:01-mme-9515-display-status-97f16d6dce2f:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 49940,
+      "node": "local"
+    },
+    "ttl_ms": 120000
+  },
+  "base": "ad84bd9a80eb84bf93ee333d2242db7a762f5527",
+  "epochs": 1
+}

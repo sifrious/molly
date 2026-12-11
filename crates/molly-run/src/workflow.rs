@@ -1,0 +1,289 @@
+//! The Milestone 1 workflow loader: a strict subset of the format in the December 6
+//! handoff. Unknown keys are refused, and so is any workflow that would bypass the
+//! mandatory policy: independent verification, local-only inference, and finalizing
+//! only after verification passed. MME-9524 generalizes this.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Workflow {
+    pub version: u32,
+    pub name: String,
+    pub runtime: Runtime,
+    pub workspace: WorkspacePolicy,
+    pub retrieval: Retrieval,
+    pub stages: Vec<Stage>,
+    pub supervision: Supervision,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Runtime {
+    pub execution: String,
+    pub inference: String,
+    pub durable: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspacePolicy {
+    pub isolation: String,
+    pub protect_tests: bool,
+    pub freeze_base_revision: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Retrieval {
+    pub strategy: String,
+    pub max_context_tokens: usize,
+    pub require_provenance: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stage {
+    pub id: String,
+    pub uses: String,
+    pub model: Option<String>,
+    /// Seconds allowed for one model request (default 600). Reasoning models can need more.
+    pub request_timeout_s: Option<u64>,
+    /// How long Ollama keeps the model loaded after a request: seconds, or -1 for forever.
+    /// Omitted: Ollama's own default (5 minutes).
+    pub keep_alive: Option<i64>,
+    /// Send one empty request before the first attempt, so loading and first-prompt
+    /// costs are not charged to a timed attempt.
+    pub warmup: Option<bool>,
+    pub max_attempts: Option<usize>,
+    pub when: Option<String>,
+    pub retry_to: Option<String>,
+    pub requires: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Supervision {
+    pub mode: String,
+    pub report: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkflowError {
+    Parse(String),
+    Policy(String),
+}
+
+impl std::fmt::Display for WorkflowError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WorkflowError::Parse(message) => {
+                write!(formatter, "workflow does not parse: {message}")
+            }
+            WorkflowError::Policy(message) => {
+                write!(formatter, "workflow breaks mandatory policy: {message}")
+            }
+        }
+    }
+}
+
+/// The longest `request_timeout_s` a workflow may ask for: 24 hours.
+pub const MAX_REQUEST_TIMEOUT_S: u64 = 86_400;
+
+const KNOWN_STAGES: &[&str] = &[
+    "graph.retrieve",
+    "agent.patch",
+    "verification.independent",
+    "agent.repair",
+    "evidence.finalize",
+];
+
+impl Workflow {
+    #[must_use]
+    pub fn stage(&self, uses: &str) -> Option<&Stage> {
+        self.stages.iter().find(|stage| stage.uses == uses)
+    }
+
+    /// A stage whose id matches `id` after trimming and ASCII case folding.
+    #[must_use]
+    pub fn stage_by_id(&self, id: &str) -> Option<&Stage> {
+        let key = normalize_stage_id(id);
+        self.stages
+            .iter()
+            .find(|stage| normalize_stage_id(&stage.id) == key)
+    }
+}
+
+fn normalize_stage_id(id: &str) -> String {
+    id.trim().to_ascii_lowercase()
+}
+
+/// After trimming, a stage id or `retry_to` must be non-empty ASCII `[A-Za-z0-9_-]`.
+///
+/// Unicode case folding (`Straße` vs `STRASSE`) is not used: no case-folding crate is
+/// in the lockfile, and these identifiers are ASCII names like `inspect`.
+fn is_allowed_stage_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// Parse and check a workflow.
+///
+/// # Errors
+///
+/// [`WorkflowError::Parse`] for bad YAML or unknown keys, [`WorkflowError::Policy`] for a
+/// workflow that would bypass mandatory policy.
+pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
+    let mut workflow: Workflow =
+        serde_yaml::from_slice(bytes).map_err(|error| WorkflowError::Parse(error.to_string()))?;
+    let policy = |message: &str| Err(WorkflowError::Policy(message.to_owned()));
+
+    if workflow.version != 1 {
+        return policy("only version 1 is supported");
+    }
+    if workflow.runtime.execution != "native-rust" || workflow.runtime.inference != "local-only" {
+        return policy("runtime must be native-rust with local-only inference");
+    }
+    if workflow.workspace.isolation != "required"
+        || !workflow.workspace.protect_tests
+        || !workflow.workspace.freeze_base_revision
+    {
+        return policy("workspace isolation, protected tests and a frozen base are mandatory");
+    }
+    if workflow.retrieval.strategy != "lexical" || !workflow.retrieval.require_provenance {
+        return policy("Milestone 1 supports lexical retrieval with provenance only");
+    }
+    if workflow.retrieval.max_context_tokens == 0 {
+        return policy("retrieval.max_context_tokens must be at least 1");
+    }
+    if let Some(stage) = workflow
+        .stages
+        .iter()
+        .find(|stage| !KNOWN_STAGES.contains(&stage.uses.as_str()))
+    {
+        return Err(WorkflowError::Policy(format!(
+            "unknown stage type {}",
+            stage.uses
+        )));
+    }
+    if workflow.stage("verification.independent").is_none() {
+        return policy("a workflow must include verification.independent");
+    }
+    match workflow.stage("evidence.finalize") {
+        Some(stage) if stage.requires.as_deref() == Some("verification.passed") => {}
+        _ => return policy("evidence.finalize must require verification.passed"),
+    }
+    if let Some(stage) = workflow.stage("agent.patch") {
+        if stage.model.as_deref().is_none_or(str::is_empty) {
+            return policy("agent.patch needs a local model");
+        }
+    }
+
+    for stage in &workflow.stages {
+        if let Some(max_attempts) = stage.max_attempts {
+            if max_attempts == 0 {
+                return Err(WorkflowError::Policy(
+                    "max_attempts must be at least 1".to_string(),
+                ));
+            }
+        }
+    }
+
+    for stage in &workflow.stages {
+        if stage.uses != "agent.patch"
+            && (stage.request_timeout_s.is_some()
+                || stage.keep_alive.is_some()
+                || stage.warmup.is_some())
+        {
+            return Err(WorkflowError::Policy(format!(
+                "request_timeout_s, keep_alive and warmup are read from the agent.patch stage only (stage {:?} would ignore them)",
+                stage.id
+            )));
+        }
+        if stage.request_timeout_s == Some(0) {
+            return policy("request_timeout_s must be at least 1");
+        }
+        if stage
+            .request_timeout_s
+            .is_some_and(|seconds| seconds > MAX_REQUEST_TIMEOUT_S)
+        {
+            return Err(WorkflowError::Policy(format!(
+                "request_timeout_s must be at most {MAX_REQUEST_TIMEOUT_S} (24 hours)"
+            )));
+        }
+        if stage.keep_alive.is_some_and(|keep_alive| keep_alive < -1) {
+            return policy("keep_alive must be -1 (forever) or a number of seconds");
+        }
+    }
+
+    // Duplicates are reported with the ids as written, before trimming, so a
+    // trailing space stays visible inside the quotes. Tab and newline are
+    // escaped with Rust's Debug quoting so the error stays on one line.
+    let mut seen_ids = HashMap::new();
+    for stage in &workflow.stages {
+        let key = normalize_stage_id(&stage.id);
+        if let Some(first) = seen_ids.get(&key) {
+            return Err(WorkflowError::Policy(format!(
+                "duplicate stage id {first:?} and {:?}",
+                stage.id
+            )));
+        }
+        seen_ids.insert(key, stage.id.clone());
+    }
+
+    let mut seen_uses = std::collections::HashSet::new();
+    for stage in &workflow.stages {
+        if !seen_uses.insert(&stage.uses) {
+            return Err(WorkflowError::Policy(format!(
+                "duplicate stage type {}",
+                stage.uses
+            )));
+        }
+    }
+
+    for stage in &mut workflow.stages {
+        if stage.id.trim().is_empty() {
+            return Err(WorkflowError::Policy(format!(
+                "stage id {:?} is empty after trimming",
+                stage.id
+            )));
+        }
+        stage.id = stage.id.trim().to_owned();
+        if let Some(retry_to) = stage.retry_to.as_mut() {
+            if retry_to.trim().is_empty() {
+                return Err(WorkflowError::Policy(format!(
+                    "retry_to {:?} is empty after trimming",
+                    retry_to
+                )));
+            }
+            *retry_to = retry_to.trim().to_owned();
+        }
+    }
+
+    for stage in &workflow.stages {
+        if !is_allowed_stage_id(&stage.id) {
+            return Err(WorkflowError::Policy(format!(
+                "stage id {:?} must match [A-Za-z0-9_-]",
+                stage.id
+            )));
+        }
+        if let Some(retry_to) = &stage.retry_to {
+            if !is_allowed_stage_id(retry_to) {
+                return Err(WorkflowError::Policy(format!(
+                    "retry_to {retry_to:?} must match [A-Za-z0-9_-]"
+                )));
+            }
+            if workflow.stage_by_id(retry_to).is_none() {
+                return Err(WorkflowError::Policy(format!(
+                    "retry_to {retry_to:?} does not name a stage"
+                )));
+            }
+        }
+    }
+
+    Ok(workflow)
+}

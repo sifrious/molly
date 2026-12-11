@@ -1,0 +1,15 @@
+{
+  "run": "run:01-mme-9516-tool-descriptors-0ea8dbc7ba20",
+  "attempt": "attempt:01-mme-9516-tool-descriptors-0ea8dbc7ba20:1",
+  "lease": {
+    "lease_id": "lease:01-mme-9516-tool-descriptors-0ea8dbc7ba20:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 3730,
+      "node": "local"
+    },
+    "ttl_ms": 120000
+  },
+  "base": "af8f970e831f6b195e88407e4dd519896c42f22e",
+  "epochs": 1
+}

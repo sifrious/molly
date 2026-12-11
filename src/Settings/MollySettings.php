@@ -54,6 +54,11 @@ final class MollySettings
             'project_graph' => true,
             'cloud_conversation_ingest' => false,
         ],
+        'usage' => [
+            'allow_metered' => false,
+            'claude_code_dir' => null,
+            'local_min_free_gb' => 8,
+        ],
     ];
 
     /** @param  array<string, mixed>  $values */

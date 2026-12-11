@@ -1,0 +1,41 @@
+{
+  "id": "settings-store-path",
+  "title": "Port SettingsStore home() and path()",
+  "description": "Implement settings_home and settings_path in crates/molly-settings/src/store_path.rs (replace the todo!() bodies; keep HomeEnv and the signatures; drop underscores on parameters you use). Define a private helper normalize(s) = s with every backslash replaced by \"/\" and then all trailing \"/\" characters removed (PHP rtrim(str_replace(\"\\\\\", \"/\", s), \"/\")). settings_home(env): if env.molly_home is Some(v) and v is not the empty string, return normalize(v) (note \"0\" counts as set here). Otherwise pick the user home with PHP ?: semantics, where a value is falsy if it is unset, \"\" or exactly \"0\": use env.home if it is truthy, else env.userprofile if it is truthy, else env.temp_dir. Return normalize(that) + \"/.molly\". settings_path(env) = settings_home(env) + \"/settings.json\". Examples from the hidden tests in crates/molly-settings/tests/store_path.rs (default temp_dir \"/var/tmp\"): molly_home \"/opt/molly/\" -> \"/opt/molly\"; molly_home \"C:\\\\Users\\\\m\\\\molly\\\\\" -> \"C:/Users/m/molly\"; molly_home \"\" with home \"/Users/m\" -> \"/Users/m/.molly\"; home \"/Users/m//\" -> \"/Users/m/.molly\"; home \"0\" with userprofile \"C:\\\\Users\\\\m\" -> \"C:/Users/m/.molly\"; home \"\" and userprofile \"\" with temp_dir \"/var/folders/x\" -> \"/var/folders/x/.molly\"; molly_home \"0\" -> \"0\" (path \"0/settings.json\"); molly_home \"/\" -> \"\" (path \"/settings.json\"); home \"/\" -> \"/.molly\"; userprofile \"0\" with temp_dir \"/tmp\" -> \"/tmp/.molly\"; nothing set with temp_dir \"/tmp/\" -> \"/tmp/.molly\". The crate denies all clippy lints.",
+  "repo": "repo",
+  "symbols": [
+    "settings_home",
+    "settings_path",
+    "HomeEnv"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-settings/tests/store_path.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-settings/src/store_path.rs"
+  ],
+  "protected": [
+    "crates/molly-settings/tests/store_path.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-settings",
+        "--test",
+        "store_path",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

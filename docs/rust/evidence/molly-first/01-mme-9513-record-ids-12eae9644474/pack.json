@@ -1,0 +1,58 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-knowledge/src/record_ids.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "0e6e2e885949c6a17af8fae4e28e39a0b69738a6",
+      "sha256": "8fa042658e6462430cb5ab335932d166fc9f42802ed1e505a678757889b1d8d6",
+      "bytes": 1149
+    },
+    {
+      "path": "tests/Feature/PlanningGuideTest.php",
+      "reason": "protected test that references `source_id`",
+      "revision": "0e6e2e885949c6a17af8fae4e28e39a0b69738a6",
+      "sha256": "895702d34d851e8547db8346ab545368bd0c3f8b8e9ea83334c73e07b66eb523",
+      "bytes": 4324
+    },
+    {
+      "path": "tests/Feature/SeamGraphTest.php",
+      "reason": "protected test that references `source_id`",
+      "revision": "0e6e2e885949c6a17af8fae4e28e39a0b69738a6",
+      "sha256": "3952349780d42224f45ad76fc54d1e3995130ac416afbb2c3b308b3b944822d2",
+      "bytes": 26859
+    }
+  ],
+  "dropped": [
+    {
+      "path": "tests/Feature/ModelFit/ModelFitDecisionTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 8710
+    },
+    {
+      "path": "tests/Feature/TypeSafeEvaluationTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1623
+    },
+    {
+      "path": "tests/Support/GraphGolden.php",
+      "reason": "over max_context_tokens",
+      "tokens": 3007
+    },
+    {
+      "path": "tests/Unit/Acceptance/PackageIdentityTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 440
+    },
+    {
+      "path": "tests/Unit/Actions/BootstrapProjectKnowledgeGraphsInjectionTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1581
+    },
+    {
+      "path": "tests/Unit/Knowledge/GraphCacheTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 2463
+    }
+  ]
+}

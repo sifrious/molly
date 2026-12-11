@@ -145,9 +145,10 @@ class CreateTaskFromStory
             $files[] = $path;
         }
 
+        $known = array_fill_keys([...$paths, ...$files], true);
         foreach ([...$paths, ...$files] as $class) {
             $view = $livewire->viewFor($class);
-            if ($view === null || in_array($view, [...$paths, ...$files], true)) {
+            if ($view === null || isset($known[$view])) {
                 continue;
             }
             $reason = $workspace->implementationPathError($view, $testPath)
@@ -158,6 +159,7 @@ class CreateTaskFromStory
                 continue;
             }
             $files[] = $view;
+            $known[$view] = true;
             $adjusted[] = ['path' => $view, 'from' => null, 'reason' => 'LIVEWIRE_VIEW: Livewire renders this view for '.$class.' by convention.'];
         }
 

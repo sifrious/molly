@@ -19,7 +19,7 @@ use Sifrious\Molly\Seams\SeamError;
 #[IsReadOnly]
 class MollySeamRead extends Tool
 {
-    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'preview', 'status', 'report', 'graph'];
+    public const OPERATIONS = ['list', 'inspect', 'compare', 'validate', 'preview', 'status', 'report', 'graph', 'coverage'];
 
     public function handle(Request $request, SeamWorkflow $workflow): ResponseFactory
     {

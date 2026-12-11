@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Checks the commit message (MME-9630): no Closes, Fixes or Resolves before a MME ticket,
+# and no private codename. Both are quick and run on every commit. A missing codename
+# list fails the commit. See docs/contributing.md. git commit --no-verify skips this
+# hook, which is a choice for a person, not for an agent.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+message_file="${1:?commit-msg: git passes the message file as the first argument}"
+
+python3 bin/molly-gate-checks refs --message-file "$message_file"
+python3 bin/molly-gate-checks codename --message-file "$message_file"

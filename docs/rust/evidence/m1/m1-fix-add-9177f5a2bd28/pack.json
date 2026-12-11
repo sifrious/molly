@@ -1,0 +1,20 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "src/lib.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "909ae320c724c32d5d577c3d01d72b811cfb2cec",
+      "sha256": "e81f17bb0cd5cf4f63bea9f99c4301d9eef7fc29fc89269f9c516cb4fe24def2",
+      "bytes": 384
+    },
+    {
+      "path": "tests/arith.rs",
+      "reason": "protected test that references `add`",
+      "revision": "909ae320c724c32d5d577c3d01d72b811cfb2cec",
+      "sha256": "885c1737c4e532c764a746cc173f084063f5a6970e7c72b6caced43622abd468",
+      "bytes": 198
+    }
+  ],
+  "dropped": []
+}

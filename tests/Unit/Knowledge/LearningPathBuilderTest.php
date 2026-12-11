@@ -13,7 +13,7 @@ use Sifrious\Molly\Knowledge\LearningStepView;
 
 function learningGraph(?string $database = null): Graph
 {
-    return new Graph(new GraphSchema, $database ?? tempnam(sys_get_temp_dir(), 'molly_learn_') . '.sqlite');
+    return new Graph(new GraphSchema, $database ?? tempnam(sys_get_temp_dir(), 'molly_learn_').'.sqlite');
 }
 
 function seedRoutingGraph(Graph $graph): void

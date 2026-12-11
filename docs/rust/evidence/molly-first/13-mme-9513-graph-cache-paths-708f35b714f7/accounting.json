@@ -1,0 +1,30 @@
+{
+  "outcome": "PASS",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": "26add2418f5d19d5d227b0627f0bc707a2d7577a5035108e66ab027da50a7fb3",
+      "prompt_tokens": 1657,
+      "completion_tokens": 4718,
+      "total_duration_ns": 56938236667,
+      "request_ms": 56947,
+      "response_sha256": "8fe13b83081e7c8da8b21dd33705dbbb6ef4b9a813c31fd5831991992df92c27",
+      "outcome": "patch_proposed",
+      "verdict": "PASS"
+    }
+  ],
+  "totals": {
+    "model_requests": 1,
+    "failed_attempts": 0,
+    "invalid_outputs": 0,
+    "interrupted_requests": 0,
+    "prompt_tokens": 1657,
+    "completion_tokens": 4718,
+    "model_ns": 56938236667,
+    "wall_ms_this_epoch": 64454,
+    "epochs": 1
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

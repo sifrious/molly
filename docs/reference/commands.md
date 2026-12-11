@@ -50,6 +50,7 @@ Paths must be under `app/`, `routes/`, `resources/`, or `tests/`.
 | `molly:setup --agent=amp [--no-login]` | Saves Amp as the agent and connects its MCP client. |
 | `molly:settings` | Shows global settings from `~/.molly/settings.json`. |
 | `molly:settings-set --patch=JSON` | Merges a JSON patch into global settings. |
+| `molly:usage [--cached]` | Shows each coding agent and model provider: plan, quota, reset time, recent usage, cost class (`local`, `subscription`, or `metered`), availability, and freshness, with a local-first suggestion of which one gets the next task. Saves the snapshot under `~/.molly/usage/`; `--cached` shows the last snapshot without measuring. Reads only and never sends a paid request. See [Usage and subscriptions](../settings.md#usage-and-subscriptions). |
 | `molly:project-init [PATH]` | Adds Molly to an existing Laravel project: Composer, `.molly/` and `/storage/molly/` in `.gitignore`, config, migrations, graphs. The project must be in a Git repository whose HEAD commit contains its files; otherwise it fails with `WORKSPACE_NOT_GIT` or `WORKSPACE_REVISION_MISSING` before writing anything. |
 | `molly:project-new [PATH]` | Creates a new Laravel project, commits it with the Git identity already configured, installs Molly, and registers it with source `new`. |
 | `molly:projects` | Lists projects in the shared registry Bloom also reads. |
@@ -300,12 +301,23 @@ After a test-authoring run, `molly:start`, `molly:retry`, and `molly:task` print
 
 ## Seam instructions and verification
 
-`molly:seam OPERATION` exposes the shared instruction-pack workflow. Operations are `list`, `inspect`, `compare`, `validate`, `plan`, `preview`, `write`, `advance`, `status`, `report`, `cancel`, `resume`, `acknowledge` and `graph`. Use `--json` for structured results. `--workspace` defaults to the application root.
+`molly:seam OPERATION` exposes the shared instruction-pack workflow. Operations are `list`, `inspect`, `compare`, `validate`, `plan`, `preview`, `write`, `advance`, `status`, `report`, `cancel`, `resume`, `acknowledge`, `graph` and `coverage`. Use `--json` for structured results. `--workspace` defaults to the application root.
 
 Pack operations take `--seam=PACKAGE/SEAM`. Validation and planning take `--contract=JSON_FILE`; planning also takes a completed `--plan=ID`. Revision operations take `--revision=ID`. Writing and advancing require the reviewed `--digest=SHA256`. Advance takes `--step=ID` and `--key=REQUEST_KEY`, and optionally `--actor=author|implementer|verifier|coordinator`. Without `--wait`, it returns a queued run ID. Reuse a request key after a lost response; use a new key for a failed step's retry.
 
 `graph` is read-only. It takes `--workspace` and an optional `--revision=ID`, and prints the [seam graph](../seams.md#seam-graph). Without `--json` it prints a short summary.
 
+`coverage` is read-only. It prints the [coverage matrix](../seams.md#coverage-matrix): cell counts by language and disposition, the five coverage checks and the work queues. `--seam=MME-6433` takes a catalogue ID and `--family=routing-validation-auth` a family ID; either adds the matching cells. `--json` returns the same result as the `molly_seam_read` tool with the same arguments. It exits `1` when a check fails.
+
 `molly:seam-explore` shows the same graph as screens you can read: the catalogue overview, one seam with `--seam=MME-6433`, and, with `--revision=ID`, the revision, its contract, its steps and its Tarpit review. In a color terminal it asks which section to show and moves between them with the arrow keys until you choose `quit`. Piped, non-interactive and `NO_COLOR` runs print every section once without color. `--section=NAME` prints one section, `--width=COLUMNS` sets the measure (38 to 96 columns), and `--json` prints the view the screens are drawn from. It changes nothing; see [Seam explorer](../seams.md#seam-explorer).
 
 Acknowledgement requires `--candidate-digest`, `--evidence-digest` and `--recipient`, in addition to revision and digest. Human test locking still uses `molly:lock-test TASK --approve`. MCP cannot approve it. See [Editable seam instructions](../seams.md) for the executable example and resource templates.
+
+## Tuitor lessons
+
+| Command | What it does |
+| --- | --- |
+| `molly:lesson [SUBJECT] [--json]` | Names the Tuitor lesson for a Tarpit check from `A` to `G` or a catalogue seam ID such as `MME-6461`, and checks it against the local Tuitor packs. Without a subject it lists every entry. |
+| `molly:lesson --revision=ID --finding=KEY [--workspace=PATH] [--json]` | Names the lessons for one saved Tarpit finding: its code and the seam its revision implements. |
+
+The command reads only pack folder names and file hashes, sends nothing, and exits 0 when Tuitor is not installed. See [Tuitor lessons](../lessons.md).
