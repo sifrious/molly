@@ -148,7 +148,7 @@ fn kill_9_and_recovery_never_double_post() {
         linear.bodies().len() == 1 && model.hits() >= 1
     });
     kill_9(&mut child);
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -274,7 +274,7 @@ fn a_paused_holder_cannot_append_after_losing_the_lease() {
         .status()
         .expect("SIGSTOP");
     assert!(status.success(), "SIGSTOP");
-    run.wait_for_lease_expiry();
+    run.expire_lease();
 
     let mut later = Run::new("tracker-lease-loss", &model.url);
     later.root = run.root.clone();
@@ -477,7 +477,7 @@ fn a_stale_replay_exits_4_when_another_holder_took_over() {
         .status()
         .expect("SIGSTOP");
     assert!(status.success(), "SIGSTOP");
-    first_run.wait_for_lease_expiry();
+    first_run.expire_lease();
 
     let mut later = Run::new("tracker-stale-replay", &model.url);
     later.root = first_run.root.clone();

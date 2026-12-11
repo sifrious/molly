@@ -80,28 +80,17 @@ pre-push:
     - name: cargo clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 
-    # Two test threads. The tracker_e2e lease tests expire a wall-clock lease, and
-    # with the default thread count they fail on a busy machine (6 of 14 failed at
-    # load average 12) and pass at two threads (three runs at load average 15 to 19).
-    #
-    # Even at two threads, journal_e2e failed once with lease_expired at load average 10
-    # (and passed on the rerun), so a failed run is repeated once. A real failure fails twice.
+    # The default thread count, run once. The end-to-end tests give each run a 30 s lease
+    # and expire it by backdating lease.json, so no test depends on machine load (MME-9639).
+    # They used to pass a 2000 ms lease, which expired on a busy machine, and this job
+    # worked around it with two test threads and one rerun.
     #
     # The test jobs also unset GIT_DIR and the other variables git exports to a hook.
     # Some tests make a throwaway repository and commit in it. With GIT_DIR set, those
     # git commands act on the repository being pushed from: one run added a "fixture
     # base" commit to the pushing branch and rewrote files in its work tree.
     - name: cargo test
-      run: |
-        run_tests() {
-          env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR \
-            cargo test --workspace -- --test-threads=2
-        }
-        run_tests || {
-          echo "pre-push: cargo test failed. Running it once more; the second result decides." >&2
-          echo "pre-push: the tracker_e2e and journal_e2e tests use a 2000 ms lease and time out on a busy machine." >&2
-          run_tests
-        }
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR cargo test --workspace
 
     - name: composer validate
       run: composer validate --strict --no-interaction
