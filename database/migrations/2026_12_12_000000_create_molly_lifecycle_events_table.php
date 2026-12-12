@@ -16,8 +16,10 @@ return new class extends Migration
                 $table->string('type');
                 $table->uuid('task_id');
                 $table->uuid('run_id')->nullable();
-                $table->string('occurred_at', 20)->comment('The UTC time as the file writes it, so no application time zone can shift it.');
-                $table->longText('payload')->comment('Text, because a JSON column may reorder the keys of the line.');
+                // The UTC time as the file writes it, so no application time zone can shift it.
+                $table->string('occurred_at', 20);
+                // Text, because a JSON column may reorder the keys of the line.
+                $table->longText('payload');
             });
         }
 
