@@ -68,6 +68,7 @@ it('settles an attempt from the saved status of its run and records the events',
 })->with([
     'completed' => ['completed', 'completed', ['verification_finished', 'approval_requested']],
     'failed' => ['failed', 'failed', ['failed']],
+    'stopped without a request' => ['stopped', 'stopped', ['stopped']],
     'never settled' => ['running', 'failed', ['failed']],
 ]);
 

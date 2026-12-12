@@ -19,7 +19,7 @@ enum TaskStatus: string
     public static function ofAttempt(bool $stopRequested, ?string $runStatus): self
     {
         return match (true) {
-            $stopRequested => self::Stopped,
+            $stopRequested || $runStatus === self::Stopped->value => self::Stopped,
             $runStatus === self::Completed->value => self::Completed,
             default => self::Failed,
         };

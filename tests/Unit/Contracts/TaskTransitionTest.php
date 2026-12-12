@@ -46,6 +46,7 @@ it('settles an attempt from the status of its run and the stop request', functio
 })->with([
     ['completed', false, 'completed'],
     ['failed', false, 'failed'],
+    ['stopped', false, 'stopped'],
     [null, false, 'failed'],
     ['completed', true, 'stopped'],
     ['failed', true, 'stopped'],

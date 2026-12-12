@@ -11,7 +11,7 @@ it('gives a finished attempt one word', function (bool $stopRequested, ?string $
 })->with(fn (): array => [
     'the run completed' => [false, 'completed', TaskStatus::Completed],
     'the run failed' => [false, 'failed', TaskStatus::Failed],
-    'the run stopped without a saved request' => [false, 'stopped', TaskStatus::Failed],
+    'the run stopped without a saved request' => [false, 'stopped', TaskStatus::Stopped],
     'the run never settled' => [false, 'running', TaskStatus::Failed],
     'no run was saved' => [false, null, TaskStatus::Failed],
     'a stop was requested and the run completed' => [true, 'completed', TaskStatus::Stopped],
