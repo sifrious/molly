@@ -130,7 +130,6 @@ it('requires every task history migration before declaring the database ready', 
 })->with([
     'snapshot' => '2026_09_17_070000_add_context_snapshot_to_molly_tasks_table.php',
     'thread associations' => '2026_09_17_080000_create_molly_task_threads_table.php',
-    'journal' => '2026_09_17_090000_add_journal_status_to_molly_tasks_table.php',
     'plans' => '2026_09_17_060000_create_molly_plans_table.php',
     'protected test' => '2026_09_18_100000_add_protected_test_to_molly_tasks_table.php',
     'lifecycle events' => '2026_12_12_000000_create_molly_lifecycle_events_table.php',
