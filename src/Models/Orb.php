@@ -67,8 +67,9 @@ class Orb extends Model
     }
 
     /**
-     * The Orbs that a reservation holds, by the same rule as holds(), so that a query or an update
-     * decides in one statement.
+     * The Orbs that a reservation holds, by the same rule as holds(). The update that takes an Orb
+     * does not use it, because PostgreSQL checks only the row again after it waited for another
+     * update, and not the task.
      *
      * @param  Builder<Orb>  $query
      */
