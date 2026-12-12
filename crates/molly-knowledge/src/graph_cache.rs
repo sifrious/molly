@@ -8,9 +8,9 @@
 ///   `/` are removed, and `/graph-cache` is appended.
 /// - Otherwise `home` (`HOME`) is used unless it is unset, empty or `"0"`, then `userprofile`
 ///   (`USERPROFILE`) under the same test, then `tmp_dir` (`sys_get_temp_dir()`). PHP writes
-///   `getenv('HOME') ?: getenv('USERPROFILE') ?: sys_get_temp_dir()`: backslashes become `/`, trailing
-///   `/` are removed, and `/.molly/graph-cache` is appended. `MOLLY_HOME` is checked with `!== ''`, so `"0"` is used
-///   there.
+///   `getenv('HOME') ?: getenv('USERPROFILE') ?: sys_get_temp_dir()`. Backslashes become `/`,
+///   trailing `/` are removed, and `/.molly/graph-cache` is appended. `MOLLY_HOME` is checked with
+///   `!== ''`, so `"0"` is used there.
 pub fn cache_root<'a>(
     explicit: Option<&'a str>,
     molly_home: Option<&'a str>,
@@ -31,7 +31,9 @@ pub fn cache_root<'a>(
     }
 
     let truthy = |value: Option<&'a str>| value.filter(|text| !text.is_empty() && *text != "0");
-    let home_dir = truthy(home).or_else(|| truthy(userprofile)).unwrap_or(tmp_dir);
+    let home_dir = truthy(home)
+        .or_else(|| truthy(userprofile))
+        .unwrap_or(tmp_dir);
     let home_normalized = home_dir.replace('\\', "/");
     let home_trimmed = home_normalized.trim_end_matches('/');
     format!("{}/.molly/graph-cache", home_trimmed)

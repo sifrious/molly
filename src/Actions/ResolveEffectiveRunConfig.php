@@ -7,7 +7,8 @@ use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Settings\SettingsStore;
 
 /**
- * Resolve the settings one run uses. This is the only place that reads the settings file and the molly.* configuration for the agent, the model, the timeouts and the attempt limit.
+ * Resolve the settings one run uses. This is the only place that reads the settings file and the
+ * molly.* configuration for the agent, the model, the timeouts and the attempt limit.
  */
 final class ResolveEffectiveRunConfig
 {
