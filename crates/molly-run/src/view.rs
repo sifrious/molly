@@ -40,6 +40,16 @@ pub fn base(entries: &[Value]) -> Option<(&str, String)> {
     Some((revision, trusted_dir(epoch)))
 }
 
+/// The entries from the last `base_frozen` entry on. All entries when there is none.
+#[must_use]
+pub fn since_base(entries: &[Value]) -> &[Value] {
+    let index = entries
+        .iter()
+        .rposition(|entry| entry["phase"].as_str() == Some("base_frozen"))
+        .unwrap_or(0);
+    &entries[index..]
+}
+
 /// The receipt of the last `result` entry for exactly `command`, if it has settled.
 #[must_use]
 pub fn receipt(entries: &[Value], command: &Command) -> Option<Value> {
@@ -51,6 +61,25 @@ pub fn receipt(entries: &[Value], command: &Command) -> Option<Value> {
                 && Command::parse(entry).as_ref() == Some(command)
         })
         .map(receipt_of)
+}
+
+/// True when `entry` is the model's reply to a request of this attempt.
+#[must_use]
+pub fn is_reply(entry: &Value, attempt: usize) -> bool {
+    entry["phase"].as_str() == Some("result")
+        && matches!(
+            Command::parse(entry),
+            Some(Command::ModelRequest { attempt: reply_attempt, .. }) if reply_attempt == attempt
+        )
+}
+
+/// The receipt of the last reply to the attempt of `command`, when that reply answers
+/// exactly `command`. A reply to another prompt does not answer it.
+#[must_use]
+pub fn reply(entries: &[Value], command: &Command) -> Option<Value> {
+    let attempt = command.attempt()?;
+    let last = entries.iter().rposition(|entry| is_reply(entry, attempt))?;
+    receipt(&entries[last..], command)
 }
 
 /// Every receipt by name, later entries replacing earlier ones with the same name.
@@ -106,11 +135,15 @@ pub fn status(entries: &[Value]) -> &'static str {
 /// journal order.
 #[must_use]
 pub fn lost_epochs(entries: &[Value], command: &Command, epoch: u64) -> Vec<u64> {
-    if receipt(entries, command).is_some() {
-        return Vec::new();
-    }
+    let answered = entries
+        .iter()
+        .rposition(|entry| {
+            entry["phase"].as_str() == Some("result")
+                && Command::parse(entry).as_ref() == Some(command)
+        })
+        .unwrap_or(0);
     let mut lost = Vec::new();
-    for entry in phase(entries, "intent") {
+    for entry in phase(&entries[answered..], "intent") {
         let Some(intent) = Command::parse(entry) else {
             continue;
         };
@@ -155,11 +188,15 @@ pub fn lost_requests(entries: &[Value], attempt: usize) -> Vec<Value> {
     out
 }
 
-/// The receipt of the last `result` entry whose command is the verification of
-/// `attempt`, if any.
+/// The verification of `attempt` is the last one that comes after the last reply to that
+/// attempt, because one that comes before it is about older code.
 #[must_use]
 pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
-    entries
+    let index = entries
+        .iter()
+        .rposition(|entry| is_reply(entry, attempt))
+        .unwrap_or(0);
+    entries[index..]
         .iter()
         .rev()
         .find(|entry| {
@@ -252,7 +289,8 @@ fn receipt_of(entry: &Value) -> Value {
 
 /// The lost request recorded by an `interrupted` entry, with its fields in the
 /// order the evidence bundle expects.
-fn lost_request(entry: &Value) -> Value {
+#[must_use]
+pub fn lost_request(entry: &Value) -> Value {
     let inputs = &entry["inputs"];
     serde_json::json!({
         "attempt": inputs["attempt"],
