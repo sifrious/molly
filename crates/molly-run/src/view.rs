@@ -3,3 +3,230 @@
 //! Every function takes the journal's entries and nothing else: no file, no clock. The
 //! run, the dashboard and the tracker all read a run through these functions, so a run's
 //! status, result and receipts are stored nowhere but in the entries themselves.
+
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+use crate::command::Command;
+use molly_verify::Outcome;
+
+/// The journal entries of one phase, in the order they were written.
+fn phase<'a>(entries: &'a [Value], phase: &'a str) -> impl Iterator<Item = &'a Value> + 'a {
+    entries.iter().filter(move |entry| entry["phase"].as_str() == Some(phase))
+}
+
+/// The first `started` journal entry, if the run has started.
+#[must_use]
+pub fn started(entries: &[Value]) -> Option<&Value> {
+    phase(entries, "started").next()
+}
+
+/// The directory, relative to the run directory, of the copy that an epoch froze
+/// the base in.
+#[must_use]
+pub fn trusted_dir(epoch: u64) -> String {
+    format!("work/trusted-e{epoch}")
+}
+
+/// The revision in the last `base_frozen` entry, with the trusted directory of
+/// that entry's epoch.
+#[must_use]
+pub fn base(entries: &[Value]) -> Option<(&str, String)> {
+    let entry = phase(entries, "base_frozen").last()?;
+    let revision = entry["base"].as_str()?;
+    let epoch = entry["epoch"].as_u64()?;
+    Some((revision, trusted_dir(epoch)))
+}
+
+/// The receipt of the last `result` entry for exactly `command`, if it has settled.
+#[must_use]
+pub fn receipt(entries: &[Value], command: &Command) -> Option<Value> {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry["phase"].as_str() == Some("result")
+                && Command::parse(entry).as_ref() == Some(command)
+        })
+        .map(receipt_of)
+}
+
+/// Every receipt by name, later entries replacing earlier ones with the same name.
+#[must_use]
+pub fn receipts(entries: &[Value]) -> BTreeMap<String, Value> {
+    let mut map = BTreeMap::new();
+    for entry in entries {
+        let Some(command) = Command::parse(entry) else {
+            continue;
+        };
+        match entry["phase"].as_str() {
+            Some("result") => {
+                map.insert(command.receipt_name(), receipt_of(entry));
+            }
+            Some("interrupted") => {
+                let lost_epoch = entry["lost_epoch"].as_u64().unwrap_or(0);
+                map.insert(
+                    command.interrupted_receipt_name(lost_epoch),
+                    lost_request(entry),
+                );
+            }
+            _ => {}
+        }
+    }
+    map
+}
+
+/// The result summary of a finished run, `None` while it is not finished.
+#[must_use]
+pub fn conclusion(entries: &[Value]) -> Option<Value> {
+    let mut summary = receipt(entries, &Command::Conclude)?;
+    let epoch = summary["epoch"].as_u64().unwrap_or(0);
+    summary["resumed"] = Value::Bool(epoch > 1);
+    Some(summary)
+}
+
+/// The run's status: a finished verdict, `running` once a base is frozen,
+/// otherwise `preparing`.
+#[must_use]
+pub fn status(entries: &[Value]) -> &'static str {
+    if let Some(conclusion) = conclusion(entries) {
+        let verdict = conclusion["verdict"].as_str().unwrap_or("");
+        return Outcome::parse(verdict).run_status();
+    }
+    if base(entries).is_some() {
+        "running"
+    } else {
+        "preparing"
+    }
+}
+
+/// The epochs before `epoch` that sent `command` and never settled it, in
+/// journal order.
+#[must_use]
+pub fn lost_epochs(entries: &[Value], command: &Command, epoch: u64) -> Vec<u64> {
+    if receipt(entries, command).is_some() {
+        return Vec::new();
+    }
+    let mut lost = Vec::new();
+    for entry in phase(entries, "intent") {
+        let Some(intent) = Command::parse(entry) else {
+            continue;
+        };
+        if intent != *command {
+            continue;
+        }
+        let attempt_epoch = match entry["epoch"].as_u64() {
+            Some(attempt_epoch) => attempt_epoch,
+            None => continue,
+        };
+        if attempt_epoch >= epoch {
+            continue;
+        }
+        if lost.contains(&attempt_epoch) {
+            continue;
+        }
+        let settled = phase(entries, "interrupted").any(|other| {
+            Command::parse(other).as_ref() == Some(command)
+                && other["lost_epoch"].as_u64() == Some(attempt_epoch)
+        });
+        if !settled {
+            lost.push(attempt_epoch);
+        }
+    }
+    lost
+}
+
+/// The lost requests for every `interrupted` entry of `command` with this
+/// attempt, in order.
+#[must_use]
+pub fn lost_requests(entries: &[Value], attempt: usize) -> Vec<Value> {
+    let mut out = Vec::new();
+    for entry in phase(entries, "interrupted") {
+        let Some(command) = Command::parse(entry) else {
+            continue;
+        };
+        if command.attempt() != Some(attempt) {
+            continue;
+        }
+        out.push(lost_request(entry));
+    }
+    out
+}
+
+/// The public facts of the lease recorded by a `lease_acquired` or
+/// `lease_recovered` entry.
+#[must_use]
+pub fn lease(run_id: &str, entry: &Value) -> Value {
+    let epoch = entry["epoch"].as_u64().unwrap_or(0);
+    serde_json::json!({
+        "lease_id": format!("lease:{run_id}:{epoch}"),
+        "epoch": epoch,
+        "holder": entry["holder"],
+        "ttl_ms": entry["ttl_ms"],
+    })
+}
+
+/// A run has one attempt; a restart takes over the same one.
+#[must_use]
+pub fn attempt_id(run_id: &str) -> String {
+    format!("attempt:{run_id}:1")
+}
+
+/// The evidence bundle's `run-state.json`, with missing fields as `null`.
+#[must_use]
+pub fn run_state(run_id: &str, entries: &[Value]) -> Value {
+    let lease_entry = entries.iter().rev().find(|entry| {
+        let phase = entry["phase"].as_str();
+        phase == Some("lease_acquired") || phase == Some("lease_recovered")
+    });
+    let (lease_value, epochs) = match lease_entry {
+        Some(entry) => (
+            lease(run_id, entry),
+            entry["epoch"].as_u64().map(Value::from).unwrap_or(Value::Null),
+        ),
+        None => (Value::Null, Value::Null),
+    };
+    let base = base(entries)
+        .map(|(revision, _)| Value::from(revision))
+        .unwrap_or(Value::Null);
+    serde_json::json!({
+        "run": format!("run:{run_id}"),
+        "attempt": attempt_id(run_id),
+        "lease": lease_value,
+        "base": base,
+        "epochs": epochs,
+    })
+}
+
+/// The entry's `inputs` object, plus `epoch` from the entry, plus every field
+/// of the entry's `result` object.
+fn receipt_of(entry: &Value) -> Value {
+    let mut receipt = match entry["inputs"] {
+        Value::Object(_) => entry["inputs"].clone(),
+        _ => Value::Object(Default::default()),
+    };
+    if let Some(epoch) = entry["epoch"].as_u64() {
+        receipt["epoch"] = Value::from(epoch);
+    }
+    if let Some(result) = entry["result"].as_object() {
+        for (key, value) in result {
+            receipt[key.clone()] = value.clone();
+        }
+    }
+    receipt
+}
+
+/// The lost request recorded by an `interrupted` entry, with its fields in the
+/// order the evidence bundle expects.
+fn lost_request(entry: &Value) -> Value {
+    let inputs = entry["inputs"].as_object().map(Clone::clone).unwrap_or_default();
+    serde_json::json!({
+        "attempt": inputs.get("attempt").cloned().unwrap_or(Value::Null),
+        "stage": inputs.get("stage").cloned().unwrap_or(Value::Null),
+        "prompt_sha256": inputs.get("prompt_sha256").cloned().unwrap_or(Value::Null),
+        "outcome": "interrupted",
+        "verdict": "NOT_RUN",
+        "epoch": entry["lost_epoch"].as_u64().unwrap_or(0),
+        "note": "Sent before the holder was killed; the reply was lost, so the request is sent again.",
+    })
+}
