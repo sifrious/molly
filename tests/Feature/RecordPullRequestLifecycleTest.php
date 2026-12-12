@@ -16,6 +16,8 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Contracts\DisplayStatus;
+use Sifrious\Molly\Models\LifecycleEventRow;
+use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-pr-lifecycle-'.Str::uuid();
@@ -118,6 +120,31 @@ it('records a merge SHA only after an opened pull request', function () {
         ->toThrow(RuntimeException::class, 'MERGE_RECORD_CONFLICT');
     Process::assertNothingRan();
 });
+
+/** @return array{0: array<string, mixed>|null, 1: list<string>} the source of the task and the types of its events */
+function savedLinks(Task $task): array
+{
+    return [$task->fresh()->source, array_map(fn ($event): string => $event->type, app(RecordLifecycleEvent::class)->load($task->workspace)->events($task->id))];
+}
+
+it('saves a pull request link and its event together or not at all', function (string $model): void {
+    $task = approvedTask($this->workspace);
+    $before = savedLinks($task);
+    $model::saving(fn () => throw new LogicException('The row could not be saved.'));
+
+    expect(fn () => app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl))->toThrow(LogicException::class)
+        ->and(savedLinks($task))->toBe($before);
+})->with(['the task' => Task::class, 'the event' => LifecycleEventRow::class]);
+
+it('saves a merge and its event together or not at all', function (string $model): void {
+    $task = approvedTask($this->workspace);
+    app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl);
+    $before = savedLinks($task);
+    $model::saving(fn () => throw new LogicException('The row could not be saved.'));
+
+    expect(fn () => app(RecordMerged::class)->handle($task->id, true, $this->mergeSha))->toThrow(LogicException::class)
+        ->and(savedLinks($task))->toBe($before);
+})->with(['the task' => Task::class, 'the event' => LifecycleEventRow::class]);
 
 it('inspects display status and recorded pull request evidence', function () {
     $task = approvedTask($this->workspace, [
