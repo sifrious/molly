@@ -151,10 +151,6 @@ fn io<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> RunError + '_ {
     move |error| RunError::Io(format!("{context}: {error}"))
 }
 
-fn journal_err(error: JournalWriteError) -> RunError {
-    RunError::from(error)
-}
-
 /// Load and check a task file.
 ///
 /// # Errors
