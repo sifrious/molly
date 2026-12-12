@@ -123,6 +123,138 @@ fn lost_requests_are_settled_one_by_one_before_the_request_is_sent_again() {
     );
 }
 
+/// The plan of a process whose prompts show `shown`. Two processes of one run can differ
+/// in it: the base was frozen again, or a newer Molly words the prompt differently.
+fn shows(shown: &str, epoch: u64) -> Plan {
+    let mut plan = recorded::plan("passed", epoch);
+    plan.inputs = recorded::inputs("warmup: true", "warmup: false");
+    plan.pack[0].content = shown.to_owned();
+    plan
+}
+
+/// Let a process work on the run until it concludes or has done `steps` actions. Its
+/// model answers with code that names the process and the attempt, and each verdict says
+/// which diff it is about. Gives the names of the actions.
+fn work(
+    plan: &Plan,
+    entries: &mut Vec<Value>,
+    outcome: &str,
+    steps: usize,
+) -> (Vec<String>, Option<Conclusion>) {
+    let (epoch, mut names, mut applied) = (plan.epoch, Vec::new(), None::<String>);
+    for _ in 0..steps {
+        match next(plan, entries, applied.take().as_deref()) {
+            Action::Ask { command, .. } => {
+                let attempt = command.inputs()["attempt"].clone();
+                names.push(format!("ask {attempt}"));
+                let code = format!("```rust\nfn e{epoch}_a{attempt}() {{}}\n```");
+                append(entries, epoch, entry::intent(&command));
+                let reply = json!({"response": code});
+                append(entries, epoch, entry::result(&command, &reply));
+            }
+            Action::Apply { code } => {
+                names.push("apply".to_owned());
+                applied = Some(format!("+{code}"));
+            }
+            Action::Verify { command, diff } => {
+                names.push(format!("verify {}", command.inputs()["attempt"]));
+                let verdict = json!({"outcome": outcome, "blockers": [], "about": diff});
+                let result = json!({"diff": diff, "verdict": verdict});
+                append(entries, epoch, entry::result(&command, &result));
+            }
+            Action::Conclude(conclusion) => {
+                names.push("conclude".to_owned());
+                return (names, Some(conclusion));
+            }
+            other => panic!("{other:?} after {names:?}"),
+        }
+    }
+    (names, None)
+}
+
+fn frozen(epoch: u64) -> Value {
+    json!({"phase": "base_frozen", "base": format!("c{epoch}")})
+}
+
+#[test]
+fn new_code_does_not_get_the_verdict_of_older_code() {
+    let mut entries = Vec::new();
+    work(&shows("x", 1), &mut entries, "PASS", 3);
+    let second = shows("y", 2);
+    let (names, _) = work(&second, &mut entries, "FAIL", 1);
+    assert_eq!(names, ["ask 1"], "another prompt is another request");
+    let code = "fn e2_a1() {}\n".to_owned();
+    assert_eq!(next(&second, &entries, None), Action::Apply { code });
+    let (names, end) = work(&second, &mut entries, "REVIEW_REQUIRED", 3);
+    assert_eq!(names, ["apply", "verify 1", "conclude"]);
+    let end = end.expect("concluded");
+    assert_eq!(end.verdict["outcome"], "REVIEW_REQUIRED");
+    assert_eq!(end.diff, "+fn e2_a1() {}\n");
+}
+
+#[test]
+fn a_verdict_is_reused_only_on_the_base_that_it_is_about() {
+    let mut entries = Vec::new();
+    append(&mut entries, 1, frozen(1));
+    work(&shows("x", 1), &mut entries, "PASS", 3);
+    let before = entries.len();
+    let (names, end) = work(&shows("x", 2), &mut entries, "FAIL", 9);
+    assert_eq!(names, ["conclude"], "nothing is asked or verified again");
+    assert_eq!(entries.len(), before);
+    assert_eq!(end.expect("concluded").verdict["outcome"], "PASS");
+
+    append(&mut entries, 3, frozen(3));
+    let (names, end) = work(&shows("x", 3), &mut entries, "REVIEW_REQUIRED", 9);
+    assert_eq!(names, ["apply", "verify 1", "conclude"]);
+    assert_eq!(
+        end.expect("concluded").verdict["outcome"],
+        "REVIEW_REQUIRED"
+    );
+}
+
+/// Three processes with the prompts x, y and x again. The first two die after any number
+/// of actions. The third ends the run, with the verdict about the last code it was given.
+#[test]
+fn a_run_whose_prompt_changes_and_changes_back_concludes() {
+    let deaths = (0..10).flat_map(|first| (0..10).map(move |second| (first, second)));
+    for (first, second) in deaths {
+        for outcome in ["PASS", "FAIL"] {
+            let mut entries = Vec::new();
+            work(&shows("x", 1), &mut entries, outcome, first);
+            work(&shows("y", 2), &mut entries, outcome, second);
+            let (names, end) = work(&shows("x", 3), &mut entries, outcome, 10);
+            let label = format!("{outcome}, dead after {first} and {second}: {names:?}");
+            let end = end.unwrap_or_else(|| panic!("the run does not end, {label}"));
+            let last = entries.iter().rev().find(|entry| {
+                entry["phase"] == "result"
+                    && entry["command"] == "model_request"
+                    && entry["inputs"]["attempt"] == end.attempts
+            });
+            let reply = last.expect("a reply")["result"]["response"].as_str();
+            let code = extract_code(reply.expect("text")).expect("code");
+            assert_eq!(end.diff, format!("+{code}"), "{label}");
+            assert_eq!(end.verdict["about"], end.diff.as_str(), "{label}");
+        }
+    }
+}
+
+#[test]
+fn a_lost_request_is_settled_although_its_prompt_was_answered_before() {
+    let mut entries = Vec::new();
+    work(&shows("x", 1), &mut entries, "PASS", 1);
+    work(&shows("y", 2), &mut entries, "PASS", 1);
+    let Action::Ask { command, .. } = next(&shows("x", 3), &entries, None) else {
+        panic!("the last reply answers another prompt");
+    };
+    append(&mut entries, 3, entry::intent(&command));
+    let last = shows("x", 4);
+    let Action::Settle { lost_epoch: 3, .. } = next(&last, &entries, None) else {
+        panic!("the request of epoch 3 has no reply");
+    };
+    append(&mut entries, 4, entry::interrupted(&command, 3));
+    assert!(matches!(next(&last, &entries, None), Action::Ask { .. }));
+}
+
 /// What `entry` records about the action before it.
 fn action(entry: &Value) -> String {
     let command = Command::parse(entry);
