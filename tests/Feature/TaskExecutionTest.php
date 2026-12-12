@@ -7,12 +7,15 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RetryTask;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\StopTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -62,6 +65,23 @@ it('links a completed run to the task and rejects a duplicate start during execu
         ->and($task->runs()->sole()->id)->toBe($run->id)
         ->and($run->task_id)->toBe($task->id)
         ->and($run->report['verification']['status'])->toBe('passed');
+});
+
+it('never calls a task completed whose completion could not be recorded', function () {
+    $task = savedExecutionTask();
+    prepareTaskExecution();
+    LifecycleEventRow::creating(function (LifecycleEventRow $row): void {
+        if ($row->type === LifecycleEventType::VerificationFinished->value) {
+            throw new LogicException('The event could not be saved.');
+        }
+    });
+
+    expect(fn () => app(StartTask::class)->handle($task->id))->toThrow(LogicException::class, 'The event could not be saved.');
+
+    $log = app(RecordLifecycleEvent::class)->load($this->workspace);
+    expect($task->fresh()->only(['status', 'worker_id', 'lease_expires_at']))->toBe(['status' => 'failed', 'worker_id' => null, 'lease_expires_at' => null])
+        ->and($log->latestOf($task->id, LifecycleEventType::ApprovalRequested))->toBeNull()
+        ->and(last($log->events($task->id))->type())->toBe(LifecycleEventType::Failed);
 });
 
 it('keeps failed run evidence when a later retry passes', function () {

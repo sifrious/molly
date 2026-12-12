@@ -9,12 +9,14 @@ use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Execution\SelectExecutionTarget;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\TaskTransitionIllegal;
 use Sifrious\Molly\Verification\PestAssertionHints;
 use Sifrious\Molly\Workspace;
 use Throwable;
@@ -23,6 +25,9 @@ class StartTask
 {
     /** Columns a claim changes. A refused start writes these back exactly. */
     private const CLAIM_COLUMNS = ['status', 'attempt_number', 'idempotency_key', 'stop_requested_at', 'worker_id', 'claimed_at', 'heartbeat_at', 'lease_expires_at'];
+
+    /** What the claim columns hold once an attempt has ended. */
+    private const UNCLAIMED = ['worker_id' => null, 'claimed_at' => null, 'heartbeat_at' => null, 'lease_expires_at' => null];
 
     /** The signal that interrupted this start, set by interrupt(). */
     private ?int $interruptedBy = null;
@@ -36,6 +41,7 @@ class StartTask
         private RestoreTaskBaseline $baseline,
         private RecordLifecycleEvent $lifecycle,
         private LocalAgentBus $bus,
+        private TransitionTask $transition,
         private PestAssertionHints $pestAssertionHints,
         private SelectExecutionTarget $targets,
         private LocalOrbProvider $orbs,
@@ -240,42 +246,9 @@ class StartTask
                     ...($placement === null ? [] : ['executionTarget' => $placement]),
                 ],
             );
-            $finished = Task::whereKey($id)->where('status', 'running')->whereNull('stop_requested_at')
-                ->update(['status' => $run->status]);
-            if ($finished === 0 && $task->fresh()->stop_requested_at !== null) {
-                $reason = match (true) {
-                    $this->interruptedBy !== null => 'Molly received '.$this->signalName().' and stopped at the next step.',
-                    $placement !== null && Orb::whereKey($placement['target_id'])->whereNotNull('revoked_at')->exists() => 'ORB_REVOKED: Orb '.$placement['orb']['name'].' was revoked during the run, so Molly stopped at the next step.',
-                    default => 'The task received a stop request.',
-                };
-                $run->update(['status' => 'stopped', 'report' => [...$run->report, 'stop_reason' => $reason]]);
-                Task::whereKey($id)->where('status', 'running')->update(['status' => 'stopped']);
-            }
+            $this->settle($task, $run->id, fn (Task $settled): array => $this->finishRun($run, $settled, $placement));
 
-            $finished = $run->fresh();
-            if ($placement !== null) {
-                $report = $finished->report;
-                $report['execution_target'] = [...($report['execution_target'] ?? $placement), 'finished_at' => now()->toIso8601String(), 'result' => $finished->status];
-                $finished->update(['report' => $report]);
-            }
-            $outcome = [...$this->authoredTestSummary($finished->report ?? []), ...$this->orbSummary($finished->report ?? [])];
-            if ($finished->status === 'completed') {
-                $this->lifecycle->handle($task->workspace, LifecycleEventType::VerificationFinished, $task->id, $finished->id, $outcome);
-                $this->lifecycle->handle($task->workspace, LifecycleEventType::ApprovalRequested, $task->id, $finished->id, [
-                    'before_pull_request' => true,
-                    'before_merge' => true,
-                ]);
-            } else {
-                $this->lifecycle->handle(
-                    $task->workspace,
-                    $finished->status === 'stopped' ? LifecycleEventType::Stopped : LifecycleEventType::Failed,
-                    $task->id,
-                    $finished->id,
-                    $outcome,
-                );
-            }
-
-            return $finished;
+            return $run->fresh();
         } catch (Throwable $exception) {
             // A start refused before any run was saved, such as WORKSPACE_BUSY or BASELINE_MISSING,
             // writes back the task's claim columns exactly as they were instead of failing it.
@@ -300,6 +273,49 @@ class StartTask
             }
             $this->journal->handle($task->refresh());
         }
+    }
+
+    /**
+     * End the attempt that this process claimed. When another process recovered or took the claim, the attempt already has its ending, so the task and its events stay as they are.
+     */
+    private function settle(Task $task, ?string $runId, Closure $within): void
+    {
+        try {
+            $this->transition->handle($task, TaskTransition::Settle, self::UNCLAIMED, $runId, $within);
+        } catch (TaskTransitionIllegal) {
+            return;
+        }
+    }
+
+    /**
+     * Save on the run how its attempt ended, free its Orb, and return the payload of the event that ends it.
+     *
+     * @param  array<string, mixed>|null  $placement
+     * @return array<string, mixed>
+     */
+    private function finishRun(Run $run, Task $settled, ?array $placement): array
+    {
+        $report = $run->report ?? [];
+        if ($settled->stop_requested_at !== null) {
+            $report['stop_reason'] = $this->stopReason($placement);
+        }
+        if ($placement !== null) {
+            $report['execution_target'] = [...($report['execution_target'] ?? $placement), 'finished_at' => now()->toIso8601String(), 'result' => $settled->status];
+        }
+        $run->update(['status' => $settled->status, 'report' => $report]);
+        Orb::releaseTask($settled->id);
+
+        return [...$this->authoredTestSummary($report), ...$this->orbSummary($report)];
+    }
+
+    /** @param  array<string, mixed>|null  $placement */
+    private function stopReason(?array $placement): string
+    {
+        return match (true) {
+            $this->interruptedBy !== null => 'Molly received '.$this->signalName().' and stopped at the next step.',
+            $placement !== null && Orb::whereKey($placement['target_id'])->whereNotNull('revoked_at')->exists() => 'ORB_REVOKED: Orb '.$placement['orb']['name'].' was revoked during the run, so Molly stopped at the next step.',
+            default => 'The task received a stop request.',
+        };
     }
 
     /**
