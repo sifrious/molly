@@ -192,7 +192,7 @@ final class LocalOrbProvider
     }
 
     /**
-     * Confirm inside the claim transaction that the Orb is still reserved for the attempt
+     * Confirm inside the claim transaction that the Orb is still reserved for the attempt the claim
      * starts. A placement that was withdrawn since, by molly:stop or molly:orb-revoke, is refused.
      * It also refuses a claim while another task is running in the same worktree.
      */
@@ -345,19 +345,6 @@ final class LocalOrbProvider
         return Orb::held()->where('current_task_id', $taskId)->first();
     }
 
-    /**
-     * Clear the task's reservation on the given Orbs unless the task is running, which means
-     * another process owns its attempt and frees the Orb when that attempt ends.
-     *
-     * @param  list<string>  $orbIds
-     */
-    public function releaseUnlessRunning(string $taskId, array $orbIds): void
-    {
-        if ($orbIds !== [] && Task::whereKey($taskId)->value('status') !== 'running') {
-            Orb::whereIn('id', $orbIds)->where('current_task_id', $taskId)->update(['current_task_id' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
-        }
-    }
-
     /** Refuse unless the Orb is not revoked and its reservation is for this attempt of the task. */
     private function assertReserved(Orb $orb, Task $task, int $attempt): void
     {
@@ -405,7 +392,9 @@ final class LocalOrbProvider
     }
 
     /**
-     * Reserve the Orb for the task's next attempt in one conditional update, which succeeds only while no reservation holds the Orb, so two tasks can never both hold it. A task that holds the Orb already keeps its reservation and the prompt digest of its placement.
+     * Reserve the Orb for the task's next attempt in one conditional update, which succeeds only
+     * while no reservation holds the Orb, so two tasks can never both hold it. A task that holds
+     * the Orb already keeps its reservation and the prompt digest of its placement.
      */
     private function takeReservation(string $orbId, Task $task): bool
     {

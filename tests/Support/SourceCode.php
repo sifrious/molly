@@ -22,3 +22,19 @@ function mollySourceMatches(string $pattern): array
 
     return array_filter($matches);
 }
+
+/** @return array<string, list<string>> the methods whose code matches the pattern, by file, in the order they are written */
+function mollyMethodsMatching(string $pattern): array
+{
+    $methods = [];
+    foreach (mollySourceCode() as $file => $code) {
+        $parts = preg_split('/\bfunction (\w+)\(/', $code, flags: PREG_SPLIT_DELIM_CAPTURE);
+        for ($name = 1; $name < count($parts); $name += 2) {
+            if (preg_match($pattern, $parts[$name + 1]) === 1) {
+                $methods[$file][] = $parts[$name];
+            }
+        }
+    }
+
+    return $methods;
+}

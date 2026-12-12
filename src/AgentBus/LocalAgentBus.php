@@ -11,7 +11,6 @@ use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\TransitionTask;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
-use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\TaskTransitionIllegal;
@@ -49,8 +48,8 @@ final class LocalAgentBus
     /**
      * Atomically claim a task for one worker. Racing workers: only one succeeds.
      * Abandoned (expired lease) running tasks are recoverable into a new claim.
-     * With $orbId, the same transaction takes that Orb for the task, so a claim that
-     * cannot hold the Orb changes nothing.
+     * With $orbId, the same transaction confirms that the Orb is reserved for this attempt,
+     * so a claim that does not hold the Orb changes nothing.
      */
     public function claim(string $taskId, string $workerId, bool $retry = false, ?string $idempotencyKey = null, ?string $orbId = null): Task
     {
@@ -221,8 +220,6 @@ final class LocalAgentBus
                     }
                     $run->update(['status' => $settled->status, 'report' => $report]);
                 }
-                // The worker is gone, so the Orb it ran on is free for its next task.
-                Orb::releaseTask($settled->id);
 
                 return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $runs->modelKeys()];
             });

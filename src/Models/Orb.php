@@ -46,7 +46,8 @@ class Orb extends Model
     }
 
     /**
-     * Whether a reservation holds its Orb: from the placement until its attempt ends. The attempt number and the status are the task's, and null when the task no longer exists.
+     * Whether a reservation holds its Orb: from the placement until its attempt ends. The attempt
+     * number and the status are the task's, and null when the task no longer exists.
      */
     public static function holds(?int $reservedAttempt, ?int $attemptNumber, ?string $status): bool
     {
@@ -66,7 +67,8 @@ class Orb extends Model
     }
 
     /**
-     * The Orbs that a reservation holds, by the same rule as holds(), so that a query or an update decides in one statement.
+     * The Orbs that a reservation holds, by the same rule as holds(), so that a query or an update
+     * decides in one statement.
      *
      * @param  Builder<Orb>  $query
      */
@@ -77,12 +79,6 @@ class Orb extends Model
             ->where(fn (Builder $task) => $task->whereColumn('molly_tasks.attempt_number', '<', 'molly_orbs.reserved_attempt')
                 ->orWhere(fn (Builder $task) => $task->whereColumn('molly_tasks.attempt_number', '=', 'molly_orbs.reserved_attempt')
                     ->where('molly_tasks.status', TaskStatus::Running->value))));
-    }
-
-    /** Clear the reservation a task holds on any Orb. Returns the number of Orbs released. */
-    public static function releaseTask(string $taskId): int
-    {
-        return static::where('current_task_id', $taskId)->update(['current_task_id' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
     }
 
     /**

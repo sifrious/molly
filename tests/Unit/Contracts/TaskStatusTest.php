@@ -18,7 +18,3 @@ it('gives a finished attempt one word', function (bool $stopRequested, ?string $
     'a stop was requested and the run failed' => [true, 'failed', TaskStatus::Stopped],
     'a stop was requested before a run was saved' => [true, null, TaskStatus::Stopped],
 ]);
-
-it('holds an Orb in every status except completed', function (): void {
-    expect(TaskStatus::holdingOrb())->toBe(['pending', 'running', 'failed', 'stopped']);
-});

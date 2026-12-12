@@ -24,20 +24,4 @@ enum TaskStatus: string
             default => self::Failed,
         };
     }
-
-    /**
-     * The status words whose task still holds the Orb it was placed on.
-     *
-     * @return list<string>
-     */
-    public static function holdingOrb(): array
-    {
-        return array_column(
-            array_filter(
-                self::cases(),
-                fn (self $case): bool => $case->value !== self::Completed->value
-            ),
-            'value'
-        );
-    }
 }
