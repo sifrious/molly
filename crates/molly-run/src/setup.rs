@@ -1,14 +1,16 @@
 //! What a process works from: the inputs as the caller gave them, the base that the first
 //! process froze, and the files that the model gets to see.
 
-use serde_json::Value;
+use molly_verify::sha256_hex;
+use serde_json::{json, Value};
+use std::path::Path;
 
-use crate::durable::{Lease, Previous};
+use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
 use crate::plan::{Inputs, Plan};
-use crate::workspace::Workspace;
-use crate::{Options, RunError};
+use crate::workspace::{materialize, Workspace};
+use crate::{io, load_task, load_workflow, retrieve, view, Options, RunError, WorkflowError};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
 /// would mean another place there.
@@ -16,8 +18,11 @@ use crate::{Options, RunError};
 /// # Errors
 ///
 /// Returns [`RunError::Io`] when the current directory is gone.
-pub(crate) fn absolute(_options: &Options) -> Result<Options, RunError> {
-    Err(RunError::Task("not written yet".to_owned()))
+pub(crate) fn absolute(options: &Options) -> Result<Options, RunError> {
+    // std::path::absolute and not canonicalize, because the directory may not exist yet.
+    let state_root = std::path::absolute(&options.state_root).map_err(io("state"))?;
+    let evidence_root = std::path::absolute(&options.evidence_root).map_err(io("evidence"))?;
+    Ok(Options { state_root, evidence_root, ..options.clone() })
 }
 
 /// Read and check the task and the workflow.
@@ -25,13 +30,35 @@ pub(crate) fn absolute(_options: &Options) -> Result<Options, RunError> {
 /// # Errors
 ///
 /// Returns [`RunError`] when a file cannot be read or breaks a rule of its format.
-pub(crate) fn read_inputs(_options: &Options) -> Result<Inputs, RunError> {
-    Err(RunError::Task("not written yet".to_owned()))
+pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
+    let (task, task_file) = load_task(&options.task)?;
+    let workflow_file = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
+    let workflow = load_workflow(&workflow_file).map_err(RunError::Workflow)?;
+    if workflow.stage("agent.patch").is_none() {
+        return Err(RunError::Workflow(WorkflowError::Policy(
+            "no agent.patch stage".to_owned(),
+        )));
+    }
+    Ok(Inputs { task, task_file, workflow, workflow_file })
 }
 
 /// The journal entry of a process that took the lease, with the one it took it from.
-pub(crate) fn leased(_lease: &Lease, _previous: &Previous) -> Value {
-    Value::Null
+pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
+    let ttl_ms = lease.ttl_ms;
+    match previous {
+        Previous::Expired { holder: previous_holder, expired_at_ms, .. } => json!({
+            "phase": "lease_recovered",
+            "holder": durable::holder(),
+            "ttl_ms": ttl_ms,
+            "previous_holder": previous_holder,
+            "expired_at_ms": expired_at_ms,
+        }),
+        _ => json!({
+            "phase": "lease_acquired",
+            "holder": durable::holder(),
+            "ttl_ms": ttl_ms,
+        }),
+    }
 }
 
 /// Freeze what no process has frozen yet, check out the base, and choose what the model
@@ -42,11 +69,85 @@ pub(crate) fn leased(_lease: &Lease, _previous: &Previous) -> Value {
 /// Returns [`RunError::Lease`] when the lease is lost, and [`RunError::Io`] when a file
 /// cannot be written or Git fails.
 pub(crate) fn prepare(
-    _options: &Options,
-    _found: &Found,
-    _inputs: Inputs,
-    _epoch: u64,
-    _journal: &mut Journal,
+    options: &Options,
+    found: &Found,
+    inputs: Inputs,
+    epoch: u64,
+    journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
-    Err(RunError::Task("not written yet".to_owned()))
+    freeze_inputs(&found.dir, &inputs, journal)?;
+    let fixture = match options.task.parent() {
+        Some(dir) => dir.join(&inputs.task.repo),
+        None => Path::new(".").join(&inputs.task.repo),
+    };
+    let workspace = freeze_base(&found.dir, &fixture, epoch, journal)?;
+    workspace.check_out()?;
+    let (pack, dropped) = retrieve(
+        &workspace.candidate(),
+        &inputs.task,
+        inputs.workflow.retrieval.max_context_tokens,
+    );
+    Ok((
+        Plan {
+            run_id: found.run_id.clone(),
+            epoch,
+            inputs,
+            base: workspace.base.clone(),
+            pack,
+            dropped,
+        },
+        workspace,
+    ))
 }
+
+/// Freeze the task and workflow files once, recording their digests in the journal.
+///
+/// The files come first, so a journal that says started has them.
+fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(), RunError> {
+    if view::started(journal.entries()).is_some() {
+        return Ok(());
+    }
+    std::fs::write(dir.join("task.json"), &inputs.task_file).map_err(io("write"))?;
+    std::fs::write(dir.join("workflow.yaml"), &inputs.workflow_file).map_err(io("write"))?;
+    journal.append(json!({
+        "phase": "started",
+        "task_sha256": sha256_hex(&inputs.task_file),
+        "workflow_sha256": sha256_hex(&inputs.workflow_file),
+    }))?;
+    Ok(())
+}
+
+/// Freeze the base repository once for all processes of the run.
+///
+/// A crash before the base was recorded leaves a partial repository under an older
+/// epoch's name, which is never used again. The journal names the revision, and the
+/// directory follows from the epoch that froze it, so no absolute local path is written.
+fn freeze_base(
+    dir: &Path,
+    fixture: &Path,
+    epoch: u64,
+    journal: &mut Journal,
+) -> Result<Workspace, RunError> {
+    if let Some((revision, directory)) = view::base(journal.entries()) {
+        if dir.join(&directory).is_dir() {
+            return Ok(Workspace {
+                dir: dir.to_path_buf(),
+                trusted: dir.join(&directory),
+                base: revision.to_owned(),
+                epoch,
+            });
+        }
+    }
+    let trusted = dir.join(view::trusted_dir(epoch));
+    let revision = materialize(fixture, &trusted)?;
+    journal.append(json!({ "phase": "base_frozen", "base": revision }))?;
+    Ok(Workspace {
+        dir: dir.to_path_buf(),
+        trusted,
+        base: revision,
+        epoch,
+    })
+}
+
+#[cfg(test)]
+mod tests;
