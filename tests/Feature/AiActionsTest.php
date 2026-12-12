@@ -30,7 +30,7 @@ it('returns a proposal through one local model request', function (): void {
         $payload = json_decode($prompt->prompt, true);
 
         return $prompt->provider->name() === 'ollama'
-            && $prompt->model === config('molly.model') && $prompt->timeout === config('molly.timeout')
+            && $prompt->model === 'local-test-model' && $prompt->timeout === 180
             && $payload['required_test'] === 'tests/GreetingTest.php'
             && ! array_key_exists('previous_attempt', $payload)
             && $payload['laravel_knowledge']['status'] === 'advisory'

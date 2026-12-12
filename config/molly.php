@@ -1,9 +1,16 @@
 <?php
 
 return [
-    'agent' => env('MOLLY_AGENT', 'ollama'),
+    /*
+     | The agent, the model, the two time limits in seconds, and the attempt
+     | limit. A value set here or in MOLLY_AGENT or MOLLY_LOCAL_MODEL applies to
+     | this application only and wins over the settings of the machine, which
+     | Bloom and molly:settings-set save. Null uses the machine's setting, and
+     | without one: ollama, no model, 180, 120 and 3. See docs/settings.md.
+     */
+    'agent' => env('MOLLY_AGENT'),
     'model' => env('MOLLY_LOCAL_MODEL'),
-    'timeout' => 180,
+    'timeout' => null,
     /*
      | Before Ollama loads a model it does not already hold, Molly refuses with
      | MODEL_MEMORY_INSUFFICIENT when the model's size plus this headroom, in
@@ -13,10 +20,10 @@ return [
     'memory' => [
         'headroom_gb' => 11,
     ],
-    'test_timeout' => 120,
+    'test_timeout' => null,
     'max_files' => 8,
     'max_file_bytes' => 65536,
-    'max_attempts' => 3,
+    'max_attempts' => null,
     'repair' => [
         'per_failure' => 3,
     ],
