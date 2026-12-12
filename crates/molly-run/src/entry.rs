@@ -68,7 +68,6 @@ pub fn seal(mut body: Value, seq: usize, epoch: u64, at_ms: u64, prev_sha256: &s
 /// # Errors
 ///
 /// Returns `journal_corrupt at seq {index}: {why}` when a line is damaged.
-#[must_use]
 pub fn read(text: &str, run_id: &str) -> Result<Read, String> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut complete: Vec<&str> = Vec::new();
@@ -93,7 +92,8 @@ pub fn read(text: &str, run_id: &str) -> Result<Read, String> {
     let mut prev_sha256 = String::new();
     let mut entries = Vec::new();
     for (index, line) in complete.iter().enumerate() {
-        let entry: Value = serde_json::from_str(line).map_err(|why| corrupt(index, &why.to_string()))?;
+        let entry: Value =
+            serde_json::from_str(line).map_err(|why| corrupt(index, &why.to_string()))?;
         if entry["seq"].as_u64() != Some(index as u64) {
             return Err(corrupt(index, "sequence gap"));
         }
@@ -117,8 +117,14 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         None => return Err("unknown phase".to_string()),
     };
     match phase {
-        "lease_acquired" | "lease_recovered" | "started" | "base_frozen" | "warmup"
-        | "tracker" | "tracker_failed" | "torn_tail_discarded" => return Ok(()),
+        "lease_acquired"
+        | "lease_recovered"
+        | "started"
+        | "base_frozen"
+        | "warmup"
+        | "tracker"
+        | "tracker_failed"
+        | "torn_tail_discarded" => return Ok(()),
         "intent" | "result" | "interrupted" => {}
         _ => return Err("unknown phase".to_string()),
     }
@@ -149,7 +155,12 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
     check_old_fields(entry, &name, &command, run_id)
 }
 
-fn check_old_fields(entry: &Value, name: &str, command: &Command, run_id: &str) -> Result<(), String> {
+fn check_old_fields(
+    entry: &Value,
+    name: &str,
+    command: &Command,
+    run_id: &str,
+) -> Result<(), String> {
     let fields = [
         ("key", command.key(run_id)),
         ("inputs_sha256", command.inputs_sha256()),
