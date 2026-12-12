@@ -33,6 +33,9 @@ Restart queue workers after configuration changes.
 | `molly.sandbox.allow_unsafe` | `false` | Run without Landlock isolation. Environment: `MOLLY_SANDBOX_ALLOW_UNSAFE`. See [macOS and the sandbox](../getting-started.md#macos-and-the-sandbox). |
 | `molly.ui.enabled` | `false` | Enable the local web interface. Environment: `MOLLY_UI_ENABLED`. |
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
+| `molly.tickets.snapshot` | `docs/rust/ticket-graph.snapshot.json` | The Linear snapshot the ticket pages read, under the base path. Environment: `MOLLY_TICKET_SNAPSHOT`. |
+| `molly.tickets.curated` | `scripts/linear/ticket-graph.json` | The curated order, milestones and acceptance criteria for the ticket pages. Environment: `MOLLY_TICKET_CURATED`. |
+| `molly.tickets.pull_request_url` | `https://github.com/sifrious/molly/pull/` | Prefix for pull request links on a ticket page. Environment: `MOLLY_TICKET_PULL_REQUEST_URL`. |
 
 A task prompt may be up to 8,192 bytes. Raising the size limits does not add directories to the allowed list.
 
@@ -229,6 +232,9 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `OLLAMA_MODELS` | The models directory `molly:preflight` and `molly:install-model` measure when `--destination` is not given |
 | `MOLLY_SANDBOX_ALLOW_UNSAFE` | Run without the Linux sandbox |
 | `MOLLY_UI_ENABLED` | Enable the web interface |
+| `MOLLY_TICKET_SNAPSHOT` | The Linear snapshot for the ticket pages |
+| `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |
+| `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |
 | `MOLLY_JEV_ENABLED` | Enable Jev |
 | `MOLLY_TUI` | Set to `plain` (or `off`, `0`, `false`) to print plain terminal output even in a color terminal. See [Terminal output](commands.md#terminal-output) |
