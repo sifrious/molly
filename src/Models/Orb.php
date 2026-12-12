@@ -83,7 +83,8 @@ class Orb extends Model
 
     /**
      * Take back a placement of the task whose attempt has not started, which frees the Orb. An
-     * attempt that has started keeps its Orb until it ends, so nothing changes then.
+     * attempt that has started keeps its Orb until it ends, so nothing changes then. The lock on
+     * the task makes it wait for a claim that another process is making.
      *
      * @param  string|null  $orbId  Only on this Orb, or on any Orb when null.
      * @param  int|null  $attempt  Only the placement for this attempt, or for any attempt when null.
@@ -92,7 +93,7 @@ class Orb extends Model
     public static function withdraw(string $taskId, ?string $orbId = null, ?int $attempt = null): int
     {
         return static::where('current_task_id', $taskId)
-            ->where('reserved_attempt', '>', Task::whereKey($taskId)->select('attempt_number'))
+            ->where('reserved_attempt', '>', Task::whereKey($taskId)->select('attempt_number')->lockForUpdate())
             ->when($orbId !== null, fn (Builder $query) => $query->where('id', $orbId))
             ->when($attempt !== null, fn (Builder $query) => $query->where('reserved_attempt', $attempt))
             ->update(['current_task_id' => null, 'reserved_attempt' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);

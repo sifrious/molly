@@ -182,6 +182,21 @@ it('takes back a placement only on the Orb and for the attempt that the caller n
         ->and($orb->fresh()->activeTask())->toBeNull();
 });
 
+it('waits for a claim of the same task before it takes a place back, on a database that locks rows', function (): void {
+    // The claim locks the task until it has written the attempt number. The tests run on SQLite,
+    // where one write waits for another, so this reads what is sent to a database with row locks.
+    $default = config('database.default');
+    config(['database.default' => 'pgsql']);
+    try {
+        $sent = DB::connection()->pretend(fn () => Orb::withdraw('task', 'orb', 2));
+    } finally {
+        config(['database.default' => $default]);
+    }
+
+    expect($sent)->toHaveCount(1)
+        ->and($sent[0]['query'])->toMatch('/\(select "attempt_number" from "molly_tasks" where [^()]+ for update\)/');
+});
+
 it('reserves an Orb for the next attempt and keeps the reservation of a task that holds it', function (): void {
     $task = reservationScene();
     placeOnOrb($task, 'big');
