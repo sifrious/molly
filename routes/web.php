@@ -45,6 +45,7 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::get('/assets/{path}', [UiAssetController::class, 'show'])->where('path', '.*')->name('assets');
     Route::middleware(HandleInertiaRequests::class)->group(function (): void {
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
+        Route::get('/tickets/upcoming', [TicketController::class, 'upcoming'])->name('tickets.upcoming');
         Route::get('/tickets/milestones', [TicketController::class, 'milestones'])->name('tickets.milestones');
         Route::get('/tickets/{key}', [TicketController::class, 'show'])->where('key', '[A-Z][A-Z0-9]*-[0-9]+')->name('tickets.show');
     });

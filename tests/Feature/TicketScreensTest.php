@@ -32,7 +32,7 @@ it('renders the ticket tracker with the critical path selected', function () {
             ->where('graph.counts.blocked', 3)
             ->where('selected', 'T-3')
             ->where('ticketsUrl', fn (string $url) => str_ends_with($url, '/molly/tickets'))
-            ->has('nav', 5));
+            ->has('nav', 6));
 });
 
 it('selects the ticket named in the query string', function () {

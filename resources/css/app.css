@@ -74,6 +74,7 @@ button { font: inherit; color: inherit; }
 .state-in_progress { --state-fill: #8dc6d8; --state-text: #165050; --state-edge: #5b9cc2; }
 .state-waiting { --state-fill: #b0bbd4; --state-text: #165050; --state-edge: #8291c4; }
 .state-blocked { --state-fill: var(--pop-tint); --state-text: var(--pop-ink); --state-edge: var(--pop); }
+.state-unchecked { --state-fill: var(--plate); --state-text: var(--muted); --state-edge: var(--hair); }
 .state-done { --state-fill: var(--plate-2); --state-text: var(--muted); --state-edge: var(--hair); }
 .chip[class*='state-'] { background: var(--state-fill); color: var(--state-text); border-color: var(--state-edge); }
 .stat[class*='state-'] { border-top-color: var(--state-edge); }
@@ -89,6 +90,33 @@ button { font: inherit; color: inherit; }
 .tracker { display: grid; grid-template-columns: 220px minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
 @media (max-width: 1200px) { .tracker { grid-template-columns: 200px minmax(0, 1fr); } .tracker > .detail { grid-column: 1 / -1; } }
 @media (max-width: 800px) { .tracker { grid-template-columns: minmax(0, 1fr); } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Upcoming tickets: filters and epics, with no detail column. */
+.tracker.two { grid-template-columns: 220px minmax(0, 1fr); }
+@media (max-width: 800px) { .tracker.two { grid-template-columns: minmax(0, 1fr); } .tracker.two .rail { position: static; } }
+.stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 800px) { .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.next { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1200px) { .next { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .next { grid-template-columns: minmax(0, 1fr); } }
+.next li { display: flex; }
+.next .node { flex: 1; gap: 4px; }
+.epic-title { margin: 0; font-family: var(--font-display); font-weight: 900; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
+.epic-title a { color: inherit; text-decoration: none; }
+.epic-title a:hover { text-decoration: underline; }
+.epic-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; margin-bottom: 8px; }
+.epic-head > div:first-child { flex: 1 1 320px; min-width: 0; }
+.epic-progress { flex: 0 1 200px; min-width: 150px; }
+.upcoming { table-layout: fixed; min-width: 760px; }
+.upcoming .col-key { width: 104px; }
+.upcoming .col-state { width: 156px; }
+.upcoming .col-priority { width: 92px; }
+.upcoming .col-blocked { width: 210px; }
+.upcoming td { overflow-wrap: anywhere; }
+.upcoming small { display: block; color: var(--muted); font-size: 11px; }
+.priority-1 { color: var(--pop-ink); font-weight: 600; }
+.priority-2 { font-weight: 600; }
+.more { margin-top: 8px; }
 
 .rail { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 16px; }
 .rail fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
