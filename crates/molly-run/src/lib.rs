@@ -338,7 +338,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     //
     // The journal names the revision, and the directory follows from the epoch that froze
     // it, so no absolute local path is written.
-    let frozen = view::base(journal.entries()).map(|(base, relative)| (base.to_owned(), dir.join(relative))).filter(|(_, trusted)| trusted.is_dir());
+    let frozen = view::base(journal.entries())
+        .map(|(base, relative)| (base.to_owned(), dir.join(relative)))
+        .filter(|(_, trusted)| trusted.is_dir());
     let (base, trusted) = if let Some(frozen) = frozen {
         frozen
     } else {
@@ -566,8 +568,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                     .join(format!("verify-{attempts:03}-e{epoch}"));
                 std::fs::create_dir_all(&out).map_err(io("mkdir"))?;
                 std::fs::write(out.join("candidate.diff"), &diff).map_err(io("write"))?;
-                let outcome =
-                    call_verifier(options, &trusted, &base, &dir.join("task.json"), &out);
+                let outcome = call_verifier(options, &trusted, &base, &dir.join("task.json"), &out);
                 let reply = json!({"diff": diff, "verdict": outcome});
                 lease.check().map_err(RunError::Lease)?;
                 journal
@@ -745,12 +746,24 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     );
 
     let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
-    Ok(summary_from(&run_id, &dir, &conclusion, &options.evidence_root, false))
+    Ok(summary_from(
+        &run_id,
+        &dir,
+        &conclusion,
+        &options.evidence_root,
+        false,
+    ))
 }
 
 /// Replay a concluded run from its journal: nothing is re-run, and the tracker
 /// only posts what an earlier replay missed.
-fn replay(options: &Options, run_id: &str, dir: &Path, entries: &[Value], conclusion: &Value) -> Result<Summary, RunError> {
+fn replay(
+    options: &Options,
+    run_id: &str,
+    dir: &Path,
+    entries: &[Value],
+    conclusion: &Value,
+) -> Result<Summary, RunError> {
     // Replaying changes nothing about the run. A tracker that missed a post
     // earlier gets another try, under the lease, and posts only what is missing.
     // When nothing is pending, skip the lease so concurrent replays exit 0 and a
@@ -758,10 +771,17 @@ fn replay(options: &Options, run_id: &str, dir: &Path, entries: &[Value], conclu
     if let Some(config) = &options.tracker {
         let pending = !tracker::unposted(run_id, entries).is_empty();
         if !pending {
-            return Ok(summary_from(run_id, dir, conclusion, &options.evidence_root, true));
+            return Ok(summary_from(
+                run_id,
+                dir,
+                conclusion,
+                &options.evidence_root,
+                true,
+            ));
         }
         // Same fence as a live run: a stale replay must exit 4, not 0.
-        let (lease, _) = Lease::acquire(dir, run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
+        let (lease, _) =
+            Lease::acquire(dir, run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
         let synced = (|| -> Result<(), JournalWriteError> {
             let mut journal = Journal::open(dir, run_id, &lease)?;
             tracker::post(config, run_id, &mut journal, &lease)?;
@@ -776,7 +796,13 @@ fn replay(options: &Options, run_id: &str, dir: &Path, entries: &[Value], conclu
             }
         }
     }
-    Ok(summary_from(run_id, dir, conclusion, &options.evidence_root, true))
+    Ok(summary_from(
+        run_id,
+        dir,
+        conclusion,
+        &options.evidence_root,
+        true,
+    ))
 }
 
 /// An absolute path for a root, resolved against the process's current directory.
@@ -787,13 +813,22 @@ fn absolute_from_cwd(path: &Path, what: &str) -> Result<PathBuf, RunError> {
     std::path::absolute(path).map_err(|error| RunError::Io(format!("{what}: {error}")))
 }
 
-fn summary_from(run_id: &str, dir: &Path, conclusion: &Value, evidence_root: &Path, replayed: bool) -> Summary {
+fn summary_from(
+    run_id: &str,
+    dir: &Path,
+    conclusion: &Value,
+    evidence_root: &Path,
+    replayed: bool,
+) -> Summary {
     let number = |key: &str| conclusion[key].as_u64().unwrap_or(0);
     let count = |key: &str| usize::try_from(number(key)).unwrap_or(usize::MAX);
 
     Summary {
         run_id: run_id.to_owned(),
-        verdict: conclusion["verdict"].as_str().unwrap_or("NOT_RUN").to_owned(),
+        verdict: conclusion["verdict"]
+            .as_str()
+            .unwrap_or("NOT_RUN")
+            .to_owned(),
         evidence: existing_evidence(evidence_root, run_id),
         attempts: count("attempts"),
         failed_attempts: count("failed_attempts"),
@@ -855,12 +890,7 @@ fn is_a_run_directory(dir: &Path) -> bool {
         "workflow.yaml",
     ];
     // One of these is there as soon as a process has begun to take the lease.
-    const IN_FLIGHT: [&str; 4] = [
-        "lease.json",
-        "lease.lock",
-        "work",
-        "journal.jsonl",
-    ];
+    const IN_FLIGHT: [&str; 4] = ["lease.json", "lease.lock", "work", "journal.jsonl"];
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
