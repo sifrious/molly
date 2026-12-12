@@ -8,9 +8,7 @@
 //!   discards it and says so. Any other damage is `journal_corrupt`: the run stops and
 //!   the file is left as it is.
 
-use crate::durable::{
-    Lease, LeaseError, LeaseFence, assert_live_holder, now_ms, with_lock_result,
-};
+use crate::durable::{Lease, LeaseError, LeaseFence, assert_live_holder, now_ms, with_lock_result};
 use crate::entry;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
@@ -86,7 +84,10 @@ impl Journal {
             let text = text(dir)?;
             let read = parse(&text, run_id)?;
             let torn = read.torn_bytes;
-            let file = OpenOptions::new().create(true).append(true).open(dir.join(JOURNAL))?;
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join(JOURNAL))?;
             let mut journal = Journal {
                 file,
                 fence,

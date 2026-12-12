@@ -144,8 +144,7 @@ impl Workflow {
     /// How long Ollama keeps the patch model loaded, or None for Ollama's own default.
     #[must_use]
     pub fn keep_alive(&self) -> Option<i64> {
-        self.stage("agent.patch")
-            .and_then(|stage| stage.keep_alive)
+        self.stage("agent.patch").and_then(|stage| stage.keep_alive)
     }
 
     /// The patch attempts plus the repair attempts.
