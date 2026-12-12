@@ -193,8 +193,8 @@ it('reads the Linear relations of the ticket map in one place', function () {
     }
     sort($readers);
 
-    // ReadUpcomingTickets reads another file, the project snapshot. Everything else asks TicketGraph.
-    expect($readers)->toBe(['src/Actions/ReadUpcomingTickets.php', 'src/Tickets/TicketGraph.php']);
+    // ReadUpcomingTickets and ShowNeedsYouItem read another file, the project snapshot. Everything else asks TicketGraph.
+    expect($readers)->toBe(['src/Actions/ReadUpcomingTickets.php', 'src/Actions/ShowNeedsYouItem.php', 'src/Tickets/TicketGraph.php']);
 });
 
 it('resolves collaborator-bearing actions from the Laravel container', function () {

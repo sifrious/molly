@@ -289,9 +289,21 @@ it('says the relationships table is empty when a snapshot has no edges', functio
         ->assertSeeText('This snapshot has no relationships yet.');
 });
 
-it('keeps checkbox inputs inline and table text wrapping at word boundaries', function () {
-    $css = File::get(dirname(__DIR__, 2).'/resources/views/layout.blade.php');
+it('lists tasks with their status and the model that writes them, and filters by status', function () {
+    $task = webMollyTask();
+    $task->update(['status' => 'failed', 'nickname' => 'cloud-task']);
+    $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'failed', 'report' => [], 'effective_config' => ['config' => ['runtime' => ['agent' => 'amp', 'model' => null]]]]);
 
-    expect($css)->toContain('input[type="checkbox"] { display: inline-block')
-        ->and($css)->not->toContain('border-bottom: 1px solid #bac2ba; overflow-wrap: anywhere;');
+    $this->get('/molly')->assertOk()
+        ->assertSeeInOrder(['cloud-task', 'Failed', 'Cloud model', 'Amp'])
+        ->assertSee(route('molly.tasks.create'), false);
+    $this->get('/molly?status=failed')->assertOk()->assertViewHas('tasks', fn ($tasks) => $tasks->count() === 1);
+    $this->get('/molly?status=completed')->assertOk()->assertViewHas('tasks', fn ($tasks) => $tasks->isEmpty())->assertSee('No task has this status.');
+    $this->get('/molly?status=nonsense')->assertOk()->assertViewHas('tasks', fn ($tasks) => $tasks->count() === 1);
+});
+
+it('loads the built stylesheet on the Blade pages, with checkboxes inline', function () {
+    preg_match('#rel="stylesheet" href="([^"]+)"#', $this->get('/molly/tasks/create')->assertOk()->getContent(), $link);
+
+    expect($this->get($link[1])->assertOk()->baseResponse->getFile()->getContent())->toMatch('/input\\[type=.?checkbox.?\\][^}]*display:inline-block/');
 });

@@ -153,16 +153,19 @@ it('puts skip, navigation, the workspace field, and refresh in keyboard order', 
     expect($stops['labels'])->toBe([
         'Skip to content',
         'Nothing is running',
-        'Molly tasks',
+        'MOLLY.local',
+        'Needs you',
+        'Tasks',
+        'Project graph',
         'Status',
         'Readiness',
         'Plans',
-        'Project graph',
         'Change impact',
         'Learn',
-        'Create task',
         'workspace',
         'Refresh checks',
+        '1 Unknown',
+        '12 Passed',
     ])
         ->and($stops['hrefs']['Readiness'])->toBe(route('molly.readiness'))
         ->and($stops['positiveTabindex'])->toBe([])

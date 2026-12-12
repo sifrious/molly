@@ -20,16 +20,10 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
+            'home' => route('molly.tasks.index'),
             'ticketsUrl' => route('molly.tickets.index'),
-            'nav' => [
-                ['label' => 'Upcoming', 'href' => route('molly.tickets.upcoming')],
-                ['label' => 'Tickets', 'href' => route('molly.tickets.index')],
-                ['label' => 'Milestones', 'href' => route('molly.tickets.milestones')],
-                ['label' => 'Tasks', 'href' => route('molly.tasks.index')],
-                ['label' => 'Project graph', 'href' => route('molly.graph')],
-                ['label' => 'Status', 'href' => route('molly.status')],
-                ['label' => 'Readiness', 'href' => route('molly.readiness')],
-            ],
+            'nav' => fn (): array => Navigation::items(),
+            'notice' => fn () => $request->session()->get('status'),
         ];
     }
 }

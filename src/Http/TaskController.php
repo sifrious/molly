@@ -13,14 +13,25 @@ use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\ListTasks;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\QueueTask;
+use Sifrious\Molly\Actions\ReadWriters;
 use Sifrious\Molly\Actions\ShowTask;
 use Sifrious\Molly\Actions\StopTask;
+use Sifrious\Molly\Contracts\TaskStatus;
+use Sifrious\Molly\Models\Task;
 
 class TaskController
 {
-    public function index(ListTasks $tasks): View
+    public function index(Request $request, ListTasks $tasks, ReadWriters $writers): View
     {
-        return view('molly::tasks', ['tasks' => $tasks->handle(100)]);
+        $status = TaskStatus::tryFrom((string) $request->query('status'));
+        $shown = $tasks->handle(100, $status)->load('runs');
+
+        return view('molly::tasks', [
+            'tasks' => $shown,
+            'writers' => $shown->mapWithKeys(fn (Task $task): array => [$task->id => $writers->ofTask($task, $task->runs->last())])->all(),
+            'counts' => Task::query()->toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->all(),
+            'status' => $status,
+        ]);
     }
 
     public function create(): View

@@ -1,0 +1,1 @@
+<span class="chip writer-{{ $writer['kind'] }}" title="{{ $writer['detail'] }}">{{ $writer['label'] }}</span> {{ $writer['name'] }}@if($writer['orb'])<small class="block muted">On the Orb {{ $writer['orb'] }}</small>@endif

@@ -5,6 +5,7 @@ use Sifrious\Molly\Http\ChangeImpactController;
 use Sifrious\Molly\Http\HandleInertiaRequests;
 use Sifrious\Molly\Http\LearningPathController;
 use Sifrious\Molly\Http\LocalUi;
+use Sifrious\Molly\Http\NeedsYouController;
 use Sifrious\Molly\Http\PlanController;
 use Sifrious\Molly\Http\ProjectGraphController;
 use Sifrious\Molly\Http\ReadinessController;
@@ -46,6 +47,10 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::get('/runs/{run}', [RunController::class, 'show'])->name('runs.show');
     Route::get('/assets/{path}', [UiAssetController::class, 'show'])->where('path', '.*')->name('assets');
     Route::middleware(HandleInertiaRequests::class)->group(function (): void {
+        Route::get('/needs-you', [NeedsYouController::class, 'index'])->name('needs-you');
+        Route::post('/needs-you', [NeedsYouController::class, 'decide'])->name('needs-you.decide');
+        Route::get('/needs-you/{kind}/{id}', [NeedsYouController::class, 'show'])->whereIn('kind', ['run', 'task', 'plan', 'ticket'])->name('needs-you.show');
+        Route::post('/needs-you/{kind}/{id}', [NeedsYouController::class, 'resolve'])->whereIn('kind', ['task', 'plan'])->name('needs-you.resolve');
         Route::get('/status', [StatusController::class, 'show'])->name('status');
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
         Route::get('/tickets/upcoming', [TicketController::class, 'upcoming'])->name('tickets.upcoming');

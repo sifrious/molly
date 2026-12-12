@@ -26,7 +26,7 @@
     <a href="#changes">What changed</a>
 </nav>
 <h2 id="tarpit">Tarpit review</h2>
-<p>The model reviews supplied files. A clean review does not prove whole-repository safety.</p>
+<p>{{ $writer['kind'] === 'unknown' ? 'The run does not say which model reviewed the supplied files.' : $writer['name'].' reviewed the supplied files.' }} A clean review does not prove whole-repository safety.</p>
 <table><caption>All seven complexity checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead><tbody>
 @foreach(['A' => 'Derived state', 'B' => 'I/O and domain decisions', 'C' => 'Transport policy', 'D' => 'Hidden ordering', 'E' => 'Unused abstractions', 'F' => 'Size, nesting, duplication', 'G' => 'Caches and dependencies'] as $code => $label)
 <tr><th scope="row">{{ $code }}. {{ $label }}</th><td>{{ $report['review']['checks'][$code]['status'] ?? 'Not run' }}</td><td>{{ $report['review']['checks'][$code]['evidence'] ?? 'No evidence recorded.' }}</td></tr>

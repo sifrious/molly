@@ -20,6 +20,37 @@ final class LinearSnapshot
         return MollyHome::inWebRequest().'/linear/project.json';
     }
 
+    /**
+     * The tickets of the project file, or none when the file is missing or broken. The upcoming page
+     * reports a broken file.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function projectIssues(): array
+    {
+        $path = self::projectPath();
+        try {
+            return is_file($path) ? self::issues(self::read($path), $path) : [];
+        } catch (RuntimeException) {
+            return [];
+        }
+    }
+
+    /**
+     * A ticket as the pages link it. A ticket that is not in the file keeps its key only.
+     *
+     * @param  array<string, array<string, mixed>>  $issues
+     * @return array{key: string, title: string|null, url: string|null}
+     */
+    public static function ticket(string $key, array $issues): array
+    {
+        return [
+            'key' => $key,
+            'title' => isset($issues[$key]['title']) ? self::plainTitle($issues[$key]['title']) : null,
+            'url' => $issues[$key]['url'] ?? null,
+        ];
+    }
+
     /** @return array<string, mixed> */
     public static function read(string $path): array
     {

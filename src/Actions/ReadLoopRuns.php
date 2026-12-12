@@ -2,13 +2,16 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Arr;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Settings\UserHome;
 use Sifrious\Molly\Work\LoopRun;
+use Sifrious\Molly\Work\Writer;
 
 /**
- * Read the runs molly-core keeps on this machine. It reads task.json, journal.jsonl and lease.json
- * and changes nothing. The lease's token is a secret, so only the holder and the times are used.
+ * Read the runs molly-core keeps on this machine. It reads task.json, workflow.yaml,
+ * journal.jsonl and lease.json and changes nothing. The lease's token is a secret, so only the
+ * holder and the times are used.
  */
 class ReadLoopRuns
 {
@@ -37,7 +40,73 @@ class ReadLoopRuns
             $this->entries($run['directory'].'/journal.jsonl'),
             $run['lease'],
             $run['live'],
+            $this->model($run['directory']),
         )), array_slice($runs, 0, $live + $ended));
+    }
+
+    /**
+     * The newest run of each loop task, when its checks failed or could not confirm the change. Every
+     * page counts these runs, so only the small files are read and not the journals.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function unsettled(): array
+    {
+        $newest = [];
+        foreach ($this->directories() as $directory) {
+            $run = $this->json($directory.'/run.json') ?? [];
+            $task = $this->json($directory.'/task.json') ?? [];
+            $taskId = is_string($task['id'] ?? null) ? $task['id'] : basename($directory);
+            $startedAt = $run['created_at_ms'] ?? 0;
+            if ($startedAt >= ($newest[$taskId]['startedAt'] ?? 0)) {
+                $newest[$taskId] = [
+                    'directory' => $directory,
+                    'id' => basename($directory),
+                    'ticket' => LoopRun::ticket($taskId),
+                    'title' => is_string($task['title'] ?? null) && $task['title'] !== '' ? $task['title'] : $taskId,
+                    'verdict' => $run['result']['verdict'] ?? null,
+                    'startedAt' => $startedAt,
+                    'endedAt' => $run['updated_at_ms'] ?? null,
+                ];
+            }
+        }
+        $waiting = array_filter($newest, fn (array $run): bool => in_array($run['verdict'], ['REVIEW_REQUIRED', 'FAIL'], true));
+
+        return array_values(array_map(fn (array $run): array => $this->redactor->value([
+            ...array_diff_key($run, ['directory' => true]),
+            'writer' => Writer::describe('ollama', $this->model($run['directory'])),
+        ]), $waiting));
+    }
+
+    /**
+     * What a person needs to judge one run: what the loop was asked, the change its checks ran
+     * against, and what each command printed.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function evidence(string $id): ?array
+    {
+        $directory = Arr::first($this->directories(), fn (string $directory): bool => basename($directory) === $id);
+        if ($directory === null) {
+            return null;
+        }
+        $task = $this->json($directory.'/task.json') ?? [];
+        $receipts = glob($directory.'/receipts/verify-*.json') ?: [];
+        $checked = $receipts === [] ? [] : ($this->json($receipts[array_key_last($receipts)]) ?? []);
+
+        return $this->redactor->value([
+            'directory' => $directory,
+            'task' => $task,
+            'run' => $this->json($directory.'/run.json') ?? [],
+            'attempt' => $checked['attempt'] ?? null,
+            'diff' => $checked['diff'] ?? null,
+            'verdict' => $checked['verdict'] ?? [],
+        ]);
+    }
+
+    private function model(string $directory): ?string
+    {
+        return Writer::inWorkflow((string) @file_get_contents($directory.'/workflow.yaml'));
     }
 
     /**
