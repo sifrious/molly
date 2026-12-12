@@ -1,5 +1,6 @@
 //! What became of a run's model requests and what they cost, worked out from its journal.
 
+use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::command::Command;
@@ -7,8 +8,6 @@ use crate::next::Conclusion;
 use crate::plan::Plan;
 use crate::reply::Reply;
 use crate::view;
-
-use molly_verify::sha256_hex;
 
 /// Every model request of a concluded run in the order it was sent, with its outcome.
 #[must_use]
@@ -81,7 +80,7 @@ fn answered(model: &str, entry: &Value, verified: Option<Value>) -> Value {
     });
     if reply["error"].is_string() {
         record["outcome"] = json!(outcome);
-        record["error"] = json!(reply["error"]);
+        record["error"] = reply["error"].clone();
     } else {
         let response = reply["response"].as_str().unwrap_or("");
         let response_sha256 = sha256_hex(response.as_bytes());
