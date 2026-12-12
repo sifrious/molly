@@ -52,7 +52,11 @@ impl Command {
     /// command or its inputs are not complete.
     #[must_use]
     pub fn parse(entry: &Value) -> Option<Self> {
-        let attempt = || entry["inputs"]["attempt"].as_u64().and_then(|n| usize::try_from(n).ok());
+        let attempt = || {
+            entry["inputs"]["attempt"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+        };
         let text = |name: &str| entry["inputs"][name].as_str().map(str::to_owned);
         match entry["command"].as_str()? {
             "model_request" => Some(Command::ModelRequest {
@@ -94,7 +98,11 @@ impl Command {
     /// `lost_epoch`.
     #[must_use]
     pub fn interrupted_receipt_name(&self, lost_epoch: u64) -> String {
-        format!("interrupted-{:03}-e{}", self.attempt().unwrap_or(0), lost_epoch)
+        format!(
+            "interrupted-{:03}-e{}",
+            self.attempt().unwrap_or(0),
+            lost_epoch
+        )
     }
 
     pub(crate) fn attempt(&self) -> Option<usize> {
