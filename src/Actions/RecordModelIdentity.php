@@ -5,10 +5,11 @@ namespace Sifrious\Molly\Actions;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 /**
- * Ask the configured loopback Ollama server which model answered: version
+ * Ask the loopback Ollama server which model answered: version
  * from /api/version, details from /api/show, and the loaded copy from
  * /api/ps, with /api/tags as the digest source when the model is no longer
  * loaded. A value Ollama did not report is recorded as "unavailable".
@@ -18,13 +19,13 @@ class RecordModelIdentity
     public const UNAVAILABLE = 'unavailable';
 
     /** @return array<string, mixed>|null */
-    public function handle(?int $generationMs = null): ?array
+    public function handle(?int $generationMs, RunSettings $settings): ?array
     {
-        if (config('molly.agent', 'ollama') !== 'ollama') {
+        if ($settings->agent !== 'ollama') {
             return null;
         }
 
-        $model = config('molly.model');
+        $model = $settings->model;
         $identity = [
             'provider' => 'ollama',
             'model' => is_string($model) ? $model : self::UNAVAILABLE,
@@ -44,7 +45,7 @@ class RecordModelIdentity
         ];
 
         try {
-            LocalOllama::validate();
+            LocalOllama::validate($model, $settings->timeoutSeconds);
         } catch (Throwable $exception) {
             return [...$identity, 'sources' => ['ollama' => $exception->getMessage()]];
         }

@@ -1,6 +1,8 @@
 <?php
 
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\EvaluateChanges;
@@ -14,6 +16,7 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
@@ -138,4 +141,31 @@ it('starts a task with its own overrides on top of the configuration', function 
     app(StartTask::class)->handle($task->id);
 
     expect($this->received)->toEqual(new RunSettings('ollama', 'task-model', 15, 120, 3));
+});
+
+it('asks the agent the settings name for the review', function (string $agent, string $client) {
+    config(['molly.agent' => $agent === 'amp' ? 'ollama' : 'amp']);
+    $settings = new RunSettings($agent, 'chosen-model', 77, 33, 4);
+    $this->mock($client)->shouldReceive('prompt')->once()
+        ->withArgs(fn (mixed ...$arguments): bool => $arguments[0] instanceof TarpitReviewer && ($arguments[2] ?? null) === $settings)
+        ->andReturn(cleanTarpitReview());
+
+    expect(app(ReviewChanges::class)->handle('Return Hello.', ['app/Greeting.php' => null], ['app/Greeting.php' => '<?php'], $settings))->toBe(cleanTarpitReview());
+})->with([['ollama', LocalOllama::class], ['amp', AmpResponse::class]]);
+
+it('asks Ollama about the model the settings name', function () {
+    config(['molly.agent' => 'amp', 'ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434']]);
+    Http::fake(['*' => Http::response([])]);
+
+    $identity = app(RecordModelIdentity::class)->handle(1200, $this->settings);
+
+    expect($identity)->toMatchArray(['provider' => 'ollama', 'model' => 'chosen-model', 'generation_ms' => 1200]);
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'http://127.0.0.1:11434/api/show' && $request['model'] === 'chosen-model');
+});
+
+it('records no model identity for an Amp run', function () {
+    Http::fake();
+
+    expect(app(RecordModelIdentity::class)->handle(null, new RunSettings('amp', 'chosen-model', 77, 33, 4)))->toBeNull();
+    Http::assertNothingSent();
 });

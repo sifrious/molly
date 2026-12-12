@@ -80,7 +80,7 @@ it('records Ollama model identity in the run report and every receipt', function
 it('reads the digest from installed models when the model is no longer loaded', function () {
     fakeOllamaIdentity($this->digest, loaded: false);
 
-    $identity = app(RecordModelIdentity::class)->handle(1200);
+    $identity = app(RecordModelIdentity::class)->handle(1200, runSettings());
 
     expect($identity['digest'])->toBe($this->digest)
         ->and($identity['context_length'])->toBe('unavailable')
@@ -93,7 +93,7 @@ it('reads the digest from installed models when the model is no longer loaded', 
 it('records unavailable values when Ollama does not answer', function () {
     Http::fake(['*' => Http::failedConnection()]);
 
-    $identity = app(RecordModelIdentity::class)->handle();
+    $identity = app(RecordModelIdentity::class)->handle(null, runSettings());
 
     foreach (['ollama_version', 'digest', 'family', 'parameter_size', 'quantization', 'context_length', 'max_context_length', 'size_bytes', 'vram_bytes', 'concurrency', 'generation_ms'] as $key) {
         expect($identity[$key])->toBe('unavailable');
@@ -106,12 +106,12 @@ it('does not call a non-loopback URL or a different agent', function () {
     Http::fake();
 
     config(['ai.providers.ollama.url' => 'https://ollama.example.com']);
-    $remote = app(RecordModelIdentity::class)->handle();
+    $remote = app(RecordModelIdentity::class)->handle(null, runSettings());
 
     expect($remote['digest'])->toBe('unavailable')
         ->and($remote['sources']['ollama'])->toStartWith('LOCAL_PROVIDER_INVALID');
 
     config(['molly.agent' => 'amp']);
-    expect(app(RecordModelIdentity::class)->handle())->toBeNull();
+    expect(app(RecordModelIdentity::class)->handle(null, runSettings()))->toBeNull();
     Http::assertNothingSent();
 });
