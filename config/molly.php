@@ -100,4 +100,13 @@ return [
         'enabled' => env('MOLLY_UI_ENABLED', false),
         'prefix' => 'molly',
     ],
+    /*
+     | The ticket screens read a Linear snapshot and its curated order, both written by
+     | scripts/linear/ticket-graph.php. Molly reads these files only; Linear stays the source.
+     */
+    'tickets' => [
+        'snapshot' => env('MOLLY_TICKET_SNAPSHOT', base_path('docs/rust/ticket-graph.snapshot.json')),
+        'curated' => env('MOLLY_TICKET_CURATED', base_path('scripts/linear/ticket-graph.json')),
+        'pull_request_url' => env('MOLLY_TICKET_PULL_REQUEST_URL', 'https://github.com/sifrious/molly/pull/'),
+    ],
 ];

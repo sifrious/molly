@@ -36,8 +36,26 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly/plans` and `/molly/plans/{plan}` | Saved plans, the guided questions, and the Jev suggestion when one was requested. |
 | `/molly/graph` | The project graph for a workspace, blockers first. |
 | `/molly/guide` | The bundled planning guide and its sources. |
+| `/molly/tickets` | The Linear ticket map as a tracker: counts by state, the critical path, and tickets grouped into Ready, Waiting, Blocked, In progress and Done. Dense shows one line per ticket; Detail adds why each ticket is in its state. |
+| `/molly/tickets/milestones` | The same map in milestone lanes, with Linear blocks, curated order and the critical path drawn between tickets. |
+| `/molly/tickets/{key}` | One ticket: what comes before and after it, why it is in its state, the next step, its properties and the acceptance criteria it serves. |
 
 Task, run, and plan pages read saved records. The project graph page rebuilds that workspace's graph. The readiness page runs the doctor checks described below. None of these pages install a model or start a task by being opened.
+
+## Tickets
+
+The ticket pages read two files that `scripts/linear/ticket-graph.php` writes: the Linear snapshot and the curated order. They never call Linear. By default they read `docs/rust/ticket-graph.snapshot.json` and `scripts/linear/ticket-graph.json` under the application's base path. Point `MOLLY_TICKET_SNAPSHOT` and `MOLLY_TICKET_CURATED` at other copies. If either file is missing or is not valid JSON, the page names the file and the error.
+
+A ticket's state comes from those files:
+
+- **Done** and **In progress** come from the Linear status. In Review counts as In progress.
+- **Blocked** means Linear records a blocker that is not done, or a blocker that is not on the map.
+- **Waiting** means nothing in Linear blocks the ticket, but the curated order puts it after a ticket that is not done.
+- **Ready** means neither applies.
+
+The critical path is the longest chain of tickets that are not done, following Linear blocks and the curated order.
+
+These pages are React with Inertia. The package ships the built files in `resources/dist`, including the Playfair Display and IBM Plex Mono fonts, and serves them from `/molly/assets`. The host application does not need Node, Vite or its own Inertia setup. To change the pages, run `npm install` and `npm run build` in the package. The font licenses are in `resources/fonts`.
 
 ## Readiness
 
