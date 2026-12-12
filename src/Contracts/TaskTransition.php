@@ -7,7 +7,7 @@ use Sifrious\Molly\TaskTransitionIllegal;
 /**
  * The only list of allowed status changes.
  *
- * - Start: a worker claims a task that has no attempt yet.
+ * - Start: a worker claims a pending task.
  * - Retry: a worker claims a task whose last attempt failed or stopped.
  * - Release: a claimed start was refused before a run was saved.
  * - Settle: the attempt ended.
