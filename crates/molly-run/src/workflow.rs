@@ -1,7 +1,10 @@
 //! The Milestone 1 workflow loader: a strict subset of the format in the December 6
 //! handoff. Unknown keys are refused, and so is any workflow that would bypass the
 //! mandatory policy: independent verification, local-only inference, and finalizing
-//! only after verification passed. MME-9524 generalizes this.
+//! only after verification passed.
+//!
+//! A workflow may set `runtime.durable`, `supervision` and the `when` of a stage, and
+//! nothing reads them yet. MOLLY-FLOW (MME-9524) will.
 
 use std::collections::HashMap;
 
