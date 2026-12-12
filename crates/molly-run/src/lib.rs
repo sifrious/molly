@@ -20,6 +20,7 @@ pub mod durable;
 pub mod entry;
 pub mod events;
 pub mod feedback;
+mod found;
 pub mod journal;
 pub mod legacy;
 mod local_url;
