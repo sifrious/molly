@@ -16,6 +16,8 @@
 //! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
 //! `docs/rust/verifier-isolation.md`.
 
+mod outcome;
+
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,26 +29,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// The verdict values from MME-5240.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    Pass,
-    Fail,
-    ReviewRequired,
-    NotRun,
-}
-
-impl Outcome {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Outcome::Pass => "PASS",
-            Outcome::Fail => "FAIL",
-            Outcome::ReviewRequired => "REVIEW_REQUIRED",
-            Outcome::NotRun => "NOT_RUN",
-        }
-    }
-}
+pub use outcome::Outcome;
 
 /// One project-native verification command from the task manifest.
 #[derive(Debug, Clone, Deserialize)]
