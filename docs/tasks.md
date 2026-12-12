@@ -179,6 +179,12 @@ php artisan molly:merged ready-check --sha MERGE_SHA --approve
 
 When `molly:start` or `molly:retry` is refused before an attempt begins, for example with `GIT_MISSING`, `SANDBOX_UNAVAILABLE`, `RED_BASELINE_MISSING`, `WORKSPACE_BUSY`, or `PROTECTED_TEST_MISSING`, no run is saved. The task keeps its state and attempt count, and `.molly/lifecycle.jsonl` gets one `start_refused` event with the code and message when that file already exists. The state, input, Git, and sandbox checks run before Molly takes the task lock, so those refusals never create `.molly/`. `WORKSPACE_BUSY` and `BASELINE_MISSING` come after the claim, which is then written back exactly as it was. Fix the cause and run the same command again. A failure after the run is saved still marks the task `failed`.
 
+### Event history
+
+Molly records the history of a task as events, such as `created`, `agent_started`, `verification_finished`, `stopped`, and `merged`. Each one is a row of `molly_lifecycle_events`. An event that records a change of the task is saved in the same database transaction as that change, so a crash leaves both or neither. Once the event is saved, Molly appends it to `.molly/lifecycle.jsonl` in the workspace, which other programs such as Bloom read.
+
+When Molly cannot write that file, the command ends with `LIFECYCLE_UNWRITABLE`. The change and its event are saved all the same: `molly:task` shows them, and the next event Molly records in that workspace also writes the missing lines. In the same way, deleting `.molly/lifecycle.jsonl` does not clear the history. The next event writes the saved events to a new file. Events that an earlier version of Molly recorded are only in the file, so keep it when you upgrade.
+
 ### Recovery after a crash
 
 A process that is killed, for example with `kill -9`, or that dies with its host cannot record anything, so its task and run stay `running`. Molly recovers such a task in two cases:
