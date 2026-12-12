@@ -131,15 +131,27 @@ impl std::fmt::Display for RunError {
     }
 }
 
+impl From<LeaseError> for RunError {
+    fn from(error: LeaseError) -> Self {
+        RunError::Lease(error)
+    }
+}
+
+impl From<JournalWriteError> for RunError {
+    fn from(error: JournalWriteError) -> Self {
+        match error {
+            JournalWriteError::Lease(error) => RunError::Lease(error),
+            JournalWriteError::Io(error) => RunError::Io(format!("journal: {error}")),
+        }
+    }
+}
+
 fn io<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> RunError + '_ {
     move |error| RunError::Io(format!("{context}: {error}"))
 }
 
 fn journal_err(error: JournalWriteError) -> RunError {
-    match error {
-        JournalWriteError::Lease(error) => RunError::Lease(error),
-        JournalWriteError::Io(error) => RunError::Io(format!("journal: {error}")),
-    }
+    RunError::from(error)
 }
 
 /// Load and check a task file.
