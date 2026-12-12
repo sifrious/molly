@@ -195,19 +195,42 @@ impl Run {
         self.root.join("state").join(self.run_id)
     }
 
-    fn checkpoints(&self) -> Vec<Value> {
-        std::fs::read_to_string(self.state().join("checkpoints.jsonl"))
+    fn journal(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.state().join("journal.jsonl"))
             .unwrap_or_default()
             .lines()
             .filter_map(|line| serde_json::from_str(line).ok())
             .collect()
     }
 
+    /// The run as `molly-core show --json` prints it.
+    fn view(&self) -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .args(["show", self.run_id, "--json", "--state"])
+            .arg(self.root.join("state"))
+            .arg("--evidence")
+            .arg(self.root.join("evidence"))
+            .output()
+            .expect("molly-core show");
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+            panic!("{}", String::from_utf8_lossy(&output.stderr));
+        })
+    }
+
+    /// The names of the events in the run's timeline.
     fn events(&self) -> Vec<String> {
-        self.checkpoints()
+        self.view()["timeline"]
+            .as_array()
+            .expect("timeline")
             .iter()
             .map(|line| line["event"].as_str().unwrap_or_default().to_owned())
             .collect()
+    }
+
+    fn has_model_reply(&self) -> bool {
+        self.journal()
+            .iter()
+            .any(|entry| entry["phase"] == "result" && entry["command"] == "model_request")
     }
 
     /// Make the holder's lease read as expired now, without waiting out its TTL. Call it
@@ -340,12 +363,15 @@ fn kill_9_during_a_model_request_then_restart_recovers_and_counts_the_lost_reque
         );
     }
     let recovered = run
-        .checkpoints()
+        .journal()
         .into_iter()
-        .find(|line| line["event"] == "lease.recovered")
-        .expect("lease.recovered");
-    assert_eq!(recovered["data"]["previous_epoch"], 1);
+        .find(|entry| entry["phase"] == "lease_recovered")
+        .expect("lease_recovered");
     assert_eq!(recovered["epoch"], 2);
+    assert_ne!(
+        recovered["holder"]["pid"],
+        recovered["previous_holder"]["pid"]
+    );
 
     let evidence = PathBuf::from(summary["evidence"].as_str().expect("evidence"));
     let accounting: Value = serde_json::from_slice(
@@ -355,39 +381,15 @@ fn kill_9_during_a_model_request_then_restart_recovers_and_counts_the_lost_reque
     assert_eq!(accounting["totals"]["interrupted_requests"], 1);
     assert_eq!(accounting["attempts"][0]["outcome"], "interrupted");
     assert_eq!(accounting["attempts"][1]["verdict"], "PASS");
-    let state: Value =
-        serde_json::from_slice(&std::fs::read(run.state().join("run.json")).expect("run.json"))
-            .expect("json");
-    assert_eq!(state["status"], "succeeded");
+    assert_eq!(run.view()["status"], "succeeded");
     let lease: Value =
         serde_json::from_slice(&std::fs::read(run.state().join("lease.json")).expect("lease"))
             .expect("json");
     let token = lease["token"].as_str().expect("token");
-    let checkpoints =
-        std::fs::read_to_string(run.state().join("checkpoints.jsonl")).expect("checkpoints");
-    let events_file = std::fs::read_to_string(evidence.join("events.jsonl")).expect("events");
-    for (name, text) in [
-        ("run.json", state.to_string()),
-        ("checkpoints", checkpoints),
-        ("evidence", events_file),
-    ] {
-        assert!(!text.contains(token), "the lease token leaked into {name}");
-    }
     assert_eq!(lease["released"], true);
 
-    // No absolute local path is written into run state, receipts, checkpoints or the
-    // evidence log: they are relative to their roots. The repository is public.
-    assert_eq!(state["result"]["evidence"], run.run_id);
-    assert!(
-        state["trusted"]
-            .as_str()
-            .is_some_and(|path| path.starts_with("work/")),
-        "{}",
-        state["trusted"]
-    );
-    let finalize =
-        std::fs::read_to_string(run.state().join("receipts/finalize.json")).expect("finalize");
-    let all_state = std::fs::read_to_string(run.state().join("run.json")).expect("run.json");
+    // The lease token is in no other file, and no absolute local path is written into the
+    // journal or the evidence log. The repository is public.
     let root = run.root.to_string_lossy().into_owned();
     let real_root = run
         .root
@@ -395,16 +397,13 @@ fn kill_9_during_a_model_request_then_restart_recovers_and_counts_the_lost_reque
         .expect("root")
         .to_string_lossy()
         .into_owned();
-    for (name, text) in [
-        ("run.json", all_state.as_str()),
-        ("finalize.json", finalize.as_str()),
-        (
-            "checkpoints",
-            std::fs::read_to_string(run.state().join("checkpoints.jsonl"))
-                .expect("checkpoints")
-                .as_str(),
-        ),
+    for (name, path) in [
+        ("the journal", run.state().join("journal.jsonl")),
+        ("events.jsonl", evidence.join("events.jsonl")),
+        ("run-state.json", evidence.join("run-state.json")),
     ] {
+        let text = std::fs::read_to_string(path).expect(name);
+        assert!(!text.contains(token), "the lease token leaked into {name}");
         for absolute in [root.as_str(), real_root.as_str()] {
             assert!(
                 !text.contains(absolute),
@@ -413,14 +412,14 @@ fn kill_9_during_a_model_request_then_restart_recovers_and_counts_the_lost_reque
         }
     }
 
-    // A finished run replays: same verdict, no model call, no new checkpoint.
-    let before = run.checkpoints().len();
+    // A finished run replays: same verdict, no model call, nothing new in the journal.
+    let before = run.journal();
     let (code, replay) = run.once();
     assert_eq!(code, 0, "{replay}");
     assert_eq!(replay["replayed"], true);
     assert_eq!(replay["verdict"], "PASS");
     assert_eq!(model.hits(), 2);
-    assert_eq!(run.checkpoints().len(), before);
+    assert_eq!(run.journal(), before);
 }
 
 #[test]
@@ -428,9 +427,7 @@ fn kill_9_after_the_model_receipt_reuses_it_instead_of_asking_again() {
     let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
     let run = Run::new("kill-after-receipt", &model.url);
     let mut child = run.spawn();
-    wait_until("the model receipt", || {
-        run.events().iter().any(|event| event == "model.receipt")
-    });
+    wait_until("the model reply", || run.has_model_reply());
     kill_9(&mut child);
     run.expire_lease();
 
@@ -473,9 +470,7 @@ fn a_resumed_run_does_not_warm_the_model_again_once_the_first_request_has_a_rece
     let model = fake_ollama(vec![Reply::Answer(FIXED, 100, 10)]);
     let run = Run::new("kill-after-receipt-warm", &model.url);
     let mut child = run.spawn();
-    wait_until("the model receipt", || {
-        run.events().iter().any(|event| event == "model.receipt")
-    });
+    wait_until("the model reply", || run.has_model_reply());
     kill_9(&mut child);
     run.expire_lease();
     assert_eq!(model.hits(), 1, "one request");
@@ -533,10 +528,10 @@ fn killed_during_the_model(run_id: &'static str) -> (FakeOllama, Run) {
 }
 
 #[test]
-fn a_corrupt_middle_checkpoint_fails_loudly_and_nothing_is_dropped_or_resent() {
-    let (model, run) = killed_during_the_model("corrupt-checkpoint");
-    let path = run.state().join("checkpoints.jsonl");
-    let original = std::fs::read_to_string(&path).expect("checkpoints");
+fn a_corrupt_middle_line_fails_loudly_and_nothing_is_dropped_or_resent() {
+    let (model, run) = killed_during_the_model("corrupt-line");
+    let path = run.state().join("journal.jsonl");
+    let original = std::fs::read_to_string(&path).expect("journal");
     let mut lines: Vec<String> = original.lines().map(str::to_owned).collect();
     assert!(lines.len() >= 4, "{lines:?}");
     lines[1] = "{ this line is corrupt".to_owned();
@@ -547,14 +542,14 @@ fn a_corrupt_middle_checkpoint_fails_loudly_and_nothing_is_dropped_or_resent() {
 
     assert!(!output.status.success(), "must exit non-zero");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("checkpoints_corrupt: line 2"),
+        String::from_utf8_lossy(&output.stderr).contains("journal_corrupt at seq 1"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
         std::fs::read_to_string(&path).expect("read"),
         corrupted,
-        "the log is left exactly as it was, so later lines (and the model request they record) are kept"
+        "the journal is left exactly as it was, so later lines (and the model request they record) are kept"
     );
     assert_eq!(model.hits(), 1, "no model request was repeated");
 }
@@ -563,8 +558,7 @@ fn a_corrupt_middle_checkpoint_fails_loudly_and_nothing_is_dropped_or_resent() {
 fn a_corrupt_lease_blocks_the_run_instead_of_repeating_the_model_request() {
     let (model, run) = killed_during_the_model("corrupt-lease");
     std::fs::write(run.state().join("lease.json"), "{ not json").expect("corrupt");
-    let checkpoints_before =
-        std::fs::read_to_string(run.state().join("checkpoints.jsonl")).expect("checkpoints");
+    let before = run.journal();
 
     let (code, refused) = run.once();
 
@@ -572,8 +566,8 @@ fn a_corrupt_lease_blocks_the_run_instead_of_repeating_the_model_request() {
     assert_eq!(refused["error"], "lease_io_error");
     assert_eq!(model.hits(), 1, "no model request was repeated");
     assert_eq!(
-        std::fs::read_to_string(run.state().join("checkpoints.jsonl")).expect("checkpoints"),
-        checkpoints_before,
+        run.journal(),
+        before,
         "nothing was recorded by the refused attempt"
     );
 }
@@ -720,7 +714,7 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
 
     let state = cwd.join(".molly/runs/relative-state");
     assert!(
-        state.join("run.json").is_file(),
+        state.join("journal.jsonl").is_file(),
         "state is under the caller cwd"
     );
     assert!(

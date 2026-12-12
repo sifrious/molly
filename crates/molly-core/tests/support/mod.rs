@@ -126,6 +126,12 @@ pub fn fake_linear_holding_first_comment() -> FakeLinear {
     fake_linear_inner(false, Hold::FirstComment)
 }
 
+/// Record the comment about the conclusion, then hold its HTTP response until release.
+/// The run has journaled its conclusion by then and has not exited.
+pub fn fake_linear_holding_the_conclusion() -> FakeLinear {
+    fake_linear_inner(false, Hold::Conclusion)
+}
+
 /// Hold the first HTTP response (the issue query on a tracker retry) until release.
 pub fn fake_linear_holding_first_request() -> FakeLinear {
     fake_linear_inner(false, Hold::FirstRequest)
@@ -136,6 +142,7 @@ enum Hold {
     None,
     FirstComment,
     FirstRequest,
+    Conclusion,
 }
 
 fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
@@ -183,6 +190,11 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
                 let variables = &request["variables"];
                 let (status, payload, wait) = if query.contains("commentCreate") {
                     let id = variables["id"].as_str().unwrap_or_default().to_owned();
+                    let body = variables["body"].as_str().unwrap_or_default().to_owned();
+                    let held = match hold_kind {
+                        Hold::Conclusion => body.contains("concluded"),
+                        _ => true,
+                    };
                     let mut comments = c.lock().expect("lock");
                     if comments.iter().any(|(known, _)| *known == id) {
                         (
@@ -191,15 +203,12 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
                             false,
                         )
                     } else {
-                        comments.push((
-                            id,
-                            variables["body"].as_str().unwrap_or_default().to_owned(),
-                        ));
+                        comments.push((id, body));
                         drop(comments);
                         if lose.swap(false, Ordering::SeqCst) {
                             (500, json!({"errors": [{"message": "lost"}]}), false)
                         } else {
-                            let wait = still.swap(false, Ordering::SeqCst);
+                            let wait = held && still.swap(false, Ordering::SeqCst);
                             (
                                 200,
                                 json!({"data": {"commentCreate": {"success": true}}}),
@@ -360,27 +369,37 @@ impl Run {
             .collect()
     }
 
-    pub fn checkpoints(&self) -> Vec<Value> {
-        self.lines("checkpoints.jsonl")
-    }
-
     pub fn journal(&self) -> Vec<Value> {
         self.lines("journal.jsonl")
     }
 
+    /// What `molly-core show --json` does for this run.
+    pub fn show(&self) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .args(["show", self.run_id, "--json", "--state"])
+            .arg(self.root.join("state"))
+            .arg("--evidence")
+            .arg(self.root.join("evidence"))
+            .output()
+            .expect("molly-core show")
+    }
+
+    /// The run as `molly-core show --json` prints it.
+    pub fn view(&self) -> Value {
+        let output = self.show();
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+            panic!("{}", String::from_utf8_lossy(&output.stderr));
+        })
+    }
+
+    /// The names of the events in the run's timeline.
     pub fn events(&self) -> Vec<String> {
-        self.checkpoints()
+        self.view()["timeline"]
+            .as_array()
+            .expect("timeline")
             .iter()
             .map(|line| line["event"].as_str().unwrap_or_default().to_owned())
             .collect()
-    }
-
-    pub fn receipt(&self, name: &str) -> Value {
-        serde_json::from_slice(
-            &std::fs::read(self.state().join("receipts").join(format!("{name}.json")))
-                .expect("receipt"),
-        )
-        .expect("json")
     }
 
     /// Make the holder's lease read as expired now, without waiting out its TTL. Call it
