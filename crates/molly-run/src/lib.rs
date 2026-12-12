@@ -7,10 +7,11 @@
 //! verifier (`molly-core verify`, a separate process) decides. The loop never decides
 //! PASS. Everything is written to an evidence bundle.
 //!
-//! Runs are durable (MME-9526, see [`durable`]): state, checkpoints, a lease and
-//! idempotent receipts let a run killed mid-way resume. The dashboard (MME-9527), graph
-//! RAG beyond lexical search (MME-9525) and workflow customization beyond this subset
-//! (MME-9524) are not here.
+//! Runs are durable (MME-9526): a run killed mid-way resumes. `journal.jsonl` is
+//! the only record of a run. [`view`] and [`events`] work everything else out from
+//! it, and [`legacy`] reads the run directories of earlier versions. The dashboard
+//! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
+//! customization beyond this subset (MME-9524) are not here.
 
 pub mod command;
 pub mod durable;
@@ -38,7 +39,6 @@ use durable::{Lease, LeaseError, Previous, now_ms};
 use journal::{Journal, JournalWriteError};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
-use old_store::Store;
 use prompt::{NO_CODE_BLOCK, prompt};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -264,52 +264,34 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     };
     // Refuse before anything is made and before the first model request.
     runid::check_contained(&options.state_root, &run_id, resume_intended)?;
+    let recorded = options.state_root.join(&run_id);
+    let old = legacy::read(&recorded, &run_id).map_err(io("state"))?;
+    let from_earlier_version = old.is_some();
+    let entries = match old {
+        Some(old) => old.entries,
+        None => journal::read(&recorded, &run_id).map_err(io("journal"))?,
+    };
+    let resuming = !entries.is_empty();
     // Evidence may already exist only for a run that already has state to resume.
-    let resuming = options.state_root.join(&run_id).join("run.json").is_file();
     runid::check_contained(&options.evidence_root, &run_id, resuming)?;
-    let state_dir = runid::create_contained(&options.state_root, &run_id, resume_intended)?;
-    if resume_intended && !is_a_run_directory(&state_dir) {
+    let dir = runid::create_contained(&options.state_root, &run_id, resume_intended)?;
+    if resume_intended && !from_earlier_version && !is_a_run_directory(&dir) {
         return Err(RunError::Task(
             "That run directory exists but holds no run; refusing to use it.".to_owned(),
         ));
     }
-    let store = Store::open(&state_dir).map_err(io("state"))?;
-
-    // A concluded run is a receipt: replaying it changes nothing. If a journal is
-    // present it is still verified, so tampering is caught on replay as well as resume.
-    if let Some(state) = store.state() {
-        if state["concluded"] == true {
-            let entries = journal::read(&store.dir, &run_id).map_err(io("journal"))?;
-            // Replaying changes nothing about the run. A tracker that missed a post
-            // earlier gets another try, under the lease, and posts only what is missing.
-            // When nothing is pending, skip the lease so concurrent replays exit 0 and a
-            // read-only state directory still returns the receipt.
-            if let Some(config) = &options.tracker {
-                let pending = !tracker::unposted(&run_id, &entries).is_empty();
-                if !pending {
-                    return summary_from(&state["result"], &store, &options.evidence_root, true);
-                }
-                // Same fence as a live run: a stale replay must exit 4, not 0.
-                let (lease, _) = Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms)
-                    .map_err(RunError::Lease)?;
-                let synced = (|| -> Result<(), JournalWriteError> {
-                    let mut journal = Journal::open(&store.dir, &run_id, &lease)?;
-                    tracker::post(config, &run_id, &mut journal, &lease)?;
-                    Ok(())
-                })();
-                let released = lease.release();
-                match synced {
-                    Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
-                    other => {
-                        released.map_err(RunError::Lease)?;
-                        other.map_err(journal_err)?;
-                    }
-                }
-            }
-            return summary_from(&state["result"], &store, &options.evidence_root, true);
-        }
-        if state["task_sha256"] != sha256_hex(&task_bytes).as_str()
-            || state["workflow_sha256"] != sha256_hex(&workflow_bytes).as_str()
+    if let Some(conclusion) = view::conclusion(&entries) {
+        return replay(options, &run_id, &dir, &entries, &conclusion);
+    }
+    if from_earlier_version {
+        return Err(RunError::Task(format!(
+            "{}: an earlier version of Molly started this run and it did not finish. It cannot be resumed; start a new run.",
+            dir.display()
+        )));
+    }
+    if let Some(started) = view::started(&entries) {
+        if started["task_sha256"] != sha256_hex(&task_bytes).as_str()
+            || started["workflow_sha256"] != sha256_hex(&workflow_bytes).as_str()
         {
             return Err(RunError::Task(
                 "stale_attempt: the task or workflow changed since this run started".to_owned(),
@@ -318,30 +300,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     }
 
     let (lease, previous) =
-        Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
+        Lease::acquire(&dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
     let epoch = lease.epoch;
-    let mut journal = Journal::open(&store.dir, &run_id, &lease).map_err(journal_err)?;
-    let resumed = !matches!(previous, Previous::None);
-
-    match &previous {
-        Previous::None => {}
-        Previous::Released { .. } => {}
-        Previous::Expired { .. } => {}
-    }
-
-    let mut state = store.state().unwrap_or_else(|| {
-        json!({
-            "contract": "molly-run-state/1",
-            "run": format!("run:{run_id}"),
-            "attempt": format!("attempt:{run_id}:1"),
-            "status": "pending",
-            "version": 0,
-            "concluded": false,
-            "task_sha256": sha256_hex(&task_bytes),
-            "workflow_sha256": sha256_hex(&workflow_bytes),
-            "created_at_ms": now_ms(),
-        })
-    });
+    let mut journal = Journal::open(&dir, &run_id, &lease).map_err(journal_err)?;
 
     let mut entry = json!({
         "phase": "lease_acquired",
@@ -361,8 +322,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     journal.append(entry).map_err(journal_err)?;
 
     if view::started(journal.entries()).is_none() {
-        std::fs::write(store.dir.join("task.json"), &task_bytes).map_err(io("write"))?;
-        std::fs::write(store.dir.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
+        std::fs::write(dir.join("task.json"), &task_bytes).map_err(io("write"))?;
+        std::fs::write(dir.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
         journal
             .append(json!({
                 "phase": "started",
@@ -372,45 +333,32 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             .map_err(journal_err)?;
     }
 
-    state["lease"] = lease.public();
-    state["status"] = json!("preparing");
-    store.save_state(&mut state).map_err(io("state"))?;
-
     // The base revision is frozen once. A crash before it was recorded leaves a partial
     // repository under an older epoch's name, which is never reused.
     //
-    // `run.json` names it relative to the run directory, so no absolute local path is
-    // written into state.
-    let reusable = match (state["base"].as_str(), state["trusted"].as_str()) {
-        (Some(base), Some(relative)) => relative_inside(&store.dir, relative)
-            .filter(|path| path.is_dir())
-            .map(|path| (base.to_owned(), path)),
-        _ => None,
-    };
-    let trusted = if let Some((_, path)) = reusable {
-        path
+    // The journal names the revision, and the directory follows from the epoch that froze
+    // it, so no absolute local path is written.
+    let frozen = view::base(journal.entries()).map(|(base, relative)| (base.to_owned(), dir.join(relative))).filter(|(_, trusted)| trusted.is_dir());
+    let (base, trusted) = if let Some(frozen) = frozen {
+        frozen
     } else {
         lease.check().map_err(RunError::Lease)?;
-        let relative = format!("work/trusted-e{epoch}");
-        let trusted = store.dir.join(&relative);
+        let relative = view::trusted_dir(epoch);
+        let trusted = dir.join(&relative);
         let fixture = options
             .task
             .parent()
             .unwrap_or(Path::new("."))
             .join(&task.repo);
         let base = materialize(&fixture, &trusted)?;
-        state["base"] = json!(base);
-        state["trusted"] = json!(relative);
-        store.save_state(&mut state).map_err(io("state"))?;
         journal
             .append(json!({"phase": "base_frozen", "base": base}))
             .map_err(journal_err)?;
-        trusted
+        (base, trusted)
     };
-    let base = state["base"].as_str().unwrap_or_default().to_owned();
 
     // Every epoch works in a fresh candidate worktree, so a crash mid-write cannot leak.
-    let candidate = store.dir.join("work").join(format!("candidate-e{epoch}"));
+    let candidate = dir.join("work").join(format!("candidate-e{epoch}"));
     if !candidate.is_dir() {
         git(
             &trusted,
@@ -432,9 +380,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         .map(|item| json!({"path": item.path, "reason": item.reason, "revision": base, "sha256": sha256_hex(item.content.as_bytes()), "bytes": item.content.len()}))
         .collect();
     let pack_document = json!({"strategy": "lexical", "items": pack_json, "dropped": dropped});
-
-    state["status"] = json!("running");
-    store.save_state(&mut state).map_err(io("state"))?;
 
     let redactor = Redactor::new(&[], &WorkspaceEnv::Absent);
     let request_timeout_s = implement
@@ -616,14 +561,13 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                     .map_err(journal_err)?;
                 // Each epoch's verifier writes its own directory, so a verifier orphaned
                 // by a killed holder cannot overwrite the live one's output.
-                let out = store
-                    .dir
+                let out = dir
                     .join("work")
                     .join(format!("verify-{attempts:03}-e{epoch}"));
                 std::fs::create_dir_all(&out).map_err(io("mkdir"))?;
                 std::fs::write(out.join("candidate.diff"), &diff).map_err(io("write"))?;
                 let outcome =
-                    call_verifier(options, &trusted, &base, &store.dir.join("task.json"), &out);
+                    call_verifier(options, &trusted, &base, &dir.join("task.json"), &out);
                 let reply = json!({"diff": diff, "verdict": outcome});
                 lease.check().map_err(RunError::Lease)?;
                 journal
@@ -632,8 +576,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 if let Some(config) = &options.tracker {
                     tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
                 }
-                view::receipt(journal.entries(), &verify_command).unwrap_or_default()["verdict"]
-                    .clone()
+                outcome
             }
         };
         last_diff = diff;
@@ -686,18 +629,13 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let wall_ms = elapsed_ms(started);
     let evidence = runid::create_contained(&options.evidence_root, &run_id, resuming)?;
     let summary = json!({
-        "run_id": run_id,
         "verdict": outcome,
-        // Relative to the evidence root, so no absolute local path is written into state.
-        "evidence": run_id,
         "attempts": attempts,
         "failed_attempts": failed_attempts,
         "model_requests": requests.len(),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "wall_ms": wall_ms,
-        "epoch": epoch,
-        "resumed": resumed,
     });
 
     std::fs::write(evidence.join("task.json"), &task_bytes).map_err(io("write"))?;
@@ -791,14 +729,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     journal
         .append(entry::result(&Step::Conclude, &summary))
         .map_err(journal_err)?;
-    state["status"] = json!(match outcome.as_str() {
-        "PASS" => "succeeded",
-        "REVIEW_REQUIRED" => "needs_input",
-        _ => "failed",
-    });
-    state["concluded"] = json!(true);
-    state["result"] = summary.clone();
-    store.save_state(&mut state).map_err(io("state"))?;
     if let Some(config) = &options.tracker {
         tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
     }
@@ -814,7 +744,39 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         ],
     );
 
-    summary_from(&summary, &store, &options.evidence_root, false)
+    let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
+    Ok(summary_from(&run_id, &dir, &conclusion, &options.evidence_root, false))
+}
+
+/// Replay a concluded run from its journal: nothing is re-run, and the tracker
+/// only posts what an earlier replay missed.
+fn replay(options: &Options, run_id: &str, dir: &Path, entries: &[Value], conclusion: &Value) -> Result<Summary, RunError> {
+    // Replaying changes nothing about the run. A tracker that missed a post
+    // earlier gets another try, under the lease, and posts only what is missing.
+    // When nothing is pending, skip the lease so concurrent replays exit 0 and a
+    // read-only state directory still returns the receipt.
+    if let Some(config) = &options.tracker {
+        let pending = !tracker::unposted(run_id, entries).is_empty();
+        if !pending {
+            return Ok(summary_from(run_id, dir, conclusion, &options.evidence_root, true));
+        }
+        // Same fence as a live run: a stale replay must exit 4, not 0.
+        let (lease, _) = Lease::acquire(dir, run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
+        let synced = (|| -> Result<(), JournalWriteError> {
+            let mut journal = Journal::open(dir, run_id, &lease)?;
+            tracker::post(config, run_id, &mut journal, &lease)?;
+            Ok(())
+        })();
+        let released = lease.release();
+        match synced {
+            Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
+            other => {
+                released.map_err(RunError::Lease)?;
+                other.map_err(journal_err)?;
+            }
+        }
+    }
+    Ok(summary_from(run_id, dir, conclusion, &options.evidence_root, true))
 }
 
 /// An absolute path for a root, resolved against the process's current directory.
@@ -825,33 +787,14 @@ fn absolute_from_cwd(path: &Path, what: &str) -> Result<PathBuf, RunError> {
     std::path::absolute(path).map_err(|error| RunError::Io(format!("{what}: {error}")))
 }
 
-/// `dir/relative`, but only when `relative` is a plain relative path with no `..`.
-fn relative_inside(dir: &Path, relative: &str) -> Option<PathBuf> {
-    let path = Path::new(relative);
-    let plain = path.components().next().is_some()
-        && path
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_)));
-
-    plain.then(|| dir.join(path))
-}
-
-fn summary_from(
-    result: &Value,
-    store: &Store,
-    evidence_root: &Path,
-    replayed: bool,
-) -> Result<Summary, RunError> {
-    let number = |key: &str| result[key].as_u64().unwrap_or(0);
+fn summary_from(run_id: &str, dir: &Path, conclusion: &Value, evidence_root: &Path, replayed: bool) -> Summary {
+    let number = |key: &str| conclusion[key].as_u64().unwrap_or(0);
     let count = |key: &str| usize::try_from(number(key)).unwrap_or(usize::MAX);
 
-    Ok(Summary {
-        run_id: result["run_id"].as_str().unwrap_or_default().to_owned(),
-        verdict: result["verdict"].as_str().unwrap_or("NOT_RUN").to_owned(),
-        evidence: existing_evidence(
-            evidence_root,
-            result["evidence"].as_str().unwrap_or_default(),
-        ),
+    Summary {
+        run_id: run_id.to_owned(),
+        verdict: conclusion["verdict"].as_str().unwrap_or("NOT_RUN").to_owned(),
+        evidence: existing_evidence(evidence_root, run_id),
         attempts: count("attempts"),
         failed_attempts: count("failed_attempts"),
         model_requests: count("model_requests"),
@@ -859,22 +802,19 @@ fn summary_from(
         completion_tokens: number("completion_tokens"),
         wall_ms: number("wall_ms"),
         epoch: number("epoch"),
-        resumed: result["resumed"] == true,
+        resumed: conclusion["resumed"] == true,
         replayed,
-        state: store.dir.clone(),
-    })
+        state: dir.to_owned(),
+    }
 }
 
 /// The path of the evidence bundle under `evidence_root`, when that directory exists.
 ///
-/// `result.evidence` is stored as a path relative to the evidence root, so a replay
-/// with a different `--evidence` must not print a path under the new root that is
-/// not there. When the bundle is present it is canonicalized (the real path); when
-/// it is not, the summary carries an empty path rather than a missing one.
-fn existing_evidence(evidence_root: &Path, stored: &str) -> PathBuf {
-    let Some(path) = relative_inside(evidence_root, stored) else {
-        return PathBuf::new();
-    };
+/// The bundle is `evidence_root.join(run_id)`. When the bundle is present it is
+/// canonicalized (the real path); when it is not, the summary carries an empty path
+/// rather than a missing one.
+fn existing_evidence(evidence_root: &Path, run_id: &str) -> PathBuf {
+    let path = evidence_root.join(run_id);
     if path.is_dir() {
         path.canonicalize().unwrap_or(path)
     } else {
@@ -893,38 +833,32 @@ fn is_write_atomic_tmp(name: &str) -> bool {
 }
 
 /// A directory may be used with `--run-id` only if it is a run, not a coincidence
-/// of run-file names. Leftover `write_atomic` `.*.tmp` files are ignored.
+/// of run-file names. A run directory holds `journal.jsonl`, `lease.json`,
+/// `lease.lock`, `work`, `task.json` and `workflow.yaml`, and nothing else. It is a
+/// run, or one that is just starting, when one of the first four is there. Leftover
+/// `write_atomic` `.*.tmp` files are ignored.
 ///
 /// Allowed:
 /// - empty (or only leftover temp files), for a new named start;
-/// - `run.json` plus only a run's own files, for resume;
-/// - the files a starter writes before `run.json` (`receipts/`, `work/`, the lease,
-///   checkpoints, journal), so a second process in a start race reaches
-///   `already_leased` instead of "holds no run".
+/// - one of `journal.jsonl`, `lease.json`, `lease.lock` or `work` (with only the
+///   other kept files), for resume or a start in flight.
 ///
-/// Refused: a directory that holds only `task.json` and/or `workflow.yaml` (or any
-/// other mix that is not a run and not a start in flight), so those files are not
-/// overwritten.
+/// Refused: a directory that holds only `task.json` and/or `workflow.yaml`, so
+/// those files are not overwritten.
 fn is_a_run_directory(dir: &Path) -> bool {
-    const KEPT: [&str; 9] = [
-        "run.json",
-        "checkpoints.jsonl",
+    const KEPT: [&str; 6] = [
+        "journal.jsonl",
         "lease.json",
         "lease.lock",
-        "receipts",
         "work",
         "task.json",
         "workflow.yaml",
-        "journal.jsonl",
     ];
-    // Created by Store::open / Lease::acquire / Checkpoints::open / the journal
-    // before run.json.
-    const IN_FLIGHT: [&str; 6] = [
-        "receipts",
-        "work",
+    // One of these is there as soon as a process has begun to take the lease.
+    const IN_FLIGHT: [&str; 4] = [
         "lease.json",
         "lease.lock",
-        "checkpoints.jsonl",
+        "work",
         "journal.jsonl",
     ];
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -941,8 +875,7 @@ fn is_a_run_directory(dir: &Path) -> bool {
     if !names.iter().all(|name| KEPT.contains(&name.as_str())) {
         return false;
     }
-    names.iter().any(|name| name == "run.json")
-        || names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
+    names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
 }
 
 fn elapsed_ms(since: Instant) -> u64 {
