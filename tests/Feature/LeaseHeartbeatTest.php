@@ -79,14 +79,15 @@ it('keeps the lease through a run longer than lease_seconds and refuses a second
 it('renews a run lease long enough to outlast the longest bounded step', function () {
     $bus = app(LocalAgentBus::class);
 
-    expect($bus->runLeaseSeconds())->toBe(40);
+    expect($bus->runLeaseSeconds(runSettings()))->toBe(40);
 
-    config(['molly.timeout' => 180, 'molly.test_timeout' => 120, 'molly.agent_bus.lease_seconds' => 120]);
-    expect($bus->runLeaseSeconds())->toBe(210);
+    config(['molly.agent_bus.lease_seconds' => 120]);
+    $settings = runSettings(['loop' => ['timeout_seconds' => 180, 'test_timeout_seconds' => 120]]);
+    expect($bus->runLeaseSeconds($settings))->toBe(210);
 
     $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
     $bus->claim($task->id, 'worker-a');
-    $renewed = $bus->heartbeat($task->id, 'worker-a', $bus->runLeaseSeconds());
+    $renewed = $bus->heartbeat($task->id, 'worker-a', $bus->runLeaseSeconds($settings));
 
     expect((int) round($renewed->heartbeat_at->diffInSeconds($renewed->lease_expires_at)))->toBe(210);
 });

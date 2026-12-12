@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Redaction\RedactedJson;
 use Sifrious\Molly\Redaction\RedactsPrompt;
 
@@ -146,7 +147,7 @@ class Task extends Model
             return ['command' => $lock, 'reason' => 'Review '.$this->test_path.', then lock it.'];
         }
 
-        $limit = config('molly.max_attempts', 3);
+        $limit = app(ResolveEffectiveRunConfig::class)->handle($this->settingsOverrides())->maxAttempts;
         $budget = config('molly.repair.per_failure', 3);
         $repeated = $this->repeatedFailure();
         if ((is_int($limit) && $this->attemptsUsed() >= $limit) || (is_int($budget) && $repeated !== null && $repeated['failures'] >= $budget)) {
