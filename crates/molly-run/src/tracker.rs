@@ -119,7 +119,10 @@ pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
         };
         let subject = command.key(run_id);
         match command {
-            Command::Verify { attempt, diff_sha256 } => {
+            Command::Verify {
+                attempt,
+                diff_sha256,
+            } => {
                 let result = &entry["result"];
                 let outcome = result["verdict"]["outcome"].as_str().unwrap_or("NOT_RUN");
                 let confirmed = result["verdict"]["checks"]
@@ -458,7 +461,9 @@ pub fn post(
         Ok(id) => id,
         Err(error) => {
             let error = apply_names(&config.names, &scrub(&config.token, &error));
-            journal.append(json!({"phase": "tracker_failed", "step": "resolve_issue", "error": error}))?;
+            journal.append(
+                json!({"phase": "tracker_failed", "step": "resolve_issue", "error": error}),
+            )?;
             return Ok(());
         }
     };
@@ -467,10 +472,14 @@ pub fn post(
         let id = comment_id(run_id, &update.subject);
         let body = apply_names(&config.names, &update.body);
         match create_comment(config, &issue, &id, &body) {
-            Ok(()) => journal.append(json!({"phase": "tracker", "subject": &update.subject, "comment_id": &id}))?,
+            Ok(()) => journal.append(
+                json!({"phase": "tracker", "subject": &update.subject, "comment_id": &id}),
+            )?,
             Err(error) => {
                 let error = apply_names(&config.names, &scrub(&config.token, &error));
-                journal.append(json!({"phase": "tracker_failed", "kind": update.kind, "error": error}))?;
+                journal.append(
+                    json!({"phase": "tracker_failed", "kind": update.kind, "error": error}),
+                )?;
                 return Ok(());
             }
         }
