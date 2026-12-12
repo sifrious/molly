@@ -30,9 +30,7 @@ pub struct OldRun {
 /// An old directory without a `journal.jsonl` is an error. Nothing in the
 /// directory is changed.
 pub fn read(dir: &Path, run_id: &str) -> std::io::Result<Option<OldRun>> {
-    let has_marker = OLD_MARKERS
-        .iter()
-        .any(|name| dir.join(name).exists());
+    let has_marker = OLD_MARKERS.iter().any(|name| dir.join(name).exists());
     if !has_marker {
         return Ok(None);
     }
@@ -62,10 +60,7 @@ pub fn read(dir: &Path, run_id: &str) -> std::io::Result<Option<OldRun>> {
     let mut entries: Vec<Value> = timeline.iter().filter_map(entry_of).collect();
     entries.extend(journal);
 
-    Ok(Some(OldRun {
-        entries,
-        timeline,
-    }))
+    Ok(Some(OldRun { entries, timeline }))
 }
 
 /// The lines of `checkpoints.jsonl` in `dir`, as parsed JSON values.
