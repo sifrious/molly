@@ -145,18 +145,23 @@ class RecordRedBaseline
     }
 
     /**
-     * Save a checked baseline on the task against its current test digest.
+     * Save a checked baseline on the task against the test digest it ran with. When another lock
+     * approved a different test while this one ran, the task keeps that lock's baseline.
      *
      * @param  array<string, mixed>  $baseline
      * @return array<string, mixed>
      */
     public function record(Task $task, array $baseline): array
     {
-        $baseline = [...$baseline, 'test_path' => $task->test_path, 'test_digest' => $task->test_digest, 'recorded_at' => $baseline['recorded_at'] ?? now()->toIso8601String()];
+        $baseline = [...$baseline, 'test_path' => $task->test_path, 'test_digest' => $baseline['test_digest'] ?? $task->test_digest, 'recorded_at' => $baseline['recorded_at'] ?? now()->toIso8601String()];
 
-        $source = $task->source ?? [];
-        $source['test_lock']['red_baseline'] = $baseline;
-        $task->update(['source' => $source]);
+        $task->changeSource(function (array $source, Task $row) use ($baseline): array {
+            if ($row->test_digest === $baseline['test_digest']) {
+                $source['test_lock']['red_baseline'] = $baseline;
+            }
+
+            return $source;
+        });
 
         return $baseline;
     }

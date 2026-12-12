@@ -183,8 +183,10 @@ it('keeps what another process saved after a command read the task', function (C
 
     $command($task);
 
-    expect($task->fresh()->source)->toHaveKeys(['repository', 'issue_number', $key])
-        ->and($task->fresh()->source['note'] ?? null)->toBe('saved meanwhile')
+    expect($task->fresh()->source['note'] ?? null)->toBe('saved meanwhile')
+        // Molly prints the keys of the source in the order they have.
+        ->and(array_slice(array_keys($task->fresh()->source), 0, 2))->toBe(['repository', 'issue_number'])
+        ->and($task->fresh()->source)->toHaveKey($key)
         // A transaction of the command that reads first can fail at once when another process writes.
         ->and(array_values(array_unique($first)))->toBe(['update']);
 })->with([
@@ -193,7 +195,37 @@ it('keeps what another process saved after a command read the task', function (C
         app(RecordLifecycleEvent::class)->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, payload: ['url' => 'https://github.com/sifrious/molly/pull/12']);
         app(RecordMerged::class)->handle($task->id, true, str_repeat('a', 40));
     }, 'linked_pr'],
+    'a RED baseline' => [fn (Task $task) => app(RecordRedBaseline::class)->handle(Task::findOrFail($task->id)), 'test_lock'],
 ]);
+
+it('keeps a pull request that is recorded while the RED baseline runs', function (Closure $command, array $attributes): void {
+    $task = approvedSourceTask($attributes);
+    $this->meanwhile = fn () => app(RecordPullRequestOpened::class)->handle($task->id, true, 'https://github.com/sifrious/molly/pull/12');
+
+    $command($task);
+
+    expect($task->fresh()->source['linked_pr']['number'] ?? null)->toBe(12)
+        ->and($task->fresh()->source['test_lock']['red_baseline']['classification'])->toBe('missing_behavior');
+})->with([
+    'a baseline' => [fn (Task $task) => app(RecordRedBaseline::class)->handle($task), []],
+]);
+
+it('saves a RED baseline only on the test it ran', function (): void {
+    $task = sourceTask(['source' => ['test_lock' => ['approved_by' => 'human', 'after_run' => null]]]);
+    $newer = ['classification' => 'missing_behavior', 'test_digest' => str_repeat('c', 64)];
+    // A person repairs the test and locks it again, and its baseline ends first.
+    $this->meanwhile = function () use ($task, $newer): void {
+        $source = $task->fresh()->source;
+        $source['test_lock']['red_baseline'] = $newer;
+        $task->fresh()->update(['test_digest' => $newer['test_digest'], 'source' => $source]);
+    };
+
+    $printed = app(RecordRedBaseline::class)->handle($task);
+
+    expect($printed['test_digest'])->toBe($this->digest)
+        ->and($task->fresh()->source['test_lock']['red_baseline'])->toBe($newer)
+        ->and($task->fresh()->redBaselineError())->toBeNull();
+});
 
 it('undoes the change with the transaction it is made in', function (): void {
     $task = sourceTask();
