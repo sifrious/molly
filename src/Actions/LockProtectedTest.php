@@ -133,8 +133,7 @@ class LockProtectedTest
         if ($current !== $digest) {
             $approval = $this->approval($digest, $reason);
             $task = $this->transition->handle($task, TaskTransition::Reopen, ['test_digest' => $current], $task->runs->last()?->id, function (Task $task) use ($approval): array {
-                // Authoring attempts stay recorded on the task but are not charged to the implementation scope.
-                $task->changeSource(fn (array $source, Task $row): array => [...$source, 'test_lock' => [...Arr::except($source['test_lock'], ['after_digest', 'red_baseline']), ...$approval]]);
+                $task->changeSource(fn (array $source): array => [...$source, 'test_lock' => [...Arr::except($source['test_lock'], ['after_digest', 'red_baseline']), ...$approval]]);
 
                 return $task->testLock();
             });
