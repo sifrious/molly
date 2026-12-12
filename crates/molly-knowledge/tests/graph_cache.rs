@@ -2,6 +2,7 @@
 // Expected values are PHP outputs; do not edit them by hand.
 
 use molly_knowledge::graph_cache::{cache_path, cache_root};
+use molly_settings::HomeEnv;
 
 // The explicit root, MOLLY_HOME, HOME, USERPROFILE, the temporary directory, and the wanted root.
 type RootCase = (
@@ -156,12 +157,14 @@ const PATHS: &[(&str, &str, &str, &str)] = &[
 
 #[test]
 fn root_matches_php() {
-    for (explicit, molly_home, home, userprofile, tmp, want) in ROOTS {
-        assert_eq!(
-            cache_root(*explicit, *molly_home, *home, *userprofile, tmp),
-            *want,
-            "{explicit:?} {molly_home:?} {home:?} {userprofile:?}"
-        );
+    for (explicit, molly_home, home, userprofile, temp_dir, want) in ROOTS {
+        let env = HomeEnv {
+            molly_home: *molly_home,
+            home: *home,
+            userprofile: *userprofile,
+            temp_dir,
+        };
+        assert_eq!(cache_root(*explicit, &env), *want, "{explicit:?} {env:?}");
     }
 }
 
