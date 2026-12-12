@@ -192,8 +192,8 @@ Laravel and NativePHP query results include a `freshness` object; see [Stale gra
 
 | Command | What it does |
 | --- | --- |
-| `molly:journal TASK [--project]` | Writes `.molly/journal/TASK_UUID.md`; `--project` also refreshes the workspace journal and glossary. |
-| `molly:journal --project [--workspace=PATH]` | Refreshes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` without naming a task. |
+| `molly:journal TASK [--project]` | Writes `.molly/journal/TASK_UUID.md`; `--project` also writes the workspace journal and glossary. |
+| `molly:journal --project [--workspace=PATH]` | Writes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` from the saved tasks. No other command writes them. |
 | `molly:glossary [PATH] [--workspace=PATH]` | Lists the Molly terms that `molly:journal --project` writes to `.molly/GLOSSARY.md`. Each term has `id`, `term`, `definition`, `origin`, `provenance`, and `links`. Links resolve from the workspace; see [Journals](../journal.md#the-project-journal-and-glossary). Reads only; `exported` says whether the file exists yet. Definitions you add outside the managed section are not included. |
 | `molly:decide --title=… --body=… [--task=TASK]` | Writes a decision record under `docs/decisions/`. |
 
@@ -213,7 +213,10 @@ Each probe writes its section of `storage/molly/complexity/report.json` (or the 
 
 `molly:verify` runs the M04 Bloom checks. It does not run the other 149 acceptance checks, and a finished M04 run does not close MME-5885.
 
+M04.8 compares `.molly/GLOSSARY.md` with Molly's terms, so write that file first with `molly:journal --project`. Without the file, M04.8 is `EVIDENCE_INCOMPLETE` (`GLOSSARY_NOT_OBSERVED`). `molly:verify` does not write it.
+
 ```bash
+php artisan molly:journal --project
 php artisan molly:verify
 php artisan molly:verify --permissionless
 php artisan molly:verify --check-permissions
@@ -221,7 +224,7 @@ php artisan molly:verify --retry-native-ui
 php artisan molly:verify --permissionless --project=/path/to/app --task=<id> --run=<id> --candidate=<sha> --evidence=<dir> --json --no-interaction
 ```
 
-The first command inspects Screen Recording and Accessibility for the PHP process and the app that launched it. On a Mac, a missing permission is requested through the public API and the matching System Settings pane is opened when macOS does not report the permission granted. Molly cannot grant either permission. The JSON field `permission_granted_by_cli` is true only when macOS reports a permission granted after that request. If the inspection throws, times out, or returns nothing readable, the permission state is `unknown`. Molly does not treat unknown as granted or denied, and the other checks still run. An observed grant stays `granted`. A machine with no Screen Recording or Accessibility permission reports `unsupported`, and checks that do not need that permission still run.
+`molly:verify` inspects Screen Recording and Accessibility for the PHP process and the app that launched it. On a Mac, a missing permission is requested through the public API and the matching System Settings pane is opened when macOS does not report the permission granted. Molly cannot grant either permission. The JSON field `permission_granted_by_cli` is true only when macOS reports a permission granted after that request. If the inspection throws, times out, or returns nothing readable, the permission state is `unknown`. Molly does not treat unknown as granted or denied, and the other checks still run. An observed grant stays `granted`. A machine with no Screen Recording or Accessibility permission reports `unsupported`, and checks that do not need that permission still run.
 
 A run that stops before Pest, including `LOCAL_PROVIDER_INVALID` before a model call, still stores `report.verification` with status `not_run` and the reason code. It also stores `report.diff` and `report.receipt` with that task id and run id. `molly:show --json` returns those fields. M04.5 passes when the run status and that verifier record are both present. M04.11 passes when the conversation, diff, and receipt use those ids. A stored id that does not match stays `PRODUCT_FAIL`.
 

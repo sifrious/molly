@@ -37,7 +37,7 @@ Terms you will meet in Molly's reports and pages, with what they mean in practic
 | --- | --- |
 | Source snapshot | The path and SHA-256 hash of each selected file at one moment. No source is stored. |
 | Component | A selected Livewire class or view, or a Blade component or view, identified as `component:` plus its path. |
-| Journal | `.molly/journal/TASK_UUID.md`, a Markdown export of one task. `.molly/JOURNAL.md` covers the workspace. |
+| Journal | `.molly/journal/TASK_UUID.md`, a Markdown export of one task. `.molly/JOURNAL.md` covers the workspace, as of the last `molly:journal --project`. |
 | Decision | A Markdown record under `docs/decisions/` written by `molly:decide`. Project memory you commit. |
 | Conversation | The saved messages between Molly and the agent for one run, under `~/.molly/conversations/`. |
 | Effective config | The settings a run used, saved with the run when it was created. |
