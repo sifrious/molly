@@ -204,7 +204,6 @@ class StartTask
     {
         $id = $task->id;
         $runCreated = false;
-        $released = false;
         try {
             // An Orb attempt uses the Orb's runtime and model for the writer, the review, and the parallel checks.
             $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides(), $placement['orb'] ?? null);
@@ -250,27 +249,9 @@ class StartTask
 
             return $run->fresh();
         } catch (Throwable $exception) {
-            // A start refused before any run was saved, such as WORKSPACE_BUSY or BASELINE_MISSING,
-            // writes back the task's claim columns exactly as they were instead of failing it.
-            $released = ! $runCreated && Task::whereKey($id)->where('status', 'running')->where('worker_id', $workerId)
-                ->whereNull('stop_requested_at')->update($unclaimed) === 1;
-            if ($released) {
-                $this->recordRefusal($task, $exception->getMessage(), $retry);
-                throw $exception;
-            }
-            Task::whereKey($id)->where('status', 'running')->whereNull('stop_requested_at')->update(['status' => 'failed']);
-            Task::whereKey($id)->where('status', 'running')->whereNotNull('stop_requested_at')->update(['status' => 'stopped']);
-            $current = $task->fresh();
-            $this->lifecycle->handle(
-                $task->workspace,
-                $current->status === 'stopped' ? LifecycleEventType::Stopped : LifecycleEventType::Failed,
-                $task->id,
-            );
+            $this->endWithoutResult($task, $unclaimed, $runCreated, $exception->getMessage(), $retry);
             throw $exception;
         } finally {
-            if (! $released) {
-                $this->bus->clearClaim($task->refresh());
-            }
             $this->journal->handle($task->refresh());
         }
     }
@@ -319,6 +300,30 @@ class StartTask
     }
 
     /**
+     * End an attempt that returned no run. A start refused before any run was saved, such as WORKSPACE_BUSY or BASELINE_MISSING, gets its claim columns back exactly as they were, unless a stop was requested. Any other attempt ends as failed or stopped.
+     *
+     * @param  array<string, mixed>  $unclaimed
+     */
+    private function endWithoutResult(Task $task, array $unclaimed, bool $runCreated, string $message, bool $retry): void
+    {
+        if (! $runCreated) {
+            try {
+                $this->transition->handle($task, TaskTransition::Release, $unclaimed, within: fn (): array => $this->refusal($message, $retry));
+
+                return;
+            } catch (TaskTransitionIllegal) {
+                // A stop was requested, so this attempt ends as stopped.
+            }
+        }
+
+        $this->settle($task, null, function (Task $settled): array {
+            Orb::releaseTask($settled->id);
+
+            return [];
+        });
+    }
+
+    /**
      * The Orb an attempt ran on, for the lifecycle event that ends it.
      *
      * @param  array<string, mixed>  $report
@@ -347,14 +352,20 @@ class StartTask
      */
     private function recordRefusal(Task $task, string $message, bool $retry): void
     {
-        if (! is_file(rtrim($task->workspace, '/').'/.molly/lifecycle.jsonl')) {
+        if (! $this->lifecycle->hasFile($task->workspace)) {
             return;
         }
-        $this->lifecycle->handle($task->workspace, LifecycleEventType::StartRefused, $task->id, payload: [
+        $this->lifecycle->handle($task->workspace, LifecycleEventType::StartRefused, $task->id, payload: $this->refusal($message, $retry));
+    }
+
+    /** @return array{code: string, message: string, retry: bool} */
+    private function refusal(string $message, bool $retry): array
+    {
+        return [
             'code' => preg_match('/\A([A-Z][A-Z0-9_]+):/', $message, $match) === 1 ? $match[1] : 'COMMAND_FAILED',
             'message' => $this->boundedText($message, 512),
             'retry' => $retry,
-        ]);
+        ];
     }
 
     /**
