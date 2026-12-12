@@ -27,36 +27,29 @@ pub fn bundle(
     let summary = summary(&requests, conclusion, wall_ms);
     let pack = pack(plan);
 
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    files.push(("task.json".to_string(), plan.inputs.task_file.clone()));
-    files.push((
-        "workflow.yaml".to_string(),
-        plan.inputs.workflow_file.clone(),
-    ));
-    files.push(("pack.json".to_string(), document(&pack)));
-    files.push(("model-requests.jsonl".to_string(), lines(&requests)));
+    let mut files = vec![
+        file("task.json", plan.inputs.task_file.clone()),
+        file("workflow.yaml", plan.inputs.workflow_file.clone()),
+        file("pack.json", document(&pack)),
+        file("model-requests.jsonl", lines(&requests)),
+    ];
     if !conclusion.diff.is_empty() {
-        files.push((
-            "candidate.diff".to_string(),
-            conclusion.diff.as_bytes().to_vec(),
-        ));
+        files.push(file("candidate.diff", conclusion.diff.as_bytes().to_vec()));
     }
     files.extend(verifications(entries));
-    files.push(("verdict.json".to_string(), document(&conclusion.verdict)));
-    files.push((
-        "accounting.json".to_string(),
-        document(&accounting(&requests, &summary, plan.epoch)),
-    ));
-    files.push((
-        "events.jsonl".to_string(),
-        lines(&timeline(plan, entries, &pack, &summary, at_ms)),
-    ));
-    files.push((
-        "run-state.json".to_string(),
-        document(&view::run_state(&plan.run_id, entries)),
-    ));
-    files.push(("bundle.sha256".to_string(), manifest(&files)));
+    files.extend([
+        file("verdict.json", document(&conclusion.verdict)),
+        file("accounting.json", document(&accounting(&requests, &summary, plan.epoch))),
+        file("events.jsonl", lines(&timeline(plan, entries, &pack, &summary, at_ms))),
+        file("run-state.json", document(&view::run_state(&plan.run_id, entries))),
+    ]);
+    files.push(file("bundle.sha256", manifest(&files)));
     files
+}
+
+/// Create one bundle entry from a path and its bytes.
+fn file(path: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
+    (path.to_string(), bytes)
 }
 
 /// A JSON document as a person reads it, without a newline at the end.
