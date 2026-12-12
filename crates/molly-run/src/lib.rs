@@ -114,7 +114,7 @@ pub enum RunError {
 }
 
 impl std::fmt::Display for RunError {
-    fn fmt(self: &RunError, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
             RunError::Workflow(error) => write!(formatter, "{error}"),
@@ -632,8 +632,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 if let Some(config) = &options.tracker {
                     tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
                 }
-                view::receipt(journal.entries(), &verify_command)
-                    .unwrap_or_default()["verdict"]
+                view::receipt(journal.entries(), &verify_command).unwrap_or_default()["verdict"]
                     .clone()
             }
         };
