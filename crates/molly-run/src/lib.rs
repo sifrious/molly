@@ -20,6 +20,7 @@ mod local_url;
 mod prompt;
 pub mod runid;
 pub mod tracker;
+pub mod view;
 pub mod workflow;
 
 use std::fmt::Write as _;
