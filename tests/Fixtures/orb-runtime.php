@@ -88,17 +88,17 @@ $pauseAt = function (string $point) use ($root, $waitFor): void {
         $waitFor(fn (): bool => ! is_file($root.'/pause-'.$point), 'the test to pass '.$point);
     }
 };
-$placed = false;
-DB::connection()->beforeExecuting(function (string $sql, array $bindings) use ($pauseAt, &$placed): void {
+$chosen = false;
+DB::connection()->beforeExecuting(function (string $sql, array $bindings) use ($pauseAt, &$chosen): void {
     if (str_starts_with($sql, 'update "molly_orbs" set "current_task_id"')) {
-        $placed = $bindings[0] !== null;
-        $pauseAt($placed ? 'placement' : 'withdrawal');
+        $pauseAt($bindings[0] !== null ? 'placement' : 'withdrawal');
     }
+    $chosen = $chosen || str_starts_with($sql, 'select * from "molly_orbs"');
 });
-DB::connection()->beforeStartingTransaction(function () use ($pauseAt, &$placed): void {
-    // The claim is the first transaction after a start placed its task.
-    if ($placed) {
-        $placed = false;
+DB::connection()->beforeStartingTransaction(function () use ($pauseAt, &$chosen): void {
+    // The claim is the first transaction after a start read the Orb that it runs on.
+    if ($chosen) {
+        $chosen = false;
         $pauseAt('claim');
     }
 });

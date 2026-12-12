@@ -4,7 +4,6 @@ namespace Sifrious\Molly\Execution;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -392,21 +391,28 @@ final class LocalOrbProvider
     }
 
     /**
-     * Reserve the Orb for the task's next attempt in one conditional update, which succeeds only
-     * while no reservation holds the Orb, so two tasks can never both hold it. A task that holds
-     * the Orb already keeps its reservation and the prompt digest of its placement.
+     * Reserve the Orb for the task's next attempt, and say whether the task holds the Orb. The
+     * update succeeds only while the row has the reservation that was read. A reservation that
+     * no longer holds never holds again, so two tasks can never both hold the Orb. A task that
+     * holds the Orb already keeps its reservation and the prompt digest of its placement.
      */
     private function takeReservation(string $orbId, Task $task): bool
     {
-        $orb = Orb::whereKey($orbId)->whereNull('revoked_at');
-        $reserved = $orb->clone()->whereNot(fn (Builder $query) => $query->held())->update([
-            'current_task_id' => $task->id,
-            'reserved_attempt' => $task->attempt_number + 1,
-            'reserved_at' => now(),
-            'reserved_prompt_sha256' => hash('sha256', (string) $task->prompt),
-        ]);
+        $orb = Orb::whereKey($orbId)->whereNull('revoked_at')->first();
+        if ($orb !== null && $orb->activeTask() === null) {
+            Orb::whereKey($orbId)->whereNull('revoked_at')
+                ->where('current_task_id', $orb->current_task_id)
+                ->where('reserved_attempt', $orb->reserved_attempt)
+                ->update([
+                    'current_task_id' => $task->id,
+                    'reserved_attempt' => $task->attempt_number + 1,
+                    'reserved_at' => now(),
+                    'reserved_prompt_sha256' => hash('sha256', (string) $task->prompt),
+                ]);
+            $orb->refresh();
+        }
 
-        return $reserved === 1 || $orb->held()->where('current_task_id', $task->id)->exists();
+        return $orb?->activeTask()?->id === $task->id;
     }
 
     /**

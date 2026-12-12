@@ -234,6 +234,43 @@ it('lets the next task in as soon as an attempt ended, whose reservation still f
         ->and(orbHolders())->toBe(['big' => 'other', 'small' => 'neighbor']);
 });
 
+it('loses an Orb to a task that was placed after it read who holds it', function (bool $used): void {
+    $task = reservationScene();
+    if ($used) {
+        placeOnOrb($task, 'big');
+        Task::whereKey($task->id)->update(['status' => 'failed', 'attempt_number' => 1]);
+    }
+    $updates = [];
+    DB::connection()->beforeExecuting(function (string $sql) use (&$updates): void {
+        if (str_starts_with($sql, 'update "molly_orbs" set "current_task_id"')) {
+            $updates[] = $sql;
+            count($updates) > 1 ?: placeOnOrb(Task::findByReference('other'), 'big');
+        }
+    });
+
+    expect(fn () => placeOnOrb($task, 'big'))->toThrow(RuntimeException::class, 'ORB_BUSY: Orb big is reserved for task other, which is queued on it.')
+        ->and(orbHolders())->toBe(['big' => 'other', 'small' => null])
+        ->and($updates)->toHaveCount(2)
+        // PostgreSQL waits for the other update and then checks only the row again, not a joined table.
+        ->and(implode($updates))->not->toContain('select');
+})->with(['an Orb that was never used' => false, 'an Orb whose last attempt ended' => true]);
+
+it('does not take an Orb that was revoked after it read who holds it', function (): void {
+    $task = reservationScene();
+    $revoked = false;
+    DB::connection()->beforeExecuting(function (string $sql) use (&$revoked): void {
+        if (! $revoked && str_starts_with($sql, 'update "molly_orbs" set "current_task_id"')) {
+            $revoked = true;
+            mollyJson('molly:orb-revoke', ['orb' => 'big']);
+        }
+    });
+
+    expect(fn () => placeOnOrb($task, 'big'))->toThrow(RuntimeException::class, 'ORB_BUSY: The reservation of Orb big changed')
+        ->and($revoked)->toBeTrue()
+        ->and(Orb::where('name', 'big')->value('current_task_id'))->toBeNull()
+        ->and(fn () => placeOnOrb($task, 'big'))->toThrow(RuntimeException::class, 'ORB_REVOKED:');
+});
+
 it('is free after each way an attempt ends, and takes the retry', function (Closure $end, string $status): void {
     $task = reservationScene();
     mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big']);
@@ -524,13 +561,10 @@ it('refuses a start whose place a stop took back before the claim, and runs no a
     Task::whereKey($task->id)->update($retry ? ['status' => 'failed', 'attempt_number' => 1] : []);
     mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big', ...($retry ? ['--retry' => true] : [])]);
     ChangeWriter::fake()->preventStrayPrompts();
-    $placed = $stopped = false;
-    DB::listen(function (QueryExecuted $query) use (&$placed): void {
-        $placed = $placed || str_starts_with($query->sql, 'update "molly_orbs" set "current_task_id"');
-    });
-    // The first transaction after the placement is the claim.
-    DB::connection()->beforeStartingTransaction(function () use (&$placed, &$stopped): void {
-        if ($placed && ! $stopped) {
+    $stopped = false;
+    // The claim is the first transaction of a start, and the placement comes right before it.
+    DB::connection()->beforeStartingTransaction(function () use (&$stopped): void {
+        if (! $stopped) {
             $stopped = true;
             mollyJson('molly:stop', ['task' => 'ready']);
         }
