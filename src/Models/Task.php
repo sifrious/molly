@@ -103,9 +103,85 @@ class Task extends Model
         });
     }
 
+    /**
+     * The task as JSON prints it. The lock of its test is printed as testLock() describes it.
+     *
+     * @return array<string, mixed>
+     */
+    public function attributesToArray(): array
+    {
+        $attributes = parent::attributesToArray();
+        if (array_key_exists('source', $attributes)) {
+            $attributes['source'] = $this->printedSource();
+        }
+
+        return $attributes;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function printedSource(): ?array
+    {
+        $lock = $this->testLock();
+        if ($lock === null) {
+            return $this->source;
+        }
+
+        $source = $this->source;
+        $source['test_lock'] = $lock;
+
+        return $source;
+    }
+
+    /**
+     * The approved lock of the Pest test, or null when nobody locked it. The approved digest and the
+     * number of runs before the lock are worked out here, because `source` does not repeat them.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function testLock(): ?array
+    {
+        $lock = $this->source['test_lock'] ?? null;
+        if (! is_array($lock) || ! isset($lock['approved_by'])) {
+            return null;
+        }
+        $baseline = array_intersect_key($lock, ['red_baseline' => true]);
+        $runs = array_key_exists('after_run', $lock) ? ['runs_before' => self::runsBefore($this->runIds(), $lock['after_run'])] : [];
+        $approval = array_diff_key($lock, ['after_digest' => true, 'after_run' => true, 'red_baseline' => true]);
+
+        return [
+            'before_digest' => null,
+            'after_digest' => $this->test_digest,
+            ...$approval,
+            ...$runs,
+            ...$baseline,
+        ];
+    }
+
     public function runs(): HasMany
     {
         return $this->hasMany(Run::class)->oldest()->orderBy('id');
+    }
+
+    /** @return list<string> */
+    private function runIds(): array
+    {
+        return $this->runs()->pluck('id')->all();
+    }
+
+    /**
+     * How many of a task's runs, oldest first, were there when the test was locked after the given
+     * run: none when there is no such run.
+     *
+     * @param  list<string>  $runIds
+     */
+    public static function runsBefore(array $runIds, mixed $afterRun): int
+    {
+        $position = array_search($afterRun, $runIds, true);
+        if ($position === false) {
+            return 0;
+        }
+
+        return $position + 1;
     }
 
     /**
