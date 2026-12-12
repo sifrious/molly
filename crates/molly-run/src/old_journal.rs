@@ -34,9 +34,8 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 pub use crate::command::Command;
-use crate::durable::{
-    self, Lease, LeaseError, LeaseFence, Store, now_ms, valid_receipt_name, write_atomic,
-};
+use crate::durable::{self, Lease, LeaseError, LeaseFence, now_ms, write_atomic};
+use crate::old_store::{Store, valid_receipt_name};
 
 /// What replaying the journal found.
 #[derive(Debug, Default)]

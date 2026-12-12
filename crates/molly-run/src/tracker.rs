@@ -25,9 +25,10 @@ use molly_redaction::strtr_ignore_ascii_case;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
-use crate::durable::{Checkpoints, Lease};
+use crate::durable::Lease;
 use crate::local_url;
 use crate::old_journal::{Journal, JournalWriteError};
+use crate::old_store::Checkpoints;
 
 /// Where and how to post. `Debug` hides the token.
 #[derive(Clone)]
