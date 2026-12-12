@@ -1,13 +1,13 @@
 //! The local model's client: one request to Ollama on a loopback address, and what its
 //! errors say.
 
-use serde_json::{Value, json};
-
-use molly_redaction::{Redactor, WorkspaceEnv};
 use std::time::Instant;
 
-use crate::{RunError, local_url, Workflow};
+use molly_redaction::{Redactor, WorkspaceEnv};
+use serde_json::{Value, json};
+
 use crate::durable::elapsed_ms;
+use crate::{RunError, Workflow, local_url};
 
 /// The workflow says `inference: local-only`, so the model endpoint must be plain HTTP on
 /// a loopback address: `127.0.0.0/8`, `[::1]` or `localhost`. Nothing else is contacted.
@@ -56,7 +56,7 @@ fn request_error(model: &str, error: ureq::Error) -> String {
     }
 }
 
-/// Start the model with an empty prompt and record the warm-up in the journal.
+/// Load the model before the first prompt. Gives the journal entry about it.
 pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
     let (result, ms) = timed(url, workflow, "", true);
     match result {
@@ -65,7 +65,7 @@ pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
     }
 }
 
-/// Send one prompt to the model and record the reply in the journal.
+/// Send one prompt to the model. Gives the reply as the journal keeps it.
 pub(crate) fn ask(url: &str, workflow: &Workflow, prompt: &str) -> Value {
     let (result, ms) = timed(url, workflow, prompt, false);
     match result {
@@ -82,7 +82,12 @@ pub(crate) fn ask(url: &str, workflow: &Workflow, prompt: &str) -> Value {
 
 /// Time one `/api/generate` call. The error is redacted here, before anything can store
 /// it, so a journal entry never sees the raw text.
-fn timed(url: &str, workflow: &Workflow, prompt: &str, warmup: bool) -> (Result<Value, String>, u64) {
+fn timed(
+    url: &str,
+    workflow: &Workflow,
+    prompt: &str,
+    warmup: bool,
+) -> (Result<Value, String>, u64) {
     let start = Instant::now();
     let result = ollama(
         url,
