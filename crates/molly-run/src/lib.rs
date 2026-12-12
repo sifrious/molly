@@ -771,10 +771,16 @@ fn replay(
             post_what_is_missing(config, run_id, dir, options.lease_ttl_ms)?;
         }
     }
-    Ok(summary_from(run_id, dir, conclusion, &options.evidence_root, true))
+    Ok(summary_from(
+        run_id,
+        dir,
+        conclusion,
+        &options.evidence_root,
+        true,
+    ))
 }
 
-/// It posts, under the lease, what an earlier process did not post.
+/// Post, under the lease, what an earlier process did not post.
 fn post_what_is_missing(
     config: &tracker::TrackerConfig,
     run_id: &str,
