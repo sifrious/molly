@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 
@@ -42,25 +43,18 @@ class RecordMerged
             throw new RuntimeException('MERGE_RECORD_NOT_APPROVED: Record a merge only after human approval and an opened pull request.');
         }
 
-        $this->lifecycle->handle(
-            $task->workspace,
-            LifecycleEventType::Merged,
-            $task->id,
-            $run?->id,
-            [
-                'url' => $opened->payload['url'],
-                'sha' => $sha,
-                'merged' => false,
-            ],
-        );
-
+        $url = $opened->payload['url'];
         $source = $task->source ?? [];
-        $linked = is_array($source['linked_pr'] ?? null) ? $source['linked_pr'] : [];
-        $linked['url'] = $opened->payload['url'];
-        $linked['merge_sha'] = $sha;
-        $linked['merged_at'] = now()->toIso8601String();
-        $source['linked_pr'] = $linked;
-        $task->update(['source' => $source]);
+        $source['linked_pr'] = [
+            ...(is_array($source['linked_pr'] ?? null) ? $source['linked_pr'] : []),
+            'url' => $url,
+            'merge_sha' => $sha,
+            'merged_at' => now()->toIso8601String(),
+        ];
+        DB::transaction(function () use ($task, $run, $source, $url, $sha): void {
+            $task->update(['source' => $source]);
+            $this->lifecycle->handle($task->workspace, LifecycleEventType::Merged, $task->id, $run?->id, ['url' => $url, 'sha' => $sha, 'merged' => false]);
+        });
 
         return $this->result(
             $task->id,

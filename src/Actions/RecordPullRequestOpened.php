@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -46,27 +47,10 @@ class RecordPullRequestOpened
             throw new RuntimeException('PR_RECORD_NOT_APPROVED: Record a pull request only after molly:approve --approve.');
         }
 
-        $this->lifecycle->handle(
-            $task->workspace,
-            LifecycleEventType::PullRequestOpened,
-            $task->id,
-            $run?->id,
-            [
-                'url' => $parsed['url'],
-                'number' => $parsed['number'],
-                'repository' => $parsed['repository'],
-                'opened' => false,
-            ],
-        );
-
-        $source = $task->source ?? [];
-        $source['linked_pr'] = [
-            'url' => $parsed['url'],
-            'number' => $parsed['number'],
-            'repository' => $parsed['repository'],
-            'recorded_at' => now()->toIso8601String(),
-        ];
-        $task->update(['source' => $source]);
+        DB::transaction(function () use ($task, $run, $parsed): void {
+            $task->update(['source' => [...($task->source ?? []), 'linked_pr' => [...$parsed, 'recorded_at' => now()->toIso8601String()]]]);
+            $this->lifecycle->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, $run?->id, [...$parsed, 'opened' => false]);
+        });
 
         return $this->result(
             $task->id,
