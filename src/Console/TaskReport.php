@@ -46,18 +46,11 @@ class TaskReport
             }
         }
         table(['Allowed file'], array_map(fn (string $path): array => [$path], $task->paths));
-        $journal = $task->journal_status ?? [];
-        if (($journal['status'] ?? null) === 'written') {
-            note('Project journal refreshed at '.$journal['checked_at'].'.');
-            note('Journal: '.$journal['journal_path']);
-            note('Glossary: '.$journal['glossary_path']);
-        } elseif (($journal['status'] ?? null) === 'unavailable') {
-            warning('Project journal unavailable. '.$journal['reason']);
-            note('The journal warning does not change the task result.');
-        } else {
-            note('Project journal has not been refreshed for this task.');
+        $journal = $task->projectJournal();
+        if ($journal !== null) {
+            note('Project journal, with the records as they were when molly:journal --project last ran: '.$journal);
         }
-        note('Refresh the project journal with php artisan molly:journal '.$task->reference().' --project.');
+        note('Write the project journal with php artisan molly:journal '.$task->reference().' --project.');
         if ($task->status === 'running' && $task->stop_requested_at !== null) {
             note('Stop requested. Molly will stop at the next execution boundary. An active model request or test process may finish first.');
         }

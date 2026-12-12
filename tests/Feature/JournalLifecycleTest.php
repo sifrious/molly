@@ -243,6 +243,23 @@ it('finds the project journal of a task only when the file is there', function (
         ->and($task->toArray())->not->toHaveKey('project_journal');
 });
 
+it('prints the journal command in molly:task, with the file only when there is one', function (): void {
+    $task = lifecycleTask();
+    File::delete($this->journalWorkspace.'/.molly/JOURNAL.md');
+    // Laravel Prompts wraps long lines, so compare without white space.
+    $report = function () use ($task): string {
+        Artisan::call('molly:task', ['task' => $task->id]);
+
+        return preg_replace('/\s+/', '', Artisan::output());
+    };
+
+    expect($report())->toContain('Writetheprojectjournalwithphpartisanmolly:journalstatus-test--project.')->not->toContain('JOURNAL.md', 'refreshed');
+
+    olderJournal();
+
+    expect($report())->toContain('lastran:'.$this->journalWorkspace.'/.molly/JOURNAL.md', 'Writetheprojectjournalwithphpartisanmolly:journalstatus-test--project.')->not->toContain('refreshed');
+});
+
 it('writes the project journal after the cause of a failure is gone, and stores neither result on the task', function (): void {
     $task = lifecycleTask();
     $before = $task->fresh()->getRawOriginal();
