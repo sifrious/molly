@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::durable::Lease;
 use crate::journal::{Journal, JournalWriteError};
-use crate::{Options, RunError, Summary, journal_err, tracker};
+use crate::{Options, RunError, Summary, tracker};
 
 /// Replay a concluded run from its journal: nothing is re-run, and the tracker
 /// only posts what an earlier replay missed.
@@ -44,18 +44,14 @@ fn post_what_is_missing(
     lease_ttl_ms: u64,
 ) -> Result<(), RunError> {
     // Same fence as a live run: a stale replay must exit 4, not 0.
-    let (lease, _) = Lease::acquire(dir, run_id, lease_ttl_ms).map_err(RunError::Lease)?;
-    let synced = (|| -> Result<(), JournalWriteError> {
-        let mut journal = Journal::open(dir, run_id, &lease)?;
-        tracker::post(config, run_id, &mut journal, &lease)?;
-        Ok(())
-    })();
+    let (lease, _) = Lease::acquire(dir, run_id, lease_ttl_ms)?;
+    let posted = Journal::open(dir, run_id, &lease).and_then(|mut journal| tracker::post(config, run_id, &mut journal, &lease));
     let released = lease.release();
-    match synced {
+    match posted {
         Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
         other => {
-            released.map_err(RunError::Lease)?;
-            other.map_err(journal_err)?;
+            released?;
+            other?;
         }
     }
     Ok(())
