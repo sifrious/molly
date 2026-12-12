@@ -261,6 +261,12 @@ pub enum Previous {
     },
 }
 
+/// How this process names itself as the holder of a lease.
+#[must_use]
+pub fn holder() -> Value {
+    json!({"pid": std::process::id(), "node": "local"})
+}
+
 /// The lease this process holds. A heartbeat thread renews it at a third of its TTL.
 #[derive(Debug)]
 pub struct Lease {
@@ -317,7 +323,7 @@ impl Lease {
                 &json!({
                     "lease_id": format!("lease:{run_id}:{epoch}"),
                     "token": token,
-                    "holder": {"pid": std::process::id(), "node": "local"},
+                    "holder": holder(),
                     "epoch": epoch,
                     "acquired_at_ms": now,
                     "renewed_at_ms": now,
@@ -402,7 +408,7 @@ impl Lease {
     /// The non-secret view of this lease for `run.json` and evidence.
     #[must_use]
     pub fn public(&self) -> Value {
-        json!({"lease_id": self.id, "epoch": self.epoch, "holder": {"pid": std::process::id(), "node": "local"}, "ttl_ms": self.ttl_ms})
+        json!({"lease_id": self.id, "epoch": self.epoch, "holder": holder(), "ttl_ms": self.ttl_ms})
     }
 
     /// The data a journal writer needs to re-validate this holder under the lease lock.

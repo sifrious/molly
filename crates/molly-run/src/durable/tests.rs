@@ -88,10 +88,17 @@ fn a_lease_that_goes_corrupt_while_held_fails_the_fence() {
 }
 
 #[test]
-fn the_token_stays_out_of_the_public_view() {
-    let dir = dir("lease-token");
+fn the_holder_names_this_process_in_the_lease_file_without_the_token() {
+    let dir = dir("lease-holder");
     let (lease, _) = Lease::acquire(&dir, "r", 1000).expect("lease");
-    assert!(!lease.public().to_string().contains(&lease.token));
-    let on_disk = std::fs::read_to_string(dir.join("lease.json")).expect("lease file");
-    assert!(on_disk.contains(&lease.token));
+    let on_disk: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("lease.json")).expect("lease file"))
+            .expect("json");
+    assert_eq!(holder(), on_disk["holder"]);
+    assert_eq!(
+        holder(),
+        json!({"pid": std::process::id(), "node": "local"})
+    );
+    assert_eq!(on_disk["token"], lease.token.as_str());
+    assert!(!holder().to_string().contains(&lease.token));
 }
