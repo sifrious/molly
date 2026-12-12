@@ -12,14 +12,7 @@ Molly writes `.molly/journal/TASK_UUID.md` with the request, the file scope, the
 
 ## The project journal and glossary
 
-Every run also refreshes two files for the workspace:
-
-```text
-.molly/JOURNAL.md
-.molly/GLOSSARY.md
-```
-
-The journal lists the saved tasks and their attempts. The glossary has a section Molly maintains and room for your own project terms outside it. To write both files, for example before the first task or after a task page warns that the project journal could not be refreshed:
+`molly:journal --project` writes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` for the workspace:
 
 ```bash
 php artisan molly:journal --project
@@ -27,13 +20,17 @@ php artisan molly:journal --project --workspace=/path/to/app
 php artisan molly:journal ready-check --project
 ```
 
-Without a task, `--project` refreshes the workspace of the current app, or the one named by `--workspace`. With a task, it also writes that task's journal, `.molly/journal/TASK_UUID.md`, then refreshes the task's workspace and records the result on the task. Its `--json` document then carries the `path` and `attempt_count` that `molly:journal TASK` prints, with the project journal keys.
+The journal lists the saved tasks and their attempts. The glossary has a section Molly maintains and room for your own project terms outside it.
+
+Molly writes these files only when you run the command. Creating, running, or merging a task does not change them, so the journal shows the records as they were when the command last ran, and says so at the top. Run the command again to bring it up to date. A journal from a release that refreshed the file after each run stays on disk as it was, without that line, until you do.
+
+Without a task, `--project` writes the files for the workspace of the current app, or the one named by `--workspace`. With a task, it also writes that task's journal, `.molly/journal/TASK_UUID.md`, and uses the task's workspace. Its `--json` document then carries the `path` and `attempt_count` that `molly:journal TASK` prints, with the project journal keys. When Molly cannot write the files, the document has `status: unavailable` with the `reason`, and the command exits 1. Nothing is recorded on the task, so a task in `--json` output has no `journal_status`.
+
+`molly:task` and the task page show the path of the project journal when the file exists, and the command that writes it.
 
 `php artisan molly:glossary --json` lists the Molly terms with their links. The source link resolves from the workspace: `vendor/sifrious/molly/src/Journal/JournalRenderer.php` when Molly is installed with Composer, or `src/Journal/JournalRenderer.php` in a Molly checkout. When Molly's source is not under the workspace, the link has kind `package_source` and a `package:sifrious/molly/` prefix instead of a path. Each term's `provenance.source` uses the same path.
 
 In `.molly/GLOSSARY.md`, each Molly term ends with its source. The Markdown link is relative to `.molly`, such as `../vendor/sifrious/molly/src/Journal/JournalRenderer.php`, so it opens from the file. A `package:` source is shown as text, not a link.
-
-A journal write failure never changes a run's result.
 
 ## Handoff envelopes
 
@@ -45,7 +42,7 @@ Molly saves the envelope to `.molly/handoffs/HANDOFF_ID.json` and prints it with
 
 ## Keep them out of Git
 
-Journals and handoff envelopes can contain task descriptions and review text, so read them before sharing. Molly writes them with owner-only permissions, `0700` for directories and `0600` for files, and adds an ignore rule inside `.molly/.gitignore`. Keep `.molly/` ignored in your repository as well. `molly:project-init` adds `.molly/` and `/storage/molly/` to the application's `.gitignore` when they are missing; no other command edits it.
+Journals and handoff envelopes can contain task descriptions and review text, so read them before sharing. Molly writes them with owner-only permissions, `0700` for directories and `0600` for files, and adds an ignore rule inside `.molly/.gitignore`. It adds the same rule before it saves a task's baseline in `.molly/baselines/`, which is a copy of the files the task may change. When it cannot write the rule, `molly:create` fails and saves no task. Keep `.molly/` ignored in your repository as well. `molly:project-init` adds `.molly/` and `/storage/molly/` to the application's `.gitignore` when they are missing; no other command edits it.
 
 ## Record a decision
 
