@@ -3,7 +3,11 @@
 
 use serde_json::{Value, json};
 
-use crate::{RunError, local_url};
+use molly_redaction::{Redactor, WorkspaceEnv};
+use std::time::Instant;
+
+use crate::{RunError, local_url, Workflow};
+use crate::durable::elapsed_ms;
 
 /// The workflow says `inference: local-only`, so the model endpoint must be plain HTTP on
 /// a loopback address: `127.0.0.0/8`, `[::1]` or `localhost`. Nothing else is contacted.
@@ -52,6 +56,50 @@ fn request_error(model: &str, error: ureq::Error) -> String {
     }
 }
 
+/// Start the model with an empty prompt and record the warm-up in the journal.
+pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
+    let (result, ms) = timed(url, workflow, "", true);
+    match result {
+        Ok(_) => json!({"phase": "warmup", "request_ms": ms}),
+        Err(error) => json!({"phase": "warmup", "request_ms": ms, "error": error}),
+    }
+}
+
+/// Send one prompt to the model and record the reply in the journal.
+pub(crate) fn ask(url: &str, workflow: &Workflow, prompt: &str) -> Value {
+    let (result, ms) = timed(url, workflow, prompt, false);
+    match result {
+        Ok(answer) => json!({
+            "response": answer["response"],
+            "prompt_tokens": answer["prompt_eval_count"],
+            "completion_tokens": answer["eval_count"],
+            "total_duration_ns": answer["total_duration"],
+            "request_ms": ms,
+        }),
+        Err(error) => json!({"error": error, "request_ms": ms}),
+    }
+}
+
+/// Time one `/api/generate` call. The error is redacted here, before anything can store
+/// it, so a journal entry never sees the raw text.
+fn timed(url: &str, workflow: &Workflow, prompt: &str, warmup: bool) -> (Result<Value, String>, u64) {
+    let start = Instant::now();
+    let result = ollama(
+        url,
+        workflow.model(),
+        prompt,
+        workflow.request_timeout_s(),
+        workflow.keep_alive(),
+        warmup,
+    );
+    let ms = elapsed_ms(start);
+    let result = result.map_err(|error| {
+        let redactor = Redactor::new(&[], &WorkspaceEnv::Absent);
+        redactor.text(error.as_bytes()).escape_ascii().to_string()
+    });
+    (result, ms)
+}
+
 pub(crate) fn ollama(
     url: &str,
     model: &str,
@@ -74,72 +122,4 @@ pub(crate) fn ollama(
 }
 
 #[cfg(test)]
-mod local_only_tests {
-    use super::check_local_model_url;
-
-    #[test]
-    fn only_loopback_http_model_endpoints_are_accepted() {
-        for good in [
-            "http://127.0.0.1:11434",
-            "http://localhost:11434",
-            "http://[::1]:11434",
-            "http://127.0.0.2:11434/",
-        ] {
-            assert!(check_local_model_url(good).is_ok(), "{good}");
-        }
-        for bad in [
-            "http://gage-nonlocal.invalid:11434",
-            "https://127.0.0.1:11434",
-            "http://10.0.0.5:11434",
-            "http://127.0.0.1.example.com:11434",
-            "http://user@evil.example:11434",
-            "http://127.0.0.1@evil.example:11434",
-            "http://localhost:1@10.0.0.45:11434",
-            "http://localhost.:11434",
-            "http://localhost.evil.com:11434",
-            "http://127.0.0.1%2eevil.com:11434",
-            "ftp://127.0.0.1",
-            "",
-        ] {
-            assert!(check_local_model_url(bad).is_err(), "{bad}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod generate_body_tests {
-    use super::{generate_body, request_error};
-    use serde_json::json;
-
-    #[test]
-    fn keep_alive_is_sent_only_when_the_workflow_sets_it() {
-        let plain = generate_body("m", "p", None, false);
-        assert!(plain.get("keep_alive").is_none());
-        assert_eq!(plain["options"], json!({"temperature": 0}));
-
-        let pinned = generate_body("m", "p", Some(-1), false);
-        assert_eq!(pinned["keep_alive"], json!(-1));
-    }
-
-    #[test]
-    fn a_404_names_the_missing_model_and_the_pull_command() {
-        let response = ureq::Response::new(404, "Not Found", "").expect("response");
-        let message = request_error("nemotron-x:1b", ureq::Error::Status(404, response));
-        assert!(
-            message.contains("`nemotron-x:1b` is not installed"),
-            "{message}"
-        );
-        assert!(message.contains("ollama pull nemotron-x:1b"), "{message}");
-
-        let other = ureq::Response::new(500, "Server Error", "").expect("response");
-        assert!(request_error("m", ureq::Error::Status(500, other)).contains("500"));
-    }
-
-    #[test]
-    fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
-        let warm = generate_body("m", "", Some(-1), true);
-        assert_eq!(warm["prompt"], json!(""));
-        assert_eq!(warm["options"]["num_predict"], json!(1));
-        assert_eq!(warm["keep_alive"], json!(-1));
-    }
-}
+mod tests;
