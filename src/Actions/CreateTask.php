@@ -66,27 +66,35 @@ class CreateTask
         $nickname = $nickname === null || trim($nickname) === '' ? null : Task::validateNickname($nickname);
 
         try {
-            $task = Task::create([
-                'nickname' => $nickname,
-                'prompt' => $prompt,
-                'workspace' => $workspace,
-                'project_id' => $reference->project->id,
-                'workspace_id' => $reference->workspace->id,
-                'repository_id' => $reference->repositoryId,
-                'repository_remote_identity' => $reference->repositoryRemoteIdentity,
-                'checkout_id' => $reference->checkoutId,
-                'checkout_kind' => $reference->checkoutKind,
-                'base_sha' => $reference->head->sha,
-                'branch' => $reference->branch,
-                'bloom_workspace_id' => $reference->bloomWorkspaceId,
-                'identity_status' => 'bound',
-                'paths' => $paths,
-                'test_path' => $testPath,
-                'test_digest' => $testDigest,
-                'allow_test_edits' => $allowTestEdits,
-                'source' => $source === [] ? null : $source,
-                'context_snapshot' => $snapshot,
-            ]);
+            $task = DB::transaction(function () use ($nickname, $prompt, $workspace, $reference, $paths, $testPath, $testDigest, $allowTestEdits, $source, $snapshot, $contents): Task {
+                $task = Task::create([
+                    'nickname' => $nickname,
+                    'prompt' => $prompt,
+                    'workspace' => $workspace,
+                    'project_id' => $reference->project->id,
+                    'workspace_id' => $reference->workspace->id,
+                    'repository_id' => $reference->repositoryId,
+                    'repository_remote_identity' => $reference->repositoryRemoteIdentity,
+                    'checkout_id' => $reference->checkoutId,
+                    'checkout_kind' => $reference->checkoutKind,
+                    'base_sha' => $reference->head->sha,
+                    'branch' => $reference->branch,
+                    'bloom_workspace_id' => $reference->bloomWorkspaceId,
+                    'identity_status' => 'bound',
+                    'paths' => $paths,
+                    'test_path' => $testPath,
+                    'test_digest' => $testDigest,
+                    'allow_test_edits' => $allowTestEdits,
+                    'source' => $source === [] ? null : $source,
+                    'context_snapshot' => $snapshot,
+                ]);
+
+                $this->lifecycle->handle($workspace, LifecycleEventType::Created, $task->id);
+
+                $this->baseline->store($task, $contents);
+
+                return $task;
+            });
         } catch (UniqueConstraintViolationException $exception) {
             throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name.', 0, $exception);
         } catch (QueryException $exception) {
@@ -99,10 +107,6 @@ class CreateTask
             throw new RuntimeException('DATABASE_UNWRITABLE: Molly could not save the task in '.$database.' ('.$reason.'). Check free disk space and that the database file and its directory are writable.', 0, $exception);
         }
 
-        $task = $this->journal->handle($task);
-        $this->baseline->store($task, $contents);
-        $this->lifecycle->handle($files->path, LifecycleEventType::Created, $task->id);
-
-        return $task;
+        return $this->journal->handle($task);
     }
 }
