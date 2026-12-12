@@ -125,6 +125,23 @@ fn it_posts_start_each_verdict_and_the_conclusion_once_with_evidence_and_digests
         );
     }
 
+    // Each verdict is posted as soon as it is journaled, not with the next command.
+    let journal = run.journal();
+    let posted_after: Vec<[&str; 2]> = journal
+        .windows(2)
+        .filter(|pair| pair[1]["phase"] == "tracker")
+        .map(|pair| ["phase", "command"].map(|field| pair[0][field].as_str().unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        posted_after,
+        [
+            ["intent", "model_request"],
+            ["result", "verify"],
+            ["result", "verify"],
+            ["result", "conclude"],
+        ]
+    );
+
     // A finished run replays: nothing more is posted.
     let calls = linear.calls.load(Ordering::SeqCst);
     let (code, replay) = run.once();
@@ -210,11 +227,12 @@ fn an_unreachable_tracker_never_changes_the_verdict_and_is_retried_later() {
     assert_eq!(code, 0, "{summary}");
     assert_eq!(summary["verdict"], "PASS");
     let failed = run
-        .checkpoints()
+        .journal()
         .into_iter()
-        .filter(|line| line["event"] == "tracker.failed")
+        .filter(|entry| entry["phase"] == "tracker_failed")
         .count();
     assert!(failed >= 1);
+    assert!(run.events().contains(&"tracker.failed".to_owned()));
     assert!(!all_state_text(&run).contains(TOKEN));
 
     // Later it is reachable: a replay posts what was missed.

@@ -1,5 +1,5 @@
-//! MME-9526: the typed command journal under `kill -9`. Recovery replays the journal, and
-//! receipts are projections of it.
+//! MME-9526: the typed command journal under `kill -9`. Recovery replays the journal,
+//! which is the only record of the run.
 
 mod support;
 
@@ -25,6 +25,9 @@ fn assert_chain(run: &Run) {
     }
 }
 
+/// What every run journals before its first model request.
+const OPENING: [&str; 4] = ["lease_acquired:-", "started:-", "base_frozen:-", "warmup:-"];
+
 fn phases(run: &Run) -> Vec<String> {
     run.journal()
         .iter()
@@ -39,7 +42,7 @@ fn phases(run: &Run) -> Vec<String> {
 }
 
 #[test]
-fn kill_9_during_a_request_replays_the_journal_and_derives_the_interrupted_receipt() {
+fn kill_9_during_a_request_replays_the_journal_and_settles_the_lost_request() {
     let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
     let run = Run::new("journal-kill-request", &model.url);
     let mut child = run.spawn();
@@ -47,12 +50,12 @@ fn kill_9_during_a_request_replays_the_journal_and_derives_the_interrupted_recei
     kill_9(&mut child);
 
     // The intent was journaled before the request went out; there is no result.
-    assert_eq!(phases(&run), vec!["intent:model_request"]);
-    let intent = run.journal().remove(0);
+    let opened = phases(&run);
+    assert_eq!(opened[..4], OPENING);
+    assert_eq!(opened[4..], ["intent:model_request"]);
+    let intent = run.journal().remove(4);
     assert_eq!(intent["epoch"], 1);
     assert_eq!(intent["inputs"]["attempt"], 1);
-    let key = intent["key"].as_str().expect("key").to_owned();
-    assert_eq!(key.len(), 64);
     run.expire_lease();
 
     let (code, summary) = run.once();
@@ -61,9 +64,10 @@ fn kill_9_during_a_request_replays_the_journal_and_derives_the_interrupted_recei
     assert_eq!(model.hits(), 2);
 
     assert_eq!(
-        phases(&run),
-        vec![
-            "intent:model_request",
+        phases(&run)[5..],
+        [
+            "lease_recovered:-",
+            "warmup:-",
             "interrupted:model_request",
             "intent:model_request",
             "result:model_request",
@@ -75,40 +79,42 @@ fn kill_9_during_a_request_replays_the_journal_and_derives_the_interrupted_recei
     );
     assert_chain(&run);
     let journal = run.journal();
-    assert_eq!(journal[1]["lost_epoch"], 1);
-    assert_eq!(journal[1]["key"], key.as_str());
+    assert_eq!(journal[7]["lost_epoch"], 1);
+    for entry in [&journal[7], &journal[8]] {
+        assert_eq!(
+            entry["inputs"], intent["inputs"],
+            "the retry is the same command"
+        );
+        assert_eq!(entry["epoch"], 2);
+    }
     assert_eq!(
-        journal[2]["key"],
-        key.as_str(),
-        "the retry is the same command"
+        journal[9]["result_sha256"],
+        sha256(journal[9]["result"].to_string().as_bytes())
     );
-    assert_eq!(journal[2]["epoch"], 2);
-
-    // Every receipt file is exactly the journal's result.
-    assert_eq!(run.receipt("interrupted-001-e1"), journal[1]["result"]);
-    assert_eq!(run.receipt("model-001"), journal[3]["result"]);
-    assert_eq!(run.receipt("verify-001"), journal[5]["result"]);
-    assert_eq!(run.receipt("finalize"), journal[7]["result"]);
-    assert_eq!(
-        journal[3]["result_sha256"],
-        sha256(journal[3]["result"].to_string().as_bytes())
-    );
+    // What follows from the command is computed and not stored.
+    for entry in &journal {
+        for field in ["key", "inputs_sha256", "receipt"] {
+            assert!(entry.get(field).is_none(), "{field} in {entry}");
+        }
+    }
 }
 
-#[test]
-fn kill_9_after_a_result_replays_it_even_when_the_receipts_are_gone() {
+/// Wait until the journal holds the first model reply, then kill the run.
+fn killed_after_the_reply(run_id: &'static str) -> (support::FakeOllama, Run) {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let run = Run::new("journal-lost-receipts", &model.url);
+    let run = Run::new(run_id, &model.url);
     let mut child = run.spawn();
-    wait_until("the model result and its receipt", || {
+    wait_until("the model result", || {
         phases(&run).contains(&"result:model_request".to_owned())
-            && run.state().join("receipts/model-001.json").is_file()
     });
     kill_9(&mut child);
     run.expire_lease();
+    (model, run)
+}
 
-    let before = run.receipt("model-001");
-    std::fs::remove_dir_all(run.state().join("receipts")).expect("lose every receipt");
+#[test]
+fn kill_9_after_a_result_reuses_it_from_the_journal() {
+    let (model, run) = killed_after_the_reply("journal-reuse");
 
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -118,16 +124,12 @@ fn kill_9_after_a_result_replays_it_even_when_the_receipts_are_gone() {
         1,
         "the journal had the result, so the model was not asked again"
     );
-    assert_eq!(
-        run.receipt("model-001"),
-        before,
-        "the receipt was rebuilt from the journal"
-    );
+    let results = phases(&run)
+        .iter()
+        .filter(|phase| *phase == "result:model_request")
+        .count();
+    assert_eq!(results, 1, "and it was not journaled again");
     let events = run.events();
-    assert!(
-        events.contains(&"receipts.rebuilt_from_journal".to_owned()),
-        "{events:?}"
-    );
     assert!(
         events.contains(&"model.receipt_reused".to_owned()),
         "{events:?}"
@@ -135,25 +137,17 @@ fn kill_9_after_a_result_replays_it_even_when_the_receipts_are_gone() {
     assert_chain(&run);
 }
 
+/// A receipt is worked out from the journal, so a receipt file is never read.
 #[test]
-fn a_forged_receipt_file_is_overwritten_by_the_journal() {
-    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let run = Run::new("journal-forged-receipt", &model.url);
-    let mut child = run.spawn();
-    wait_until("the model result and its receipt", || {
-        phases(&run).contains(&"result:model_request".to_owned())
-            && run.state().join("receipts/model-001.json").is_file()
-    });
-    kill_9(&mut child);
-    run.expire_lease();
-
-    // An attacker swaps the receipt for a different (wrong) patch.
-    let path = run.state().join("receipts/model-001.json");
-    let mut forged: Value =
-        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
-    forged["response"] =
-        Value::String("```rust\npub fn add(a: i64, b: i64) -> i64 { a * b }\n```".to_owned());
-    std::fs::write(&path, forged.to_string()).expect("forge");
+fn a_forged_receipt_file_is_not_used() {
+    let (model, run) = killed_after_the_reply("journal-forged-receipt");
+    std::fs::create_dir_all(run.state().join("receipts")).expect("receipts");
+    let forged = json!({"response": "```rust\npub fn add(a: i64, b: i64) -> i64 { a * b }\n```"});
+    std::fs::write(
+        run.state().join("receipts/model-001.json"),
+        forged.to_string(),
+    )
+    .expect("forge");
 
     let (code, summary) = run.once();
     assert_eq!(
@@ -161,17 +155,7 @@ fn a_forged_receipt_file_is_overwritten_by_the_journal() {
         "the journal's reply is used, not the forged file: {summary}"
     );
     assert_eq!(summary["verdict"], "PASS");
-    let restored = run.receipt("model-001");
-    assert!(
-        restored["response"]
-            .as_str()
-            .expect("response")
-            .contains("a + b")
-    );
-    assert!(
-        run.events()
-            .contains(&"receipts.rebuilt_from_journal".to_owned())
-    );
+    assert_eq!(model.hits(), 1);
 }
 
 #[test]
@@ -179,9 +163,8 @@ fn a_tampered_journal_stops_the_run_instead_of_guessing() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let run = Run::new("journal-tampered", &model.url);
     let mut child = run.spawn();
-    wait_until("the model result and its receipt", || {
+    wait_until("the model result", || {
         phases(&run).contains(&"result:model_request".to_owned())
-            && run.state().join("receipts/model-001.json").is_file()
     });
     kill_9(&mut child);
     run.expire_lease();
@@ -371,7 +354,7 @@ fn a_hostile_journal_receipt_name_stops_the_run_and_writes_nothing_outside() {
             1,
             "{planted}: the model must not be asked again"
         );
-        // Journal::open runs after the lease is acquired, so a refused resume still
+        // The journal is opened after the lease is acquired, so a refused resume still
         // holds the lease until it expires.
         run.expire_lease();
     }
