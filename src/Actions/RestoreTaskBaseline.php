@@ -4,15 +4,20 @@ namespace Sifrious\Molly\Actions;
 
 use Illuminate\Support\Facades\File;
 use RuntimeException;
+use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
 
 class RestoreTaskBaseline
 {
+    public function __construct(private JournalWriter $journal) {}
+
     public function store(Task $task, array $files): void
     {
         $path = $this->path($task);
+        // The baseline copies the task's files, so Git must ignore .molly/ before it is written.
+        $this->journal->prepareMollyDirectory((new Workspace($task->workspace))->path);
         Directory::ensure(dirname($path), 0700);
         $payload = json_encode([
             'task_id' => $task->id,
