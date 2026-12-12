@@ -43,14 +43,16 @@ There are three commands:
 
 | Action | When |
 | --- | --- |
-| `Warm` | The workflow asks for a warm-up, the first request has no reply, and this process has not warmed the model. |
+| `Warm` | The workflow asks for a warm-up, this process would send the first request, and it has not warmed the model. |
 | `Settle` | A process that was killed sent the next request. |
-| `Ask` | The next attempt has no reply. |
-| `Apply` | The reply has code, and nothing verified it. |
+| `Ask` | The next attempt has no reply, or its last reply answers another prompt. |
+| `Apply` | The reply has code, and nothing verified it since the reply and since the base was frozen. |
 | `Verify` | The code was applied, and its diff is not the one that just failed. |
 | `Conclude` | The verdict is not `FAIL`, the model did not answer, the attempts are used up, or a repair repeated itself. |
 
-`next` opens no file, reads no clock and does not know about the lease. The same entries always give the same action, so a process that takes over a run decides what the process before it would have decided.
+`next` opens no file, reads no clock and does not know about the lease. The same plan and entries always give the same action, so a process that takes over a run with the same prompts and base decides what the process before it would have decided.
+
+Two processes can send different prompts for one attempt. The order of the entries says which verdict is about which code: a verification belongs to the last reply to its attempt that comes before it.
 
 `run` in `crates/molly-run/src/run.rs` does what `next` says, one action at a time. It checks the lease before each action and writes the result to the journal after it. `bundle` in `crates/molly-run/src/bundle.rs` works out every evidence file from the entries, and `run` writes them.
 
@@ -67,8 +69,8 @@ There are three commands:
 1. Molly checks the whole journal before it uses any of it: the line numbers, the chain, each command and each result digest.
 2. A last line without a newline is what a crash leaves behind. The process that holds the lease cuts it off, and the journal says so.
 3. Any other bad line stops the run with `journal_corrupt`, the line number and the reason (exit code 1). The file stays as it is. Dropping the line would drop every line after it, including requests that were already sent.
-4. A command that has a `result` never runs again.
-5. A model request that has an `intent` from an older epoch and no `result` gets an `interrupted` entry. It was sent, so it is counted once, and then it is sent again.
+4. A command whose `result` still counts does not run again. [What a run does next](#what-a-run-does-next) says when it counts.
+5. A model request that has an `intent` from an older epoch and no `result` after it gets an `interrupted` entry. It was sent, so it is counted once, and then it is sent again.
 
 Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
 

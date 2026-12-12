@@ -46,9 +46,9 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
 
 ## Idempotency and accounting
 
-- A model request with a `result` entry is never sent again on resume (`model.receipt_reused`).
+- A model request is not sent again on resume when the last reply to its attempt answers it (`model.receipt_reused`). A process can have another prompt for the same attempt, for example because it had to freeze the base again and found other files. It sends its own request then, and that reply is the one that counts.
 - A request that was sent but has no result was lost in the crash. It is recorded once as `interrupted` and sent again. Its tokens are unknown, because Ollama may have finished generating after the holder died. `accounting.json` counts it under `interrupted_requests` and `model_requests`.
-- A verdict for the same diff is reused. Verification is a pure function of the frozen inputs, so rerunning it is safe.
+- A verdict is reused only for the reply and the base that it is about. It has to come after the last reply to its attempt and after the last `base_frozen` entry in the journal. Otherwise the code is verified again, which is safe.
 - The evidence bundle is written from the journal when the run finalizes, and the conclusion is journaled after it. Redoing finalization after a crash writes the same files.
 
 ## Proof
@@ -72,7 +72,8 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - a run that stops after any entry of its journal is finished by the next process with the same evidence, and nothing that was answered is asked again;
   - a process killed in the middle of writing the evidence bundle leaves no conclusion in the journal, and the next one writes the whole bundle;
   - a process that loses its lease during a model request or during a verification writes nothing and exits 4;
-  - a process that lost its lease before its first action does not even load the model.
+  - a process that lost its lease before its first action does not even load the model;
+  - a process that gets other code than the one before it has that code verified, and does not end with the earlier verdict.
 - `crates/molly-run/src/durable/tests.rs` covers:
   - lease contention, expiry and takeover fencing;
   - heartbeat renewal (held for twice its TTL, checked throughout) and release;
