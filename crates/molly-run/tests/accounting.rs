@@ -4,6 +4,8 @@
 mod recorded;
 
 use molly_run::accounting::{accounting, attempts, summary};
+use molly_run::command::Command;
+use molly_run::entry;
 use serde_json::{Value, json};
 
 fn requests(run: &str) -> Vec<Value> {
@@ -110,4 +112,93 @@ fn a_verdict_without_an_outcome_stays_empty() {
     let requests = attempts(&recorded::last_plan("repaired"), &entries);
     assert_eq!(requests[0]["outcome"], "patch_proposed");
     assert_eq!(requests[0]["verdict"], Value::Null);
+}
+
+/// The first request with this prompt, as the process `epoch` sent it.
+fn request(prompt: &str) -> Command {
+    Command::ModelRequest {
+        attempt: 1,
+        stage: "implement".to_owned(),
+        prompt_sha256: prompt.to_owned(),
+    }
+}
+
+fn replied(prompt: &str) -> Value {
+    let reply = json!({"response": format!("```rust\nfn {prompt}() {{}}\n```")});
+    entry::result(&request(prompt), &reply)
+}
+
+fn verified(diff: &str, outcome: &str) -> Value {
+    let command = Command::Verify {
+        attempt: 1,
+        diff_sha256: diff.to_owned(),
+    };
+    let result = json!({"diff": diff, "verdict": {"outcome": outcome}});
+    entry::result(&command, &result)
+}
+
+/// What became of each request, for a journal with these entries.
+fn outcomes(bodies: Vec<Value>) -> Vec<Value> {
+    let entries: Vec<Value> = bodies
+        .into_iter()
+        .enumerate()
+        .map(|(seq, body)| entry::seal(body, seq, 1, 1000, ""))
+        .collect();
+    attempts(&recorded::last_plan("passed"), &entries)
+        .iter()
+        .map(|request| {
+            json!([
+                request["prompt_sha256"],
+                request["outcome"],
+                request["verdict"]
+            ])
+        })
+        .collect()
+}
+
+#[test]
+fn two_replies_to_one_attempt_keep_their_own_verdicts() {
+    let mut journal = vec![replied("x"), verified("+ x", "PASS"), replied("y")];
+    let unverified = outcomes(journal.clone());
+    assert_eq!(unverified[0], json!(["x", "patch_proposed", "PASS"]));
+    assert_ne!(unverified[1][2], "PASS", "nothing verified the code of y");
+    journal.push(verified("+ y", "FAIL"));
+    assert_eq!(
+        outcomes(journal),
+        [
+            json!(["x", "patch_proposed", "PASS"]),
+            json!(["y", "patch_proposed", "FAIL"])
+        ]
+    );
+}
+
+/// A process died before it could verify the code, and the next one asked something else.
+#[test]
+fn code_that_was_replaced_before_it_was_verified_counts_as_not_run() {
+    assert_eq!(
+        outcomes(vec![replied("x"), replied("y"), verified("+ y", "PASS")]),
+        [
+            json!(["x", "patch_proposed", "NOT_RUN"]),
+            json!(["y", "patch_proposed", "PASS"])
+        ]
+    );
+}
+
+#[test]
+fn a_lost_request_is_counted_once_when_its_attempt_has_two_replies() {
+    let lost = entry::interrupted(&request("x"), 1);
+    assert_eq!(
+        outcomes(vec![
+            lost,
+            replied("x"),
+            verified("+ x", "PASS"),
+            replied("y"),
+            verified("+ y", "FAIL")
+        ]),
+        [
+            json!(["x", "interrupted", "NOT_RUN"]),
+            json!(["x", "patch_proposed", "PASS"]),
+            json!(["y", "patch_proposed", "FAIL"])
+        ]
+    );
 }
