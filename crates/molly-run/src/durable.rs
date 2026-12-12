@@ -16,16 +16,11 @@
 //!   fails with `already_leased`. A holder whose Lease was taken over or expired gets
 //!   `lease_expired` or `foreign_lease` at its next fenced step, and stops.
 //! - The lease token is a secret. It lives only in `lease.json` (mode 0600) and is
-//!   never copied into `run.json`, checkpoints or evidence.
-//! - `run.json` carries a `version` that rises on every save, like Logres's
-//!   compare-and-swap version. Lease mutations take a lock file, so they are atomic
-//!   across processes on one host.
+//!   never copied into the journal or the evidence.
+//! - Lease changes take a lock file, so they are atomic across processes on one host.
 //!
-//! What is durable:
-//! - `checkpoints.jsonl`: append-only and fsynced. A torn last line from a crash is
-//!   discarded on reopen, and the discard is recorded.
-//! - `receipts/*.json`: written atomically (temp file, fsync, rename), keyed by
-//!   idempotency key. A model request that already has a receipt is never sent again.
+//! What a run did is in its journal, see `crate::journal`. `lease.json` only says
+//! which process may write it.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -271,7 +266,6 @@ pub fn holder() -> Value {
 #[derive(Debug)]
 pub struct Lease {
     dir: PathBuf,
-    pub id: String,
     token: String,
     pub epoch: u64,
     pub ttl_ms: u64,
@@ -336,7 +330,6 @@ impl Lease {
 
         let mut lease = Self {
             dir: dir.to_path_buf(),
-            id: format!("lease:{run_id}:{epoch}"),
             token,
             epoch,
             ttl_ms,
@@ -403,12 +396,6 @@ impl Lease {
         }
 
         Ok(())
-    }
-
-    /// The non-secret view of this lease for `run.json` and evidence.
-    #[must_use]
-    pub fn public(&self) -> Value {
-        json!({"lease_id": self.id, "epoch": self.epoch, "holder": holder(), "ttl_ms": self.ttl_ms})
     }
 
     /// The data a journal writer needs to re-validate this holder under the lease lock.
