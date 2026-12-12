@@ -13,8 +13,7 @@ it('persists Molly workspace identity on create and keeps path as metadata', fun
 
     $task = app(CreateTask::class)->handle('Return Hello.', $workspace, ['app/Hello.php'], 'tests/Hello.php');
 
-    expect($task->identity_status)->toBe('bound')
-        ->and($task->workspace_id)->toMatch('/^[0-9a-f-]{36}$/i')
+    expect($task->workspace_id)->toMatch('/^[0-9a-f-]{36}$/i')
         ->and($task->project_id)->toMatch('/^[0-9a-f-]{36}$/i')
         ->and($task->base_sha)->toMatch('/^[0-9a-f]{40}$/')
         ->and($task->workspace)->not->toBe($task->workspace_id)

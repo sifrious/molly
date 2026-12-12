@@ -10,6 +10,8 @@ use Sifrious\Molly\Workspace\RevisionIdentity;
 use Sifrious\Molly\Workspace\WorkspaceIdentity;
 use Sifrious\Molly\Workspace\WorkspaceReference;
 
+require_once __DIR__.'/../../Support/SourceCode.php';
+
 /** A checkout of the branch main at a commit of forty b. */
 function identityReference(): WorkspaceReference
 {
@@ -139,4 +141,8 @@ it('keeps the IDs of a task and names the commit and the branch of now', functio
 
     expect($identity)->toBe(['base_sha' => str_repeat('b', 40), 'bloom_workspace_id' => null, 'branch' => 'main', 'checkout_id' => 'checkout-stored',
         'checkout_kind' => 'worktree', 'project_id' => 'project-stored', 'repository_id' => 'repository-stored', 'repository_remote_identity' => null, 'workspace_id' => 'workspace-stored']);
+});
+
+it('lists the identity columns in one place', function () {
+    expect(array_keys(mollySourceMatches('/[\'"]checkout_kind[\'"]\s*=>/')))->toBe(['Workspace/WorkspaceReference.php']);
 });
