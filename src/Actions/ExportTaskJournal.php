@@ -78,6 +78,24 @@ class ExportTaskJournal
         return ['journal_path' => $journalPath, 'glossary_path' => $glossaryPath, 'task_count' => $tasks->count(), 'attempt_count' => count($entries) - $tasks->count()];
     }
 
+    /**
+     * Write the project journal and the glossary, and report what happened. A failure is
+     * reported, not thrown.
+     *
+     * @return array{status: string, journal_path?: string, glossary_path?: string, reason?: string, checked_at: string}
+     */
+    public function writeProject(string $workspace): array
+    {
+        try {
+            $written = $this->forWorkspace($workspace);
+            $result = ['status' => 'written', 'journal_path' => $written['journal_path'], 'glossary_path' => $written['glossary_path']];
+        } catch (Throwable $exception) {
+            $result = ['status' => 'unavailable', 'reason' => $exception->getMessage()];
+        }
+
+        return [...$result, 'checked_at' => now()->toIso8601String()];
+    }
+
     /** @return array<string, mixed> */
     private function projectEntryPayload(Task $task, Task|Run $record, int $number): array
     {

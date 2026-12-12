@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\ImportGitHubIssue;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\RefreshProjectJournal;
@@ -267,6 +268,36 @@ it('leaves unrelated tasks unchanged when a project refresh names an unknown tas
         ->and($result['error'])->toStartWith('TASK_NOT_FOUND:')
         ->and($task->fresh()->getRawOriginal())->toBe($before)
         ->and(File::get($task->journal_status['journal_path']))->toBe($journal);
+});
+
+it('writes the same bytes again with private permissions', function (): void {
+    $task = lifecycleTask();
+    $this->freezeTime();
+    $export = app(ExportTaskJournal::class);
+    $first = $export->writeProject($this->journalWorkspace);
+    $original = File::get($first['journal_path']);
+    $glossary = File::get($first['glossary_path']);
+    $before = $task->fresh()->getRawOriginal();
+
+    $this->travel(1)->minute();
+    $second = $export->writeProject($this->journalWorkspace);
+
+    expect($first)->toBe([
+        'status' => 'written',
+        'journal_path' => $this->journalWorkspace.'/.molly/JOURNAL.md',
+        'glossary_path' => $this->journalWorkspace.'/.molly/GLOSSARY.md',
+        'checked_at' => now()->subMinute()->toIso8601String(),
+    ])
+        ->and($second)->toBe([...$first, 'checked_at' => now()->toIso8601String()])
+        ->and(File::get($first['journal_path']))->toBe($original)
+        ->and(File::get($first['glossary_path']))->toBe($glossary)
+        ->and(fileperms($this->journalWorkspace.'/.molly') & 0777)->toBe(0700)
+        ->and(fileperms($first['journal_path']) & 0777)->toBe(0600)
+        ->and(fileperms($first['glossary_path']) & 0777)->toBe(0600)
+        ->and(fileperms($this->journalWorkspace.'/.molly/.gitignore') & 0777)->toBe(0600)
+        ->and(collect(scandir($this->journalWorkspace.'/.molly'))->filter(fn ($name) => str_ends_with($name, '.tmp'))->all())->toBe([])
+        ->and($glossary)->toContain('<!-- molly:glossary:start -->', '<!-- molly:glossary:end -->')
+        ->and($task->fresh()->getRawOriginal())->toBe($before);
 });
 
 it('proves lifecycle journal refresh stays byte-compatible with private permissions', function (): void {
