@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -374,6 +375,36 @@ it('asks a running attempt to stop when its Orb is revoked, and keeps the Orb un
         ->and($during)->toBe(['big' => 'ready', 'small' => null])
         ->and($task->fresh()->status)->toBe('stopped')
         ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
+});
+
+it('gives back the place of a job that was not queued, and keeps a place the task already had', function (bool $placedBefore): void {
+    $task = reservationScene();
+    if ($placedBefore) {
+        placeOnOrb($task, 'big');
+    }
+    $before = Orb::where('name', 'big')->sole()->getAttributes();
+    app()->bind(Dispatcher::class, fn () => throw new RuntimeException('The queue is down.'));
+
+    [$exit, $queued] = mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big']);
+
+    expect($exit)->toBe(1)
+        ->and($queued['error'])->toContain('The queue is down.')
+        ->and(orbHolders())->toBe(['big' => $placedBefore ? 'ready' : null, 'small' => null])
+        ->and(collect(Orb::where('name', 'big')->sole()->getAttributes())->only(['current_task_id', 'reserved_attempt', 'reserved_at', 'reserved_prompt_sha256'])->all())
+        ->toBe(collect($before)->only(['current_task_id', 'reserved_attempt', 'reserved_at', 'reserved_prompt_sha256'])->all())
+        ->and($task->fresh()->status)->toBe('pending');
+})->with(['a new place' => false, 'the place of an earlier job' => true]);
+
+it('queues again on an Orb whose last reservation of the task has ended, and gives a new place back', function (): void {
+    $task = reservationScene();
+    placeOnOrb($task, 'big');
+    Task::whereKey($task->id)->update(['status' => 'failed', 'attempt_number' => 1]);
+    app()->bind(Dispatcher::class, fn () => throw new RuntimeException('The queue is down.'));
+
+    // The row still names the task, but the task has no place, so the one this call takes goes back.
+    [$exit] = mollyJson('molly:queue', ['task' => 'ready', '--retry' => true, '--orb' => 'big']);
+
+    expect($exit)->toBe(1)->and(orbHolders())->toBe(['big' => null, 'small' => null]);
 });
 
 it('frees the Orb when the start or retry queued on it is refused before the claim', function (bool $retry): void {
