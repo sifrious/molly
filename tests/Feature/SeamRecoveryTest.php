@@ -70,19 +70,22 @@ it('deduplicates queued requests and cancels before execution without advancing'
         ->and(seamProgress()->status)->toBe('cancelled')->and(seamProgress()->cursor)->toBe(0);
 });
 
-it('does not advance when the cancellation arrives during the step', function () {
+it('does not advance when the cancellation arrives during the step', function (bool $ended) {
     $run = seamRequest('cancelled-meanwhile');
-    Run::updated(function (Run $attempt): void {
+    Run::updated(function (Run $attempt) use ($ended): void {
         if ($attempt->wasChanged('status') && $attempt->status === 'running') {
             app(CancelSeamRun::class)->handle($this->revision->id);
+            // In the second case the task also ends the attempt, so the plan has no active attempt any more.
+            Run::whereKey($attempt->id)->update(['status' => $ended ? 'stopped' : 'running']);
         }
     });
 
-    $result = app(ExecuteSeamStep::class)->handle($run->id);
+    $result = app(ExecuteSeamStep::class)->handle($run->id)->report['step_result'];
 
-    expect($result->report['step_result']['error']['message'])->toContain('during the bounded check')
+    expect($result['state'])->toBe('NOT_RUN')
+        ->and($result['error']['message'])->toContain('during the bounded check')
         ->and(seamProgress()->status)->toBe('cancelled')->and(seamProgress()->cursor)->toBe(0)->and(seamProgress()->activeRunId)->toBeNull();
-});
+})->with(['the attempt is active' => false, 'the task ended the attempt' => true]);
 
 it('is not superseded by a newer revision of another seam or of another plan', function () {
     $otherSeam = $this->revision->replicate(['task_id'])->fill(['seam_id' => 'laravel-framework/models', 'number' => 2, 'digest' => str_repeat('b', 64)]);

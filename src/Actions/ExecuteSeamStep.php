@@ -44,7 +44,7 @@ final class ExecuteSeamStep
                     ->withTestTimeoutAtMost(max(1, intdiv((int) config('molly-seams.step_timeout', 300), 3)));
                 $attempt->update(['status' => 'running', 'effective_config' => $this->resolveEffectiveRunConfig->document($settings)]);
                 $this->events->handle($revision, $attempt, LifecycleEventType::CommandStarted);
-                if ($progress->status === 'cancelling') {
+                if ($revision->cancel_requested_at !== null) {
                     throw new SeamError('PROCESS_CANCELLED', 'Cancellation was requested before this step ran.', $attempt->id);
                 }
                 if ($progress->activeRunId !== $attempt->id || ($step['id'] ?? null) !== $attempt->report['seam']['step_id']) {
@@ -56,7 +56,7 @@ final class ExecuteSeamStep
                 if ($before !== $after) {
                     throw new SeamError('STALE_EVIDENCE', 'The application changed during verification. Retry against a stable candidate.', $revision->id);
                 }
-                if ($revision->refresh()->progress()->status === 'cancelling') {
+                if ($revision->refresh()->cancel_requested_at !== null) {
                     throw new SeamError('PROCESS_CANCELLED', 'Cancellation was requested during the bounded check. Its results cannot advance the plan.', $attempt->id);
                 }
             } catch (\Throwable $exception) {
