@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\PublishGitHubIssueStatus;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecordMerged;
@@ -157,6 +158,7 @@ it('keeps the changes that two commands make at the same time', function (string
     expect($failures)->toBe([])->and($lost->countBy()->all())->toBe([]);
 })->with(['a rollback journal' => 'DELETE', 'WAL' => 'WAL'])->with([
     'a RED baseline and a GitHub comment' => [fn (Task $task) => app(RecordRedBaseline::class)->handle(Task::findOrFail($task->id)), 'test_lock'],
+    'a test lock and a GitHub comment' => [fn (Task $task) => app(LockProtectedTest::class)->handle($task->id, true), 'test_lock'],
     'a pull request and a GitHub comment' => [fn (Task $task) => app(RecordPullRequestOpened::class)->handle($task->id, true, 'https://github.com/sifrious/molly/pull/12'), 'linked_pr'],
 ]);
 
@@ -216,6 +218,8 @@ it('keeps what another process saved after a command read the task', function (C
     }, 'linked_pr'],
     'a GitHub comment' => [fn (Task $task) => app(PublishGitHubIssueStatus::class)->handle($task->id, true), 'github_comment_id'],
     'a RED baseline' => [fn (Task $task) => app(RecordRedBaseline::class)->handle(Task::findOrFail($task->id)), 'test_lock'],
+    'a test lock' => [fn (Task $task) => app(LockProtectedTest::class)->handle($task->id, true), 'test_lock', ['allow_test_edits' => true]],
+    'a second test lock' => [fn (Task $task) => app(LockProtectedTest::class)->handle($task->id, true), 'test_lock', ['test_digest' => str_repeat('b', 64), 'source' => ['repository' => 'sifrious/molly', 'issue_number' => 42, 'test_lock' => ['approved_by' => 'human', 'after_run' => null]]]],
 ]);
 
 it('keeps a pull request that is recorded while the RED baseline runs', function (Closure $command, array $attributes): void {
@@ -228,6 +232,7 @@ it('keeps a pull request that is recorded while the RED baseline runs', function
         ->and($task->fresh()->source['test_lock']['red_baseline']['classification'])->toBe('missing_behavior');
 })->with([
     'a baseline' => [fn (Task $task) => app(RecordRedBaseline::class)->handle($task), []],
+    'a lock' => [fn (Task $task) => app(LockProtectedTest::class)->handle($task->id, true), ['allow_test_edits' => true]],
 ]);
 
 it('saves a RED baseline only on the test it ran', function (): void {

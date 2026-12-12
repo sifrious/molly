@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Arr;
 use RuntimeException;
 use Sifrious\Molly\AuthoredTestBroken;
 use Sifrious\Molly\ChoiceRequired;
@@ -65,26 +66,21 @@ class LockProtectedTest
         }
         $paths = $workspace->taskPaths($paths, $task->test_path, false);
 
-        $source = $task->source ?? [];
-        $source['test_lock'] = [
-            'before_digest' => $before,
-            'after_digest' => $after,
-            'reason' => $this->reason($reason),
-            'approved_by' => 'human',
-            'locked_at' => now()->toIso8601String(),
-            // Authoring attempts stay recorded on the task but are not charged to the implementation scope.
-            'runs_before' => $task->runs()->count(),
-        ];
+        $approval = $this->approval($before, $reason);
         $task = $this->transition->handle($task, TaskTransition::Reopen, [
             'allow_test_edits' => false,
             'test_digest' => $after,
             'paths' => $paths,
-            'source' => $source,
-        ], $task->runs->last()?->id, fn (): array => $source['test_lock']);
+        ], $task->runs->last()?->id, function (Task $task) use ($approval): array {
+            // Authoring attempts stay recorded on the task but are not charged to the implementation scope.
+            $task->changeSource(fn (array $source, Task $row): array => [...$source, 'test_lock' => [...$approval, 'after_run' => $row->runs()->pluck('id')->last()]]);
+
+            return $task->testLock();
+        });
         // A retry restores this baseline. The one saved at creation predates the authored test,
         // so restoring it would overwrite or delete the test that was just locked.
         $this->retryBaseline->store($task, [...$workspace->read($paths), ...$workspace->readProtectedTest($task->test_path)]);
-        $baseline = $this->redBaseline->record($task->fresh(), $check);
+        $baseline = $this->redBaseline->record($task, [...$check, 'test_digest' => $after]);
 
         return $this->result($task->id, $task->test_path, $before, $after, true, $baseline, $paths, $scopeSource);
     }
@@ -135,17 +131,13 @@ class LockProtectedTest
             throw new RuntimeException('PROTECTED_TEST_MISSING: Create the required Pest test before locking it.');
         }
         if ($current !== $digest) {
-            $source = $task->source;
-            $source['test_lock'] = [
-                ...$lock,
-                'before_digest' => $digest,
-                'after_digest' => $current,
-                'reason' => $this->reason($reason),
-                'approved_by' => 'human',
-                'locked_at' => now()->toIso8601String(),
-            ];
-            unset($source['test_lock']['red_baseline']);
-            $task = $this->transition->handle($task, TaskTransition::Reopen, ['test_digest' => $current, 'source' => $source], $task->runs->last()?->id, fn (): array => $source['test_lock']);
+            $approval = $this->approval($digest, $reason);
+            $task = $this->transition->handle($task, TaskTransition::Reopen, ['test_digest' => $current], $task->runs->last()?->id, function (Task $task) use ($approval): array {
+                // Authoring attempts stay recorded on the task but are not charged to the implementation scope.
+                $task->changeSource(fn (array $source, Task $row): array => [...$source, 'test_lock' => [...Arr::except($source['test_lock'], ['after_digest', 'red_baseline']), ...$approval]]);
+
+                return $task->testLock();
+            });
             // Keep the recorded implementation files, so a retry still drops a failed attempt's edits.
             $this->retryBaseline->merge($task, (new Workspace($task->workspace))->readProtectedTest($task->test_path));
         }
@@ -172,6 +164,17 @@ class LockProtectedTest
             'red_baseline' => $baseline,
             'paths' => $paths,
             'scope_source' => $scopeSource,
+        ];
+    }
+
+    /** @return array{before_digest: string|null, reason: string, approved_by: string, locked_at: string} */
+    private function approval(?string $before, string $reason): array
+    {
+        return [
+            'before_digest' => $before,
+            'reason' => $this->reason($reason),
+            'approved_by' => 'human',
+            'locked_at' => now()->toIso8601String(),
         ];
     }
 

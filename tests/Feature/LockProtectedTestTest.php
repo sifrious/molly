@@ -140,7 +140,7 @@ it('starts the implementation scope with fresh attempts after authoring attempts
     app(LockProtectedTest::class)->handle($task->id, true, ['app/Greeting.php']);
     $task->refresh();
 
-    expect($task->source['test_lock']['runs_before'])->toBe(2)
+    expect($task->source['test_lock']['after_run'])->toBe($task->runs->last()->id)
         ->and($task->attemptsUsed())->toBe(0)
         ->and($task->runs()->count())->toBe(2)
         ->and($bus->claim($task->id, 'worker-b')->status)->toBe('running');

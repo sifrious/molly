@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
@@ -14,8 +15,9 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Task;
 
 /*
- * The approved digest is `test_digest`. Molly prints it with the lock of the test, in each place
- * where it shows the lock.
+ * `source.test_lock` says who approved the test, when, why, after which run, and which digest it had
+ * before. The approved digest is `test_digest`, and the number of runs before the lock is counted.
+ * Molly prints both with the lock.
  */
 
 beforeEach(function (): void {
@@ -54,6 +56,12 @@ function printedTaskSource(): ?array
     Artisan::call('molly:task', ['task' => test()->task->id, '--json' => true]);
 
     return json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['task']['source'];
+}
+
+/** @return array<string, mixed> the lock as the column holds it */
+function storedTestLock(): array
+{
+    return json_decode(DB::table('molly_tasks')->where('id', test()->task->id)->value('source'), true)['test_lock'];
 }
 
 it('prints the approved digest and the number of runs before the lock', function (): void {
@@ -116,6 +124,47 @@ it('shows the approved digest of the task, whatever digest an earlier version st
     }],
     'the inspection of a task' => [fn (string $id): string => app(InspectTaskChain::class)->handle($id)['task']['source']['test_lock']['after_digest']],
 ]);
+
+it('stores neither the approved digest nor a number of runs with the lock', function (): void {
+    $last = $this->task->runs()->pluck('id')->last();
+
+    lockTestAs('<?php // the test', 'The first lock.', 'bootstrap_error');
+
+    expect(array_keys(storedTestLock()))->toEqualCanonicalizing(['before_digest', 'reason', 'approved_by', 'locked_at', 'after_run', 'red_baseline'])
+        ->and(storedTestLock()['after_run'])->toBe($last);
+});
+
+it('keeps the run of the first lock, and drops the digest that an earlier version stored', function (): void {
+    $last = $this->task->runs()->pluck('id')->last();
+    $broken = lockTestAs('<?php // the test', 'The first lock.', 'bootstrap_error');
+    $source = $this->task->fresh()->source;
+    $source['test_lock']['after_digest'] = $broken;
+    $this->task->fresh()->update(['source' => $source]);
+    runBeforeTheLock($this->task);
+
+    lockTestAs('<?php // the repaired test', 'The repaired test.');
+
+    expect(storedTestLock())->not->toHaveKey('after_digest')
+        ->and(storedTestLock()['after_run'])->toBe($last);
+});
+
+it('names no run when the test is locked before the first one', function (): void {
+    $this->task->runs()->delete();
+
+    lockTestAs('<?php // the test', 'The first lock.');
+
+    expect(storedTestLock())->toHaveKey('after_run')->and(storedTestLock()['after_run'])->toBeNull()
+        ->and(printedTaskSource()['test_lock']['runs_before'])->toBe(0);
+});
+
+it('counts every run when the run that the lock came after is gone', function (): void {
+    lockTestAs('<?php // the test', 'The first lock.');
+    $source = $this->task->fresh()->source;
+    $source['test_lock']['after_run'] = (string) Str::uuid();
+    $this->task->fresh()->update(['source' => $source]);
+
+    expect($this->task->fresh()->attemptsUsed())->toBe(2)->and(printedTaskSource()['test_lock']['runs_before'])->toBe(0);
+});
 
 it('prints the source of a task without a lock as it is stored', function (?array $source): void {
     $this->task->update(['source' => $source]);

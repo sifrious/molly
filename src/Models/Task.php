@@ -191,9 +191,9 @@ class Task extends Model
      */
     public function attemptsUsed(): int
     {
-        $before = $this->source['test_lock']['runs_before'] ?? 0;
+        $runIds = $this->runIds();
 
-        return max(0, $this->runs()->count() - (is_int($before) ? $before : 0));
+        return count($runIds) - self::runsBefore($runIds, $this->source['test_lock']['after_run'] ?? null);
     }
 
     /**
@@ -206,9 +206,9 @@ class Task extends Model
      */
     public function repeatedFailure(): ?array
     {
-        $before = $this->source['test_lock']['runs_before'] ?? 0;
-        $fingerprints = $this->runs()->get()
-            ->slice(is_int($before) ? $before : 0)
+        $runs = $this->runs()->get();
+        $fingerprints = $runs
+            ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
             ->filter(fn (Run $run): bool => $run->status === 'failed')
             ->map(fn (Run $run): mixed => $run->report['failure_fingerprint'] ?? null)
             ->filter(fn (mixed $fingerprint): bool => is_string($fingerprint['digest'] ?? null))
