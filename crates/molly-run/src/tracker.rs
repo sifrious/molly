@@ -11,11 +11,11 @@
 //!   the post and the journal record, the retry sends the same id and Linear refuses the
 //!   duplicate, which this adapter treats as already posted.
 //!
-//! A tracker failure never changes a run's verdict: it is checkpointed as
-//! `tracker.failed` and retried on the next replay. The token is read from the
-//! environment by the caller, never written to state, receipts, evidence or logs, and is
-//! removed from any error text. Linear error text in `tracker.failed` is also passed
-//! through the scrub map.
+//! A tracker failure never changes a run's verdict: it is journaled as
+//! `tracker_failed` and retried by the next process that posts. The token is read from
+//! the environment by the caller, never written to state, receipts, evidence or logs,
+//! and is removed from any error text. Linear error text in `tracker_failed` is also
+//! passed through the scrub map.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ use molly_redaction::strtr_ignore_ascii_case;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
+use crate::command::Command;
 use crate::durable::Lease;
 use crate::local_url;
 use crate::old_journal::{Journal, JournalWriteError};
@@ -113,9 +114,12 @@ pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
         });
     }
     for entry in entries.iter().filter(|entry| entry["phase"] == "result") {
-        let key = entry["key"].as_str().unwrap_or_default().to_owned();
-        match entry["command"].as_str() {
-            Some("verify") => {
+        let Some(command) = Command::parse(entry) else {
+            continue;
+        };
+        let subject = command.key(run_id);
+        match command {
+            Command::Verify { attempt, diff_sha256 } => {
                 let result = &entry["result"];
                 let outcome = result["verdict"]["outcome"].as_str().unwrap_or("NOT_RUN");
                 let confirmed = result["verdict"]["checks"]
@@ -130,22 +134,20 @@ pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
                             .join(", ")
                     })
                     .unwrap_or_default();
-                let attempt = &entry["inputs"]["attempt"];
                 found.push(Update {
-                    subject: key,
+                    subject,
                     kind: "verdict",
                     body: format!(
-                        "Independent verdict for attempt {attempt}: **{outcome}**.\n\n- diff sha256: `{}`\n- verdict sha256: `{}`\n- evidence: `<evidence>/{run_id}/verify/attempt-{attempt}/verdict.json`\n- protected tests confirmed: {}",
-                        result["diff_sha256"].as_str().unwrap_or("?"),
+                        "Independent verdict for attempt {attempt}: **{outcome}**.\n\n- diff sha256: `{diff_sha256}`\n- verdict sha256: `{}`\n- evidence: `<evidence>/{run_id}/verify/attempt-{attempt}/verdict.json`\n- protected tests confirmed: {}",
                         verdict_digest(&result["verdict"]),
                         if confirmed.is_empty() { "none".to_owned() } else { confirmed },
                     ),
                 });
             }
-            Some("conclude") => {
+            Command::Conclude => {
                 let result = &entry["result"];
                 found.push(Update {
-                    subject: key,
+                    subject,
                     kind: "concluded",
                     body: format!(
                         "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}+{} tokens.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
@@ -432,6 +434,89 @@ pub fn sync(
     }
 
     Ok(posted)
+}
+
+/// Post every journal subject that has no tracker record yet, in order, stopping at
+/// the first failure. A failure is journaled as `tracker_failed` and never changes the
+/// run's verdict; the next process that posts retries.
+///
+/// # Errors
+///
+/// An append failure or a lost lease is returned; request failures are journaled.
+pub fn post(
+    config: &TrackerConfig,
+    run_id: &str,
+    journal: &mut crate::journal::Journal,
+    lease: &Lease,
+) -> Result<(), crate::journal::JournalWriteError> {
+    let pending: Vec<Update> = unposted(run_id, journal.entries());
+    if pending.is_empty() {
+        return Ok(());
+    }
+    lease.check()?;
+    let issue = match resolve_issue(config) {
+        Ok(id) => id,
+        Err(error) => {
+            let error = apply_names(&config.names, &scrub(&config.token, &error));
+            journal.append(json!({"phase": "tracker_failed", "step": "resolve_issue", "error": error}))?;
+            return Ok(());
+        }
+    };
+    for update in pending {
+        lease.check()?;
+        let id = comment_id(run_id, &update.subject);
+        let body = apply_names(&config.names, &update.body);
+        match create_comment(config, &issue, &id, &body) {
+            Ok(()) => journal.append(json!({"phase": "tracker", "subject": &update.subject, "comment_id": &id}))?,
+            Err(error) => {
+                let error = apply_names(&config.names, &scrub(&config.token, &error));
+                journal.append(json!({"phase": "tracker_failed", "kind": update.kind, "error": error}))?;
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_issue(config: &TrackerConfig) -> Result<String, String> {
+    match graphql(
+        config,
+        "query($id: String!) { issue(id: $id) { id } }",
+        &json!({"id": config.issue}),
+    ) {
+        Ok(document) => match document["data"]["issue"]["id"].as_str() {
+            Some(id) => Ok(id.to_owned()),
+            None => Err(first_error(&document).unwrap_or_else(|| "issue not found".to_owned())),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+fn create_comment(config: &TrackerConfig, issue: &str, id: &str, body: &str) -> Result<(), String> {
+    match graphql(
+        config,
+        "mutation($id: String!, $issueId: String!, $body: String!) { commentCreate(input: {id: $id, issueId: $issueId, body: $body}) { success } }",
+        &json!({"id": id, "issueId": issue, "body": body}),
+    ) {
+        Ok(document) => match first_error(&document) {
+            None => {
+                if document["data"]["commentCreate"]["success"] == true {
+                    Ok(())
+                } else {
+                    Err("the tracker did not accept the comment".to_owned())
+                }
+            }
+            Some(message) => {
+                let lower = message.to_ascii_lowercase();
+                if lower.contains("already exist") || lower.contains("duplicate") {
+                    Ok(())
+                } else {
+                    Err("the tracker did not accept the comment".to_owned())
+                }
+            }
+        },
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

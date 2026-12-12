@@ -1,5 +1,8 @@
-
 use super::*;
+use crate::command::Command;
+use crate::durable::now_ms;
+use crate::entry;
+use crate::journal::Journal;
 
 #[test]
 fn comment_ids_are_stable_uuid_shaped_and_differ_by_subject() {
@@ -74,9 +77,9 @@ fn case_variant_names_are_scrubbed_in_every_posted_field() {
         )
         .expect("map");
     let entries = vec![
-        json!({"phase": "intent", "epoch": 1, "command": "ZQTEST_Command", "key": "k1"}),
-        json!({"phase": "result", "command": "verify", "key": "k2", "inputs": {"attempt": 1}, "result": {"diff_sha256": "aa", "verdict": {"outcome": "PASS", "checks": [{"check": "commands", "detail": {"protected_tests_confirmed": ["zqtest_exact", "ZQTEST_upper", "azqtestb_embedded", "ZqBeta_exact", "zqbeta_lower", "ZQBETA_upper"]}}]}}}),
-        json!({"phase": "result", "command": "conclude", "key": "k3", "result": {"verdict": "PASS", "attempts": 1, "failed_attempts": 0, "prompt_tokens": 1, "completion_tokens": 1}}),
+        json!({"phase": "intent", "epoch": 1, "command": "ZQTEST_Command"}),
+        json!({"phase": "result", "command": "verify", "inputs": {"attempt": 1, "diff_sha256": "aa"}, "result": {"verdict": {"outcome": "PASS", "checks": [{"check": "commands", "detail": {"protected_tests_confirmed": ["zqtest_exact", "ZQTEST_upper", "azqtestb_embedded", "ZqBeta_exact", "zqbeta_lower", "ZQBETA_upper"]}}]}}}),
+        json!({"phase": "result", "command": "conclude", "inputs": {}, "result": {"verdict": "PASS", "attempts": 1, "failed_attempts": 0, "prompt_tokens": 1, "completion_tokens": 1}}),
     ];
     let found = updates("ZQ-run", &entries);
     assert_eq!(found.len(), 3);
@@ -163,20 +166,41 @@ fn a_default_map_that_is_a_directory_or_dangling_symlink_is_an_error() {
     assert!(loaded.missing && loaded.names.is_empty());
 }
 
+fn check(attempt: usize, diff: &str) -> Command {
+    Command::Verify {
+        attempt,
+        diff_sha256: diff.to_owned(),
+    }
+}
+
+fn judged(attempt: usize, diff: &str, outcome: &str) -> Value {
+    let confirmed =
+        json!([{"check": "commands", "detail": {"protected_tests_confirmed": ["t_one"]}}]);
+    entry::result(
+        &check(attempt, diff),
+        &json!({"diff": "+ a", "verdict": {"outcome": outcome, "checks": confirmed}}),
+    )
+}
+
+fn asked() -> Value {
+    let command = Command::ModelRequest {
+        attempt: 1,
+        stage: "implement".to_owned(),
+        prompt_sha256: "p".to_owned(),
+    };
+    entry::seal(entry::intent(&command), 0, 1, 1000, "")
+}
+
 #[test]
 fn updates_are_deduped_by_subject() {
-    let entries = vec![
-        json!({"phase": "intent", "epoch": 1, "command": "model_request", "key": "k1"}),
-        json!({"phase": "result", "command": "verify", "key": "same", "inputs": {"attempt": 1}, "result": {"diff_sha256": "aa", "verdict": {"outcome": "FAIL", "checks": []}}}),
-        json!({"phase": "result", "command": "verify", "key": "same", "inputs": {"attempt": 1}, "result": {"diff_sha256": "bb", "verdict": {"outcome": "PASS", "checks": []}}}),
-    ];
+    let entries = vec![asked(), judged(1, "aa", "FAIL"), judged(1, "aa", "PASS")];
     let found = updates("run-a", &entries);
     assert_eq!(
         found
             .iter()
-            .map(|update| update.subject.as_str())
+            .map(|update| update.subject.clone())
             .collect::<Vec<_>>(),
-        vec!["started", "same"]
+        vec!["started".to_owned(), check(1, "aa").key("run-a")]
     );
     assert!(found[1].body.contains("**FAIL**"));
 }
@@ -196,17 +220,186 @@ fn debug_never_shows_the_token() {
 
 #[test]
 fn updates_come_from_journal_entries_in_order() {
+    let conclusion = json!({"verdict": "FAIL", "attempts": 1, "failed_attempts": 1, "prompt_tokens": 3, "completion_tokens": 4});
     let entries = vec![
-        json!({"phase": "intent", "epoch": 1, "command": "model_request", "key": "k1"}),
-        json!({"phase": "result", "command": "verify", "key": "k2", "inputs": {"attempt": 1}, "result": {"diff_sha256": "dd", "verdict": {"outcome": "PASS", "checks": [{"check": "commands", "detail": {"protected_tests_confirmed": ["t_one"]}}]}}}),
-        json!({"phase": "result", "command": "conclude", "key": "k3", "result": {"verdict": "FAIL", "attempts": 1, "failed_attempts": 1, "prompt_tokens": 3, "completion_tokens": 4}}),
+        asked(),
+        judged(1, "dd", "PASS"),
+        entry::result(&Command::Conclude, &conclusion),
     ];
     let found = updates("run-a", &entries);
     assert_eq!(
         found.iter().map(|update| update.kind).collect::<Vec<_>>(),
         vec!["started", "verdict", "concluded"]
     );
+    assert!(
+        found[0]
+            .body
+            .contains("First journaled step: `model_request`")
+    );
     assert!(found[1].body.contains("**PASS**") && found[1].body.contains("`dd`"));
     assert!(found[1].body.contains("t_one"));
     assert!(!found.iter().any(|update| update.body.contains("/Users/")));
+    assert_eq!(found[2].subject, Command::Conclude.key("run-a"));
+}
+
+/// The subject is computed, so a post that an old journal recorded under the stored key
+/// is still found.
+#[test]
+fn only_updates_without_a_tracker_entry_are_unposted() {
+    let mut entries = vec![asked(), judged(1, "aa", "PASS")];
+    assert_eq!(unposted("run-a", &entries).len(), 2);
+    entries.push(json!({"phase": "tracker", "subject": "started", "comment_id": "c"}));
+    entries.push(
+        json!({"phase": "tracker", "subject": check(1, "aa").key("run-a"), "comment_id": "c"}),
+    );
+    assert!(unposted("run-a", &entries).is_empty());
+}
+
+const TOKEN: &str = "lin_api_SECRET";
+
+/// A run directory with the lease and a journal that has one thing to post.
+struct Posting {
+    dir: PathBuf,
+    lease: Lease,
+    journal: Journal,
+}
+
+impl Posting {
+    fn new(label: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "molly-tracker-{label}-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let lease = Lease::acquire(&dir, "run-a", 60_000).expect("lease").0;
+        let mut journal = Journal::open(&dir, "run-a", &lease).expect("journal");
+        journal.append(asked()).expect("append");
+        Self {
+            dir,
+            lease,
+            journal,
+        }
+    }
+
+    fn post(&mut self, url: &str) {
+        let names = vec![(b"zqbeta".to_vec(), "public-beta".to_owned())];
+        let config =
+            TrackerConfig::new(url.to_owned(), "MME-1".to_owned(), TOKEN.to_owned(), names);
+        post(&config, "run-a", &mut self.journal, &self.lease).expect("never fails the run");
+    }
+
+    fn last(&self) -> &Value {
+        self.journal.entries().last().expect("entry")
+    }
+}
+
+impl Drop for Posting {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Answer one request after another with `replies`, each on its own connection.
+fn linear(replies: Vec<(u16, Value)>) -> String {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}/graphql", listener.local_addr().expect("addr"));
+    std::thread::spawn(move || {
+        for (status, reply) in replies {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let _ = reader.read_exact(&mut vec![0; length]);
+            let body = reply.to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    url
+}
+
+fn issue() -> (u16, Value) {
+    (200, json!({"data": {"issue": {"id": "issue-1"}}}))
+}
+
+#[test]
+fn a_post_is_recorded_once_under_its_subject() {
+    for reply in [
+        json!({"data": {"commentCreate": {"success": true}}}),
+        // An earlier process posted it and died before it could record that.
+        json!({"errors": [{"message": "Comment with this id already exists"}]}),
+    ] {
+        let mut posting = Posting::new("once");
+        posting.post(&linear(vec![issue(), (200, reply)]));
+        assert_eq!(posting.last()["phase"], "tracker");
+        assert_eq!(posting.last()["subject"], "started");
+        assert_eq!(posting.last()["comment_id"], comment_id("run-a", "started"));
+        let entries = posting.journal.entries().len();
+        // Nothing is left to post, so an address that answers nobody does not matter.
+        posting.post("http://127.0.0.1:1/graphql");
+        assert_eq!(posting.journal.entries().len(), entries);
+    }
+}
+
+#[test]
+fn a_failure_is_recorded_without_the_token_and_private_names() {
+    let refused = json!({"errors": [{"message": format!("ZqBeta refused {TOKEN}")}]});
+    for (label, replies, field, value, error) in [
+        ("down", vec![], "step", "resolve_issue", ""),
+        (
+            "unknown-issue",
+            vec![(200, refused)],
+            "step",
+            "resolve_issue",
+            "public-beta refused <token>",
+        ),
+        (
+            "no-issue",
+            vec![(200, json!({"data": {"issue": null}}))],
+            "step",
+            "resolve_issue",
+            "issue not found",
+        ),
+        (
+            "refused-comment",
+            vec![issue(), (200, json!({"errors": [{"message": "no"}]}))],
+            "kind",
+            "started",
+            "the tracker did not accept the comment",
+        ),
+        (
+            "lost-comment",
+            vec![issue(), (500, json!({}))],
+            "kind",
+            "started",
+            "",
+        ),
+    ] {
+        let mut posting = Posting::new(label);
+        posting.post(&linear(replies));
+        let entry = posting.last();
+        assert_eq!(entry["phase"], "tracker_failed", "{label}");
+        assert_eq!(entry[field], value, "{label}");
+        let text = entry["error"].as_str().expect("error");
+        assert!(!text.is_empty(), "{label}");
+        if !error.is_empty() {
+            assert_eq!(text, error, "{label}");
+        }
+        assert!(!entry.to_string().contains(TOKEN), "{entry}");
+    }
 }
