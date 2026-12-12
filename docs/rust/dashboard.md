@@ -2,7 +2,7 @@
 
 `molly-core serve` is a small, read-only web view of runs that `molly-core run` has
 already persisted. It is the first slice of MME-9527, not its full proof: it shows
-what one local run did, from saved state and receipts, and nothing else.
+what one local run did, from its [journal](command-journal.md) and evidence, and nothing else.
 
 ## Run a fresh loop and open it
 
@@ -31,7 +31,11 @@ For each run: the task (goal, frozen base, authorized and protected paths), retr
 (what was packed and why), every model attempt with its tokens, latency and an excerpt
 of the reply, the patch and its diff, the independent verdict from `molly-core verify`
 (checks, protected tests confirmed by name, blockers, stated limits, commands), the
-checkpoint timeline, and the evidence files listed in `bundle.sha256`.
+timeline, and the evidence files listed in `bundle.sha256`.
+
+A run whose journal is damaged is listed with the status `journal_corrupt`. While a run is
+still going, the counts of what was packed are missing: they are in the evidence bundle,
+which is written at the end.
 
 ## What it does not do
 
