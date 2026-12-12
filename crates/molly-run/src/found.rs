@@ -6,13 +6,8 @@ use std::time::SystemTime;
 use molly_verify::sha256_hex;
 use serde_json::Value;
 
-use crate::io;
-use crate::journal;
-use crate::legacy;
-use crate::runid;
-use crate::view;
 use crate::plan::Inputs;
-use crate::{Options, RunError};
+use crate::{Options, RunError, io, journal, legacy, runid, view};
 
 /// The run that the options name, and what its journal says so far.
 #[derive(Debug)]
@@ -41,15 +36,18 @@ pub(crate) fn find(options: &Options, task_id: &str) -> Result<Found, RunError> 
             runid::derive(task_id, &format!("{:?}", SystemTime::now()))?
         }
     };
+    // Refuse before anything is made and before the first model request.
     runid::check_contained(&options.state_root, &run_id, resume_intended)?;
     let recorded = options.state_root.join(&run_id);
-    let (entries, from_earlier_version) = match legacy::read(&recorded, &run_id).map_err(io("state"))? {
-        Some(old_run) => (old_run.entries, true),
-        None => (
-            journal::read(&recorded, &run_id).map_err(io("journal"))?,
-            false,
-        ),
-    };
+    let (entries, from_earlier_version) =
+        match legacy::read(&recorded, &run_id).map_err(io("state"))? {
+            Some(old_run) => (old_run.entries, true),
+            None => (
+                journal::read(&recorded, &run_id).map_err(io("journal"))?,
+                false,
+            ),
+        };
+    // Evidence may exist already only for a run that has state to resume.
     runid::check_contained(&options.evidence_root, &run_id, !entries.is_empty())?;
     let dir = runid::create_contained(&options.state_root, &run_id, resume_intended)?;
     if resume_intended && !from_earlier_version && !runid::is_a_run_directory(&dir) {
