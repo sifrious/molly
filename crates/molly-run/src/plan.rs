@@ -1,0 +1,29 @@
+//! What a process works from. None of it changes while the process works on its run.
+
+use serde_json::Value;
+
+use crate::{PackItem, Task, Workflow};
+
+/// The task and the workflow, as the caller gave them and as Molly reads them.
+#[derive(Debug, Clone)]
+pub struct Inputs {
+    pub task: Task,
+    pub task_file: Vec<u8>,
+    pub workflow: Workflow,
+    pub workflow_file: Vec<u8>,
+}
+
+/// Everything that decides what a run does, besides its journal.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    pub run_id: String,
+    /// Which process this is: 1 for the first, one more after each restart.
+    pub epoch: u64,
+    pub inputs: Inputs,
+    /// The frozen revision of the repository.
+    pub base: String,
+    /// The files that the model gets to see.
+    pub pack: Vec<PackItem>,
+    /// The files that did not fit, for the evidence.
+    pub dropped: Vec<Value>,
+}
