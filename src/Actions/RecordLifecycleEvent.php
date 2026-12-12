@@ -4,15 +4,22 @@ namespace Sifrious\Molly\Actions;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
+use Sifrious\Molly\Contracts\JsonDocument;
 use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Contracts\LifecycleLog;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
-use Throwable;
 
+/**
+ * Lifecycle events are rows. `.molly/lifecycle.jsonl` in the workspace is a copy that other programs read.
+ */
 class RecordLifecycleEvent
 {
     public function __construct(private SecretRedactor $redactor) {}
@@ -20,6 +27,8 @@ class RecordLifecycleEvent
     /** @param  array<string, mixed>  $payload */
     public function handle(string $workspace, LifecycleEventType $type, string $taskId, ?string $runId = null, array $payload = [], ?string $eventId = null): bool
     {
+        $root = realpath($workspace) ?: $workspace;
+
         $event = LifecycleEvent::make(
             $type,
             $eventId ?? (string) Str::uuid(),
@@ -29,55 +38,106 @@ class RecordLifecycleEvent
             $this->redactor->value($payload, $workspace),
         );
 
-        $log = $this->load($workspace);
-        if (! $log->record($event)) {
+        if (LifecycleLog::fromText($this->text($root))->contains($event->eventId)) {
             return false;
         }
 
-        $this->write($workspace, $event);
+        $row = LifecycleEventRow::createOrFirst(
+            ['event_id' => $event->eventId],
+            [
+                'workspace' => $root,
+                'type' => $event->type,
+                'task_id' => $event->taskId,
+                'run_id' => $event->runId,
+                'occurred_at' => JsonDocument::formatTime($event->occurredAt),
+                'payload' => $event->payload,
+            ],
+        );
+
+        if (! $row->wasRecentlyCreated) {
+            return false;
+        }
+
+        DB::afterCommit(fn () => $this->deliver($root));
 
         return true;
     }
 
     public function load(string $workspace): LifecycleLog
     {
-        $log = new LifecycleLog;
-        $path = $this->path($workspace);
-        if (! is_file($path)) {
-            return $log;
-        }
-
-        foreach (file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
-            try {
-                $log->recordJson($line);
-            } catch (Throwable) {
-                continue;
-            }
+        $root = (new Workspace($workspace))->path;
+        $log = LifecycleLog::fromText($this->text($root));
+        foreach ($this->recorded($root) as $event) {
+            $log->record($event);
         }
 
         return $log;
     }
 
-    private function write(string $workspace, LifecycleEvent $event): void
+    public function hasFile(string $workspace): bool
+    {
+        return is_file($this->path($workspace));
+    }
+
+    private function deliver(string $workspace): void
     {
         $root = (new Workspace($workspace))->path;
         $path = Directory::molly($root, 'lifecycle.jsonl');
         Directory::ensure(dirname($path), 0700);
+
         $mask = umask(0077);
+        [$file, $reason] = Directory::attempt(fn () => fopen($path, 'a+'));
+        umask($mask);
+
+        if ($file === false) {
+            throw $this->unwritable($path, $reason);
+        }
+
         try {
-            if (file_put_contents($path, $event->toJson()."\n", FILE_APPEND | LOCK_EX) === false) {
-                throw new \RuntimeException('LIFECYCLE_UNWRITABLE: Molly could not record the lifecycle event.');
+            flock($file, LOCK_EX);
+            $missing = LifecycleLog::missingFrom(
+                (string) stream_get_contents($file, offset: 0),
+                $this->recorded($root),
+            );
+            [$written, $reason] = Directory::attempt(fn () => fwrite($file, $missing));
+            if ($written !== strlen($missing)) {
+                throw $this->unwritable($path, $reason);
             }
         } finally {
-            umask($mask);
+            fclose($file);
         }
+    }
+
+    /** @return Collection<int, LifecycleEvent> */
+    private function recorded(string $root): Collection
+    {
+        return LifecycleEventRow::where('workspace', $root)
+            ->orderBy('sequence')
+            ->get()
+            ->map(fn (LifecycleEventRow $row): LifecycleEvent => $row->event())
+            ->toBase();
+    }
+
+    private function text(string $root): string
+    {
+        if (! $this->hasFile($root)) {
+            return '';
+        }
+
+        return file_get_contents($this->path($root));
     }
 
     private function path(string $workspace): string
     {
-        return (new Workspace($workspace))->path.'/.molly/lifecycle.jsonl';
+        return rtrim($workspace, '/').'/.molly/lifecycle.jsonl';
+    }
+
+    private function unwritable(string $path, string $reason): RuntimeException
+    {
+        $reason = $reason === '' ? 'the disk accepted only part of it' : $reason;
+
+        return new RuntimeException(
+            'LIFECYCLE_UNWRITABLE: Molly saved the event but could not write it to '.$path.' ('.$reason.'). Check free disk space and that the file is writable. The next event Molly records writes it too.'
+        );
     }
 }
