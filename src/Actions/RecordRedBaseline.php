@@ -102,7 +102,7 @@ class RecordRedBaseline
         'WithoutMiddleware' => 'Illuminate\\Foundation\\Testing\\WithoutMiddleware',
     ];
 
-    public function __construct(private VerifyChanges $verify, private ComposerLock $lock = new ComposerLock) {}
+    public function __construct(private VerifyChanges $verify, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig, private ComposerLock $lock = new ComposerLock) {}
 
     /** @return array<string, mixed> */
     public function handle(Task $task): array
@@ -121,7 +121,8 @@ class RecordRedBaseline
         try {
             $workspace = new Workspace($task->workspace);
             $evidence = storage_path('molly/red-baselines/'.$task->id.'/'.now()->format('Ymd\THis').'-'.bin2hex(random_bytes(4)));
-            $verification = $workspace->exclusively(fn (): array => $this->verify->handle($workspace->path, $task->test_path, $evidence));
+            $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides());
+            $verification = $workspace->exclusively(fn (): array => $this->verify->handle($workspace->path, $task->test_path, $evidence, $settings));
             $baseline = [
                 ...$this->classify($verification, $workspace->path, $task->test_path),
                 'tests' => $verification['tests'] ?? 0,

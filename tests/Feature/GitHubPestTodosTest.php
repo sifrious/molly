@@ -186,7 +186,7 @@ it('returns the same task when the issue is imported again', function () {
 it('never counts the generated todos as passing tests', function () {
     File::put($this->workspace.'/tests/Feature/ReadyTest.php', todoFixture('ReadyTest.todo.php'));
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/Feature/ReadyTest.php', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/Feature/ReadyTest.php', $this->workspace.'/evidence', runSettings());
 
     expect($result['status'])->toBe('failed', $result['output'])
         ->and($result['reason'])->toBe('tests_skipped_or_incomplete')
@@ -196,7 +196,7 @@ it('never counts the generated todos as passing tests', function () {
 it('fails verification while any todo remains beside passing tests', function () {
     File::put($this->workspace.'/tests/Feature/ReadyTest.php', "<?php\n\nit('criterion 1: passes', fn () => expect(1 + 1)->toBe(2));\nit('criterion 2: not written yet')->todo();\n");
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/Feature/ReadyTest.php', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/Feature/ReadyTest.php', $this->workspace.'/evidence', runSettings());
 
     expect($result['status'])->toBe('failed', $result['output'])
         ->and($result['reason'])->toBe('tests_skipped_or_incomplete');

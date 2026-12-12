@@ -260,6 +260,13 @@ The `blob` check hashes the exact bytes of `catalogue.json`, so reformatting the
 
 `plan.json` selects typed `Sifrious\Molly\Seams\StepHandler` implementations by name, with schema-validated arguments and dependencies on earlier steps. Register additional names in `molly-seams.handlers`; Laravel's container resolves their dependencies. The built-in step names and order cannot be replaced or omitted. Handlers receive the frozen revision, saved attempt and owned evidence directory, and return a `StepResult`.
 
+The attempt's `effective_config` holds the settings of the step, with a Pest limit of at most a third of `molly-seams.step_timeout`. A handler that runs Pest through `Sifrious\Molly\Actions\VerifyChanges` passes them on as the last argument:
+
+```php
+$settings = RunSettings::fromEffectiveConfig($attempt->effective_config);
+$result = $this->verify->handle($workspace, $testPath, $evidenceDirectory, $settings);
+```
+
 Handler registration is trusted application PHP. Do not expose it as client input. Markdown and JSON cannot register PHP classes or arbitrary shell commands. Approval and required/advisory policies remain in the existing `molly.verification.seam_<step>` and `molly.verification_actions.seam_<step>` configuration, frozen when the revision is created. Pack edits do not change them.
 
 Attempts append lifecycle events with actor, correlation and causation IDs. They record expected and observed results, command arguments, exit codes, duration and sanitized artifacts under `.molly/receipts/<run-id>/`. Retries link to earlier attempts. Missing or modified artifacts block further execution and completion. The final seam acknowledgement concerns evidence in one workspace; it does not replace the separately approved Bloom workspace handoff.

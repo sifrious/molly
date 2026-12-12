@@ -40,7 +40,7 @@ PHPTEST);
     app()->useEnvironmentPath($directory.'/host')->loadEnvironmentFrom('.env');
 
     try {
-        $result = app(VerifyChanges::class)->handle($directory.'/workspace', 'tests/EnvironmentTest.php', $directory.'/evidence');
+        $result = app(VerifyChanges::class)->handle($directory.'/workspace', 'tests/EnvironmentTest.php', $directory.'/evidence', runSettings());
 
         expect($result['status'])->toBe('passed', $result['output']);
         expect($result['assertions'])->toBe(4);

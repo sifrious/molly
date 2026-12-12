@@ -9,6 +9,7 @@ use Dotenv\Dotenv;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Process;
 use Sifrious\Molly\Execution\Sandbox;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 class VerifyChanges
@@ -18,7 +19,7 @@ class VerifyChanges
     /**
      * @return array{status: string, tests: int, assertions: int, failures: int, errors: int, skipped: int, output: string, command: list<string>, reason?: string, junit?: string}
      */
-    public function handle(string $workspace, string $testPath, string $evidenceDirectory): array
+    public function handle(string $workspace, string $testPath, string $evidenceDirectory, RunSettings $settings): array
     {
         $junit = rtrim($evidenceDirectory, '/').'/pest-'.bin2hex(random_bytes(12)).'.xml';
         $command = [PHP_BINARY, $workspace.'/vendor/bin/pest', '--colors=never', '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky', '--fail-on-warning', '--log-junit', $junit, $testPath];
@@ -33,7 +34,7 @@ class VerifyChanges
         }
 
         $started = hrtime(true);
-        $execution = $this->executePestProcess($workspace, $command, $evidenceDirectory);
+        $execution = $this->executePestProcess($workspace, $command, $evidenceDirectory, $settings->testTimeoutSeconds);
         $report = [...$report, 'exit_code' => $execution['exit_code'] ?? null,
             'stdout' => $execution['stdout'] ?? '', 'stderr' => $execution['stderr'] ?? '',
             'duration_ms' => (hrtime(true) - $started) / 1_000_000];
@@ -64,10 +65,10 @@ class VerifyChanges
      * @param  list<string>  $command
      * @return array{output: string, successful: bool, reason?: string}
      */
-    private function executePestProcess(string $workspace, array $command, string $evidenceDirectory): array
+    private function executePestProcess(string $workspace, array $command, string $evidenceDirectory, mixed $testTimeoutSeconds): array
     {
         try {
-            $timeout = max(1, min(3600, (int) config('molly.test_timeout', 120)));
+            $timeout = max(1, min(3600, (int) $testTimeoutSeconds));
             $env = $this->workspaceEnvironment();
             if ($this->sandbox->available() && ! $this->sandbox->allowUnsafe()) {
                 $sandboxed = $this->sandbox->run(

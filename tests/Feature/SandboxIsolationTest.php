@@ -81,6 +81,7 @@ PHP);
         $this->root.'/workspace',
         'tests/GreetingTest.php',
         $this->root.'/evidence',
+        runSettings(),
     );
 
     expect($result['status'])->toBe('passed', json_encode(array_intersect_key($result, array_flip(['status', 'reason', 'output', 'error', 'exit_code'])), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES))
