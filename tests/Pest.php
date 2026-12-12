@@ -533,10 +533,16 @@ function orbExecutionState(string $root): array
     ];
 }
 
-/** @return list<array{pid: int, model: string, agent: string, at: float}> each writer call the fixture recorded */
+/** @return list<array{pid: int, model: string, configured_model: string, at: float}> each call of one fake agent the fixture recorded */
+function orbModelCalls(string $root, string $file): array
+{
+    return is_file($root.'/'.$file)
+        ? array_map(fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), file($root.'/'.$file, FILE_IGNORE_NEW_LINES))
+        : [];
+}
+
+/** @return list<array{pid: int, model: string, configured_model: string, at: float}> each writer call the fixture recorded */
 function orbGenerationCalls(string $root): array
 {
-    return is_file($root.'/generation-calls')
-        ? array_map(fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), file($root.'/generation-calls', FILE_IGNORE_NEW_LINES))
-        : [];
+    return orbModelCalls($root, 'generation-calls');
 }

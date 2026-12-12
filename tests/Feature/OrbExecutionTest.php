@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Support\Facades\File;
+use Sifrious\Molly\Settings\MollySettings;
+use Sifrious\Molly\Settings\SettingsStore;
 use Symfony\Component\Process\Process;
 
 /*
@@ -42,6 +44,42 @@ function onlyOrbRun(array $state, string $task): array
 
     return $state['runs'][$task][0];
 }
+
+it('names the same model in the requests, the checks, the stored settings and the report, and never changes the configuration', function (): void {
+    $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one']);
+    // The machine, the application and the Orb each name another model. The Orb runs the task, so its model applies.
+    app(SettingsStore::class)->write(MollySettings::fromArray(['runtime' => ['model' => 'machine-model']]));
+
+    [$exit, $shown] = orbArtisan($root, ['molly:start', 'one', '--orb=big']);
+    $run = onlyOrbRun(orbExecutionState($root), 'one');
+    $writer = orbModelCalls($root, 'generation-calls');
+    $reviewer = orbModelCalls($root, 'review-calls');
+    $runtime = json_decode($run['effective_config'], true)['config']['runtime'];
+
+    expect($exit)->toBe(0, json_encode($shown))
+        ->and([
+            'writer request' => array_column($writer, 'model'),
+            'reviewer request' => array_column($reviewer, 'model'),
+            'parallel review' => array_column($run['report']['branches'], 'model', 'kind')['review'],
+            'model identity' => $run['report']['model_identity']['model'],
+            'stored settings' => $runtime['model'],
+            'report' => $run['report']['model'],
+        ])->toBe([
+            'writer request' => ['gpt-oss:120b-code'],
+            'reviewer request' => ['gpt-oss:120b-code'],
+            'parallel review' => 'gpt-oss:120b-code',
+            'model identity' => 'gpt-oss:120b-code',
+            'stored settings' => 'gpt-oss:120b-code',
+            'report' => 'gpt-oss:120b-code',
+        ])
+        ->and($runtime['agent'])->toBe('ollama')
+        ->and($run['report']['provider'])->toBe('ollama')
+        ->and($run['report']['model_identity']['provider'])->toBe('ollama')
+        // The reviewer ran in a child process of its own, so the parallel checks did run.
+        ->and($reviewer[0]['pid'])->not->toBe($writer[0]['pid'])
+        ->and(array_column([...$writer, ...$reviewer], 'configured_model'))->toBe(['fixture-default-model', 'fixture-default-model'])
+        ->and(file_get_contents($root.'/configured-model-after'))->toBe('fixture-default-model');
+});
 
 it('runs two queued tasks at the same time on two Orbs, each in its own worktree with its own model', function (): void {
     if (PHP_VERSION_ID < 80400) {

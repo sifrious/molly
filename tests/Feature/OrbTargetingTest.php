@@ -449,8 +449,8 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
     $worktree = orbTargetingWorktree('ready');
     $task = orbTargetingTask($worktree, 'ready');
     $seen = [];
-    ChangeWriter::fake(function () use (&$seen): array {
-        $seen[] = [config('molly.agent'), config('molly.model')];
+    ChangeWriter::fake(function (string $prompt, mixed $attachments, mixed $provider, string $model) use (&$seen): array {
+        $seen[] = ['request' => $model, 'configuration' => config('molly.model')];
 
         return ['summary' => 'Add the readiness route.', 'files' => [['path' => 'routes/web.php', 'content' => readyRoute()]]];
     })->preventStrayPrompts();
@@ -465,7 +465,7 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
 
     expect($exit)->toBe(0, json_encode($run['report'] ?? $run))
         ->and($run['status'])->toBe('completed')
-        ->and($seen)->toBe([['ollama', 'gpt-oss:120b-code']])
+        ->and($seen)->toBe([['request' => 'gpt-oss:120b-code', 'configuration' => 'local-test-model']])
         ->and(config('molly.model'))->toBe('local-test-model')
         ->and($target)->toMatchArray([
             'schema' => 'molly.execution_target_snapshot.v1',
