@@ -27,8 +27,8 @@ use serde_json::{Value, json};
 
 use crate::command::Command;
 use crate::durable::Lease;
-use crate::local_url;
 use crate::journal::{Journal, JournalWriteError};
+use crate::local_url;
 
 /// Where and how to post. `Debug` hides the token.
 #[derive(Clone)]
