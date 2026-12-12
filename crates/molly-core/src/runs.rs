@@ -1,5 +1,6 @@
-//! What the dashboard shows about the runs on this machine, read from what each run
-//! persisted.
+//! What the dashboard shows about the runs on this machine, read from each run's journal,
+//! its frozen task and workflow, and its evidence bundle. A run with a damaged journal
+//! is shown as `journal_corrupt` rather than hidden.
 //!
 //! Nothing is invented from agent messages, and nothing is written. The values still hold
 //! local paths and whatever a command printed: the dashboard scrubs them before it shows
@@ -7,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use molly_run::{events, journal, legacy, load_workflow, view, Workflow};
 use serde_json::{Value, json};
 
 use crate::dashboard::Sources;
@@ -57,6 +59,67 @@ fn resolve_run_dir(root: &Path, id: &str) -> Option<PathBuf> {
     None
 }
 
+/// One run's journal entries, event timeline, workflow and damage flag.
+/// `damaged` means the journal could not be trusted, so `entries` and
+/// `timeline` are empty.
+struct Run {
+    entries: Vec<Value>,
+    timeline: Vec<Value>,
+    workflow: Option<Workflow>,
+    damaged: bool,
+}
+
+impl Run {
+    fn status(&self) -> &'static str {
+        if self.damaged {
+            "journal_corrupt"
+        } else {
+            view::status(&self.entries)
+        }
+    }
+}
+
+/// Read a run's journal entries and event timeline, falling back to the legacy record.
+fn read_run(
+    dir: &Path,
+    id: &str,
+    workflow: Option<&Workflow>,
+    pack: Option<&Value>,
+) -> std::io::Result<(Vec<Value>, Vec<Value>)> {
+    if let Some(old_run) = legacy::read(dir, id)? {
+        return Ok((old_run.entries, old_run.timeline));
+    }
+    let entries = journal::read(dir, id)?;
+    let timeline = events::timeline(id, &entries, workflow, pack);
+    Ok((entries, timeline))
+}
+
+/// Load a run from its journal, falling back to the legacy record for old runs.
+///
+/// Returns `None` when the run cannot be read or has nothing in it, and a
+/// damaged run (with no entries) so the dashboard can show the corruption.
+fn load(dir: &Path, id: &str, pack: Option<&Value>) -> Option<Run> {
+    let workflow = std::fs::read(dir.join("workflow.yaml"))
+        .ok()
+        .and_then(|bytes| load_workflow(&bytes).ok());
+    match read_run(dir, id, workflow.as_ref(), pack) {
+        Ok((entries, timeline)) if entries.is_empty() => None,
+        Ok((entries, timeline)) => Some(Run {
+            entries,
+            timeline,
+            workflow,
+            damaged: false,
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Some(Run {
+            entries: Vec::new(),
+            timeline: Vec::new(),
+            workflow,
+            damaged: true,
+        }),
+        Err(_) => None,
+    }
+}
+
 /// Every run under the state root, newest first.
 #[must_use]
 pub fn list_runs(sources: &Sources) -> Vec<Value> {
@@ -70,39 +133,24 @@ pub fn list_runs(sources: &Sources) -> Vec<Value> {
                 return None;
             }
             let dir = real_run_dir(entry.path())?;
-            let state = read_json(&dir.join("run.json"))?;
+            let run = load(&dir, &id, None)?;
+            let result = view::conclusion(&run.entries).unwrap_or(Value::Null);
+            let created_at_ms = run.entries.first().and_then(|entry| entry["at_ms"].as_u64());
+            let updated_at_ms = run.entries.last().and_then(|entry| entry["at_ms"].as_u64());
             Some(json!({
                 "run_id": id,
                 "title": task_title(&dir),
-                "status": state["status"],
-                "concluded": state["concluded"] == true,
-                "verdict": state["result"]["verdict"],
-                "attempts": state["result"]["attempts"],
-                "created_at_ms": state["created_at_ms"],
-                "updated_at_ms": state["updated_at_ms"],
+                "status": run.status(),
+                "concluded": !result.is_null(),
+                "verdict": result["verdict"],
+                "attempts": result["attempts"],
+                "created_at_ms": created_at_ms,
+                "updated_at_ms": updated_at_ms,
             }))
         })
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run["created_at_ms"].as_u64().unwrap_or(0)));
     runs
-}
-
-fn receipts(dir: &Path, prefix: &str) -> Vec<Value> {
-    let mut found: Vec<(String, Value)> = std::fs::read_dir(dir.join("receipts"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let stem = name.strip_suffix(".json")?.to_owned();
-            if !stem.starts_with(prefix) || name.starts_with('.') {
-                return None;
-            }
-            read_json(&entry.path()).map(|value| (stem, value))
-        })
-        .collect();
-    found.sort_by(|left, right| left.0.cmp(&right.0));
-    found.into_iter().map(|(_, value)| value).collect()
 }
 
 fn excerpt(text: &str, limit: usize) -> String {
@@ -141,30 +189,33 @@ fn diff_stats(diff: &str) -> Value {
 #[must_use]
 pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
     let dir = resolve_run_dir(&sources.state, id)?;
-    let state = read_json(&dir.join("run.json"))?;
+    let evidence_dir = sources.evidence.join(id);
+    let pack = read_json(&evidence_dir.join("pack.json"));
+    let run = load(&dir, id, pack.as_ref())?;
     let task = read_json(&dir.join("task.json")).unwrap_or(Value::Null);
-    let checkpoints: Vec<Value> = std::fs::read_to_string(dir.join("checkpoints.jsonl"))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
+    let result = view::conclusion(&run.entries).unwrap_or(Value::Null);
     let event = |name: &str| {
-        checkpoints
+        run.timeline
             .iter()
             .rev()
             .find(|line| line["event"] == name)
             .map(|line| line["data"].clone())
     };
-    let evidence_dir = sources.evidence.join(id);
-    let pack = read_json(&evidence_dir.join("pack.json"));
+    let receipts = view::receipts(&run.entries);
+    let workflow_model = run
+        .workflow
+        .as_ref()
+        .and_then(|workflow| workflow.stage("agent.patch"))
+        .and_then(|stage| stage.model.clone());
 
-    let models: Vec<Value> = receipts(&dir, "model-")
+    let models: Vec<Value> = receipts
         .iter()
-        .map(|receipt| {
+        .filter(|(name, _)| name.starts_with("model-"))
+        .map(|(_, receipt)| {
             json!({
                 "attempt": receipt["attempt"],
                 "stage": receipt["stage"],
-                "model": receipt["model"],
+                "model": workflow_model,
                 "epoch": receipt["epoch"],
                 "prompt_tokens": receipt["prompt_tokens"],
                 "completion_tokens": receipt["completion_tokens"],
@@ -174,13 +225,17 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
             })
         })
         .collect();
-    let interrupted: Vec<Value> = receipts(&dir, "interrupted-")
+    let interrupted: Vec<Value> = receipts
         .iter()
-        .map(|receipt| json!({"attempt": receipt["attempt"], "epoch": receipt["epoch"], "note": receipt["note"]}))
+        .filter(|(name, _)| name.starts_with("interrupted-"))
+        .map(|(_, receipt)| {
+            json!({"attempt": receipt["attempt"], "epoch": receipt["epoch"], "note": receipt["note"]})
+        })
         .collect();
-    let verifications: Vec<Value> = receipts(&dir, "verify-")
+    let verifications: Vec<Value> = receipts
         .iter()
-        .map(|receipt| {
+        .filter(|(name, _)| name.starts_with("verify-"))
+        .map(|(_, receipt)| {
             let diff = receipt["diff"].as_str().unwrap_or_default();
             let verdict = &receipt["verdict"];
             json!({
@@ -198,17 +253,19 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
         })
         .collect();
 
-    let first_ms = checkpoints
+    let first_ms = run
+        .timeline
         .first()
         .and_then(|line| line["at_ms"].as_u64())
         .unwrap_or(0);
-    let timeline: Vec<Value> = checkpoints
+    let timeline: Vec<Value> = run
+        .timeline
         .iter()
         .map(|line| {
             json!({
                 "seq": line["seq"],
                 "epoch": line["epoch"],
-                "t_ms": line["at_ms"].as_u64().map_or(line["ms"].clone(), |at| json!(at.saturating_sub(first_ms))),
+                "t_ms": line["at_ms"].as_u64().map(|at| at.saturating_sub(first_ms)),
                 "event": line["event"],
             })
         })
@@ -221,21 +278,20 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
         .map(|(sha, file)| json!({"file": file, "sha256": sha}))
         .collect();
 
-    let started = event("run.started").unwrap_or(Value::Null);
     let view = json!({
         "run_id": id,
-        "status": state["status"],
-        "concluded": state["concluded"] == true,
+        "status": run.status(),
+        "concluded": !result.is_null(),
         "result": {
-            "verdict": state["result"]["verdict"],
-            "attempts": state["result"]["attempts"],
-            "failed_attempts": state["result"]["failed_attempts"],
-            "model_requests": state["result"]["model_requests"],
-            "prompt_tokens": state["result"]["prompt_tokens"],
-            "completion_tokens": state["result"]["completion_tokens"],
-            "wall_ms": state["result"]["wall_ms"],
-            "epoch": state["result"]["epoch"],
-            "resumed": state["result"]["resumed"],
+            "verdict": result["verdict"],
+            "attempts": result["attempts"],
+            "failed_attempts": result["failed_attempts"],
+            "model_requests": result["model_requests"],
+            "prompt_tokens": result["prompt_tokens"],
+            "completion_tokens": result["completion_tokens"],
+            "wall_ms": result["wall_ms"],
+            "epoch": result["epoch"],
+            "resumed": result["resumed"],
         },
         "stages": {
             "task": {
@@ -246,8 +302,8 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
                 "authorized_files": task["authorized_files"],
                 "protected": task["protected"],
                 "verification": task["verification"],
-                "workflow": started["workflow"],
-                "base": state["base"],
+                "workflow": run.workflow.as_ref().map(|workflow| workflow.name.as_str()),
+                "base": view::base(&run.entries).map(|(revision, _)| revision),
             },
             "retrieval": {
                 "packed": event("context.packed"),
