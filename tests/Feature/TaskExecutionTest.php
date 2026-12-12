@@ -18,6 +18,7 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\RunStopped;
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-execution-'.Str::uuid();
@@ -82,6 +83,18 @@ it('never calls a task completed whose completion could not be recorded', functi
     expect($task->fresh()->only(['status', 'worker_id', 'lease_expires_at']))->toBe(['status' => 'failed', 'worker_id' => null, 'lease_expires_at' => null])
         ->and($log->latestOf($task->id, LifecycleEventType::ApprovalRequested))->toBeNull()
         ->and(last($log->events($task->id))->type())->toBe(LifecycleEventType::Failed);
+});
+
+it('keeps the result of a run that stopped without a saved stop request', function () {
+    $task = savedExecutionTask();
+    test()->mock(MeasureComplexity::class)->shouldReceive('handle')->andThrow(new RunStopped('RUN_STOPPED: The run stopped at a step.'));
+
+    $run = app(StartTask::class)->handle($task->id);
+
+    $events = app(RecordLifecycleEvent::class)->load($this->workspace)->events($task->id);
+    expect($run->status)->toBe('stopped')
+        ->and($task->fresh()->only(['status', 'stop_requested_at', 'worker_id']))->toBe(['status' => 'stopped', 'stop_requested_at' => null, 'worker_id' => null])
+        ->and([last($events)->type(), last($events)->runId])->toBe([LifecycleEventType::Stopped, $run->id]);
 });
 
 it('keeps failed run evidence when a later retry passes', function () {
