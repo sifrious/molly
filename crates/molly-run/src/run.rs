@@ -9,7 +9,7 @@ use molly_verify::{git, sha256_hex};
 use serde_json::{Value, json};
 
 use crate::command::Command as Step;
-use crate::durable::{self, Lease, Previous, now_ms};
+use crate::durable::{self, Lease, Previous, elapsed_ms, now_ms};
 use crate::journal::{self, Journal};
 use crate::model::ollama;
 use crate::prompt::{NO_CODE_BLOCK, extract_code, prompt};
@@ -569,10 +569,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
 /// may not exist yet (the default `--state` is `.molly/runs`).
 fn absolute_from_cwd(path: &Path, what: &str) -> Result<PathBuf, RunError> {
     std::path::absolute(path).map_err(|error| RunError::Io(format!("{what}: {error}")))
-}
-
-fn elapsed_ms(since: Instant) -> u64 {
-    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Write `bundle.sha256`: one line per evidence file, sorted, in `sha256sum` format.

@@ -32,6 +32,8 @@ mod replay;
 pub mod reply;
 mod run;
 pub mod runid;
+#[cfg(test)]
+mod testing;
 pub mod tracker;
 pub mod view;
 pub mod workflow;
