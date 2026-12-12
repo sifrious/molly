@@ -1,12 +1,15 @@
 <?php
 
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Actions\RecordPullRequestOpened;
 use Sifrious\Molly\Actions\RecordRedBaseline;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Task;
@@ -160,6 +163,32 @@ it('writes before it reads, because SQLite refuses a write in a transaction that
 
     expect($statements)->toBe(['update', 'select', 'update'])->and($task->fresh()->only(['nickname', 'source']))->toBe(['nickname' => 'renamed', 'source' => ['repository' => 'sifrious/molly', 'issue_number' => 42, 'note' => 'saved']]);
 });
+
+it('keeps what another process saved after a command read the task', function (Closure $command, string $key, array $attributes = []): void {
+    fakeGitHubComment();
+    $task = approvedSourceTask($attributes);
+    $first = [];
+    noteAfterTheNextRead($task);
+    Event::listen(function (TransactionBeginning $event) use (&$first): void {
+        if ($event->connection->transactionLevel() === 1) {
+            $first[] = null;
+        }
+    });
+    DB::listen(function (QueryExecuted $query) use (&$first): void {
+        if ($first !== [] && end($first) === null && $query->connection->transactionLevel() > 0) {
+            $first[array_key_last($first)] = strtok($query->sql, ' ');
+        }
+    });
+
+    $command($task);
+
+    expect($task->fresh()->source)->toHaveKeys(['repository', 'issue_number', $key])
+        ->and($task->fresh()->source['note'] ?? null)->toBe('saved meanwhile')
+        // A transaction of the command that reads first can fail at once when another process writes.
+        ->and(array_values(array_unique($first)))->toBe(['update']);
+})->with([
+    'a pull request' => [fn (Task $task) => app(RecordPullRequestOpened::class)->handle($task->id, true, 'https://github.com/sifrious/molly/pull/12'), 'linked_pr'],
+]);
 
 it('undoes the change with the transaction it is made in', function (): void {
     $task = sourceTask();

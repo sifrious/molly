@@ -48,7 +48,7 @@ class RecordPullRequestOpened
         }
 
         DB::transaction(function () use ($task, $run, $parsed): void {
-            $task->update(['source' => [...($task->source ?? []), 'linked_pr' => [...$parsed, 'recorded_at' => now()->toIso8601String()]]]);
+            $task->changeSource(fn (array $source): array => [...$source, 'linked_pr' => [...$parsed, 'recorded_at' => now()->toIso8601String()]]);
             $this->lifecycle->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, $run?->id, [...$parsed, 'opened' => false]);
         });
 
