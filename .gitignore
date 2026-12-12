@@ -27,3 +27,6 @@ bloom-plugin/Surfaces/.swiftpm/
 /scripts/linear/*.local.json
 __pycache__/
 *.pyc
+
+# Molly UI build dependencies
+/node_modules/
