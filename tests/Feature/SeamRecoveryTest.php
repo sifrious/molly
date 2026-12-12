@@ -1,6 +1,8 @@
 <?php
 
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CancelSeamRun;
 use Sifrious\Molly\Actions\CreatePlan;
@@ -14,10 +16,13 @@ use Sifrious\Molly\Actions\RecordSeamEvent;
 use Sifrious\Molly\Actions\RequestSeamStep;
 use Sifrious\Molly\Actions\WriteSeamTests;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Jobs\RunSeamStep;
 use Sifrious\Molly\Models\LifecycleEventRow;
+use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Seams\InstructionPacks;
 use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Seams\WorkspaceEvidence;
+use Sifrious\Molly\Workspace;
 
 require_once __DIR__.'/../Support/SeamFixtures.php';
 
@@ -30,6 +35,14 @@ beforeEach(function () {
 
 afterEach(fn () => File::deleteDirectory($this->seamWorkspace));
 
+/** Request a step of the test's revision for a queue worker. */
+function queueSeamStep(string $requestKey, string $step = 'harness'): Run
+{
+    config(['queue.default' => 'database', 'queue.connections.database.retry_after' => 3700]);
+
+    return app(RequestSeamStep::class)->handle(test()->revision->id, test()->revision->digest, $step, $requestKey);
+}
+
 it('deduplicates queued requests and cancels before execution without advancing', function () {
     $request = app(RequestSeamStep::class);
     $run = $request->handle($this->revision->id, $this->revision->digest, 'harness', 'same-request', queued: false);
@@ -39,6 +52,56 @@ it('deduplicates queued requests and cancels before execution without advancing'
     $result = app(ExecuteSeamStep::class)->handle($run->id);
     expect($result->report['step_result']['error']['code'])->toBe('PROCESS_CANCELLED')
         ->and($this->revision->fresh()->status)->toBe('cancelled')->and($this->revision->fresh()->cursor)->toBe(0);
+});
+
+it('queues a saved attempt once when the event file cannot be written, and still reports the file', function () {
+    skipWhenRootIgnoresPermissions();
+    Queue::fake();
+    chmod($this->seamWorkspace.'/.molly/lifecycle.jsonl', 0400);
+
+    expect(fn () => queueSeamStep('read-only-file'))->toThrow(RuntimeException::class, 'LIFECYCLE_UNWRITABLE:');
+
+    $attempt = Run::findOrFail($this->revision->fresh()->active_run_id);
+    expect($attempt->status)->toBe('queued')->and($attempt->report['seam']['request_key'])->toBe('read-only-file');
+    Queue::assertPushed(RunSeamStep::class, 1);
+    Queue::assertPushed(fn (RunSeamStep $job): bool => $job->runId === $attempt->id);
+});
+
+it('gives the workspace back before it queues an attempt, so a worker that starts at once can take it', function (int $mode) {
+    skipWhenRootIgnoresPermissions();
+    chmod($this->seamWorkspace.'/.molly/lifecycle.jsonl', $mode);
+    $taken = [];
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andReturnUsing(function (RunSeamStep $job) use (&$taken): void {
+        $taken[] = (new Workspace($this->seamWorkspace))->exclusively(fn (): string => $job->runId);
+    });
+
+    rescue(fn () => queueSeamStep('fast-worker'), report: false);
+
+    expect($taken)->toBe([$this->revision->fresh()->active_run_id]);
+})->with(['the event file can be written' => 0600, 'the event file cannot be written' => 0400]);
+
+it('queues nothing for a request that was rolled back', function () {
+    Queue::fake();
+    $runs = Run::count();
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => queueSeamStep('rolled-back'))->toThrow(SeamError::class, 'EVENT_PERSIST_FAILED');
+
+    expect(Run::count())->toBe($runs)->and($this->revision->fresh()->active_run_id)->toBeNull();
+    Queue::assertNothingPushed();
+});
+
+it('queues a repeated request key again only while its attempt waits for a worker', function () {
+    Queue::fake();
+    $attempt = queueSeamStep('repeated');
+    expect(queueSeamStep('repeated')->id)->toBe($attempt->id);
+    Queue::assertPushed(RunSeamStep::class, 2);
+
+    expect(fn () => queueSeamStep('repeated', 'pre'))->toThrow(SeamError::class, 'INPUT_INVALID')
+        ->and(fn () => queueSeamStep('another'))->toThrow(SeamError::class, 'RUN_ALREADY_ACTIVE');
+    $attempt->update(['status' => 'running']);
+    expect(queueSeamStep('repeated')->id)->toBe($attempt->id);
+    Queue::assertPushed(RunSeamStep::class, 2);
 });
 
 it('records interrupted attempts and permits a linked retry without rerunning the old request', function () {

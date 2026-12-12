@@ -26,7 +26,8 @@ final class RequestSeamStep
         }
         $revision = SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'No saved seam revision has this ID.', $id);
         $workspace = new Workspace($revision->snapshot['workspace']);
-        $attempt = $workspace->exclusively(fn (): Run => DB::transaction(function () use ($revision, $digest, $stepId, $requestKey, $actor): Run {
+        $attempt = null;
+        $request = function () use ($revision, $digest, $stepId, $requestKey, $actor, &$attempt): Run {
             $revision->refresh();
             if ($revision->task_id === null || ! hash_equals($revision->digest, $digest)) {
                 throw new SeamError('PLAN_STEP_NOT_ALLOWED', 'Write the reviewed tests before advancing this exact revision.', $revision->id);
@@ -37,7 +38,7 @@ final class RequestSeamStep
                     throw new SeamError('INPUT_INVALID', 'A request key cannot identify two different transitions.', $requestKey);
                 }
 
-                return $existing;
+                return $attempt = $existing;
             }
             $this->guard->handle($revision);
             if ($revision->active_run_id !== null) {
@@ -70,11 +71,16 @@ final class RequestSeamStep
             $this->events->handle($revision, $attempt, LifecycleEventType::CommandRequested);
 
             return $attempt;
-        }));
-        if ($queued && $attempt->status === 'queued') {
-            RunSeamStep::dispatch($attempt->id);
-        }
+        };
 
-        return $attempt;
+        try {
+            return $workspace->exclusively(fn (): Run => DB::transaction($request));
+        } finally {
+            // The attempt can be saved although its event did not reach the file. A rolled-back attempt
+            // has no row. The worker needs the workspace, so the job waits until this request has left it.
+            if ($queued && $attempt?->fresh()?->status === 'queued') {
+                RunSeamStep::dispatch($attempt->id);
+            }
+        }
     }
 }
