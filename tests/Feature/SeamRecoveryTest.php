@@ -67,6 +67,7 @@ it('deduplicates queued requests and cancels before execution without advancing'
     expect(app(CancelSeamRun::class)->handle($this->revision->id)['status'])->toBe('cancelling');
     $result = app(ExecuteSeamStep::class)->handle($run->id);
     expect($result->report['step_result']['error']['code'])->toBe('PROCESS_CANCELLED')
+        ->and($result->report['step_result']['error']['message'])->toContain('before this step ran')
         ->and(seamProgress()->status)->toBe('cancelled')->and(seamProgress()->cursor)->toBe(0);
 });
 
