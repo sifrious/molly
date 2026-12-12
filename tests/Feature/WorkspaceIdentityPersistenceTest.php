@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 
@@ -37,4 +38,10 @@ it('does not fabricate identity ids from the absolute path string', function () 
         ->and($task->repository_id)->not->toBe($workspace);
 
     File::deleteDirectory($workspace);
+});
+
+it('saves nothing about the identity that other columns already say', function () {
+    $columns = fn (string $table): array => array_values(array_intersect(['identity_status', 'parent_run_id'], Schema::getColumnListing($table)));
+
+    expect($columns('molly_tasks'))->toBe([])->and($columns('molly_runs'))->toBe([]);
 });
