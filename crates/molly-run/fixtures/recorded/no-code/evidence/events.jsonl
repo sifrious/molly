@@ -1,0 +1,14 @@
+{"seq":0,"epoch":1,"at_ms":1797093850940,"event":"lease.acquired","data":{"lease_id":"lease:no-code:1","epoch":1,"holder":{"pid":23161,"node":"local"},"ttl_ms":30000}}
+{"seq":1,"epoch":1,"at_ms":1797093850944,"event":"run.started","data":{"run_id":"no-code","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165"}}
+{"seq":2,"epoch":1,"at_ms":1797093851008,"event":"base.frozen","data":{"base":"d875810ff0304f511e9cf88a3e40f3e147f0d8f7"}}
+{"seq":3,"epoch":1,"at_ms":1797093851040,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1797093851040,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1797093851040,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1797093851040,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":0,"keep_alive":-1}}
+{"seq":7,"epoch":1,"at_ms":1797093851045,"event":"model.requested","data":{"attempt":1,"key":"8eaa2854bef37c756f86434c6d3436b3b8e43643f18c0f85fb384ed29de05dd9"}}
+{"seq":8,"epoch":1,"at_ms":1797093851050,"event":"model.receipt","data":{"attempt":1,"key":"8eaa2854bef37c756f86434c6d3436b3b8e43643f18c0f85fb384ed29de05dd9"}}
+{"seq":9,"epoch":1,"at_ms":1797093851050,"event":"model.invalid_output","data":{"attempt":1}}
+{"seq":10,"epoch":1,"at_ms":1797093851055,"event":"model.requested","data":{"attempt":2,"key":"dcdfb4a277ff5188928c986b03f428bfb9fd8616c2a471c5c4213fe71b517841"}}
+{"seq":11,"epoch":1,"at_ms":1797093851060,"event":"model.receipt","data":{"attempt":2,"key":"dcdfb4a277ff5188928c986b03f428bfb9fd8616c2a471c5c4213fe71b517841"}}
+{"seq":12,"epoch":1,"at_ms":1797093851060,"event":"model.invalid_output","data":{"attempt":2}}
+{"seq":13,"epoch":1,"at_ms":1797093851070,"event":"run.concluded","data":{"outcome":"NOT_RUN","attempts":2,"failed_attempts":2,"prompt_tokens":200,"completion_tokens":20,"wall_ms":139,"epoch":1,"finalized":false}}

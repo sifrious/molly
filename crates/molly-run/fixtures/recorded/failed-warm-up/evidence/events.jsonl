@@ -1,0 +1,8 @@
+{"seq":0,"epoch":1,"at_ms":1797093853156,"event":"lease.acquired","data":{"lease_id":"lease:failed-warm-up:1","epoch":1,"holder":{"pid":23850,"node":"local"},"ttl_ms":30000}}
+{"seq":1,"epoch":1,"at_ms":1797093853163,"event":"run.started","data":{"run_id":"failed-warm-up","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165"}}
+{"seq":2,"epoch":1,"at_ms":1797093853234,"event":"base.frozen","data":{"base":"d875810ff0304f511e9cf88a3e40f3e147f0d8f7"}}
+{"seq":3,"epoch":1,"at_ms":1797093853274,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1797093853274,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1797093853274,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1797093853274,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":false,"request_ms":0,"keep_alive":-1,"error":"model `nemotron-3.5-super:120b-a12b-nvfp4` is not installed in Ollama (status code 404); run `ollama pull nemotron-3.5-super:120b-a12b-nvfp4`"}}
+{"seq":7,"epoch":1,"at_ms":1797093853284,"event":"run.concluded","data":{"outcome":"NOT_RUN","attempts":0,"failed_attempts":0,"prompt_tokens":0,"completion_tokens":0,"wall_ms":136,"epoch":1,"finalized":false}}

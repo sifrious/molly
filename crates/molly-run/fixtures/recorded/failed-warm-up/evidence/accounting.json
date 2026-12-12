@@ -1,0 +1,16 @@
+{
+  "outcome": "NOT_RUN",
+  "attempts": [],
+  "totals": {
+    "model_requests": 0,
+    "failed_attempts": 0,
+    "invalid_outputs": 0,
+    "interrupted_requests": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "model_ns": 0,
+    "wall_ms_this_epoch": 136,
+    "epochs": 1
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

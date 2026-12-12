@@ -1,0 +1,15 @@
+{
+  "run": "run:lost-request",
+  "attempt": "attempt:lost-request:1",
+  "lease": {
+    "lease_id": "lease:lost-request:2",
+    "epoch": 2,
+    "holder": {
+      "pid": 23615,
+      "node": "local"
+    },
+    "ttl_ms": 30000
+  },
+  "base": "d875810ff0304f511e9cf88a3e40f3e147f0d8f7",
+  "epochs": 2
+}
