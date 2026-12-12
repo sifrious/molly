@@ -87,15 +87,17 @@ final class ProjectSeamGraph
         if ($valid && $snapshot['workspace'] !== $workspace) {
             throw new SeamError('WORKSPACE_MISMATCH', 'This revision belongs to another workspace. Pass its workspace or choose a revision from this one.', 'workspace');
         }
-        $results = is_array($revision->results) ? $revision->results : [];
-        $input = ['row' => ['id' => $revision->id, 'number' => $revision->number, 'digest' => $revision->digest, 'status' => $revision->status,
+        // Without a verified snapshot the steps are unknown, so the status is unknown too. The results come from the attempts.
+        $progress = $revision->progress($valid ? $snapshot['pack']['plan']['steps'] : []);
+        $results = $progress->results;
+        $input = ['row' => ['id' => $revision->id, 'number' => $revision->number, 'digest' => $revision->digest, 'status' => $valid ? $progress->status : null,
             'plan_id' => $revision->plan_id, 'task_id' => $revision->task_id, 'seam_id' => $revision->seam_id],
             'results' => $results, 'results_sha256' => hash('sha256', $this->files->canonical($results)),
             'attempts' => $this->attempts($revision), 'attempts_total' => $revision->task?->runs()->count() ?? 0, 'inspection' => null];
         if (! $valid) {
             return $input;
         }
-        $inspection = $this->inspect->inspect($revision);
+        $inspection = $this->inspect->inspect($revision, $progress);
         $input['inspection'] = ['completed' => $inspection['completed'], 'blockers' => $inspection['blockers'], 'allowed_actions' => $inspection['allowed_actions'],
             'next_step' => $inspection['next_step']['id'] ?? null, 'guard_error' => $inspection['guard_error'], 'candidate' => $inspection['candidate']];
         $contract = $snapshot['preview']['contract'];

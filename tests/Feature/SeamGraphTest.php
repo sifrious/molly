@@ -237,7 +237,7 @@ it('links executed command evidence, source spans and Tarpit findings, then mark
     expect(seamGraphMcp(['workspace' => $this->seamWorkspace, 'revision' => $revision->id]))
         ->toBe(seamGraphCli(['--workspace' => $this->seamWorkspace, '--revision' => $revision->id]));
 
-    $artifact = $revision->fresh()->results['harness']['artifacts'][0]['path'];
+    $artifact = $revision->progress()->results['harness']['artifacts'][0]['path'];
     $bytes = File::get($artifact);
     File::put($artifact, $bytes.' ');
     $corrupt = seamGraph($this->seamWorkspace, $revision->id);
@@ -291,7 +291,8 @@ it('rejects a revision snapshot that no longer matches its digest without projec
 
     expect($graph['freshness'])->toMatchArray(['status' => 'stale', 'reason' => 'SNAPSHOT_DIGEST_MISMATCH'])
         ->and($graph['coverage']['revision'])->toMatchArray(['snapshot' => 'rejected', 'steps' => 0])
-        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata']['snapshot'])->toBe('rejected')
+        // The steps are in the snapshot, so a rejected one cannot say whether the plan is ready or completed.
+        ->and(seamGraphNode($graph, 'revision', $revision->id)['metadata'])->toMatchArray(['snapshot' => 'rejected', 'status' => null, 'completed' => null])
         ->and(array_filter($graph['nodes'], fn (array $node): bool => in_array($node['type'], ['file', 'symbol', 'case', 'plan_step'], true)))->toBe([]);
 });
 
@@ -371,8 +372,10 @@ it('marks a symlinked artifact unverified instead of refusing the graph', functi
     File::ensureDirectoryExists($workspace.'/.molly/evidence');
     File::put($workspace.'/.molly/evidence/real.txt', 'evidence');
     symlink($workspace.'/.molly/evidence/real.txt', $workspace.'/.molly/evidence/link.txt');
-    DB::table('molly_seam_revisions')->where('id', $revision->id)->update(['results' => json_encode(['harness' => ['state' => 'FAIL',
-        'artifacts' => [['path' => $workspace.'/.molly/evidence/link.txt', 'sha256' => hash('sha256', 'evidence')]]]])]);
+    $revision = app(WriteSeamTests::class)->handle($revision->id, $revision->digest);
+    Run::create(['task_id' => $revision->task_id, 'prompt' => 'Verify.', 'workspace' => $workspace, 'status' => 'failed', 'report' => [
+        'seam' => ['step_id' => 'harness', 'artifacts' => [['path' => $workspace.'/.molly/evidence/link.txt', 'sha256' => hash('sha256', 'evidence')]]],
+        'step_result' => ['state' => 'FAIL']]]);
 
     expect(seamGraphNode(seamGraph($this->seamWorkspace, $revision->id), 'plan_step', $revision->id.':harness')['metadata'])
         ->toMatchArray(['state' => 'FAIL', 'artifacts_verified' => false, 'current' => false]);

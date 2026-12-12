@@ -7,6 +7,7 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Seams\InstructionPacks;
 use Sifrious\Molly\Seams\PackFiles;
 use Sifrious\Molly\Seams\SeamError;
+use Sifrious\Molly\Seams\SeamProgress;
 use Sifrious\Molly\Seams\WorkspaceEvidence;
 use Sifrious\Molly\Workspace;
 
@@ -14,9 +15,11 @@ final class GuardSeamRevision
 {
     public function __construct(private InstructionPacks $packs, private PackFiles $files, private WorkspaceEvidence $identity) {}
 
-    public function handle(SeamRevision $revision, bool $requireTest = true): array
+    /** @param  ?SeamProgress  $progress  where the plan stands, when the caller has it already */
+    public function handle(SeamRevision $revision, bool $requireTest = true, ?SeamProgress $progress = null): array
     {
-        if (in_array($revision->status, ['superseded', 'cancelled'], true)) {
+        $progress ??= $revision->progress();
+        if (in_array($progress->status, ['superseded', 'cancelled'], true)) {
             throw new SeamError('PLAN_REVISION_STALE', 'This revision no longer permits execution. Its evidence remains readable.', $revision->id);
         }
         $snapshot = $revision->snapshot;
@@ -39,8 +42,8 @@ final class GuardSeamRevision
         }
         $candidate = $this->identity->capture($snapshot['workspace'], [$snapshot['preview']['path']]);
         $this->identity->assertScope($snapshot['baseline'], $candidate, $snapshot['preview']['contract']['production_paths']);
-        if (($revision->results['post']['state'] ?? null) === 'PASS'
-            && ($revision->results['post']['observed']['candidate']['tree_digest'] ?? null) !== $candidate['tree_digest']) {
+        if (($progress->results['post']['state'] ?? null) === 'PASS'
+            && ($progress->results['post']['observed']['candidate']['tree_digest'] ?? null) !== $candidate['tree_digest']) {
             throw new SeamError('STALE_EVIDENCE', 'The candidate changed after POST. Create a new revision before reusing any evidence.', $revision->id);
         }
 
@@ -54,8 +57,9 @@ final class GuardSeamRevision
             return;
         }
         $revision = SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'The task revision is missing.', $id);
-        $candidate = $this->handle($revision);
-        if (($revision->results['pre']['state'] ?? null) !== 'PASS'
+        $progress = $revision->progress();
+        $candidate = $this->handle($revision, progress: $progress);
+        if (($progress->results['pre']['state'] ?? null) !== 'PASS'
             || $candidate['tree_digest'] !== $revision->snapshot['baseline']['tree_digest']) {
             throw new SeamError('PLAN_STEP_NOT_ALLOWED', 'Prove meaningful RED on the unchanged baseline or the declared already-implemented path before locking the tests.', $id);
         }
@@ -68,8 +72,9 @@ final class GuardSeamRevision
             return;
         }
         $revision = SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'The task revision is missing.', $id);
-        $this->handle($revision);
-        if (($revision->results['lock']['state'] ?? null) !== 'PASS' || $task->allow_test_edits) {
+        $progress = $revision->progress();
+        $this->handle($revision, progress: $progress);
+        if (($progress->results['lock']['state'] ?? null) !== 'PASS' || $task->allow_test_edits) {
             throw new SeamError('PLAN_STEP_NOT_ALLOWED', 'Complete PRE and the authorized lock before implementing the seam.', $id);
         }
     }

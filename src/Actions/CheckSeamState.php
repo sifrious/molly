@@ -34,7 +34,7 @@ final class CheckSeamState implements StepHandler
                     repair: 'Run php artisan molly:lock-test '.$task->id.' --approve, then retry this step.'));
         }
         if ($step === 'handoff') {
-            $ack = $revision->results['handoff_acknowledgement'] ?? null;
+            $ack = $revision->handoff_acknowledgement;
             $passed = is_array($ack) && ($ack['candidate_digest'] ?? null) === $candidate['tree_digest'];
 
             return new StepResult($passed ? VerificationState::Pass : VerificationState::ReviewRequired,
@@ -42,7 +42,7 @@ final class CheckSeamState implements StepHandler
                 $passed ? null : new SeamError('HANDOFF_INVALID', 'The receiving agent must verify and acknowledge this revision and its evidence.', $revision->id));
         }
         if ($step === 'cleanup') {
-            $sensitivity = $revision->results['sensitivity']['observed'] ?? [];
+            $sensitivity = $revision->progress()->results['sensitivity']['observed'] ?? [];
             if (($sensitivity['cleaned_up'] ?? false) !== true) {
                 return new StepResult(VerificationState::Fail, ['cleaned_up' => true], $sensitivity,
                     new SeamError('CLEANUP_FAILED', 'The negative-control workspace has not been confirmed removed.', $revision->id));

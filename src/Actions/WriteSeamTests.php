@@ -39,7 +39,7 @@ final class WriteSeamTests
                     $task = $this->tasks->handle($revision->plan_id, 'Implement the reviewed seam contract '.$revision->seam_id.'. Revision '.$revision->id.'.',
                         $workspace->path, $preview['contract']['production_paths'], $preview['path'], allowTestEdits: true, requireRedBaseline: ($preview['contract']['verification_path'] ?? 'baseline_red') !== 'already_implemented');
                     $task->update(['source' => [...($task->source ?? []), 'seam_revision_id' => $revision->id, 'seam_revision_digest' => $revision->digest]]);
-                    $revision->update(['task_id' => $task->id, 'status' => 'ready']);
+                    $revision->update(['task_id' => $task->id]);
                 });
             } catch (\Throwable $exception) {
                 if ($before[$preview['path']] === null && $workspace->testDigest($preview['path']) === $preview['sha256']) {

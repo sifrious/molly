@@ -24,12 +24,12 @@ final class AcknowledgeSeamHandoff
             $status = $this->inspect->handle($revision->id);
             $expected = $status['handoff'] ?? null;
             $ack = ['recipient' => $recipient, 'revision_digest' => $digest, 'candidate_digest' => $candidateDigest, 'evidence_digest' => $evidenceDigest];
-            $previous = $revision->results['handoff_acknowledgement'] ?? null;
+            $previous = $revision->handoff_acknowledgement;
             if ($expected === null || $expected['revision_digest'] !== $digest || $expected['candidate_digest'] !== $candidateDigest
                 || $expected['evidence_digest'] !== $evidenceDigest || ($previous !== $ack && ! in_array('acknowledge', $status['allowed_actions'], true))) {
                 throw new SeamError('HANDOFF_INVALID', 'Read the current handoff and verify its exact evidence identity before acknowledging it.', $revision->id);
             }
-            foreach ($revision->results as $result) {
+            foreach ($status['results'] as $result) {
                 if (isset($result['state'])) {
                     $this->evidence->verify($result['artifacts'] ?? [], $revision->snapshot['workspace']);
                 }
@@ -39,10 +39,10 @@ final class AcknowledgeSeamHandoff
                 throw new SeamError('HANDOFF_INVALID', 'A different acknowledgement already exists for this revision.', $revision->id);
             }
             if ($previous === null) {
-                $attempt = Run::findOrFail($revision->results['cleanup']['attempt_id']);
+                $attempt = Run::findOrFail($status['results']['cleanup']['attempt_id']);
                 $this->events->handle($revision, $attempt, LifecycleEventType::HandoffRequested, $expected);
                 $this->events->handle($revision, $attempt, LifecycleEventType::HandoffAcknowledged, $ack);
-                $revision->update(['results' => [...$revision->results, 'handoff_acknowledgement' => $ack]]);
+                $revision->update(['handoff_acknowledgement' => $ack]);
             }
 
             return $ack;

@@ -40,21 +40,22 @@ final class RequestSeamStep
 
                 return $attempt = $existing;
             }
-            $this->guard->handle($revision);
-            if ($revision->active_run_id !== null) {
-                throw new SeamError('RUN_ALREADY_ACTIVE', 'Reconnect to the current run instead of starting another transition.', $revision->active_run_id);
+            $progress = $revision->progress();
+            $this->guard->handle($revision, progress: $progress);
+            if ($progress->activeRunId !== null) {
+                throw new SeamError('RUN_ALREADY_ACTIVE', 'Reconnect to the current run instead of starting another transition.', $progress->activeRunId);
             }
-            $step = $revision->snapshot['pack']['plan']['steps'][$revision->cursor] ?? null;
-            if ($step === null || $step['id'] !== $stepId || $revision->status === 'cancelling') {
+            $step = $revision->snapshot['pack']['plan']['steps'][$progress->cursor] ?? null;
+            if ($step === null || $step['id'] !== $stepId || $progress->status === 'cancelling') {
                 throw new SeamError('PLAN_STEP_NOT_ALLOWED', 'Only the next permitted step may run.', $revision->id, $step['id'] ?? null, $stepId);
             }
-            foreach ($revision->results as $result) {
+            foreach ($progress->results as $result) {
                 if (is_array($result) && ($result['state'] ?? null) === 'PASS') {
                     $this->evidence->verify($result['artifacts'] ?? [], $revision->snapshot['workspace']);
                 }
             }
             foreach ($step['after'] as $previous) {
-                if (($revision->results[$previous]['state'] ?? null) !== 'PASS') {
+                if (($progress->results[$previous]['state'] ?? null) !== 'PASS') {
                     throw new SeamError('PLAN_STEP_NOT_ALLOWED', 'The required earlier step has not passed.', $previous);
                 }
             }
@@ -67,7 +68,6 @@ final class RequestSeamStep
                     'instruction_digest' => $revision->snapshot['pack']['digest'], 'contract_digest' => $revision->snapshot['preview']['contract_digest'],
                     'test_digest' => $revision->snapshot['preview']['sha256'],
                 ]]]);
-            $revision->update(['active_run_id' => $attempt->id]);
             $this->events->handle($revision, $attempt, LifecycleEventType::CommandRequested);
 
             return $attempt;

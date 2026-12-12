@@ -49,25 +49,21 @@ final class CreateSeamPlan
                     return $saved === $incoming;
                 });
             }
-            if ($existing !== null && $existing->status !== 'superseded') {
+            if ($existing !== null && $existing->progress()->status !== 'superseded') {
                 return $existing;
             }
             foreach ($revisions as $revision) {
-                if ($revision->active_run_id !== null || $revision->task?->status === 'running') {
+                if ($revision->progress()->activeRunId !== null || $revision->task?->status === 'running') {
                     throw new SeamError('RUN_ALREADY_ACTIVE', 'Finish or cancel the active attempt before creating a revision.', $revision->id);
                 }
             }
             if ($existing !== null) {
                 throw new SeamError('PLAN_REVISION_STALE', 'This snapshot belongs to a superseded revision. Use a new saved plan to repeat it.', $existing->id);
             }
-            foreach ($revisions as $revision) {
-                if (! in_array($revision->status, ['superseded', 'cancelled'], true)) {
-                    $revision->update(['status' => 'superseded']);
-                }
-            }
 
+            // The revision with the highest number is the current one. Saving it supersedes the others.
             return SeamRevision::create(['plan_id' => $plan->id, 'seam_id' => $seam, 'number' => ($revisions->first()?->number ?? 0) + 1,
-                'digest' => $digest, 'snapshot' => $snapshot, 'status' => 'preview', 'cursor' => 0, 'results' => []])->fresh();
+                'digest' => $digest, 'snapshot' => $snapshot])->fresh();
         }));
     }
 }

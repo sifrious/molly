@@ -79,12 +79,13 @@ final class SeamWorkflow
     private function resume(string $id, bool $wait): array
     {
         $revision = SeamRevision::find($id) ?? throw new SeamError('PLAN_REVISION_STALE', 'No saved seam revision has this ID.', $id);
-        if ($revision->active_run_id !== null) {
+        $active = $revision->progress()->activeRunId;
+        if ($active !== null) {
             if ($wait) {
-                app(ExecuteSeamStep::class)->handle($revision->active_run_id);
+                app(ExecuteSeamStep::class)->handle($active);
             } else {
                 app(QueueTask::class)->assertAvailable();
-                RunSeamStep::dispatch($revision->active_run_id);
+                RunSeamStep::dispatch($active);
             }
         }
 
