@@ -767,40 +767,36 @@ fn replay(
     // When nothing is pending, skip the lease so concurrent replays exit 0 and a
     // read-only state directory still returns the receipt.
     if let Some(config) = &options.tracker {
-        let pending = !tracker::unposted(run_id, entries).is_empty();
-        if !pending {
-            return Ok(summary_from(
-                run_id,
-                dir,
-                conclusion,
-                &options.evidence_root,
-                true,
-            ));
-        }
-        // Same fence as a live run: a stale replay must exit 4, not 0.
-        let (lease, _) =
-            Lease::acquire(dir, run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
-        let synced = (|| -> Result<(), JournalWriteError> {
-            let mut journal = Journal::open(dir, run_id, &lease)?;
-            tracker::post(config, run_id, &mut journal, &lease)?;
-            Ok(())
-        })();
-        let released = lease.release();
-        match synced {
-            Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
-            other => {
-                released.map_err(RunError::Lease)?;
-                other.map_err(journal_err)?;
-            }
+        if !tracker::unposted(run_id, entries).is_empty() {
+            post_what_is_missing(config, run_id, dir, options.lease_ttl_ms)?;
         }
     }
-    Ok(summary_from(
-        run_id,
-        dir,
-        conclusion,
-        &options.evidence_root,
-        true,
-    ))
+    Ok(summary_from(run_id, dir, conclusion, &options.evidence_root, true))
+}
+
+/// It posts, under the lease, what an earlier process did not post.
+fn post_what_is_missing(
+    config: &tracker::TrackerConfig,
+    run_id: &str,
+    dir: &Path,
+    lease_ttl_ms: u64,
+) -> Result<(), RunError> {
+    // Same fence as a live run: a stale replay must exit 4, not 0.
+    let (lease, _) = Lease::acquire(dir, run_id, lease_ttl_ms).map_err(RunError::Lease)?;
+    let synced = (|| -> Result<(), JournalWriteError> {
+        let mut journal = Journal::open(dir, run_id, &lease)?;
+        tracker::post(config, run_id, &mut journal, &lease)?;
+        Ok(())
+    })();
+    let released = lease.release();
+    match synced {
+        Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
+        other => {
+            released.map_err(RunError::Lease)?;
+            other.map_err(journal_err)?;
+        }
+    }
+    Ok(())
 }
 
 /// An absolute path for a root, resolved against the process's current directory.
