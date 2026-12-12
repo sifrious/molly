@@ -23,15 +23,9 @@
 </dl>
 @endif
 <h2>Project journal</h2>
-@php($journal = $task->journal_status ?? [])
-@if(($journal['status'] ?? null) === 'written')
-<p>Project journal refreshed at {{ $journal['checked_at'] }}.</p>
-<dl><dt>Journal</dt><dd><code>{{ $journal['journal_path'] }}</code></dd><dt>Glossary</dt><dd><code>{{ $journal['glossary_path'] }}</code></dd></dl>
-@elseif(($journal['status'] ?? null) === 'unavailable')
-<p><strong>Project journal unavailable.</strong> {{ $journal['reason'] }}</p>
-<p>Last checked {{ $journal['checked_at'] }}. The journal warning does not change the task result.</p>
-@else<p>Project journal has not been refreshed for this task.</p>@endif
-<p>Refresh the project journal from the saved task records:</p>
+@php($journal = $task->projectJournal())
+@if($journal !== null)<p>The records as they were when <code>molly:journal --project</code> last ran: <code>{{ $journal }}</code></p>@endif
+<p>Write the project journal from the saved task records:</p>
 <pre>php artisan molly:journal {{ $task->reference() }} --project</pre>
 <div class="actions">
 @if($task->status === 'pending')<form method="post" action="{{ route('molly.tasks.start', $task->id) }}">@csrf<flux:button type="submit" :loading="false">Start task</flux:button></form>@endif

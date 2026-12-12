@@ -260,6 +260,18 @@ it('prints the journal command in molly:task, with the file only when there is o
     expect($report())->toContain('lastran:'.$this->journalWorkspace.'/.molly/JOURNAL.md', 'Writetheprojectjournalwithphpartisanmolly:journalstatus-test--project.')->not->toContain('refreshed');
 });
 
+it('shows the journal command on the task page, with the file only when there is one', function (): void {
+    $task = lifecycleTask();
+    $file = $this->journalWorkspace.'/.molly/JOURNAL.md';
+    File::delete($file);
+
+    $this->get('/molly/tasks/'.$task->id)->assertOk()->assertSee('php artisan molly:journal status-test --project')->assertDontSee('JOURNAL.md')->assertDontSee('refreshed')->assertSee('Find linked Amp threads');
+
+    olderJournal();
+
+    $this->get('/molly/tasks/'.$task->id)->assertOk()->assertSee('php artisan molly:journal status-test --project')->assertSeeInOrder(['last ran', $file])->assertDontSee('refreshed');
+});
+
 it('writes the project journal after the cause of a failure is gone, and stores neither result on the task', function (): void {
     $task = lifecycleTask();
     $before = $task->fresh()->getRawOriginal();
