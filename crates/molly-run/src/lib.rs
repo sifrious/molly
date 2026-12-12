@@ -33,6 +33,7 @@ mod replay;
 pub mod reply;
 mod run;
 pub mod runid;
+mod setup;
 #[cfg(test)]
 mod testing;
 pub mod tracker;
