@@ -37,6 +37,7 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 - [Commands](reference/commands.md)
 - [Configuration](reference/configuration.md)
 - [Glossary](reference/glossary.md)
+- [Structure evidence](reference/structure-evidence.md)
 
 ## For maintainers
 
