@@ -5,12 +5,16 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ListTasks;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RetryTask;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\ShowTask;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\StopTask;
 use Sifrious\Molly\Agents\ChangeWriter;
+use Sifrious\Molly\Contracts\DisplayStatus;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
@@ -175,6 +179,31 @@ it('settles an interrupted attempt when the workspace lock is free and preserves
         ->and($previous->fresh()->report)->toBe(['error' => 'Earlier failure'])
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return null;');
 });
+
+it('records the stop of an interrupted attempt', function () {
+    $task = createMollyRecord();
+    $task->update(['status' => 'running']);
+    $run = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'running', 'report' => []]);
+
+    app(StopTask::class)->handle($task->id);
+
+    $log = app(RecordLifecycleEvent::class)->load($this->workspace);
+    $stopped = $log->latestOf($task->id, LifecycleEventType::Stopped);
+    expect($log->displayStatus($task->id))->toBe(DisplayStatus::Stopped)
+        ->and($stopped?->runId)->toBe($run->id)
+        ->and($stopped?->payload)->toBe(['reason' => 'run_interrupted', 'runs' => [$run->id]]);
+});
+
+it('stops nothing when the event of the stop cannot be saved', function (string $status) {
+    $task = createMollyRecord();
+    $task->update(['status' => $status]);
+    $run = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'running', 'report' => []]);
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => app(StopTask::class)->handle($task->id))->toThrow(LogicException::class);
+
+    expect($task->fresh()->status)->toBe($status)->and($run->fresh()->status)->toBe('running');
+})->with(['pending', 'running']);
 
 it('stops a task that claimed execution but has not created an attempt', function () {
     $task = createMollyRecord();
