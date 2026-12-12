@@ -117,6 +117,17 @@ it('refuses to save the settings a run would use', function (): void {
         ->and(File::get($this->mollyHome.'/settings.json'))->not->toContain('effective');
 });
 
+it('refuses a mistyped key inside an area and leaves the saved file alone', function (): void {
+    (new UpdateMollySettings(new SettingsStore($this->mollyHome)))->handle(['loop' => ['max_iterations' => 5]]);
+    $saved = File::get($this->mollyHome.'/settings.json');
+
+    $exit = Artisan::call('molly:settings-set', ['--patch' => '{"loop":{"timeout_seconds":60,"max_iteratons":9}}', '--json' => true]);
+
+    expect($exit)->toBe(1)
+        ->and(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['error'])->toBe('SETTINGS_UNKNOWN_KEY: Unsupported settings key "loop.max_iteratons".')
+        ->and(File::get($this->mollyHome.'/settings.json'))->toBe($saved);
+});
+
 it('leaves the run settings to the machine until the application sets them', function (string $key): void {
     $config = require __DIR__.'/../../config/molly.php';
 
