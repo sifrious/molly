@@ -48,7 +48,7 @@ final class InspectTaskChain
                 'phase' => $report['phase'] ?? null,
                 'summary' => $report['summary'] ?? null,
                 'conversation_id' => $conversation?->id,
-                'effective_config' => $report['effective_config'] ?? $report['effective_configuration'] ?? null,
+                'effective_config' => $run->effective_config,
                 'links' => [
                     'self' => 'molly.run:'.$run->id,
                     'conversation' => $conversation ? 'molly.conversation:'.$conversation->id : null,
@@ -84,7 +84,7 @@ final class InspectTaskChain
                 'mode' => $latestReport['mode'] ?? null,
                 'status' => $latest?->status,
             ],
-            'effective_config' => $latestReport['effective_config'] ?? $latestReport['effective_configuration'] ?? null,
+            'effective_config' => $latest?->effective_config,
             'failure_reason' => $latestReport['error'] ?? null,
             'linked_pr' => $inspection['linked_pr'],
             'issue_url' => $inspection['issue_url'],

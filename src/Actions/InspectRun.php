@@ -29,7 +29,7 @@ final class InspectRun
             $report = is_array($run->report) ? $run->report : [];
         }
 
-        $effectiveConfig = $report['effective_config'] ?? $report['effective_configuration'] ?? null;
+        $runtime = $run->effective_config['config']['runtime'] ?? [];
 
         return [
             'run' => [
@@ -50,8 +50,8 @@ final class InspectRun
             'loop' => [
                 'phase' => $report['phase'] ?? null,
                 'mode' => $report['mode'] ?? null,
-                'agent' => $report['agent'] ?? ($effectiveConfig['runtime']['agent'] ?? null),
-                'model' => $report['model'] ?? ($effectiveConfig['runtime']['model'] ?? null),
+                'agent' => $report['provider'] ?? $runtime['agent'] ?? null,
+                'model' => $report['model'] ?? $runtime['model'] ?? null,
                 'iterations' => $report['iterations'] ?? $report['iteration'] ?? null,
             ],
             'timing' => [
@@ -75,7 +75,7 @@ final class InspectRun
                 'git' => $report['git'] ?? $report['snapshots'] ?? null,
                 'components' => $report['components'] ?? null,
             ],
-            'effective_config' => $effectiveConfig,
+            'effective_config' => $run->effective_config,
             'conversation_id' => $conversation?->id ?? ($report['conversation_id'] ?? null),
             'links' => [
                 'task' => $run->task_id ? 'molly.task:'.$run->task_id : null,
