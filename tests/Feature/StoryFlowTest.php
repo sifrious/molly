@@ -5,7 +5,9 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\CreateTaskFromStory;
+use Sifrious\Molly\Actions\UpdateMollySettings;
 use Sifrious\Molly\Agents\AcceptanceWriter;
+use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
@@ -76,6 +78,18 @@ it('checks the story, workspace, and provider before asking the model', function
 
     AcceptanceWriter::assertNeverPrompted();
     expect(Task::count())->toBe(0);
+});
+
+it('records the machine model when the application sets none', function () {
+    config(['molly.model' => null]);
+    app(UpdateMollySettings::class)->handle(['runtime' => ['model' => 'machine-model']]);
+    $ollama = $this->mock(LocalOllama::class);
+    $ollama->shouldReceive('prompt')->once()->withArgs(fn (mixed ...$arguments): bool => ($arguments[2] ?? null) == runSettings())
+        ->andReturn(['criteria' => $this->criteria, 'files' => $this->files]);
+
+    $task = app(CreateTaskFromStory::class)->handle($this->story, $this->workspace, [], 'tests/Feature/StoryTest.php');
+
+    expect($task->source['acceptance']['provenance'])->toMatchArray(['agent' => 'ollama', 'model' => 'machine-model']);
 });
 
 it('prints the criteria and the next commands from molly:story', function () {
