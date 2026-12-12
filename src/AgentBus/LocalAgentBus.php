@@ -3,23 +3,25 @@
 namespace Sifrious\Molly\AgentBus;
 
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
-use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
-use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Actions\TransitionTask;
+use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
+use Sifrious\Molly\TaskTransitionIllegal;
 
 /**
  * Local-only agent-bus claim/lease semantics. No hosted coordinator required.
  */
 final class LocalAgentBus
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle, private LocalOrbProvider $orbs, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
+    public function __construct(private TransitionTask $transition, private LocalOrbProvider $orbs, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
 
     public function leaseSeconds(): int
     {
@@ -67,29 +69,16 @@ final class LocalAgentBus
             }
 
             $now = now();
-            $expires = $now->copy()->addSeconds($this->leaseSeconds());
-            $attempt = (int) $task->attempt_number + 1;
 
-            $updated = Task::query()
-                ->whereKey($task->id)
-                ->where('status', $task->status)
-                ->where('attempt_number', $task->attempt_number)
-                ->update([
-                    'status' => 'running',
-                    'stop_requested_at' => null,
-                    'worker_id' => $workerId,
-                    'claimed_at' => $now,
-                    'heartbeat_at' => $now,
-                    'lease_expires_at' => $expires,
-                    'attempt_number' => $attempt,
-                    'idempotency_key' => $idempotencyKey ?? $task->idempotency_key,
-                ]);
-
-            if ($updated !== 1) {
-                throw new RuntimeException('TASK_CLAIM_LOST: Another worker claimed this task first.');
-            }
-
-            return $task->refresh();
+            return $this->transition->handle($task, $this->claimTransition($retry), [
+                'stop_requested_at' => null,
+                'worker_id' => $workerId,
+                'claimed_at' => $now,
+                'heartbeat_at' => $now,
+                'lease_expires_at' => $now->copy()->addSeconds($this->leaseSeconds()),
+                'attempt_number' => $task->attempt_number + 1,
+                'idempotency_key' => $idempotencyKey ?? $task->idempotency_key,
+            ]);
         });
     }
 
@@ -101,8 +90,7 @@ final class LocalAgentBus
     {
         $this->refuseDuplicateSuccess($task, $idempotencyKey);
 
-        $allowed = $retry ? ['failed', 'stopped'] : ['pending'];
-        if (! in_array($task->status, $allowed, true)) {
+        if (! $this->claimTransition($retry)->allows($task->status)) {
             throw new RuntimeException($retry
                 ? 'TASK_NOT_RETRYABLE: Only failed or stopped tasks can be retried.'
                 : 'TASK_NOT_PENDING: Start a pending task or retry a failed or stopped task.');
@@ -206,68 +194,43 @@ final class LocalAgentBus
      * Settle a running task whose worker is gone, for the reason abandonment() gave: the task
      * becomes failed and retryable, or stopped when a stop was requested, its claim is cleared,
      * and each run its worker left running gets the same status with a RUN_ABANDONED error.
-     * The update applies only while the task still holds the claim that was read, so a worker
-     * that finished or renewed its lease in the meantime keeps its result.
+     * Nothing changes when the task no longer holds the claim that was read, so a worker that
+     * finished or renewed its lease in the meantime keeps its result.
      */
     public function recover(Task $task, string $reason, ?DateTimeInterface $now = null): bool
     {
-        $now = $now === null ? now() : $now;
         $workerId = $task->worker_id;
         $leaseExpiresAt = $task->lease_expires_at?->toIso8601String();
-        $status = $task->stop_requested_at === null ? 'failed' : 'stopped';
         $error = $reason === 'lease_expired'
             ? 'RUN_ABANDONED: Worker '.($workerId ?? 'unknown').' stopped renewing its lease, which expired at '.($leaseExpiresAt ?? 'an unknown time').', before this run finished. Saved evidence remains available.'
             : 'RUN_ABANDONED: Worker '.($workerId ?? 'unknown').' exited before this run finished, and no process holds the task lock. Saved evidence remains available.';
 
-        $runIds = DB::transaction(function () use ($task, $reason, $now, $workerId, $status, $error): ?array {
-            $claim = Task::query()->whereKey($task->id)->where('status', 'running')
-                ->where('attempt_number', $task->attempt_number);
-            $workerId === null ? $claim->whereNull('worker_id') : $claim->where('worker_id', $workerId);
-            if ($reason === 'lease_expired') {
-                $claim->where('lease_expires_at', '<', $now);
-            }
-            if ($claim->update(['status' => $status, 'worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null]) !== 1) {
-                return null;
-            }
-
-            $runIds = [];
-            $recoveredAt = Carbon::parse($now)->toIso8601String();
-            foreach ($task->runs()->where('status', 'running')->get() as $run) {
-                $report = [...($run->report ?? []), 'error' => $error, 'recovery' => [
-                    'reason' => $reason,
-                    'worker_id' => $workerId,
-                    'recovered_at' => $recoveredAt,
-                ]];
-                if (is_array($report['execution_target'] ?? null)) {
-                    $report['execution_target'] = [...$report['execution_target'], 'finished_at' => $recoveredAt, 'result' => $status];
+        $running = fn (): HasMany => $task->runs()->where('status', 'running');
+        $recoveredAt = Carbon::parse($now ?? now())->toIso8601String();
+        try {
+            $this->transition->handle($task, TaskTransition::Abandon, ['worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null], $running()->value('id'), function (Task $settled) use ($running, $error, $reason, $workerId, $recoveredAt, $leaseExpiresAt): array {
+                $runs = $running()->get();
+                foreach ($runs as $run) {
+                    $report = [...($run->report ?? []), 'error' => $error, 'recovery' => [
+                        'reason' => $reason,
+                        'worker_id' => $workerId,
+                        'recovered_at' => $recoveredAt,
+                    ]];
+                    if (is_array($report['execution_target'] ?? null)) {
+                        $report['execution_target'] = [...$report['execution_target'], 'finished_at' => $recoveredAt, 'result' => $settled->status];
+                    }
+                    $run->update(['status' => $settled->status, 'report' => $report]);
                 }
-                $run->update(['status' => $status, 'report' => $report]);
-                $runIds[] = (string) $run->id;
-            }
-            // The worker is gone, so the Orb it ran on is free for its next task.
-            Orb::releaseTask($task->id);
+                // The worker is gone, so the Orb it ran on is free for its next task.
+                Orb::releaseTask($settled->id);
 
-            return $runIds;
-        });
-        if ($runIds === null) {
+                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $runs->modelKeys()];
+            });
+        } catch (TaskTransitionIllegal) {
             return false;
         }
 
-        DB::afterCommit(fn () => $this->recordRecovery($task->refresh(), $status, $reason, $workerId, $leaseExpiresAt, $runIds));
-
         return true;
-    }
-
-    /** Clear the task's claim and free any Orb it holds, so the Orb can take its next task. */
-    public function clearClaim(Task $task): void
-    {
-        Task::query()->whereKey($task->id)->update([
-            'worker_id' => null,
-            'claimed_at' => null,
-            'lease_expires_at' => null,
-            'heartbeat_at' => null,
-        ]);
-        Orb::releaseTask($task->id);
     }
 
     public function leaseExpired(Task $task, ?DateTimeInterface $now = null): bool
@@ -338,17 +301,8 @@ final class LocalAgentBus
         return $task;
     }
 
-    /** @param  list<string>  $runIds */
-    private function recordRecovery(Task $task, string $status, string $reason, ?string $workerId, ?string $leaseExpiresAt, array $runIds): void
+    private function claimTransition(bool $retry): TaskTransition
     {
-        if (! is_file(rtrim($task->workspace, '/').'/.molly/lifecycle.jsonl')) {
-            return;
-        }
-        $this->lifecycle->handle($task->workspace, $status === 'stopped' ? LifecycleEventType::Stopped : LifecycleEventType::Failed, $task->id, $runIds[0] ?? null, [
-            'reason' => $reason,
-            'worker_id' => $workerId,
-            'lease_expires_at' => $leaseExpiresAt,
-            'runs' => $runIds,
-        ]);
+        return $retry ? TaskTransition::Retry : TaskTransition::Start;
     }
 }

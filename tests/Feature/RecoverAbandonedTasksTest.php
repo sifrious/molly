@@ -2,8 +2,11 @@
 
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecoverAbandonedTasks;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
@@ -126,5 +129,16 @@ it('keeps a claim that a live worker renewed after the sweep read it', function 
 
     expect(app(LocalAgentBus::class)->recover($stale, 'lease_expired'))->toBeFalse()
         ->and($task->fresh()->status)->toBe('running')
+        ->and($run->fresh()->status)->toBe('running');
+});
+
+it('recovers nothing when the event of the recovery cannot be saved', function (): void {
+    [$task, $run] = abandonedTask('other-host:9', -1);
+    app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::Created, $task->id);
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => app(LocalAgentBus::class)->recover($task->fresh(), 'lease_expired'))->toThrow(LogicException::class);
+
+    expect($task->fresh()->only(['status', 'worker_id']))->toBe(['status' => 'running', 'worker_id' => 'other-host:9'])
         ->and($run->fresh()->status)->toBe('running');
 });
