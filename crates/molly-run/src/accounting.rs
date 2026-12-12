@@ -14,21 +14,32 @@ use crate::view;
 pub fn attempts(plan: &Plan, entries: &[Value]) -> Vec<Value> {
     let model = plan.inputs.workflow.model();
     let mut out = Vec::new();
-    for entry in entries {
-        if entry["phase"].as_str() != Some("result") {
-            continue;
-        }
+    for (index, entry) in entries.iter().enumerate() {
         let Some(Command::ModelRequest { attempt, .. }) = Command::parse(entry) else {
             continue;
         };
-        for mut lost in view::lost_requests(entries, attempt) {
-            if let Value::Object(map) = &mut lost {
-                map.insert("model".to_string(), Value::String(model.to_string()));
+        match entry["phase"].as_str() {
+            Some("interrupted") => {
+                let mut lost = view::lost_request(entry);
+                if let Value::Object(map) = &mut lost {
+                    map.insert("model".to_string(), json!(model));
+                }
+                out.push(lost);
             }
-            out.push(lost);
+            Some("result") => {
+                let next = entries[index + 1..]
+                    .iter()
+                    .position(|e| view::is_reply(e, attempt));
+                let replaced = next.is_some();
+                let slice = match next {
+                    Some(n) => &entries[..index + 1 + n],
+                    None => entries,
+                };
+                let verified = view::verified(slice, attempt);
+                out.push(answered(model, entry, verified, replaced));
+            }
+            _ => {}
         }
-        let verified = view::verified(entries, attempt);
-        out.push(answered(model, entry, verified));
     }
     out
 }
@@ -57,7 +68,7 @@ pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Val
 }
 
 /// What one result entry says about the request it belongs to.
-fn answered(model: &str, entry: &Value, verified: Option<Value>) -> Value {
+fn answered(model: &str, entry: &Value, verified: Option<Value>, replaced: bool) -> Value {
     let inputs = &entry["inputs"];
     let reply = &entry["result"];
     let (outcome, verdict) = match (Reply::of(reply), verified) {
@@ -66,6 +77,7 @@ fn answered(model: &str, entry: &Value, verified: Option<Value>) -> Value {
         (Reply::Code(_), Some(verified)) => {
             ("patch_proposed", verified["verdict"]["outcome"].clone())
         }
+        (Reply::Code(_), None) if replaced => ("patch_proposed", json!("NOT_RUN")),
         (Reply::Code(_), None) => ("no_progress", json!("FAIL")),
     };
     let mut record = json!({
