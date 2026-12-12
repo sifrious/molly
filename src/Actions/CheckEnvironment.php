@@ -73,7 +73,7 @@ class CheckEnvironment
             $ready = Schema::hasTable('molly_runs') && Schema::hasTable('molly_tasks')
                 && Schema::hasColumn('molly_tasks', 'nickname') && Schema::hasColumn('molly_tasks', 'context_snapshot')
                 && Schema::hasColumn('molly_tasks', 'journal_status')
-                && Schema::hasTable('molly_task_threads') && Schema::hasTable('molly_plans');
+                && Schema::hasTable('molly_task_threads') && Schema::hasTable('molly_plans') && Schema::hasTable('molly_lifecycle_events');
             $ready = $ready
                 && Schema::hasColumn('molly_tasks', 'test_digest')
                 && Schema::hasColumn('molly_tasks', 'allow_test_edits');
