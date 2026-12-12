@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 use crate::command::Command;
-use crate::prompt::extract_code;
+use crate::reply::Reply;
 use crate::view;
 use crate::workflow::Workflow;
 
@@ -354,14 +354,11 @@ impl Timeline<'_> {
 
 /// Why a model reply cannot be used, as the event name that reports it.
 fn unusable(result: &Value) -> Option<&'static str> {
-    if result.get("error").is_some() {
-        return Some("model.unavailable");
+    match Reply::of(result) {
+        Reply::Unavailable => Some("model.unavailable"),
+        Reply::NoCode => Some("model.invalid_output"),
+        Reply::Code(_) => None,
     }
-    let response = result["response"].as_str().unwrap_or("");
-    if extract_code(response).is_none() {
-        return Some("model.invalid_output");
-    }
-    None
 }
 
 /// A repair that returned the unchanged candidate and was not verified again.
