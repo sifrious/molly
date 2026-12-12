@@ -180,6 +180,7 @@ vendor/bin/pest tests/Feature/YourTest.php
 | `tests_skipped_or_incomplete` | Skipped or incomplete tests are not passing evidence. |
 | `test_timeout` | Pest ran longer than `molly.test_timeout`. |
 | `test_process_failed` | The Pest process exited unsuccessfully. |
+| `evidence_mismatch` | The JUnit report passed and the process exited 0, but Pest printed a failed test. Read the output with `molly:show RUN_ID --verbose`. |
 | `junit_missing` or `junit_invalid` | Molly cannot trust the report. |
 | `false_green` | The report passed without naming the required file. |
 
