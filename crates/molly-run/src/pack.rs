@@ -36,9 +36,7 @@ fn candidates(task: &Task, listing: &str) -> Vec<String> {
     let mut paths: Vec<String> = task.authorized_files.clone();
 
     for line in listing.lines() {
-        if line.starts_with("tests/")
-            && !task.authorized_files.iter().any(|known| known == line)
-        {
+        if line.starts_with("tests/") && !task.authorized_files.iter().any(|known| known == line) {
             paths.push(line.to_owned());
         }
     }
@@ -65,7 +63,8 @@ pub(crate) fn choose(
         let tokens = content.len().div_ceil(4);
 
         if used + tokens > max_tokens {
-            dropped.push(json!({"path": path, "reason": "over max_context_tokens", "tokens": tokens}));
+            dropped
+                .push(json!({"path": path, "reason": "over max_context_tokens", "tokens": tokens}));
             continue;
         }
 
