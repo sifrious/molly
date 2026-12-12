@@ -1,7 +1,7 @@
 //! What a model's reply is worth to a run.
 
-use serde_json::Value;
 use crate::extract_code;
+use serde_json::Value;
 
 /// What a model's reply is worth to a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
