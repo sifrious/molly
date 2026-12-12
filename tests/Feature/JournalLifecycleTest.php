@@ -142,42 +142,41 @@ it('releases the claim and refreshes the journal when execution is refused befor
         ->and(Run::count())->toBe(0);
 });
 
-it('refreshes a pending stop and keeps repeated terminal stops unchanged', function (): void {
-    $this->freezeTime();
+it('writes no project journal when a pending task is stopped, and leaves it as it is on a second stop', function (): void {
     $task = lifecycleTask();
+    olderJournal();
 
-    $stopped = app(StopTask::class)->handle($task->id);
-    $before = $stopped->getRawOriginal();
-    $journal = File::get($this->journalWorkspace.'/.molly/JOURNAL.md');
+    $stopped = app(StopTask::class)->handle($task->id)->fresh();
     $this->travel(1)->minute();
     $repeated = app(StopTask::class)->handle($task->id);
 
-    expect($stopped->status)->toBe('stopped')
-        ->and($stopped->journal_status['status'])->toBe('written')
-        ->and(Str::markdown($journal))->toContain('Status: stopped')
-        ->and($repeated->getRawOriginal())->toBe($before)
-        ->and(File::get($this->journalWorkspace.'/.molly/JOURNAL.md'))->toBe($journal)
-        ->and(Run::count())->toBe(0);
+    expect(savedJournal())->toBe('An older journal.')
+        ->and($stopped->status)->toBe('stopped')
+        ->and($repeated->getRawOriginal())->toBe($stopped->getRawOriginal())
+        ->and(Run::count())->toBe(0)
+        ->and(renderedJournal())->toContain('Status: stopped');
 });
 
-it('refreshes stop requests and interrupted attempts while preserving prior evidence', function (): void {
+it('writes no project journal when a running task is asked to stop or its interrupted attempt is settled', function (): void {
     $task = lifecycleTask();
     $task->update(['status' => 'running']);
     $run = $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'running', 'report' => ['summary' => 'Keep the completed check evidence.']]);
-    $workspace = new Workspace($task->workspace);
+    olderJournal();
 
-    $requested = $workspace->exclusivelyForTask($task->id, fn (): Task => app(StopTask::class)->handle($task->id));
-    expect($requested->status)->toBe('running')
+    $requested = (new Workspace($task->workspace))->exclusivelyForTask($task->id, fn (): Task => app(StopTask::class)->handle($task->id));
+
+    expect(savedJournal())->toBe('An older journal.')
+        ->and($requested->status)->toBe('running')
         ->and($requested->stop_requested_at)->not->toBeNull()
-        ->and($requested->journal_status['status'])->toBe('written')
-        ->and(Str::markdown(File::get($this->journalWorkspace.'/.molly/JOURNAL.md')))->toContain($run->id, 'Status: running');
+        ->and(renderedJournal())->toContain($run->id, 'Status: running');
 
+    olderJournal();
     $stopped = app(StopTask::class)->handle($task->id);
 
-    expect($stopped->status)->toBe('stopped')
+    expect(savedJournal())->toBe('An older journal.')
+        ->and($stopped->status)->toBe('stopped')
         ->and($run->fresh()->status)->toBe('stopped')
-        ->and($stopped->journal_status['status'])->toBe('written')
-        ->and(Str::markdown(File::get($this->journalWorkspace.'/.molly/JOURNAL.md')))->toContain('Status: stopped', 'RUN_INTERRUPTED', 'Keep the completed check evidence.');
+        ->and(renderedJournal())->toContain('Status: stopped', 'RUN_INTERRUPTED', 'Keep the completed check evidence.');
 });
 
 it('keeps a newly saved task when a linked project journal cannot be written', function (): void {

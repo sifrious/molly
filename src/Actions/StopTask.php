@@ -12,7 +12,7 @@ use Sifrious\Molly\Workspace;
 
 class StopTask
 {
-    public function __construct(private RefreshProjectJournal $journal, private TransitionTask $transition) {}
+    public function __construct(private TransitionTask $transition) {}
 
     public function handle(string $id): Task
     {
@@ -20,17 +20,17 @@ class StopTask
             ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches that name or ID.');
 
         try {
-            return $this->journal->handle($this->transition->handle($task, TaskTransition::Stop, ['stop_requested_at' => now()], within: function (Task $stopped): array {
+            return $this->transition->handle($task, TaskTransition::Stop, ['stop_requested_at' => now()], within: function (Task $stopped): array {
                 // A stopped task no longer holds the Orb it was queued on.
                 Orb::releaseTask($stopped->id);
 
                 return [];
-            }));
+            });
         } catch (TaskTransitionIllegal) {
             // The task is not pending. A running attempt is asked to stop, and any other task stays as it is.
         }
 
-        $requested = Task::whereKey($task->id)->where('status', 'running')->whereNull('stop_requested_at')->update([
+        Task::whereKey($task->id)->where('status', 'running')->whereNull('stop_requested_at')->update([
             'stop_requested_at' => now(),
         ]);
 
@@ -50,11 +50,6 @@ class StopTask
         } catch (RuntimeException $exception) {
             if (! str_starts_with($exception->getMessage(), 'WORKSPACE_BUSY:')) {
                 throw $exception;
-            }
-        } finally {
-            $current = $task->fresh();
-            if ($requested > 0 || $current->status !== $task->status) {
-                $this->journal->handle($current);
             }
         }
 
