@@ -64,6 +64,23 @@ it('passes only when the bounded inference and the Molly task both pass, and sav
         ->and(config('molly.model'))->toBe('something-else:1b');
 });
 
+it('asks the model under test in each step and leaves the configuration alone', function () {
+    $seen = [];
+    $answer = function (array $result) use (&$seen): Closure {
+        return function (string $prompt, mixed $attachments, mixed $provider, string $model) use (&$seen, $result): array {
+            $seen[] = ['request' => $model, 'configuration' => [config('molly.agent'), config('molly.model')]];
+
+            return $result;
+        };
+    };
+    ReadinessCheck::fake($answer(['answer' => 42]))->preventStrayPrompts();
+    ChangeWriter::fake($answer(['summary' => 'Add Cart::total().', 'files' => [['path' => 'app/Cart.php', 'content' => readinessCartWithTotal()]]]))->preventStrayPrompts();
+    TarpitReviewer::fake($answer(readinessCleanReview()))->preventStrayPrompts();
+
+    expect(runReadinessCheck()['passed'])->toBeTrue()
+        ->and($seen)->toBe(array_fill(0, 3, ['request' => 'gpt-oss:20b', 'configuration' => ['amp', 'something-else:1b']]));
+});
+
 it('bounds the inference request by tokens and sends every step through the local Ollama chat endpoint', function () {
     $proposal = json_encode(['summary' => 'Add Cart::total().', 'files' => [['path' => 'app/Cart.php', 'content' => readinessCartWithTotal()]]]);
     $reply = fn (string $content): array => ['model' => 'gpt-oss:20b', 'message' => ['role' => 'assistant', 'content' => $content], 'done' => true, 'done_reason' => 'stop'];

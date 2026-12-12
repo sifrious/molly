@@ -72,18 +72,11 @@ PHP;
     {
         $settings = $this->resolve->handle(['runtime' => ['agent' => 'ollama', 'model' => $model]]);
 
-        $previous = ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
-        config(['molly.agent' => 'ollama', 'molly.model' => $model]);
-
-        try {
-            $inference = $this->inference($settings);
-            $task = $inference['passed']
-                ? $this->task($settings)
-                : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
-            $memory = $this->memory($model);
-        } finally {
-            config($previous);
-        }
+        $inference = $this->inference($settings);
+        $task = $inference['passed']
+            ? $this->task($settings)
+            : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
+        $memory = $this->memory($model);
 
         $record = [
             'model' => $model,

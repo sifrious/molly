@@ -147,6 +147,24 @@ it('records the agent and model of the run settings on the review branch', funct
     'an agent without a model' => [new RunSettings('other', 'chosen-model', 15, 30, 3), ['other', null]],
 ]);
 
+it('gives a child process the settings of the run once, apart from the sandbox flag and the provider', function (): void {
+    $directory = parallelCheckWorkspace('missing_junit');
+    $settings = new RunSettings('other', null, 15, 30, 3);
+    $inputs = [];
+    try {
+        runParallelChecks($directory, settings: $settings, recordBranches: function () use ($directory, &$inputs): void {
+            foreach (glob($directory.'/evidence/*-input.json') as $path) {
+                $inputs[$path] = json_decode(file_get_contents($path), true);
+            }
+        });
+
+        expect(array_column($inputs, 'settings'))->toBe([$settings->toArray(), $settings->toArray()])
+            ->and(array_map(array_keys(...), array_column($inputs, 'config')))->toBe(array_fill(0, 2, ['molly.sandbox.allow_unsafe', 'ai.providers.ollama']));
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+});
+
 it('refuses a check whose input file holds no settings', function (): void {
     $input = tempnam(sys_get_temp_dir(), 'molly-check-');
     file_put_contents($input, json_encode(['kind' => 'review', 'result_ref' => $input.'.result', 'config' => []]));

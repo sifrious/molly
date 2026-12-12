@@ -64,14 +64,15 @@ class EvaluateChanges
         }, $branches));
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * What the child process must be told besides the settings of the run: the sandbox flag and
+     * the address of the provider.
+     *
+     * @return array<string, mixed>
+     */
     private function childConfig(): array
     {
         return [
-            'molly.agent' => config('molly.agent', 'ollama'),
-            'molly.model' => config('molly.model'),
-            'molly.timeout' => config('molly.timeout'),
-            'molly.test_timeout' => config('molly.test_timeout'),
             'molly.sandbox.allow_unsafe' => config('molly.sandbox.allow_unsafe'),
             'ai.providers.ollama' => config('ai.providers.ollama'),
         ];

@@ -199,13 +199,8 @@ class StartTask
         $id = $task->id;
         $runCreated = false;
         $released = false;
-        // An Orb attempt uses the Orb's runtime and model for the writer, the review, and the
-        // parallel checks, and puts the process's own settings back when the attempt ends.
-        $previousConfig = $placement === null ? null : ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
-        if ($placement !== null) {
-            config(['molly.agent' => $placement['orb']['runtime'], 'molly.model' => $placement['orb']['model']]);
-        }
         try {
+            // An Orb attempt uses the Orb's runtime and model for the writer, the review, and the parallel checks.
             $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides(), $placement['orb'] ?? null);
             $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds($settings));
             if ($placement !== null) {
@@ -300,9 +295,6 @@ class StartTask
             );
             throw $exception;
         } finally {
-            if ($previousConfig !== null) {
-                config($previousConfig);
-            }
             if (! $released) {
                 $this->bus->clearClaim($task->refresh());
             }

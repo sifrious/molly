@@ -21,10 +21,16 @@ use Symfony\Component\Console\Output\ConsoleOutput;
 /*
  * The application behind orbExecutionFixture(): a SQLite database queue, a fake Ollama that
  * lists the Orbs' models, fake writer and review agents, and real Pest checks. Each task runs
- * in its own Git worktree of this application under ../orbs. The writer records its process,
- * the model it was configured with, and the time, so a test can prove which Orb ran what and
- * that two runs overlapped.
+ * in its own Git worktree of this application under ../orbs. The writer and the reviewer record
+ * their process, the model the request named, the model in the configuration, and the time, so a
+ * test can prove which Orb ran what and that two runs overlapped.
  */
+
+// Pest loads this file when it is named on the command line, as the pre-commit hook does with every
+// staged PHP file under tests/. Only the artisan file of orbExecutionFixture() runs the application.
+if (! defined('MOLLY_ORB_TEST_ROOT')) {
+    return;
+}
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
@@ -84,8 +90,8 @@ Queue::before(function (JobProcessing $event) use ($root, $settings, $waitFor): 
 Queue::failing(function (JobFailed $event) use ($root): void {
     file_put_contents($root.'/worker-failed-'.getmypid(), $event->exception->getMessage());
 });
-ChangeWriter::fake(function () use ($root, $settings, $waitFor, $lines): array {
-    file_put_contents($root.'/generation-calls', json_encode(['pid' => getmypid(), 'model' => config('molly.model'), 'agent' => config('molly.agent'), 'at' => microtime(true)])."\n", FILE_APPEND | LOCK_EX);
+ChangeWriter::fake(function (string $prompt, mixed $attachments, mixed $provider, string $model) use ($root, $settings, $waitFor, $lines): array {
+    file_put_contents($root.'/generation-calls', json_encode(['pid' => getmypid(), 'model' => $model, 'configured_model' => config('molly.model'), 'at' => microtime(true)])."\n", FILE_APPEND | LOCK_EX);
     // Wait until the expected number of writers are inside a model call at the same time.
     $waitFor(fn (): bool => $lines($root.'/generation-calls') >= $settings['barrier'], $settings['barrier'].' writers at once');
     if ($settings['duplicate']) {
@@ -100,8 +106,8 @@ ChangeWriter::fake(function () use ($root, $settings, $waitFor, $lines): array {
 
     return ['summary' => 'Return true from the flag.', 'files' => [['path' => 'app/Flag.php', 'content' => "<?php\nreturn true;\n"]]];
 })->preventStrayPrompts();
-TarpitReviewer::fake(function () use ($root): array {
-    file_put_contents($root.'/review-calls', json_encode(['pid' => getmypid(), 'model' => config('molly.model')])."\n", FILE_APPEND | LOCK_EX);
+TarpitReviewer::fake(function (string $prompt, mixed $attachments, mixed $provider, string $model) use ($root): array {
+    file_put_contents($root.'/review-calls', json_encode(['pid' => getmypid(), 'model' => $model, 'configured_model' => config('molly.model'), 'at' => microtime(true)])."\n", FILE_APPEND | LOCK_EX);
 
     return ['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'The selected PHP file returns one literal.']), 'findings' => []];
 })->preventStrayPrompts();
@@ -135,4 +141,6 @@ Artisan::command('fixture:setup', function () use ($root, $settings, $kernel): v
     $this->line('ready');
 });
 
-exit($kernel->handle(new ArgvInput, new ConsoleOutput));
+$status = $kernel->handle(new ArgvInput, new ConsoleOutput);
+file_put_contents($root.'/configured-model-after', (string) config('molly.model'));
+exit($status);
