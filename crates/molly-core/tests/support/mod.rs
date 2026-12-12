@@ -20,16 +20,46 @@ pub enum Reply {
     /// Accept the request and never answer, like a model mid-generation.
     Hang,
     Answer(&'static str),
+    /// Answer after [`FakeOllama::release`].
+    Held(&'static str),
+}
+
+/// Closed until somebody opens it.
+#[derive(Clone)]
+struct Gate(Arc<(Mutex<bool>, Condvar)>);
+
+impl Gate {
+    fn new(closed: bool) -> Self {
+        Self(Arc::new((Mutex::new(closed), Condvar::new())))
+    }
+
+    fn open(&self) {
+        *self.0.0.lock().expect("lock") = false;
+        self.0.1.notify_all();
+    }
+
+    fn wait(&self) {
+        let mut closed = self.0.0.lock().expect("lock");
+        while *closed {
+            closed = self.0.1.wait(closed).expect("wait");
+        }
+    }
 }
 
 pub struct FakeOllama {
     pub url: String,
     hits: Arc<AtomicUsize>,
+    gate: Gate,
 }
 
 impl FakeOllama {
     pub fn hits(&self) -> usize {
         self.hits.load(Ordering::SeqCst)
+    }
+
+    /// Let the held answers go.
+    pub fn release(&self) {
+        self.gate.open();
     }
 }
 
@@ -64,11 +94,14 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
     let hits = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&hits);
     let script = Arc::new(Mutex::new(script));
+    let gate = Gate::new(true);
+    let held = gate.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let counter = Arc::clone(&counter);
             let script = Arc::clone(&script);
+            let held = held.clone();
             std::thread::spawn(move || {
                 let (_, body) = read_request(&stream);
                 if is_warmup(&body) {
@@ -87,7 +120,10 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
                 };
                 match reply {
                     Reply::Hang => std::thread::sleep(Duration::from_secs(300)),
-                    Reply::Answer(text) => {
+                    Reply::Answer(text) | Reply::Held(text) => {
+                        if matches!(reply, Reply::Held(_)) {
+                            held.wait();
+                        }
                         let payload = json!({"response": text, "prompt_eval_count": 100, "eval_count": 10, "total_duration": 1_000_000, "done": true}).to_string();
                         let _ = write!(
                             stream,
@@ -99,7 +135,7 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             });
         }
     });
-    FakeOllama { url, hits }
+    FakeOllama { url, hits, gate }
 }
 
 /// A fake Linear GraphQL endpoint. It records every comment by id, refuses a repeated id
@@ -114,7 +150,7 @@ pub struct FakeLinear {
     pub comments: Arc<Mutex<Vec<(String, String)>>>,
     pub calls: Arc<AtomicUsize>,
     pub auth: Arc<Mutex<Vec<String>>>,
-    hold: Arc<(Mutex<bool>, Condvar)>,
+    hold: Gate,
 }
 
 pub fn fake_linear(lose_first_response: bool) -> FakeLinear {
@@ -152,12 +188,12 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
     let calls = Arc::new(AtomicUsize::new(0));
     let auth: Arc<Mutex<Vec<String>>> = Arc::default();
     let hold_kind = hold;
-    let hold = Arc::new((Mutex::new(!matches!(hold_kind, Hold::None)), Condvar::new()));
+    let hold = Gate::new(!matches!(hold_kind, Hold::None));
     let (c, n, a, h) = (
         Arc::clone(&comments),
         Arc::clone(&calls),
         Arc::clone(&auth),
-        Arc::clone(&hold),
+        hold.clone(),
     );
     let lose = Arc::new(std::sync::atomic::AtomicBool::new(lose_first_response));
     let still_holding_first = Arc::new(std::sync::atomic::AtomicBool::new(!matches!(
@@ -171,7 +207,7 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
                 Arc::clone(&c),
                 Arc::clone(&n),
                 Arc::clone(&a),
-                Arc::clone(&h),
+                h.clone(),
                 Arc::clone(&lose),
                 Arc::clone(&still_holding_first),
                 hold_kind,
@@ -226,11 +262,7 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
                     )
                 };
                 if wait {
-                    let (lock, cvar) = &*h;
-                    let mut holding = lock.lock().expect("lock");
-                    while *holding {
-                        holding = cvar.wait(holding).expect("wait");
-                    }
+                    h.wait();
                 }
                 let payload = payload.to_string();
                 let _ = write!(
@@ -262,9 +294,7 @@ impl FakeLinear {
 
     /// Let a held first-comment response finish.
     pub fn release(&self) {
-        let (lock, cvar) = &*self.hold;
-        *lock.lock().expect("lock") = false;
-        cvar.notify_all();
+        self.hold.open();
     }
 }
 
@@ -272,8 +302,13 @@ impl FakeLinear {
 /// Tests that need an expired lease call [`Run::expire_lease`] instead of waiting.
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 
+pub fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
+}
+
 pub struct Run {
     pub root: PathBuf,
+    pub task: PathBuf,
     pub run_id: &'static str,
     pub ollama: String,
     pub extra: Vec<String>,
@@ -296,6 +331,7 @@ impl Run {
                 "molly-jt-{run_id}-{}-{nanos}-{made}",
                 std::process::id()
             )),
+            task: fixtures().join("task.json"),
             run_id,
             ollama: ollama.to_owned(),
             extra: Vec::new(),
@@ -321,13 +357,12 @@ impl Run {
     }
 
     pub fn command(&self) -> Command {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
         let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
         command
             .args(["run", "--task"])
-            .arg(fixtures.join("task.json"))
+            .arg(&self.task)
             .arg("--workflow")
-            .arg(fixtures.join("workflow.yaml"))
+            .arg(fixtures().join("workflow.yaml"))
             .arg("--evidence")
             .arg(self.root.join("evidence"))
             .arg("--state")
