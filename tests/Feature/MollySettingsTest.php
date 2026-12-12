@@ -22,16 +22,19 @@ afterEach(function (): void {
     unset($_ENV['MOLLY_HOME']);
 });
 
-it('exposes documented defaults including graph storage', function (): void {
-    $defaults = MollySettings::DEFAULTS;
-    expect($defaults['graph_storage']['project_database'])->toBe('.molly/knowledge.sqlite')
-        ->and($defaults['graph_storage']['exact_version_cache'])->toBe('~/.molly/graph-cache')
-        ->and($defaults['loop']['max_iterations'])->toBe(3)
-        ->and($defaults['runtime']['agent'])->toBe('ollama');
+it('exposes the documented defaults', function (): void {
+    $payload = (new GetMollySettings(new SettingsStore($this->mollyHome)))->handle();
+
+    expect($payload['settings'])->toBe(MollySettings::DEFAULTS)
+        ->and($payload['defaults'])->toBe(MollySettings::DEFAULTS);
+});
+
+it('drops a key an older Molly saved and keeps the rest of the file', function (): void {
+    File::put($this->mollyHome.'/settings.json', json_encode(['schema_version' => 1, 'settings' => ['loop' => ['max_iterations' => 7, 'retry_limit' => 9], 'verification' => ['pest' => 'advisory']]]));
 
     $payload = (new GetMollySettings(new SettingsStore($this->mollyHome)))->handle();
-    expect($payload['settings']['graph_storage']['project_database'])->toBe('.molly/knowledge.sqlite')
-        ->and($payload['defaults'])->toBe($defaults);
+
+    expect($payload['settings'])->toBe(array_replace_recursive(MollySettings::DEFAULTS, ['loop' => ['max_iterations' => 7]]));
 });
 
 it('persists global settings under MOLLY_HOME without touching run snapshots', function (): void {
@@ -78,6 +81,5 @@ it('merges task overrides into the effective snapshot only', function (): void {
         'loop' => ['max_iterations' => 2],
     ]);
 
-    expect($snapshot['config']['loop']['max_iterations'])->toBe(2)
-        ->and($snapshot['config']['graph_storage']['project_database'])->toBe('.molly/knowledge.sqlite');
+    expect($snapshot['config']['loop']['max_iterations'])->toBe(2);
 });
