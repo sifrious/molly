@@ -177,7 +177,7 @@ Doctor never prints API keys or account details.
 
 ## Timeouts
 
-`molly.timeout` in `config/molly.php` allows 180 seconds per model request by default. A slow model hitting that limit fails with `PROVIDER_TIMEOUT`, which names the model and the timeout, rather than waiting. A refused connection is a different failure, `PROVIDER_UNREACHABLE`. Prefer a smaller task or a faster model before raising the timeout; if you do raise it, clear the configuration cache and run doctor again.
+A model request may take 180 seconds by default. `molly.timeout` in `config/molly.php` changes that for one application, and `loop.timeout_seconds` in the [machine's settings](settings.md) for every application that does not set it. A slow model hitting that limit fails with `PROVIDER_TIMEOUT`, which names the model and the timeout, rather than waiting. A refused connection is a different failure, `PROVIDER_UNREACHABLE`. Prefer a smaller task or a faster model before raising the timeout; if you do raise it, clear the configuration cache and run doctor again.
 
 ## Common problems
 

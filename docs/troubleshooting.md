@@ -38,6 +38,7 @@ Restart queue workers after configuration changes too.
 | `model_exceeds_memory` | The model's size plus `molly.memory.headroom_gb` is more than the available memory `molly:preflight` measures, and Ollama does not hold the model yet. Choose a smaller installed model with `molly:setup`, or free memory. See [Memory](reference/configuration.md#memory). |
 | `memory_headroom_invalid` | Set `molly.memory.headroom_gb` to a number of gigabytes, 0 or more. |
 | `ollama_config_invalid` | Use a loopback HTTP URL, the Ollama driver, and a positive `molly.timeout`. |
+| `settings_invalid` | Molly could not read `settings.json` in `MOLLY_HOME`. The message names the file. Fix its JSON or move the file away, then run doctor again. |
 | `amp_unavailable` | Run `amp usage` and log in to Amp. |
 | `clever_disabled` | Use the `local` or `testing` environment, or remove an explicit `false` in `config/molly-complexity.php`. |
 | `clever_unavailable` | Check the package install and the application log. Runs still proceed and record Clever as `unavailable`. |

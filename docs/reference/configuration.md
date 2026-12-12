@@ -19,12 +19,12 @@ Restart queue workers after configuration changes.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `molly.agent` | `ollama` | `ollama` or `amp`. Environment: `MOLLY_AGENT`. |
+| `molly.agent` | `null` (`ollama`) | `ollama` or `amp`. Environment: `MOLLY_AGENT`. |
 | `molly.model` | `null` | The exact local Ollama model name. Environment: `MOLLY_LOCAL_MODEL`. |
-| `molly.timeout` | `180` | Seconds allowed for each model request. A request that runs longer fails with `PROVIDER_TIMEOUT`. |
+| `molly.timeout` | `null` (`180`) | Seconds allowed for each model request. A request that runs longer fails with `PROVIDER_TIMEOUT`. |
 | `molly.memory.headroom_gb` | `11` | Gigabytes (10^9 bytes) that must stay free beyond an Ollama model's size, both when the fit decision checks total memory and before Molly lets Ollama load the model. See [Memory](#memory). |
-| `molly.test_timeout` | `120` | Seconds allowed for the required Pest test. |
-| `molly.max_attempts` | `3` | Runs a task may make, from 1 to 10. |
+| `molly.test_timeout` | `null` (`120`) | Seconds allowed for the required Pest test. |
+| `molly.max_attempts` | `null` (`3`) | Runs a task may make, from 1 to 10. |
 | `molly.repair.per_failure` | `3` | Failed runs with the same failure fingerprint before Molly refuses another attempt with `REPAIR_BUDGET_EXHAUSTED`, from 1 to 10. `molly.max_attempts` still caps the total. |
 | `molly.agent_bus.lease_seconds` | `120` | Seconds a claim lasts without renewal, from 30 to 3600. A running task renews its lease at every run step for the longer of this value and the model or Pest timeout plus 30 seconds, so a live run keeps its claim and a crashed one expires. |
 | `molly.parallel_checks` | `true` | Run Pest and Tarpit at the same time. Set `false` without POSIX process groups. |
@@ -33,6 +33,8 @@ Restart queue workers after configuration changes.
 | `molly.sandbox.allow_unsafe` | `false` | Run without Landlock isolation. Environment: `MOLLY_SANDBOX_ALLOW_UNSAFE`. See [macOS and the sandbox](../getting-started.md#macos-and-the-sandbox). |
 | `molly.ui.enabled` | `false` | Enable the local web interface. Environment: `MOLLY_UI_ENABLED`. |
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
+
+`null` in `molly.agent`, `molly.model`, `molly.timeout`, `molly.test_timeout`, or `molly.max_attempts` uses the setting saved for your machine, and without one the value in parentheses. A value here wins over the machine's. See [Which value a run uses](../settings.md#which-value-a-run-uses).
 
 A task prompt may be up to 8,192 bytes. Raising the size limits does not add directories to the allowed list.
 
