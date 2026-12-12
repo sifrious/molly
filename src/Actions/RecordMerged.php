@@ -44,15 +44,16 @@ class RecordMerged
         }
 
         $url = $opened->payload['url'];
-        $source = $task->source ?? [];
-        $source['linked_pr'] = [
-            ...(is_array($source['linked_pr'] ?? null) ? $source['linked_pr'] : []),
-            'url' => $url,
-            'merge_sha' => $sha,
-            'merged_at' => now()->toIso8601String(),
-        ];
-        DB::transaction(function () use ($task, $run, $source, $url, $sha): void {
-            $task->update(['source' => $source]);
+        DB::transaction(function () use ($task, $run, $url, $sha): void {
+            $task->changeSource(fn (array $source): array => [
+                ...$source,
+                'linked_pr' => [
+                    ...(is_array($source['linked_pr'] ?? null) ? $source['linked_pr'] : []),
+                    'url' => $url,
+                    'merge_sha' => $sha,
+                    'merged_at' => now()->toIso8601String(),
+                ],
+            ]);
             $this->lifecycle->handle($task->workspace, LifecycleEventType::Merged, $task->id, $run?->id, ['url' => $url, 'sha' => $sha, 'merged' => false]);
         });
 

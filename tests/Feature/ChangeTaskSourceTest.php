@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Actions\RecordMerged;
 use Sifrious\Molly\Actions\RecordPullRequestOpened;
 use Sifrious\Molly\Actions\RecordRedBaseline;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -188,6 +189,10 @@ it('keeps what another process saved after a command read the task', function (C
         ->and(array_values(array_unique($first)))->toBe(['update']);
 })->with([
     'a pull request' => [fn (Task $task) => app(RecordPullRequestOpened::class)->handle($task->id, true, 'https://github.com/sifrious/molly/pull/12'), 'linked_pr'],
+    'a merge' => [function (Task $task): void {
+        app(RecordLifecycleEvent::class)->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, payload: ['url' => 'https://github.com/sifrious/molly/pull/12']);
+        app(RecordMerged::class)->handle($task->id, true, str_repeat('a', 40));
+    }, 'linked_pr'],
 ]);
 
 it('undoes the change with the transaction it is made in', function (): void {
