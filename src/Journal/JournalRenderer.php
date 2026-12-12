@@ -241,6 +241,7 @@ final class JournalRenderer
         $lines = [
             '# Project journal', '',
             'This file is a generated view of saved tasks and attempts. Stable task and run UUIDs identify the entries. The host database remains the source of truth.', '',
+            'It shows the records as they were when `php artisan molly:journal --project` last ran. Run the command again to refresh it.', '',
         ];
         if ($entries === []) {
             $lines[] = 'No tasks recorded.';
