@@ -23,6 +23,7 @@ use Sifrious\Molly\Acceptance\VerificationSummary;
 use Sifrious\Molly\Acceptance\VerifierPermissionSnapshot;
 use Sifrious\Molly\Acceptance\VerifierProcessIdentity;
 use Sifrious\Molly\Contracts\JsonDocument;
+use Sifrious\Molly\Settings\MollyHome;
 use Throwable;
 
 class VerifyMolly
@@ -395,22 +396,11 @@ class VerifyMolly
             'parent_name' => $process->parentName,
             'bundle_id' => $process->bundleId,
             'machine' => php_uname('n'),
-            'molly_home' => $this->recordedMollyHome(),
+            'molly_home' => MollyHome::path(),
             'db_connection' => $connection,
             'db_database' => is_string($database) ? $database : null,
             'queue_connection' => (string) config('queue.default'),
         ];
-    }
-
-    private function recordedMollyHome(): string
-    {
-        $env = getenv('MOLLY_HOME');
-        if (is_string($env) && $env !== '') {
-            return rtrim(str_replace('\\', '/', $env), '/');
-        }
-        $userHome = getenv('HOME') ?: sys_get_temp_dir();
-
-        return rtrim(str_replace('\\', '/', $userHome), '/').'/.molly';
     }
 
     /** @param  array<string, mixed>|null  $saved */
@@ -435,7 +425,7 @@ class VerifyMolly
             $context = $context->withProject($projectRoot);
         }
         if ($context->mollyHome === null || $context->mollyHome === '') {
-            $context = $context->withMollyHome($this->recordedMollyHome());
+            $context = $context->withMollyHome(MollyHome::path());
         }
         $task = is_string($task) && $task !== '' ? $task : $context->taskReference;
         $run = is_string($run) && $run !== '' ? $run : $context->runReference;
