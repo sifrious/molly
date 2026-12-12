@@ -91,13 +91,14 @@ fn after(
             lost_epoch,
         });
     }
-    let Some(receipt) = view::receipt(entries, &command) else {
+    let Some(receipt) = view::reply(entries, &command) else {
         return ControlFlow::Break(Action::Ask { command, prompt });
     };
     let past = Past {
         prompt_sha256: Some(prompt_sha256),
         ..past
     };
+    // A verdict counts for the code and the base that it is about.
     match Reply::of(&receipt) {
         Reply::Unavailable => {
             ControlFlow::Break(not_run(&["local_model_unavailable"], attempt, past.diff))
@@ -106,7 +107,7 @@ fn after(
             feedback: Some(NO_CODE_BLOCK.to_string()),
             ..past
         }),
-        Reply::Code(code) => match view::verified(entries, attempt) {
+        Reply::Code(code) => match view::verified(view::since_base(entries), attempt) {
             Some(verified) => past.judged(attempt, &verified),
             None => ControlFlow::Break(past.unverified(attempt, code, diff)),
         },
@@ -135,7 +136,7 @@ fn warm_up(plan: &Plan, entries: &[Value]) -> Option<Action> {
         return None;
     }
     let (command, _) = request(plan, 1, None);
-    if view::receipt(entries, &command).is_some() {
+    if view::reply(entries, &command).is_some() {
         return None;
     }
     let Some(warmup) = view::warmup(entries, plan.epoch) else {
