@@ -30,6 +30,7 @@ class DecideModelFit
     public function __construct(
         private ModelFitRecommender $recommender,
         private ModelRecords $records,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
         private ?string $cataloguePath = null,
     ) {}
 
@@ -41,6 +42,7 @@ class DecideModelFit
     {
         $machine = MachineFacts::fromSnapshot($snapshot);
         $headroom = InstallationHeadroom::fromConfig();
+        $model = $this->resolveEffectiveRunConfig->handle(['runtime' => ['agent' => 'ollama']])->model;
         $inputs = [
             'catalogue_version' => null,
             'catalogue_sha256' => null,
@@ -50,7 +52,7 @@ class DecideModelFit
             'memory_headroom_bytes' => $headroom->memoryBytes,
             'minimum_free_disk_fraction' => $headroom->minimumFreeDiskFraction,
             'readiness_sha256' => $this->records->readinessDigest(),
-            'configured_model' => is_string(config('molly.model')) && config('molly.model') !== '' ? config('molly.model') : null,
+            'configured_model' => is_string($model) && $model !== '' ? $model : null,
         ];
 
         try {
