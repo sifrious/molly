@@ -1,0 +1,215 @@
+//! One verification command: how it is run, stopped and recorded.
+
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use molly_redaction::{EnvPair, Redactor, WorkspaceEnv};
+use serde_json::{Value, json};
+
+use crate::{VerificationCommand, sha256_hex};
+
+/// Variables a verification command may see. Everything else is cleared.
+const ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+];
+
+/// Replaces local paths in command output so evidence carries no per-user directories.
+pub(crate) struct Scrubber {
+    pairs: Vec<(String, &'static str)>,
+    redactor: Redactor,
+}
+
+impl Scrubber {
+    pub(crate) fn new(scratch: &Path, workspace: &Path) -> Self {
+        let mut pairs: Vec<(String, &'static str)> = Vec::new();
+        let mut add = |path: &Path, label: &'static str| {
+            let text = path.to_string_lossy().trim_end_matches('/').to_owned();
+            if text.len() > 1 {
+                pairs.push((text.clone(), label));
+                if let Ok(real) = std::fs::canonicalize(path) {
+                    pairs.push((real.to_string_lossy().into_owned(), label));
+                }
+            }
+        };
+        add(workspace, "<workspace>");
+        add(scratch, "<verifier scratch>");
+        add(&std::env::temp_dir(), "<tmp>");
+        if let Some(home) = std::env::var_os("HOME") {
+            add(Path::new(&home), "<home>");
+        }
+        // Longest first, so a workspace path is not half-replaced by its temp prefix.
+        pairs.sort_by_key(|pair| std::cmp::Reverse(pair.0.len()));
+
+        let environment: Vec<EnvPair> = std::env::vars_os()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned().into_bytes(),
+                )
+            })
+            .collect();
+
+        Self {
+            pairs,
+            redactor: Redactor::new(&environment, &WorkspaceEnv::Absent),
+        }
+    }
+
+    fn clean(&self, bytes: &[u8]) -> String {
+        let mut text = String::from_utf8_lossy(&self.redactor.text(bytes)).into_owned();
+        for (path, label) in &self.pairs {
+            text = text.replace(path.as_str(), label);
+        }
+        text
+    }
+}
+
+/// Kill every process in the group led by `pid`.
+fn kill_group(pid: u32) {
+    let _ = Command::new("kill")
+        .arg("-KILL")
+        .arg(format!("-{pid}"))
+        .env_clear()
+        .env("PATH", "/bin:/usr/bin")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+pub(crate) fn run_command(
+    workspace: &Path,
+    target: &Path,
+    command: &VerificationCommand,
+    scrub: &Scrubber,
+) -> (Value, Vec<u8>) {
+    let Some((program, args)) = command.cmd.split_first() else {
+        return (
+            json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": "empty command"}),
+            Vec::new(),
+        );
+    };
+
+    let started = Instant::now();
+    let mut builder = Command::new(program);
+    builder
+        .args(args)
+        .current_dir(workspace)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for name in ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(name) {
+            builder.env(name, value);
+        }
+    }
+    builder
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_NET_OFFLINE", "true");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        builder.process_group(0);
+    }
+
+    let mut child = match builder.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return (
+                json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": error.to_string()}),
+                Vec::new(),
+            );
+        }
+    };
+    let pid = child.id();
+
+    let (sender, receiver) = mpsc::channel::<(bool, Vec<u8>)>();
+    if let Some(mut pipe) = child.stdout.take() {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = pipe.read_to_end(&mut buffer);
+            let _ = sender.send((true, buffer));
+        });
+    }
+    if let Some(mut pipe) = child.stderr.take() {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = pipe.read_to_end(&mut buffer);
+            let _ = sender.send((false, buffer));
+        });
+    }
+    drop(sender);
+
+    let deadline = Duration::from_secs(command.timeout_s);
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if started.elapsed() > deadline => {
+                timed_out = true;
+                kill_group(pid);
+                let _ = child.kill();
+                break child.wait().ok();
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => break None,
+        }
+    };
+    // Anything the command left running in its group goes too.
+    kill_group(pid);
+
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let mut open = 2;
+    let grace = Instant::now() + Duration::from_secs(3);
+    while open > 0 {
+        let left = grace.saturating_duration_since(Instant::now());
+        match receiver.recv_timeout(left) {
+            Ok((true, bytes)) => {
+                stdout = bytes;
+                open -= 1;
+            }
+            Ok((false, bytes)) => {
+                stderr = bytes;
+                open -= 1;
+            }
+            Err(_) => break,
+        }
+    }
+    let escaped = open > 0;
+
+    let record = json!({
+        "cmd": command.cmd,
+        "cwd": "<verifier workspace at frozen base + candidate diff>",
+        "exit_code": status.and_then(|status| status.code()),
+        "timed_out": timed_out,
+        "escaped_group": escaped,
+        "duration_ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "env": "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE",
+        "stdout_sha256": sha256_hex(&stdout),
+        "stderr_sha256": sha256_hex(&stderr),
+        "stdout_tail": scrub.clean(tail_bytes(&stdout)),
+        "stderr_tail": scrub.clean(tail_bytes(&stderr)),
+    });
+
+    (record, stdout)
+}
+
+fn tail_bytes(bytes: &[u8]) -> &[u8] {
+    &bytes[bytes.len().saturating_sub(4000)..]
+}
