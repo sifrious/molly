@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use command::{Scrubber, run_command};
-use finding::{failing_tests, is_cargo_test};
+use finding::{classify, decide};
 use scope::{
     matches, numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope,
 };
@@ -258,95 +258,28 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
         Err(blockers) => return run.finish(Outcome::Fail, "protected_integrity", blockers),
     }
 
-    let mut blockers = Vec::new();
-    let mut unavailable = Vec::new();
-    let mut review = Vec::new();
     let expected = protected_test_names(request);
     let scrub = Scrubber::new(request.scratch, workspace);
+
+    let mut findings = Vec::new();
 
     for command in &request.task.verification {
         let (record, stdout) =
             run_command(workspace, &request.scratch.join("target"), command, &scrub);
-        let exit = record["exit_code"].as_i64();
-        let timed_out = record["timed_out"].as_bool() == Some(true);
-
-        if let Some(error) = record["error"].as_str() {
-            // The command never ran: that is not evidence about the candidate.
-            unavailable.push(format!(
-                "command_unavailable: {} ({error})",
-                command.cmd.join(" ")
-            ));
-        } else if timed_out {
-            blockers.push(format!("timeout: {}", command.cmd.join(" ")));
-        } else if record["escaped_group"].as_bool() == Some(true) {
-            blockers.push(format!(
-                "process_escaped_group: {} (output was still held open after the group was killed)",
-                command.cmd.join(" ")
-            ));
-        } else if exit != Some(0) {
-            let failing = failing_tests(record["stdout_tail"].as_str().unwrap_or_default());
-            blockers.push(format!(
-                "command_failed: {} (exit {}){}",
-                command.cmd.join(" "),
-                exit.map_or_else(|| "none".to_owned(), |code| code.to_string()),
-                if failing.is_empty() {
-                    String::new()
-                } else {
-                    format!("; failing tests: {}", failing.join(", "))
-                }
-            ));
-        } else if is_cargo_test(&command.cmd) {
-            // Exit 0 is not enough: `std::process::exit(0)` in the candidate also exits 0.
-            if expected.is_empty() {
-                review.push(format!(
-                    "no_protected_tests_identified: {}",
-                    command.cmd.join(" ")
-                ));
-            } else {
-                let missing = tests_not_confirmed(&String::from_utf8_lossy(&stdout), &expected);
-                if !missing.is_empty() {
-                    blockers.push(format!(
-                        "tests_not_confirmed: {} exited 0 but did not report these protected tests as ok: {}",
-                        command.cmd.join(" "),
-                        missing.join(", ")
-                    ));
-                }
-            }
-        } else {
-            review.push(format!(
-                "test_run_unconfirmed: {} exited 0; only cargo test output is checked per test so far",
-                command.cmd.join(" ")
-            ));
-        }
-
+        findings.push(classify(command, &record, &stdout, &expected));
         run.commands.push(record);
     }
 
-    if request.task.verification.is_empty() {
-        return run.finish(
-            Outcome::NotRun,
+    let (outcome, blockers) = decide(&findings);
+
+    if outcome == Outcome::Pass {
+        run.pass(
             "commands",
-            vec!["no_verification_commands".to_owned()],
+            json!({"commands": request.task.verification.len(), "protected_tests_confirmed": expected}),
         );
     }
 
-    if !unavailable.is_empty() {
-        return run.finish(Outcome::NotRun, "commands", unavailable);
-    }
-
-    if !blockers.is_empty() {
-        return run.finish(Outcome::Fail, "commands", blockers);
-    }
-
-    if !review.is_empty() {
-        return run.finish(Outcome::ReviewRequired, "commands", review);
-    }
-
-    run.pass(
-        "commands",
-        json!({"commands": request.task.verification.len(), "protected_tests_confirmed": expected}),
-    );
-    run.finish(Outcome::Pass, "commands", Vec::new())
+    run.finish(outcome, "commands", blockers)
 }
 
 /// Test names declared with `#[test]` in the protected `.rs` files at the frozen base.
