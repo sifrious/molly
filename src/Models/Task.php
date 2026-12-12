@@ -35,6 +35,18 @@ class Task extends Model
         return $this->nickname ?? $this->id;
     }
 
+    /**
+     * The run settings this task overrides, in the shape RunSettings::layer takes.
+     *
+     * @return array<string, mixed>
+     */
+    public function settingsOverrides(): array
+    {
+        $overrides = $this->context_snapshot['settings_overrides'] ?? null;
+
+        return is_array($overrides) ? $overrides : [];
+    }
+
     public static function validateNickname(string $nickname, ?string $exceptId = null): string
     {
         $nickname = strtolower(trim($nickname));
