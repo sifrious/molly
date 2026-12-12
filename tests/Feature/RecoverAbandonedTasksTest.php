@@ -92,6 +92,16 @@ it('settles expired leases and claims whose process on this host exited, and lea
     }
 });
 
+it('writes no project journal when it settles a task', function (): void {
+    [$task] = abandonedTask('other-host:41', -5);
+    File::ensureDirectoryExists($this->workspace.'/.molly');
+    File::put($this->workspace.'/.molly/JOURNAL.md', 'An older journal.');
+
+    expect(app(RecoverAbandonedTasks::class)->handle()['recovered'])->toHaveCount(1)
+        ->and($task->fresh()->status)->toBe('failed')
+        ->and(File::get($this->workspace.'/.molly/JOURNAL.md'))->toBe('An older journal.');
+});
+
 it('recovers at most the limit in one sweep, oldest lease first', function (): void {
     [$newest] = abandonedTask('other-host:1', -1);
     [$oldest] = abandonedTask('other-host:2', -30);
