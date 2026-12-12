@@ -8,8 +8,9 @@
 //! PASS. Everything is written to an evidence bundle.
 //!
 //! Runs are durable (MME-9526): a run killed mid-way resumes. `journal.jsonl` is
-//! the only record of a run. [`view`] and [`events`] work everything else out from
-//! it, and [`legacy`] reads the run directories of earlier versions. The dashboard
+//! the only record of a run. [`next`] decides from it what a run does now, and
+//! [`view`], [`events`], [`accounting`] and [`bundle`] work everything else out.
+//! [`legacy`] reads the run directories of earlier versions. The dashboard
 //! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
 //! customization beyond this subset (MME-9524) are not here.
 
