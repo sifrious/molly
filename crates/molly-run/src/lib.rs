@@ -18,6 +18,7 @@ pub mod entry;
 pub mod events;
 pub mod feedback;
 pub mod journal;
+pub mod legacy;
 mod local_url;
 mod old_journal;
 mod prompt;
