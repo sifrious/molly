@@ -262,7 +262,7 @@ final class BloomProgrammaticAssertions
     {
         $path = $context->projectRoot === '' ? '' : $context->projectRoot.'/.molly/GLOSSARY.md';
         if ($path === '' || ! is_file($path)) {
-            return $this->incomplete('GLOSSARY_NOT_OBSERVED', 'Molly has no .molly/GLOSSARY.md to compare.', [
+            return $this->incomplete('GLOSSARY_NOT_OBSERVED', 'Molly has no .molly/GLOSSARY.md to compare. Run php artisan molly:journal --project in the project, then run molly:verify again.', [
                 $this->assertion($context, 'glossary terms match the journal with sources', 'terms with sources', 'file missing', $path, 'not_observed'),
             ]);
         }
