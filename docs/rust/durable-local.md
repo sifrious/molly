@@ -71,7 +71,8 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - a run writes what was recorded in `crates/molly-run/fixtures/recorded`;
   - a run that stops after any entry of its journal is finished by the next process with the same evidence, and nothing that was answered is asked again;
   - a process killed in the middle of writing the evidence bundle leaves no conclusion in the journal, and the next one writes the whole bundle;
-  - a process that loses its lease during a model request or during a verification writes nothing and exits 4.
+  - a process that loses its lease during a model request or during a verification writes nothing and exits 4;
+  - a process that lost its lease before its first action does not even load the model.
 - `crates/molly-run/src/durable/tests.rs` covers:
   - lease contention, expiry and takeover fencing;
   - heartbeat renewal (held for twice its TTL, checked throughout) and release;

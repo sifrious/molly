@@ -327,6 +327,53 @@ fn a_process_that_loses_its_lease_during_a_verification_records_nothing() {
     loses_its_lease(&run, first, || std::fs::write(go, "").expect("go"));
 }
 
+/// Loading the model writes nothing before it, so the journal cannot refuse it. The look at
+/// the lease before each action does.
+#[test]
+fn a_process_that_lost_its_lease_does_not_load_the_model() {
+    let whole = new_run("lost-loading", &fake_ollama(vec![Reply::Answer(FIXED)]));
+    assert_eq!(whole.once().0, 0);
+    let text = std::fs::read_to_string(whole.state().join("journal.jsonl")).expect("journal");
+    let frozen: Vec<&str> = text.lines().take(3).collect();
+    assert!(frozen[2].contains("base_frozen"), "{}", frozen[2]);
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let run = killed_after(&frozen, &whole, &model);
+
+    // Git runs this hook when the process checks out its copy of the base. That is after
+    // it took the lease and right before its first action.
+    let hooks = run.root.join("hooks");
+    let lease = run.state().join("lease.json");
+    let mut foreign: Value =
+        serde_json::from_slice(&std::fs::read(&lease).expect("lease.json")).expect("json");
+    foreign["token"] = Value::from("somebody else");
+    foreign["epoch"] = Value::from(9);
+    std::fs::create_dir_all(&hooks).expect("hooks");
+    std::fs::write(hooks.join("foreign.json"), foreign.to_string()).expect("foreign.json");
+    let hook = hooks.join("post-checkout");
+    let script = format!(
+        "#!/bin/sh\ncp '{}' '{}'\n",
+        hooks.join("foreign.json").display(),
+        lease.display()
+    );
+    std::fs::write(&hook, script).expect("hook");
+    for command in [
+        Command::new("chmod").arg("+x").arg(&hook),
+        Command::new("git")
+            .arg("-C")
+            .arg(run.state().join("work/trusted-e1"))
+            .args(["config", "core.hooksPath"])
+            .arg(&hooks),
+    ] {
+        assert!(command.status().expect("command").success());
+    }
+
+    let (code, output) = run.once();
+    assert_eq!(code, 4, "{output}");
+    assert!(output.to_string().contains("foreign_lease"), "{output}");
+    assert_eq!((model.warmups(), model.hits()), (0, 0));
+    assert_eq!(run.journal().len(), 4, "the lease, and nothing after it");
+}
+
 /// The fixture task with a test command that waits for the file `go` when it is the first
 /// to run. The second process is not held up.
 fn slow_to_verify(root: &Path, begun: &Path, go: &Path) -> PathBuf {

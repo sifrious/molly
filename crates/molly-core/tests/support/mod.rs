@@ -49,12 +49,18 @@ impl Gate {
 pub struct FakeOllama {
     pub url: String,
     hits: Arc<AtomicUsize>,
+    warmups: Arc<AtomicUsize>,
     gate: Gate,
 }
 
 impl FakeOllama {
     pub fn hits(&self) -> usize {
         self.hits.load(Ordering::SeqCst)
+    }
+
+    /// How often the model was asked to load. [`FakeOllama::hits`] leaves those out.
+    pub fn warmups(&self) -> usize {
+        self.warmups.load(Ordering::SeqCst)
     }
 
     /// Let the held answers go.
@@ -93,6 +99,8 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let hits = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&hits);
+    let warmups = Arc::new(AtomicUsize::new(0));
+    let loaded = Arc::clone(&warmups);
     let script = Arc::new(Mutex::new(script));
     let gate = Gate::new(true);
     let held = gate.clone();
@@ -100,11 +108,13 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let counter = Arc::clone(&counter);
+            let loaded = Arc::clone(&loaded);
             let script = Arc::clone(&script);
             let held = held.clone();
             std::thread::spawn(move || {
                 let (_, body) = read_request(&stream);
                 if is_warmup(&body) {
+                    loaded.fetch_add(1, Ordering::SeqCst);
                     let payload = json!({"response": "", "done": true}).to_string();
                     let _ = write!(
                         stream,
@@ -135,7 +145,12 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             });
         }
     });
-    FakeOllama { url, hits, gate }
+    FakeOllama {
+        url,
+        hits,
+        warmups,
+        gate,
+    }
 }
 
 /// A fake Linear GraphQL endpoint. It records every comment by id, refuses a repeated id
