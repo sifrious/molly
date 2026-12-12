@@ -11,6 +11,7 @@ use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Mcp\MollyTask;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
@@ -66,6 +67,18 @@ it('locks a test-authoring task and drops the Pest file from the writer scope', 
         '--file' => ['app/Greeting.php'],
         '--json' => true,
     ]))->toBe(0);
+});
+
+it('locks nothing when the event of the lock cannot be saved', function () {
+    $task = app(CreateTask::class)->handle('Author the greeting test.', $this->workspace, [], 'tests/GreetingTest.php', allowTestEdits: true);
+    $task->update(['status' => 'failed']);
+    writeProtectedTest($this->workspace, contents: '<?php it("returns Hello", fn () => expect(true)->toBeTrue());');
+    $before = $task->fresh()->getRawOriginal();
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => app(LockProtectedTest::class)->handle($task->id, true, ['app/Greeting.php']))->toThrow(LogicException::class);
+
+    expect($task->fresh()->getRawOriginal())->toBe($before);
 });
 
 it('refuses to lock a missing Pest file', function () {

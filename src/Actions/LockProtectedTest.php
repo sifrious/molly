@@ -5,14 +5,14 @@ namespace Sifrious\Molly\Actions;
 use RuntimeException;
 use Sifrious\Molly\AuthoredTestBroken;
 use Sifrious\Molly\ChoiceRequired;
-use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
 class LockProtectedTest
 {
     public function __construct(
-        private RecordLifecycleEvent $lifecycle,
+        private TransitionTask $transition,
         private RefreshProjectJournal $journal,
         private RecordRedBaseline $redBaseline,
         private RestoreTaskBaseline $retryBaseline,
@@ -38,7 +38,7 @@ class LockProtectedTest
         if (! $task->allow_test_edits) {
             return $this->confirmLocked($task, $reason);
         }
-        if ($task->status === 'running') {
+        if (! TaskTransition::Reopen->allows($task->status)) {
             throw new RuntimeException('TEST_LOCK_RUNNING: Stop or finish the test-authoring run before locking the Pest test.');
         }
 
@@ -76,14 +76,12 @@ class LockProtectedTest
             // Authoring attempts stay recorded on the task but are not charged to the implementation scope.
             'runs_before' => $task->runs()->count(),
         ];
-        $task->update([
+        $task = $this->transition->handle($task, TaskTransition::Reopen, [
             'allow_test_edits' => false,
             'test_digest' => $after,
             'paths' => $paths,
-            'status' => 'pending',
             'source' => $source,
-        ]);
-        $this->lifecycle->handle($task->workspace, LifecycleEventType::TestLocked, $task->id, $task->runs->last()?->id, $source['test_lock']);
+        ], $task->runs->last()?->id, fn (): array => $source['test_lock']);
         // A retry restores this baseline. The one saved at creation predates the authored test,
         // so restoring it would overwrite or delete the test that was just locked.
         $this->retryBaseline->store($task, [...$workspace->read($paths), ...$workspace->readProtectedTest($task->test_path)]);
@@ -130,7 +128,7 @@ class LockProtectedTest
         if (! is_array($lock) || ($baseline['classification'] ?? null) === 'missing_behavior') {
             return $this->result($task->id, $task->test_path, $digest, $digest, false, $baseline, $task->paths, 'locked');
         }
-        if ($task->status === 'running') {
+        if (! TaskTransition::Reopen->allows($task->status)) {
             throw new RuntimeException('TEST_LOCK_RUNNING: Stop or finish the current run before recording a RED baseline.');
         }
 
@@ -149,8 +147,7 @@ class LockProtectedTest
                 'locked_at' => now()->toIso8601String(),
             ];
             unset($source['test_lock']['red_baseline']);
-            $task->update(['test_digest' => $current, 'source' => $source, 'status' => 'pending']);
-            $this->lifecycle->handle($task->workspace, LifecycleEventType::TestLocked, $task->id, $task->runs->last()?->id, $source['test_lock']);
+            $task = $this->transition->handle($task, TaskTransition::Reopen, ['test_digest' => $current, 'source' => $source], $task->runs->last()?->id, fn (): array => $source['test_lock']);
             // Keep the recorded implementation files, so a retry still drops a failed attempt's edits.
             $this->retryBaseline->merge($task, (new Workspace($task->workspace))->readProtectedTest($task->test_path));
         }
