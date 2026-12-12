@@ -1,0 +1,36 @@
+{
+  "contract": "molly-run-state/1",
+  "run": "run:old-repaired",
+  "attempt": "attempt:old-repaired:1",
+  "status": "succeeded",
+  "version": 4,
+  "concluded": true,
+  "task_sha256": "490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb",
+  "workflow_sha256": "c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165",
+  "created_at_ms": 1797061973643,
+  "lease": {
+    "lease_id": "lease:old-repaired:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 9801,
+      "node": "local"
+    },
+    "ttl_ms": 30000
+  },
+  "updated_at_ms": 1797061976314,
+  "base": "0c2ead90a171139705171accf678d6e3f9a44c42",
+  "trusted": "work/trusted-e1",
+  "result": {
+    "run_id": "old-repaired",
+    "verdict": "PASS",
+    "evidence": "old-repaired",
+    "attempts": 2,
+    "failed_attempts": 1,
+    "model_requests": 2,
+    "prompt_tokens": 200,
+    "completion_tokens": 20,
+    "wall_ms": 2658,
+    "epoch": 1,
+    "resumed": false
+  }
+}

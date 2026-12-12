@@ -1,0 +1,15 @@
+{
+  "run_id": "old-repaired",
+  "verdict": "PASS",
+  "evidence": "<evidence>/old-repaired",
+  "attempts": 2,
+  "failed_attempts": 1,
+  "model_requests": 2,
+  "prompt_tokens": 200,
+  "completion_tokens": 20,
+  "wall_ms": 2658,
+  "epoch": 1,
+  "resumed": false,
+  "replayed": true,
+  "state": "<state>/old-repaired"
+}

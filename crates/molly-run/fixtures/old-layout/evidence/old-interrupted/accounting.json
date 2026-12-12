@@ -1,0 +1,40 @@
+{
+  "outcome": "PASS",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": "d4a4550b7f3f3ddbccbe939cf60ea9a096b87fe6f4ffa751da7f1e0ef028d353",
+      "outcome": "interrupted",
+      "verdict": "NOT_RUN",
+      "epoch": 1,
+      "note": "Sent before the holder was killed; the reply was lost, so the request is sent again."
+    },
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": "d4a4550b7f3f3ddbccbe939cf60ea9a096b87fe6f4ffa751da7f1e0ef028d353",
+      "prompt_tokens": 100,
+      "completion_tokens": 10,
+      "total_duration_ns": 1000000,
+      "request_ms": 0,
+      "response_sha256": "3b149d94da52fce4d35fc6b4482fef31bef62e01e34f9b9b2aebe9d5e0571ee6",
+      "outcome": "patch_proposed",
+      "verdict": "PASS"
+    }
+  ],
+  "totals": {
+    "model_requests": 2,
+    "failed_attempts": 1,
+    "invalid_outputs": 0,
+    "interrupted_requests": 1,
+    "prompt_tokens": 100,
+    "completion_tokens": 10,
+    "model_ns": 1000000,
+    "wall_ms_this_epoch": 971,
+    "epochs": 2
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

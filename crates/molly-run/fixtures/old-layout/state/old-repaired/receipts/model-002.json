@@ -1,0 +1,13 @@
+{
+  "key": "08e8f89e860ce48be33248bc7bf6dd338276551972c26cd027913429945c91e7",
+  "attempt": 2,
+  "stage": "repair",
+  "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+  "prompt_sha256": "c7837386864683615752e9f38ac2535cf621c84ce7eca804d956950f8f141968",
+  "epoch": 1,
+  "response": "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n",
+  "prompt_tokens": 100,
+  "completion_tokens": 10,
+  "total_duration_ns": 1000000,
+  "request_ms": 0
+}

@@ -1,0 +1,18 @@
+{"seq":0,"epoch":1,"at_ms":1797061973644,"event":"lease.acquired","data":{"lease_id":"lease:old-repaired:1","epoch":1,"holder":{"pid":9801,"node":"local"},"ttl_ms":30000}}
+{"seq":1,"epoch":1,"at_ms":1797061973648,"event":"run.started","data":{"run_id":"old-repaired","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165","php_on_path":false}}
+{"seq":2,"epoch":1,"at_ms":1797061973753,"event":"base.frozen","data":{"base":"0c2ead90a171139705171accf678d6e3f9a44c42"}}
+{"seq":3,"epoch":1,"at_ms":1797061973784,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1797061973802,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1797061973806,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1797061973819,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":1,"keep_alive":-1}}
+{"seq":7,"epoch":1,"at_ms":1797061973827,"event":"model.requested","data":{"attempt":1,"key":"540f134e5fc9ba365463f34212010dfa247798d0e669abd0776446d3c79ddfdd"}}
+{"seq":8,"epoch":1,"at_ms":1797061973844,"event":"model.receipt","data":{"attempt":1,"key":"540f134e5fc9ba365463f34212010dfa247798d0e669abd0776446d3c79ddfdd"}}
+{"seq":9,"epoch":1,"at_ms":1797061973862,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"85234c62faf6dc1c9fe1cfaca5b13a1ec09fe5d21e21c1f5df9215f4550107db"}}
+{"seq":10,"epoch":1,"at_ms":1797061973871,"event":"verification.started","data":{"attempt":1}}
+{"seq":11,"epoch":1,"at_ms":1797061975410,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline (exit 101); failing tests: add_returns_the_sum"]}}
+{"seq":12,"epoch":1,"at_ms":1797061975418,"event":"model.requested","data":{"attempt":2,"key":"08e8f89e860ce48be33248bc7bf6dd338276551972c26cd027913429945c91e7"}}
+{"seq":13,"epoch":1,"at_ms":1797061975435,"event":"model.receipt","data":{"attempt":2,"key":"08e8f89e860ce48be33248bc7bf6dd338276551972c26cd027913429945c91e7"}}
+{"seq":14,"epoch":1,"at_ms":1797061975458,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"fb28e368fd98b9a52d1a10c1500e9d1a9216b9b044f7f1655b84eb24b913be18"}}
+{"seq":15,"epoch":1,"at_ms":1797061975468,"event":"verification.started","data":{"attempt":2}}
+{"seq":16,"epoch":1,"at_ms":1797061976288,"event":"verification.verdict","data":{"attempt":2,"outcome":"PASS","blockers":[]}}
+{"seq":17,"epoch":1,"at_ms":1797061976292,"event":"run.concluded","data":{"outcome":"PASS","attempts":2,"failed_attempts":1,"prompt_tokens":200,"completion_tokens":20,"wall_ms":2658,"epoch":1,"finalized":true}}
