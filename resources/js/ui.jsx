@@ -17,7 +17,7 @@ export const UPCOMING_STATES = [
 
 export const stateLabel = (id) => [...STATES, ...UPCOMING_STATES].find((state) => state.id === id)?.label ?? id;
 
-const INERTIA_PATHS = ['/tickets'];
+const INERTIA_PATHS = ['/tickets', '/status'];
 
 export function Page({ title, wide = false, children }) {
     const { nav } = usePage().props;

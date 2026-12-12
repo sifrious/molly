@@ -33,6 +33,7 @@ Restart queue workers after configuration changes.
 | `molly.sandbox.allow_unsafe` | `false` | Run without Landlock isolation. Environment: `MOLLY_SANDBOX_ALLOW_UNSAFE`. See [macOS and the sandbox](../getting-started.md#macos-and-the-sandbox). |
 | `molly.ui.enabled` | `false` | Enable the local web interface. Environment: `MOLLY_UI_ENABLED`. |
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
+| `molly.runs.paths` | `.molly/runs` under the base path | The folders where `molly-core run --state` keeps its runs, separated by commas. A path may start with `~` and contain `*`. The status bar and `/molly/status` read them. Environment: `MOLLY_RUN_PATHS`. |
 | `molly.tickets.snapshot` | `docs/rust/ticket-graph.snapshot.json` | The Linear snapshot the ticket pages read, under the base path. Environment: `MOLLY_TICKET_SNAPSHOT`. |
 | `molly.tickets.curated` | `scripts/linear/ticket-graph.json` | The curated order, milestones and acceptance criteria for the ticket pages. Environment: `MOLLY_TICKET_CURATED`. |
 | `molly.tickets.project` | `null` | The Linear project snapshot the upcoming page reads. When it is `null`, Molly reads `MOLLY_HOME/linear/project.json`. Environment: `MOLLY_LINEAR_PROJECT`. |
@@ -237,6 +238,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_UI_ENABLED` | Enable the web interface |
 | `MOLLY_TICKET_SNAPSHOT` | The Linear snapshot for the ticket pages |
 | `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |
+| `MOLLY_RUN_PATHS` | The folders with the Rust loop's runs, for the status bar and page |
 | `MOLLY_LINEAR_PROJECT` | The Linear project snapshot for the upcoming page |
 | `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |

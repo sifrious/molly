@@ -12,4 +12,10 @@ final class UserHome
     {
         return getenv('HOME') ?: (function_exists('posix_getpwuid') ? posix_getpwuid(posix_geteuid())['dir'] ?? '' : '');
     }
+
+    /** Replace a leading ~ as a shell does. */
+    public static function expand(string $path): string
+    {
+        return $path === '~' || str_starts_with($path, '~/') ? self::path().substr($path, 1) : $path;
+    }
 }

@@ -108,6 +108,14 @@ return [
         'prefix' => 'molly',
     ],
     /*
+     | Where molly-core keeps its runs: the --state folder of `molly-core run`, or several separated
+     | by commas. A path may start with ~ and contain *. The status bar and the status page read these
+     | folders only.
+     */
+    'runs' => [
+        'paths' => env('MOLLY_RUN_PATHS', base_path('.molly/runs')),
+    ],
+    /*
      | The ticket screens read a Linear snapshot and its curated order, both written by
      | scripts/linear/ticket-graph.php. The upcoming page reads a whole project, written by
      | scripts/linear/project-snapshot.php to MOLLY_HOME/linear/project.json unless "project" names

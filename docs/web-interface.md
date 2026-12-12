@@ -29,6 +29,7 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | Page | What it shows |
 | --- | --- |
 | `/molly` | The latest 100 tasks with status and created time. |
+| `/molly/status` | What Molly works on now and the step it reached, the event log and results of the latest 25 runs, and the health checks. |
 | `/molly/readiness` | Doctor checks for the workspace in the `workspace` query. Unknown is not a pass. Refresh does not install a model or start a task. |
 | `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
 | `/molly/runs/{run}` | One run: a summary of Pest, Tarpit, and Clever, then the full Tarpit table, measurements before and after, Pest output, changed files, and receipts. |
@@ -42,6 +43,23 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly/tickets/{key}` | One ticket: what comes before and after it, why it is in its state, the next step, its properties and the acceptance criteria it serves. |
 
 Task, run, and plan pages read saved records. The project graph page rebuilds that workspace's graph. The readiness page runs the doctor checks described below. None of these pages install a model or start a task by being opened.
+
+## The status bar
+
+A bar at the top of every page says what Molly works on now: the ticket, the task and the step. Open it for the attempt, how long it has run, what the last checks found and what finished before it. It asks for new data every 5 seconds while the page is visible. "Event log and health checks" opens `/molly/status`.
+
+The bar and the page show two kinds of work:
+
+- Runs of the Rust loop (`molly-core run`). Set `MOLLY_RUN_PATHS` to the `--state` folder those runs use. Separate several folders with commas; a path may start with `~` and contain `*`. The default is `.molly/runs` in the application.
+- Tasks saved in this application.
+
+```dotenv
+MOLLY_RUN_PATHS="~/work/molly/.molly/runs,~/queue/runs/*/state"
+```
+
+Molly works out each run from its `journal.jsonl`, `task.json` and `lease.json`, and stores nothing. She shows the lines as they are and does not check the journal's hash chain; `molly-core` does that when it opens the run. The steps are Prepare, Write, Check and Finish. A run is in progress while its lease holds and its process exists. A run with no result whose process is gone says "Stopped early". The model's replies and the lease token are never sent to the page.
+
+The health checks are the worker, the loop's run folders and the Linear snapshot, then the checks of `molly:doctor` without the database write probe.
 
 ## Tickets
 

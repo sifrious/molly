@@ -195,3 +195,22 @@ button { font: inherit; color: inherit; }
 
 .notice { padding: 16px; border: 2px dashed var(--pop); background: var(--pop-tint); }
 .notice code { overflow-wrap: anywhere; }
+
+/* The status page. */
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 12px 0; padding: 0; max-width: 720px; }
+.steps li { border-top: 6px solid var(--hair); padding-top: 4px; color: var(--muted); }
+.steps .done { border-color: var(--accent-2); }
+.steps .current { border-color: var(--pop); color: var(--ink); font-weight: 600; }
+.run-running, .check-unknown { background: var(--plate); color: var(--ink); border-color: var(--line); }
+.run-passed, .check-passed { background: #96dfde; color: #165050; border-color: #2fa8a0; }
+.run-failed, .check-failed { background: var(--pop-tint); color: var(--pop-ink); border-color: var(--pop); }
+.run-review { background: #edd98b; color: #165050; border-color: #c9a83c; }
+.run-stopped, .run-not_run { background: var(--plate-2); color: var(--soft); border-color: var(--hair); }
+.tone-good { font-weight: 600; }
+.tone-bad, .problem { color: var(--pop-ink); }
+.tone-bad { font-weight: 600; }
+.tone-warn { font-weight: 600; color: var(--soft); }
+.block, .ledger .problem { display: block; font-size: 11px; }
+.detail-text, .problem { white-space: pre-line; overflow-wrap: anywhere; }
+.log-run { width: 280px; max-width: 100%; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

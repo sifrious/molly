@@ -152,7 +152,9 @@ it('puts skip, navigation, the workspace field, and refresh in keyboard order', 
 
     expect($stops['labels'])->toBe([
         'Skip to content',
+        'Nothing is running',
         'Molly tasks',
+        'Status',
         'Readiness',
         'Plans',
         'Project graph',
@@ -217,9 +219,12 @@ function readinessFocusStops(string $html): array
             'button' => ! $disabled,
             'input' => ! $disabled && strtolower($node->getAttribute('type')) !== 'hidden',
             'select', 'textarea' => ! $disabled,
+            'summary' => true,
             default => false,
         };
-        if (! $focusable) {
+        // The content of a closed details element is not shown, so it holds no tab stop.
+        $hidden = $tag !== 'summary' && (new DOMXPath($document))->query('ancestor::details[not(@open)]', $node)->length > 0;
+        if (! $focusable || $hidden) {
             continue;
         }
         $label = $tag === 'input'

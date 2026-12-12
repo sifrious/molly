@@ -17,6 +17,7 @@
     @inertiaHead
 </head>
 <body>
+@include('molly::status-bar')
 @inertia
 </body>
 </html>

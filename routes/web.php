@@ -9,6 +9,7 @@ use Sifrious\Molly\Http\PlanController;
 use Sifrious\Molly\Http\ProjectGraphController;
 use Sifrious\Molly\Http\ReadinessController;
 use Sifrious\Molly\Http\RunController;
+use Sifrious\Molly\Http\StatusController;
 use Sifrious\Molly\Http\TaskAdviceController;
 use Sifrious\Molly\Http\TaskConnectionController;
 use Sifrious\Molly\Http\TaskController;
@@ -18,6 +19,7 @@ use Sifrious\Molly\Http\UiAssetController;
 Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'molly'))->name('molly.')->group(function (): void {
     Route::get('/', [TaskController::class, 'index'])->name('tasks.index');
     Route::get('/readiness', [ReadinessController::class, 'show'])->name('readiness');
+    Route::get('/status/bar', [StatusController::class, 'bar'])->name('status.bar');
     Route::get('/graph', [ProjectGraphController::class, 'show'])->name('graph');
     Route::get('/change-impact', [ChangeImpactController::class, 'show'])->name('change-impact');
     Route::get('/learn', [LearningPathController::class, 'index'])->name('learning-paths.index');
@@ -44,6 +46,7 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::get('/runs/{run}', [RunController::class, 'show'])->name('runs.show');
     Route::get('/assets/{path}', [UiAssetController::class, 'show'])->where('path', '.*')->name('assets');
     Route::middleware(HandleInertiaRequests::class)->group(function (): void {
+        Route::get('/status', [StatusController::class, 'show'])->name('status');
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
         Route::get('/tickets/upcoming', [TicketController::class, 'upcoming'])->name('tickets.upcoming');
         Route::get('/tickets/milestones', [TicketController::class, 'milestones'])->name('tickets.milestones');

@@ -27,6 +27,7 @@ class HandleInertiaRequests extends Middleware
                 ['label' => 'Milestones', 'href' => route('molly.tickets.milestones')],
                 ['label' => 'Tasks', 'href' => route('molly.tasks.index')],
                 ['label' => 'Project graph', 'href' => route('molly.graph')],
+                ['label' => 'Status', 'href' => route('molly.status')],
                 ['label' => 'Readiness', 'href' => route('molly.readiness')],
             ],
         ];
