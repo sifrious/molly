@@ -1,10 +1,5 @@
 {
   "about": "Curated, hand-maintained half of docs/rust/ticket-graph.md. Linear supplies titles, status, owners, labels, parents and blocking relations; this file supplies the soft order, PRs, milestones and the acceptance mapping. Edit here, then rerun scripts/linear/ticket-graph.php.",
-  "scrubSet": {
-    "sha256": "f03b114ca3c8de039344146033ab7c7a7c89b6211b9b167867f31d67ad05e82c",
-    "entries": 6,
-    "note": "Hash of the local scrub map (sorted keys, compact JSON). The names themselves are never committed; see scripts/linear/README.md."
-  },
   "groups": [
     {
       "title": "Plan and epics",

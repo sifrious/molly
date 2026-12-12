@@ -17,6 +17,8 @@ This repository is public. Some Linear titles name products that are not public,
 2. `scripts/linear/linear-scrub.local.json` (gitignored);
 3. `~/.config/molly/linear-scrub.json`.
 
-`ticket-graph.json` commits only `scrubSet.sha256`: the SHA-256 of the map with sorted keys, as compact JSON. It also commits the entry count. If no map is found, or the map's hash differs, `--fetch` and `--import` stop with exit 2 before contacting Linear or writing a title. To change the list on purpose, edit your local map, put its new hash in `ticket-graph.json`, and pass the map to the other maintainers privately.
+Nothing about the map is committed: not the names, not a hash and not the entry count. The names are easy to guess, so a public hash would let anyone confirm a guess. Pass the map to the other maintainers privately.
+
+`--fetch` and `--import` stop with exit 2 before contacting Linear or writing a title when no map is found, or when the map is not a non-empty JSON object. After replacing names, they check every title and URL again, ignoring case. If a listed name is still there, for example in a spelling the map does not list, they stop with exit 2 and write nothing. The message names the ticket, not the private name.
 
 `--render` and `--check` read only the committed snapshot, which is already scrubbed, so they need no map.
