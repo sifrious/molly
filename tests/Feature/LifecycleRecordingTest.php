@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Actions\RestoreTaskBaseline;
 use Sifrious\Molly\Actions\RetryTask;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\ShowRuntimeStatus;
@@ -18,7 +19,9 @@ use Sifrious\Molly\Contracts\DispatchDecision;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Execution\Sandbox;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
 beforeEach(function () {
@@ -41,6 +44,25 @@ it('records task creation and reconstructs pending status after restart', functi
         ->and($log->events($task->id)[0]->type())->toBe(LifecycleEventType::Created)
         ->and($log->displayStatus($task->id))->toBe(DisplayStatus::Pending)
         ->and($log->dispatchDecision($task->id, (string) Str::uuid()))->toBe(DispatchDecision::Needed);
+});
+
+it('creates no task when its event cannot be saved', function () {
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php'))
+        ->toThrow(LogicException::class);
+
+    expect(Task::count())->toBe(0);
+});
+
+it('creates no task when the baseline for a retry cannot be saved', function () {
+    $this->mock(RestoreTaskBaseline::class)->shouldReceive('store')->once()->andThrow(new RuntimeException('BASELINE_UNWRITABLE: Molly could not store the task baseline.'));
+
+    expect(fn () => app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php'))
+        ->toThrow(RuntimeException::class, 'BASELINE_UNWRITABLE');
+
+    expect(Task::count())->toBe(0)
+        ->and(LifecycleEventRow::count())->toBe(0);
 });
 
 it('records a pending stop without starting work', function () {
