@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use molly_run::{events, journal, legacy, load_workflow, view, Workflow};
+use molly_run::{Workflow, events, journal, legacy, load_workflow, view};
 use serde_json::{Value, json};
 
 use crate::dashboard::Sources;
@@ -103,7 +103,7 @@ fn load(dir: &Path, id: &str, pack: Option<&Value>) -> Option<Run> {
         .ok()
         .and_then(|bytes| load_workflow(&bytes).ok());
     match read_run(dir, id, workflow.as_ref(), pack) {
-        Ok((entries, timeline)) if entries.is_empty() => None,
+        Ok((entries, _)) if entries.is_empty() => None,
         Ok((entries, timeline)) => Some(Run {
             entries,
             timeline,
@@ -135,7 +135,10 @@ pub fn list_runs(sources: &Sources) -> Vec<Value> {
             let dir = real_run_dir(entry.path())?;
             let run = load(&dir, &id, None)?;
             let result = view::conclusion(&run.entries).unwrap_or(Value::Null);
-            let created_at_ms = run.entries.first().and_then(|entry| entry["at_ms"].as_u64());
+            let created_at_ms = run
+                .entries
+                .first()
+                .and_then(|entry| entry["at_ms"].as_u64());
             let updated_at_ms = run.entries.last().and_then(|entry| entry["at_ms"].as_u64());
             Some(json!({
                 "run_id": id,
