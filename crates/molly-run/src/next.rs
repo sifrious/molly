@@ -82,7 +82,11 @@ fn after(
     if feedback::no_progress(past.prompt_sha256.as_deref(), &prompt_sha256) {
         return ControlFlow::Break(past.no_progress(attempt - 1));
     }
-    let stage = if past.feedback.is_none() { "implement" } else { "repair" };
+    let stage = if past.feedback.is_none() {
+        "implement"
+    } else {
+        "repair"
+    };
     let command = Command::ModelRequest {
         attempt,
         stage: stage.to_string(),
