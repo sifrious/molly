@@ -147,7 +147,7 @@ pub fn test_names(source: &str) -> Vec<String> {
     names
 }
 
-pub(crate) fn is_cargo_test(cmd: &[String]) -> bool {
+fn is_cargo_test(cmd: &[String]) -> bool {
     cmd.first()
         .and_then(|program| Path::new(program).file_name())
         .is_some_and(|name| name == "cargo")
@@ -187,7 +187,7 @@ pub fn tests_not_confirmed(stdout: &str, expected: &[String]) -> Vec<String> {
 }
 
 /// Test names from cargo's `test <name> ... FAILED` lines.
-pub(crate) fn failing_tests(stdout: &str) -> Vec<String> {
+fn failing_tests(stdout: &str) -> Vec<String> {
     stdout
         .lines()
         .filter_map(|line| {
