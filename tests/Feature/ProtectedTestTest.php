@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Agents\ChangeWriter;
@@ -67,7 +68,7 @@ it('records who opted into the weaker test-editing trust model', function () {
     expect($task->allow_test_edits)->toBeTrue()
         ->and($task->paths)->toBe(['tests/GreetingTest.php'])
         ->and($task->test_digest)->toBe($this->digest)
-        ->and(File::get($task->journal_status['journal_path']))->toContain('writable for this task', $this->digest);
+        ->and(File::get(app(ExportTaskJournal::class)->forWorkspace($this->workspace)['journal_path']))->toContain('writable for this task', $this->digest);
 });
 
 it('requires an existing approved test before implementation starts', function () {

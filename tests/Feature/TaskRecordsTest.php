@@ -56,7 +56,7 @@ it('stores a pending task without editing files or starting a run', function () 
         ->and(Run::count())->toBe(0)
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return null;')
         ->and(File::exists($this->workspace.'/tests/GreetingTest.php'))->toBeTrue()
-        ->and(File::exists($this->workspace.'/.molly/JOURNAL.md'))->toBeTrue();
+        ->and(File::exists($this->workspace.'/.molly/JOURNAL.md'))->toBeFalse();
     ChangeWriter::assertNeverPrompted();
 });
 
