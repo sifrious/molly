@@ -3,7 +3,6 @@
 namespace Sifrious\Molly\Actions;
 
 use Ramsey\Uuid\Uuid;
-use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\SeamRevision;
@@ -20,11 +19,7 @@ final class RecordSeamEvent
         $path = Directory::molly($workspace, 'lifecycle.jsonl');
         $sequence = 0;
         try {
-            foreach (is_file($path) ? file($path, FILE_IGNORE_NEW_LINES) : [] as $line) {
-                if (trim($line) === '') {
-                    continue;
-                }
-                $event = LifecycleEvent::fromJson($line);
+            foreach ($this->events->load($workspace)->events() as $event) {
                 if ($event->runId === $attempt->id) {
                     $sequence = max($sequence, (int) ($event->payload['sequence'] ?? 0));
                 }
