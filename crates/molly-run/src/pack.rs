@@ -18,50 +18,54 @@ pub struct PackItem {
 /// Lexical retrieval: authorized files, then tests that name a task symbol, within budget.
 #[must_use]
 pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, Vec<Value>) {
-    let mut candidates: Vec<(String, String)> = task
-        .authorized_files
+    let listing = git(repo, &["ls-files"]).unwrap_or_default();
+
+    let files: Vec<(String, String)> = candidates(task, &listing)
         .iter()
         .map(|path| {
-            (
-                path.clone(),
-                "authorized file: the only file the patch may change".to_owned(),
-            )
+            let content = std::fs::read_to_string(repo.join(path)).unwrap_or_default();
+            (path.clone(), content)
         })
         .collect();
 
-    let listing = git(repo, &["ls-files"]).unwrap_or_default();
+    choose(task, files, max_tokens)
+}
 
-    for path in listing.lines() {
-        if candidates.iter().any(|(known, _)| known == path) || !path.starts_with("tests/") {
-            continue;
-        }
+/// The paths worth reading, in order: authorized files first, then test files.
+fn candidates(task: &Task, listing: &str) -> Vec<String> {
+    let mut paths: Vec<String> = task.authorized_files.clone();
 
-        let content = std::fs::read_to_string(repo.join(path)).unwrap_or_default();
-
-        if let Some(symbol) = task
-            .symbols
-            .iter()
-            .find(|symbol| content.contains(symbol.as_str()))
+    for line in listing.lines() {
+        if line.starts_with("tests/")
+            && !task.authorized_files.iter().any(|known| known == line)
         {
-            candidates.push((
-                path.to_owned(),
-                format!("protected test that references `{symbol}`"),
-            ));
+            paths.push(line.to_owned());
         }
     }
 
+    paths
+}
+
+/// Choose which files fit in the token budget and why each was chosen.
+pub(crate) fn choose(
+    task: &Task,
+    files: Vec<(String, String)>,
+    max_tokens: usize,
+) -> (Vec<PackItem>, Vec<Value>) {
     let mut pack = Vec::new();
     let mut dropped = Vec::new();
     let mut used = 0;
 
-    for (path, reason) in candidates {
-        let content = std::fs::read_to_string(repo.join(&path)).unwrap_or_default();
+    for (path, content) in files {
+        let Some(reason) = reason(task, &path, &content) else {
+            continue;
+        };
+
         // Rough budget: four bytes per token.
         let tokens = content.len().div_ceil(4);
 
         if used + tokens > max_tokens {
-            dropped
-                .push(json!({"path": path, "reason": "over max_context_tokens", "tokens": tokens}));
+            dropped.push(json!({"path": path, "reason": "over max_context_tokens", "tokens": tokens}));
             continue;
         }
 
@@ -75,3 +79,21 @@ pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, 
 
     (pack, dropped)
 }
+
+/// Why a file belongs in the pack, if at all.
+fn reason(task: &Task, path: &str, content: &str) -> Option<String> {
+    if task.authorized_files.iter().any(|known| known == path) {
+        return Some("authorized file: the only file the patch may change".to_owned());
+    }
+
+    for symbol in task.symbols.iter() {
+        if content.contains(symbol.as_str()) {
+            return Some(format!("protected test that references `{symbol}`"));
+        }
+    }
+
+    None
+}
+
+#[cfg(test)]
+mod tests;
