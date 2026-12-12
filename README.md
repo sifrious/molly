@@ -109,6 +109,7 @@ Start with [Getting started](docs/getting-started.md). Then:
 - [Commands](docs/reference/commands.md) and [Configuration](docs/reference/configuration.md)
 - [Editable instruction packs](docs/seams.md), for a controller or Artisan command test you can edit, the [coverage matrix](docs/seams.md#coverage-matrix) of every catalogue seam in PHP, Rust, Go and Java, and the [shared conformance cases](docs/seam-conformance.md) for controllers and commands with each language's recorded result
 - [Tuitor lessons](docs/lessons.md), for the lesson that teaches a Tarpit check, a seam, or a finding
+- [Command log](docs/command-log.md), for the append-only record of every task step and the sealed reports Molly sends to a needs-you hub
 
 The full index is in the [documentation overview](docs/overview.md).
 

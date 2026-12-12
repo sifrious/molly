@@ -196,6 +196,8 @@ Laravel and NativePHP query results include a `freshness` object; see [Stale gra
 | `molly:journal --project [--workspace=PATH]` | Refreshes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` without naming a task. |
 | `molly:glossary [PATH] [--workspace=PATH]` | Lists the Molly terms that `molly:journal --project` writes to `.molly/GLOSSARY.md`. Each term has `id`, `term`, `definition`, `origin`, `provenance`, and `links`. Links resolve from the workspace; see [Journals](../journal.md#the-project-journal-and-glossary). Reads only; `exported` says whether the file exists yet. Definitions you add outside the managed section are not included. |
 | `molly:decide --title=… --body=… [--task=TASK]` | Writes a decision record under `docs/decisions/`. |
+| `molly:commands [--ticket=ID] [--session=RUN] [--item=TASK] [--unseal] [--verify] [--prune] [--workspace=PATH]` | Lists the [command log](../command-log.md) in order. `--unseal` opens sealed payloads with the needs-you health private key; `--verify` checks the hash chain and exits 1 when it is broken; `--prune` deletes day files past `command_log.retention_days`. Reads only, except `--prune`. |
+| `molly:hub-report [--dry-run] [--workspace=PATH]` | Sends a sealed summary of the command log to the needs-you hub's health endpoint now. `--dry-run` prints what would be sent and sealed, and sends nothing. See [Hub reports](../command-log.md#hub-reports). |
 
 ## Clever
 

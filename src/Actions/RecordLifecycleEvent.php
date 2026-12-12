@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Actions;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Support\Str;
+use Sifrious\Molly\CommandLog\CommandLog;
 use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Contracts\LifecycleLog;
@@ -15,7 +16,11 @@ use Throwable;
 
 class RecordLifecycleEvent
 {
-    public function __construct(private SecretRedactor $redactor) {}
+    public function __construct(
+        private SecretRedactor $redactor,
+        private CommandLog $commands,
+        private ReportCommandsToHub $hub,
+    ) {}
 
     /** @param  array<string, mixed>  $payload */
     public function handle(string $workspace, LifecycleEventType $type, string $taskId, ?string $runId = null, array $payload = [], ?string $eventId = null): bool
@@ -35,6 +40,8 @@ class RecordLifecycleEvent
         }
 
         $this->write($workspace, $event);
+        $this->commands->append($workspace, $event);
+        $this->hub->afterRecord($workspace);
 
         return true;
     }

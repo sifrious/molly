@@ -100,4 +100,28 @@ return [
         'enabled' => env('MOLLY_UI_ENABLED', false),
         'prefix' => 'molly',
     ],
+    /*
+     | The command log (MME-9683) adds one record per lifecycle event under
+     | .molly/commands/, one file per UTC day. Records are only ever appended.
+     | Day files older than retention_days are deleted; null keeps them all.
+     | events lists lifecycle event types to log; ['*'] logs every one.
+     | Event payloads are sealed to the needs-you health public key, so a
+     | record never holds them in plain text. Without that key, records keep
+     | the readable fields and drop the payload.
+     | The hub report goes to POST /api/v1/health at most once per
+     | interval_seconds, and is skipped when the hub is not configured.
+     */
+    'command_log' => [
+        'enabled' => filter_var(env('MOLLY_COMMAND_LOG', true), FILTER_VALIDATE_BOOLEAN),
+        'retention_days' => env('MOLLY_COMMAND_LOG_RETENTION_DAYS', 30),
+        'events' => ['*'],
+        'hub' => [
+            'config_file' => env('NEEDS_YOU_CONFIG', rtrim((string) (env('XDG_CONFIG_HOME') ?: (getenv('HOME') ?: '~').'/.config'), '/').'/needs-you/config'),
+            'send_on_record' => filter_var(env('MOLLY_HUB_REPORTS', true), FILTER_VALIDATE_BOOLEAN),
+            'reporter' => env('MOLLY_HUB_REPORTER', 'molly'),
+            'interval_seconds' => 300,
+            'timeout_seconds' => 5,
+            'recent_commands' => 20,
+        ],
+    ],
 ];
