@@ -1,0 +1,56 @@
+{
+  "outcome": "FAIL",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": "d4a4550b7f3f3ddbccbe939cf60ea9a096b87fe6f4ffa751da7f1e0ef028d353",
+      "prompt_tokens": 100,
+      "completion_tokens": 10,
+      "total_duration_ns": 1000000,
+      "request_ms": 0,
+      "response_sha256": "c3b16a6e0b55ff30639e0258716274abbe606653fcd9fc3850ba8693795ae971",
+      "outcome": "patch_proposed",
+      "verdict": "FAIL"
+    },
+    {
+      "attempt": 2,
+      "stage": "repair",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": "334b9367dccc0d3a02d434b0d9f32575f16c272396e64c66b6c4f14bf1036410",
+      "prompt_tokens": 100,
+      "completion_tokens": 10,
+      "total_duration_ns": 1000000,
+      "request_ms": 1,
+      "response_sha256": "53d0fbad4744103fa9c94ef716b51869e7ad86d935ae368ca61a7858a77385e6",
+      "outcome": "invalid_output",
+      "verdict": "NOT_RUN"
+    },
+    {
+      "attempt": 3,
+      "stage": "repair",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": "3cb9f33235683a6b0a8b4c1f2a381105d8be15772e21d1ef86ef2af6d0ed7bcd",
+      "prompt_tokens": 100,
+      "completion_tokens": 10,
+      "total_duration_ns": 1000000,
+      "request_ms": 0,
+      "response_sha256": "153f124f56622e5fa34f0969b08e9306a684e28e8c070e6b10365b1b76b5631d",
+      "outcome": "patch_proposed",
+      "verdict": "FAIL"
+    }
+  ],
+  "totals": {
+    "model_requests": 3,
+    "failed_attempts": 3,
+    "invalid_outputs": 1,
+    "interrupted_requests": 0,
+    "prompt_tokens": 300,
+    "completion_tokens": 30,
+    "model_ns": 3000000,
+    "wall_ms_this_epoch": 1660,
+    "epochs": 1
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

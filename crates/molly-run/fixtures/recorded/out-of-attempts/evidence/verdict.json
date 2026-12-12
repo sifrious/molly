@@ -1,0 +1,90 @@
+{
+  "verifier": "molly-verify",
+  "version": "0.1.0",
+  "task": "m1-fix-add",
+  "frozen_base": "d875810ff0304f511e9cf88a3e40f3e147f0d8f7",
+  "candidate_base": "d875810ff0304f511e9cf88a3e40f3e147f0d8f7",
+  "diff_sha256": "8469e085622e5778bc8d0ebd96ea08ef89d580a6ec06e76d2a54af6a19d8cb5a",
+  "outcome": "FAIL",
+  "blockers": [
+    "command_failed: cargo test --offline (exit 101); failing tests: add_returns_the_sum"
+  ],
+  "uncertainty": [
+    "Evidence separation is by process and directory, not enforced by the OS.",
+    "isolation: limited (MME-7375). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop."
+  ],
+  "checks": [
+    {
+      "check": "non_empty_diff",
+      "result": "pass",
+      "detail": 476
+    },
+    {
+      "check": "frozen_base",
+      "result": "pass",
+      "detail": "d875810ff0304f511e9cf88a3e40f3e147f0d8f7"
+    },
+    {
+      "check": "write_scope",
+      "result": "pass",
+      "detail": [
+        "src/lib.rs"
+      ]
+    },
+    {
+      "check": "fresh_workspace",
+      "result": "pass",
+      "detail": "<verifier scratch>/workspace"
+    },
+    {
+      "check": "write_scope_numstat",
+      "result": "pass",
+      "detail": [
+        "src/lib.rs"
+      ]
+    },
+    {
+      "check": "apply",
+      "result": "pass",
+      "detail": null
+    },
+    {
+      "check": "write_scope_tree",
+      "result": "pass",
+      "detail": [
+        "src/lib.rs"
+      ]
+    },
+    {
+      "check": "protected_integrity",
+      "result": "pass",
+      "detail": 2
+    },
+    {
+      "check": "commands",
+      "result": "FAIL",
+      "detail": [
+        "command_failed: cargo test --offline (exit 101); failing tests: add_returns_the_sum"
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline"
+      ],
+      "cwd": "<verifier workspace at frozen base + candidate diff>",
+      "exit_code": 101,
+      "timed_out": false,
+      "escaped_group": false,
+      "duration_ms": 608,
+      "env": "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE",
+      "stdout_sha256": "ac6f91536517458dd22584de3592ca4695b87b699c19d5ae7c8ad8fff4d3b7ea",
+      "stderr_sha256": "770d689e837a497b625a0cdd15de53872e896af470f07c57031b4569ed4ccbeb",
+      "stdout_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 2 tests\ntest sub_returns_the_difference ... ok\ntest add_returns_the_sum ... FAILED\n\nfailures:\n\n---- add_returns_the_sum stdout ----\n\nthread 'add_returns_the_sum' (5969653) panicked at tests/arith.rs:5:5:\nassertion `left == right` failed\n  left: 0\n right: 5\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    add_returns_the_sum\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+      "stderr_tail": "   Compiling m1calc v0.1.0 (<workspace>)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s\n     Running unittests src/lib.rs (<verifier scratch>/target/debug/build/m1calc/6c0ddfa6049026c8/out/m1calc-6c0ddfa6049026c8)\n     Running tests/arith.rs (<verifier scratch>/target/debug/build/m1calc/020e0fc7acaf9ceb/out/arith-020e0fc7acaf9ceb)\nerror: test failed, to rerun pass `--test arith`\n"
+    }
+  ]
+}

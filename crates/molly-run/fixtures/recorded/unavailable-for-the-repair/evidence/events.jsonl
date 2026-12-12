@@ -1,0 +1,16 @@
+{"seq":0,"epoch":1,"at_ms":1797093856718,"event":"lease.acquired","data":{"lease_id":"lease:unavailable-for-the-repair:1","epoch":1,"holder":{"pid":24778,"node":"local"},"ttl_ms":30000}}
+{"seq":1,"epoch":1,"at_ms":1797093856722,"event":"run.started","data":{"run_id":"unavailable-for-the-repair","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165"}}
+{"seq":2,"epoch":1,"at_ms":1797093856808,"event":"base.frozen","data":{"base":"d875810ff0304f511e9cf88a3e40f3e147f0d8f7"}}
+{"seq":3,"epoch":1,"at_ms":1797093856855,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1797093856855,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1797093856855,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1797093856855,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":1,"keep_alive":-1}}
+{"seq":7,"epoch":1,"at_ms":1797093856861,"event":"model.requested","data":{"attempt":1,"key":"6f0591d79fd92bc3b463e434a78d120b5324c3cbdbfb35ebbd0949ecabb284ba"}}
+{"seq":8,"epoch":1,"at_ms":1797093856867,"event":"model.receipt","data":{"attempt":1,"key":"6f0591d79fd92bc3b463e434a78d120b5324c3cbdbfb35ebbd0949ecabb284ba"}}
+{"seq":9,"epoch":1,"at_ms":1797093856887,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"85234c62faf6dc1c9fe1cfaca5b13a1ec09fe5d21e21c1f5df9215f4550107db"}}
+{"seq":10,"epoch":1,"at_ms":1797093856887,"event":"verification.started","data":{"attempt":1}}
+{"seq":11,"epoch":1,"at_ms":1797093857592,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline (exit 101); failing tests: add_returns_the_sum"]}}
+{"seq":12,"epoch":1,"at_ms":1797093857601,"event":"model.requested","data":{"attempt":2,"key":"e3f8bcecdfd30b6c8cd517f275fc38575c01da41e38e2a30d4b2323bacc49a94"}}
+{"seq":13,"epoch":1,"at_ms":1797093857608,"event":"model.receipt","data":{"attempt":2,"key":"e3f8bcecdfd30b6c8cd517f275fc38575c01da41e38e2a30d4b2323bacc49a94"}}
+{"seq":14,"epoch":1,"at_ms":1797093857608,"event":"model.unavailable","data":{"attempt":2}}
+{"seq":15,"epoch":1,"at_ms":1797093857619,"event":"run.concluded","data":{"outcome":"NOT_RUN","attempts":2,"failed_attempts":2,"prompt_tokens":100,"completion_tokens":10,"wall_ms":910,"epoch":1,"finalized":false}}
