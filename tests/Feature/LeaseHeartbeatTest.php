@@ -5,10 +5,12 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
@@ -105,4 +107,9 @@ it('fails the run when its lease was lost before a checkpoint', function () {
 
     expect($run->status)->toBe('failed')
         ->and($run->report['error'])->toStartWith('TASK_LEASE_INVALID');
+    // The task belongs to the other worker now, so the end of this run changes neither its claim nor its history.
+    $task->refresh();
+    expect($task->only(['status', 'worker_id']))->toBe(['status' => 'running', 'worker_id' => 'another-worker'])
+        ->and($task->lease_expires_at)->not->toBeNull()
+        ->and(app(RecordLifecycleEvent::class)->load($this->workspace)->latestOf($task->id, LifecycleEventType::Failed))->toBeNull();
 });
