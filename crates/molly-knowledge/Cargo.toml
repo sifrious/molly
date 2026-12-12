@@ -9,6 +9,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+molly-settings = { path = "../molly-settings" }
 serde_json.workspace = true
 sha2.workspace = true
 
