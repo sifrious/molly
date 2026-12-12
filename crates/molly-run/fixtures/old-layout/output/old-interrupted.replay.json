@@ -1,0 +1,15 @@
+{
+  "run_id": "old-interrupted",
+  "verdict": "PASS",
+  "evidence": "<evidence>/old-interrupted",
+  "attempts": 1,
+  "failed_attempts": 1,
+  "model_requests": 2,
+  "prompt_tokens": 100,
+  "completion_tokens": 10,
+  "wall_ms": 971,
+  "epoch": 2,
+  "resumed": true,
+  "replayed": true,
+  "state": "<state>/old-interrupted"
+}

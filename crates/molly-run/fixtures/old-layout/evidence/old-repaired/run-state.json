@@ -1,0 +1,15 @@
+{
+  "run": "run:old-repaired",
+  "attempt": "attempt:old-repaired:1",
+  "lease": {
+    "lease_id": "lease:old-repaired:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 9801,
+      "node": "local"
+    },
+    "ttl_ms": 30000
+  },
+  "base": "0c2ead90a171139705171accf678d6e3f9a44c42",
+  "epochs": 1
+}

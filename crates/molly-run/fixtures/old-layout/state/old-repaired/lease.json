@@ -1,0 +1,14 @@
+{
+  "lease_id": "lease:old-repaired:1",
+  "token": "0000000000000000000000000000000000000000000000000000000000000000",
+  "holder": {
+    "pid": 9801,
+    "node": "local"
+  },
+  "epoch": 1,
+  "acquired_at_ms": 1797061973634,
+  "renewed_at_ms": 1797061973634,
+  "ttl_ms": 30000,
+  "released": true,
+  "released_at_ms": 1797061976323
+}
