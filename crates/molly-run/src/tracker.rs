@@ -13,7 +13,7 @@
 //!
 //! A tracker failure never changes a run's verdict: it is journaled as
 //! `tracker_failed` and retried by the next process that posts. The token is read from
-//! the environment by the caller, never written to state, receipts, evidence or logs,
+//! the environment by the caller, never written to the journal, the evidence or a log,
 //! and is removed from any error text. Linear error text in `tracker_failed` is also
 //! passed through the scrub map.
 
@@ -28,8 +28,7 @@ use serde_json::{Value, json};
 use crate::command::Command;
 use crate::durable::Lease;
 use crate::local_url;
-use crate::old_journal::{Journal, JournalWriteError};
-use crate::old_store::Checkpoints;
+use crate::journal::{Journal, JournalWriteError};
 
 /// Where and how to post. `Debug` hides the token.
 #[derive(Clone)]
@@ -335,110 +334,6 @@ fn first_error(document: &Value) -> Option<String> {
         .map(|error| error["message"].as_str().unwrap_or("error").to_owned())
 }
 
-/// Post every journal subject that has no tracker record yet. Stops at the first
-/// failure. Returns how many comments were posted.
-///
-/// A failure is checkpointed and never returned as an error: the run's verdict does not
-/// depend on the tracker.
-pub fn sync(
-    config: &TrackerConfig,
-    run_id: &str,
-    journal: &mut Journal,
-    log: &mut Checkpoints,
-    lease: &Lease,
-) -> Result<usize, JournalWriteError> {
-    let pending: Vec<Update> = updates(run_id, &journal.entries())
-        .into_iter()
-        .filter(|update| !journal.tracker_posted(&update.subject))
-        .collect();
-    if pending.is_empty() {
-        return Ok(0);
-    }
-    let note = |log: &mut Checkpoints, event: &str, data: Value| {
-        let _ = log.append(event, &data);
-    };
-    if config.names.is_empty() {
-        note(
-            log,
-            "tracker.warn",
-            json!({"reason": "no scrub map (empty or missing)"}),
-        );
-    }
-    let fail = |log: &mut Checkpoints, mut data: Value| {
-        let scrubbed = apply_names(
-            &config.names,
-            &scrub(&config.token, data["error"].as_str().unwrap_or_default()),
-        );
-        data["error"] = json!(scrubbed);
-        note(log, "tracker.failed", data);
-    };
-
-    lease.check().map_err(JournalWriteError::Lease)?;
-    let issue = match graphql(
-        config,
-        "query($id: String!) { issue(id: $id) { id } }",
-        &json!({"id": config.issue}),
-    ) {
-        Ok(document) => match document["data"]["issue"]["id"].as_str() {
-            Some(id) => id.to_owned(),
-            None => {
-                let why = first_error(&document).unwrap_or_else(|| "issue not found".to_owned());
-                fail(
-                    log,
-                    json!({"step": "resolve_issue", "error": scrub(&config.token, why)}),
-                );
-                return Ok(0);
-            }
-        },
-        Err(error) => {
-            fail(log, json!({"step": "resolve_issue", "error": error}));
-            return Ok(0);
-        }
-    };
-
-    let mut posted = 0;
-    for update in pending {
-        lease.check().map_err(JournalWriteError::Lease)?;
-        let id = comment_id(run_id, &update.subject);
-        let body = apply_names(&config.names, &update.body);
-        let outcome = graphql(
-            config,
-            "mutation($id: String!, $issueId: String!, $body: String!) { commentCreate(input: {id: $id, issueId: $issueId, body: $body}) { success } }",
-            &json!({"id": id, "issueId": issue, "body": body}),
-        );
-        let done = match outcome {
-            Ok(document) => match first_error(&document) {
-                None => document["data"]["commentCreate"]["success"] == true,
-                Some(message) => {
-                    // The same id twice means an earlier attempt already landed.
-                    let lower = message.to_ascii_lowercase();
-                    lower.contains("already exist") || lower.contains("duplicate")
-                }
-            },
-            Err(error) => {
-                fail(log, json!({"kind": update.kind, "error": error}));
-                return Ok(posted);
-            }
-        };
-        if !done {
-            fail(
-                log,
-                json!({"kind": update.kind, "error": "the tracker did not accept the comment"}),
-            );
-            return Ok(posted);
-        }
-        journal.record_tracker(&update.subject, &id)?;
-        note(
-            log,
-            "tracker.posted",
-            json!({"kind": update.kind, "comment_id": id}),
-        );
-        posted += 1;
-    }
-
-    Ok(posted)
-}
-
 /// Post every journal subject that has no tracker record yet, in order, stopping at
 /// the first failure. A failure is journaled as `tracker_failed` and never changes the
 /// run's verdict; the next process that posts retries.
@@ -449,18 +344,19 @@ pub fn sync(
 pub fn post(
     config: &TrackerConfig,
     run_id: &str,
-    journal: &mut crate::journal::Journal,
+    journal: &mut Journal,
     lease: &Lease,
-) -> Result<(), crate::journal::JournalWriteError> {
+) -> Result<(), JournalWriteError> {
     let pending: Vec<Update> = unposted(run_id, journal.entries());
     if pending.is_empty() {
         return Ok(());
     }
+    let scrub_error = |error: &str| apply_names(&config.names, &scrub(&config.token, error));
     lease.check()?;
     let issue = match resolve_issue(config) {
         Ok(id) => id,
         Err(error) => {
-            let error = apply_names(&config.names, &scrub(&config.token, &error));
+            let error = scrub_error(&error);
             journal.append(
                 json!({"phase": "tracker_failed", "step": "resolve_issue", "error": error}),
             )?;
@@ -476,7 +372,7 @@ pub fn post(
                 json!({"phase": "tracker", "subject": &update.subject, "comment_id": &id}),
             )?,
             Err(error) => {
-                let error = apply_names(&config.names, &scrub(&config.token, &error));
+                let error = scrub_error(&error);
                 journal.append(
                     json!({"phase": "tracker_failed", "kind": update.kind, "error": error}),
                 )?;
@@ -488,43 +384,35 @@ pub fn post(
 }
 
 fn resolve_issue(config: &TrackerConfig) -> Result<String, String> {
-    match graphql(
+    let document = graphql(
         config,
         "query($id: String!) { issue(id: $id) { id } }",
         &json!({"id": config.issue}),
-    ) {
-        Ok(document) => match document["data"]["issue"]["id"].as_str() {
-            Some(id) => Ok(id.to_owned()),
-            None => Err(first_error(&document).unwrap_or_else(|| "issue not found".to_owned())),
-        },
-        Err(error) => Err(error),
+    )?;
+    match document["data"]["issue"]["id"].as_str() {
+        Some(id) => Ok(id.to_owned()),
+        None => Err(first_error(&document).unwrap_or_else(|| "issue not found".to_owned())),
     }
 }
 
 fn create_comment(config: &TrackerConfig, issue: &str, id: &str, body: &str) -> Result<(), String> {
-    match graphql(
+    let document = graphql(
         config,
         "mutation($id: String!, $issueId: String!, $body: String!) { commentCreate(input: {id: $id, issueId: $issueId, body: $body}) { success } }",
         &json!({"id": id, "issueId": issue, "body": body}),
-    ) {
-        Ok(document) => match first_error(&document) {
-            None => {
-                if document["data"]["commentCreate"]["success"] == true {
-                    Ok(())
-                } else {
-                    Err("the tracker did not accept the comment".to_owned())
-                }
-            }
-            Some(message) => {
-                let lower = message.to_ascii_lowercase();
-                if lower.contains("already exist") || lower.contains("duplicate") {
-                    Ok(())
-                } else {
-                    Err("the tracker did not accept the comment".to_owned())
-                }
-            }
-        },
-        Err(error) => Err(error),
+    )?;
+    // The same id twice means an earlier attempt already landed.
+    let accepted = match first_error(&document) {
+        None => document["data"]["commentCreate"]["success"] == true,
+        Some(message) => {
+            let lower = message.to_ascii_lowercase();
+            lower.contains("already exist") || lower.contains("duplicate")
+        }
+    };
+    if accepted {
+        Ok(())
+    } else {
+        Err("the tracker did not accept the comment".to_owned())
     }
 }
 
