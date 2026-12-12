@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Contracts\TaskStatus;
 
 /**
  * A registered local execution target. The UUID is the Orb's identity; the name is a label
@@ -16,9 +17,6 @@ use Illuminate\Support\Str;
 class Orb extends Model
 {
     use HasUuids;
-
-    /** Task statuses whose reservation still holds an Orb. */
-    public const HOLDING_STATUSES = ['pending', 'running', 'failed', 'stopped'];
 
     protected $table = 'molly_orbs';
 
@@ -57,7 +55,7 @@ class Orb extends Model
             return null;
         }
 
-        return Task::whereKey($this->current_task_id)->whereIn('status', self::HOLDING_STATUSES)->first();
+        return Task::whereKey($this->current_task_id)->whereIn('status', TaskStatus::holdingOrb())->first();
     }
 
     /** available, busy, unhealthy, or revoked. */
