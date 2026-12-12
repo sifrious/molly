@@ -1,12 +1,88 @@
 //! The copy of the repository that a run works on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use crate::command::Command as Step;
 
 use molly_verify::git;
 use serde_json::{Value, json};
 
 use crate::{Options, RunError, io};
+
+/// Where one process works on a run.
+#[derive(Debug)]
+pub(crate) struct Workspace {
+    /// the directory of the run
+    pub dir: PathBuf,
+    /// the repository copy that the base was frozen in
+    pub trusted: PathBuf,
+    /// the frozen revision
+    pub base: String,
+    /// which process this is
+    pub epoch: u64,
+}
+
+impl Workspace {
+    /// <dir>/work/candidate-e<epoch>. Every process has its own checkout, so one
+    /// that was killed in the middle of a write leaves nothing for the next one.
+    pub fn candidate(&self) -> PathBuf {
+        self.dir.join(format!("work/candidate-e{}", self.epoch))
+    }
+
+    /// Check out the base into the candidate directory unless it is already there.
+    pub fn check_out(&self) -> Result<(), RunError> {
+        let candidate = self.candidate();
+        if !candidate.is_dir() {
+            git(
+                &self.trusted,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "--detach",
+                    &candidate.to_string_lossy(),
+                    &self.base,
+                ],
+            )
+            .map_err(io("worktree"))?;
+        }
+        Ok(())
+    }
+
+    /// Write code to file inside the candidate and return the diff against the base.
+    pub fn apply(&self, file: &str, code: &str) -> Result<String, RunError> {
+        let candidate = self.candidate();
+        std::fs::write(candidate.join(file), code).map_err(io("write candidate"))?;
+        git(&candidate, &["diff", &self.base]).map_err(io("git diff"))
+    }
+
+    /// The verdict of the independent verifier.
+    pub fn verify(&self, options: &Options, command: &Step, diff: &str) -> Result<Value, RunError> {
+        // Each epoch's verifier writes its own directory, so a verifier orphaned by a killed holder
+        // cannot overwrite the live one's output.
+        let out = self
+            .dir
+            .join(format!("work/{}-e{}", command.receipt_name(), self.epoch));
+        std::fs::create_dir_all(&out).map_err(io("mkdir"))?;
+        std::fs::write(out.join("candidate.diff"), diff).map_err(io("write"))?;
+        Ok(call_verifier(
+            options,
+            &self.trusted,
+            &self.base,
+            &self.dir.join("task.json"),
+            &out,
+        ))
+    }
+
+    /// Remove the candidate checkout now that the run is over.
+    pub fn remove(&self) {
+        let _ = git(
+            &self.trusted,
+            &["worktree", "remove", "--force", &self.candidate().to_string_lossy()],
+        );
+    }
+}
 
 /// Copy the fixture into a new repository and commit it. Returns the base revision.
 ///
@@ -99,3 +175,6 @@ pub(crate) fn call_verifier(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
