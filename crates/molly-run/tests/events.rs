@@ -6,9 +6,26 @@ use molly_run::{Workflow, entry, events, load_workflow};
 use serde_json::{Value, json};
 
 const RUN: &str = "run-a";
+const CODE: &str = "```rust\npub fn add() {}\n```\n";
+
 fn workflow() -> Workflow {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/m1/workflow.yaml");
     load_workflow(&std::fs::read(path).expect("workflow")).expect("valid")
+}
+
+fn ask(attempt: usize) -> Command {
+    Command::ModelRequest {
+        attempt,
+        stage: if attempt == 1 { "implement" } else { "repair" }.to_owned(),
+        prompt_sha256: format!("p{attempt}"),
+    }
+}
+
+fn check(attempt: usize) -> Command {
+    Command::Verify {
+        attempt,
+        diff_sha256: format!("d{attempt}"),
+    }
 }
 
 /// Entries with the epoch they were written in, numbered and timed as the journal does.
@@ -41,6 +58,28 @@ fn takeover() -> (u64, Value) {
     )
 }
 
+fn replied(epoch: u64, attempt: usize, response: &str) -> (u64, Value) {
+    (
+        epoch,
+        entry::result(&ask(attempt), &json!({"response": response})),
+    )
+}
+
+fn judged(epoch: u64, attempt: usize, outcome: &str) -> (u64, Value) {
+    (
+        epoch,
+        entry::result(
+            &check(attempt),
+            &json!({"diff": "+ a", "verdict": {"outcome": outcome, "blockers": ["b"]}}),
+        ),
+    )
+}
+
+fn concluded(epoch: u64, verdict: &str) -> (u64, Value) {
+    let result = json!({"verdict": verdict, "attempts": 1, "failed_attempts": 0, "model_requests": 1, "prompt_tokens": 100, "completion_tokens": 10, "wall_ms": 12});
+    (epoch, entry::result(&Command::Conclude, &result))
+}
+
 fn timeline(bodies: &[(u64, Value)]) -> Vec<Value> {
     events::timeline(RUN, &journal(bodies), Some(&workflow()))
 }
@@ -60,9 +99,29 @@ fn data<'a>(lines: &'a [Value], event: &str) -> &'a Value {
 }
 
 #[test]
-fn each_entry_gives_a_numbered_event_with_its_epoch_and_time() {
+fn a_run_in_one_process_reads_from_the_lease_to_the_conclusion() {
     let mut bodies = opening();
-    bodies.push((1, json!({"phase": "warmup", "request_ms": 3})));
+    bodies.extend([
+        (1, json!({"phase": "warmup", "request_ms": 3})),
+        (1, entry::intent(&ask(1))),
+        (
+            1,
+            json!({"phase": "tracker", "subject": "started", "comment_id": "c0"}),
+        ),
+        replied(1, 1, CODE),
+        (1, entry::intent(&check(1))),
+        judged(1, 1, "PASS"),
+        (
+            1,
+            json!({"phase": "tracker", "subject": check(1).key(RUN), "comment_id": "c1"}),
+        ),
+        (1, entry::intent(&Command::Conclude)),
+        concluded(1, "PASS"),
+        (
+            1,
+            json!({"phase": "tracker", "subject": Command::Conclude.key(RUN), "comment_id": "c2"}),
+        ),
+    ]);
     let lines = timeline(&bodies);
     assert_eq!(
         names(&lines),
@@ -70,32 +129,95 @@ fn each_entry_gives_a_numbered_event_with_its_epoch_and_time() {
             "lease.acquired",
             "run.started",
             "base.frozen",
-            "model.warmup"
+            "model.warmup",
+            "model.requested",
+            "tracker.posted",
+            "model.receipt",
+            "patch.applied",
+            "verification.started",
+            "verification.verdict",
+            "tracker.posted",
+            "run.concluded",
+            "tracker.posted",
         ]
     );
+    // Each line is numbered, and has the epoch and the time of the entry it comes from.
     assert_eq!(
         lines[2],
         json!({"seq": 2, "epoch": 1, "at_ms": 1002, "event": "base.frozen", "data": {"base": "c1"}})
     );
+    assert_eq!(lines[12]["seq"], 12);
+
+    let model = "nemotron-3.5-super:120b-a12b-nvfp4";
+    for (event, expected) in [
+        (
+            "lease.acquired",
+            json!({"lease_id": "lease:run-a:1", "epoch": 1, "holder": {"pid": 7, "node": "local"}, "ttl_ms": 30000}),
+        ),
+        (
+            "run.started",
+            json!({"run_id": RUN, "task_sha256": "t", "workflow": "m1-bug-repair", "workflow_sha256": "w"}),
+        ),
+        (
+            "model.warmup",
+            json!({"model": model, "ok": true, "request_ms": 3, "keep_alive": -1}),
+        ),
+        (
+            "model.requested",
+            json!({"attempt": 1, "key": ask(1).key(RUN)}),
+        ),
+        (
+            "model.receipt",
+            json!({"attempt": 1, "key": ask(1).key(RUN)}),
+        ),
+        ("patch.applied", json!({"attempt": 1, "diff_sha256": "d1"})),
+        ("verification.started", json!({"attempt": 1})),
+        (
+            "verification.verdict",
+            json!({"attempt": 1, "outcome": "PASS", "blockers": ["b"]}),
+        ),
+        (
+            "run.concluded",
+            json!({"outcome": "PASS", "attempts": 1, "failed_attempts": 0, "prompt_tokens": 100, "completion_tokens": 10, "wall_ms": 12, "epoch": 1, "finalized": true}),
+        ),
+    ] {
+        assert_eq!(data(&lines, event), &expected, "{event}");
+    }
+    let posted: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["event"] == "tracker.posted")
+        .map(|line| &line["data"])
+        .collect();
     assert_eq!(
-        data(&lines, "lease.acquired"),
-        &json!({"lease_id": "lease:run-a:1", "epoch": 1, "holder": {"pid": 7, "node": "local"}, "ttl_ms": 30000})
-    );
-    assert_eq!(
-        data(&lines, "run.started"),
-        &json!({"run_id": RUN, "task_sha256": "t", "workflow": "m1-bug-repair", "workflow_sha256": "w"})
-    );
-    assert_eq!(
-        data(&lines, "model.warmup"),
-        &json!({"model": "nemotron-3.5-super:120b-a12b-nvfp4", "ok": true, "request_ms": 3, "keep_alive": -1})
+        posted,
+        [
+            &json!({"kind": "started", "comment_id": "c0"}),
+            &json!({"kind": "verdict", "comment_id": "c1"}),
+            &json!({"kind": "concluded", "comment_id": "c2"}),
+        ]
     );
 }
 
 #[test]
-fn a_takeover_names_the_process_before_it() {
+fn a_takeover_shows_the_request_that_was_lost() {
     let mut bodies = opening();
-    bodies.push(takeover());
+    bodies.extend([
+        (1, entry::intent(&ask(1))),
+        takeover(),
+        (2, entry::interrupted(&ask(1), 1)),
+        (2, entry::intent(&ask(1))),
+        replied(2, 1, CODE),
+    ]);
     let lines = timeline(&bodies);
+    assert_eq!(
+        names(&lines[4..]),
+        [
+            "lease.recovered",
+            "model.request_interrupted",
+            "model.requested",
+            "model.receipt",
+        ]
+    );
     assert_eq!(
         data(&lines, "lease.recovered"),
         &json!({
@@ -105,6 +227,10 @@ fn a_takeover_names_the_process_before_it() {
             "expired_at_ms": 900,
             "attempt": "attempt:run-a:1",
         })
+    );
+    assert_eq!(
+        data(&lines, "model.request_interrupted"),
+        &json!({"attempt": 1, "key": ask(1).key(RUN), "epoch": 1})
     );
 }
 
@@ -122,29 +248,34 @@ fn a_restart_after_a_released_lease_names_the_epoch_before() {
 }
 
 #[test]
-fn a_tracker_post_says_what_it_was_about() {
-    let verify = Command::Verify {
-        attempt: 1,
-        diff_sha256: "d1".to_owned(),
-    };
-    let post = |subject: String| {
-        (
-            1,
-            json!({"phase": "tracker", "subject": subject, "comment_id": "c"}),
-        )
-    };
-    let lines = timeline(&[
-        post("started".to_owned()),
-        post(verify.key(RUN)),
-        post(Command::Conclude.key(RUN)),
-    ]);
-    let kinds: Vec<&Value> = lines.iter().map(|line| &line["data"]["kind"]).collect();
-    assert_eq!(kinds, ["started", "verdict", "concluded"]);
-    assert_eq!(lines[0]["event"], "tracker.posted");
+fn a_reply_that_cannot_be_used_says_why() {
+    let mut bodies = opening();
+    bodies.push((1, entry::intent(&ask(1))));
+    bodies.push(replied(1, 1, "Sorry, I cannot."));
+    let lines = timeline(&bodies);
+    assert_eq!(lines.last().expect("line")["event"], "model.invalid_output");
+    assert_eq!(data(&lines, "model.invalid_output"), &json!({"attempt": 1}));
+
+    bodies.pop();
+    bodies.push((1, entry::result(&ask(1), &json!({"error": "refused"}))));
+    let lines = timeline(&bodies);
     assert_eq!(
-        lines[0]["data"],
-        json!({"kind": "started", "comment_id": "c"})
+        names(&lines[lines.len() - 2..]),
+        ["model.receipt", "model.unavailable"]
     );
+}
+
+#[test]
+fn a_run_that_did_not_pass_is_concluded_and_not_finalized() {
+    let mut bodies = opening();
+    bodies.extend([(1, entry::intent(&Command::Conclude)), concluded(1, "FAIL")]);
+    let lines = timeline(&bodies);
+    assert_eq!(
+        names(&lines[2..]),
+        ["base.frozen", "run.concluded"],
+        "the intent to conclude is no event"
+    );
+    assert_eq!(data(&lines, "run.concluded")["finalized"], false);
 }
 
 #[test]
