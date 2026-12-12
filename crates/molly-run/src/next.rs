@@ -85,8 +85,14 @@ fn after(
     if feedback::no_progress(past.prompt_sha256.as_deref(), &prompt_sha256) {
         return ControlFlow::Break(past.no_progress(attempt - 1));
     }
-    if let Some(lost_epoch) = view::lost_epochs(entries, &command, plan.epoch).first().copied() {
-        return ControlFlow::Break(Action::Settle { command, lost_epoch });
+    if let Some(lost_epoch) = view::lost_epochs(entries, &command, plan.epoch)
+        .first()
+        .copied()
+    {
+        return ControlFlow::Break(Action::Settle {
+            command,
+            lost_epoch,
+        });
     }
     let receipt = match view::receipt(entries, &command) {
         Some(receipt) => receipt,
@@ -111,6 +117,7 @@ fn after(
     }
 }
 
+/// The request of an attempt, and the prompt that it sends.
 fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, String) {
     let prompt = prompt(&plan.inputs.task, &plan.pack, feedback);
     let stage = if feedback.is_none() {
