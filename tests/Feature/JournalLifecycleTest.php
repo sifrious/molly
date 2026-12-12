@@ -17,6 +17,12 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
+/*
+ * molly:journal renders the project journal from the saved records when a person asks for it.
+ * Nothing else writes the file, so each test puts an older one in the workspace, changes a task,
+ * and expects the older file to stay as it is until the command runs.
+ */
+
 beforeEach(function (): void {
     config([
         'app.key' => 'base64:'.base64_encode(str_repeat('a', 32)),
@@ -45,9 +51,9 @@ function lifecycleWorkspace(): string
     return test()->journalWorkspace = realpath($path);
 }
 
-function lifecycleTask(): Task
+function lifecycleTask(?string $workspace = null): Task
 {
-    return app(CreateTask::class)->handle('Test the current status.', lifecycleWorkspace(), [], 'tests/StatusTest.php', nickname: 'status-test', allowTestEdits: true);
+    return app(CreateTask::class)->handle('Test the current status.', $workspace ?? lifecycleWorkspace(), [], 'tests/StatusTest.php', nickname: 'status-test', allowTestEdits: true);
 }
 
 /** Put a project journal from an earlier molly:journal run in the workspace. */
@@ -78,9 +84,10 @@ function journalAttempt(Task $task, Closure $attempt): Run
     return app(StartTask::class)->handle($task->id);
 }
 
-it('refreshes the project journal for created and imported tasks without starting work', function (): void {
-    $this->freezeTime();
-    $task = lifecycleTask();
+it('writes no project journal when a task is created or imported', function (): void {
+    $workspace = lifecycleWorkspace();
+    olderJournal();
+    $task = lifecycleTask($workspace);
     Process::preventStrayProcesses();
     Process::fake(["'gh' 'api' '--hostname' 'github.com' 'repos/sifrious/molly/issues/42'" => Process::result(output: json_encode([
         'html_url' => 'https://github.com/sifrious/molly/issues/42', 'number' => 42,
@@ -89,19 +96,15 @@ it('refreshes the project journal for created and imported tasks without startin
     ]))]);
 
     $imported = app(ImportGitHubIssue::class)->handle('https://github.com/sifrious/molly/issues/42', $this->journalWorkspace, [], 'tests/HealthTest.php', allowTestEdits: true);
-    $journal = Str::markdown(File::get($task->journal_status['journal_path']));
 
-    expect($task->journal_status)->toBe([
-        'status' => 'written',
-        'journal_path' => $this->journalWorkspace.'/.molly/JOURNAL.md',
-        'glossary_path' => $this->journalWorkspace.'/.molly/GLOSSARY.md',
-        'checked_at' => now()->toIso8601String(),
-    ])
-        ->and($imported->journal_status['status'])->toBe('written')
-        ->and($journal)->toContain($task->id, $imported->id, 'Test the health endpoint.', 'Status: pending')
+    expect(savedJournal())->toBe('An older journal.')
+        ->and(File::exists($this->journalWorkspace.'/.molly/GLOSSARY.md'))->toBeFalse();
+
+    $journal = renderedJournal();
+
+    expect($journal)->toContain($task->id, $imported->id, 'Test the health endpoint.', 'Status: pending')
+        ->not->toContain('An older journal.')
         ->and(substr_count($journal, '<h2>Task created</h2>'))->toBe(2)
-        ->and(File::exists($this->journalWorkspace.'/tests/StatusTest.php'))->toBeTrue()
-        ->and(File::exists($this->journalWorkspace.'/tests/HealthTest.php'))->toBeTrue()
         ->and(Run::count())->toBe(0);
     Process::assertRanTimes(fn (PendingProcess $process): bool => $process->command === ['gh', 'api', '--hostname', 'github.com', 'repos/sifrious/molly/issues/42'], 1);
 });
@@ -187,23 +190,24 @@ it('writes no project journal when a running task is asked to stop or its interr
         ->and(renderedJournal())->toContain('Status: stopped', 'RUN_INTERRUPTED', 'Keep the completed check evidence.');
 });
 
-it('keeps a newly saved task when a linked project journal cannot be written', function (): void {
+it('creates a task beside a linked project journal, which only the command refuses', function (): void {
     $workspace = lifecycleWorkspace();
     File::ensureDirectoryExists($workspace.'/.molly');
     File::put($workspace.'/untouched.md', 'Keep this file.');
     symlink($workspace.'/untouched.md', $workspace.'/.molly/JOURNAL.md');
 
     try {
-        writeProtectedTest($workspace, 'tests/StatusTest.php');
         commitGitWorkspace($workspace);
-        $task = app(CreateTask::class)->handle('Test the current status.', $workspace, [], 'tests/StatusTest.php', allowTestEdits: true);
+        $task = lifecycleTask($workspace);
+        $exit = Artisan::call('molly:journal', ['task' => $task->id, '--project' => true, '--json' => true]);
+        $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
-        expect($task->fresh()->status)->toBe('pending')
-            ->and($task->journal_status['status'])->toBe('unavailable')
-            ->and($task->journal_status['reason'])->toStartWith('JOURNAL_PATH_INVALID:')
-            ->and($task->journal_status)->not->toHaveKeys(['journal_path', 'glossary_path'])
+        expect($exit)->toBe(1)
+            ->and($result['status'])->toBe('unavailable')
+            ->and($result['reason'])->toStartWith('JOURNAL_PATH_INVALID:')
+            ->and($result)->not->toHaveKeys(['journal_path', 'glossary_path'])
             ->and(File::get($workspace.'/untouched.md'))->toBe('Keep this file.')
-            ->and(Run::count())->toBe(0);
+            ->and($task->fresh()->status)->toBe('pending');
     } finally {
         unlink($workspace.'/.molly/JOURNAL.md');
     }

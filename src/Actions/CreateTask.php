@@ -15,7 +15,6 @@ use Sifrious\Molly\Workspace\BindWorkspaceReference;
 class CreateTask
 {
     public function __construct(
-        private RefreshProjectJournal $journal,
         private RestoreTaskBaseline $baseline,
         private CaptureComponentPreview $preview,
         private RecordLifecycleEvent $lifecycle,
@@ -107,6 +106,6 @@ class CreateTask
             throw new RuntimeException('DATABASE_UNWRITABLE: Molly could not save the task in '.$database.' ('.$reason.'). Check free disk space and that the database file and its directory are writable.', 0, $exception);
         }
 
-        return $this->journal->handle($task);
+        return $task;
     }
 }

@@ -196,3 +196,23 @@ it('returns JSON from the pr-opened and merged commands', function () {
     expect($merged['merged'])->toBeFalse()
         ->and($merged['display_status'])->toBe(DisplayStatus::Merged->value);
 });
+
+it('shows a recorded pull request and merge in the journals the next time a person asks for them', function () {
+    $task = approvedTask($this->workspace, ['repository' => 'sifrious/molly', 'issue_number' => 42, 'issue_url' => 'https://github.com/sifrious/molly/issues/42', 'linked_pr' => null]);
+    app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl);
+    app(RecordMerged::class)->handle($task->id, true, $this->mergeSha);
+
+    expect(File::exists($this->workspace.'/.molly/JOURNAL.md'))->toBeFalse()
+        ->and(Artisan::call('molly:journal', ['task' => $task->id, '--project' => true, '--json' => true]))->toBe(0);
+    $written = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+
+    foreach (['path', 'journal_path'] as $file) {
+        expect(strip_tags(Str::markdown(File::get($written[$file]))))->toContain(
+            'Recorded pull request: '.$this->prUrl,
+            'Recorded merge SHA: '.$this->mergeSha,
+            'Display status: merged',
+            'Lifecycle: pull_request_opened '.$this->prUrl,
+            'Lifecycle: merged '.$this->prUrl.' '.$this->mergeSha,
+        );
+    }
+});
