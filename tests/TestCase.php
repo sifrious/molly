@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Tests;
 use Flux\FluxServiceProvider;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Http;
+use Inertia\ServiceProvider as InertiaServiceProvider;
 use Laravel\Ai\AiServiceProvider;
 use Laravel\Mcp\Server\McpServiceProvider;
 use Livewire\LivewireServiceProvider;
@@ -39,7 +40,7 @@ abstract class TestCase extends Orchestra
 
     protected function getPackageProviders($app): array
     {
-        return [LivewireServiceProvider::class, FluxServiceProvider::class, AiServiceProvider::class, McpServiceProvider::class, MollyServiceProvider::class];
+        return [LivewireServiceProvider::class, FluxServiceProvider::class, AiServiceProvider::class, McpServiceProvider::class, InertiaServiceProvider::class, MollyServiceProvider::class];
     }
 
     protected function defineEnvironment($app): void

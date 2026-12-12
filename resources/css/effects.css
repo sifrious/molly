@@ -1,0 +1,78 @@
+:root, [data-theme="light"] {
+  --rb: linear-gradient(90deg, var(--pink), var(--peach), var(--gold), var(--aqua), var(--blue), var(--peri));
+  --rb-v: linear-gradient(180deg, var(--pink), var(--peach), var(--gold), var(--aqua), var(--blue), var(--peri));
+  --rb-cta: linear-gradient(90deg, var(--pink), var(--gold), var(--blue));
+  --hero-grad: linear-gradient(100deg, var(--pink-deep), var(--peach-deep) 30%, var(--gold-deep) 50%, var(--teal-mid) 75%, var(--blue-deep));
+  --slide-grad: linear-gradient(100deg, var(--pink-deep), var(--gold-deep) 50%, var(--teal-mid));
+  --wash: radial-gradient(130% 100% at 50% 0%, var(--wash-top), var(--bg) 75%);
+  --aurora: none;
+  --dot-display: none;
+  --wgrad-1: linear-gradient(120deg, var(--wcol-1), var(--wcol-2));
+  --wgrad-2: linear-gradient(120deg, var(--wcol-2), var(--wcol-3));
+  --wgrad-3: linear-gradient(120deg, var(--wcol-3), var(--wcol-4));
+  --wgrad-4: linear-gradient(120deg, var(--wcol-4), var(--wcol-5));
+  --wgrad-5: linear-gradient(120deg, var(--wcol-5), var(--wcol-6));
+  --wgrad-6: linear-gradient(120deg, var(--wcol-6), var(--wcol-1));
+  --cta-bg: var(--accent);
+  --cta-fg: var(--bg);
+  --cta-bd: transparent;
+  --cta-glow: none;
+  --wfill: currentColor;
+  --band-w: 0px;
+  --d-full: none;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 200ms;
+}
+
+[data-theme="dark"] {
+  --hero-grad: linear-gradient(100deg, var(--pink), var(--peach) 28%, var(--gold) 52%, var(--aqua) 78%, var(--peri));
+  --slide-grad: linear-gradient(100deg, var(--pink), var(--gold) 55%, var(--aqua));
+  --rb-cta: linear-gradient(90deg, var(--pink), var(--gold), var(--aqua));
+  --wash: none;
+  --aurora: radial-gradient(60% 100% at 18% 30%, #f5a3d333, transparent 70%),
+            radial-gradient(50% 90% at 50% 10%, #edd98b2e, transparent 70%),
+            radial-gradient(60% 100% at 85% 35%, #4dcbcb3d, transparent 70%);
+  --dot-display: inline-block;
+  --cta-fg: var(--night-950);
+  --cta-glow: var(--shadow-glow);
+}
+
+[data-variant="full"] {
+  --wfill: transparent;
+  --band-w: 12px;
+  --d-full: block;
+  --cta-bg: var(--rb-cta);
+  --cta-fg: var(--ink-900);
+  --cta-bd: var(--line);
+}
+[data-variant="full"][data-theme="dark"], [data-theme="dark"] [data-variant="full"] {
+  --cta-fg: var(--night-950);
+  --cta-bd: transparent;
+  --cta-glow: 0 0 22px #f5a3d344;
+}
+
+.mw-grad-word {
+  font-style: italic;
+  background: var(--hero-grad);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.mw-slide-word {
+  font-style: italic;
+  background: var(--slide-grad);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.mw-rb-word {
+  background: var(--rb);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+@keyframes mw-blink { 0%, 60% { opacity: 1 } 61%, 100% { opacity: .2 } }
+.mw-live-dot { display: var(--dot-display); width: 8px; height: 8px; border-radius: var(--radius-dot); background: var(--accent); animation: mw-blink 1.6s steps(1) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mw-live-dot { animation: none; }
+  * { transition-duration: 0ms !important; }
+}

@@ -1,0 +1,12 @@
+{
+    "groups": [
+        {"title": "Foundation (M0)", "tickets": {"T-1": {"order": "1 · M0", "prs": [167]}, "T-2": {"order": "2 · M0", "note": "Task loop."}}},
+        {"title": "Claude lanes", "handsOff": true, "tickets": {"T-4": {"order": "lane"}}}
+    ],
+    "softEdges": [["T-2", "T-5"], ["T-2", "T-3"]],
+    "acceptance": [["Standalone execution", ["T-2", "T-3"], "Evidence bundle."]],
+    "milestones": [
+        ["M0", "Foundation", ["T-1", "T-2"], "Workspace and contract."],
+        ["M1", "Vertical slice", ["T-3", "T-5", "T-7", "T-2"], "One task end to end."]
+    ]
+}

@@ -47,3 +47,6 @@
 /crates export-ignore
 /scripts export-ignore
 /resources/parity export-ignore
+/package.json export-ignore
+/package-lock.json export-ignore
+/vite.config.js export-ignore

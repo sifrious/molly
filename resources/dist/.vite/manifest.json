@@ -1,0 +1,113 @@
+{
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-italic.woff": {
+    "file": "assets/ibm-plex-mono-latin-400-italic-DkFwb2De.woff",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-italic.woff"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-italic.woff2": {
+    "file": "assets/ibm-plex-mono-latin-400-italic-X5P34rav.woff2",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-italic.woff2"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff": {
+    "file": "assets/ibm-plex-mono-latin-400-normal-VQZwGNOI.woff",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2": {
+    "file": "assets/ibm-plex-mono-latin-400-normal-B6RhGwqP.woff2",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff": {
+    "file": "assets/ibm-plex-mono-latin-500-normal-DRBRHyJt.woff",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2": {
+    "file": "assets/ibm-plex-mono-latin-500-normal-DCk7SIos.woff2",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff": {
+    "file": "assets/ibm-plex-mono-latin-600-normal-hF_k_r_K.woff",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff"
+  },
+  "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2": {
+    "file": "assets/ibm-plex-mono-latin-600-normal-BIgdCK9e.woff2",
+    "src": "node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-italic.woff": {
+    "file": "assets/playfair-display-latin-400-italic-hIeePEuE.woff",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-italic.woff"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-italic.woff2": {
+    "file": "assets/playfair-display-latin-400-italic-LeeEXsx5.woff2",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-italic.woff2"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-normal.woff": {
+    "file": "assets/playfair-display-latin-400-normal-DHYHbkg3.woff",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-normal.woff"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-normal.woff2": {
+    "file": "assets/playfair-display-latin-400-normal-CFtfchNt.woff2",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-400-normal.woff2"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-italic.woff": {
+    "file": "assets/playfair-display-latin-700-italic-DgrU7w_p.woff",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-italic.woff"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-italic.woff2": {
+    "file": "assets/playfair-display-latin-700-italic-CB566L-e.woff2",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-italic.woff2"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff": {
+    "file": "assets/playfair-display-latin-700-normal-Bc_1Q1cG.woff",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff2": {
+    "file": "assets/playfair-display-latin-700-normal-CuDiGg7c.woff2",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff2"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-italic.woff": {
+    "file": "assets/playfair-display-latin-900-italic-Coa6X-ET.woff",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-italic.woff"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-italic.woff2": {
+    "file": "assets/playfair-display-latin-900-italic-DZvaZDOm.woff2",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-italic.woff2"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-normal.woff": {
+    "file": "assets/playfair-display-latin-900-normal-DypQvTWf.woff",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-normal.woff"
+  },
+  "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-normal.woff2": {
+    "file": "assets/playfair-display-latin-900-normal-oSb7_CWx.woff2",
+    "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-normal.woff2"
+  },
+  "resources/js/app.jsx": {
+    "file": "assets/app-cvSUu_Sp.js",
+    "name": "app",
+    "src": "resources/js/app.jsx",
+    "isEntry": true,
+    "css": [
+      "assets/app-Bjde-loj.css"
+    ],
+    "assets": [
+      "assets/playfair-display-latin-400-normal-CFtfchNt.woff2",
+      "assets/playfair-display-latin-400-normal-DHYHbkg3.woff",
+      "assets/playfair-display-latin-400-italic-LeeEXsx5.woff2",
+      "assets/playfair-display-latin-400-italic-hIeePEuE.woff",
+      "assets/playfair-display-latin-700-normal-CuDiGg7c.woff2",
+      "assets/playfair-display-latin-700-normal-Bc_1Q1cG.woff",
+      "assets/playfair-display-latin-700-italic-CB566L-e.woff2",
+      "assets/playfair-display-latin-700-italic-DgrU7w_p.woff",
+      "assets/playfair-display-latin-900-normal-oSb7_CWx.woff2",
+      "assets/playfair-display-latin-900-normal-DypQvTWf.woff",
+      "assets/playfair-display-latin-900-italic-DZvaZDOm.woff2",
+      "assets/playfair-display-latin-900-italic-Coa6X-ET.woff",
+      "assets/ibm-plex-mono-latin-400-normal-B6RhGwqP.woff2",
+      "assets/ibm-plex-mono-latin-400-normal-VQZwGNOI.woff",
+      "assets/ibm-plex-mono-latin-400-italic-X5P34rav.woff2",
+      "assets/ibm-plex-mono-latin-400-italic-DkFwb2De.woff",
+      "assets/ibm-plex-mono-latin-500-normal-DCk7SIos.woff2",
+      "assets/ibm-plex-mono-latin-500-normal-DRBRHyJt.woff",
+      "assets/ibm-plex-mono-latin-600-normal-BIgdCK9e.woff2",
+      "assets/ibm-plex-mono-latin-600-normal-hF_k_r_K.woff"
+    ]
+  }
+}
