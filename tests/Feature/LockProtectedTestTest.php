@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
@@ -41,7 +42,7 @@ it('locks a test-authoring task and drops the Pest file from the writer scope', 
     );
     $task->refresh();
     $log = app(RecordLifecycleEvent::class)->load($this->workspace);
-    $journal = File::get($task->journal_status['journal_path']);
+    $journal = File::get(app(ExportTaskJournal::class)->forWorkspace($this->workspace)['journal_path']);
 
     expect($result['locked'])->toBeTrue()
         ->and($result['allow_test_edits'])->toBeFalse()
@@ -67,6 +68,18 @@ it('locks a test-authoring task and drops the Pest file from the writer scope', 
         '--file' => ['app/Greeting.php'],
         '--json' => true,
     ]))->toBe(0);
+});
+
+it('writes no project journal when a test is locked or its baseline is recorded again', function () {
+    $task = app(CreateTask::class)->handle('Author the greeting test.', $this->workspace, [], 'tests/GreetingTest.php', allowTestEdits: true);
+    writeProtectedTest($this->workspace, contents: '<?php it("returns Hello", fn () => expect(true)->toBeTrue());');
+    File::put($this->workspace.'/.molly/JOURNAL.md', 'An older journal.');
+
+    app(LockProtectedTest::class)->handle($task->id, true, ['app/Greeting.php']);
+    $again = app(LockProtectedTest::class)->handle($task->id, true);
+
+    expect($again['red_baseline'])->not->toBeNull()
+        ->and(File::get($this->workspace.'/.molly/JOURNAL.md'))->toBe('An older journal.');
 });
 
 it('locks nothing when the event of the lock cannot be saved', function () {
