@@ -111,6 +111,8 @@ A reservation does not expire, because a task may wait for its Orb's worker long
 - The queue lost the job.
 - A process took the task lock and ended before it claimed the task. It died, or it was a start without an Orb that was refused, and the job for the Orb failed with `WORKSPACE_BUSY` in the meantime.
 
+On PostgreSQL or MySQL, stopping a queued task and revoking its Orb at the same moment can make the database cancel one of the two commands, with an error that names a deadlock. That command changed nothing, and you can run it again. Molly's tests run on SQLite. Processes that place, claim, stop, and revoke on one Orb at the same moment were also run on PostgreSQL 16, and not on MySQL.
+
 `molly:stop` does not take the job out of the queue. When a worker reads a start after the stop, it fails with `TASK_NOT_PENDING`. A retry places its task on the Orb again and runs, or fails with `ORB_BUSY` when another task holds the Orb.
 
 ### When an Orb run does not finish
