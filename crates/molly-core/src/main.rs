@@ -22,7 +22,7 @@ const USAGE: &str = "Usage:
                                                    Same --run-id resumes a killed run or replays a finished one.
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
-                                                   One persisted run's stages, from saved state and receipts.
+                                                   One persisted run's stages, from its journal and evidence.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Read-only local dashboard of persisted runs (loopback only).
   molly-core --version";
