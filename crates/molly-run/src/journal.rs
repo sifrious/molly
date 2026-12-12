@@ -9,7 +9,7 @@
 //!   the file is left as it is.
 
 use crate::durable::{
-    Lease, LeaseError, LeaseFence, assert_live_holder, now_ms, with_lock_result, write_atomic,
+    Lease, LeaseError, LeaseFence, assert_live_holder, now_ms, with_lock_result,
 };
 use crate::entry;
 use molly_verify::sha256_hex;
@@ -71,33 +71,34 @@ pub struct Journal {
 
 impl Journal {
     /// Opens the journal of `run_id` in `dir` while the caller holds the lease. A line
-    /// that a crash cut off is dropped from the file, and the journal says so in a new
-    /// entry before the first append.
+    /// that a crash cut off is cut in place under the lease lock, so a process that lost
+    /// the lease changes nothing, and the journal says so in a new entry before the first
+    /// append.
     ///
     /// # Errors
     ///
-    /// Returns an error when the journal file cannot be read or opened, or when the
-    /// torn-tail note cannot be appended because the lease was lost.
+    /// Returns an error when the journal file cannot be read or opened, when the journal
+    /// is damaged, or when the process no longer holds the lease.
     pub fn open(dir: &Path, run_id: &str, lease: &Lease) -> Result<Journal, JournalWriteError> {
-        let path = dir.join(JOURNAL);
-        let text = text(dir)?;
-        let read = parse(&text, run_id)?;
-        let torn = read.torn_bytes;
-        if torn > 0 {
-            let cut = text.len() - torn;
-            write_atomic(&path, &text.as_bytes()[..cut])?;
-        }
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        let mut journal = Journal {
-            file,
-            fence: lease.fence(),
-            entries: read.entries,
-            last_sha256: read.last_sha256,
-        };
-        if torn > 0 {
-            journal.append(json!({"phase": "torn_tail_discarded", "bytes": torn}))?;
-        }
-        Ok(journal)
+        let fence = lease.fence();
+        with_lock_result(&fence.dir.clone(), || {
+            assert_live_holder(&fence)?;
+            let text = text(dir)?;
+            let read = parse(&text, run_id)?;
+            let torn = read.torn_bytes;
+            let file = OpenOptions::new().create(true).append(true).open(dir.join(JOURNAL))?;
+            let mut journal = Journal {
+                file,
+                fence,
+                entries: read.entries,
+                last_sha256: read.last_sha256,
+            };
+            if torn > 0 {
+                journal.file.set_len((text.len() - torn) as u64)?;
+                journal.write_line(json!({"phase": "torn_tail_discarded", "bytes": torn}))?;
+            }
+            Ok(journal)
+        })
     }
 
     /// Every entry in order, with the ones this process appended.
