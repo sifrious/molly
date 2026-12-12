@@ -10,35 +10,8 @@ pub const SCHEMA_VERSION: u64 = 1;
 
 /// `MollySettings::DEFAULTS`, in PHP's key order.
 const DEFAULTS_JSON: &str = r#"{
-    "graph_storage": {
-        "project_database": ".molly/knowledge.sqlite",
-        "exact_version_cache": "~/.molly/graph-cache"
-    },
     "runtime": {"agent": "ollama", "model": null},
-    "loop": {
-        "max_iterations": 3,
-        "timeout_seconds": 180,
-        "test_timeout_seconds": 120,
-        "retry_limit": 3,
-        "continuation": "retry_on_verification_failure"
-    },
-    "stop_success": {
-        "stop_on_user_request": true,
-        "success_requires_pest": true,
-        "success_requires_tarpit": true
-    },
-    "verification": {
-        "pest": "required",
-        "tarpit": "required",
-        "parallel_join": "required",
-        "actions": {"pest": "retry", "tarpit": "retry", "parallel_join": "retry"}
-    },
-    "knowledge_sources": {
-        "laravel_graph": true,
-        "dependency_graphs": true,
-        "project_graph": true,
-        "cloud_conversation_ingest": false
-    },
+    "loop": {"max_iterations": 3, "timeout_seconds": 180, "test_timeout_seconds": 120},
     "usage": {"allow_metered": false, "claude_code_dir": null, "local_min_free_gb": 8}
 }"#;
 
@@ -100,10 +73,28 @@ pub fn merge(base: &Array, overrides: &Array) -> Array {
     merged
 }
 
-/// `MollySettings::fromArray($overrides)->toArray()`.
+/// The entries of `values` whose key `shape` has, at every level, in the order of `values`.
+fn known(values: &Array, shape: &Array) -> Array {
+    let mut kept = Array::new();
+    for (key, value) in values.iter() {
+        match (value, shape.get(key)) {
+            (_, None) => {}
+            (Value::Array(inner), Some(Value::Array(inner_shape))) => {
+                kept.set(key.clone(), Value::Array(known(inner, inner_shape)));
+            }
+            (_, Some(_)) => {
+                kept.set(key.clone(), value.clone());
+            }
+        }
+    }
+    kept
+}
+
+/// `MollySettings::fromArray($overrides)->toArray()`. A key that is not in the defaults is dropped.
 #[must_use]
 pub fn from_overrides(overrides: &Array) -> Array {
-    merge(&defaults(), overrides)
+    let defaults = defaults();
+    merge(&defaults, &known(overrides, &defaults))
 }
 
 /// `MollySettings::fromArray(json_decode($text, true))->toArray()`.
