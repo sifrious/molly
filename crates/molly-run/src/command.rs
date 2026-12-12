@@ -48,6 +48,27 @@ impl Command {
         }
     }
 
+    /// Read the command back from a journal entry. `None` when the entry names no
+    /// command or its inputs are not complete.
+    #[must_use]
+    pub fn parse(entry: &Value) -> Option<Self> {
+        let attempt = || entry["inputs"]["attempt"].as_u64().and_then(|n| usize::try_from(n).ok());
+        let text = |name: &str| entry["inputs"][name].as_str().map(str::to_owned);
+        match entry["command"].as_str()? {
+            "model_request" => Some(Command::ModelRequest {
+                attempt: attempt()?,
+                stage: text("stage")?,
+                prompt_sha256: text("prompt_sha256")?,
+            }),
+            "verify" => Some(Command::Verify {
+                attempt: attempt()?,
+                diff_sha256: text("diff_sha256")?,
+            }),
+            "conclude" => Some(Command::Conclude),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn inputs_sha256(&self) -> String {
         sha256_hex(self.inputs().to_string().as_bytes())
@@ -59,7 +80,7 @@ impl Command {
         sha256_hex(format!("{run_id}|{}|{}", self.kind(), self.inputs_sha256()).as_bytes())
     }
 
-    /// The receipt file this command's result is projected to.
+    /// The name of the receipt that holds this command's result.
     #[must_use]
     pub fn receipt_name(&self) -> String {
         match self {
@@ -67,6 +88,13 @@ impl Command {
             Command::Verify { attempt, .. } => format!("verify-{attempt:03}"),
             Command::Conclude => "finalize".to_owned(),
         }
+    }
+
+    /// The name of the receipt for a request that was lost with the process of
+    /// `lost_epoch`.
+    #[must_use]
+    pub fn interrupted_receipt_name(&self, lost_epoch: u64) -> String {
+        format!("interrupted-{:03}-e{}", self.attempt().unwrap_or(0), lost_epoch)
     }
 
     pub(crate) fn attempt(&self) -> Option<usize> {
