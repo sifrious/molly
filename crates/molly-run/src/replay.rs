@@ -45,7 +45,8 @@ fn post_what_is_missing(
 ) -> Result<(), RunError> {
     // Same fence as a live run: a stale replay must exit 4, not 0.
     let (lease, _) = Lease::acquire(dir, run_id, lease_ttl_ms)?;
-    let posted = Journal::open(dir, run_id, &lease).and_then(|mut journal| tracker::post(config, run_id, &mut journal, &lease));
+    let posted = Journal::open(dir, run_id, &lease)
+        .and_then(|mut journal| tracker::post(config, run_id, &mut journal, &lease));
     let released = lease.release();
     match posted {
         Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
