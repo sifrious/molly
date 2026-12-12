@@ -38,7 +38,7 @@ use durable::{Lease, LeaseError, Previous, now_ms};
 use journal::{Journal, JournalWriteError};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
-use old_store::{Checkpoints, Store};
+use old_store::Store;
 use prompt::{NO_CODE_BLOCK, prompt};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -114,7 +114,7 @@ pub enum RunError {
 }
 
 impl std::fmt::Display for RunError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(self: &RunError, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
             RunError::Workflow(error) => write!(formatter, "{error}"),
@@ -320,12 +320,14 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let (lease, previous) =
         Lease::acquire(&store.dir, &run_id, options.lease_ttl_ms).map_err(RunError::Lease)?;
     let epoch = lease.epoch;
-    let mut log = Checkpoints::open(&store, epoch).map_err(io("checkpoints"))?;
     let mut journal = Journal::open(&store.dir, &run_id, &lease).map_err(journal_err)?;
     let resumed = !matches!(previous, Previous::None);
-    let checkpoint = |log: &mut Checkpoints, kind: &str, data: Value| {
-        log.append(kind, &data).map_err(io("checkpoint"))
-    };
+
+    match &previous {
+        Previous::None => {}
+        Previous::Released { .. } => {}
+        Previous::Expired { .. } => {}
+    }
 
     let mut state = store.state().unwrap_or_else(|| {
         json!({
@@ -340,42 +342,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             "created_at_ms": now_ms(),
         })
     });
-
-    match &previous {
-        Previous::None => {
-            checkpoint(&mut log, "lease.acquired", lease.public())?;
-            checkpoint(
-                &mut log,
-                "run.started",
-                json!({
-                    "run_id": run_id,
-                    "task_sha256": sha256_hex(&task_bytes),
-                    "workflow": workflow.name,
-                    "workflow_sha256": sha256_hex(&workflow_bytes),
-                    "php_on_path": which("php").is_some(),
-                }),
-            )?;
-        }
-        Previous::Released { epoch } => {
-            checkpoint(
-                &mut log,
-                "lease.acquired",
-                json!({"lease": lease.public(), "previous_epoch": epoch}),
-            )?;
-        }
-        Previous::Expired {
-            epoch,
-            holder,
-            expired_at_ms,
-        } => {
-            // Logres: an expired Lease's non-terminal Attempt is reclaimed with a new Lease.
-            checkpoint(
-                &mut log,
-                "lease.recovered",
-                json!({"lease": lease.public(), "previous_epoch": epoch, "previous_holder": holder, "expired_at_ms": expired_at_ms, "attempt": state["attempt"]}),
-            )?;
-        }
-    }
 
     let mut entry = json!({
         "phase": "lease_acquired",
@@ -421,8 +387,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             .map(|path| (base.to_owned(), path)),
         _ => None,
     };
-    let trusted = if let Some((base, path)) = reusable {
-        checkpoint(&mut log, "base.reused", json!({"base": base}))?;
+    let trusted = if let Some((_, path)) = reusable {
         path
     } else {
         lease.check().map_err(RunError::Lease)?;
@@ -437,7 +402,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         state["base"] = json!(base);
         state["trusted"] = json!(relative);
         store.save_state(&mut state).map_err(io("state"))?;
-        checkpoint(&mut log, "base.frozen", json!({"base": base}))?;
         journal
             .append(json!({"phase": "base_frozen", "base": base}))
             .map_err(journal_err)?;
@@ -461,11 +425,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         )
         .map_err(io("worktree"))?;
     }
-    checkpoint(
-        &mut log,
-        "workspace.acquired",
-        json!({"candidate": format!("candidate-e{epoch}"), "isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)"}),
-    )?;
 
     let (pack, dropped) = retrieve(&candidate, &task, workflow.retrieval.max_context_tokens);
     let pack_json: Vec<Value> = pack
@@ -473,18 +432,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         .map(|item| json!({"path": item.path, "reason": item.reason, "revision": base, "sha256": sha256_hex(item.content.as_bytes()), "bytes": item.content.len()}))
         .collect();
     let pack_document = json!({"strategy": "lexical", "items": pack_json, "dropped": dropped});
-    checkpoint(
-        &mut log,
-        "context.packed",
-        json!({"items": pack_json.len(), "dropped": dropped.len()}),
-    )?;
-    if !resumed {
-        checkpoint(
-            &mut log,
-            "deterministic.skipped",
-            json!({"reason": "no deterministic fixer applies to this task"}),
-        )?;
-    }
 
     state["status"] = json!("running");
     store.save_state(&mut state).map_err(io("state"))?;
@@ -518,11 +465,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             Err(error) => Some(redactor.text(error.as_bytes()).escape_ascii().to_string()),
             Ok(_) => None,
         };
-        let mut data = json!({"model": model, "ok": result.is_ok(), "request_ms": request_ms, "keep_alive": keep_alive});
-        if let Some(ref text) = error_text {
-            data["error"] = json!(text);
-        }
-        checkpoint(&mut log, "model.warmup", data)?;
         let mut entry = json!({
             "phase": "warmup",
             "request_ms": request_ms,
@@ -545,7 +487,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let mut attempts = 0;
     let mut last_diff = String::new();
     let mut last_prompt_sha: Option<String> = None;
-    let mut verify_receipts: Vec<Value> = Vec::new();
 
     while !warmup_failed && attempts < total_attempts {
         attempts += 1;
@@ -558,11 +499,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         let prompt_sha = sha256_hex(text.as_bytes());
         // Deterministic decoding answers an unchanged prompt the same way: stop instead.
         if stage == "repair" && feedback::no_progress(last_prompt_sha.as_deref(), &prompt_sha) {
-            checkpoint(
-                &mut log,
-                "repair.no_progress",
-                json!({"attempt": attempts, "reason": "unchanged_prompt"}),
-            )?;
             attempts -= 1;
             add_blocker(&mut verdict, "repair_no_progress");
             break;
@@ -573,7 +509,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             stage: stage.to_owned(),
             prompt_sha256: prompt_sha.clone(),
         };
-        let key = command.key(&run_id);
 
         // Settle lost requests: a crashed holder sent them but never got a receipt,
         // so each is counted once and then the request is sent again.
@@ -582,11 +517,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             journal
                 .append(entry::interrupted(&command, lost))
                 .map_err(journal_err)?;
-            checkpoint(
-                &mut log,
-                "model.request_interrupted",
-                json!({"attempt": attempts, "key": key, "epoch": lost}),
-            )?;
         }
         for mut record in view::lost_requests(journal.entries(), attempts) {
             record["model"] = json!(model);
@@ -594,14 +524,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         }
 
         let receipt = match view::receipt(journal.entries(), &command) {
-            Some(receipt) => {
-                checkpoint(
-                    &mut log,
-                    "model.receipt_reused",
-                    json!({"attempt": attempts, "key": key}),
-                )?;
-                receipt
-            }
+            Some(receipt) => receipt,
             None => {
                 lease.check().map_err(RunError::Lease)?;
                 journal
@@ -610,11 +533,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 if let Some(config) = &options.tracker {
                     tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
                 }
-                checkpoint(
-                    &mut log,
-                    "model.requested",
-                    json!({"attempt": attempts, "key": key}),
-                )?;
                 let request_started = Instant::now();
                 let mut reply = json!({});
                 match ollama(
@@ -642,11 +560,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 journal
                     .append(entry::result(&command, &reply))
                     .map_err(journal_err)?;
-                checkpoint(
-                    &mut log,
-                    "model.receipt",
-                    json!({"attempt": attempts, "key": key}),
-                )?;
                 reply
             }
         };
@@ -659,7 +572,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             record["verdict"] = json!("NOT_RUN");
             requests.push(record);
             verdict = json!({"outcome": "NOT_RUN", "blockers": ["local_model_unavailable"]});
-            checkpoint(&mut log, "model.unavailable", json!({"attempt": attempts}))?;
             break;
         }
 
@@ -669,11 +581,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             record["outcome"] = json!("invalid_output");
             record["verdict"] = json!("NOT_RUN");
             requests.push(record);
-            checkpoint(
-                &mut log,
-                "model.invalid_output",
-                json!({"attempt": attempts}),
-            )?;
             failure = Some(NO_CODE_BLOCK.to_owned());
             continue;
         };
@@ -692,43 +599,21 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             record["outcome"] = json!("no_progress");
             record["verdict"] = json!("FAIL");
             requests.push(record);
-            checkpoint(
-                &mut log,
-                "repair.no_progress",
-                json!({"attempt": attempts, "reason": "unchanged_candidate", "diff_sha256": diff_sha}),
-            )?;
             add_blocker(&mut verdict, "repair_no_progress");
             break;
         }
-        checkpoint(
-            &mut log,
-            "patch.applied",
-            json!({"attempt": attempts, "diff_sha256": diff_sha}),
-        )?;
 
         let verify_command = Step::Verify {
             attempt: attempts,
             diff_sha256: diff_sha.clone(),
         };
-        let verification = match view::receipt(journal.entries(), &verify_command) {
-            Some(receipt) => {
-                checkpoint(
-                    &mut log,
-                    "verification.reused",
-                    json!({"attempt": attempts}),
-                )?;
-                receipt
-            }
+        verdict = match view::receipt(journal.entries(), &verify_command) {
+            Some(receipt) => receipt["verdict"].clone(),
             None => {
                 lease.check().map_err(RunError::Lease)?;
                 journal
                     .append(entry::intent(&verify_command))
                     .map_err(journal_err)?;
-                checkpoint(
-                    &mut log,
-                    "verification.started",
-                    json!({"attempt": attempts}),
-                )?;
                 // Each epoch's verifier writes its own directory, so a verifier orphaned
                 // by a killed holder cannot overwrite the live one's output.
                 let out = store
@@ -744,21 +629,15 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 journal
                     .append(entry::result(&verify_command, &reply))
                     .map_err(journal_err)?;
-                checkpoint(
-                    &mut log,
-                    "verification.verdict",
-                    json!({"attempt": attempts, "outcome": outcome["outcome"], "blockers": outcome["blockers"]}),
-                )?;
                 if let Some(config) = &options.tracker {
                     tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
                 }
-                view::receipt(journal.entries(), &verify_command).unwrap_or_default()
+                view::receipt(journal.entries(), &verify_command)
+                    .unwrap_or_default()["verdict"]
+                    .clone()
             }
         };
-
-        verdict = verification["verdict"].clone();
         last_diff = diff;
-        verify_receipts.push(verification);
         record["verdict"] = verdict["outcome"].clone();
         requests.push(record);
 
@@ -789,6 +668,9 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     // Finalize: the bundle is rebuilt from receipts, so redoing it after a crash writes
     // the same files.
     lease.check().map_err(RunError::Lease)?;
+    journal
+        .append(entry::intent(&Step::Conclude))
+        .map_err(journal_err)?;
     let outcome = verdict["outcome"].as_str().unwrap_or("NOT_RUN").to_owned();
     let prompt_tokens: u64 = requests
         .iter()
@@ -818,11 +700,6 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         "epoch": epoch,
         "resumed": resumed,
     });
-    checkpoint(
-        &mut log,
-        "run.concluded",
-        json!({"outcome": outcome, "attempts": attempts, "failed_attempts": failed_attempts, "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "wall_ms": wall_ms, "epoch": epoch, "finalized": outcome == "PASS"}),
-    )?;
 
     std::fs::write(evidence.join("task.json"), &task_bytes).map_err(io("write"))?;
     std::fs::write(evidence.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
@@ -839,7 +716,10 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     if !last_diff.is_empty() {
         std::fs::write(evidence.join("candidate.diff"), &last_diff).map_err(io("write"))?;
     }
-    for receipt in &verify_receipts {
+    for (name, receipt) in view::receipts(journal.entries()) {
+        if !name.starts_with("verify-") {
+            continue;
+        }
         let dir = evidence
             .join("verify")
             .join(format!("attempt-{}", receipt["attempt"]));
@@ -881,22 +761,34 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         serde_json::to_vec_pretty(&accounting).unwrap_or_default(),
     )
     .map_err(io("write"))?;
+    // The bundle has to be complete before the journal says that the run is concluded,
+    // so the conclusion entry is added to a copy of the entries only for the timeline.
+    let mut timeline_entries = journal.entries().to_vec();
+    timeline_entries.push(entry::seal(
+        entry::result(&Step::Conclude, &summary),
+        timeline_entries.len(),
+        epoch,
+        now_ms(),
+        "",
+    ));
     let mut events = String::new();
-    for line in log.all() {
+    for line in events::timeline(
+        &run_id,
+        &timeline_entries,
+        Some(&workflow),
+        Some(&pack_document),
+    ) {
         let _ = writeln!(events, "{line}");
     }
     std::fs::write(evidence.join("events.jsonl"), events).map_err(io("write"))?;
     std::fs::write(
         evidence.join("run-state.json"),
-        serde_json::to_vec_pretty(&json!({"run": state["run"], "attempt": state["attempt"], "lease": lease.public(), "base": base, "epochs": epoch})).unwrap_or_default(),
+        serde_json::to_vec_pretty(&view::run_state(&run_id, journal.entries())).unwrap_or_default(),
     )
     .map_err(io("write"))?;
     write_manifest(&evidence)?;
 
     lease.check().map_err(RunError::Lease)?;
-    journal
-        .append(entry::intent(&Step::Conclude))
-        .map_err(journal_err)?;
     journal
         .append(entry::result(&Step::Conclude, &summary))
         .map_err(journal_err)?;
@@ -1157,15 +1049,6 @@ fn ollama(
     response
         .into_json::<Value>()
         .map_err(|error| error.to_string())
-}
-
-fn which(program: &str) -> Option<String> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join(program))
-            .find(|candidate| candidate.is_file())
-            .map(|found| found.to_string_lossy().into_owned())
-    })
 }
 
 /// Write `bundle.sha256`: one line per evidence file, sorted, in `sha256sum` format.
