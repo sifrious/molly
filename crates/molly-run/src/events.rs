@@ -398,10 +398,15 @@ fn unchanged_repair(earlier: &[Value]) -> Option<(usize, String)> {
     if unusable(&last["result"]).is_some() {
         return None;
     }
-    let (verify_attempt, diff_sha256) = earlier.iter().rev().find_map(|e| match Command::parse(e) {
-        Some(Command::Verify { attempt, diff_sha256, .. }) => Some((attempt, diff_sha256)),
-        _ => None,
-    })?;
+    let (verify_attempt, diff_sha256) =
+        earlier.iter().rev().find_map(|e| match Command::parse(e) {
+            Some(Command::Verify {
+                attempt,
+                diff_sha256,
+                ..
+            }) => Some((attempt, diff_sha256)),
+            _ => None,
+        })?;
     if verify_attempt == attempt {
         return None;
     }
