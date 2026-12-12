@@ -281,8 +281,11 @@ fn a_stray_write_atomic_tmp_does_not_block_resume() {
     let summary: Value = serde_json::from_slice(&first.stdout).expect("summary");
     assert_eq!(summary["verdict"], "NOT_RUN");
     let dir = sandbox.state().join("fresh-run");
-    assert!(dir.join("run.json").is_file(), "run.json was written");
-    std::fs::write(dir.join(".run.json.4242.tmp"), "leftover").expect("plant tmp");
+    assert!(
+        dir.join("journal.jsonl").is_file(),
+        "the journal was written"
+    );
+    std::fs::write(dir.join(".lease.json.4242.tmp"), "leftover").expect("plant tmp");
 
     let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
 
@@ -327,18 +330,18 @@ fn a_directory_that_holds_only_run_file_names_is_refused() {
 }
 
 #[test]
-fn a_planted_tmp_without_run_json_is_treated_as_an_empty_start() {
+fn a_planted_tmp_without_a_journal_is_treated_as_an_empty_start() {
     let sandbox = Sandbox::new("tmponly");
     let dir = sandbox.state().join("fresh-run");
     std::fs::create_dir_all(&dir).expect("directory");
-    std::fs::write(dir.join(".run.json.4242.tmp"), "leftover").expect("plant tmp");
+    std::fs::write(dir.join(".lease.json.4242.tmp"), "leftover").expect("plant tmp");
 
     let output = sandbox.run_with("m1-fix-add", &["--run-id", "fresh-run"]);
 
     let summary: Value = serde_json::from_slice(&output.stdout).expect("summary");
     assert_eq!(summary["verdict"], "NOT_RUN", "{summary}");
     assert!(
-        dir.join("run.json").is_file(),
+        dir.join("journal.jsonl").is_file(),
         "the run was allowed to start"
     );
 }
