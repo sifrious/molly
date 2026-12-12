@@ -6,6 +6,7 @@
 
 mod contract;
 mod dashboard;
+mod runs;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
