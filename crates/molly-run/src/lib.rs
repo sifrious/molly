@@ -12,6 +12,7 @@
 //! RAG beyond lexical search (MME-9525) and workflow customization beyond this subset
 //! (MME-9524) are not here.
 
+pub mod command;
 pub mod durable;
 pub mod feedback;
 pub mod journal;
