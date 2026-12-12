@@ -37,7 +37,6 @@ class StartTask
 
     public function __construct(
         private RunTask $runTask,
-        private RefreshProjectJournal $journal,
         private RestoreTaskBaseline $baseline,
         private RecordLifecycleEvent $lifecycle,
         private LocalAgentBus $bus,
@@ -156,7 +155,6 @@ class StartTask
                 if ($this->interruptedBy !== null) {
                     $this->interrupt($this->interruptedBy);
                 }
-                $this->journal->handle($task->refresh());
 
                 return $this->execute($task->refresh(), $progress, $retry, $workerId, $unclaimed, $placement);
             } finally {
@@ -251,8 +249,6 @@ class StartTask
         } catch (Throwable $exception) {
             $this->endWithoutResult($task, $unclaimed, $runCreated, $exception->getMessage(), $retry);
             throw $exception;
-        } finally {
-            $this->journal->handle($task->refresh());
         }
     }
 

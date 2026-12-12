@@ -70,6 +70,14 @@ function renderedJournal(): string
     return Str::markdown(savedJournal());
 }
 
+/** Run one attempt whose work is $attempt. */
+function journalAttempt(Task $task, Closure $attempt): Run
+{
+    test()->mock(RunTask::class, fn ($mock) => $mock->shouldReceive('refuseUnready')->andReturn([[], null]))->shouldReceive('handle')->once()->andReturnUsing($attempt);
+
+    return app(StartTask::class)->handle($task->id);
+}
+
 it('refreshes the project journal for created and imported tasks without starting work', function (): void {
     $this->freezeTime();
     $task = lifecycleTask();
@@ -110,35 +118,35 @@ it('writes no project journal when a task gets a new nickname', function (): voi
         ->and($renamed->fresh()->updated_at->equalTo($renamed->updated_at))->toBeTrue();
 });
 
-it('refreshes the running claim and final attempt outcome', function (string $status): void {
+it('writes no project journal when an attempt starts or ends', function (string $status): void {
     $task = lifecycleTask();
-    $this->mock(RunTask::class, fn ($mock) => $mock->shouldReceive('refuseUnready')->andReturn([[], null]))->shouldReceive('handle')->once()->andReturnUsing(function () use ($task, $status): Run {
+    olderJournal();
+
+    $run = journalAttempt($task, function () use ($task, $status): Run {
         expect($task->fresh()->status)->toBe('running')
-            ->and(Str::markdown(File::get($this->journalWorkspace.'/.molly/JOURNAL.md')))->toContain('Status: running');
+            ->and(savedJournal())->toBe('An older journal.');
 
         return $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => $status, 'report' => ['summary' => 'Recorded the attempt outcome.']]);
     });
 
-    $run = app(StartTask::class)->handle($task->id);
-    $journal = Str::markdown(File::get($this->journalWorkspace.'/.molly/JOURNAL.md'));
+    expect(savedJournal())->toBe('An older journal.')
+        ->and($run->status)->toBe($status)
+        ->and($task->fresh()->status)->toBe($status);
 
-    expect($run->status)->toBe($status)
-        ->and($task->fresh()->status)->toBe($status)
-        ->and($task->fresh()->journal_status['status'])->toBe('written')
-        ->and($journal)->toContain($run->id, 'Status: '.$status, 'Recorded the attempt outcome.')
+    $journal = renderedJournal();
+
+    expect($journal)->toContain($run->id, 'Status: '.$status, 'Recorded the attempt outcome.')
         ->and(substr_count($journal, $run->id))->toBe(1);
 })->with(['completed', 'failed']);
 
-it('releases the claim and refreshes the journal when execution is refused before creating an attempt', function (): void {
+it('releases the claim and writes no project journal when execution is refused before an attempt', function (): void {
     $task = lifecycleTask();
-    $this->mock(RunTask::class, fn ($mock) => $mock->shouldReceive('refuseUnready')->andReturn([[], null]))->shouldReceive('handle')->once()->andThrow(new RuntimeException('WORKSPACE_BUSY: Another run owns the workspace.'));
+    olderJournal();
 
-    expect(fn () => app(StartTask::class)->handle($task->id))->toThrow(RuntimeException::class, 'WORKSPACE_BUSY');
-
-    expect($task->fresh()->status)->toBe('pending')
+    expect(fn () => journalAttempt($task, fn () => throw new RuntimeException('WORKSPACE_BUSY: Another run owns the workspace.')))->toThrow(RuntimeException::class, 'WORKSPACE_BUSY')
+        ->and(savedJournal())->toBe('An older journal.')
+        ->and($task->fresh()->status)->toBe('pending')
         ->and($task->fresh()->worker_id)->toBeNull()
-        ->and($task->fresh()->journal_status['status'])->toBe('written')
-        ->and(Str::markdown(File::get($this->journalWorkspace.'/.molly/JOURNAL.md')))->toContain('Status: pending')
         ->and(Run::count())->toBe(0);
 });
 
@@ -201,31 +209,23 @@ it('keeps a newly saved task when a linked project journal cannot be written', f
     }
 });
 
-it('preserves a completed task when its journal directory becomes read only', function (): void {
+it('completes a task whose .molly directory no longer takes a new file, and names the problem when the journal is asked for', function (): void {
     skipWhenRootIgnoresPermissions();
 
     $task = lifecycleTask();
-    $this->mock(RunTask::class, fn ($mock) => $mock->shouldReceive('refuseUnready')->andReturn([[], null]))->shouldReceive('handle')->once()->andReturnUsing(function () use ($task): Run {
+    $run = journalAttempt($task, function () use ($task): Run {
         chmod($this->journalWorkspace.'/.molly', 0500);
 
         return $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'completed', 'report' => ['summary' => 'The task completed.']]);
     });
+    $exit = Artisan::call('molly:journal', ['--project' => true, '--workspace' => $this->journalWorkspace, '--json' => true]);
+    $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
-    try {
-        $run = app(StartTask::class)->handle($task->id);
-
-        expect($run->status)->toBe('completed')
-            ->and($task->fresh()->status)->toBe('completed')
-            ->and($task->fresh()->journal_status['status'])->toBe('unavailable')
-            ->and($task->fresh()->journal_status['reason'])->toStartWith('JOURNAL_WRITE_FAILED:')
-            ->and(Str::markdown(File::get($this->journalWorkspace.'/.molly/JOURNAL.md')))->toContain('Status: running');
-    } finally {
-        chmod($this->journalWorkspace.'/.molly', 0700);
-    }
-
-    $this->get('/molly/tasks/'.$task->id)->assertOk()->assertSee('Project journal unavailable.')->assertSee('The journal warning does not change the task result.')->assertSee('php artisan molly:journal status-test --project')->assertSee('Find linked Amp threads');
-    Artisan::call('molly:task', ['task' => $task->id]);
-    expect(Artisan::output())->toContain('completed', 'Project journal unavailable.', 'php artisan molly:journal status-test --project');
+    expect($run->status)->toBe('completed')
+        ->and($task->fresh()->status)->toBe('completed')
+        ->and($exit)->toBe(1)
+        ->and($result['status'])->toBe('unavailable')
+        ->and($result['reason'])->toStartWith('JOURNAL_WRITE_FAILED:');
 });
 
 it('writes the project journal after the cause of a failure is gone, and stores neither result on the task', function (): void {
