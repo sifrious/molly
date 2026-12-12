@@ -58,6 +58,9 @@ struct Past {
 /// one thing the journal does not hold yet.
 #[must_use]
 pub fn next(plan: &Plan, entries: &[Value], diff: Option<&str>) -> Action {
+    if let Some(action) = warm_up(plan, entries) {
+        return action;
+    }
     let limit = plan.inputs.workflow.max_attempts();
     let mut past = Past::default();
     for attempt in 1..=limit {
@@ -77,21 +80,14 @@ fn after(
     attempt: usize,
     past: Past,
 ) -> ControlFlow<Action, Past> {
-    let prompt = prompt(&plan.inputs.task, &plan.pack, past.feedback.as_deref());
+    let (command, prompt) = request(plan, attempt, past.feedback.as_deref());
     let prompt_sha256 = sha256_hex(prompt.as_bytes());
     if feedback::no_progress(past.prompt_sha256.as_deref(), &prompt_sha256) {
         return ControlFlow::Break(past.no_progress(attempt - 1));
     }
-    let stage = if past.feedback.is_none() {
-        "implement"
-    } else {
-        "repair"
-    };
-    let command = Command::ModelRequest {
-        attempt,
-        stage: stage.to_string(),
-        prompt_sha256: prompt_sha256.clone(),
-    };
+    if let Some(lost_epoch) = view::lost_epochs(entries, &command, plan.epoch).first().copied() {
+        return ControlFlow::Break(Action::Settle { command, lost_epoch });
+    }
     let receipt = match view::receipt(entries, &command) {
         Some(receipt) => receipt,
         None => return ControlFlow::Break(Action::Ask { command, prompt }),
@@ -102,7 +98,7 @@ fn after(
     };
     match Reply::of(&receipt) {
         Reply::Unavailable => {
-            ControlFlow::Break(not_run("local_model_unavailable", attempt, past.diff))
+            ControlFlow::Break(not_run(&["local_model_unavailable"], attempt, past.diff))
         }
         Reply::NoCode => ControlFlow::Continue(Past {
             feedback: Some(NO_CODE_BLOCK.to_string()),
@@ -115,9 +111,47 @@ fn after(
     }
 }
 
-fn not_run(blocker: &str, attempts: usize, diff: String) -> Action {
+fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, String) {
+    let prompt = prompt(&plan.inputs.task, &plan.pack, feedback);
+    let stage = if feedback.is_none() {
+        "implement"
+    } else {
+        "repair"
+    };
+    let command = Command::ModelRequest {
+        attempt,
+        stage: stage.to_string(),
+        prompt_sha256: sha256_hex(prompt.as_bytes()),
+    };
+    (command, prompt)
+}
+
+/// A warm-up belongs to a process, so what an earlier one recorded decides nothing.
+fn warm_up(plan: &Plan, entries: &[Value]) -> Option<Action> {
+    if !plan.inputs.workflow.warms_up() {
+        return None;
+    }
+    let (command, _) = request(plan, 1, None);
+    if view::receipt(entries, &command).is_some() {
+        return None;
+    }
+    let warmup = match view::warmup(entries, plan.epoch) {
+        None => return Some(Action::Warm),
+        Some(warmup) => warmup,
+    };
+    if warmup.get("error").and_then(Value::as_str).is_some() {
+        return Some(not_run(
+            &["local_model_unavailable", "warmup_failed"],
+            0,
+            String::new(),
+        ));
+    }
+    None
+}
+
+fn not_run(blockers: &[&str], attempts: usize, diff: String) -> Action {
     Action::Conclude(Conclusion {
-        verdict: json!({"outcome": "NOT_RUN", "blockers": [blocker]}),
+        verdict: json!({"outcome": "NOT_RUN", "blockers": blockers}),
         attempts,
         diff,
     })
@@ -169,7 +203,7 @@ impl Past {
                 attempts,
                 diff: self.diff,
             }),
-            None => not_run("no_valid_patch", attempts, self.diff),
+            None => not_run(&["no_valid_patch"], attempts, self.diff),
         }
     }
 
