@@ -42,6 +42,19 @@ fn the_order_of_stored_inputs_does_not_change_the_key() {
 }
 
 #[test]
+fn keys_are_stable_per_run_and_differ_by_input() {
+    let first = Command::ModelRequest {
+        attempt: 1,
+        stage: "repair".to_owned(),
+        prompt_sha256: "ab".repeat(32),
+    };
+    assert_eq!(model().key("run-a"), model().key("run-a"));
+    assert_ne!(model().key("run-a"), model().key("run-b"));
+    assert_ne!(model().key("run-a"), first.key("run-a"));
+    assert_ne!(model().key("run-a"), verify().key("run-a"));
+}
+
+#[test]
 fn an_entry_without_a_complete_command_names_none() {
     for entry in [
         json!({"phase": "tracker", "subject": "started"}),
