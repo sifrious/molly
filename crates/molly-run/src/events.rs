@@ -113,7 +113,9 @@ impl Timeline<'_> {
 
     /// The event of an entry that reports a model warmup.
     fn warmup(&mut self, entry: &Value) {
-        let stage = self.workflow.and_then(|workflow| workflow.stage("agent.patch"));
+        let stage = self
+            .workflow
+            .and_then(|workflow| workflow.stage("agent.patch"));
         let model = serde_json::json!(stage.and_then(|stage| stage.model.clone()));
         let keep_alive = serde_json::json!(stage.and_then(|stage| stage.keep_alive));
         let mut data = serde_json::json!({
@@ -123,9 +125,7 @@ impl Timeline<'_> {
             "keep_alive": keep_alive,
         });
         if let Some(error) = entry.get("error") {
-            if let Some(object) = data.as_object_mut() {
-                object.insert("error".to_string(), error.clone());
-            }
+            data["error"] = error.clone();
         }
         self.add(entry, "model.warmup", data);
     }
@@ -149,14 +149,10 @@ impl Timeline<'_> {
     /// The event of an entry that reports a tracker failure.
     fn tracker_failed(&mut self, entry: &Value) {
         let mut data = serde_json::Map::new();
-        if let Some(value) = entry.get("step") {
-            data.insert("step".to_string(), value.clone());
-        }
-        if let Some(value) = entry.get("kind") {
-            data.insert("kind".to_string(), value.clone());
-        }
-        if let Some(value) = entry.get("error") {
-            data.insert("error".to_string(), value.clone());
+        for field in ["step", "kind", "error"] {
+            if let Some(value) = entry.get(field) {
+                data.insert(field.to_owned(), value.clone());
+            }
         }
         self.add(entry, "tracker.failed", Value::Object(data));
     }
