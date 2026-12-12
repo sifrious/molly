@@ -237,6 +237,58 @@ fn a_lost_request_was_still_sent_and_counts_as_not_run() {
 }
 
 #[test]
+fn the_verification_of_an_attempt_is_its_last_one() {
+    let entries = journal(&[asked(1), replied(1, "code"), judged("FAIL")]);
+    assert_eq!(
+        view::verified(&entries, 1),
+        Some(
+            json!({"attempt": 1, "diff_sha256": DIFF, "epoch": 1, "diff": "+ a", "verdict": {"outcome": "FAIL"}})
+        )
+    );
+    assert_eq!(view::verified(&entries, 2), None, "another attempt");
+    let twice = journal(&[judged("FAIL"), judged("PASS")]);
+    assert_eq!(
+        view::verified(&twice, 1).expect("verified")["verdict"]["outcome"],
+        "PASS"
+    );
+}
+
+#[test]
+fn an_attempt_without_a_verify_result_is_not_verified() {
+    let mut intent = judged("PASS");
+    intent["phase"] = json!("intent");
+    for (what, entry) in [
+        ("the verifier was only about to run", intent),
+        ("a model's reply is no verdict", replied(1, "code")),
+        ("the conclusion belongs to no attempt", concluded("PASS")),
+    ] {
+        assert_eq!(view::verified(&journal(&[entry]), 1), None, "{what}");
+    }
+}
+
+#[test]
+fn a_warm_up_belongs_to_the_process_that_made_it() {
+    let warm = |epoch: u64| json!({"phase": "warmup", "request_ms": 3, "epoch": epoch});
+    let mut failed = warm(1);
+    failed["error"] = json!("gone");
+    let entries = journal(&[acquired(), failed, recovered(), asked(2)]);
+    assert_eq!(view::warmup(&entries, 1).expect("epoch 1")["error"], "gone");
+    assert_eq!(view::warmup(&entries, 2), None);
+    let entries = journal(&[warm(1), warm(2)]);
+    assert_eq!(view::warmup(&entries, 2).expect("epoch 2")["seq"], 1);
+    assert_eq!(view::warmup(&entries, 3), None);
+}
+
+#[test]
+fn a_lease_is_named_after_the_run_and_the_epoch() {
+    assert_eq!(view::lease_id("run-a", 2), "lease:run-a:2");
+    assert_eq!(
+        view::lease("run-a", &recovered())["lease_id"],
+        "lease:run-a:2"
+    );
+}
+
+#[test]
 fn the_run_state_names_the_last_lease_and_the_base() {
     let entries = journal(&[
         acquired(),

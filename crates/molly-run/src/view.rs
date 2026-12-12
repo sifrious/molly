@@ -155,13 +155,42 @@ pub fn lost_requests(entries: &[Value], attempt: usize) -> Vec<Value> {
     out
 }
 
+/// The receipt of the last `result` entry whose command is the verification of
+/// `attempt`, if any.
+#[must_use]
+pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry["phase"].as_str() == Some("result")
+                && matches!(
+                    Command::parse(entry),
+                    Some(Command::Verify { attempt: verified, .. }) if verified == attempt
+                )
+        })
+        .map(receipt_of)
+}
+
+/// The first `warmup` entry of `epoch`, if any.
+#[must_use]
+pub fn warmup(entries: &[Value], epoch: u64) -> Option<&Value> {
+    phase(entries, "warmup").find(|entry| entry["epoch"].as_u64() == Some(epoch))
+}
+
+/// The name of the lease that a run's process of this epoch holds.
+#[must_use]
+pub fn lease_id(run_id: &str, epoch: u64) -> String {
+    format!("lease:{run_id}:{epoch}")
+}
+
 /// The public facts of the lease recorded by a `lease_acquired` or
 /// `lease_recovered` entry.
 #[must_use]
 pub fn lease(run_id: &str, entry: &Value) -> Value {
     let epoch = entry["epoch"].as_u64().unwrap_or(0);
     serde_json::json!({
-        "lease_id": format!("lease:{run_id}:{epoch}"),
+        "lease_id": lease_id(run_id, epoch),
         "epoch": epoch,
         "holder": entry["holder"],
         "ttl_ms": entry["ttl_ms"],
