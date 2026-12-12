@@ -183,6 +183,17 @@ fn a_command_that_cannot_be_read_back_is_refused() {
     }
 }
 
+/// The epoch names the lost request, so it has to be one that a process can have had.
+#[test]
+fn a_lost_epoch_is_a_whole_number() {
+    for epoch in [json!(-1), json!(1.5), json!("1")] {
+        let mut body = entry::interrupted(&model(), 1);
+        body["lost_epoch"] = epoch;
+        let error = corrupt(&text(&[body]), 0);
+        assert!(error.contains("missing lost_epoch"), "{error}");
+    }
+}
+
 /// Entries written before the journal was the only record also stored the command's key,
 /// the digest of its inputs and its receipt name.
 #[test]

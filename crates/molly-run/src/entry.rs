@@ -42,6 +42,8 @@ pub fn interrupted(command: &Command, lost_epoch: u64) -> Value {
     value
 }
 
+/// The command finished, with its result and the digest of the result.
+///
 /// The chain covers a line only through the line after it, so for the last entry of a
 /// journal, which is the conclusion of a finished run, this digest is the only thing
 /// that catches an edit.
@@ -69,6 +71,17 @@ pub fn seal(mut body: Value, seq: usize, epoch: u64, at_ms: u64, prev_sha256: &s
 ///
 /// Returns `journal_corrupt at seq {index}: {why}` when a line is damaged.
 pub fn read(text: &str, run_id: &str) -> Result<Read, String> {
+    let (complete, torn_bytes) = complete_lines(text)?;
+    let (entries, last_sha256) = check_chain(&complete, run_id)?;
+    Ok(Read {
+        entries,
+        last_sha256,
+        torn_bytes,
+    })
+}
+
+/// The complete lines of a journal and the length of its torn tail, or 0.
+fn complete_lines(text: &str) -> Result<(Vec<&str>, usize), String> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut complete: Vec<&str> = Vec::new();
     let mut torn_bytes = 0usize;
@@ -89,9 +102,14 @@ pub fn read(text: &str, run_id: &str) -> Result<Read, String> {
             ));
         }
     }
+    Ok((complete, torn_bytes))
+}
+
+/// The parsed entries in order and the digest of the last line, or empty text.
+fn check_chain(lines: &[&str], run_id: &str) -> Result<(Vec<Value>, String), String> {
     let mut prev_sha256 = String::new();
     let mut entries = Vec::new();
-    for (index, line) in complete.iter().enumerate() {
+    for (index, line) in lines.iter().enumerate() {
         let entry: Value =
             serde_json::from_str(line).map_err(|why| corrupt(index, &why.to_string()))?;
         if entry["seq"].as_u64() != Some(index as u64) {
@@ -104,11 +122,7 @@ pub fn read(text: &str, run_id: &str) -> Result<Read, String> {
         prev_sha256 = sha256_hex(line.trim_end_matches('\n').as_bytes());
         entries.push(entry);
     }
-    Ok(Read {
-        entries,
-        last_sha256: prev_sha256,
-        torn_bytes,
-    })
+    Ok((entries, prev_sha256))
 }
 
 fn check(entry: &Value, run_id: &str) -> Result<(), String> {
@@ -132,25 +146,21 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         Some(command) => command,
         None => return Err("entry names no known command with complete inputs".to_string()),
     };
-    if phase == "result" {
-        let expected = sha256_hex(entry["result"].to_string().as_bytes());
-        if entry["result_sha256"].as_str() != Some(expected.as_str()) {
-            return Err("result digest does not match".to_string());
+    let name = match phase {
+        "result" => {
+            let expected = sha256_hex(entry["result"].to_string().as_bytes());
+            if entry["result_sha256"].as_str() != Some(expected.as_str()) {
+                return Err("result digest does not match".to_string());
+            }
+            command.receipt_name()
         }
-    }
-    if phase == "interrupted" {
-        if !entry["lost_epoch"].is_number() {
-            return Err("interrupted entry is missing lost_epoch".to_string());
-        }
-    }
-    let name = if phase == "interrupted" {
-        let lost_epoch = match entry["lost_epoch"].as_u64() {
-            Some(value) => value,
-            None => 0,
-        };
-        command.interrupted_receipt_name(lost_epoch)
-    } else {
-        command.receipt_name()
+        "intent" => command.receipt_name(),
+        "interrupted" => command.interrupted_receipt_name(
+            entry["lost_epoch"].as_u64().ok_or_else(|| {
+                "interrupted entry is missing lost_epoch".to_string()
+            })?,
+        ),
+        _ => unreachable!(),
     };
     check_old_fields(entry, &name, &command, run_id)
 }
