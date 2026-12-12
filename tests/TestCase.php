@@ -31,6 +31,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('molly.model', 'local-test-model');
         $app['config']->set('molly.parallel_checks', false);
         $app['config']->set('molly.sandbox.allow_unsafe', true);
+        $app['config']->set('molly.command_log.hub.config_file', sys_get_temp_dir().'/molly-tests-no-needs-you/config');
     }
 
     protected function defineDatabaseMigrations(): void

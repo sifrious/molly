@@ -25,6 +25,7 @@ use Sifrious\Molly\Console\MollyApproveCommand;
 use Sifrious\Molly\Console\MollyBloomContractCommand;
 use Sifrious\Molly\Console\MollyChatCommand;
 use Sifrious\Molly\Console\MollyCheckCommand;
+use Sifrious\Molly\Console\MollyCommandsCommand;
 use Sifrious\Molly\Console\MollyCommentCommand;
 use Sifrious\Molly\Console\MollyConnectionsCommand;
 use Sifrious\Molly\Console\MollyCreateCommand;
@@ -37,6 +38,7 @@ use Sifrious\Molly\Console\MollyGraphsRetryCommand;
 use Sifrious\Molly\Console\MollyHandoffCommand;
 use Sifrious\Molly\Console\MollyHostObserveCommand;
 use Sifrious\Molly\Console\MollyHostScenarioCommand;
+use Sifrious\Molly\Console\MollyHubReportCommand;
 use Sifrious\Molly\Console\MollyImportCommand;
 use Sifrious\Molly\Console\MollyInspectCommand;
 use Sifrious\Molly\Console\MollyInstallModelCommand;
@@ -175,7 +177,7 @@ class MollyServiceProvider extends ServiceProvider
             MollyKnowledgeIndexCommand::class, MollyKnowledgeQueryCommand::class, MollyKnowledgePackCommand::class, MollyProjectIndexCommand::class, MollyProjectQueryCommand::class,
             MollyPreflightCommand::class, MollyInstallModelCommand::class, MollyStoryCommand::class, MollyVerifyCommand::class,
             MollyOrbsCommand::class, MollyOrbRegisterCommand::class, MollyOrbRevokeCommand::class, MollyQueueCommand::class,
-            MollySeamCommand::class, MollyLessonCommand::class,
+            MollySeamCommand::class, MollyLessonCommand::class, MollyCommandsCommand::class, MollyHubReportCommand::class,
         ]);
         if ($this->app->make(Clever::class)->enabled()) {
             $this->commands([ScanCommand::class, OwnedDiffCommand::class, WeldsCommand::class, LonelyFilesCommand::class, HotspotsCommand::class]);
