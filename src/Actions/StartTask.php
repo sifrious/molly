@@ -257,7 +257,8 @@ class StartTask
     }
 
     /**
-     * End the attempt that this process claimed. When another process recovered or took the claim, the attempt already has its ending, so the task and its events stay as they are.
+     * End the attempt that this process claimed. When another process recovered or took the claim,
+     * the attempt already has its ending, so the task and its events stay as they are.
      */
     private function settle(Task $task, ?string $runId, Closure $within): void
     {
@@ -300,7 +301,9 @@ class StartTask
     }
 
     /**
-     * End an attempt that returned no run. A start refused before any run was saved, such as WORKSPACE_BUSY or BASELINE_MISSING, gets its claim columns back exactly as they were, unless a stop was requested. Any other attempt ends as failed or stopped.
+     * End an attempt that returned no run. A start refused before any run was saved, such as
+     * WORKSPACE_BUSY or BASELINE_MISSING, gets its claim columns back exactly as they were, unless
+     * a stop was requested. Any other attempt ends as failed or stopped.
      *
      * @param  array<string, mixed>  $unclaimed
      */

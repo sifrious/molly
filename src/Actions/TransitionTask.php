@@ -13,7 +13,8 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\TaskTransitionIllegal;
 
 /**
- * The only writer of a task's status. The status, the columns that change with it, and the lifecycle events that record it are saved in one transaction.
+ * The only writer of a task's status. The status, the columns that change with it, and the
+ * lifecycle events that record it are saved in one transaction.
  */
 class TransitionTask
 {
@@ -25,14 +26,19 @@ class TransitionTask
     /**
      * Move the task to the status that the transition gives, or throw and change nothing.
      *
-     * The claim in `$seen` must still be the task's claim. `$columns` are written with the status. For a release they are the claim columns as they were, and only their `status` is used to decide. `$within` runs in the same transaction, after the task is written, and returns the payload of the events.
+     * The claim in `$seen` must still be the task's claim. `$columns` are written with the status.
+     * For a release they are the claim columns as they were, and their `status` says where the task
+     * goes back to. `$within` runs in the same transaction, after the task is written, and returns
+     * the payload of the events.
      *
      * @param  array<string, mixed>  $columns
      * @param  (Closure(Task): array<string, mixed>)|null  $within
      */
     public function handle(Task $seen, TaskTransition $transition, array $columns = [], ?string $runId = null, ?Closure $within = null): Task
     {
-        // The task is read before the transaction, because SQLite refuses to write in a transaction that read before another process wrote. When the guarded write finds the task changed, read and decide again.
+        // The task is read before the transaction, because SQLite refuses to write in a transaction
+        // that read before another process wrote. When the guarded write finds the task changed, read
+        // and decide again.
         do {
             $task = $this->claim($seen, $transition)->first()
                 ?? throw new TaskTransitionIllegal('TASK_CLAIM_LOST: Another worker claimed or recovered this task first.');
@@ -81,7 +87,8 @@ class TransitionTask
     }
 
     /**
-     * The task while it still has the claim the caller saw. An abandoned claim also has the lease it saw, because a worker that renewed its lease is alive.
+     * The task while it still has the claim the caller saw. An abandoned claim also has the lease it
+     * saw, because a worker that renewed its lease is alive.
      *
      * @return Builder<Task>
      */
