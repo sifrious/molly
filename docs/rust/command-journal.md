@@ -37,6 +37,23 @@ There are three commands:
 | `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
 | `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time |
 
+## What a run does next
+
+`crates/molly-run/src/next.rs` decides it. `next(plan, entries, diff)` reads the entries from the start and names one action:
+
+| Action | When |
+| --- | --- |
+| `Warm` | The workflow asks for a warm-up, the first request has no reply, and this process has not warmed the model. |
+| `Settle` | A process that was killed sent the next request. |
+| `Ask` | The next attempt has no reply. |
+| `Apply` | The reply has code, and nothing verified it. |
+| `Verify` | The code was applied, and its diff is not the one that just failed. |
+| `Conclude` | The verdict is not `FAIL`, the model did not answer, the attempts are used up, or a repair repeated itself. |
+
+`next` opens no file, reads no clock and does not know about the lease. The same entries always give the same action, so a process that takes over a run decides what the process before it would have decided.
+
+`run` in `crates/molly-run/src/run.rs` does what `next` says, one action at a time. It checks the lease before each action and writes the result to the journal after it. `bundle` in `crates/molly-run/src/bundle.rs` works out every evidence file from the entries, and `run` writes them.
+
 ## What follows from the entries
 
 `crates/molly-run/src/view.rs` answers questions about a run from its entries. It opens no file and reads no clock.
@@ -48,7 +65,7 @@ There are three commands:
 ## Recovery
 
 1. Molly checks the whole journal before it uses any of it: the line numbers, the chain, each command and each result digest.
-2. A last line without a newline is what a crash leaves behind. It is dropped, and the journal says so.
+2. A last line without a newline is what a crash leaves behind. The process that holds the lease cuts it off, and the journal says so.
 3. Any other bad line stops the run with `journal_corrupt`, the line number and the reason (exit code 1). The file stays as it is. Dropping the line would drop every line after it, including requests that were already sent.
 4. A command that has a `result` never runs again.
 5. A model request that has an `intent` from an older epoch and no `result` gets an `interrupted` entry. It was sent, so it is counted once, and then it is sent again.

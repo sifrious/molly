@@ -31,11 +31,10 @@ molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> \
 The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.md`. They are mirrored as a portable contract. Molly does not import Logres and is not a second scheduler.
 
 - **Run, Attempt, Lease.** `run:<id>` has one `attempt:<id>:1`. After a crash, the expired Lease's non-terminal Attempt is reclaimed with a new `lease:<id>:<epoch>`, which is one of Logres's two allowed policies. Model and repair tries inside the loop are *patch attempts*, a separate thing.
-- **At most one active Lease authorizes execution.** Acquiring a live lease fails with `already_leased`. A heartbeat renews the lease at a third of its TTL. Every side effect is fenced by a check that the lease is still this process's and still live:
-  - each model request,
-  - each journal entry,
-  - each verifier run,
-  - finalization.
+- **At most one active Lease authorizes execution.** Acquiring a live lease fails with `already_leased`. A heartbeat renews the lease at a third of its TTL. A check that the lease is still this process's and still live comes before:
+  - each action of the run: a model request, a verifier run, the conclusion,
+  - each journal entry, under the lease lock.
+
   A holder that was paused past its TTL or taken over stops with `lease_expired` or `foreign_lease`.
 - **Rejection codes** match Logres: `already_leased`, `lease_expired`, `foreign_lease`, `stale_attempt`.
 - **Statuses** use Logres's closed vocabulary:
@@ -68,16 +67,20 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - the evidence bundle has the same file names and shapes as one from an earlier version;
   - old run directories replay and show as before, and unfinished ones are refused unchanged.
 - `crates/molly-core/tests/run_id_containment.rs` runs the real binary with task ids and run ids that try to leave the roots (`../../x`, `../x`, `a/b`, a trailing `/`, `../victim/` into an existing directory, a directory that is not a run, a symlink) and checks that each exits non-zero and writes nothing outside the roots.
+- `crates/molly-core/tests/resume_e2e.rs` compares the evidence of a disturbed run with an undisturbed one:
+  - a run writes what was recorded in `crates/molly-run/fixtures/recorded`;
+  - a run that stops after any entry of its journal is finished by the next process with the same evidence, and nothing that was answered is asked again;
+  - a process killed in the middle of writing the evidence bundle leaves no conclusion in the journal, and the next one writes the whole bundle;
+  - a process that loses its lease during a model request or during a verification writes nothing and exits 4.
 - `crates/molly-run/src/durable/tests.rs` covers:
   - lease contention, expiry and takeover fencing;
   - heartbeat renewal (held for twice its TTL, checked throughout) and release;
   - corrupt lease files;
   - the token staying out of the holder's name.
-- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `events.rs`) and old run directories (`legacy.rs`).
+- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`) and old run directories (`legacy.rs`).
 - `docs/rust/evidence/durable/` holds a real local-model run that was killed with `kill -9` mid-request and restarted.
 
 ## Not covered yet
 
 - **More than one machine.** The lease lock is a local file, so leases across hosts need a shared CAS store (Logres's `ExecutionStateStore`).
 - **Cancellation and timeout intents** (Logres `CancellationAuthorization`).
-- **Crash points inside finalization**, before the conclusion is journaled, are covered by writing the bundle again, but no test kills there.
