@@ -5,6 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -79,6 +80,28 @@ $waitFor = function (Closure $condition, string $what): void {
         clearstatcache();
     }
 };
+// A test that lines up two processes creates the file pause-POINT. A process that comes to the point
+// writes paused-POINT-PID and waits there until the test removes the pause file.
+$pauseAt = function (string $point) use ($root, $waitFor): void {
+    if (is_file($root.'/pause-'.$point)) {
+        touch($root.'/paused-'.$point.'-'.getmypid());
+        $waitFor(fn (): bool => ! is_file($root.'/pause-'.$point), 'the test to pass '.$point);
+    }
+};
+$placed = false;
+DB::connection()->beforeExecuting(function (string $sql, array $bindings) use ($pauseAt, &$placed): void {
+    if (str_starts_with($sql, 'update "molly_orbs" set "current_task_id"')) {
+        $placed = $bindings[0] !== null;
+        $pauseAt($placed ? 'placement' : 'withdrawal');
+    }
+});
+DB::connection()->beforeStartingTransaction(function () use ($pauseAt, &$placed): void {
+    // The claim is the first transaction after a start placed its task.
+    if ($placed) {
+        $placed = false;
+        $pauseAt('claim');
+    }
+});
 $lines = fn (string $file): int => is_file($file) ? count(file($file, FILE_IGNORE_NEW_LINES)) : 0;
 
 Queue::before(function (JobProcessing $event) use ($root, $settings, $waitFor): void {

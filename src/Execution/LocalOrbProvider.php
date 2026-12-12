@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Execution;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,6 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\ExecutionTargetSnapshot;
-use Sifrious\Molly\Contracts\TaskStatus;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace\GitBinary;
@@ -356,10 +356,10 @@ final class LocalOrbProvider
         ];
     }
 
-    /** The Orb that holds a reservation for the task, if any. */
+    /** The Orb that the task holds, if any. */
     public function placementOf(string $taskId): ?Orb
     {
-        return Orb::where('current_task_id', $taskId)->first();
+        return Orb::held()->where('current_task_id', $taskId)->first();
     }
 
     /**
@@ -388,7 +388,7 @@ final class LocalOrbProvider
             throw new RuntimeException('ORB_CAPABILITY_MISMATCH: Orb '.$orb->name.' runs '.$orb->runtime.($orb->model === null ? '' : ' with '.$orb->model).', and the task asks for '.$this->describe($request).'.');
         }
         $worktree = $this->worktree($orb, $task);
-        $elsewhere = Orb::where('current_task_id', $task->id)->whereKeyNot($orb->id)->first();
+        $elsewhere = Orb::held()->where('current_task_id', $task->id)->whereKeyNot($orb->id)->first();
         if ($elsewhere !== null) {
             throw new RuntimeException('ORB_TASK_PLACED: Task '.$task->reference().' is already placed on Orb '.$elsewhere->name.'. Let that attempt run, or run it on that Orb with --orb='.$elsewhere->name.'.');
         }
@@ -396,8 +396,7 @@ final class LocalOrbProvider
         if ($running !== null) {
             throw $this->occupied($running, $worktree, 'running');
         }
-        $queued = Task::where('workspace', $worktree)->whereKeyNot($task->id)->whereIn('status', TaskStatus::holdingOrb())
-            ->whereIn('id', Orb::query()->select('current_task_id')->whereNotNull('current_task_id'))->first();
+        $queued = Task::where('workspace', $worktree)->whereKeyNot($task->id)->whereIn('id', Orb::held()->select('current_task_id'))->first();
         if ($queued !== null) {
             throw $this->occupied($queued, $worktree, 'placed on an Orb');
         }
@@ -412,18 +411,19 @@ final class LocalOrbProvider
     }
 
     /**
-     * Reserve the Orb for the task in one conditional update: the Orb is free, or its task has
-     * completed or no longer exists. Keeps the prompt digest of this task's existing reservation.
+     * Reserve the Orb for the task's next attempt in one conditional update, which succeeds only while no reservation holds the Orb, so two tasks can never both hold it. A task that holds the Orb already keeps its reservation and the prompt digest of its placement.
      */
     private function takeReservation(string $orbId, Task $task): bool
     {
-        $free = Orb::whereKey($orbId)->whereNull('revoked_at')->where(fn ($query) => $query->whereNull('current_task_id')
-            ->orWhereNotIn('current_task_id', Task::query()->select('id')->whereIn('status', TaskStatus::holdingOrb())));
-        if ($free->update(['current_task_id' => $task->id, 'reserved_at' => now(), 'reserved_prompt_sha256' => hash('sha256', (string) $task->prompt)]) === 1) {
-            return true;
-        }
+        $orb = Orb::whereKey($orbId)->whereNull('revoked_at');
+        $reserved = $orb->clone()->whereNot(fn (Builder $query) => $query->held())->update([
+            'current_task_id' => $task->id,
+            'reserved_attempt' => $task->attempt_number + 1,
+            'reserved_at' => now(),
+            'reserved_prompt_sha256' => hash('sha256', (string) $task->prompt),
+        ]);
 
-        return Orb::whereKey($orbId)->whereNull('revoked_at')->where('current_task_id', $task->id)->exists();
+        return $reserved === 1 || $orb->held()->where('current_task_id', $task->id)->exists();
     }
 
     /**

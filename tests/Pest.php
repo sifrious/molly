@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Process as ProcessFacade;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Classification\ChoiceClassification;
 use Sifrious\Molly\Classification\ChoiceClassifier;
+use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Tests\Support\FakeChoiceClassifier;
 use Sifrious\Molly\Tests\TestCase;
@@ -431,21 +432,26 @@ function hardwareFact(array $snapshot, string $path): array
  * and Git worktrees of it under a sibling orbs/ directory, one per task. The application is also
  * the repository the Orbs may change, as in the tutorial. Setup registers each Orb in $orbs
  * (name => Ollama model) with orbs/ as its approved worktree root, and saves each task in $tasks
- * in orbs/NAME. A fake Ollama lists $models. Each task changes app/Flag.php, and
- * tests/QueuedFlagTest.php checks it. Returns the application root; orbs/ is beside it.
+ * in orbs/NAME, or in the worktree that $worktrees (task => worktree) gives it. A fake Ollama lists
+ * $models. Each task changes app/Flag.php, and tests/QueuedFlagTest.php checks it. Returns the
+ * application root; orbs/ is beside it.
  *
  * $barrier is how many writers must be inside a model call at once before any answers. Create
  * hold in the root to make every writer wait, and remove it to let them answer. The Pest test
- * sleeps $testSleep seconds, and molly.test_timeout is $testTimeout.
+ * sleeps $testSleep seconds, and molly.test_timeout is $testTimeout. Create pause-placement,
+ * pause-claim or pause-withdrawal in the root to make every process wait right before it places a
+ * task on an Orb, claims it, or takes a place back.
  *
  * @param  array<string, string>  $orbs
  * @param  list<string>  $tasks
  * @param  list<string>|null  $models
+ * @param  array<string, string>  $worktrees
  */
-function orbExecutionFixture(array $orbs = ['big' => 'gpt-oss:120b-code', 'small' => 'gpt-oss:20b'], array $tasks = ['one', 'two', 'spare'], ?array $models = null, int $barrier = 1, bool $duplicate = false, int $testSleep = 0, int $testTimeout = 10): string
+function orbExecutionFixture(array $orbs = ['big' => 'gpt-oss:120b-code', 'small' => 'gpt-oss:20b'], array $tasks = ['one', 'two', 'spare'], ?array $models = null, int $barrier = 1, bool $duplicate = false, int $testSleep = 0, int $testTimeout = 10, array $worktrees = []): string
 {
     $base = realpath(sys_get_temp_dir()).'/molly-orb-'.bin2hex(random_bytes(8));
     $root = $base.'/app';
+    $worktrees = [...array_combine($tasks, $tasks), ...$worktrees];
     foreach (['app', 'tests', 'storage/logs', 'storage/framework/views', 'bootstrap/cache'] as $path) {
         mkdir($root.'/'.$path, 0700, true);
     }
@@ -456,7 +462,7 @@ function orbExecutionFixture(array $orbs = ['big' => 'gpt-oss:120b-code', 'small
     file_put_contents($root.'/runtime.json', json_encode([
         'models' => $models ?? array_values($orbs),
         'orbs' => $orbs,
-        'tasks' => array_combine($tasks, array_map(fn (string $task): string => $base.'/orbs/'.$task, $tasks)),
+        'tasks' => array_map(fn (string $worktree): string => $base.'/orbs/'.$worktree, $worktrees),
         'barrier' => $barrier,
         'duplicate' => $duplicate,
         'test_timeout' => $testTimeout,
@@ -477,8 +483,8 @@ final class QueuedFlagTest extends PHPUnit\Framework\TestCase
 PHPTEST));
     commitGitWorkspace($root);
     try {
-        foreach ($tasks as $task) {
-            (new Process(['git', '-C', $root, 'worktree', 'add', '--quiet', '-b', 'orb-'.$task, $base.'/orbs/'.$task]))->mustRun();
+        foreach (array_unique($worktrees) as $worktree) {
+            (new Process(['git', '-C', $root, 'worktree', 'add', '--quiet', '-b', 'orb-'.$worktree, $base.'/orbs/'.$worktree]))->mustRun();
         }
         $setup = new Process([PHP_BINARY, $root.'/artisan', 'fixture:setup', '--no-interaction'], $root, timeout: 30);
         $setup->run();
@@ -517,7 +523,8 @@ function orbQueueWorker(string $root, string $orbId): Process
 
 /**
  * The fixture's records: tasks and Orbs by name, each task's runs oldest first with decoded
- * reports, the jobs left in the queue, and the failed jobs.
+ * reports, the jobs left in the queue, and the failed jobs. An Orb's holder is the name of the task
+ * that holds it, or null.
  *
  * @return array{tasks: array<string, array>, runs: array<string, list<array>>, orbs: array<string, array>, jobs: int, failed: list<array>}
  */
@@ -536,7 +543,8 @@ function orbExecutionState(string $root): array
     }
     $orbs = [];
     foreach ($database->query('select * from molly_orbs')->fetchAll(PDO::FETCH_ASSOC) as $orb) {
-        $orbs[$orb['name']] = $orb;
+        $task = $tasks[$names[$orb['current_task_id']] ?? null] ?? null;
+        $orbs[$orb['name']] = [...$orb, 'holder' => Orb::holds($orb['reserved_attempt'], $task['attempt_number'] ?? null, $task['status'] ?? null) ? $task['nickname'] : null];
     }
 
     return [

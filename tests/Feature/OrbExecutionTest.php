@@ -29,12 +29,49 @@ afterEach(function (): void {
     }
 });
 
+function skipWithoutCompetingWorkers(): void
+{
+    if (PHP_VERSION_ID < 80400) {
+        test()->markTestSkipped('Competing SQLite workers require PHP 8.4 or later. Laravel ignores transaction_mode on PHP 8.3.');
+    }
+}
+
 /** Remember a worker for cleanup and return it. */
 function trackOrbWorker(Process $worker): Process
 {
     test()->processes = [...test()->processes, $worker];
 
     return $worker;
+}
+
+/** Start an Artisan command in the fixture's application without waiting for it. */
+function startOrbArtisan(string $root, array $arguments): Process
+{
+    $process = new Process([PHP_BINARY, $root.'/artisan', ...$arguments, '--json', '--no-interaction'], $root, timeout: 60);
+    $process->start();
+
+    return trackOrbWorker($process);
+}
+
+/** Wait until this many processes stand at a point that a pause file closes. */
+function waitForPaused(string $root, string $point, int $processes = 1): void
+{
+    waitUntil(fn (): bool => count(glob($root.'/paused-'.$point.'-*')) === $processes, $processes.' processes at the '.$point, 20);
+}
+
+/** Let the waiting processes pass. */
+function passPaused(string $root, string $point): void
+{
+    unlink($root.'/pause-'.$point);
+}
+
+/** @return array{0: int, 1: ?string} the exit code of a command and the error it printed */
+function orbOutcome(Process $process): array
+{
+    $process->wait();
+    $printed = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+
+    return [$process->getExitCode(), $printed['report']['error'] ?? $printed['error'] ?? null];
 }
 
 /** @return array<string, mixed> the run report of the task's only run, after checking there is exactly one */
@@ -82,9 +119,7 @@ it('names the same model in the requests, the checks, the stored settings and th
 });
 
 it('runs two queued tasks at the same time on two Orbs, each in its own worktree with its own model', function (): void {
-    if (PHP_VERSION_ID < 80400) {
-        $this->markTestSkipped('Competing SQLite workers require PHP 8.4 or later. Laravel ignores transaction_mode on PHP 8.3.');
-    }
+    skipWithoutCompetingWorkers();
     $this->root = $root = orbExecutionFixture(barrier: 2);
     $orbs = dirname($root).'/orbs';
     touch($root.'/hold');
@@ -169,16 +204,14 @@ it('runs two queued tasks at the same time on two Orbs, each in its own worktree
         ->and($two['report']['execution_target']['started_at'] <= $one['report']['execution_target']['finished_at'])->toBeTrue()
         ->and(file_get_contents($root.'/app/Flag.php'))->toBe("<?php\nreturn false;\n")
         ->and(file_get_contents($orbs.'/spare/app/Flag.php'))->toBe("<?php\nreturn false;\n")
-        ->and($state['orbs']['big']['current_task_id'])->toBeNull()
-        ->and($state['orbs']['small']['current_task_id'])->toBeNull()
+        ->and($state['orbs']['big']['holder'])->toBeNull()
+        ->and($state['orbs']['small']['holder'])->toBeNull()
         ->and($state['jobs'])->toBe(0)
         ->and($state['failed'])->toBe([]);
 });
 
 it('keeps both results inspectable after the Orb workers restart', function (): void {
-    if (PHP_VERSION_ID < 80400) {
-        $this->markTestSkipped('Competing SQLite workers require PHP 8.4 or later. Laravel ignores transaction_mode on PHP 8.3.');
-    }
+    skipWithoutCompetingWorkers();
     $this->root = $root = orbExecutionFixture(barrier: 2);
 
     $workers = [];
@@ -232,9 +265,7 @@ it('keeps both results inspectable after the Orb workers restart', function (): 
 });
 
 it('runs exactly one attempt when an Orb start is delivered twice', function (): void {
-    if (PHP_VERSION_ID < 80400) {
-        $this->markTestSkipped('Competing SQLite workers require PHP 8.4 or later. Laravel ignores transaction_mode on PHP 8.3.');
-    }
+    skipWithoutCompetingWorkers();
     $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one'], duplicate: true);
 
     [$first, $queued] = orbArtisan($root, ['molly:queue', 'one', '--orb=big']);
@@ -252,7 +283,7 @@ it('runs exactly one attempt when an Orb start is delivered twice', function ():
         ->and(orbGenerationCalls($root))->toHaveCount(1)
         ->and($state['failed'])->toHaveCount(1)
         ->and($state['failed'][0]['exception'])->toContain('WORKSPACE_BUSY')
-        ->and($state['orbs']['big']['current_task_id'])->toBeNull();
+        ->and($state['orbs']['big']['holder'])->toBeNull();
 });
 
 it('recovers a task whose Orb worker was killed, frees the Orb, and keeps the attempt evidence', function (): void {
@@ -280,7 +311,7 @@ it('recovers a task whose Orb worker was killed, frees the Orb, and keeps the at
         ->and($exit)->toBe(0, json_encode($started))
         ->and($started['recovery']['recovered'])->toBe([['task_id' => $state['tasks']['one']['id'], 'reference' => 'one', 'status' => 'failed', 'reason' => 'worker_exited']])
         ->and($state['tasks']['one']['status'])->toBe('failed')
-        ->and($state['orbs']['big']['current_task_id'])->toBeNull()
+        ->and($state['orbs']['big']['holder'])->toBeNull()
         ->and($run['status'])->toBe('failed')
         ->and($run['report']['error'])->toStartWith('RUN_ABANDONED:')
         ->and($run['report']['execution_target'])->toMatchArray(['target_id' => $state['orbs']['big']['id'], 'result' => 'failed'])
@@ -302,7 +333,7 @@ it('saves a Pest timeout on an Orb as a failed attempt and frees the Orb', funct
         ->and($run['status'])->toBe('failed')
         ->and(array_column($run['report']['branches'], 'status', 'kind')['verification'])->toBe('timed_out')
         ->and($run['report']['execution_target']['result'])->toBe('failed')
-        ->and($state['orbs']['big']['current_task_id'])->toBeNull()
+        ->and($state['orbs']['big']['holder'])->toBeNull()
         ->and(processesMentioning(dirname($root)))->toBe([]);
 });
 
@@ -323,7 +354,7 @@ it('stops a running Orb task when asked or when its Orb is revoked, and frees or
         ->and($state['tasks']['one']['status'])->toBe('stopped')
         ->and($run['status'])->toBe('stopped')
         ->and($run['report']['execution_target']['result'])->toBe('stopped')
-        ->and($state['orbs']['big']['current_task_id'])->toBeNull()
+        ->and($state['orbs']['big']['holder'])->toBeNull()
         ->and(file_get_contents(dirname($root).'/orbs/one/app/Flag.php'))->toBe("<?php\nreturn false;\n");
     if ($how === 'stop') {
         expect($run['report']['stop_reason'])->toBe('The task received a stop request.')
@@ -336,3 +367,49 @@ it('stops a running Orb task when asked or when its Orb is revoked, and frees or
             ->and($again['error'])->toStartWith('ORB_REVOKED: Orb big was revoked');
     }
 })->with(['stop', 'revoke']);
+
+it('gives an Orb to one of two tasks that are placed on it at the same time', function (): void {
+    skipWithoutCompetingWorkers();
+    $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one', 'two']);
+    touch($root.'/pause-placement');
+    $placing = ['one' => startOrbArtisan($root, ['molly:queue', 'one', '--orb=big']), 'two' => startOrbArtisan($root, ['molly:queue', 'two', '--orb=big'])];
+    // Both found the Orb free, and neither has written its reservation.
+    waitForPaused($root, 'placement', 2);
+    passPaused($root, 'placement');
+    $outcomes = array_map(orbOutcome(...), $placing);
+    $state = orbExecutionState($root);
+    $winner = $state['orbs']['big']['holder'];
+
+    expect(array_column($outcomes, 0))->toEqualCanonicalizing([0, 1])
+        ->and($outcomes[$winner])->toBe([0, null])
+        ->and($outcomes[$winner === 'one' ? 'two' : 'one'][1])->toStartWith('ORB_BUSY: Orb big is reserved for task '.$winner.', which is queued on it.')
+        ->and($state['jobs'])->toBe(1);
+});
+
+it('runs one of two tasks that are placed in one worktree at the same time', function (): void {
+    skipWithoutCompetingWorkers();
+    $this->root = $root = orbExecutionFixture(tasks: ['one', 'two'], worktrees: ['two' => 'one']);
+    touch($root.'/pause-placement');
+    touch($root.'/hold');
+    $starts = ['one' => startOrbArtisan($root, ['molly:start', 'one', '--orb=big']), 'two' => startOrbArtisan($root, ['molly:start', 'two', '--orb=small'])];
+    waitForPaused($root, 'placement', 2);
+    passPaused($root, 'placement');
+    waitUntil(fn (): bool => count(array_filter($starts, fn (Process $start): bool => ! $start->isRunning())) === 1, 'one start was refused', 30);
+    [$winner, $loser] = $starts['one']->isRunning() ? ['one', 'two'] : ['two', 'one'];
+    $refused = orbOutcome($starts[$loser]);
+    $during = orbExecutionState($root);
+    unlink($root.'/hold');
+    $finished = orbOutcome($starts[$winner]);
+    $after = orbExecutionState($root);
+    $orbOf = ['one' => 'big', 'two' => 'small'];
+
+    expect($refused[0])->toBe(1)
+        ->and($refused[1])->toStartWith('ORB_WORKTREE_OCCUPIED: Task '.$winner.' is running in ')
+        ->and($during['tasks'][$winner]['status'])->toBe('running')
+        ->and($during['tasks'][$loser])->toMatchArray(['status' => 'pending', 'attempt_number' => 0])
+        ->and($during['orbs'][$orbOf[$winner]]['holder'])->toBe($winner)
+        ->and($during['orbs'][$orbOf[$loser]]['holder'])->toBeNull()
+        ->and($finished)->toBe([0, null])
+        ->and(orbGenerationCalls($root))->toHaveCount(1)
+        ->and(array_column($after['orbs'], 'holder'))->toBe([null, null]);
+});

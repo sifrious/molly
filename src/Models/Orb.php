@@ -105,11 +105,9 @@ class Orb extends Model
     /** The task that holds this Orb, or null when the Orb is free. */
     public function activeTask(): ?Task
     {
-        if ($this->current_task_id === null) {
-            return null;
-        }
+        $task = $this->current_task_id === null ? null : Task::find($this->current_task_id);
 
-        return Task::whereKey($this->current_task_id)->whereIn('status', TaskStatus::holdingOrb())->first();
+        return self::holds($this->reserved_attempt, $task?->attempt_number, $task?->status) ? $task : null;
     }
 
     /** available, busy, unhealthy, or revoked. */
