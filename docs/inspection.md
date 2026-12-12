@@ -13,7 +13,7 @@ The first form shows the task, its runs, and the conversation of the latest run.
 
 ## Where things live
 
-Tasks and runs are rows in your application database (`molly_tasks` and `molly_runs`). Conversations are JSON files under `~/.molly/conversations/`, or `$MOLLY_HOME/conversations/` if you set `MOLLY_HOME`. A finished run saves its conversation and stamps `conversation_id` on the run. Inspecting a task, a run, or the conversation list does the same for a run that does not have one yet, which is what Bloom's Tasks, Runs, and Conversations screens do:
+Tasks, runs, and the events of their history are rows in your application database (`molly_tasks`, `molly_runs`, and `molly_lifecycle_events`). Conversations are JSON files under `~/.molly/conversations/`, or `$MOLLY_HOME/conversations/` if you set `MOLLY_HOME`. A finished run saves its conversation and stamps `conversation_id` on the run. Inspecting a task, a run, or the conversation list does the same for a run that does not have one yet, which is what Bloom's Tasks, Runs, and Conversations screens do:
 
 ```bash
 php artisan molly:inspect ready-check

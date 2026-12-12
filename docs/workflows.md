@@ -34,7 +34,7 @@ The plan's words ready, stale, and unavailable are not Orb availability. `stale`
 | `molly:run` | Command only | `RunTask::handle()` | One run, no reusable task and no nickname. The required test stays protected. |
 | `molly:chat` | Command only | No action. `MollyChatCommand` starts the Amp process. | `AMP_MISSING` when the binary is absent. `--json` prints the command and does not start Amp. An interactive session needs a TTY. |
 
-`LocalAgentBus::refuseUnclaimable()` also refuses a start or retry that would repeat a completed idempotency key (`COMMAND_ALREADY_SUCCEEDED`), an invalid `molly.max_attempts`, or a used attempt budget (`ATTEMPT_LIMIT_REACHED`). Display status is separate and comes from `LifecycleLog`: `pending`, `preparing`, `running`, `awaiting_approval`, `approved`, `failed`, `stopped`, `handed_off`, `merged`.
+`LocalAgentBus::refuseUnclaimable()` also refuses a start or retry that would repeat a completed idempotency key (`COMMAND_ALREADY_SUCCEEDED`), an invalid `molly.max_attempts`, or a used attempt budget (`ATTEMPT_LIMIT_REACHED`). `TaskTransition` lists every allowed change of a task's status, and `TransitionTask` is the only class that writes it. Display status is separate and comes from `LifecycleLog`: `pending`, `preparing`, `running`, `awaiting_approval`, `approved`, `failed`, `stopped`, `handed_off`, `merged`.
 
 The web Start button queues. It is not `molly:start`, which runs in the terminal.
 
