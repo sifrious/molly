@@ -231,6 +231,18 @@ it('completes a task whose .molly directory no longer takes a new file, and name
         ->and($result['reason'])->toStartWith('JOURNAL_WRITE_FAILED:');
 });
 
+it('finds the project journal of a task only when the file is there', function (): void {
+    $task = lifecycleTask();
+    File::delete($this->journalWorkspace.'/.molly/JOURNAL.md');
+
+    expect($task->projectJournal())->toBeNull();
+
+    olderJournal();
+
+    expect($task->projectJournal())->toBe($this->journalWorkspace.'/.molly/JOURNAL.md')
+        ->and($task->toArray())->not->toHaveKey('project_journal');
+});
+
 it('writes the project journal after the cause of a failure is gone, and stores neither result on the task', function (): void {
     $task = lifecycleTask();
     $before = $task->fresh()->getRawOriginal();
