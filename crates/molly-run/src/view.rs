@@ -171,23 +171,6 @@ pub fn lost_epochs(entries: &[Value], command: &Command, epoch: u64) -> Vec<u64>
     lost
 }
 
-/// The lost requests for every `interrupted` entry of `command` with this
-/// attempt, in order.
-#[must_use]
-pub fn lost_requests(entries: &[Value], attempt: usize) -> Vec<Value> {
-    let mut out = Vec::new();
-    for entry in phase(entries, "interrupted") {
-        let Some(command) = Command::parse(entry) else {
-            continue;
-        };
-        if command.attempt() != Some(attempt) {
-            continue;
-        }
-        out.push(lost_request(entry));
-    }
-    out
-}
-
 /// The verification of `attempt` is the last one that comes after the last reply to that
 /// attempt, because one that comes before it is about older code.
 #[must_use]

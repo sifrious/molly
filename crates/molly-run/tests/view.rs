@@ -220,10 +220,9 @@ fn a_request_without_a_reply_is_lost_with_the_epoch_that_sent_it() {
 
 #[test]
 fn a_lost_request_was_still_sent_and_counts_as_not_run() {
-    let entries = journal(&[asked(1), recovered(), lost(), asked(2), replied(2, "code")]);
     assert_eq!(
-        view::lost_requests(&entries, 1),
-        [json!({
+        view::lost_request(&lost()),
+        json!({
             "attempt": 1,
             "stage": "implement",
             "prompt_sha256": PROMPT,
@@ -231,12 +230,7 @@ fn a_lost_request_was_still_sent_and_counts_as_not_run() {
             "verdict": "NOT_RUN",
             "epoch": 1,
             "note": "Sent before the holder was killed; the reply was lost, so the request is sent again.",
-        })]
-    );
-    assert!(view::lost_requests(&entries, 2).is_empty());
-    assert_eq!(
-        view::lost_request(&lost()),
-        view::lost_requests(&entries, 1)[0]
+        })
     );
 }
 
@@ -397,8 +391,5 @@ fn old_entries_give_the_same_answers() {
         view::receipt(&entries, &implement()),
         view::receipt(&journal(&[replied(2, "code")]), &implement())
     );
-    assert_eq!(
-        view::lost_requests(&entries, 1),
-        view::lost_requests(&journal(&[lost()]), 1)
-    );
+    assert_eq!(view::lost_request(&entries[0]), view::lost_request(&lost()));
 }
