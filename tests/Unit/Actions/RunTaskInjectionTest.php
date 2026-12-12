@@ -4,6 +4,7 @@ use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\BindWorkspaceReference;
 
@@ -49,6 +50,7 @@ it('builds the initial run report from one leased task snapshot', function () {
         'digest-one',
         false,
         $task,
+        new RunSettings('ollama', 'chosen-model', 60, 30, 3),
     );
 
     expect($report['scope'])->toBe(['routes/web.php'])
@@ -57,6 +59,7 @@ it('builds the initial run report from one leased task snapshot', function () {
             'digest' => 'digest-one',
             'writable' => false,
         ])
+        ->and([$report['provider'], $report['model']])->toBe(['ollama', 'chosen-model'])
         ->and($report['snapshots']['task_creation'])->toBe($task->context_snapshot)
         ->and($report['snapshots']['before']['status'] ?? null)->not->toBe('not_captured')
         ->and($report['snapshots']['after']['status'])->toBe('not_captured')
@@ -71,9 +74,11 @@ it('builds the initial run report from one leased task snapshot', function () {
         null,
         true,
         null,
+        new RunSettings('amp', 'chosen-model', 60, 30, 3),
     );
     expect($nullReport['snapshots']['task_creation'])->toBeNull()
-        ->and($nullReport['protected_test']['writable'])->toBeTrue();
+        ->and($nullReport['protected_test']['writable'])->toBeTrue()
+        ->and([$nullReport['provider'], $nullReport['model']])->toBe(['amp', null]);
 });
 
 it('exposes named success and terminated finalization helpers on RunTask', function () {

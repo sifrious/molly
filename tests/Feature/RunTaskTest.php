@@ -14,6 +14,7 @@ use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 
 function mollyReviewFixture(): array
@@ -67,14 +68,14 @@ function measureMollyFixture(): void
 
 function runMollyFixture(): Run
 {
-    return app(RunTask::class)->handle('Return Hello.', test()->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    return app(RunTask::class)->handle('Return Hello.', test()->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
 }
 
 it('saves the active phase and completed measurements before requesting model changes', function () {
     measureMollyFixture();
     $previous = ['run_id' => 'earlier-run', 'status' => 'failed', 'verification' => ['output' => 'Missing import.']];
     $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()
-        ->withArgs(function (string $prompt, array $files, string $test, array $evidence) use ($previous): bool {
+        ->withArgs(function (string $prompt, array $files, string $test, RunSettings $settings, array $evidence) use ($previous): bool {
             $saved = Run::firstOrFail();
             expect($saved->report['phase'])->toBe('Writing the selected files with Ollama')
                 ->and($saved->report['complexity_before']['status'])->toBe('skipped')
@@ -85,7 +86,7 @@ it('saves the active phase and completed measurements before requesting model ch
     TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
     $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
 
-    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', previousAttempt: $previous);
+    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings(), previousAttempt: $previous);
 
     expect($run->status)->toBe('completed');
 });
@@ -230,7 +231,7 @@ it('invalidates results when a file changes during verification', function () {
 });
 
 it('rejects invalid task input before creating a run', function (string $prompt, string $testPath) {
-    expect(fn () => app(RunTask::class)->handle($prompt, $this->workspace, ['app/Greeting.php'], $testPath))
+    expect(fn () => app(RunTask::class)->handle($prompt, $this->workspace, ['app/Greeting.php'], $testPath, runSettings()))
         ->toThrow(RuntimeException::class);
     expect(Run::count())->toBe(0);
 })->with([
@@ -253,6 +254,7 @@ it('records verifier status and trace ids when the provider refuses before a mod
         $this->workspace,
         ['app/Greeting.php'],
         'tests/GreetingTest.php',
+        runSettings(),
         taskId: $task->id,
     );
 
@@ -276,6 +278,7 @@ it('finalizes NOT_RUN receipts when a run stops before verification', function (
         $this->workspace,
         ['app/Greeting.php'],
         'tests/GreetingTest.php',
+        runSettings(),
         shouldStop: fn (): bool => true,
     );
 
@@ -320,6 +323,7 @@ it('proves RunTask phase order and failure semantics', function () {
         $this->workspace,
         ['app/Greeting.php'],
         'tests/GreetingTest.php',
+        runSettings(),
         progress: $progress,
         taskId: $task->id,
     );
@@ -380,6 +384,7 @@ it('proves RunTask phase order and failure semantics', function () {
         $this->workspace,
         ['app/Greeting.php'],
         'tests/GreetingTest.php',
+        runSettings(),
         progress: $progress,
     );
 
@@ -398,7 +403,7 @@ it('proves RunTask phase order and failure semantics', function () {
     ]])->preventStrayPrompts();
     $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
 
-    $protected = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $protected = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($protected->status)->toBe('failed')
         ->and($protected->report['error'])->toStartWith('PROTECTED_TEST_CHANGED:')
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return null;');
@@ -408,7 +413,7 @@ it('proves RunTask phase order and failure semantics', function () {
     $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
     ChangeWriter::fake([['summary' => 'No change.', 'files' => [['path' => 'app/Greeting.php', 'content' => '<?php return null;']]]])->preventStrayPrompts();
     $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
-    $noChanges = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $noChanges = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($noChanges->status)->toBe('failed')
         ->and($noChanges->report['error'])->toStartWith('NO_CHANGES:');
 
@@ -422,7 +427,7 @@ it('proves RunTask phase order and failure semantics', function () {
 
         return ['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true];
     });
-    $mutated = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $mutated = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($mutated->status)->toBe('failed')
         ->and($mutated->report['error'])->toStartWith('WORKSPACE_CHANGED:');
 
@@ -439,7 +444,7 @@ it('proves RunTask phase order and failure semantics', function () {
     $this->mock(FalseGreenVerifier::class)->shouldReceive('handle')->once()->andReturn([
         'status' => 'clean', 'state' => 'PASS', 'conclusion' => 'strong_test',
     ]);
-    $falseGreen = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $falseGreen = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($falseGreen->status)->toBe('completed')
         ->and($falseGreen->report['false_green']['status'])->toBe('clean')
         ->and($falseGreen->report['classification']['advisory'])->toBeTrue();
@@ -453,6 +458,7 @@ it('proves RunTask phase order and failure semantics', function () {
         $this->workspace,
         ['app/Greeting.php'],
         'tests/GreetingTest.php',
+        runSettings(),
         shouldStop: fn (): bool => true,
     );
     expect($stopped->status)->toBe('stopped')
@@ -468,7 +474,7 @@ it('proves RunTask phase order and failure semantics', function () {
         'status' => 'unavailable', 'reason' => 'clever_not_installed', 'probes' => [],
     ]);
     $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
-    $measureFail = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $measureFail = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($measureFail->status)->toBe('failed')
         ->and($measureFail->report['error'])->toStartWith('NO_CHANGES:')
         ->and($measureFail->report['complexity_before']['status'])->toBe('unavailable')
@@ -486,7 +492,7 @@ it('proves RunTask phase order and failure semantics', function () {
 
         return ['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true];
     });
-    $snapshotFail = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $snapshotFail = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($snapshotFail->status)->toBe('failed')
         ->and($snapshotFail->report['changes_unavailable'] ?? null)->toBeTrue()
         ->and($snapshotFail->report['snapshots']['after']['status'])->toBe('unavailable')
@@ -508,6 +514,7 @@ it('proves RunTask phase order and failure semantics', function () {
         $this->workspace,
         ['app/Greeting.php'],
         'tests/GreetingTest.php',
+        runSettings(),
         shouldStop: fn (): bool => true,
     );
     expect($receiptFail->status)->toBe('stopped')
@@ -521,7 +528,7 @@ it('proves RunTask phase order and failure semantics', function () {
     ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
     $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
     $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
-    $badParallel = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $badParallel = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
     expect($badParallel->status)->toBe('failed')
         ->and($badParallel->report['error'])->toStartWith('PARALLEL_CONFIG_INVALID:');
     config(['molly.parallel_checks' => false]);

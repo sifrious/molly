@@ -138,7 +138,7 @@ it('records the HEAD revision a run started at and keeps the stored task IDs', f
     $this->mock(VerifyChanges::class)->shouldReceive('handle')->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
     $this->mock(ReviewChanges::class)->makePartial()->shouldReceive('handle')->andReturn(['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding.']), 'findings' => []]);
 
-    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Hello.php'], 'tests/HelloTest.php', taskId: $task->id);
+    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Hello.php'], 'tests/HelloTest.php', runSettings(), taskId: $task->id);
 
     expect($run->base_sha)->toBe($head)
         ->and($task->base_sha)->not->toBe($head)

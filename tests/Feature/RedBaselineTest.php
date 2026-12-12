@@ -246,7 +246,7 @@ it('refuses a direct run of a locked task without a usable baseline', function (
     $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
     $task->update(['source' => ['test_lock' => ['approved_by' => 'human', 'red_baseline' => ['classification' => 'bootstrap_error', 'reason' => 'no_tests', 'test_digest' => $task->test_digest]]]]);
 
-    expect(fn () => app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', taskId: $task->id))
+    expect(fn () => app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings(), taskId: $task->id))
         ->toThrow(RuntimeException::class, 'RED_BASELINE_INVALID: The locked Pest test run was classified as bootstrap_error (no_tests)');
     expect(Task::find($task->id)->runs()->count())->toBe(0);
 });

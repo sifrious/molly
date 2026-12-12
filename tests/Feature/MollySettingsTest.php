@@ -57,7 +57,9 @@ it('freezes effective config on a run and ignores later global changes', functio
     $store = new SettingsStore($this->mollyHome);
     (new UpdateMollySettings($store))->handle(['loop' => ['max_iterations' => 4]]);
 
-    $snapshot = (new ResolveEffectiveRunConfig($store))->handle();
+    config(['molly.max_attempts' => null]);
+    $resolve = new ResolveEffectiveRunConfig($store);
+    $snapshot = $resolve->document($resolve->handle());
     expect($snapshot['config']['loop']['max_iterations'])->toBe(4);
 
     $run = Run::create([
@@ -75,11 +77,9 @@ it('freezes effective config on a run and ignores later global changes', functio
         ->and((new GetMollySettings($store))->handle()['settings']['loop']['max_iterations'])->toBe(9);
 });
 
-it('merges task overrides into the effective snapshot only', function (): void {
+it('keeps a task override out of the saved settings', function (): void {
     $store = new SettingsStore($this->mollyHome);
-    $snapshot = (new ResolveEffectiveRunConfig($store))->handle([
-        'loop' => ['max_iterations' => 2],
-    ]);
 
-    expect($snapshot['config']['loop']['max_iterations'])->toBe(2);
+    expect((new ResolveEffectiveRunConfig($store))->handle(['loop' => ['max_iterations' => 2]])->maxAttempts)->toBe(2)
+        ->and((new GetMollySettings($store))->handle()['settings'])->toBe(MollySettings::DEFAULTS);
 });

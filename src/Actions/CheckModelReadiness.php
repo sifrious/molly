@@ -8,6 +8,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\ReadinessCheck;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\ModelFit\ModelRecords;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 /**
@@ -59,6 +60,7 @@ PHP;
         private ReviewChanges $review,
         private HardwareProbe $probe,
         private ModelRecords $records,
+        private ResolveEffectiveRunConfig $resolve,
     ) {}
 
     /**
@@ -68,13 +70,15 @@ PHP;
      */
     public function handle(string $model, string $digest, string $runtimeVersion, string $catalogueDigest): array
     {
+        $settings = $this->resolve->handle(['runtime' => ['agent' => 'ollama', 'model' => $model]]);
+
         $previous = ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
         config(['molly.agent' => 'ollama', 'molly.model' => $model]);
 
         try {
-            $inference = $this->inference();
+            $inference = $this->inference($settings);
             $task = $inference['passed']
-                ? $this->task()
+                ? $this->task($settings)
                 : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
             $memory = $this->memory($model);
         } finally {
@@ -97,9 +101,9 @@ PHP;
     }
 
     /** @return array<string, mixed> */
-    private function inference(): array
+    private function inference(RunSettings $settings): array
     {
-        [$result, $latency, $error] = $this->timed(fn (): array => $this->ollama->prompt(ReadinessCheck::make(), self::QUESTION));
+        [$result, $latency, $error] = $this->timed(fn (): array => $this->ollama->prompt(ReadinessCheck::make(), self::QUESTION, $settings));
         $answer = $result['answer'] ?? null;
         $passed = $error === null && is_numeric($answer) && (int) $answer === self::ANSWER;
 
@@ -109,17 +113,17 @@ PHP;
             'expected' => self::ANSWER,
             'answer' => $answer,
             'max_tokens' => ReadinessCheck::MAX_TOKENS,
-            'timeout_s' => config('molly.timeout'),
+            'timeout_s' => $settings->timeoutSeconds,
             'latency_ms' => $latency,
             'error' => $error ?? ($passed ? null : 'READINESS_ANSWER_WRONG: The model answered '.json_encode($answer).' instead of '.self::ANSWER.'.'),
         ];
     }
 
     /** @return array<string, mixed> */
-    private function task(): array
+    private function task(RunSettings $settings): array
     {
         $before = ['app/Cart.php' => self::CART];
-        [$proposal, $proposalLatency, $error] = $this->timed(fn (): array => $this->generate->handle(self::TASK, $before, 'tests/Unit/CartTest.php', readOnlyFiles: ['tests/Unit/CartTest.php' => self::TEST]));
+        [$proposal, $proposalLatency, $error] = $this->timed(fn (): array => $this->generate->handle(self::TASK, $before, 'tests/Unit/CartTest.php', $settings, readOnlyFiles: ['tests/Unit/CartTest.php' => self::TEST]));
         $step = ['passed' => false, 'task' => self::TASK, 'proposal' => ['latency_ms' => $proposalLatency], 'review' => null, 'error' => $error];
         if ($error !== null) {
             return $step;
@@ -136,7 +140,7 @@ PHP;
             return ['error' => 'READINESS_TASK_INVALID: The proposed app/Cart.php '.(! $step['proposal']['parses'] ? 'is not valid PHP.' : 'does not define Cart::total().')] + $step;
         }
 
-        [$review, $reviewLatency, $error] = $this->timed(fn (): array => $this->review->handle(self::TASK, $before, $after));
+        [$review, $reviewLatency, $error] = $this->timed(fn (): array => $this->review->handle(self::TASK, $before, $after, $settings));
         $step['review'] = ['latency_ms' => $reviewLatency] + ($error === null ? ['checks' => count($review['checks']), 'findings' => count($review['findings'])] : []);
 
         return ['passed' => $error === null, 'error' => $error] + $step;

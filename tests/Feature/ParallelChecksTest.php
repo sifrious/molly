@@ -3,6 +3,7 @@
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Process;
 use Sifrious\Molly\Actions\EvaluateChanges;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 
@@ -19,9 +20,9 @@ $kernel->bootstrap();
 $app->register(Laravel\Ai\AiServiceProvider::class);
 $kernel->registerCommand(new Sifrious\Molly\Console\MollyCheckCommand);
 Illuminate\Support\Facades\Http::preventStrayRequests();
-Sifrious\Molly\Agents\TarpitReviewer::fake(function ($prompt) {
+Sifrious\Molly\Agents\TarpitReviewer::fake(function ($prompt, $attachments, $provider, $model) {
     $directory = getcwd();
-    file_put_contents($directory.'/review-start', json_encode(['pid' => getmypid(), 'prompt' => json_decode($prompt, true), 'model' => config('molly.model')]));
+    file_put_contents($directory.'/review-start', json_encode(['pid' => getmypid(), 'prompt' => json_decode($prompt, true), 'model' => $model]));
     $deadline = microtime(true) + 5;
     while (! is_file($directory.'/verification-start') && microtime(true) < $deadline) {
         usleep(10000);
@@ -85,12 +86,12 @@ PHPPEST);
     return $directory;
 }
 
-function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $recordBranches = null): array
+function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $recordBranches = null, ?RunSettings $settings = null): array
 {
     $base = app()->basePath();
     app()->setBasePath($directory);
     try {
-        return (new Workspace($directory))->exclusively(fn (string $lease): array => app(EvaluateChanges::class)->handle('Use the existing function.', $directory, ['src/Example.php' => 'old'], ['src/Example.php' => 'new'], 'tests/ExampleTest.php', $directory.'/evidence', $stop, $lease, $recordBranches));
+        return (new Workspace($directory))->exclusively(fn (string $lease): array => app(EvaluateChanges::class)->handle('Use the existing function.', $directory, ['src/Example.php' => 'old'], ['src/Example.php' => 'new'], 'tests/ExampleTest.php', $directory.'/evidence', $settings ?? runSettings(), $stop, $lease, $recordBranches));
     } finally {
         app()->setBasePath($base);
     }
@@ -129,6 +130,22 @@ it('runs verification and review concurrently and joins immutable evidence', fun
         (new Filesystem)->deleteDirectory($directory);
     }
 });
+
+it('records the agent and model of the run settings on the review branch', function (RunSettings $settings, array $review): void {
+    $directory = parallelCheckWorkspace('missing_junit');
+    config(['molly.agent' => 'ollama', 'molly.model' => 'application-model']);
+    try {
+        $branches = array_column(runParallelChecks($directory, settings: $settings)['branches'], null, 'kind');
+
+        expect([$branches['review']['provider'], $branches['review']['model']])->toBe($review)
+            ->and([$branches['verification']['provider'], $branches['verification']['model']])->toBe([null, null]);
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+})->with([
+    'Ollama' => [new RunSettings('ollama', 'chosen-model', 15, 30, 3), ['ollama', 'chosen-model']],
+    'an agent without a model' => [new RunSettings('other', 'chosen-model', 15, 30, 3), ['other', null]],
+]);
 
 it('preserves the other branch evidence when one check fails', function (string $mode, string $failed, string $passed): void {
     $directory = parallelCheckWorkspace($mode);

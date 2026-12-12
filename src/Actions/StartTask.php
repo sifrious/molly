@@ -39,6 +39,7 @@ class StartTask
         private PestAssertionHints $pestAssertionHints,
         private SelectExecutionTarget $targets,
         private LocalOrbProvider $orbs,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
     ) {}
 
     /**
@@ -200,12 +201,13 @@ class StartTask
         $released = false;
         // An Orb attempt uses the Orb's runtime and model for the writer, the review, and the
         // parallel checks, and puts the process's own settings back when the attempt ends.
-        $settings = $placement === null ? null : ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
+        $previousConfig = $placement === null ? null : ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
         if ($placement !== null) {
             config(['molly.agent' => $placement['orb']['runtime'], 'molly.model' => $placement['orb']['model']]);
         }
         try {
-            $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds());
+            $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides(), $placement['orb'] ?? null);
+            $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds($settings));
             if ($placement !== null) {
                 // Canonicalize the worktree again right before the first write, which is the
                 // baseline restore of a retry, so a path swapped since placement is refused.
@@ -228,12 +230,12 @@ class StartTask
                 ]);
             };
             $run = $this->runTask->handle(
-                $task->prompt, $task->workspace, $task->paths, $task->test_path, $progress,
+                $task->prompt, $task->workspace, $task->paths, $task->test_path, $settings, $progress,
                 ...[
                     'taskId' => $id,
                     'shouldStop' => fn (): bool => $this->interruptedBy !== null || Task::whereKey($id)->whereNotNull('stop_requested_at')->exists(),
-                    'heartbeat' => function () use ($id, $workerId, $placement): void {
-                        $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds());
+                    'heartbeat' => function () use ($id, $workerId, $placement, $settings): void {
+                        $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds($settings));
                         if ($placement !== null) {
                             $this->orbs->heartbeat($placement['target_id']);
                         }
@@ -298,8 +300,8 @@ class StartTask
             );
             throw $exception;
         } finally {
-            if ($settings !== null) {
-                config($settings);
+            if ($previousConfig !== null) {
+                config($previousConfig);
             }
             if (! $released) {
                 $this->bus->clearClaim($task->refresh());

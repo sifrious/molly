@@ -637,7 +637,7 @@ it('redacts planted secrets from model and Pest output in every record Molly wri
         'output' => "FAILED Tests\\GreetingTest\n".plantedSecrets(),
     ]);
 
-    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', taskId: $task->id);
+    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings(), taskId: $task->id);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::Failed, $task->id, $run->id, ['reason' => plantedSecrets()]);
 
     expect($run->status)->toBe('failed');

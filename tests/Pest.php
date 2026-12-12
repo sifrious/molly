@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process as ProcessFacade;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Classification\ChoiceClassification;
 use Sifrious\Molly\Classification\ChoiceClassifier;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Tests\Support\FakeChoiceClassifier;
 use Sifrious\Molly\Tests\TestCase;
 use Symfony\Component\Process\Process;
@@ -85,6 +87,16 @@ function testbenchSkeletonGitMarkers(): array
         }
     });
 })();
+
+/**
+ * The settings a run uses in this test: the configuration the test has set, with $overrides on top.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function runSettings(array $overrides = []): RunSettings
+{
+    return app(ResolveEffectiveRunConfig::class)->handle($overrides);
+}
 
 function writeProtectedTest(string $workspace, string $path = 'tests/GreetingTest.php', string $contents = '<?php it("exists", fn () => expect(true)->toBeTrue());'): string
 {

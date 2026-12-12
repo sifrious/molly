@@ -36,7 +36,7 @@ it('rejects a proposal that changes the protected test before applying it', func
         'files' => [['path' => 'tests/GreetingTest.php', 'content' => '<?php it("always passes", fn () => expect(true)->toBeTrue());']],
     ]])->preventStrayPrompts();
 
-    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
 
     expect($run->status)->toBe('failed')
         ->and($run->report['error'])->toStartWith('PROTECTED_TEST_CHANGED:')
@@ -55,7 +55,7 @@ it('fails when the protected test changes on disk during the run', function () {
         'files' => [['path' => 'app/Greeting.php', 'content' => '<?php return "Hello";']],
     ]])->preventStrayPrompts();
 
-    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $run = app(RunTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
 
     expect($run->status)->toBe('failed')
         ->and($run->report['error'])->toStartWith('PROTECTED_TEST_CHANGED:');
