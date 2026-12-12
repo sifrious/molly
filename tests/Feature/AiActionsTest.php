@@ -82,7 +82,7 @@ it('refuses remote providers before a model request', function (string $key, mix
     TarpitReviewer::fake()->preventStrayPrompts();
 
     expect(fn () => app(GenerateChanges::class)->handle('Task', [], 'tests/Test.php', runSettings()))->toThrow(RuntimeException::class, 'LOCAL_PROVIDER_INVALID');
-    expect(fn () => app(ReviewChanges::class)->handle('Task', [], []))->toThrow(RuntimeException::class, 'LOCAL_PROVIDER_INVALID');
+    expect(fn () => app(ReviewChanges::class)->handle('Task', [], [], runSettings()))->toThrow(RuntimeException::class, 'LOCAL_PROVIDER_INVALID');
     ChangeWriter::assertNeverPrompted();
     TarpitReviewer::assertNeverPrompted();
 })->with([
@@ -106,7 +106,7 @@ it('returns all seven checks and scoped accidental complexity findings', functio
     ];
     TarpitReviewer::fake([$review])->preventStrayPrompts();
 
-    $result = app(ReviewChanges::class)->handle('Add a greeting.', ['src/Greeting.php' => null], ['src/Greeting.php' => "<?php\nclass GreetingManager {}"]);
+    $result = app(ReviewChanges::class)->handle('Add a greeting.', ['src/Greeting.php' => null], ['src/Greeting.php' => "<?php\nclass GreetingManager {}"], runSettings());
 
     expect($result)->toBe($review);
     TarpitReviewer::assertPromptedTimes(1);
@@ -117,7 +117,7 @@ it('returns a scoped clean review', function (): void {
     $review = cleanMollyReview();
     TarpitReviewer::fake([$review])->preventStrayPrompts();
 
-    expect(app(ReviewChanges::class)->handle('Task', [], ['src/Greeting.php' => '<?php']))->toBe($review);
+    expect(app(ReviewChanges::class)->handle('Task', [], ['src/Greeting.php' => '<?php'], runSettings()))->toBe($review);
 });
 
 it('rejects incomplete or contradictory review output', function (string $defect): void {
@@ -142,7 +142,7 @@ it('rejects incomplete or contradictory review output', function (string $defect
     }
     TarpitReviewer::fake([$review])->preventStrayPrompts();
 
-    expect(fn () => app(ReviewChanges::class)->handle('Task', [], ['src/Greeting.php' => '<?php']))
+    expect(fn () => app(ReviewChanges::class)->handle('Task', [], ['src/Greeting.php' => '<?php'], runSettings()))
         ->toThrow(RuntimeException::class, 'REVIEW_INVALID');
 })->with(['missing check', 'blank evidence', 'missing finding', 'unknown file', 'bad line', 'essential blocker', 'hidden finding']);
 

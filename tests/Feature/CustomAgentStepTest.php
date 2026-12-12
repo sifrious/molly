@@ -175,7 +175,7 @@ it('resolves bound TarpitReviewer and AcceptanceWriter subclasses', function ():
     LenientTarpitReviewer::fake([customStepReview()])->preventStrayPrompts();
     TarpitReviewer::fake()->preventStrayPrompts();
 
-    $review = app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php']);
+    $review = app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php'], runSettings());
 
     expect($review['checks'])->toHaveCount(7)
         ->and(AcceptanceWriter::make())->toBeInstanceOf(StoryAcceptanceWriter::class);
@@ -189,7 +189,7 @@ it('rejects a custom reviewer that drops one of the seven checks', function (): 
     unset($review['checks']['G']);
     LenientTarpitReviewer::fake([$review])->preventStrayPrompts();
 
-    expect(fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready']))
+    expect(fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready'], runSettings()))
         ->toThrow(RuntimeException::class, 'REVIEW_INVALID');
 });
 
@@ -204,7 +204,7 @@ it('rejects a custom reviewer that blocks on complexity it does not call acciden
     $essential = $review('essential');
     $essential['checks']['E'] = $accidental['checks']['E'];
     LenientTarpitReviewer::fake([$accidental, $essential])->preventStrayPrompts();
-    $handle = fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready']);
+    $handle = fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready'], runSettings());
 
     expect($handle()['findings'][0]['classification'])->toBe('accidental')
         ->and($handle)->toThrow(RuntimeException::class, 'REVIEW_INVALID');

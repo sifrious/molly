@@ -42,7 +42,7 @@ The web Start button queues. It is not `molly:start`, which runs in the terminal
 
 | Command | Surface | Action | States the backend already uses |
 | --- | --- | --- | --- |
-| `molly:check` | None. The parallel runner calls the hidden command with an input file and an output file. | `VerifyChanges::handle()` or `ReviewChanges::handle()`, after the command applies `config` from that file | Not a task status. The command also calls `posix_setsid`. Do not expose the input and output paths to a browser. |
+| `molly:check` | None. The parallel runner calls the hidden command with an input file and an output file. | `VerifyChanges::handle()` or `ReviewChanges::handle()`, with the run's `settings` from that file, after the command applies `config` from it | Not a task status. The command also calls `posix_setsid`. Do not expose the input and output paths to a browser. |
 | `molly:lock-test` | Command only. MCP refuses it. | `LockProtectedTest` | Requires `--approve` or the command throws `TEST_LOCK_UNCONFIRMED` and locks nothing. A test that cannot run throws `AUTHORED_TEST_BROKEN` and locks nothing. |
 | `molly:review-commit` | Command only | `ReviewCommit::handle()` | A PHP diff review. With Jev on, the evaluation is advice. It does not start or complete a task. |
 | `molly:seam` | Command and MCP | `SeamWorkflow::handle()` | Operations: `list`, `inspect`, `compare`, `validate`, `plan`, `preview`, `write`, `advance`, `status`, `report`, `cancel`, `acknowledge`, `resume`. Required step ids, in order: `harness`, `pre`, `lock`, `implementation`, `post`, `sensitivity`, `cleanup`, `handoff`. Run status on the returned run is the run row's status. |

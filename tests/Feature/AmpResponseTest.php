@@ -95,7 +95,7 @@ it('keeps generation path validation after Amp succeeds', function () {
 it('keeps all seven review checks required after Amp succeeds', function () {
     config(['molly.agent' => 'amp']);
     Process::fake(fn () => Process::result(output: ampSuccess(['checks' => [], 'findings' => []])));
-    expect(fn () => app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php']))->toThrow(RuntimeException::class, 'REVIEW_INVALID');
+    expect(fn () => app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php'], runSettings()))->toThrow(RuntimeException::class, 'REVIEW_INVALID');
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 
@@ -131,7 +131,7 @@ it('accepts complete review evidence from Amp through the existing validator', f
     config(['molly.agent' => 'amp']);
     $checks = array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding in the supplied function.']);
     Process::fake(fn () => Process::result(output: ampSuccess(['checks' => $checks, 'findings' => []])));
-    $review = app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php']);
+    $review = app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php'], runSettings());
     expect($review)->toBe(['checks' => $checks, 'findings' => []]);
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });

@@ -147,6 +147,28 @@ it('records the agent and model of the run settings on the review branch', funct
     'an agent without a model' => [new RunSettings('other', 'chosen-model', 15, 30, 3), ['other', null]],
 ]);
 
+it('refuses a check whose input file holds no settings', function (): void {
+    $input = tempnam(sys_get_temp_dir(), 'molly-check-');
+    file_put_contents($input, json_encode(['kind' => 'review', 'result_ref' => $input.'.result', 'config' => []]));
+    try {
+        expect(fn () => $this->artisan('molly:check', ['input' => $input, 'output' => $input.'.result'])->run())
+            ->toThrow(RuntimeException::class, 'CHECK_INPUT_INVALID');
+    } finally {
+        unlink($input);
+    }
+});
+
+it('reviews with the settings in the input file, not the configuration of the child process', function (): void {
+    $directory = parallelCheckWorkspace('missing_junit');
+    try {
+        $result = runParallelChecks($directory, settings: new RunSettings('other', null, 15, 30, 3));
+
+        expect($result['review']['error'])->toBe('AGENT_INVALID: Choose amp or ollama for molly.agent.');
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+});
+
 it('preserves the other branch evidence when one check fails', function (string $mode, string $failed, string $passed): void {
     $directory = parallelCheckWorkspace($mode);
     try {
