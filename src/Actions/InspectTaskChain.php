@@ -71,7 +71,7 @@ final class InspectTaskChain
                 'paths' => $task->paths,
                 'test_path' => $task->test_path,
                 'stop_requested_at' => optional($task->stop_requested_at)?->toIso8601String(),
-                'source' => $task->source,
+                'source' => $task->printedSource(),
                 'created_at' => optional($task->created_at)?->toIso8601String(),
                 'updated_at' => optional($task->updated_at)?->toIso8601String(),
             ],

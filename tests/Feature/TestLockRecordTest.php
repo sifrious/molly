@@ -107,6 +107,14 @@ it('shows the approved digest of the task, whatever digest an earlier version st
     expect($shown($this->task->id))->toBe($digest);
 })->with([
     'molly:task --json' => [fn (string $id): string => printedTaskSource()['test_lock']['after_digest']],
+    'the journal' => [fn (string $id): string => Str::match('/Locked test digest: (\w+)/', File::get(app(ExportTaskJournal::class)->handle($id)['path']))],
+    'the project graph' => [fn (string $id): string => graphTestLock()['after_digest']],
+    'molly:task' => [function (string $id): string {
+        Artisan::call('molly:task', ['task' => $id]);
+
+        return Str::match('/Locked test digest: (\w+)/', Artisan::output());
+    }],
+    'the inspection of a task' => [fn (string $id): string => app(InspectTaskChain::class)->handle($id)['task']['source']['test_lock']['after_digest']],
 ]);
 
 it('prints the source of a task without a lock as it is stored', function (?array $source): void {

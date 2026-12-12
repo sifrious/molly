@@ -163,8 +163,8 @@ class ExportTaskJournal
     /** @return list<string> */
     private function testLockLines(Task $task): array
     {
-        $lock = $task->source['test_lock'] ?? null;
-        if (! is_array($lock) || ! is_string($lock['after_digest'] ?? null)) {
+        $lock = $task->testLock();
+        if (! is_string($lock['after_digest'] ?? null)) {
             return [];
         }
 

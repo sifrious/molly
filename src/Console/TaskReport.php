@@ -29,7 +29,7 @@ class TaskReport
         if ($task->test_digest) {
             note('Approved test digest: '.$task->test_digest);
         }
-        $lock = is_array($task->source['test_lock'] ?? null) ? $task->source['test_lock'] : [];
+        $lock = $task->testLock();
         if (is_string($lock['after_digest'] ?? null)) {
             note('Locked test digest: '.$lock['after_digest']);
             if (is_string($lock['approved_by'] ?? null)) {
