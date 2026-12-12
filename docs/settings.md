@@ -1,35 +1,46 @@
 # Settings
 
-Molly has two layers of settings. `config/molly.php` belongs to one application and is documented in the [configuration reference](reference/configuration.md). Global defaults shared by every project on your machine live in `~/.molly/settings.json`, or `$MOLLY_HOME/settings.json` when you set `MOLLY_HOME`.
+Molly keeps settings in two places. `config/molly.php` belongs to one application and is documented in the [configuration reference](reference/configuration.md). The settings all projects on your machine share are in `~/.molly/settings.json`, or in `$MOLLY_HOME/settings.json` when you set `MOLLY_HOME`.
 
-## Read and change global settings
+## Read and change the settings of your machine
 
 ```bash
 php artisan molly:settings
 php artisan molly:settings-set --patch='{"loop":{"max_iterations":5}}'
 ```
 
-`molly:settings` prints the documented defaults merged with what you have saved. `molly:settings-set` merges a JSON patch into the saved file. Bloom's Settings screen reads and writes the same file.
+`molly:settings` prints the defaults with the values you saved on top. `molly:settings-set` merges a JSON patch into the saved file. Bloom's Settings screen reads and writes the same file.
 
 ## What is in it
 
 | Area | Key | Default |
 | --- | --- | --- |
-| Graph storage | `graph_storage.project_database` | `.molly/knowledge.sqlite`, relative to the project |
-| Graph storage | `graph_storage.exact_version_cache` | `~/.molly/graph-cache` |
 | Runtime | `runtime.agent` | `ollama` |
 | Runtime | `runtime.model` | `null`; the local model name for Ollama |
 | Loop | `loop.max_iterations` | `3` attempts per task |
 | Loop | `loop.timeout_seconds` | `180` per model request |
 | Loop | `loop.test_timeout_seconds` | `120` for Pest |
-| Loop | `loop.retry_limit` | `3` |
-| Loop | `loop.continuation` | `retry_on_verification_failure` |
-| Stop and success | `stop_success.*` | Pest and Tarpit required |
-| Verification | `verification.*` | Pest, Tarpit, and the parallel join required, each with its failure action |
-| Knowledge | `knowledge_sources.*` | Laravel, dependency, and project graphs on |
 | Usage | `usage.allow_metered` | `false`; metered API keys are never suggested |
 | Usage | `usage.claude_code_dir` | `null`; Molly reads `$CLAUDE_CONFIG_DIR` or `~/.claude` |
 | Usage | `usage.local_min_free_gb` | `8`; below this much free memory, local Ollama reads as busy |
+
+`molly:settings-set` refuses an area that is not in this table with `SETTINGS_UNKNOWN_KEY`. A file an older Molly saved can hold keys that are no longer settings. Molly ignores them, and the next save leaves them out.
+
+## Which value a run uses
+
+The runtime and loop settings can be set in more than one place. A run takes each one from the first place that sets it:
+
+1. The Orb the task runs on, for the agent and the model.
+2. The task's own overrides.
+3. The application: `config/molly.php`, with `MOLLY_AGENT` and `MOLLY_LOCAL_MODEL` from its `.env`.
+4. The settings of your machine.
+5. The default.
+
+So `MOLLY_AGENT` or `MOLLY_LOCAL_MODEL` in an application overrides the agent or model you saved in Bloom's settings. To see the result for an application, run `php artisan molly:settings --json` in it: `settings` holds the defaults with what you saved on top, and `effective` is what a run would use.
+
+`config/molly.php` holds `null` for these five settings, which leaves them to your machine. A copy published by an older Molly holds values such as `'timeout' => 180`. They apply to that application until you change them to `null`.
+
+A model belongs to Ollama. When the agent is `amp`, the run has no model, whatever is saved. `molly.command_log` stays in the application's configuration, because it says where an application reports and no run behaves differently because of it.
 
 ## Usage and subscriptions
 
@@ -54,7 +65,9 @@ Each measurement is saved to `~/.molly/usage/latest.json` and appended to `~/.mo
 
 ## Runs remember their settings
 
-When a run is created, Molly saves the settings it will use, layered as defaults, then global settings, then the task's own overrides, into the run's `effective_config`. Changing a setting afterward does not change any earlier run, and `molly:inspect --run=RUN_ID` shows the values that applied.
+When a run starts, Molly resolves its settings once, saves them in the run's `effective_config`, and gives the same values to every step: the writer, the reviewer, the parallel checks, and Pest. Changing a setting afterward does not change that run or an earlier one. `php artisan molly:inspect --run=RUN_ID` shows the values that applied.
+
+In a run saved by an older Molly, `effective_config` can name a model the run did not use. `report.model` names the one it did.
 
 ## Next
 

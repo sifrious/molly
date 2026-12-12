@@ -47,8 +47,8 @@ struct SettingLeaf: Identifiable, Hashable {
     }
 }
 
-/// `molly.settings`: `molly:settings --json` shows the merged settings Molly applies to new runs
-/// next to the documented defaults; edits go through `molly:settings-set --patch`.
+/// `molly.settings`: `molly:settings --json` shows the saved settings of this machine next to the
+/// documented defaults; edits go through `molly:settings-set --patch`.
 struct MollySettingsScreen: View {
     var body: some View {
         MollyStack {
@@ -76,7 +76,7 @@ struct SettingsForm: View {
             Section {
                 FieldRow("Settings file", json["path"])
                 FieldRow("Schema version", json["schema_version"])
-                Text("These are the documented defaults merged with your saved overrides: the configuration Molly applies to new runs. Each run keeps its own effective configuration on the run page. Changing a setting does not rewrite past runs.")
+                Text("These are the documented defaults with your saved values on top. They apply to every project on this Mac, but an application can override the agent, the model, the time limits and the attempt limit in its own configuration. Each run keeps its own effective configuration on the run page. Changing a setting does not rewrite past runs.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
