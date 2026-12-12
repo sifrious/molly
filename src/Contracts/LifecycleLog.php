@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Contracts;
 
+use Throwable;
+
 final class LifecycleLog
 {
     /** @var array<string, LifecycleEvent> */
@@ -9,6 +11,50 @@ final class LifecycleLog
 
     /** @var list<string> */
     private array $order = [];
+
+    public static function fromText(string $text): self
+    {
+        $log = new self;
+        foreach (explode("\n", $text) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            try {
+                $log->recordJson($line);
+            } catch (Throwable) {
+                continue;
+            }
+        }
+
+        return $log;
+    }
+
+    /**
+     * Returns the text to append to a lifecycle file so that it holds every
+     * recorded event. It can start with a newline when a crash cut the last
+     * line of the file short, so the first new event gets its own line.
+     *
+     * @param  iterable<LifecycleEvent>  $recorded  in the order they were recorded
+     */
+    public static function missingFrom(string $text, iterable $recorded): string
+    {
+        $log = self::fromText($text);
+        $missing = '';
+        foreach ($recorded as $event) {
+            if ($log->contains($event->eventId)) {
+                continue;
+            }
+            $missing .= $event->toJson()."\n";
+        }
+        if ($missing === '') {
+            return '';
+        }
+        if ($text !== '' && ! str_ends_with($text, "\n")) {
+            $missing = "\n".$missing;
+        }
+
+        return $missing;
+    }
 
     public function record(LifecycleEvent $event): bool
     {

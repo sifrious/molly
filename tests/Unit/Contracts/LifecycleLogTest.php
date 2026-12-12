@@ -87,3 +87,66 @@ it('does not redispatch after an accepted run, and waits after an unconfirmed di
     expect($log->dispatchDecision(ContractFixtures::TASK_ID, ContractFixtures::RUN_ID))->toBe(DispatchDecision::AlreadyAccepted)
         ->and($log->dispatchDecision(ContractFixtures::TASK_ID, '99999999-9999-4999-8999-999999999999'))->toBe(DispatchDecision::Needed);
 });
+
+/** @return list<LifecycleEvent> three recorded events, in the order they were recorded */
+function recordedEvents(): array
+{
+    return [
+        lifecycleEvent(LifecycleEventType::Created, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null),
+        lifecycleEvent(LifecycleEventType::AgentStarted, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
+        lifecycleEvent(LifecycleEventType::Failed, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'),
+    ];
+}
+
+/** @return list<string> */
+function recordedIds(string $text): array
+{
+    return array_map(fn (LifecycleEvent $event): string => $event->eventId, LifecycleLog::fromText($text)->events());
+}
+
+it('reads the events of a file and skips blank and damaged lines', function (): void {
+    [$created, $started, $failed] = recordedEvents();
+    $text = $created->toJson()."\n\nnot json\n[]\n".$started->toJson()."\n".$created->toJson()."\n".substr($failed->toJson(), 0, 40);
+
+    expect(recordedIds($text))->toBe([$created->eventId, $started->eventId])
+        ->and(LifecycleLog::fromText('')->events())->toBe([])
+        ->and(LifecycleLog::fromText($created->toJson())->events())->toHaveCount(1);
+});
+
+it('gives the lines a file is missing, in the order they were recorded', function (): void {
+    [$created, $started, $failed] = recordedEvents();
+
+    expect(LifecycleLog::missingFrom('', [$created, $started]))->toBe($created->toJson()."\n".$started->toJson()."\n")
+        ->and(LifecycleLog::missingFrom($created->toJson()."\n", [$created, $started, $failed]))->toBe($started->toJson()."\n".$failed->toJson()."\n")
+        ->and(LifecycleLog::missingFrom($created->toJson()."\n", [$created]))->toBe('')
+        ->and(LifecycleLog::missingFrom('', []))->toBe('');
+});
+
+it('gives an earlier event that a later one overtook', function (): void {
+    [$created, $started, $failed] = recordedEvents();
+    $text = $created->toJson()."\n".$failed->toJson()."\n";
+
+    expect(LifecycleLog::missingFrom($text, [$created, $started, $failed]))->toBe($started->toJson()."\n");
+});
+
+it('starts on a new line when a crash cut the last line short', function (): void {
+    [$created, $started, $failed] = recordedEvents();
+    $torn = $created->toJson()."\n".substr($started->toJson(), 0, 40);
+    $missing = LifecycleLog::missingFrom($torn, [$created, $started, $failed]);
+
+    expect($missing)->toBe("\n".$started->toJson()."\n".$failed->toJson()."\n")
+        ->and(recordedIds($torn.$missing))->toBe([$created->eventId, $started->eventId, $failed->eventId]);
+});
+
+it('counts a last line that only lacks its newline as delivered', function (): void {
+    [$created, $started] = recordedEvents();
+
+    expect(LifecycleLog::missingFrom($created->toJson(), [$created]))->toBe('')
+        ->and(LifecycleLog::missingFrom($created->toJson(), [$created, $started]))->toBe("\n".$started->toJson()."\n");
+});
+
+it('leaves events alone that only the file holds', function (): void {
+    [$created, $started, $failed] = recordedEvents();
+
+    expect(LifecycleLog::missingFrom($failed->toJson()."\n", [$created, $started]))->toBe($created->toJson()."\n".$started->toJson()."\n");
+});
