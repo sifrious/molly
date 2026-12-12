@@ -287,5 +287,6 @@ Each seam error returns `code`, `message`, `file`, `expected`, `observed`, `retr
 | `HANDLER_UNAVAILABLE` | Implement and register the typed adapter or step before selecting it. |
 | `CLIENT_CAPABILITY_UNSUPPORTED` | Run on a worker with the required capability. Keep the check pending meanwhile. |
 | `RUN_ALREADY_ACTIVE` | Reconnect to the returned run ID. |
+| `LIFECYCLE_UNWRITABLE` | The attempt is saved. Make `.molly/lifecycle.jsonl` writable. With `--wait`, repeat the command with the same key to run the step. Otherwise the attempt is already queued, so read `status`. If its worker could not write the file either, the attempt stays active: run `resume`, which records it as `NOT_RUN`, and request the step with a new key. |
 
 Existing errors identify unavailable packages/environments, invalid input, changed tests, incorrect RED reasons, missing artifacts and failed assertions. A client-supplied `passed` field is invalid input.
