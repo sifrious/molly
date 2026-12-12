@@ -234,6 +234,10 @@ fn a_lost_request_was_still_sent_and_counts_as_not_run() {
         })]
     );
     assert!(view::lost_requests(&entries, 2).is_empty());
+    assert_eq!(
+        view::lost_request(&lost()),
+        view::lost_requests(&entries, 1)[0]
+    );
 }
 
 #[test]
@@ -251,6 +255,71 @@ fn the_verification_of_an_attempt_is_its_last_one() {
         view::verified(&twice, 1).expect("verified")["verdict"]["outcome"],
         "PASS"
     );
+}
+
+/// The same attempt with another prompt: a process with another plan asked it.
+fn reworded(mut entry: Value) -> Value {
+    entry["inputs"]["prompt_sha256"] = json!("another prompt");
+    entry
+}
+
+#[test]
+fn a_reply_counts_while_it_is_the_last_one_to_its_attempt() {
+    let entries = journal(&[replied(1, "x"), judged("PASS"), reworded(replied(2, "y"))]);
+    assert_eq!(
+        view::reply(&entries[..2], &implement()),
+        view::receipt(&entries, &implement())
+    );
+    assert_eq!(view::reply(&entries, &implement()), None, "y replaced it");
+    assert_eq!(view::reply(&journal(&[asked(1)]), &implement()), None);
+    assert!(view::is_reply(&entries[0], 1) && view::is_reply(&entries[2], 1));
+    assert!(!view::is_reply(&entries[0], 2), "another attempt");
+    assert!(!view::is_reply(&entries[1], 1), "a verification");
+    assert!(!view::is_reply(&asked(1), 1), "only a request");
+}
+
+#[test]
+fn a_verification_belongs_to_the_last_reply_before_it() {
+    let entries = journal(&[
+        replied(1, "x"),
+        judged("PASS"),
+        reworded(replied(2, "y")),
+        judged("FAIL"),
+    ]);
+    let outcome = |until: usize| {
+        view::verified(&entries[..until], 1).map(|receipt| receipt["verdict"]["outcome"].clone())
+    };
+    assert_eq!(outcome(1), None);
+    assert_eq!(outcome(2), Some(json!("PASS")));
+    assert_eq!(outcome(3), None, "nothing verified y yet");
+    assert_eq!(outcome(4), Some(json!("FAIL")));
+}
+
+#[test]
+fn what_was_written_since_the_base_was_frozen() {
+    let entries = journal(&[
+        acquired(),
+        frozen("c1", 1),
+        replied(1, "x"),
+        frozen("c2", 2),
+        judged("PASS"),
+    ]);
+    assert_eq!(view::since_base(&entries), &entries[3..]);
+    assert_eq!(view::since_base(&entries[..3]), &entries[1..3]);
+    assert_eq!(view::since_base(&entries[..1]), &entries[..1], "no base");
+    assert_eq!(view::since_base(&[]), &[] as &[Value]);
+}
+
+#[test]
+fn a_request_that_was_answered_before_can_still_be_lost() {
+    let mut entries = vec![asked(1), replied(1, "x"), reworded(replied(2, "y"))];
+    assert!(view::lost_epochs(&journal(&entries), &implement(), 4).is_empty());
+    entries.push(asked(3));
+    assert_eq!(view::lost_epochs(&journal(&entries), &implement(), 4), [3]);
+    let mut settled = lost();
+    settled["lost_epoch"] = json!(3);
+    entries.push(settled);
+    assert!(view::lost_epochs(&journal(&entries), &implement(), 4).is_empty());
 }
 
 #[test]
