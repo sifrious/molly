@@ -40,7 +40,6 @@ afterEach(function (): void {
 it('verifies fresh JUnit counts and runs Pest with separate arguments and a timeout', function (): void {
     $this->workspace = mollyVerificationWorkspace();
     $testPath = 'tests/a file; echo unsafe.php';
-    config(['molly.test_timeout' => 42]);
     Process::fake(function (PendingProcess $process) use ($testPath) {
         $path = $process->command[array_search('--log-junit', $process->command, true) + 1];
         file_put_contents($path, '<testsuites><testsuite tests="2" file="'.$testPath.'"><testsuite tests="2" file="'.$testPath.'"><testcase assertions="1" file="'.$testPath.'"/><testcase assertions="3" file="'.$testPath.'"/></testsuite></testsuite></testsuites>');
@@ -48,7 +47,7 @@ it('verifies fresh JUnit counts and runs Pest with separate arguments and a time
         return Process::result(output: '2 tests passed');
     });
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, $testPath, $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, $testPath, $this->workspace.'/evidence', runSettings(['loop' => ['test_timeout_seconds' => 42]]));
 
     expect($result)->toMatchArray(['status' => 'passed', 'tests' => 2, 'assertions' => 4, 'failures' => 0, 'errors' => 0, 'skipped' => 0, 'output' => "2 tests passed\n"]);
     expect($result['junit'])->toBeFile();
@@ -67,7 +66,7 @@ it('fails without usable complete JUnit evidence', function (?string $xml, strin
         return Process::result();
     });
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => $reason]);
 })->with([
@@ -93,7 +92,7 @@ it('fails when JUnit records a pass that did not run the required test file', fu
         return Process::result(output: 'OK');
     });
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/ExampleTest.php', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/ExampleTest.php', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'false_green', 'identified_required_test' => false]);
 })->with([
@@ -111,7 +110,7 @@ it('accepts JUnit evidence that names the required test file', function (string 
         return Process::result(output: 'OK');
     });
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/ExampleTest.php', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests/ExampleTest.php', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'passed', 'identified_required_test' => true]);
 })->with([
@@ -127,7 +126,7 @@ it('fails when Pest exits successfully despite failing JUnit counts', function (
         return Process::result(output: 'OK');
     });
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'tests_failed']);
 });
@@ -140,7 +139,7 @@ it('fails when Pest exits unsuccessfully despite passing report counts', functio
         return Process::result(errorOutput: 'A warning failed the run', exitCode: 1);
     });
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'test_process_failed', 'output' => "A warning failed the run\n"]);
 });
@@ -150,7 +149,7 @@ it('reports missing Pest without starting a process', function (): void {
     unlink($this->workspace.'/vendor/bin/pest');
     Process::fake();
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'pest_missing']);
     Process::assertNothingRan();
@@ -160,7 +159,7 @@ it('runs the actual Pest binary and records real verification evidence', functio
     $this->workspace = mollyVerificationWorkspace(realPest: true);
     file_put_contents($this->workspace.'/tests/ExampleTest.php', '<?php use PHPUnit\\Framework\\TestCase; final class ExampleTest extends TestCase { public function test_result(): void { '.$body.' } }');
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result['status'])->toBe($status, $result['output']);
     expect($result['tests'])->toBe(1);
@@ -179,7 +178,7 @@ it('reports a bounded test timeout with partial output', function (): void {
     config(['molly.test_timeout' => 1]);
     file_put_contents($this->workspace.'/tests/SlowTest.php', '<?php use PHPUnit\\Framework\\TestCase; final class SlowTest extends TestCase { public function test_wait(): void { sleep(5); $this->assertTrue(true); } }');
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'test_timeout']);
 });
@@ -188,7 +187,7 @@ it('rejects a real Pest todo instead of reporting completion', function (): void
     $this->workspace = mollyVerificationWorkspace(realPest: true);
     file_put_contents($this->workspace.'/tests/TodoTest.php', "<?php it('needs implementation')->todo();");
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result['status'])->toBe('failed', $result['output']);
 });
@@ -198,7 +197,7 @@ it('reports an evidence directory that cannot be created', function (): void {
     file_put_contents($this->workspace.'/evidence', 'A file blocks the directory.');
     Process::fake();
 
-    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'evidence_directory_unwritable']);
     Process::assertNothingRan();
@@ -215,7 +214,7 @@ it('keeps inherited variables that are not on the list out of the Pest process',
     file_put_contents($this->workspace.'/tests/ExampleTest.php', '<?php use PHPUnit\\Framework\\TestCase; final class ExampleTest extends TestCase { public function test_result(): void { foreach (["GH_PAT", "DATABASE_URL", "STRIPE_SK", "NPM_AUTH"] as $key) { $this->assertFalse(getenv($key), $key." reached the test process."); } $this->assertNotFalse(getenv("PATH")); } }');
 
     try {
-        $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence');
+        $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
     } finally {
         foreach (array_keys($inherited) as $key) {
             putenv($key);

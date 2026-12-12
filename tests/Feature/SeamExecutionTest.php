@@ -8,9 +8,11 @@ use Sifrious\Molly\Actions\ExecuteSeamStep;
 use Sifrious\Molly\Actions\InspectSeamRun;
 use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\RequestSeamStep;
+use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Actions\WriteSeamTests;
 use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\SeamError;
+use Sifrious\Molly\Settings\RunSettings;
 
 require_once __DIR__.'/../Support/SeamFixtures.php';
 
@@ -39,6 +41,19 @@ it('freezes an idempotent revision and refuses POST before its prerequisites', f
         ->toThrow(SeamError::class, 'PLAN_STEP_NOT_ALLOWED');
     expect(fn () => app(LockProtectedTest::class)->handle($revision->fresh()->task_id, true))
         ->toThrow(SeamError::class, 'PLAN_STEP_NOT_ALLOWED');
+});
+
+it('stores the settings of a step on its attempt, with the overrides of its task and at most a third of the step time for Pest', function () {
+    config(['molly.test_timeout' => 180, 'molly-seams.step_timeout' => 300]);
+    $revision = app(CreateSeamPlan::class)->handle($this->seamPlan->id, $this->seamWorkspace, 'laravel-framework/controllers', seamHttpContract());
+    $revision = app(WriteSeamTests::class)->handle($revision->id, $revision->digest);
+    $revision->task->update(['context_snapshot' => ['settings_overrides' => ['loop' => ['timeout_seconds' => 44]]]]);
+    executeSeamTestStep($revision, 'harness');
+
+    $stored = $revision->task->runs()->sole()->effective_config;
+
+    expect($stored['config']['loop'] ?? null)->toBe(['max_iterations' => 3, 'timeout_seconds' => 44, 'test_timeout_seconds' => 100])
+        ->and(config('molly.test_timeout'))->toBe(180);
 });
 
 it('executes meaningful RED, human lock, GREEN and targeted sensitivity through real Pest', function () {
@@ -76,6 +91,14 @@ it('executes meaningful RED, human lock, GREEN and targeted sensitivity through 
 });
 
 it('verifies a registered command with the same execution and receipt actions', function () {
+    config(['molly.test_timeout' => 180, 'molly-seams.step_timeout' => 300]);
+    $verify = app(VerifyChanges::class);
+    $limits = [];
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->andReturnUsing(function (string $workspace, string $testPath, string $evidence, RunSettings $settings) use ($verify, &$limits): array {
+        $limits[] = [$settings->testTimeoutSeconds, config('molly.test_timeout')];
+
+        return $verify->handle($workspace, $testPath, $evidence, $settings);
+    });
     prepareSeamConsoleFixture($this->seamWorkspace);
     $revision = app(CreateSeamPlan::class)->handle($this->seamPlan->id, $this->seamWorkspace, 'laravel-framework/commands', seamConsoleContract());
     $revision = app(WriteSeamTests::class)->handle($revision->id, $revision->digest);
@@ -96,6 +119,10 @@ it('verifies a registered command with the same execution and receipt actions', 
     app(AcknowledgeSeamHandoff::class)->handle($revision->id, $handoff['revision_digest'], $handoff['candidate_digest'], $handoff['evidence_digest'], 'command-verifier');
     expect(executeSeamTestStep($revision, 'handoff')['state'])->toBe('PASS');
     expect(app(InspectSeamRun::class)->handle($revision->id)['completed'])->toBeTrue();
+    // Two runs before the change, one that locks the test, one after the change and two for the control.
+    // Locking is not a step, so it keeps the whole limit. The others get a third of the step's time.
+    expect($limits)->toBe([[100, 180], [100, 180], [180, 180], [100, 180], [100, 180], [100, 180]])
+        ->and($revision->task->runs()->get()->pluck('effective_config.config.loop.test_timeout_seconds')->unique()->all())->toBe([100]);
     assertSeamConformanceRecord('commands', seamConformanceRecord($revision,
         'Artisan runs the command in the test process through the console kernel of an Orchestra Testbench application, not as a separate php artisan process.'));
 });

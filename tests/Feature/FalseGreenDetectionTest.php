@@ -43,6 +43,7 @@ it('reports a weak test that stays green after protected behavior is broken', fu
         'tests/GreetingTest.php',
         ['app/Greeting.php'],
         $this->workspace.'/.molly/fg',
+        runSettings(),
     );
 
     expect($result['status'])->toBe('false_green')
@@ -70,6 +71,7 @@ it('reports a meaningful test that fails when protected behavior is broken', fun
         'tests/GreetingTest.php',
         ['app/Greeting.php'],
         $this->workspace.'/.molly/fg',
+        runSettings(),
     );
 
     expect($result['status'])->toBe('meaningful')
@@ -87,6 +89,7 @@ it('restores the canonical workspace even when the probe errors', function () {
         'tests/GreetingTest.php',
         ['app/Greeting.php'],
         $this->workspace.'/.molly/fg',
+        runSettings(),
     );
 
     expect($result['status'])->toBe('inconclusive')
@@ -104,6 +107,7 @@ it('returns NOT_RUN when disabled and does not mutate files', function () {
         'tests/GreetingTest.php',
         ['app/Greeting.php'],
         $this->workspace.'/.molly/fg',
+        runSettings(),
     );
 
     expect($result['status'])->toBe('not_run')
@@ -123,6 +127,7 @@ it('bounds mutation count from config', function () {
         'tests/GreetingTest.php',
         ['app/Greeting.php', 'app/Other.php'],
         $this->workspace.'/.molly/fg',
+        runSettings(),
     );
 
     expect($result['budgets']['mutations_attempted'])->toBe(1)

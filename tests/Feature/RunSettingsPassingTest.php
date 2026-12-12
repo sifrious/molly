@@ -9,10 +9,12 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\DetectFalseGreen;
 use Sifrious\Molly\Actions\EvaluateChanges;
 use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordModelIdentity;
+use Sifrious\Molly\Actions\RecordRedBaseline;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\StartTask;
@@ -195,4 +197,32 @@ it('stops Amp after the timeout of the settings', function () {
     expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', new RunSettings('amp', null, 77, 33, 4)))->toThrow(RuntimeException::class);
 
     Process::assertRan(fn (PendingProcess $process): bool => $process->command[0] === 'amp' && $process->timeout === 77);
+});
+
+it('shortens the test timeout of a false-green probe and leaves the configuration alone', function (int $budget, int $limit) {
+    config(['molly.false_green.enabled' => true, 'molly.false_green.timeout_seconds' => $budget]);
+    $configured = null;
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function (string $workspace, string $testPath, string $evidence, RunSettings $settings) use (&$configured): array {
+        $this->received = $settings;
+        $configured = config('molly.test_timeout');
+
+        return ['status' => 'failed', 'tests' => 1, 'assertions' => 1, 'failures' => 1, 'errors' => 0, 'skipped' => 0, 'reason' => 'tests_failed'];
+    });
+
+    $result = app(DetectFalseGreen::class)->handle($this->workspace, 'tests/GreetingTest.php', ['app/Greeting.php'], $this->workspace.'/.molly/fg', $this->settings);
+
+    expect($result['state'])->toBe('PASS')
+        ->and($this->received)->toEqual(new RunSettings('ollama', 'chosen-model', 77, $limit, 4))
+        ->and($configured)->toBe(120);
+})->with(['the probe budget is shorter' => [20, 20], 'the test timeout is shorter' => [60, 33]]);
+
+it('records the red baseline with the test timeout of the task', function () {
+    $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $task->update(['context_snapshot' => ['settings_overrides' => ['loop' => ['test_timeout_seconds' => 15]]]]);
+    $this->received = [];
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturnUsing(recordsSettings('red', passedPest()));
+
+    app(RecordRedBaseline::class)->check($task);
+
+    expect($this->received['red'])->toEqual([new RunSettings('ollama', 'application-model', 180, 15, 3)]);
 });

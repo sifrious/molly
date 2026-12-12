@@ -31,7 +31,7 @@ it('rejects inconsistent suite totals even when testcase counts match the outer 
         return Process::result();
     });
 
-    $result = app(VerifyChanges::class)->handle($this->evidenceWorkspace, 'tests/ExampleTest.php', $this->evidenceWorkspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->evidenceWorkspace, 'tests/ExampleTest.php', $this->evidenceWorkspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'junit_invalid']);
 })->with([
@@ -50,7 +50,7 @@ it('rejects a fresh JUnit path that links to evidence from an earlier run', func
         return Process::result();
     });
 
-    $result = app(VerifyChanges::class)->handle($this->evidenceWorkspace, 'tests/ExampleTest.php', $this->evidenceWorkspace.'/evidence');
+    $result = app(VerifyChanges::class)->handle($this->evidenceWorkspace, 'tests/ExampleTest.php', $this->evidenceWorkspace.'/evidence', runSettings());
 
     expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'junit_invalid'])
         ->and(file_get_contents($old))->toBe($xml);

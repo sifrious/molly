@@ -8,6 +8,7 @@ use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Seams\SeamSteps;
 use Sifrious\Molly\Seams\StepHandler;
 use Sifrious\Molly\Seams\StepResult;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\VerificationState;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
@@ -31,7 +32,8 @@ final class VerifySeamBehavior implements StepHandler
         if ($phase === 'pre' && $candidate !== $snapshot['baseline']) {
             throw new SeamError('STALE_EVIDENCE', 'PRE must run before production changes, on the recorded baseline.', $revision->id);
         }
-        $result = $this->verify->handle($workspace, $preview['path'], $evidenceDirectory.'/candidate');
+        $settings = RunSettings::fromEffectiveConfig($attempt->effective_config);
+        $result = $this->verify->handle($workspace, $preview['path'], $evidenceDirectory.'/candidate', $settings);
         $expected = ['phase' => $phase, 'case_ids' => $preview['cases']];
         $observed = ['verification' => $result, 'candidate' => $candidate];
         if ($phase === 'post') {
@@ -68,7 +70,7 @@ final class VerifySeamBehavior implements StepHandler
         }
         try {
             Directory::replaceFile($workspace.'/'.$probe, $preview['baseline_contents'], 'EVENT_PERSIST_FAILED');
-            $observed['baseline_probe'] = $this->verify->handle($workspace, $probe, $evidenceDirectory.'/baseline');
+            $observed['baseline_probe'] = $this->verify->handle($workspace, $probe, $evidenceDirectory.'/baseline', $settings);
         } finally {
             if (is_file($workspace.'/'.$probe) && ! unlink($workspace.'/'.$probe)) {
                 throw new SeamError('CLEANUP_FAILED', 'Remove the temporary baseline probe before retrying.', $probe);

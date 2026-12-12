@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Seams\WorkspaceEvidence;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 use Sifrious\Molly\Verification\VerificationState;
 use Sifrious\Molly\Workspace;
@@ -19,7 +20,7 @@ final class DetectFalseGreen implements FalseGreenVerifier
     public function __construct(private VerifyChanges $verify) {}
 
     /** Run a reviewed literal mutation in a disposable application copy. */
-    public function targeted(string $workspace, string $testPath, array $control, string $evidenceDirectory): array
+    public function targeted(string $workspace, string $testPath, array $control, string $evidenceDirectory, RunSettings $settings): array
     {
         $snapshot = app(WorkspaceEvidence::class)->capture($workspace);
         $copy = sys_get_temp_dir().'/molly-seam-control-'.bin2hex(random_bytes(12));
@@ -52,7 +53,7 @@ final class DetectFalseGreen implements FalseGreenVerifier
             foreach (['bootstrap/cache', 'storage/framework/cache', 'storage/framework/sessions', 'storage/framework/views', 'storage/logs'] as $directory) {
                 Directory::ensure($copy.'/'.$directory, 0700);
             }
-            $clean = $this->verify->handle($copy, $testPath, $evidenceDirectory.'/control-clean');
+            $clean = $this->verify->handle($copy, $testPath, $evidenceDirectory.'/control-clean', $settings);
             $result['clean_copy'] = $clean;
             if (($clean['status'] ?? null) !== 'passed') {
                 $result['state'] = 'REVIEW_REQUIRED';
@@ -64,7 +65,7 @@ final class DetectFalseGreen implements FalseGreenVerifier
                     throw new \RuntimeException('NEGATIVE_CONTROL_INCONCLUSIVE: The reviewed mutation must match exactly once in '.$control['path'].'.');
                 }
                 Directory::replaceFile($absolute, str_replace($control['find'], $control['replace'], $before), 'NEGATIVE_CONTROL_INCONCLUSIVE');
-                $mutated = $this->verify->handle($copy, $testPath, $evidenceDirectory.'/control-mutated');
+                $mutated = $this->verify->handle($copy, $testPath, $evidenceDirectory.'/control-mutated', $settings);
                 $classification = app(RecordRedBaseline::class)->classify($mutated, $copy, $testPath);
                 $targeted = array_filter($mutated['failing_tests'] ?? [], fn (array $failure): bool => ($failure['kind'] ?? null) === 'failure'
                     && str_contains($failure['name'] ?? '', 'seam '.$control['case_id'].':'));
@@ -88,7 +89,7 @@ final class DetectFalseGreen implements FalseGreenVerifier
         return [...$result, 'cleaned_up' => true, 'candidate_tree_digest' => $snapshot['tree_digest']];
     }
 
-    public function handle(string $workspace, string $testPath, array $mutablePaths, string $evidenceDirectory): array
+    public function handle(string $workspace, string $testPath, array $mutablePaths, string $evidenceDirectory, RunSettings $settings): array
     {
         $budgets = [
             'max_mutations' => $this->maxMutations(),
@@ -125,6 +126,7 @@ final class DetectFalseGreen implements FalseGreenVerifier
 
         $started = hrtime(true);
         $deadline = $started + ($budgets['timeout_seconds'] * 1_000_000_000);
+        $probeSettings = $settings->withTestTimeoutAtMost($budgets['timeout_seconds']);
         $originals = [];
         $probes = [];
 
@@ -155,10 +157,8 @@ final class DetectFalseGreen implements FalseGreenVerifier
                 $probeEvidence = rtrim($evidenceDirectory, '/').'/false-green-'.$budgets['mutations_attempted'];
                 Directory::ensure($probeEvidence, 0700);
 
-                $previousTimeout = config('molly.test_timeout');
-                config(['molly.test_timeout' => min((int) $previousTimeout, $budgets['timeout_seconds'])]);
                 try {
-                    $result = $this->verify->handle($workspace, $testPath, $probeEvidence);
+                    $result = $this->verify->handle($workspace, $testPath, $probeEvidence, $probeSettings);
                 } catch (Throwable $exception) {
                     $this->restore($originals);
                     $originals = [];
@@ -179,7 +179,6 @@ final class DetectFalseGreen implements FalseGreenVerifier
                         'False-green probe errored: '.$exception->getMessage(),
                     );
                 } finally {
-                    config(['molly.test_timeout' => $previousTimeout]);
                     File::put($absolute, $before);
                     unset($originals[$absolute]);
                 }
