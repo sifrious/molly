@@ -41,7 +41,7 @@ it('uses isolated tool-free Amp settings and validates the returned proposal', f
 
         return Process::result(output: ampSuccess(['summary' => 'Fix greeting.', 'files' => [['path' => 'app/Hello.php', 'content' => '<?php']]]));
     });
-    $result = app(GenerateChanges::class)->handle('Fix greeting.', ['app/Hello.php' => null], 'tests/Hello.php', ['failure' => 'wrong greeting']);
+    $result = app(GenerateChanges::class)->handle('Fix greeting.', ['app/Hello.php' => null], 'tests/Hello.php', runSettings(), ['failure' => 'wrong greeting']);
     expect($result['files'][0]['path'])->toBe('app/Hello.php')->and(is_dir($directory))->toBeFalse();
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
     Http::assertNothingSent();
@@ -88,7 +88,7 @@ it('uses assistant JSON only after an explicit successful terminal result', func
 it('keeps generation path validation after Amp succeeds', function () {
     config(['molly.agent' => 'amp']);
     Process::fake(fn () => Process::result(output: ampSuccess(['summary' => 'Escape.', 'files' => [['path' => '../outside.php', 'content' => '<?php']]])));
-    expect(fn () => app(GenerateChanges::class)->handle('Fix.', ['tests/Hello.php' => null], 'tests/Hello.php'))->toThrow(RuntimeException::class, 'GENERATION_INVALID');
+    expect(fn () => app(GenerateChanges::class)->handle('Fix.', ['tests/Hello.php' => null], 'tests/Hello.php', runSettings()))->toThrow(RuntimeException::class, 'GENERATION_INVALID');
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 
@@ -146,7 +146,7 @@ it('records Amp provenance without claiming an Ollama model on a blocked run', f
         File::put($directory.'/app/Hello.php', '<?php');
         writeProtectedTest($directory, 'tests/Hello.php');
         commitGitWorkspace($directory);
-        $run = app(RunTask::class)->handle('Return Hello.', $directory, ['app/Hello.php'], 'tests/Hello.php');
+        $run = app(RunTask::class)->handle('Return Hello.', $directory, ['app/Hello.php'], 'tests/Hello.php', runSettings());
         expect($run->status)->toBe('failed')->and($run->report['provider'])->toBe('amp')
             ->and($run->report['model'])->toBeNull()->and($run->report['error'])->toStartWith('AMP_FAILED:')
             ->and($run->report['complexity_before']['status'])->toBe('unavailable');

@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Contracts\Process\InvokedProcess;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 class EvaluateChanges
@@ -18,20 +19,20 @@ class EvaluateChanges
      * @param  string  $target  Where the checks run: local, or the ID of the Orb that runs the attempt.
      * @return array{verification: array, review: array, branches: list<array>, mode: string}
      */
-    public function handle(string $prompt, string $workspace, array $before, array $after, string $testPath, string $evidenceDirectory, ?Closure $shouldStop = null, ?string $workspaceLease = null, ?Closure $recordBranches = null, string $target = 'local'): array
+    public function handle(string $prompt, string $workspace, array $before, array $after, string $testPath, string $evidenceDirectory, RunSettings $settings, ?Closure $shouldStop = null, ?string $workspaceLease = null, ?Closure $recordBranches = null, string $target = 'local'): array
     {
         $attempt = bin2hex(random_bytes(16));
         $branches = $processes = $inputs = $results = [];
         foreach (['verification', 'review'] as $kind) {
             $id = $kind.'-'.bin2hex(random_bytes(12));
-            $branches[$kind] = ['kind' => $kind, 'branch_id' => $id, 'attempt_id' => $attempt, 'execution_target' => $target, 'provider' => $kind === 'review' ? config('molly.agent', 'ollama') : null, 'model' => $kind === 'review' && config('molly.agent', 'ollama') === 'ollama' ? config('molly.model') : null, 'started_at' => now()->toISOString(), 'finished_at' => null, 'status' => 'running', 'result_ref' => $evidenceDirectory.'/'.$id.'.json', 'failure_classification' => null];
+            $branches[$kind] = ['kind' => $kind, 'branch_id' => $id, 'attempt_id' => $attempt, 'execution_target' => $target, 'provider' => $kind === 'review' ? $settings->agent : null, 'model' => $kind === 'review' ? $settings->model : null, 'started_at' => now()->toISOString(), 'finished_at' => null, 'status' => 'running', 'result_ref' => $evidenceDirectory.'/'.$id.'.json', 'failure_classification' => null];
             $inputs[$kind] = $evidenceDirectory.'/'.$id.'-input.json';
             try {
-                $this->writeInput($inputs[$kind], [...$branches[$kind], 'prompt' => $prompt, 'workspace' => $workspace, 'workspace_lease' => $workspaceLease, 'before' => $before, 'after' => $after, 'test_path' => $testPath, 'evidence_directory' => $evidenceDirectory, 'config' => $this->settings()]);
+                $this->writeInput($inputs[$kind], [...$branches[$kind], 'prompt' => $prompt, 'workspace' => $workspace, 'workspace_lease' => $workspaceLease, 'before' => $before, 'after' => $after, 'test_path' => $testPath, 'evidence_directory' => $evidenceDirectory, 'settings' => $settings->toArray(), 'config' => $this->childConfig()]);
                 $processes[$kind] = Process::path(base_path())->forever()->start([PHP_BINARY, base_path('artisan'), 'molly:check', $inputs[$kind], $branches[$kind]['result_ref'], '--no-interaction']);
                 $branches[$kind]['group_marker'] = $branches[$kind]['result_ref'].'.group';
                 $branches[$kind]['pid'] = $processes[$kind]->id();
-                $branches[$kind]['deadline'] = microtime(true) + $this->timeout($kind);
+                $branches[$kind]['deadline'] = microtime(true) + $this->timeout($kind, $settings);
             } catch (Throwable $exception) {
                 $this->fail($branches[$kind], $results[$kind], 'branch_start_failed', $exception->getMessage());
             }
@@ -64,7 +65,7 @@ class EvaluateChanges
     }
 
     /** @return array<string, mixed> */
-    private function settings(): array
+    private function childConfig(): array
     {
         return [
             'molly.agent' => config('molly.agent', 'ollama'),
@@ -76,9 +77,9 @@ class EvaluateChanges
         ];
     }
 
-    private function timeout(string $kind): int
+    private function timeout(string $kind, RunSettings $settings): int
     {
-        return max(1, min(3600, (int) config($kind === 'review' ? 'molly.timeout' : 'molly.test_timeout', 120))) + 10;
+        return max(1, min(3600, (int) ($kind === 'review' ? $settings->timeoutSeconds : $settings->testTimeoutSeconds))) + 10;
     }
 
     /** @param array<string, mixed> $input */

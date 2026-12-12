@@ -13,6 +13,7 @@ use Sifrious\Molly\Actions\StopTask;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
 beforeEach(function () {
@@ -213,7 +214,7 @@ it('keeps the task claim locked before workspace execution and through finalizat
     $task = createMollyRecord();
     $executor = Mockery::mock(RunTask::class);
     $executor->shouldReceive('refuseUnready')->andReturn([[], null]);
-    $executor->shouldReceive('handle')->once()->andReturnUsing(function (string $prompt, string $workspace, array $paths, string $testPath, ?Closure $progress, string $taskId, Closure $shouldStop) use ($task, $beforeExecution): Run {
+    $executor->shouldReceive('handle')->once()->andReturnUsing(function (string $prompt, string $workspace, array $paths, string $testPath, RunSettings $settings, ?Closure $progress, string $taskId, Closure $shouldStop) use ($task, $beforeExecution): Run {
         $run = null;
         if (! $beforeExecution) {
             $run = $task->runs()->create(['prompt' => $prompt, 'workspace' => $workspace, 'status' => 'completed', 'report' => ['summary' => 'Finished the edit.']]);

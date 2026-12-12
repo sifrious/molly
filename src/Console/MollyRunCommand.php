@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
 use InvalidArgumentException;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Models\Run;
 use Throwable;
@@ -20,7 +21,7 @@ class MollyRunCommand extends Command
 
     protected $description = 'Make a bounded local change and report tests and complexity';
 
-    public function handle(RunTask $action, RunReport $report): int
+    public function handle(RunTask $action, RunReport $report, ResolveEffectiveRunConfig $settings): int
     {
         $json = (bool) $this->option('json');
         try {
@@ -40,7 +41,7 @@ class MollyRunCommand extends Command
                 intro('Molly');
                 note('Molly will check tests and review unnecessary complexity before completing the task.');
             }
-            $run = $this->offeringChoices(fn (): Run => $action->handle($prompt, $workspace, $this->option('file'), trim((string) $this->option('test')), $json ? null : fn (string $message) => note($message)));
+            $run = $this->offeringChoices(fn (): Run => $action->handle($prompt, $workspace, $this->option('file'), trim((string) $this->option('test')), $settings->handle(), $json ? null : fn (string $message) => note($message)));
             if ($json) {
                 $this->writeJson(['id' => $run->id, 'status' => $run->status, 'report' => $run->report]);
             } else {

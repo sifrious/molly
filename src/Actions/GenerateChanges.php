@@ -7,6 +7,7 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\PestTestAuthoring;
 
 class GenerateChanges
@@ -27,7 +28,7 @@ class GenerateChanges
      * @param  array<string, string|null>|null  $livewire  the workspace's Livewire layout, from LivewireLayout::toArray()
      * @return array{summary: string, files: list<array{path: string, content: string}>}
      */
-    public function handle(string $prompt, array $files, string $testPath, ?array $previousAttempt = null, bool $allowTestEdits = false, ?string $testDigest = null, array $readOnlyFiles = [], ?array $livewire = null): array
+    public function handle(string $prompt, array $files, string $testPath, RunSettings $settings, ?array $previousAttempt = null, bool $allowTestEdits = false, ?string $testDigest = null, array $readOnlyFiles = [], ?array $livewire = null): array
     {
         $input = json_encode([
             'task' => $prompt,
@@ -43,7 +44,7 @@ class GenerateChanges
         ], JSON_THROW_ON_ERROR);
 
         return $this->validateProposal(
-            $this->acquireProposal($input),
+            $this->acquireProposal($input, $settings),
             $files,
             $testPath,
             $allowTestEdits,
@@ -56,14 +57,14 @@ class GenerateChanges
      *
      * @return array<string, mixed>
      */
-    private function acquireProposal(string $input): array
+    private function acquireProposal(string $input, RunSettings $settings): array
     {
-        if (config('molly.agent', 'ollama') === 'amp') {
-            return $this->amp->prompt(ChangeWriter::make(), $input);
+        if ($settings->agent === 'amp') {
+            return $this->amp->prompt(ChangeWriter::make(), $input, $settings);
         }
 
-        if (config('molly.agent', 'ollama') === 'ollama') {
-            return $this->ollama->prompt(ChangeWriter::make(), $input);
+        if ($settings->agent === 'ollama') {
+            return $this->ollama->prompt(ChangeWriter::make(), $input, $settings);
         }
 
         throw new RuntimeException('AGENT_INVALID: Choose amp or ollama for molly.agent.');

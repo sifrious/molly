@@ -12,6 +12,7 @@ use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\BindWorkspaceReference;
@@ -51,25 +52,17 @@ class RunTask
      * @param  Closure|null  $prepared  Runs once the preconditions pass and the run is saved.
      * @param  array<string, mixed>|null  $executionTarget  The Orb evidence when the run executes on an Orb.
      */
-    public function handle(string $prompt, string $workspace, array $paths, string $testPath, ?Closure $progress = null, ?string $taskId = null, ?Closure $shouldStop = null, ?array $previousAttempt = null, ?Closure $heartbeat = null, ?Closure $prepared = null, ?array $executionTarget = null): Run
+    public function handle(string $prompt, string $workspace, array $paths, string $testPath, RunSettings $settings, ?Closure $progress = null, ?string $taskId = null, ?Closure $shouldStop = null, ?array $previousAttempt = null, ?Closure $heartbeat = null, ?Closure $prepared = null, ?array $executionTarget = null): Run
     {
         $files = new Workspace($workspace);
         $task = $taskId === null ? null : Task::find($taskId);
         [$paths, $testDigest] = $this->refuseUnready($prompt, $files, $paths, $testPath, $task);
         $allowTestEdits = (bool) ($task?->allow_test_edits);
 
-        return $files->exclusively(function (string $workspaceLease) use ($files, $paths, $prompt, $testPath, $progress, $taskId, $shouldStop, $previousAttempt, $allowTestEdits, $testDigest, $heartbeat, $prepared, $executionTarget): Run {
+        return $files->exclusively(function (string $workspaceLease) use ($files, $paths, $prompt, $testPath, $settings, $progress, $taskId, $shouldStop, $previousAttempt, $allowTestEdits, $testDigest, $heartbeat, $prepared, $executionTarget): Run {
             $before = $files->read($paths);
             // Refresh the task once under the lease; outer load stays for safe pre-lease digest/path prep.
             $taskRow = $taskId === null ? null : Task::find($taskId);
-            $overrides = is_array($taskRow?->context_snapshot['settings_overrides'] ?? null)
-                ? $taskRow->context_snapshot['settings_overrides']
-                : [];
-            if (is_array($executionTarget['orb'] ?? null)) {
-                // The snapshot records the runtime and model the Orb supplies, not the global settings.
-                $overrides = [...$overrides, 'agent' => $executionTarget['orb']['runtime'], 'model' => $executionTarget['orb']['model']];
-            }
-            $effectiveConfig = $this->resolveEffectiveRunConfig->handle($overrides);
             $identity = $this->runIdentity($taskRow, $files->path);
             if ($executionTarget !== null) {
                 $executionTarget = [...$executionTarget, 'starting_revision' => $identity['base_sha'], 'started_at' => now()->toIso8601String()];
@@ -89,9 +82,9 @@ class RunTask
                 'bloom_workspace_id' => $identity['bloom_workspace_id'],
                 'identity_status' => $identity['identity_status'],
                 'status' => 'running',
-                'effective_config' => $effectiveConfig,
+                'effective_config' => $this->resolveEffectiveRunConfig->document($settings),
                 'report' => [
-                    ...$this->initialReport($files, $before, $paths, $testPath, $testDigest, $allowTestEdits, $taskRow),
+                    ...$this->initialReport($files, $before, $paths, $testPath, $testDigest, $allowTestEdits, $taskRow, $settings),
                     ...($executionTarget === null ? [] : ['execution_target' => $executionTarget]),
                 ],
             ]);
@@ -99,7 +92,7 @@ class RunTask
                 $prepared($run);
             }
 
-            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat);
+            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat, $settings);
         });
     }
 
@@ -139,7 +132,7 @@ class RunTask
     }
 
     /** @param array<string, ?string> $before */
-    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat): Run
+    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat, RunSettings $settings): Run
     {
         $report = $run->report;
         $evidence = storage_path('molly/'.$run->id);
@@ -158,12 +151,12 @@ class RunTask
 
             $this->record($workspace->path, LifecycleEventType::DispatchRequested, $taskId, $run->id, $this->dispatchPayload($report));
             $this->record($workspace->path, LifecycleEventType::AgentStarted, $taskId, $run->id);
-            $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.(config('molly.agent', 'ollama') === 'amp' ? 'Amp' : 'Ollama'));
+            $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.($settings->agent === 'amp' ? 'Amp' : 'Ollama'));
             $generationStarted = hrtime(true);
             try {
-                $proposal = $this->generate->handle($run->prompt, $before, $testPath, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray());
+                $proposal = $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray());
             } finally {
-                $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000));
+                $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000), $settings);
                 $run->update(['report' => $report]);
             }
             $this->record($workspace->path, LifecycleEventType::ProposalReceived, $taskId, $run->id);
@@ -195,7 +188,7 @@ class RunTask
             if (config('molly.parallel_checks', true)) {
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Running Pest and Tarpit review in parallel');
                 $report['mode'] = 'parallel';
-                $results = $this->evaluate->handle($run->prompt, $workspace->path, $before, $after, $testPath, $evidence, $shouldStop, $workspaceLease, function (array $branches) use ($run, &$report): void {
+                $results = $this->evaluate->handle($run->prompt, $workspace->path, $before, $after, $testPath, $evidence, $settings, $shouldStop, $workspaceLease, function (array $branches) use ($run, &$report): void {
                     $report['branches'] = $branches;
                     $run->update(['report' => $report]);
                 }, $report['execution_target']['target_id'] ?? 'local');
@@ -205,11 +198,11 @@ class RunTask
             } else {
                 $report['mode'] = 'serial';
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Running the required Pest tests');
-                $report['verification'] = $this->verify->handle($workspace->path, $testPath, $evidence);
+                $report['verification'] = $this->verify->handle($workspace->path, $testPath, $evidence, $settings);
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = $this->review->handle($run->prompt, $before, $after);
+                $report['review'] = $this->review->handle($run->prompt, $before, $after, $settings);
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);
@@ -233,6 +226,7 @@ class RunTask
                     $testPath,
                     array_keys($before),
                     $evidence.'/false-green',
+                    $settings,
                 );
                 if ($workspace->read(array_keys($before)) !== $after) {
                     throw new RuntimeException('WORKSPACE_CHANGED: False-green probes left the workspace dirty.');
@@ -586,7 +580,7 @@ class RunTask
      * @param  list<string>  $paths
      * @return array<string, mixed>
      */
-    private function initialReport(Workspace $files, array $before, array $paths, string $testPath, ?string $testDigest, bool $allowTestEdits, ?Task $taskRow): array
+    private function initialReport(Workspace $files, array $before, array $paths, string $testPath, ?string $testDigest, bool $allowTestEdits, ?Task $taskRow, RunSettings $settings): array
     {
         return [
             'scope' => $paths,
@@ -596,8 +590,8 @@ class RunTask
                 'writable' => $allowTestEdits,
             ],
             'red_baseline' => $taskRow?->source['test_lock']['red_baseline'] ?? null,
-            'provider' => config('molly.agent', 'ollama'),
-            'model' => config('molly.agent', 'ollama') === 'ollama' ? config('molly.model') : null,
+            'provider' => $settings->agent,
+            'model' => $settings->model,
             'snapshots' => [
                 'task_creation' => $taskRow?->context_snapshot,
                 'before' => $this->withPreview($files, $before, 'before'),

@@ -147,7 +147,7 @@ it('retains task context and run snapshots when later workspace edits occur', fu
     snapshotChecks();
     $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
 
-    $run = app(RunTask::class)->handle($task->prompt, $task->workspace, $task->paths, $task->test_path, taskId: $task->id);
+    $run = app(RunTask::class)->handle($task->prompt, $task->workspace, $task->paths, $task->test_path, runSettings(), taskId: $task->id);
     $report = $run->report;
     File::put($this->workspace.'/resources/views/components/status.blade.php', '<p>Changed after the run</p>');
 
@@ -177,7 +177,7 @@ it('runs older tasks without inventing a task creation snapshot', function () {
     snapshotChecks();
     $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
 
-    $run = app(RunTask::class)->handle($task->prompt, $task->workspace, $task->paths, $task->test_path, taskId: $task->id);
+    $run = app(RunTask::class)->handle($task->prompt, $task->workspace, $task->paths, $task->test_path, runSettings(), taskId: $task->id);
 
     expect($run->status)->toBe('completed')
         ->and($task->fresh()->context_snapshot)->toBeNull()
@@ -200,7 +200,7 @@ it('reports unchanged selected components when a non-component file changes', fu
     snapshotChecks();
     $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
 
-    $run = app(RunTask::class)->handle('Keep the status component.', $this->workspace, ['resources/views/components/status.blade.php', 'app/Status.php'], 'tests/StatusTest.php');
+    $run = app(RunTask::class)->handle('Keep the status component.', $this->workspace, ['resources/views/components/status.blade.php', 'app/Status.php'], 'tests/StatusTest.php', runSettings());
 
     expect($run->status)->toBe('completed')
         ->and($run->report['components']['changes'])->toHaveCount(1)
@@ -231,7 +231,7 @@ it('reports unknown final components when the final workspace capture fails', fu
         return ['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true];
     });
 
-    $run = app(RunTask::class)->handle('Show the completed state.', $this->workspace, ['resources/views/components/status.blade.php'], 'tests/StatusTest.php');
+    $run = app(RunTask::class)->handle('Show the completed state.', $this->workspace, ['resources/views/components/status.blade.php'], 'tests/StatusTest.php', runSettings());
 
     expect($run->status)->toBe('failed')
         ->and($run->report['snapshots']['before']['status'])->toBe('captured')

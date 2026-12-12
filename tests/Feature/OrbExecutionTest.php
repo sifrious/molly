@@ -108,7 +108,7 @@ it('runs two queued tasks at the same time on two Orbs, each in its own worktree
             ->and(file_get_contents($target['diff']['path']))->toContain('+return true;')
             ->and($run['report']['model'])->toBe($state['orbs'][$orb]['model'])
             ->and($run['report']['model_identity']['model'])->toBe($state['orbs'][$orb]['model'])
-            ->and(json_decode($run['effective_config'], true)['config']['model'])->toBe($state['orbs'][$orb]['model'])
+            ->and(json_decode($run['effective_config'], true)['config']['runtime'])->toBe(['agent' => 'ollama', 'model' => $state['orbs'][$orb]['model']])
             ->and(array_column($run['report']['branches'], 'execution_target'))->toBe([$state['orbs'][$orb]['id'], $state['orbs'][$orb]['id']])
             ->and(array_column($run['report']['branches'], 'model', 'kind')['review'])->toBe($state['orbs'][$orb]['model'])
             ->and(file_get_contents($orbs.'/'.$task.'/app/Flag.php'))->toBe("<?php\nreturn true;\n");

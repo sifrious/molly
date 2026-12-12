@@ -47,7 +47,7 @@ it('requires both parallel branches and their evidence before completing a run',
     $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
 
     try {
-        $run = app(RunTask::class)->handle('Return Hello.', $workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+        $run = app(RunTask::class)->handle('Return Hello.', $workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
 
         expect($run->status)->toBe($expectedStatus)
             ->and($run->report['mode'])->toBe('parallel')

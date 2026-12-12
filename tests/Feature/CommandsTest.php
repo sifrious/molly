@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Settings\RunSettings;
 use Symfony\Component\Process\Process;
 
 it('requires a prompt for unattended execution and emits only JSON', function (): void {
@@ -35,7 +36,7 @@ it('returns the complete run report with the correct exit code', function (strin
     $run = new Run;
     $run->forceFill(['id' => 'run-1', 'status' => $status, 'report' => ['summary' => 'Updated the greeting.', 'review' => ['findings' => []]]]);
     $action = Mockery::mock(RunTask::class);
-    $action->shouldReceive('handle')->once()->with('Fix the greeting', '/tmp/molly-workspace', ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', null)->andReturn($run);
+    $action->shouldReceive('handle')->once()->with('Fix the greeting', '/tmp/molly-workspace', ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', Mockery::on(fn (mixed $settings): bool => $settings == runSettings()), null)->andReturn($run);
     $this->app->instance(RunTask::class, $action);
 
     $actual = Artisan::call('molly:run', ['prompt' => 'Fix the greeting', '--workspace' => '/tmp/molly-workspace', '--file' => ['app/Greeting.php'], '--test' => 'tests/Feature/GreetingTest.php', '--json' => true]);
@@ -193,7 +194,7 @@ it('asks for a missing prompt before running an interactive task', function (): 
     $run = new Run;
     $run->forceFill(['id' => 'interactive-run', 'status' => 'completed', 'report' => []]);
     $action = Mockery::mock(RunTask::class);
-    $action->shouldReceive('handle')->once()->with('Fix the greeting', Mockery::type('string'), ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', Mockery::type(Closure::class))->andReturn($run);
+    $action->shouldReceive('handle')->once()->with('Fix the greeting', Mockery::type('string'), ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', Mockery::type(RunSettings::class), Mockery::type(Closure::class))->andReturn($run);
     $this->app->instance(RunTask::class, $action);
 
     $this->artisan('molly:run', ['--file' => ['app/Greeting.php'], '--test' => 'tests/Feature/GreetingTest.php'])

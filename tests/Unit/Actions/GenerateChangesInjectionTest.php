@@ -32,5 +32,5 @@ it('keeps provider acquisition separate from proposal validation', function () {
 
     $handle = file_get_contents(dirname(__DIR__, 3).'/src/Actions/GenerateChanges.php');
     expect($handle)->toContain('return $this->validateProposal(')
-        ->and($handle)->toContain('$this->acquireProposal($input)');
+        ->and($handle)->toContain('$this->acquireProposal($input, $settings)');
 });
