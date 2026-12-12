@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Knowledge;
 
 use Illuminate\Support\Facades\File;
 use RuntimeException;
+use Sifrious\Molly\Settings\MollyHome;
 use Sifrious\Molly\Workspace\Directory;
 
 /**
@@ -22,16 +23,7 @@ final class GraphCache
 
     public function root(): string
     {
-        if ($this->root !== null) {
-            return $this->root;
-        }
-
-        $env = getenv('MOLLY_HOME');
-        $home = (is_string($env) && $env !== '')
-            ? rtrim(str_replace('\\', '/', $env), '/')
-            : rtrim(str_replace('\\', '/', getenv('HOME') ?: sys_get_temp_dir()), '/').'/.molly';
-
-        return $home.'/graph-cache';
+        return $this->root ?? MollyHome::path().'/graph-cache';
     }
 
     public function path(string $namespace, string $package, string $exactVersion): string

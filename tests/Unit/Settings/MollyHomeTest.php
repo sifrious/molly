@@ -1,5 +1,6 @@
 <?php
 
+use Sifrious\Molly\Knowledge\GraphCache;
 use Sifrious\Molly\Settings\MollyHome;
 
 /** Set or unset environment variables for one test, and put the previous values back afterwards. */
@@ -39,4 +40,31 @@ it('reads the environment of this process', function () {
     withHomeEnvironment(['MOLLY_HOME' => false, 'HOME' => '/Users/ada'], fn () => expect(MollyHome::path())->toBe('/Users/ada/.molly'));
     withHomeEnvironment(['MOLLY_HOME' => false, 'HOME' => false, 'USERPROFILE' => '/profiles/ada'], fn () => expect(MollyHome::path())->toBe('/profiles/ada/.molly'));
     withHomeEnvironment(['MOLLY_HOME' => false, 'HOME' => false, 'USERPROFILE' => false], fn () => expect(MollyHome::path())->toBe(rtrim(str_replace('\\', '/', sys_get_temp_dir()), '/').'/.molly'));
+});
+
+it('finds the Molly home through the one rule', function (string $file) {
+    $source = file_get_contents(dirname(__DIR__, 3).'/'.$file);
+
+    expect($source)->toContain('MollyHome::path()')->not->toContain('getenv(');
+})->with([
+    'src/Settings/SettingsStore.php',
+    'src/Projects/ProjectRegistry.php',
+    'src/Knowledge/GraphCache.php',
+    'src/Actions/VerifyMolly.php',
+]);
+
+it('keeps the GraphCache in the Molly home when only USERPROFILE names a home', function () {
+    withHomeEnvironment(['MOLLY_HOME' => false, 'HOME' => false, 'USERPROFILE' => '/profiles/ada'], fn () => expect((new GraphCache)->root())->toBe('/profiles/ada/.molly/graph-cache'));
+});
+
+it('reads MOLLY_HOME in one class', function () {
+    $source = dirname(__DIR__, 3).'/src';
+    $readers = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if (preg_match('/(getenv|env)\(\s*[\'"]MOLLY_HOME/', file_get_contents($file->getPathname())) === 1) {
+            $readers[] = substr($file->getPathname(), strlen($source) + 1);
+        }
+    }
+
+    expect($readers)->toBe(['Settings/MollyHome.php']);
 });
