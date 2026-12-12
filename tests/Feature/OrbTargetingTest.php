@@ -1,10 +1,7 @@
 <?php
 
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -20,92 +17,19 @@ use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Mcp\MollyTask;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
-use Symfony\Component\Process\Process;
+
+require_once __DIR__.'/../Support/OrbFixtures.php';
 
 /*
  * Registering, listing, checking, revoking, and placing local Orbs, in one process. Each test
  * builds a committed Laravel-shaped repository, an approved worktree root beside it, and one
- * linked worktree per task. OrbExecutionTest runs the same rules with real queue workers.
+ * linked worktree per task. OrbReservationTest covers who holds an Orb, and OrbExecutionTest runs
+ * the same rules with real queue workers.
  */
 
-/**
- * Make the fake Ollama list these models from now on, as a running Ollama would, or refuse
- * every connection when $models is null.
- *
- * @param  list<string>|null  $models
- */
-function fakeOrbOllama(?array $models = ['gpt-oss:120b-code', 'gpt-oss:20b']): void
-{
-    test()->ollamaModels = $models;
-}
+beforeEach(fn () => prepareOrbTargeting());
 
-/** Add a linked worktree of the test repository under the approved root and return its canonical path. */
-function orbTargetingWorktree(string $name, ?string $repository = null): string
-{
-    $repository ??= test()->repository;
-    (new Process(['git', '-C', $repository, 'worktree', 'add', '--quiet', '-b', 'orb-'.$name.'-'.bin2hex(random_bytes(3)), test()->orbs.'/'.$name]))->mustRun();
-
-    return realpath(test()->orbs.'/'.$name);
-}
-
-/** Save the documented ready task in a workspace and return it. */
-function orbTargetingTask(string $workspace, string $name, string $prompt = 'Add GET /ready returning exactly {"ready":true}. Preserve existing routes.'): Task
-{
-    [$exit, $saved] = mollyJson('molly:create', [
-        'prompt' => $prompt,
-        '--workspace' => $workspace,
-        '--name' => $name,
-        '--test' => 'tests/Feature/ReadyTest.php',
-        '--file' => ['routes/web.php'],
-    ]);
-    expect($exit)->toBe(0, json_encode($saved));
-
-    return Task::findOrFail($saved['id']);
-}
-
-/** @return array<string, mixed> the registered Orb as molly:orb-register --json reports it */
-function registerOrb(string $name, string $model, array $options = []): array
-{
-    [$exit, $result] = mollyJson('molly:orb-register', ['name' => $name, '--model' => $model, '--repository' => test()->repository, '--worktree-root' => test()->orbs, ...$options]);
-    expect($exit)->toBe(0, json_encode($result));
-
-    return $result['orb'];
-}
-
-function placeOnOrb(Task $task, ?string $orb, ?string $model = null, ?string $runtime = null)
-{
-    return app(SelectExecutionTarget::class)->handle(ExecutionTargetRequest::orb($orb, $runtime, $model), $task->fresh());
-}
-
-beforeEach(function (): void {
-    config(['ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434']]);
-    fakeOrbOllama();
-    Http::fake(function (Request $request) {
-        if (! str_starts_with($request->url(), 'http://127.0.0.1:11434/api/')) {
-            return null;
-        }
-        if ($this->ollamaModels === null) {
-            throw new ConnectionException('Connection refused');
-        }
-
-        return str_ends_with($request->url(), '/api/version')
-            ? Http::response(['version' => '0.12.3'])
-            : Http::response(['models' => array_map(fn (string $model): array => ['name' => $model, 'model' => $model, 'digest' => hash('sha256', $model)], $this->ollamaModels)]);
-    });
-    $repository = laravelShapedWorkspace();
-    File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $repository.'/tests/Feature/ReadyTest.php');
-    commitGitWorkspace($repository, 'Add the ready test');
-    File::ensureDirectoryExists($repository.'-orbs');
-    $this->repository = realpath($repository);
-    $this->orbs = realpath($repository.'-orbs');
-    $this->cleanup = [$repository, $repository.'-orbs'];
-});
-
-afterEach(function (): void {
-    foreach ($this->cleanup as $path) {
-        is_link($path) ? unlink($path) : File::deleteDirectory($path);
-    }
-});
+afterEach(fn () => removeOrbTargeting());
 
 it('registers two named Orbs that list as healthy with capabilities, repository authority, and no task', function (): void {
     $big = registerOrb('big', 'gpt-oss:120b-code');
@@ -489,7 +413,7 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
         ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($target['diff']['sha256'])
         ->and($events[array_search('dispatch_requested', $types, true)]['payload'])->toMatchArray(['target' => 'orb', 'orb_id' => $big['id'], 'orb_name' => 'big', 'runtime' => 'ollama', 'model' => 'gpt-oss:120b-code', 'worktree' => $worktree])
         ->and($events[array_search('verification_finished', $types, true)]['payload']['execution_target'])->toMatchArray(['orb_id' => $big['id'], 'result' => 'completed'])
-        ->and(Orb::findOrFail($big['id'])->current_task_id)->toBeNull()
+        ->and(Orb::findOrFail($big['id'])->activeTask())->toBeNull()
         ->and(File::get($this->repository.'/routes/web.php'))->toBe('<?php');
 
     Artisan::call('molly:show', ['run' => $run['id']]);

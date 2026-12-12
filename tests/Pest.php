@@ -14,6 +14,7 @@ use Sifrious\Molly\Classification\ChoiceClassifier;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Tests\Support\FakeChoiceClassifier;
 use Sifrious\Molly\Tests\TestCase;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Process\Process;
 
 pest()->extend(TestCase::class)->in('Feature', 'Unit');
@@ -233,9 +234,11 @@ function readyRoute(): string
 /** @return array{0: int, 1: array<string, mixed>} */
 function mollyJson(string $command, array $parameters): array
 {
-    $exit = Artisan::call($command, [...$parameters, '--json' => true]);
+    // Its own buffer, because a command that runs inside this one replaces what Artisan::output() returns.
+    $output = new BufferedOutput;
+    $exit = Artisan::call($command, [...$parameters, '--json' => true], $output);
 
-    return [$exit, json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)];
+    return [$exit, json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR)];
 }
 
 /**
@@ -304,6 +307,18 @@ function processesMentioning(string $needle): array
 
     return array_values(array_filter(array_map('trim', explode("\n", $listing->getOutput())), fn (string $line): bool => $line !== ''
         && str_contains($line, $needle) && (int) $line !== $self && ! str_contains($line, ' ps -A -o ')));
+}
+
+/** A pid that belonged to a process that has exited. */
+function exitedPid(): int
+{
+    // Process::getPid() is null once the process has exited, so read it while the process runs.
+    $gone = new Process(['sleep', '30']);
+    $gone->start();
+    $pid = $gone->getPid();
+    $gone->stop(0);
+
+    return $pid;
 }
 
 /** Wait up to $seconds for $condition, then fail with $message. */

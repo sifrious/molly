@@ -10,7 +10,6 @@ use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
-use Symfony\Component\Process\Process;
 
 /*
  * These rows stand in for the database after a worker was killed or its host restarted:
@@ -27,18 +26,6 @@ beforeEach(function (): void {
 afterEach(function (): void {
     File::deleteDirectory($this->workspace);
 });
-
-/** A pid that belonged to a process that has exited. */
-function exitedPid(): int
-{
-    // Process::getPid() is null once the process has exited, so read it while the process runs.
-    $gone = new Process(['sleep', '30']);
-    $gone->start();
-    $pid = $gone->getPid();
-    $gone->stop(0);
-
-    return $pid;
-}
 
 /** @return array{0: Task, 1: Run} a task and its run, both marked running by $workerId */
 function abandonedTask(string $workerId, int $leaseMinutes, array $attributes = []): array
