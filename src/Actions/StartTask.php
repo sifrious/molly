@@ -77,32 +77,48 @@ class StartTask
             throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
         }
         $orbTarget = $target?->kind === ExecutionTargetKind::Orb ? $target : null;
-        $placed = null;
-        if ($orbTarget === null) {
-            return $this->start($task, $progress, $retry, null, $placed);
-        }
-
+        $idempotencyKey = $task->id.':'.($retry ? 'retry' : 'start');
         try {
-            return $this->start($task, $progress, $retry, $orbTarget, $placed);
+            $workspace = new Workspace($task->workspace);
+            $this->checkBeforeLock($task, $workspace, $retry, $idempotencyKey, $orbTarget);
         } catch (Throwable $exception) {
-            // Free the Orb this start placed the task on, or the Orb it named, such as the Orb a
-            // queued job was sent to. A reservation on another Orb stays for that Orb's own job.
-            $named = $orbTarget->targetId === null ? null : Orb::findByReference($orbTarget->targetId)?->id;
-            $this->orbs->releaseUnlessRunning($task->id, array_values(array_unique(array_filter([$placed, $named]))));
+            $this->withdraw($task, $this->namedOrb($orbTarget));
             throw $exception;
         }
+
+        // A start that does not get the task lock leaves the Orb reserved, because the process that
+        // holds the lock may be starting the attempt it is reserved for.
+        $id = $task->id;
+
+        return $workspace->exclusivelyForTask($id, function () use ($id, $progress, $retry, $idempotencyKey, $orbTarget): Run {
+            // This process now holds the task lock, so a claim made on this host that is still
+            // marked running belongs to a process that exited, such as one killed with SIGKILL.
+            $task = $this->bus->recoverIfAbandoned(Task::findOrFail($id), taskLockHeld: true);
+            $workerId = $this->workerId();
+            // Snapshot after recovering an abandoned claim, so a refusal restores the recovered state.
+            $unclaimed = $task->only(self::CLAIM_COLUMNS);
+            $placement = $this->claim($task, $workerId, $retry, $idempotencyKey, $orbTarget);
+            $this->claimed = $task->id;
+            try {
+                if ($this->interruptedBy !== null) {
+                    $this->interrupt($this->interruptedBy);
+                }
+
+                return $this->execute($task->refresh(), $progress, $retry, $workerId, $unclaimed, $placement);
+            } finally {
+                $this->claimed = null;
+            }
+        });
     }
 
-    private function start(Task $task, ?Closure $progress, bool $retry, ?ExecutionTargetRequest $orbTarget, ?string &$placed): Run
+    /**
+     * Before taking the task lock, which creates .molly/, check what needs no write: the task's
+     * state, its inputs, including a named Orb, Git, a committed checkout, and the sandbox, in
+     * that order. A task that is still running goes straight to the lock, which reports
+     * WORKSPACE_BUSY while its run holds it and TASK_NOT_PENDING otherwise.
+     */
+    private function checkBeforeLock(Task $task, Workspace $workspace, bool $retry, string $idempotencyKey, ?ExecutionTargetRequest $orbTarget): void
     {
-        $id = $task->id;
-        $workspace = new Workspace($task->workspace);
-        $idempotencyKey = $task->id.':'.($retry ? 'retry' : 'start');
-
-        // Before taking the task lock, which creates .molly/, check what needs no write: the task's
-        // state, its inputs, including a named Orb, Git, a committed checkout, and the sandbox, in
-        // that order. A task that is still running goes straight to the lock, which reports
-        // WORKSPACE_BUSY while its run holds it and TASK_NOT_PENDING otherwise.
         $task = $this->bus->recoverIfAbandoned($task);
         if ($task->status !== 'running') {
             $this->bus->refuseUnclaimable($task, $retry, $idempotencyKey);
@@ -121,11 +137,19 @@ class StartTask
             // No lock, lifecycle event, or other write goes through a worktree path that moved.
             $this->orbs->assertCanonicalWorkspace($task);
         }
+    }
 
-        return $workspace->exclusivelyForTask($id, function () use ($id, $progress, $retry, $idempotencyKey, $orbTarget, &$placed): Run {
-            // This process now holds the task lock, so a claim made on this host that is still
-            // marked running belongs to a process that exited, such as one killed with SIGKILL.
-            $task = $this->bus->recoverIfAbandoned(Task::findOrFail($id), taskLockHeld: true);
+    /**
+     * Place the task on the Orb that the request chooses, and claim it. A refusal leaves the task
+     * as it was and frees the Orb.
+     *
+     * @return array<string, mixed>|null The Orb evidence, when the attempt runs on an Orb.
+     */
+    private function claim(Task $task, string $workerId, bool $retry, string $idempotencyKey, ?ExecutionTargetRequest $orbTarget): ?array
+    {
+        $orbId = $this->namedOrb($orbTarget);
+        $placement = null;
+        try {
             if (($blocked = $task->redBaselineError()) !== null) {
                 $this->recordRefusal($task, $blocked, $retry);
                 throw new RuntimeException($blocked);
@@ -133,34 +157,37 @@ class StartTask
             if ($this->interruptedBy !== null) {
                 throw new RunStopped('RUN_STOPPED: Molly received '.$this->signalName().' before the attempt began. The task was not claimed.');
             }
-            $workerId = $this->workerId();
-            // Snapshot after recovering an abandoned claim, so a refusal restores the recovered state.
-            $unclaimed = $task->only(self::CLAIM_COLUMNS);
-            $placement = null;
             try {
                 if ($orbTarget !== null) {
                     $snapshot = $this->targets->handle($orbTarget, $task);
-                    $placed = $snapshot->targetId;
+                    $orbId = $snapshot->targetId;
                     $placement = $this->orbs->evidence($snapshot, $task);
                 }
-                $this->bus->claim($task->id, $workerId, $retry, $idempotencyKey, $placement['target_id'] ?? null);
+                $this->bus->claim($task->id, $workerId, $retry, $idempotencyKey, $orbId);
             } catch (RuntimeException $exception) {
                 if ($orbTarget !== null) {
                     $this->recordRefusal($task, $exception->getMessage(), $retry);
                 }
                 throw $exception;
             }
-            $this->claimed = $task->id;
-            try {
-                if ($this->interruptedBy !== null) {
-                    $this->interrupt($this->interruptedBy);
-                }
+        } catch (Throwable $exception) {
+            $this->withdraw($task, $orbId);
+            throw $exception;
+        }
 
-                return $this->execute($task->refresh(), $progress, $retry, $workerId, $unclaimed, $placement);
-            } finally {
-                $this->claimed = null;
-            }
-        });
+        return $placement;
+    }
+
+    /**
+     * The ID of the Orb that the request names, such as the Orb a queued job was sent to.
+     */
+    private function namedOrb(?ExecutionTargetRequest $orbTarget): ?string
+    {
+        if ($orbTarget === null || $orbTarget->targetId === null || $orbTarget->targetId === '') {
+            return null;
+        }
+
+        return Orb::findByReference($orbTarget->targetId)?->id;
     }
 
     /**

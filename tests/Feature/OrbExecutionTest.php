@@ -426,6 +426,33 @@ it('runs one of two tasks that are placed in one worktree at the same time', fun
         ->and(array_column($after['orbs'], 'holder'))->toBe([null, null]);
 });
 
+it('refuses a start whose place a stop took back while it stood before its claim', function (bool $retry): void {
+    skipWithoutCompetingWorkers();
+    $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one']);
+    $retry ? stopFirstAttempt($root, 'one') : null;
+    $attempts = $retry ? 1 : 0;
+    orbArtisan($root, ['molly:queue', 'one', '--orb=big', ...($retry ? ['--retry'] : [])]);
+    touch($root.'/pause-claim');
+    $start = startOrbArtisan($root, [$retry ? 'molly:retry' : 'molly:start', 'one', '--orb=big']);
+    waitForPaused($root, 'claim');
+    $before = orbExecutionState($root);
+    [$stopExit] = orbArtisan($root, ['molly:stop', 'one']);
+    $stopped = orbExecutionState($root);
+    passPaused($root, 'claim');
+    [$exit, $error] = orbOutcome($start);
+    $after = orbExecutionState($root);
+
+    expect($before['orbs']['big']['holder'])->toBe('one')
+        ->and($stopExit)->toBe(0)
+        ->and($stopped['orbs']['big']['holder'])->toBeNull()
+        ->and($exit)->toBe(1)
+        ->and($error)->toStartWith($retry ? 'ORB_BUSY: The reservation of Orb big changed before the attempt began' : 'TASK_NOT_PENDING:')
+        ->and($after['tasks']['one'])->toMatchArray(['status' => 'stopped', 'attempt_number' => $attempts])
+        ->and($after['runs']['one'])->toHaveCount($attempts)
+        ->and(orbGenerationCalls($root))->toHaveCount($attempts)
+        ->and($after['orbs']['big']['holder'])->toBeNull();
+})->with(['a start' => false, 'a retry' => true]);
+
 it('keeps the Orb for an attempt that was claimed right before a stop wanted its place back, and stops it', function (): void {
     skipWithoutCompetingWorkers();
     $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one']);
@@ -452,6 +479,27 @@ it('keeps the Orb for an attempt that was claimed right before a stop wanted its
         ->and($after['tasks']['one'])->toMatchArray(['status' => 'stopped', 'attempt_number' => 2])
         ->and($after['runs']['one'][1]['report']['execution_target']['result'])->toBe('stopped')
         ->and($after['orbs']['big']['holder'])->toBeNull();
+});
+
+it('runs the first of two deliveries of a start, when the second comes while the first stands before its claim', function (): void {
+    skipWithoutCompetingWorkers();
+    $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one']);
+    orbArtisan($root, ['molly:queue', 'one', '--orb=big']);
+    touch($root.'/pause-claim');
+    $first = startOrbArtisan($root, ['molly:start', 'one', '--orb=big']);
+    waitForPaused($root, 'claim');
+    $before = orbExecutionState($root);
+    $second = orbOutcome(startOrbArtisan($root, ['molly:start', 'one', '--orb=big']));
+    $between = orbExecutionState($root);
+    passPaused($root, 'claim');
+
+    expect($second[0])->toBe(1)
+        ->and($second[1])->toStartWith('WORKSPACE_BUSY:')
+        ->and($between['orbs']['big']['holder'])->toBe('one')
+        ->and($between)->toEqual($before)
+        ->and(orbOutcome($first))->toBe([0, null])
+        ->and(onlyOrbRun(orbExecutionState($root), 'one')['report']['execution_target']['result'])->toBe('completed')
+        ->and(orbExecutionState($root)['orbs']['big']['holder'])->toBeNull();
 });
 
 it('keeps the place of a start that died before its claim, until the task is stopped', function (): void {

@@ -19,6 +19,7 @@ use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Jobs\StartSavedTask;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Workspace;
 
 require_once __DIR__.'/../Support/OrbFixtures.php';
 
@@ -484,6 +485,68 @@ it('leaves a place on another Orb to that Orb\'s own job when a start is refused
 
     expect(reservationRun('molly:start', 'small')[1])->toStartWith('ORB_TASK_PLACED: Task ready is already placed on Orb big.')
         ->and(orbHolders())->toBe(['big' => 'ready', 'small' => null]);
+});
+
+it('leaves the Orb to the process that holds the task lock when the same start is delivered twice', function (): void {
+    $task = reservationScene();
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big']);
+    $reservation = fn (): array => Orb::where('name', 'big')->sole()->only(['current_task_id', 'reserved_attempt', 'reserved_at', 'reserved_prompt_sha256']);
+    $before = $reservation();
+    ChangeWriter::fake()->preventStrayPrompts();
+
+    $second = (new Workspace($task->workspace))->exclusivelyForTask($task->id, fn (): array => reservationRun('molly:start'));
+
+    expect($second[1])->toStartWith('WORKSPACE_BUSY:')
+        ->and($reservation())->toEqual($before)
+        ->and(orbHolders())->toBe(['big' => 'ready', 'small' => null]);
+    reservationWriter();
+    expect(reservationRun('molly:start'))->toBe([0, null])
+        ->and($task->runs()->count())->toBe(1);
+});
+
+it('refuses a start whose place a stop took back before the claim, and runs no attempt', function (bool $retry): void {
+    $task = reservationScene();
+    Task::whereKey($task->id)->update($retry ? ['status' => 'failed', 'attempt_number' => 1] : []);
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big', ...($retry ? ['--retry' => true] : [])]);
+    ChangeWriter::fake()->preventStrayPrompts();
+    $placed = $stopped = false;
+    DB::listen(function (QueryExecuted $query) use (&$placed): void {
+        $placed = $placed || str_starts_with($query->sql, 'update "molly_orbs" set "current_task_id"');
+    });
+    // The first transaction after the placement is the claim.
+    DB::connection()->beforeStartingTransaction(function () use (&$placed, &$stopped): void {
+        if ($placed && ! $stopped) {
+            $stopped = true;
+            mollyJson('molly:stop', ['task' => 'ready']);
+        }
+    });
+
+    [$exit, $error] = reservationRun($retry ? 'molly:retry' : 'molly:start');
+
+    expect($stopped)->toBeTrue()
+        ->and($exit)->toBe(1)
+        ->and($error)->toStartWith($retry ? 'ORB_BUSY: The reservation of Orb big changed before the attempt began' : 'TASK_NOT_PENDING:')
+        ->and($task->fresh()->status)->toBe($retry ? 'failed' : 'stopped')
+        ->and($task->fresh()->attempt_number)->toBe($retry ? 1 : 0)
+        ->and($task->runs()->count())->toBe(0)
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
+    ChangeWriter::assertNeverPrompted();
+})->with(['a start' => false, 'a retry' => true]);
+
+it('takes back no place after the claim, and checks before the first write that the place is for this attempt', function (): void {
+    $task = reservationScene();
+    $provider = app(LocalOrbProvider::class);
+    $evidence = $provider->evidence(placeOnOrb($task, 'big'), $task->fresh());
+    claimForWorker($task, 'other-host:41');
+
+    expect(Orb::withdraw($task->id))->toBe(0)
+        ->and(orbHolders())->toBe(['big' => 'ready', 'small' => null]);
+    $provider->revalidate($task->fresh(), $evidence);
+
+    Orb::where('name', 'big')->update(['reserved_attempt' => 2]);
+    expect(fn () => $provider->revalidate($task->fresh(), $evidence))->toThrow(RuntimeException::class, 'ORB_BUSY: Orb big is working on task ready.');
+    Orb::where('name', 'big')->update(['reserved_attempt' => null, 'current_task_id' => null]);
+    expect(fn () => $provider->revalidate($task->fresh(), $evidence))->toThrow(RuntimeException::class, 'ORB_BUSY: The reservation of Orb big changed');
 });
 
 it('keeps a late refusal away from a newer place of the same task', function (): void {

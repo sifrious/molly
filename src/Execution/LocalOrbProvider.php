@@ -192,23 +192,14 @@ final class LocalOrbProvider
     }
 
     /**
-     * Take the Orb for the task inside the claim transaction. The update succeeds only while
-     * the Orb is not revoked and is free, already held by this task, or held by a task that has
-     * completed or no longer exists, so two claims can never both hold one Orb. It also refuses
-     * a claim while another task is running in the same worktree.
+     * Confirm inside the claim transaction that the Orb is still reserved for the attempt
+     * starts. A placement that was withdrawn since, by molly:stop or molly:orb-revoke, is refused.
+     * It also refuses a claim while another task is running in the same worktree.
      */
     public function occupy(string $orbId, Task $task): void
     {
-        if (! $this->takeReservation($orbId, $task)) {
-            $orb = Orb::find($orbId);
-            if ($orb === null) {
-                throw new RuntimeException('ORB_NOT_FOUND: Orb '.$orbId.' is no longer registered.');
-            }
-            if ($orb->revoked_at !== null) {
-                throw $this->revoked($orb);
-            }
-            throw $this->busy($orb);
-        }
+        $orb = Orb::find($orbId) ?? throw new RuntimeException('ORB_NOT_FOUND: Orb '.$orbId.' is no longer registered.');
+        $this->assertReserved($orb, $task, $task->attempt_number + 1);
         $other = Task::where('workspace', $task->workspace)->whereKeyNot($task->id)->where('status', 'running')->first();
         if ($other !== null) {
             throw $this->occupied($other, (string) $task->workspace, 'running');
@@ -231,7 +222,7 @@ final class LocalOrbProvider
 
     /**
      * Check the placement again right before the task launches: the Orb is not revoked and is
-     * still reserved for this task, the prompt is the one it was placed with, and the worktree
+     * still reserved for this attempt, the prompt is the one it was placed with, and the worktree
      * resolves to the same canonical path under the approved root.
      *
      * @param  array<string, mixed>  $evidence  The placement evidence from evidence().
@@ -242,12 +233,7 @@ final class LocalOrbProvider
         if ($orb === null) {
             throw new RuntimeException('ORB_NOT_FOUND: The Orb this task was placed on is no longer registered.');
         }
-        if ($orb->revoked_at !== null) {
-            throw $this->revoked($orb);
-        }
-        if ($orb->current_task_id !== $task->id) {
-            throw $this->busy($orb);
-        }
+        $this->assertReserved($orb, $task, $task->attempt_number);
         $task = $task->fresh() ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
         if (! hash_equals((string) $orb->reserved_prompt_sha256, hash('sha256', (string) $task->prompt))) {
             throw new RuntimeException('ORB_PROMPT_CHANGED: The prompt of task '.$task->reference().' changed after it was placed on Orb '.$orb->name.'. Molly launches only the prompt it placed. Save a new task instead.');
@@ -369,6 +355,17 @@ final class LocalOrbProvider
     {
         if ($orbIds !== [] && Task::whereKey($taskId)->value('status') !== 'running') {
             Orb::whereIn('id', $orbIds)->where('current_task_id', $taskId)->update(['current_task_id' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
+        }
+    }
+
+    /** Refuse unless the Orb is not revoked and its reservation is for this attempt of the task. */
+    private function assertReserved(Orb $orb, Task $task, int $attempt): void
+    {
+        if ($orb->revoked_at !== null) {
+            throw $this->revoked($orb);
+        }
+        if ($orb->current_task_id !== $task->id || $orb->reserved_attempt !== $attempt) {
+            throw $this->busy($orb);
         }
     }
 
@@ -576,11 +573,12 @@ final class LocalOrbProvider
     private function busy(Orb $orb, ?Task $holder = null): RuntimeException
     {
         $holder ??= $orb->activeTask();
-        $state = match (true) {
-            $holder === null => 'reserved for another task',
-            $holder->status === 'running' => 'working on task '.$holder->reference(),
-            default => 'reserved for task '.$holder->reference().', which is queued on it',
-        };
+        if ($holder === null) {
+            return new RuntimeException('ORB_BUSY: The reservation of Orb '.$orb->name.' changed before the attempt began, for example because the task was stopped. Queue or start the task again.');
+        }
+        $state = $holder->status === 'running'
+            ? 'working on task '.$holder->reference()
+            : 'reserved for task '.$holder->reference().', which is queued on it';
 
         return new RuntimeException('ORB_BUSY: Orb '.$orb->name.' is '.$state.'. Each Orb takes one task at a time. Wait for that task to finish, or choose another Orb.');
     }
