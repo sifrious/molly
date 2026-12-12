@@ -13,7 +13,6 @@ class LockProtectedTest
 {
     public function __construct(
         private TransitionTask $transition,
-        private RefreshProjectJournal $journal,
         private RecordRedBaseline $redBaseline,
         private RestoreTaskBaseline $retryBaseline,
     ) {}
@@ -86,7 +85,6 @@ class LockProtectedTest
         // so restoring it would overwrite or delete the test that was just locked.
         $this->retryBaseline->store($task, [...$workspace->read($paths), ...$workspace->readProtectedTest($task->test_path)]);
         $baseline = $this->redBaseline->record($task->fresh(), $check);
-        $this->journal->handle($task->fresh());
 
         return $this->result($task->id, $task->test_path, $before, $after, true, $baseline, $paths, $scopeSource);
     }
@@ -153,7 +151,6 @@ class LockProtectedTest
         }
 
         $baseline = $this->redBaseline->handle($task->fresh());
-        $this->journal->handle($task->fresh());
 
         return $this->result($task->id, $task->test_path, $digest, $current, $current !== $digest, $baseline, $task->paths, 'locked');
     }
