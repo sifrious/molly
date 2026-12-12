@@ -2,15 +2,15 @@
 //! process froze, and the files that the model gets to see.
 
 use molly_verify::sha256_hex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::Path;
 
 use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
 use crate::plan::{Inputs, Plan};
-use crate::workspace::{materialize, Workspace};
-use crate::{io, load_task, load_workflow, retrieve, view, Options, RunError, WorkflowError};
+use crate::workspace::{Workspace, materialize};
+use crate::{Options, RunError, WorkflowError, io, load_task, load_workflow, retrieve, view};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
 /// would mean another place there.
@@ -22,7 +22,11 @@ pub(crate) fn absolute(options: &Options) -> Result<Options, RunError> {
     // std::path::absolute and not canonicalize, because the directory may not exist yet.
     let state_root = std::path::absolute(&options.state_root).map_err(io("state"))?;
     let evidence_root = std::path::absolute(&options.evidence_root).map_err(io("evidence"))?;
-    Ok(Options { state_root, evidence_root, ..options.clone() })
+    Ok(Options {
+        state_root,
+        evidence_root,
+        ..options.clone()
+    })
 }
 
 /// Read and check the task and the workflow.
@@ -39,14 +43,23 @@ pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
             "no agent.patch stage".to_owned(),
         )));
     }
-    Ok(Inputs { task, task_file, workflow, workflow_file })
+    Ok(Inputs {
+        task,
+        task_file,
+        workflow,
+        workflow_file,
+    })
 }
 
 /// The journal entry of a process that took the lease, with the one it took it from.
 pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
     let ttl_ms = lease.ttl_ms;
     match previous {
-        Previous::Expired { holder: previous_holder, expired_at_ms, .. } => json!({
+        Previous::Expired {
+            holder: previous_holder,
+            expired_at_ms,
+            ..
+        } => json!({
             "phase": "lease_recovered",
             "holder": durable::holder(),
             "ttl_ms": ttl_ms,
