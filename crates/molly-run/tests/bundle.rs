@@ -1,0 +1,85 @@
+//! The evidence bundle, compared byte for byte with the files that recorded runs wrote.
+
+mod recorded;
+
+use std::collections::BTreeMap;
+
+use molly_run::bundle::bundle;
+use molly_verify::sha256_hex;
+use serde_json::{Value, json};
+
+/// The bundle of a recorded run, made from the journal as it was when the process
+/// concluded: everything but the last entry.
+fn files(run: &str) -> Vec<(String, Vec<u8>)> {
+    let mut entries = recorded::journal(run);
+    let concluded = entries.pop().expect("entry");
+    let wall_ms = concluded["result"]["wall_ms"].as_u64().expect("wall_ms");
+    let events = String::from_utf8(recorded::evidence(run)["events.jsonl"].clone()).expect("utf-8");
+    let last: Value =
+        serde_json::from_str(events.lines().last().expect("event")).expect("json line");
+    bundle(
+        &recorded::last_plan(run),
+        &entries,
+        &recorded::conclusion(run),
+        wall_ms,
+        last["at_ms"].as_u64().expect("at_ms"),
+    )
+}
+
+#[test]
+fn a_bundle_holds_the_files_that_the_run_wrote() {
+    for run in recorded::with_evidence() {
+        let actual: Vec<String> = files(run).into_iter().map(|(path, _)| path).collect();
+        let mut sorted = actual.clone();
+        sorted.sort();
+        let expected: Vec<String> = recorded::evidence(run).into_keys().collect();
+        assert_eq!(sorted, expected, "{run}");
+        assert_eq!(
+            actual.last().map(String::as_str),
+            Some("bundle.sha256"),
+            "{run}, the list of digests is written last"
+        );
+    }
+}
+
+#[test]
+fn every_file_has_the_bytes_that_the_run_wrote() {
+    for run in recorded::with_evidence() {
+        let actual: BTreeMap<String, Vec<u8>> = files(run).into_iter().collect();
+        let recorded = recorded::evidence(run);
+        // The digests come last: they differ as soon as one file does.
+        let paths = recorded.keys().filter(|path| *path != "bundle.sha256");
+        for path in paths.chain([&"bundle.sha256".to_owned()]) {
+            assert_eq!(
+                String::from_utf8_lossy(actual.get(path).map_or(&[], Vec::as_slice)),
+                String::from_utf8_lossy(&recorded[path]),
+                "{run}, {path}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_that_did_not_fit_the_pack_is_named_in_it() {
+    let mut plan = recorded::last_plan("no-code");
+    plan.dropped = vec![json!({"path": "src/big.rs", "reason": "context_budget"})];
+    let conclusion = recorded::conclusion("no-code");
+    let files = bundle(&plan, &recorded::journal("no-code"), &conclusion, 1, 2);
+    let (_, pack) = files
+        .iter()
+        .find(|(path, _)| path == "pack.json")
+        .expect("pack.json");
+    let pack: Value = serde_json::from_slice(pack).expect("json");
+    assert_eq!(pack["dropped"], json!(plan.dropped));
+    assert_eq!(pack["items"][0]["revision"], json!(plan.base));
+    assert_eq!(
+        pack["items"][0]["sha256"],
+        json!(sha256_hex(plan.pack[0].content.as_bytes()))
+    );
+}
+
+#[test]
+fn a_run_without_a_verified_diff_has_no_candidate() {
+    let names: Vec<String> = files("no-code").into_iter().map(|(path, _)| path).collect();
+    assert!(!names.iter().any(|name| name.contains("candidate.diff")));
+}
