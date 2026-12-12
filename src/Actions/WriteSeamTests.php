@@ -38,7 +38,7 @@ final class WriteSeamTests
                 DB::transaction(function () use ($revision, $workspace, $preview): void {
                     $task = $this->tasks->handle($revision->plan_id, 'Implement the reviewed seam contract '.$revision->seam_id.'. Revision '.$revision->id.'.',
                         $workspace->path, $preview['contract']['production_paths'], $preview['path'], allowTestEdits: true, requireRedBaseline: ($preview['contract']['verification_path'] ?? 'baseline_red') !== 'already_implemented');
-                    $task->update(['source' => [...($task->source ?? []), 'seam_revision_id' => $revision->id, 'seam_revision_digest' => $revision->digest]]);
+                    $task->changeSource(fn (array $source): array => [...$source, 'seam_revision_id' => $revision->id, 'seam_revision_digest' => $revision->digest]);
                     $revision->update(['task_id' => $task->id]);
                 });
             } catch (\Throwable $exception) {
