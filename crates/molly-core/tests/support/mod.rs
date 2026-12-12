@@ -284,12 +284,18 @@ pub struct Run {
 
 impl Run {
     pub fn new(run_id: &'static str, ollama: &str) -> Self {
+        // Two tests may use the same run id at the same moment, and the clock alone does
+        // not tell them apart: it counts whole microseconds on macOS.
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         Self {
-            root: std::env::temp_dir()
-                .join(format!("molly-jt-{run_id}-{}-{nanos}", std::process::id())),
+            root: std::env::temp_dir().join(format!(
+                "molly-jt-{run_id}-{}-{nanos}-{made}",
+                std::process::id()
+            )),
             run_id,
             ollama: ollama.to_owned(),
             extra: Vec::new(),
