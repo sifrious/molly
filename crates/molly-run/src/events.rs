@@ -7,6 +7,7 @@
 use serde_json::Value;
 
 use crate::command::Command;
+use crate::prompt::extract_code;
 use crate::view;
 use crate::workflow::Workflow;
 
@@ -19,7 +20,11 @@ pub fn timeline(run_id: &str, entries: &[Value], workflow: Option<&Workflow>) ->
         lines: Vec::new(),
     };
     for entry in entries {
-        timeline.fact(entry);
+        if let Some(command) = Command::parse(entry) {
+            timeline.command(entry, &command);
+        } else {
+            timeline.fact(entry);
+        }
     }
     timeline.lines
 }
@@ -76,6 +81,106 @@ impl Timeline<'_> {
             Some("tracker_failed") => self.tracker_failed(entry),
             _ => {}
         }
+    }
+
+    /// The event of an entry that names a command.
+    fn command(&mut self, entry: &Value, command: &Command) {
+        let key = command.key(self.run_id);
+        match (entry["phase"].as_str(), command) {
+            (Some("intent"), Command::ModelRequest { .. }) => {
+                self.add(
+                    entry,
+                    "model.requested",
+                    serde_json::json!({ "attempt": command.attempt(), "key": key }),
+                );
+            }
+            (Some("intent"), Command::Verify { attempt, diff_sha256 }) => {
+                self.add(
+                    entry,
+                    "patch.applied",
+                    serde_json::json!({ "attempt": attempt, "diff_sha256": diff_sha256 }),
+                );
+                self.add(
+                    entry,
+                    "verification.started",
+                    serde_json::json!({ "attempt": attempt }),
+                );
+            }
+            (Some("interrupted"), _) => {
+                self.add(
+                    entry,
+                    "model.request_interrupted",
+                    serde_json::json!({
+                        "attempt": command.attempt(),
+                        "key": key,
+                        "epoch": entry["lost_epoch"],
+                    }),
+                );
+            }
+            (Some("result"), Command::ModelRequest { attempt, .. }) => {
+                self.add(
+                    entry,
+                    "model.receipt",
+                    serde_json::json!({ "attempt": attempt, "key": key }),
+                );
+                self.reply(entry, *attempt);
+            }
+            (Some("result"), Command::Verify { attempt, .. }) => {
+                self.add(
+                    entry,
+                    "verification.verdict",
+                    serde_json::json!({
+                        "attempt": attempt,
+                        "outcome": entry["result"]["verdict"]["outcome"],
+                        "blockers": entry["result"]["verdict"]["blockers"],
+                    }),
+                );
+            }
+            (Some("result"), Command::Conclude) => {
+                self.conclusion(entry);
+            }
+            _ => {}
+        }
+    }
+
+    /// What became of a model's reply.
+    fn reply(&mut self, entry: &Value, attempt: usize) {
+        if entry["result"].get("error").is_some() {
+            self.add(
+                entry,
+                "model.unavailable",
+                serde_json::json!({ "attempt": attempt }),
+            );
+        } else if let Some(response) = entry["result"]["response"].as_str() {
+            if extract_code(response).is_none() {
+                self.add(
+                    entry,
+                    "model.invalid_output",
+                    serde_json::json!({ "attempt": attempt }),
+                );
+            }
+        }
+    }
+
+    /// The conclusion of a run.
+    fn conclusion(&mut self, entry: &Value) {
+        let result = &entry["result"];
+        let outcome = result["verdict"].clone();
+        let finalized = outcome.as_str() == Some("PASS");
+        self.add(
+            entry,
+            "run.concluded",
+            serde_json::json!({
+                "outcome": outcome,
+                "attempts": result["attempts"],
+                "failed_attempts": result["failed_attempts"],
+                "prompt_tokens": result["prompt_tokens"],
+                "completion_tokens": result["completion_tokens"],
+                "wall_ms": result["wall_ms"],
+                "epoch": entry["epoch"],
+                "finalized": finalized,
+            }),
+        );
     }
 
     /// The event of an entry that names a lease.
