@@ -97,7 +97,7 @@ pub struct Summary {
     pub wall_ms: u64,
     /// The lease epoch that concluded the run: 1 unless it was recovered.
     pub epoch: u64,
-    /// True when the run recovered from an earlier holder.
+    /// True when this run recovered from an earlier holder.
     pub resumed: bool,
     /// True when the run had already concluded and nothing was done.
     pub replayed: bool,
@@ -382,7 +382,12 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         "holder": durable::holder(),
         "ttl_ms": lease.ttl_ms,
     });
-    if let Previous::Expired { holder, expired_at_ms, .. } = &previous {
+    if let Previous::Expired {
+        holder,
+        expired_at_ms,
+        ..
+    } = &previous
+    {
         entry["phase"] = json!("lease_recovered");
         entry["previous_holder"] = json!(holder);
         entry["expired_at_ms"] = json!(expired_at_ms);
@@ -391,8 +396,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
 
     if view::started(journal.entries()).is_none() {
         std::fs::write(store.dir.join("task.json"), &task_bytes).map_err(io("write"))?;
-        std::fs::write(store.dir.join("workflow.yaml"), &workflow_bytes)
-            .map_err(io("write"))?;
+        std::fs::write(store.dir.join("workflow.yaml"), &workflow_bytes).map_err(io("write"))?;
         journal
             .append(json!({
                 "phase": "started",
@@ -497,7 +501,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
         prompt_sha256: sha256_hex(prompt(&task, &pack, None).as_bytes()),
     };
     let mut warmup_failed = false;
-    if implement.warmup == Some(true) && view::receipt(journal.entries(), &first_request).is_none() {
+    if implement.warmup == Some(true) && view::receipt(journal.entries(), &first_request).is_none()
+    {
         let warmup_started = Instant::now();
         let result = ollama(
             &options.ollama_url,
@@ -603,8 +608,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                     .append(entry::intent(&command))
                     .map_err(journal_err)?;
                 if let Some(config) = &options.tracker {
-                    tracker::post(config, &run_id, &mut journal, &lease)
-                        .map_err(journal_err)?;
+                    tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
                 }
                 checkpoint(
                     &mut log,
@@ -628,7 +632,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                         reply["total_duration_ns"] = answer["total_duration"].clone();
                     }
                     Err(error) => {
-                        reply["error"] = json!(redactor.text(error.as_bytes()).escape_ascii().to_string());
+                        reply["error"] =
+                            json!(redactor.text(error.as_bytes()).escape_ascii().to_string());
                     }
                 }
                 reply["request_ms"] = json!(elapsed_ms(request_started));
@@ -745,8 +750,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                     json!({"attempt": attempts, "outcome": outcome["outcome"], "blockers": outcome["blockers"]}),
                 )?;
                 if let Some(config) = &options.tracker {
-                    tracker::post(config, &run_id, &mut journal, &lease)
-                        .map_err(journal_err)?;
+                    tracker::post(config, &run_id, &mut journal, &lease).map_err(journal_err)?;
                 }
                 view::receipt(journal.entries(), &verify_command).unwrap_or_default()
             }
