@@ -172,13 +172,7 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     )
     .map_err(|error| Failure::Read(error.to_string()))?;
 
-    let code = match verdict.outcome {
-        molly_verify::Outcome::Pass => 0,
-        molly_verify::Outcome::Fail => 1,
-        _ => 3,
-    };
-
-    Ok((document.to_string(), code))
+    Ok((document.to_string(), verdict.outcome.exit_code()))
 }
 
 /// The opt-in Linear tracker (MME-9531). Off unless `--tracker linear` is given. The token
@@ -344,11 +338,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         "replayed": summary.replayed,
         "state": summary.state,
     });
-    let code = match summary.verdict.as_str() {
-        "PASS" => 0,
-        "FAIL" => 1,
-        _ => 3,
-    };
+    let code = molly_verify::Outcome::parse(&summary.verdict).exit_code();
 
     if demo {
         let sources = dashboard::Sources {
