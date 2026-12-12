@@ -4,14 +4,15 @@ namespace Sifrious\Molly\Acceptance;
 
 use Illuminate\Support\Facades\Process;
 use JsonException;
-use Sifrious\Molly\Actions\GetMollySettings;
 use Sifrious\Molly\Actions\ListConversations;
 use Sifrious\Molly\Actions\ListMollyProjects;
 use Sifrious\Molly\Actions\ListTasks;
 use Sifrious\Molly\Actions\QueryProjectGraph;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\ShowRun;
 use Sifrious\Molly\Journal\JournalRenderer;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 /**
@@ -26,7 +27,7 @@ final class BloomProgrammaticAssertions
         private ListTasks $tasks,
         private ShowRun $runs,
         private ListConversations $conversations,
-        private GetMollySettings $settings,
+        private ResolveEffectiveRunConfig $settings,
         private QueryProjectGraph $graph,
         private JournalRenderer $glossary,
         private QueueWorkerProbe $workerProbe,
@@ -290,38 +291,36 @@ final class BloomProgrammaticAssertions
 
     private function settingsMatch(VerificationContext $context): ProbeResult
     {
+        $label = 'resolved agent and model equal the ones the run stored';
         $run = $this->run($context);
         if (! isset($run['id'])) {
-            return $this->runMissing($context, $run, 'displayed model equals run effective model', 'equal models', 'GetMollySettings');
+            return $this->runMissing($context, $run, $label, 'equal agent and model', 'ResolveEffectiveRunConfig');
         }
         $shown = $this->runs->handle($run['id']);
-        $effective = is_array($shown?->effective_config) ? $shown->effective_config : [];
-        $stored = $effective['config']['runtime']['model'] ?? null;
-        if (! is_string($stored)) {
-            return $this->incomplete('SETTINGS_NOT_OBSERVED', 'The run has no effective model to compare.', [
-                $this->assertion($context, 'displayed model equals run effective model', 'a model', 'no effective model', 'database:molly_runs/'.$run['id'], 'not_observed'),
+        $used = RunSettings::fromEffectiveConfig($shown->effective_config ?? []);
+        if (! is_string($used->agent)) {
+            return $this->incomplete('SETTINGS_NOT_OBSERVED', 'The run stored no agent to compare.', [
+                $this->assertion($context, $label, 'an agent', 'no stored agent', 'database:molly_runs/'.$run['id'], 'not_observed'),
             ]);
         }
         try {
-            $displayed = $this->settings->handle()['settings']['runtime']['model'] ?? null;
+            $resolved = $this->settings->handle($shown->task?->settingsOverrides() ?? [], $shown->report['execution_target']['orb'] ?? null);
         } catch (Throwable $exception) {
             return $this->fail('SETTINGS_UNREADABLE', $exception->getMessage(), [
-                $this->assertion($context, 'displayed model equals run effective model', $stored, $exception->getMessage(), 'GetMollySettings', 'fail'),
+                $this->assertion($context, $label, $this->runtime($used), $exception->getMessage(), 'ResolveEffectiveRunConfig', 'fail'),
             ]);
         }
-        $displayedText = is_string($displayed) ? $displayed : 'null';
-        $assertion = $this->assertion(
-            $context,
-            'displayed model equals run effective model',
-            $stored,
-            $displayedText,
-            'GetMollySettings',
-            $displayedText === $stored ? 'pass' : 'fail',
-        );
+        $matches = $resolved->agent === $used->agent && $resolved->model === $used->model;
+        $assertion = $this->assertion($context, $label, $this->runtime($used), $this->runtime($resolved), 'ResolveEffectiveRunConfig', $matches ? 'pass' : 'fail');
 
-        return $displayedText === $stored
-            ? $this->pass('SETTINGS_MATCH', 'Displayed settings match the run effective model.', [$assertion])
-            : $this->fail('SETTINGS_MISMATCH', 'Displayed settings do not match the run effective model.', [$assertion]);
+        return $matches
+            ? $this->pass('SETTINGS_MATCH', 'The settings match the agent and model the run used.', [$assertion])
+            : $this->fail('SETTINGS_MISMATCH', 'The settings do not match the agent and model the run used.', [$assertion]);
+    }
+
+    private function runtime(RunSettings $settings): string
+    {
+        return $settings->agent.' with '.($settings->model ?? 'no model');
     }
 
     private function worker(VerificationContext $context): ProbeResult

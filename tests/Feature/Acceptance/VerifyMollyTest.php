@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Acceptance\BloomHostInspector;
 use Sifrious\Molly\Acceptance\CheckOutcome;
@@ -41,14 +42,10 @@ use Sifrious\Molly\Tests\Support\FixedPermissionInspector;
 use Sifrious\Molly\Tests\Support\SequencePermissionInspector;
 use Sifrious\Molly\Tests\Support\StubPermissionPrompt;
 
+/** The commit the bound package identity names, HEAD unless a test binds another identity. */
 function verificationSha(): string
 {
-    $identity = app(PackageIdentityReader::class)->read();
-    if ($identity->commit === null) {
-        throw new RuntimeException('CANDIDATE_UNVERIFIED: this checkout does not prove a commit, so the verifier tests cannot run the checks.');
-    }
-
-    return $identity->commit;
+    return app(PackageIdentityReader::class)->read()->commit;
 }
 
 function loadedPluginEvidence(int $pid = 4242): string
@@ -87,6 +84,19 @@ beforeEach(function () {
     $this->verificationDirectories = [];
     $this->mollyHomeBefore = getenv('MOLLY_HOME');
     app()->instance(MacOsPermissionPrompt::class, new StubPermissionPrompt(false));
+    // A checkout with changes proves no commit, and the pre-commit hook always runs this file in one.
+    // PackageIdentityTest covers how the reader proves a commit.
+    app()->instance(PackageIdentityReader::class, new PackageIdentityReader(new PackageIdentity(
+        trim(Process::path(PackageRoot::path())->run(['git', 'rev-parse', 'HEAD'])->throw()->output()),
+        'test',
+        '0.2.0',
+        null,
+        null,
+        false,
+        null,
+        hash('sha256', 'lock'),
+        null,
+    )));
 });
 
 function verificationDirectory(): string
@@ -159,7 +169,7 @@ function bloomFixture(string $effectiveModel = 'local-test-model'): array
             'diff' => ['id' => 'diff-1', 'task_id' => $task->id],
             'receipt' => ['id' => 'receipt-1'],
         ],
-        'effective_config' => ['config' => ['runtime' => ['model' => $effectiveModel]]],
+        'effective_config' => ['config' => ['runtime' => ['agent' => 'ollama', 'model' => $effectiveModel]]],
     ]);
     $run->forceFill([
         'report' => [
@@ -692,12 +702,31 @@ it('reports a programmatic defect as a product failure when accessibility is mis
 
     expect(outcomeOf($document, 'M04.9'))->toBe('PRODUCT_FAIL')
         ->and(reasonOf($document, 'M04.9'))->toBe('SETTINGS_MISMATCH')
-        ->and(checkRow($document, 'M04.9')['assertions'][0]['expected'])->toBe('other-model')
-        ->and(checkRow($document, 'M04.9')['assertions'][0]['actual'])->toBe('local-test-model')
+        ->and(checkRow($document, 'M04.9')['assertions'][0]['expected'])->toBe('ollama with other-model')
+        ->and(checkRow($document, 'M04.9')['assertions'][0]['actual'])->toBe('ollama with local-test-model')
         ->and(outcomeOf($document, 'M04.2'))->toBe('EVIDENCE_INCOMPLETE')
         ->and($document['summary']['product_failures'])->toBe(1)
         ->and($document['exit_code'])->toBe(1);
 });
+
+it('compares the settings of a run with the ones its task, its Orb and the application give', function (array $used, array $report, ?array $overrides, ?string $agent, string $outcome) {
+    $fixture = bloomFixture();
+    bindPermissions(PermissionState::Granted, PermissionState::NotDetermined);
+    config(['molly.agent' => $agent]);
+    $run = Run::query()->firstOrFail();
+    $run->update(['report' => [...$run->report, ...$report], 'effective_config' => ['config' => ['runtime' => $used]]]);
+    $run->task->update(['context_snapshot' => $overrides === null ? null : ['settings_overrides' => ['runtime' => $overrides]]]);
+
+    $document = app(VerifyMolly::class)->verify(VerificationMode::Permissionless, $fixture['evidence'], verificationSha(), null, $fixture['project']);
+
+    expect(outcomeOf($document, 'M04.9'))->toBe($outcome);
+})->with([
+    'an Amp run has no model' => [['agent' => 'amp', 'model' => null], [], null, 'amp', 'PASS'],
+    'a run from before the application chose Amp' => [['agent' => 'ollama', 'model' => 'local-test-model'], [], null, 'amp', 'PRODUCT_FAIL'],
+    'a run with the model of its task' => [['agent' => 'ollama', 'model' => 'task-model'], [], ['model' => 'task-model'], null, 'PASS'],
+    'a run on an Orb' => [['agent' => 'ollama', 'model' => 'orb-model'], ['execution_target' => ['kind' => 'orb', 'orb' => ['name' => 'big', 'runtime' => 'ollama', 'model' => 'orb-model']]], null, null, 'PASS'],
+    'a run that stored no settings' => [[], [], null, null, 'EVIDENCE_INCOMPLETE'],
+]);
 
 it('shows run status and trace ids when the provider refuses before verification', function () {
     $fixture = bloomFixture();
@@ -1077,12 +1106,8 @@ it('records the installed package and the process environment', function () {
         $fixture['project'],
     );
 
-    $lock = base_path('composer.lock');
-
     expect($document['candidate_sha'])->toBe($sha)
-        ->and($document['package_identity']['commit'])->toBe($sha)
-        ->and($document['package_identity']['source'])->toBeIn(['injected', 'git'])
-        ->and($document['package_identity']['lock_sha256'])->toBe(is_file($lock) ? hash_file('sha256', $lock) : null)
+        ->and($document['package_identity'])->toBe(app(PackageIdentityReader::class)->read()->toArray())
         ->and($document['environment']['molly_home'])->toBe($fixture['home'])
         ->and($document['environment']['db_connection'])->toBe(config('database.default'))
         ->and($document['environment']['db_database'])->toBe(config('database.connections.'.config('database.default').'.database'))
@@ -1111,7 +1136,7 @@ it('does not run checks when the candidate is not the installed commit', functio
         ->and(is_dir($fixture['evidence'].'/runs'))->toBeFalse();
 });
 
-it('does not run checks when the installed commit cannot be proved', function () {
+it('does not run checks when the installed commit cannot be proved', function (?string $candidate) {
     app()->instance(PackageIdentityReader::class, new PackageIdentityReader(new PackageIdentity(
         null,
         'unverified',
@@ -1129,7 +1154,7 @@ it('does not run checks when the installed commit cannot be proved', function ()
     $document = app(VerifyMolly::class)->verify(
         VerificationMode::Permissionless,
         $fixture['evidence'],
-        str_repeat('ab', 20),
+        $candidate,
         null,
         $fixture['project'],
     );
@@ -1141,7 +1166,7 @@ it('does not run checks when the installed commit cannot be proved', function ()
         ->and($document['summary']['passes'])->toBe(0)
         ->and($document['checks'])->toBe([])
         ->and($document['release_complete'])->toBeFalse();
-});
+})->with(['a named candidate' => str_repeat('ab', 20), 'no candidate' => null]);
 
 it('reports a project with no run as incomplete evidence', function () {
     $fixture = bloomFixture();
