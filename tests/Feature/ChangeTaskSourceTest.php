@@ -1,0 +1,187 @@
+<?php
+
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Actions\RecordRedBaseline;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\Task;
+
+/*
+ * `source` is one JSON column that several commands change. Each change applies to the row as it is
+ * at that moment, so a change that another process saved in the meantime stays.
+ */
+
+beforeEach(function (): void {
+    $this->workspace = sys_get_temp_dir().'/molly-source-'.Str::uuid();
+    File::ensureDirectoryExists($this->workspace.'/app');
+    $this->workspace = realpath($this->workspace);
+    File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
+    $this->digest = writeProtectedTest($this->workspace);
+    // The baseline of a lock is not run here: each test says what it found, and what happened meanwhile.
+    $this->meanwhile = fn () => null;
+    $this->partialMock(RecordRedBaseline::class)->shouldReceive('check')->andReturnUsing(function (): array {
+        ($this->meanwhile)();
+
+        return ['classification' => 'missing_behavior', 'recorded_at' => '2026-12-12T10:00:00+00:00'];
+    });
+});
+
+afterEach(function (): void {
+    config(['database.default' => 'sqlite']);
+    File::deleteDirectory($this->workspace);
+});
+
+/** @param  array<string, mixed>  $attributes */
+function sourceTask(array $attributes = []): Task
+{
+    return Task::create([
+        'prompt' => 'Return Hello.', 'workspace' => test()->workspace, 'paths' => ['app/Greeting.php'], 'test_path' => 'tests/GreetingTest.php',
+        'test_digest' => test()->digest, 'attempt_number' => 0, 'source' => ['repository' => 'sifrious/molly', 'issue_number' => 42], ...$attributes,
+    ])->refresh();
+}
+
+/**
+ * An approved task, for which a person may record a pull request.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function approvedSourceTask(array $attributes = []): Task
+{
+    $task = sourceTask(['status' => 'completed', ...$attributes]);
+    foreach ([LifecycleEventType::ApprovalRequested, LifecycleEventType::ApprovalResolved] as $type) {
+        app(RecordLifecycleEvent::class)->handle(test()->workspace, $type, $task->id);
+    }
+
+    return $task;
+}
+
+/** Save a note in the source of the task, as another process would, as soon as the next command has read the task. */
+function noteAfterTheNextRead(Task $task): void
+{
+    $saved = false;
+    Task::retrieved(function () use ($task, &$saved): void {
+        if ($saved) {
+            return;
+        }
+        $saved = true;
+        $row = DB::table('molly_tasks')->where('id', $task->id);
+        $row->update(['source' => json_encode([...json_decode($row->value('source'), true), 'note' => 'saved meanwhile'])]);
+    });
+}
+
+function fakeGitHubComment(): void
+{
+    Process::fake(['*' => Process::result(output: json_encode(['id' => 99, 'html_url' => 'https://github.com/sifrious/molly/issues/42#issuecomment-99']))]);
+}
+
+function useSourceDatabaseOnDisk(string $journalMode): void
+{
+    $file = test()->workspace.'/molly.sqlite';
+    touch($file);
+    config(['database.connections.on_disk' => [...config('database.connections.sqlite'), 'database' => $file, 'journal_mode' => $journalMode], 'database.default' => 'on_disk']);
+    test()->artisan('migrate')->run();
+}
+
+/**
+ * Run two functions in two processes, round by round, so that each round starts in both at once.
+ *
+ * @return list<string> what either process could not do
+ */
+function inTwoProcesses(int $rounds, Closure $left, Closure $right): array
+{
+    $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+    $failures = test()->workspace.'/failures.txt';
+    touch($failures);
+    DB::purge();
+    $children = [];
+    foreach ([$left, $right] as $side => $change) {
+        if (($child = pcntl_fork()) === 0) {
+            for ($round = 0; $round < $rounds; $round++) {
+                fwrite($pair[$side], '.');
+                fread($pair[$side], 1);
+                try {
+                    $change($round);
+                } catch (Throwable $exception) {
+                    File::append($failures, 'round '.$round.': '.$exception->getMessage()."\n");
+                }
+            }
+            posix_kill(getmypid(), SIGKILL);
+        }
+        $children[] = $child;
+    }
+    foreach ($children as $child) {
+        pcntl_waitpid($child, $status);
+    }
+
+    return file($failures, FILE_IGNORE_NEW_LINES);
+}
+
+it('keeps the changes that two processes make at the same time', function (string $journalMode): void {
+    useSourceDatabaseOnDisk($journalMode);
+    $task = sourceTask();
+    $add = fn (string $key): Closure => fn () => Task::findOrFail($task->id)->changeSource(function (array $source) use ($key): array {
+        usleep(200);
+
+        return [...$source, $key => ($source[$key] ?? 0) + 1];
+    });
+
+    // Molly relies on the time that PDO waits when neither Laravel nor the application sets one.
+    expect((int) DB::scalar('PRAGMA busy_timeout'))->toBeGreaterThan(0, 'SQLite no longer waits for a second writer by default.');
+
+    expect(inTwoProcesses(150, $add('left'), $add('right')))->toBe([])
+        ->and($task->fresh()->source)->toEqual(['repository' => 'sifrious/molly', 'issue_number' => 42, 'left' => 150, 'right' => 150]);
+})->with(['a rollback journal' => 'DELETE', 'WAL' => 'WAL']);
+
+it('writes before it reads, because SQLite refuses a write in a transaction that has read', function (): void {
+    useSourceDatabaseOnDisk('DELETE');
+    $task = sourceTask();
+    config(['database.connections.another_process' => config('database.connections.on_disk')]);
+
+    DB::beginTransaction();
+    DB::table('molly_tasks')->value('source');
+    DB::connection('another_process')->beginTransaction();
+    DB::connection('another_process')->table('molly_tasks')->update(['nickname' => 'renamed']);
+
+    expect(fn () => DB::table('molly_tasks')->update(['source' => '{}']))->toThrow(QueryException::class, 'database is locked');
+
+    DB::rollBack();
+    DB::connection('another_process')->commit();
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = strtok($query->sql, ' ');
+    });
+
+    $task->changeSource(fn (array $source): array => [...$source, 'note' => 'saved']);
+
+    expect($statements)->toBe(['update', 'select', 'update'])->and($task->fresh()->only(['nickname', 'source']))->toBe(['nickname' => 'renamed', 'source' => ['repository' => 'sifrious/molly', 'issue_number' => 42, 'note' => 'saved']]);
+});
+
+it('undoes the change with the transaction it is made in', function (): void {
+    $task = sourceTask();
+
+    expect(fn () => DB::transaction(function () use ($task): void {
+        $task->changeSource(fn (array $source): array => [...$source, 'note' => 'never saved']);
+        throw new LogicException('Rolled back.');
+    }))->toThrow(LogicException::class, 'Rolled back.');
+
+    expect($task->fresh()->source)->toBe(['repository' => 'sifrious/molly', 'issue_number' => 42]);
+});
+
+it('redacts the source, shows it on the task, and leaves other unsaved values alone', function (): void {
+    File::put($this->workspace.'/.env', "SERVICE_API_KEY=planted-value-93417\n");
+    $task = sourceTask(['source' => null]);
+    $task->nickname = 'unsaved';
+
+    $task->changeSource(fn (array $source, Task $row): array => [...$source, 'reason' => 'planted-value-93417', 'status' => $row->status]);
+
+    expect(DB::table('molly_tasks')->value('source'))->toContain('[redacted:SERVICE_API_KEY]')->not->toContain('planted-value-93417')
+        ->and($task->source)->toBe($task->fresh()->source)
+        ->and($task->source['status'])->toBe('pending')
+        ->and($task->getDirty())->toBe(['nickname' => 'unsaved'])
+        ->and($task->fresh()->nickname)->toBeNull();
+});

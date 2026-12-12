@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
@@ -77,6 +78,29 @@ class Task extends Model
     protected function casts(): array
     {
         return ['paths' => 'array', 'allow_test_edits' => 'boolean', 'source' => RedactedJson::class, 'stop_requested_at' => 'datetime', 'context_snapshot' => RedactedJson::class.':settings', 'claimed_at' => 'datetime', 'lease_expires_at' => 'datetime', 'heartbeat_at' => 'datetime', 'attempt_number' => 'integer'];
+    }
+
+    /**
+     * Change `source` as the row holds it now. The copy on this model may be older than what another
+     * process saved since, so the function gets the current `source`, and the row it came from.
+     *
+     * @param  callable(array<string, mixed>, self): array<string, mixed>  $change
+     */
+    public function changeSource(callable $change): void
+    {
+        DB::transaction(function () use ($change): void {
+            // Write before reading. SQLite has no row locks: a second process waits for a transaction
+            // that writes first, and fails at once in a transaction that has already read.
+            static::whereKey($this->id)->touch();
+
+            $row = static::lockForUpdate()->findOrFail($this->id);
+
+            $row->source = $change($row->source ?? [], $row);
+            $row->save();
+
+            $this->attributes['source'] = $row->attributes['source'];
+            $this->syncOriginalAttribute('source');
+        });
     }
 
     public function runs(): HasMany
