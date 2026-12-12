@@ -158,6 +158,57 @@ pub fn create_contained(root: &Path, id: &str, allow_existing: bool) -> Result<P
     Ok(root.join(id))
 }
 
+/// A leftover from [`durable::write_atomic`]: `.{name}.{pid}.tmp`.
+fn is_write_atomic_tmp(name: &str) -> bool {
+    name.starts_with('.')
+        && name.ends_with(".tmp")
+        && !name
+            .as_bytes()
+            .iter()
+            .any(|byte| *byte == b'/' || *byte == 0x5c)
+}
+
+/// A directory may be used with `--run-id` only if it is a run, not a coincidence
+/// of run-file names. A run directory holds `journal.jsonl`, `lease.json`,
+/// `lease.lock`, `work`, `task.json` and `workflow.yaml`, and nothing else. It is a
+/// run, or one that is just starting, when one of the first four is there. Leftover
+/// `write_atomic` `.*.tmp` files are ignored.
+///
+/// Allowed:
+/// - empty (or only leftover temp files), for a new named start;
+/// - one of `journal.jsonl`, `lease.json`, `lease.lock` or `work` (with only the
+///   other kept files), for resume or a start in flight.
+///
+/// Refused: a directory that holds only `task.json` and/or `workflow.yaml`, so
+/// those files are not overwritten.
+pub(crate) fn is_a_run_directory(dir: &Path) -> bool {
+    const KEPT: [&str; 6] = [
+        "journal.jsonl",
+        "lease.json",
+        "lease.lock",
+        "work",
+        "task.json",
+        "workflow.yaml",
+    ];
+    // One of these is there as soon as a process has begun to take the lease.
+    const IN_FLIGHT: [&str; 4] = ["lease.json", "lease.lock", "work", "journal.jsonl"];
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !is_write_atomic_tmp(name))
+        .collect();
+    if names.is_empty() {
+        return true;
+    }
+    if !names.iter().all(|name| KEPT.contains(&name.as_str())) {
+        return false;
+    }
+    names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -21,11 +21,15 @@ pub mod feedback;
 pub mod journal;
 pub mod legacy;
 mod local_url;
+mod model;
+mod pack;
 mod prompt;
+mod replay;
 pub mod runid;
 pub mod tracker;
 pub mod view;
 pub mod workflow;
+mod workspace;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -35,14 +39,19 @@ use std::time::Instant;
 use command::Command as Step;
 use durable::{Lease, LeaseError, Previous, now_ms};
 use journal::{Journal, JournalWriteError};
+use model::ollama;
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
 use prompt::{NO_CODE_BLOCK, prompt};
+use replay::{replay, summary_from};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub use prompt::{PackItem, extract_code, retrieve};
+pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
+pub use pack::{PackItem, retrieve};
+pub use prompt::extract_code;
 pub use workflow::{Workflow, WorkflowError, load_workflow};
+pub use workspace::materialize;
 
 /// The structured task the supervisor hands Molly.
 #[derive(Debug, Clone, Deserialize)]
@@ -152,65 +161,6 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
     Ok((task, bytes))
 }
 
-/// Copy the fixture into a new repository and commit it. Returns the base revision.
-///
-/// # Errors
-///
-/// Returns [`RunError::Io`] when copying or git fails.
-pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
-    copy_tree(fixture, repo)?;
-
-    let steps: [&[&str]; 3] = [
-        &["init", "-q", "-b", "base"],
-        &["add", "-A"],
-        &[
-            "-c",
-            "user.name=molly",
-            "-c",
-            "user.email=molly@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "fixture base",
-        ],
-    ];
-
-    for step in steps {
-        git(repo, step).map_err(io("git"))?;
-    }
-
-    git(repo, &["rev-parse", "HEAD"])
-        .map(|sha| sha.trim().to_owned())
-        .map_err(io("git rev-parse"))
-}
-
-fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
-    std::fs::create_dir_all(to).map_err(io("mkdir"))?;
-
-    for entry in std::fs::read_dir(from).map_err(io("read fixture"))? {
-        let entry = entry.map_err(io("read fixture"))?;
-        let kind = entry.file_type().map_err(io("read fixture"))?;
-        let target = to.join(entry.file_name());
-
-        if kind.is_symlink() {
-            return Err(RunError::Io(format!(
-                "fixture contains a symlink: {}",
-                entry.path().display()
-            )));
-        } else if kind.is_dir() {
-            if entry.file_name() != "target" {
-                copy_tree(&entry.path(), &target)?;
-            }
-        } else {
-            std::fs::copy(entry.path(), &target).map_err(io("copy"))?;
-        }
-    }
-
-    Ok(())
-}
-
 /// Add `blocker` to a verdict's blockers, creating the list when it is missing.
 fn add_blocker(verdict: &mut Value, blocker: &str) {
     match verdict["blockers"].as_array_mut() {
@@ -273,7 +223,7 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     // Evidence may already exist only for a run that already has state to resume.
     runid::check_contained(&options.evidence_root, &run_id, resuming)?;
     let dir = runid::create_contained(&options.state_root, &run_id, resume_intended)?;
-    if resume_intended && !from_earlier_version && !is_a_run_directory(&dir) {
+    if resume_intended && !from_earlier_version && !runid::is_a_run_directory(&dir) {
         return Err(RunError::Task(
             "That run directory exists but holds no run; refusing to use it.".to_owned(),
         ));
@@ -753,159 +703,12 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     ))
 }
 
-/// Replay a concluded run from its journal: nothing is re-run, and the tracker
-/// only posts what an earlier replay missed.
-fn replay(
-    options: &Options,
-    run_id: &str,
-    dir: &Path,
-    entries: &[Value],
-    conclusion: &Value,
-) -> Result<Summary, RunError> {
-    // Replaying changes nothing about the run. A tracker that missed a post
-    // earlier gets another try, under the lease, and posts only what is missing.
-    // When nothing is pending, skip the lease so concurrent replays exit 0 and a
-    // read-only state directory still returns the receipt.
-    if let Some(config) = &options.tracker {
-        if !tracker::unposted(run_id, entries).is_empty() {
-            post_what_is_missing(config, run_id, dir, options.lease_ttl_ms)?;
-        }
-    }
-    Ok(summary_from(
-        run_id,
-        dir,
-        conclusion,
-        &options.evidence_root,
-        true,
-    ))
-}
-
-/// Post, under the lease, what an earlier process did not post.
-fn post_what_is_missing(
-    config: &tracker::TrackerConfig,
-    run_id: &str,
-    dir: &Path,
-    lease_ttl_ms: u64,
-) -> Result<(), RunError> {
-    // Same fence as a live run: a stale replay must exit 4, not 0.
-    let (lease, _) = Lease::acquire(dir, run_id, lease_ttl_ms).map_err(RunError::Lease)?;
-    let synced = (|| -> Result<(), JournalWriteError> {
-        let mut journal = Journal::open(dir, run_id, &lease)?;
-        tracker::post(config, run_id, &mut journal, &lease)?;
-        Ok(())
-    })();
-    let released = lease.release();
-    match synced {
-        Err(JournalWriteError::Lease(error)) => return Err(RunError::Lease(error)),
-        other => {
-            released.map_err(RunError::Lease)?;
-            other.map_err(journal_err)?;
-        }
-    }
-    Ok(())
-}
-
 /// An absolute path for a root, resolved against the process's current directory.
 ///
 /// [`std::path::absolute`] is used rather than `canonicalize`, because the directory
 /// may not exist yet (the default `--state` is `.molly/runs`).
 fn absolute_from_cwd(path: &Path, what: &str) -> Result<PathBuf, RunError> {
     std::path::absolute(path).map_err(|error| RunError::Io(format!("{what}: {error}")))
-}
-
-fn summary_from(
-    run_id: &str,
-    dir: &Path,
-    conclusion: &Value,
-    evidence_root: &Path,
-    replayed: bool,
-) -> Summary {
-    let number = |key: &str| conclusion[key].as_u64().unwrap_or(0);
-    let count = |key: &str| usize::try_from(number(key)).unwrap_or(usize::MAX);
-
-    Summary {
-        run_id: run_id.to_owned(),
-        verdict: conclusion["verdict"]
-            .as_str()
-            .unwrap_or("NOT_RUN")
-            .to_owned(),
-        evidence: existing_evidence(evidence_root, run_id),
-        attempts: count("attempts"),
-        failed_attempts: count("failed_attempts"),
-        model_requests: count("model_requests"),
-        prompt_tokens: number("prompt_tokens"),
-        completion_tokens: number("completion_tokens"),
-        wall_ms: number("wall_ms"),
-        epoch: number("epoch"),
-        resumed: conclusion["resumed"] == true,
-        replayed,
-        state: dir.to_owned(),
-    }
-}
-
-/// The path of the evidence bundle under `evidence_root`, when that directory exists.
-///
-/// The bundle is `evidence_root.join(run_id)`. When the bundle is present it is
-/// canonicalized (the real path); when it is not, the summary carries an empty path
-/// rather than a missing one.
-fn existing_evidence(evidence_root: &Path, run_id: &str) -> PathBuf {
-    let path = evidence_root.join(run_id);
-    if path.is_dir() {
-        path.canonicalize().unwrap_or(path)
-    } else {
-        PathBuf::new()
-    }
-}
-
-/// A leftover from [`durable::write_atomic`]: `.{name}.{pid}.tmp`.
-fn is_write_atomic_tmp(name: &str) -> bool {
-    name.starts_with('.')
-        && name.ends_with(".tmp")
-        && !name
-            .as_bytes()
-            .iter()
-            .any(|byte| *byte == b'/' || *byte == 0x5c)
-}
-
-/// A directory may be used with `--run-id` only if it is a run, not a coincidence
-/// of run-file names. A run directory holds `journal.jsonl`, `lease.json`,
-/// `lease.lock`, `work`, `task.json` and `workflow.yaml`, and nothing else. It is a
-/// run, or one that is just starting, when one of the first four is there. Leftover
-/// `write_atomic` `.*.tmp` files are ignored.
-///
-/// Allowed:
-/// - empty (or only leftover temp files), for a new named start;
-/// - one of `journal.jsonl`, `lease.json`, `lease.lock` or `work` (with only the
-///   other kept files), for resume or a start in flight.
-///
-/// Refused: a directory that holds only `task.json` and/or `workflow.yaml`, so
-/// those files are not overwritten.
-fn is_a_run_directory(dir: &Path) -> bool {
-    const KEPT: [&str; 6] = [
-        "journal.jsonl",
-        "lease.json",
-        "lease.lock",
-        "work",
-        "task.json",
-        "workflow.yaml",
-    ];
-    // One of these is there as soon as a process has begun to take the lease.
-    const IN_FLIGHT: [&str; 4] = ["lease.json", "lease.lock", "work", "journal.jsonl"];
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    let names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| !is_write_atomic_tmp(name))
-        .collect();
-    if names.is_empty() {
-        return true;
-    }
-    if !names.iter().all(|name| KEPT.contains(&name.as_str())) {
-        return false;
-    }
-    names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
 }
 
 fn elapsed_ms(since: Instant) -> u64 {
@@ -945,74 +748,6 @@ fn call_verifier(
     }
 }
 
-/// The workflow says `inference: local-only`, so the model endpoint must be plain HTTP on
-/// a loopback address: `127.0.0.0/8`, `[::1]` or `localhost`. Nothing else is contacted.
-///
-/// # Errors
-///
-/// Returns [`RunError::Task`] for any other scheme or host.
-pub fn check_local_model_url(url: &str) -> Result<(), RunError> {
-    if local_url::is_loopback_http(url) {
-        Ok(())
-    } else {
-        Err(RunError::Task(format!(
-            "local_only: the model endpoint must be http:// on a loopback address (127.0.0.1, [::1] or localhost), not {url:?}"
-        )))
-    }
-}
-
-/// Default seconds allowed for one model request, when the stage sets no
-/// `request_timeout_s`.
-pub const DEFAULT_REQUEST_TIMEOUT_S: u64 = 600;
-
-/// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the
-/// workflow sets it, so Ollama's own default applies otherwise.
-fn generate_body(model: &str, prompt: &str, keep_alive: Option<i64>, warmup: bool) -> Value {
-    let mut body =
-        json!({"model": model, "prompt": prompt, "stream": false, "options": {"temperature": 0}});
-    if warmup {
-        body["options"]["num_predict"] = json!(1);
-    }
-    if let Some(keep_alive) = keep_alive {
-        body["keep_alive"] = json!(keep_alive);
-    }
-    body
-}
-
-/// The message for a failed `/api/generate` request. Ollama answers 404 for a model it
-/// does not have, so that case names the model and the command that fixes it.
-fn request_error(model: &str, error: ureq::Error) -> String {
-    match error {
-        ureq::Error::Status(404, _) => {
-            format!(
-                "model `{model}` is not installed in Ollama (status code 404); run `ollama pull {model}`"
-            )
-        }
-        other => other.to_string(),
-    }
-}
-
-fn ollama(
-    url: &str,
-    model: &str,
-    prompt: &str,
-    timeout_s: u64,
-    keep_alive: Option<i64>,
-    warmup: bool,
-) -> Result<Value, String> {
-    check_local_model_url(url).map_err(|error| error.to_string())?;
-    let agent = ureq::AgentBuilder::new().redirects(0).build();
-    let response = agent
-        .post(&format!("{url}/api/generate"))
-        .timeout(std::time::Duration::from_secs(timeout_s))
-        .send_json(generate_body(model, prompt, keep_alive, warmup))
-        .map_err(|error| request_error(model, error))?;
-
-    response
-        .into_json::<Value>()
-        .map_err(|error| error.to_string())
-}
-
 /// Write `bundle.sha256`: one line per evidence file, sorted, in `sha256sum` format.
 fn write_manifest(evidence: &Path) -> Result<(), RunError> {
     let mut files = Vec::new();
@@ -1045,75 +780,4 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<String>) -> Result<(), RunEr
     }
 
     Ok(())
-}
-
-#[cfg(test)]
-mod local_only_tests {
-    use super::check_local_model_url;
-
-    #[test]
-    fn only_loopback_http_model_endpoints_are_accepted() {
-        for good in [
-            "http://127.0.0.1:11434",
-            "http://localhost:11434",
-            "http://[::1]:11434",
-            "http://127.0.0.2:11434/",
-        ] {
-            assert!(check_local_model_url(good).is_ok(), "{good}");
-        }
-        for bad in [
-            "http://gage-nonlocal.invalid:11434",
-            "https://127.0.0.1:11434",
-            "http://10.0.0.5:11434",
-            "http://127.0.0.1.example.com:11434",
-            "http://user@evil.example:11434",
-            "http://127.0.0.1@evil.example:11434",
-            "http://localhost:1@10.0.0.45:11434",
-            "http://localhost.:11434",
-            "http://localhost.evil.com:11434",
-            "http://127.0.0.1%2eevil.com:11434",
-            "ftp://127.0.0.1",
-            "",
-        ] {
-            assert!(check_local_model_url(bad).is_err(), "{bad}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod generate_body_tests {
-    use super::{generate_body, request_error};
-    use serde_json::json;
-
-    #[test]
-    fn keep_alive_is_sent_only_when_the_workflow_sets_it() {
-        let plain = generate_body("m", "p", None, false);
-        assert!(plain.get("keep_alive").is_none());
-        assert_eq!(plain["options"], json!({"temperature": 0}));
-
-        let pinned = generate_body("m", "p", Some(-1), false);
-        assert_eq!(pinned["keep_alive"], json!(-1));
-    }
-
-    #[test]
-    fn a_404_names_the_missing_model_and_the_pull_command() {
-        let response = ureq::Response::new(404, "Not Found", "").expect("response");
-        let message = request_error("nemotron-x:1b", ureq::Error::Status(404, response));
-        assert!(
-            message.contains("`nemotron-x:1b` is not installed"),
-            "{message}"
-        );
-        assert!(message.contains("ollama pull nemotron-x:1b"), "{message}");
-
-        let other = ureq::Response::new(500, "Server Error", "").expect("response");
-        assert!(request_error("m", ureq::Error::Status(500, other)).contains("500"));
-    }
-
-    #[test]
-    fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
-        let warm = generate_body("m", "", Some(-1), true);
-        assert_eq!(warm["prompt"], json!(""));
-        assert_eq!(warm["options"]["num_predict"], json!(1));
-        assert_eq!(warm["keep_alive"], json!(-1));
-    }
 }
