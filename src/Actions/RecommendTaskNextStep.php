@@ -9,7 +9,7 @@ use Throwable;
 
 class RecommendTaskNextStep
 {
-    public function __construct(private EvaluateWithTypeSafe $evaluator) {}
+    public function __construct(private EvaluateWithTypeSafe $evaluator, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
 
     /** @return array<string, mixed> */
     public function handle(string $reference): array
@@ -65,7 +65,7 @@ class RecommendTaskNextStep
     /** @return array<string, mixed> */
     private function deterministic(Task $task, ?Run $run): array
     {
-        $limit = config('molly.max_attempts', 3);
+        $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
         $validLimit = is_int($limit) && $limit >= 1 && $limit <= 10;
         $count = $task->attemptsUsed();
         $retryAllowed = $validLimit && in_array($task->status, ['failed', 'stopped'], true) && $count < $limit;

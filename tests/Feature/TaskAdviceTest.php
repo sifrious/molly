@@ -81,7 +81,7 @@ it('returns inspection advice for an invalid attempt limit', function (mixed $li
         ->and($result['reason'])->toContain('attempt limit is invalid')
         ->and($this->jev->requests)->toBe([]);
     Http::assertNothingSent();
-})->with([0, 11, '3', null]);
+})->with([0, 11, '3']);
 
 it('keeps missing evidence local instead of spending a provider request', function (): void {
     $task = adviceTask();

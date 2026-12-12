@@ -7,17 +7,19 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
 
 /**
  * Local-only agent-bus claim/lease semantics. No hosted coordinator required.
  */
 final class LocalAgentBus
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle, private LocalOrbProvider $orbs) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private LocalOrbProvider $orbs, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
 
     public function leaseSeconds(): int
     {
@@ -35,9 +37,9 @@ final class LocalAgentBus
      * (molly.test_timeout), so a worker that is still inside one step keeps
      * its claim. A crashed worker's claim still expires after this long.
      */
-    public function runLeaseSeconds(): int
+    public function runLeaseSeconds(RunSettings $settings): int
     {
-        $steps = array_filter([config('molly.timeout'), config('molly.test_timeout')], fn (mixed $seconds): bool => is_int($seconds) && $seconds > 0 && $seconds <= 3600);
+        $steps = array_filter([$settings->timeoutSeconds, $settings->testTimeoutSeconds], fn (mixed $seconds): bool => is_int($seconds) && $seconds > 0 && $seconds <= 3600);
 
         return max($this->leaseSeconds(), ...array_map(fn (int $seconds): int => $seconds + 30, $steps));
     }
@@ -106,7 +108,7 @@ final class LocalAgentBus
                 : 'TASK_NOT_PENDING: Start a pending task or retry a failed or stopped task.');
         }
 
-        $limit = config('molly.max_attempts', 3);
+        $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
         if (! is_int($limit) || $limit < 1 || $limit > 10) {
             throw new RuntimeException('ATTEMPT_LIMIT_INVALID: Set molly.max_attempts to an integer from 1 to 10.');
         }
