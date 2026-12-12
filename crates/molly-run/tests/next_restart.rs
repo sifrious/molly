@@ -52,16 +52,18 @@ fn a_warm_up_of_an_earlier_process_decides_nothing() {
 }
 
 #[test]
-fn the_model_is_not_warmed_once_the_first_request_is_answered() {
+fn the_model_is_warmed_only_when_the_first_request_is_sent() {
+    let plan = recorded::plan("passed", 2);
     let mut entries = Vec::new();
     let reply = json!({"response": "```rust\nfn a() {}\n```"});
     append(&mut entries, 1, entry::result(&first_request(), &reply));
-    assert_eq!(
-        next(&recorded::plan("passed", 2), &entries, None),
-        Action::Apply {
-            code: "fn a() {}\n".to_owned()
-        }
-    );
+    let code = "fn a() {}\n".to_owned();
+    assert_eq!(next(&plan, &entries, None), Action::Apply { code });
+
+    let mut other = entry::result(&first_request(), &reply);
+    other["inputs"]["prompt_sha256"] = json!("of another prompt");
+    append(&mut entries, 1, other);
+    assert_eq!(next(&plan, &entries, None), Action::Warm, "sent again");
 }
 
 fn failed_warm_up() -> (Value, Action) {
