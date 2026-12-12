@@ -1,0 +1,100 @@
+── Seam catalogue ──────────────────────────────────────────────────────────────────────────────
+Graph     418b739f864e (seam-graph-1, revision scope)
+Seams     2 in the catalogue: 1 executable, 1 pack unavailable, 0 adapter unregistered, 0
+          catalogue only.
+Declared  1 marked executable by the catalogue's own text.
+
+✓ MME-10 Seam MME-10  executable · laravel-framework/one
+! MME-11 Seam MME-11  pack unavailable · laravel-framework/two
+                      VERSION_UNSUPPORTED
+
+Relations
+Computed     contains, implements, prerequisite, requires, attempt_of, declared_in, found_in,
+             instance_of, mutates, reported_by, targets, verifies
+Unsupported  calls, dataflow, side_effects
+│ No call, side-effect or dataflow analyzer feeds this projection. Those relations are absent,
+│ not empty.
+
+── Seam MME-10 ─────────────────────────────────────────────────────────────────────────────────
+Name            Seam MME-10
+Package         laravel/framework
+Layer           Delivery layer
+Capability      executable
+Declared        executable, NOT_RUN
+Tickets         parent MME-1, generator MME-2, verification MME-3
+Guide           https://example.test/MME-10
+Upstream test   https://example.test/test
+Pack            laravel-framework/one 1.0.0 (package, adapter http)
+Location        resources/seams/packs/laravel-framework/one
+Locked package  laravel/framework 13.0.0
+
+#  Step     Handler       After
+─────────────────────────────────
+1  harness  seam.harness  none
+2  pre      seam.pre      harness
+
+── Revision 1 ──────────────────────────────────────────────────────────────────────────────────
+│ Evidence current
+│ Every recorded artifact, the frozen pack and the protected test still match.
+
+Name               Ready revision 1
+Revision           rev-1
+Status             ready
+Snapshot           verified
+Pack               laravel-framework/one (unchanged since freeze)
+Verification path  baseline_red
+RED                Proven: PRE passed, so every case failed for missing behavior on the
+                   baseline.
+Next step          lock
+Allowed actions    advance
+Open checks        lock, implementation, post, sensitivity, cleanup, handoff
+
+│ Read-only. Change a revision with php artisan molly:seam and the actions above.
+
+── Contract ────────────────────────────────────────────────────────────────────────────────────
+Target        App\Ready
+Declared in   app/Ready.php, line 3 (syntax, php-token-declaration-span@1)
+Target state  existing
+
+File                 Role            Before        After         Changed
+────────────────────────────────────────────────────────────────────────
+tests/ReadyTest.php  protected test  eeeeeeeeeeee  eeeeeeeeeeee  no
+app/Ready.php        production      x             x             no
+
+Case  Behavior  Tested by
+───────────────────────────────────
+ok    is ready  tests/ReadyTest.php
+
+Negative control  Mutates app/Ready.php and must fail case ok.
+
+── Steps ───────────────────────────────────────────────────────────────────────────────────────
+✓ 1. harness         passed · PASS · 1 artifact verified · 1 attempt
+✓ 2. pre             passed · PASS · 1 artifact verified · 1 attempt
+                     after harness
+! 3. lock            review required · REVIEW_REQUIRED · no artifacts · 1 attempt
+                     after pre. HUMAN_APPROVAL_REQUIRED. Passes only after a person locks the
+                     protected test with molly:lock-test --approve.
+– 4. implementation  not run · 0 attempts
+                     after lock
+– 5. post            not run · 0 attempts
+                     after implementation
+– 6. sensitivity     not run · 0 attempts
+                     after post
+– 7. cleanup         not run · 0 attempts
+                     after sensitivity
+– 8. handoff         not run · 0 attempts
+                     after cleanup
+
+── Tarpit review ───────────────────────────────────────────────────────────────────────────────
+Attempt   run-4 (completed)
+Checks    A clean, B clean, C clean, D clean, E clean, F clean, G not recorded
+Evidence  Model output. Molly checks only that each finding names a file in this revision, a
+          positive line and a code from A to G.
+
+Code  Class       Where            Problem                          Linked
+────────────────────────────────────────────────────────────────────────────────────────────────
+B     pragmatic   app/Ready.php:3  Output is decided inside         yes
+                                   handle().
+
+F     accidental  app/Other.php:9  Outside the supplied files.      no, path outside revision
+                                                                    scope
