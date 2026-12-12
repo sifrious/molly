@@ -42,8 +42,8 @@ it('inspects a task with run and conversation links both ways', function (): voi
             'summary' => 'Could not finish the edit.',
             'error' => 'VERIFICATION_FAILED',
             'verification' => ['status' => 'failed'],
-            'effective_config' => ['runtime' => ['agent' => 'ollama', 'model' => 'demo']],
         ],
+        'effective_config' => ['schema_version' => 1, 'captured_at' => '2026-12-12T00:00:00+00:00', 'source' => ['globals_path' => '/settings.json'], 'config' => ['runtime' => ['agent' => 'ollama', 'model' => 'demo']]],
     ]);
 
     $chain = app(InspectTaskChain::class)->handle($task->nickname, ensureConversations: true);
@@ -51,10 +51,13 @@ it('inspects a task with run and conversation links both ways', function (): voi
         ->and($chain['latest_run_id'])->toBe($run->id)
         ->and($chain['conversation_ids'])->not->toBeEmpty()
         ->and($chain['links']['latest_run'])->toBe('molly.run:'.$run->id)
-        ->and($chain['effective_config']['runtime']['agent'])->toBe('ollama');
+        ->and($chain['effective_config'])->toBe($run->effective_config)
+        ->and($chain['runs'][0]['effective_config'])->toBe($run->effective_config);
 
     $runInspection = app(InspectRun::class)->handle($run->id, ensureConversation: false);
     expect($runInspection['links']['task'])->toBe('molly.task:'.$task->id)
+        ->and($runInspection['effective_config'])->toBe($run->effective_config)
+        ->and($runInspection['loop'])->toMatchArray(['agent' => 'ollama', 'model' => 'demo'])
         ->and($runInspection['conversation_id'])->toBe($chain['conversation_ids'][0])
         ->and($runInspection['verification']['status'])->toBe('failed');
 
@@ -64,6 +67,19 @@ it('inspects a task with run and conversation links both ways', function (): voi
         ->and($conversation['run_ids'])->toContain($run->id)
         ->and($conversation['messages'])->not->toBeEmpty()
         ->and($conversation['links']['tasks'][0])->toBe('molly.task:'.$task->id);
+});
+
+it('shows the agent and the model a run recorded before the ones its settings name', function (): void {
+    $task = Task::create(['prompt' => 'Show the run', 'workspace' => base_path(), 'paths' => [], 'test_path' => 'tests/ExampleTest.php', 'status' => 'completed']);
+    $run = $task->runs()->create([
+        'prompt' => 'Show the run',
+        'workspace' => $task->workspace,
+        'status' => 'completed',
+        'report' => ['provider' => 'ollama', 'model' => 'used-model'],
+        'effective_config' => ['config' => ['runtime' => ['agent' => 'amp', 'model' => 'named-model']]],
+    ]);
+
+    expect(app(InspectRun::class)->handle($run->id, ensureConversation: false)['loop'])->toMatchArray(['agent' => 'ollama', 'model' => 'used-model']);
 });
 
 it('saves a conversation when inspect or the conversation list is opened', function (): void {
