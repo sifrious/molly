@@ -22,3 +22,16 @@ Nothing about the map is committed: not the names, not a hash and not the entry 
 `--fetch` and `--import` stop with exit 2 before contacting Linear or writing a title when no map is found, or when the map is not a non-empty JSON object. After replacing names, they check every title and URL again, ignoring case. If a listed name is still there, for example in a spelling the map does not list, they stop with exit 2 and write nothing. The message names the ticket, not the private name.
 
 `--render` and `--check` read only the committed snapshot, which is already scrubbed, so they need no map.
+
+## Project snapshot
+
+`project-snapshot.php` writes the file behind `/molly/tickets/upcoming`: every issue in one Linear project, with its epic, priority and blockers.
+
+```sh
+LINEAR_API_KEY=... php scripts/linear/project-snapshot.php --fetch <project-uuid>
+php scripts/linear/project-snapshot.php --import page-1.json page-2.json relations.json --date <iso>
+```
+
+It does not scrub titles. It writes to `MOLLY_HOME/linear/project.json` with mode 0600, outside this repository. Do not pass `--out` a path inside the repository.
+
+`--import` reads JSON saved from the Linear MCP server: `list_issues` pages as they are, and a JSON list of `get_issue` results for blockers. Tickets without a `get_issue` result show as "Blockers not read".
