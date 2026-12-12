@@ -110,7 +110,7 @@ it('renames an existing task without changing its lifecycle or run history', fun
     $task = app(CreateTask::class)->handle('Test the greeting.', $this->workspace, [], 'tests/GreetingTest.php', allowTestEdits: true, nickname: 'old-name');
     $task->update(['status' => 'failed']);
     $run = Run::create(['task_id' => $task->id, 'prompt' => $task->prompt, 'workspace' => $this->workspace, 'status' => 'failed', 'report' => ['error' => 'A required test failed.']]);
-    $taskBefore = Arr::except($task->fresh()->getAttributes(), ['nickname', 'updated_at', 'journal_status']);
+    $taskBefore = Arr::except($task->fresh()->getAttributes(), ['nickname', 'updated_at']);
     $runBefore = $run->fresh()->getAttributes();
     Queue::fake();
 
@@ -123,7 +123,7 @@ it('renames an existing task without changing its lifecycle or run history', fun
 
     $response->assertRedirect(route('molly.tasks.show', $task->id))->assertSessionHasNoErrors();
     expect($task->fresh()->nickname)->toBe('greeting-tests')
-        ->and(Arr::except($task->fresh()->getAttributes(), ['nickname', 'updated_at', 'journal_status']))->toBe($taskBefore)
+        ->and(Arr::except($task->fresh()->getAttributes(), ['nickname', 'updated_at']))->toBe($taskBefore)
         ->and($run->fresh()->getAttributes())->toBe($runBefore);
     $this->assertDatabaseCount('molly_runs', 1);
     Queue::assertNothingPushed();

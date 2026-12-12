@@ -49,6 +49,26 @@ function lifecycleTask(): Task
     return app(CreateTask::class)->handle('Test the current status.', lifecycleWorkspace(), [], 'tests/StatusTest.php', nickname: 'status-test', allowTestEdits: true);
 }
 
+/** Put a project journal from an earlier molly:journal run in the workspace. */
+function olderJournal(): void
+{
+    File::ensureDirectoryExists(test()->journalWorkspace.'/.molly');
+    File::put(test()->journalWorkspace.'/.molly/JOURNAL.md', 'An older journal.');
+}
+
+function savedJournal(): string
+{
+    return File::get(test()->journalWorkspace.'/.molly/JOURNAL.md');
+}
+
+/** Run molly:journal --project and return the Markdown it wrote as HTML, without the escaping. */
+function renderedJournal(): string
+{
+    expect(Artisan::call('molly:journal', ['--project' => true, '--workspace' => test()->journalWorkspace, '--json' => true]))->toBe(0);
+
+    return Str::markdown(savedJournal());
+}
+
 it('refreshes the project journal for created and imported tasks without starting work', function (): void {
     $this->freezeTime();
     $task = lifecycleTask();
@@ -77,24 +97,16 @@ it('refreshes the project journal for created and imported tasks without startin
     Process::assertRanTimes(fn (PendingProcess $process): bool => $process->command === ['gh', 'api', '--hostname', 'github.com', 'repos/sifrious/molly/issues/42'], 1);
 });
 
-it('refreshes after a nickname change and replays without changing lifecycle timestamps or duplicating entries', function (): void {
-    $this->freezeTime();
+it('writes no project journal when a task gets a new nickname', function (): void {
     $task = lifecycleTask();
-    $this->travel(1)->minute();
+    olderJournal();
 
     $renamed = app(NameTask::class)->handle($task->id, 'renamed-test');
-    $journal = File::get($renamed->journal_status['journal_path']);
-    $updatedAt = $renamed->updated_at;
-    $this->travel(1)->minute();
-    $refreshed = app(RefreshProjectJournal::class)->handle($renamed);
 
-    expect(Str::markdown($journal))->toContain('renamed-test')->not->toContain('status-test')
-        ->and(File::get($refreshed->journal_status['journal_path']))->toBe($journal)
-        ->and(substr_count(Str::markdown($journal), $task->id))->toBe(1)
-        ->and($refreshed->fresh()->updated_at->equalTo($updatedAt))->toBeTrue()
-        ->and($refreshed->journal_status['checked_at'])->toBe(now()->toIso8601String())
-        ->and($refreshed->status)->toBe('pending')
-        ->and(Run::count())->toBe(0);
+    expect(savedJournal())->toBe('An older journal.')
+        ->and($renamed->nickname)->toBe('renamed-test')
+        ->and(renderedJournal())->toContain('renamed-test')->not->toContain('status-test')
+        ->and($renamed->fresh()->updated_at->equalTo($renamed->updated_at))->toBeTrue();
 });
 
 it('refreshes the running claim and final attempt outcome', function (string $status): void {
