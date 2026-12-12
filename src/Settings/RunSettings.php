@@ -7,7 +7,7 @@ namespace Sifrious\Molly\Settings;
  */
 final readonly class RunSettings
 {
-    public readonly mixed $model;
+    public mixed $model;
 
     public function __construct(
         public mixed $agent,
@@ -20,7 +20,8 @@ final readonly class RunSettings
     }
 
     /**
-     * A value comes from the highest layer that sets it: the placement, a task's overrides, the application, the machine, then the documented defaults.
+     * A value comes from the highest layer that sets it: the placement, a task's overrides, the
+     * application, the machine, then the documented defaults.
      *
      * @param  array<string, mixed>  $machine
      * @param  array<string, mixed>  $application
