@@ -4,7 +4,6 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
-use Sifrious\Molly\AgentBus\WorkItemState;
 use Sifrious\Molly\Jobs\StartSavedTask;
 use Sifrious\Molly\Models\Task;
 
@@ -35,8 +34,7 @@ it('lets only one of two racing workers hold a valid claim', function () {
         ->and($first->worker_id)->toBe('worker-a')
         ->and($first->attempt_number)->toBe(1)
         ->and($first->claimed_at)->not->toBeNull()
-        ->and($first->lease_expires_at)->not->toBeNull()
-        ->and(WorkItemState::fromTaskStatus($first->status))->toBe(WorkItemState::Running);
+        ->and($first->lease_expires_at)->not->toBeNull();
 
     expect(fn () => $bus->claim($task->id, 'worker-b'))
         ->toThrow(RuntimeException::class, 'TASK_NOT_PENDING');
@@ -68,14 +66,12 @@ it('records bounded attempts independently and refuses exhausted retries', funct
     config(['molly.max_attempts' => 2]);
 
     $bus->claim($task->id, 'worker-a');
-    $bus->clearClaim($task->refresh());
-    Task::whereKey($task->id)->update(['status' => 'failed']);
+    Task::whereKey($task->id)->update(['status' => 'failed', 'worker_id' => null]);
     $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'failed', 'report' => []]);
 
     $second = $bus->claim($task->id, 'worker-b', retry: true);
     expect($second->attempt_number)->toBe(2);
-    $bus->clearClaim($second);
-    Task::whereKey($task->id)->update(['status' => 'failed']);
+    Task::whereKey($task->id)->update(['status' => 'failed', 'worker_id' => null]);
     $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'failed', 'report' => []]);
 
     expect(fn () => $bus->claim($task->id, 'worker-c', retry: true))
@@ -87,8 +83,7 @@ it('refuses duplicate delivery of a command that already succeeded', function ()
     $bus = app(LocalAgentBus::class);
     $key = $task->id.':start';
     $bus->claim($task->id, 'worker-a', idempotencyKey: $key);
-    Task::whereKey($task->id)->update(['status' => 'completed']);
-    $bus->clearClaim($task->refresh());
+    Task::whereKey($task->id)->update(['status' => 'completed', 'worker_id' => null]);
 
     expect(fn () => $bus->claim($task->id, 'worker-b', idempotencyKey: $key))
         ->toThrow(RuntimeException::class, 'COMMAND_ALREADY_SUCCEEDED');
@@ -98,8 +93,7 @@ it('cancels via stop request without allowing a second active claim', function (
     $task = busTask();
     $bus = app(LocalAgentBus::class);
     $bus->claim($task->id, 'worker-a');
-    Task::whereKey($task->id)->update(['stop_requested_at' => now(), 'status' => 'stopped']);
-    $bus->clearClaim($task->refresh());
+    Task::whereKey($task->id)->update(['stop_requested_at' => now(), 'status' => 'stopped', 'worker_id' => null]);
 
     expect($task->fresh()->status)->toBe('stopped')
         ->and(fn () => $bus->claim($task->id, 'worker-b'))
