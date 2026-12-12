@@ -7,10 +7,15 @@ use serde_json::{Value, json};
 
 const RUN: &str = "run-a";
 const CODE: &str = "```rust\npub fn add() {}\n```\n";
+const PREPARED: [&str; 2] = ["workspace.acquired", "context.packed"];
 
 fn workflow() -> Workflow {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/m1/workflow.yaml");
     load_workflow(&std::fs::read(path).expect("workflow")).expect("valid")
+}
+
+fn pack() -> Value {
+    json!({"strategy": "lexical", "items": [{"path": "src/lib.rs"}, {"path": "tests/a.rs"}], "dropped": ["big.rs"]})
 }
 
 fn ask(attempt: usize) -> Command {
@@ -81,7 +86,7 @@ fn concluded(epoch: u64, verdict: &str) -> (u64, Value) {
 }
 
 fn timeline(bodies: &[(u64, Value)]) -> Vec<Value> {
-    events::timeline(RUN, &journal(bodies), Some(&workflow()))
+    events::timeline(RUN, &journal(bodies), Some(&workflow()), Some(&pack()))
 }
 
 fn names(lines: &[Value]) -> Vec<&str> {
@@ -129,6 +134,9 @@ fn a_run_in_one_process_reads_from_the_lease_to_the_conclusion() {
             "lease.acquired",
             "run.started",
             "base.frozen",
+            "workspace.acquired",
+            "context.packed",
+            "deterministic.skipped",
             "model.warmup",
             "model.requested",
             "tracker.posted",
@@ -146,7 +154,8 @@ fn a_run_in_one_process_reads_from_the_lease_to_the_conclusion() {
         lines[2],
         json!({"seq": 2, "epoch": 1, "at_ms": 1002, "event": "base.frozen", "data": {"base": "c1"}})
     );
-    assert_eq!(lines[12]["seq"], 12);
+    assert_eq!(lines[3]["at_ms"], 1003, "prepared when the warm-up ran");
+    assert_eq!(lines[15]["seq"], 15);
 
     let model = "nemotron-3.5-super:120b-a12b-nvfp4";
     for (event, expected) in [
@@ -157,6 +166,15 @@ fn a_run_in_one_process_reads_from_the_lease_to_the_conclusion() {
         (
             "run.started",
             json!({"run_id": RUN, "task_sha256": "t", "workflow": "m1-bug-repair", "workflow_sha256": "w"}),
+        ),
+        (
+            "workspace.acquired",
+            json!({"candidate": "candidate-e1", "isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)"}),
+        ),
+        ("context.packed", json!({"items": 2, "dropped": 1})),
+        (
+            "deterministic.skipped",
+            json!({"reason": "no deterministic fixer applies to this task"}),
         ),
         (
             "model.warmup",
@@ -210,9 +228,12 @@ fn a_takeover_shows_the_request_that_was_lost() {
     ]);
     let lines = timeline(&bodies);
     assert_eq!(
-        names(&lines[4..]),
+        names(&lines[7..]),
         [
             "lease.recovered",
+            "base.reused",
+            PREPARED[0],
+            PREPARED[1],
             "model.request_interrupted",
             "model.requested",
             "model.receipt",
@@ -228,23 +249,83 @@ fn a_takeover_shows_the_request_that_was_lost() {
             "attempt": "attempt:run-a:1",
         })
     );
+    assert_eq!(data(&lines, "base.reused"), &json!({"base": "c1"}));
     assert_eq!(
         data(&lines, "model.request_interrupted"),
         &json!({"attempt": 1, "key": ask(1).key(RUN), "epoch": 1})
     );
+    assert_eq!(lines[9]["data"]["candidate"], "candidate-e2");
 }
 
 #[test]
-fn a_restart_after_a_released_lease_names_the_epoch_before() {
+fn a_restart_reuses_every_result_before_its_first_command() {
     let mut bodies = opening();
-    bodies.push((
-        2,
-        json!({"phase": "lease_acquired", "holder": {"pid": 8, "node": "local"}, "ttl_ms": 30000}),
-    ));
+    bodies.extend([
+        (1, entry::intent(&ask(1))),
+        replied(1, 1, CODE),
+        (1, entry::intent(&check(1))),
+        judged(1, 1, "FAIL"),
+        (1, entry::intent(&ask(2))),
+        replied(1, 2, CODE),
+        (1, entry::intent(&check(2))),
+        (
+            2,
+            json!({"phase": "lease_acquired", "holder": {"pid": 8, "node": "local"}, "ttl_ms": 30000}),
+        ),
+        (2, entry::intent(&check(2))),
+        judged(2, 2, "PASS"),
+        (2, entry::intent(&Command::Conclude)),
+        concluded(2, "PASS"),
+    ]);
     let lines = timeline(&bodies);
-    assert_eq!(lines[3]["event"], "lease.acquired");
-    assert_eq!(lines[3]["data"]["lease"]["lease_id"], "lease:run-a:2");
-    assert_eq!(lines[3]["data"]["previous_epoch"], 1);
+    let second: Vec<&str> = lines
+        .iter()
+        .filter(|line| line["epoch"] == 2)
+        .map(|line| line["event"].as_str().expect("event"))
+        .collect();
+    assert_eq!(
+        second,
+        [
+            "lease.acquired",
+            "base.reused",
+            PREPARED[0],
+            PREPARED[1],
+            "model.receipt_reused",
+            "patch.applied",
+            "verification.reused",
+            "model.receipt_reused",
+            "patch.applied",
+            "verification.started",
+            "verification.verdict",
+            "run.concluded",
+        ]
+    );
+    let acquired = lines
+        .iter()
+        .find(|line| line["epoch"] == 2)
+        .expect("epoch 2");
+    assert_eq!(acquired["data"]["lease"]["lease_id"], "lease:run-a:2");
+    assert_eq!(acquired["data"]["previous_epoch"], 1);
+}
+
+#[test]
+fn a_base_that_is_frozen_again_is_not_reused() {
+    let mut bodies = opening();
+    bodies.extend([
+        takeover(),
+        (2, json!({"phase": "base_frozen", "base": "c2"})),
+        (2, entry::intent(&ask(1))),
+    ]);
+    assert_eq!(
+        names(&timeline(&bodies)[3..]),
+        [
+            "lease.recovered",
+            "base.frozen",
+            PREPARED[0],
+            PREPARED[1],
+            "model.requested",
+        ]
+    );
 }
 
 #[test]
@@ -257,6 +338,11 @@ fn a_reply_that_cannot_be_used_says_why() {
     assert_eq!(data(&lines, "model.invalid_output"), &json!({"attempt": 1}));
 
     bodies.pop();
+    bodies.push((1, entry::result(&ask(1), &json!({"prompt_tokens": 3}))));
+    let lines = timeline(&bodies);
+    assert_eq!(lines.last().expect("line")["event"], "model.invalid_output");
+
+    bodies.pop();
     bodies.push((1, entry::result(&ask(1), &json!({"error": "refused"}))));
     let lines = timeline(&bodies);
     assert_eq!(
@@ -266,14 +352,22 @@ fn a_reply_that_cannot_be_used_says_why() {
 }
 
 #[test]
-fn a_run_that_did_not_pass_is_concluded_and_not_finalized() {
+fn a_repair_that_changed_nothing_is_not_verified() {
     let mut bodies = opening();
-    bodies.extend([(1, entry::intent(&Command::Conclude)), concluded(1, "FAIL")]);
+    bodies.extend([
+        (1, entry::intent(&ask(1))),
+        replied(1, 1, CODE),
+        (1, entry::intent(&check(1))),
+        judged(1, 1, "FAIL"),
+        (1, entry::intent(&ask(2))),
+        replied(1, 2, CODE),
+        (1, entry::intent(&Command::Conclude)),
+        concluded(1, "FAIL"),
+    ]);
     let lines = timeline(&bodies);
     assert_eq!(
-        names(&lines[2..]),
-        ["base.frozen", "run.concluded"],
-        "the intent to conclude is no event"
+        data(&lines, "repair.no_progress"),
+        &json!({"attempt": 2, "reason": "unchanged_candidate", "diff_sha256": "d1"})
     );
     assert_eq!(data(&lines, "run.concluded")["finalized"], false);
 }
@@ -318,14 +412,44 @@ fn failures_around_the_run_are_shown_with_their_reason() {
     );
 }
 
-/// The dashboard may not be able to read the workflow. That leaves gaps in the data and
-/// not in the timeline.
+/// The dashboard asks before a run has an evidence bundle, and may not be able to read
+/// the workflow. Both leave gaps in the data and not in the timeline.
 #[test]
 fn what_the_caller_cannot_read_is_null() {
     let mut bodies = opening();
     bodies.push((1, json!({"phase": "warmup", "request_ms": 3})));
-    let lines = events::timeline(RUN, &journal(&bodies), None);
+    let lines = events::timeline(RUN, &journal(&bodies), None, None);
+    assert_eq!(
+        data(&lines, "context.packed"),
+        &json!({"items": null, "dropped": null})
+    );
     assert_eq!(data(&lines, "run.started")["workflow"], Value::Null);
     assert_eq!(data(&lines, "model.warmup")["model"], Value::Null);
-    assert!(events::timeline(RUN, &[], None).is_empty());
+    assert!(events::timeline(RUN, &[], None, None).is_empty());
+}
+
+#[test]
+fn a_restart_after_a_released_lease_names_the_epoch_before() {
+    let mut bodies = opening();
+    bodies.push((
+        2,
+        json!({"phase": "lease_acquired", "holder": {"pid": 8, "node": "local"}, "ttl_ms": 30000}),
+    ));
+    let lines = timeline(&bodies);
+    assert_eq!(lines[3]["event"], "lease.acquired");
+    assert_eq!(lines[3]["data"]["lease"]["lease_id"], "lease:run-a:2");
+    assert_eq!(lines[3]["data"]["previous_epoch"], 1);
+}
+
+#[test]
+fn a_run_that_did_not_pass_is_concluded_and_not_finalized() {
+    let mut bodies = opening();
+    bodies.extend([(1, entry::intent(&Command::Conclude)), concluded(1, "FAIL")]);
+    let lines = timeline(&bodies);
+    assert_eq!(
+        names(&lines[5..]),
+        ["deterministic.skipped", "run.concluded"],
+        "the intent to conclude is no event"
+    );
+    assert_eq!(data(&lines, "run.concluded")["finalized"], false);
 }
