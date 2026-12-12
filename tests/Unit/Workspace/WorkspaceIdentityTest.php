@@ -10,6 +10,24 @@ use Sifrious\Molly\Workspace\RevisionIdentity;
 use Sifrious\Molly\Workspace\WorkspaceIdentity;
 use Sifrious\Molly\Workspace\WorkspaceReference;
 
+/** A checkout of the branch main at a commit of forty b. */
+function identityReference(): WorkspaceReference
+{
+    return new WorkspaceReference(
+        project: ProjectIdentity::mint(),
+        workspace: WorkspaceIdentity::mint(),
+        repositoryId: (string) Str::uuid(),
+        repositoryRemoteIdentity: 'github:sifrious/molly',
+        checkoutId: (string) Str::uuid(),
+        checkoutKind: 'clone',
+        availability: 'available',
+        currentPath: '/tmp/observed-path-only',
+        branch: 'main',
+        head: RevisionIdentity::fromString(str_repeat('b', 40)),
+        bloomWorkspaceId: 'bloom-observed',
+    );
+}
+
 it('rejects path-like project identity', function () {
     expect(fn () => new ProjectIdentity('/tmp/not-a-uuid'))
         ->toThrow(InvalidArgumentException::class);
@@ -91,4 +109,34 @@ it('observes git head from a checkout without using path as identity', function 
     } finally {
         File::deleteDirectory($checkout);
     }
+});
+
+it('gives a task or a run the identity of the observed checkout', function (array $stored) {
+    $reference = identityReference();
+
+    expect($reference->identity($stored))->toBe([
+        'project_id' => $reference->project->id,
+        'workspace_id' => $reference->workspace->id,
+        'repository_id' => $reference->repositoryId,
+        'repository_remote_identity' => 'github:sifrious/molly',
+        'checkout_id' => $reference->checkoutId,
+        'checkout_kind' => 'clone',
+        'base_sha' => str_repeat('b', 40),
+        'branch' => 'main',
+        'bloom_workspace_id' => 'bloom-observed',
+    ]);
+})->with([
+    'no task' => [[]],
+    'a task without a workspace' => [['workspace_id' => null, 'project_id' => 'project-stored', 'branch' => 'old']],
+    'a task with an empty workspace' => [['workspace_id' => '', 'project_id' => 'project-stored']],
+]);
+
+it('keeps the IDs of a task and names the commit and the branch of now', function () {
+    $identity = identityReference()->identity(['id' => 'task', 'prompt' => 'Return Hello.', 'workspace' => '/tmp/elsewhere', 'project_id' => 'project-stored',
+        'workspace_id' => 'workspace-stored', 'repository_id' => 'repository-stored', 'repository_remote_identity' => null, 'checkout_id' => 'checkout-stored',
+        'checkout_kind' => 'worktree', 'base_sha' => str_repeat('a', 40), 'branch' => 'old', 'bloom_workspace_id' => null]);
+    ksort($identity);
+
+    expect($identity)->toBe(['base_sha' => str_repeat('b', 40), 'bloom_workspace_id' => null, 'branch' => 'main', 'checkout_id' => 'checkout-stored',
+        'checkout_kind' => 'worktree', 'project_id' => 'project-stored', 'repository_id' => 'repository-stored', 'repository_remote_identity' => null, 'workspace_id' => 'workspace-stored']);
 });
