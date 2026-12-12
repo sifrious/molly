@@ -2,43 +2,41 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use RuntimeException;
-use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\TaskTransitionIllegal;
 use Sifrious\Molly\Workspace;
 
 class StopTask
 {
-    public function __construct(private RefreshProjectJournal $journal, private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RefreshProjectJournal $journal, private TransitionTask $transition) {}
 
     public function handle(string $id): Task
     {
-        $id = Task::findByReference($id)?->id
+        $task = Task::findByReference($id)
             ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches that name or ID.');
 
-        $stopped = Task::whereKey($id)->where('status', 'pending')->update([
-            'status' => 'stopped',
-            'stop_requested_at' => now(),
-        ]);
-        if ($stopped > 0) {
-            // A stopped task no longer holds the Orb it was queued on.
-            Orb::releaseTask($id);
+        try {
+            return $this->journal->handle($this->transition->handle($task, TaskTransition::Stop, ['stop_requested_at' => now()], within: function (Task $stopped): array {
+                // A stopped task no longer holds the Orb it was queued on.
+                Orb::releaseTask($stopped->id);
+
+                return [];
+            }));
+        } catch (TaskTransitionIllegal) {
+            // The task is not pending. A running attempt is asked to stop, and any other task stays as it is.
         }
 
-        $requested = Task::whereKey($id)->where('status', 'running')->whereNull('stop_requested_at')->update([
+        $requested = Task::whereKey($task->id)->where('status', 'running')->whereNull('stop_requested_at')->update([
             'stop_requested_at' => now(),
         ]);
 
-        $task = Task::find($id) ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches this ID.');
+        $task->refresh();
 
         if ($task->status !== 'running') {
-            if ($stopped > 0) {
-                $this->lifecycle->handle($task->workspace, LifecycleEventType::Stopped, $task->id);
-
-                return $this->journal->handle($task);
-            }
-
             return $task;
         }
 
@@ -65,25 +63,30 @@ class StopTask
 
     private function settleInterrupted(Task $task): void
     {
-        $task->getConnection()->transaction(function () use ($task): void {
-            $stopped = Task::whereKey($task->id)->where('status', 'running')->whereNotNull('stop_requested_at')
-                ->update(['status' => 'stopped']);
+        if ($task->refresh()->stop_requested_at === null) {
+            return;
+        }
 
-            if ($stopped !== 1) {
-                return;
-            }
+        $running = fn (): HasMany => $task->runs()->where('status', 'running');
 
-            foreach ($task->runs()->where('status', 'running')->get() as $run) {
-                $report = [...$run->report, 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.'];
-                if (is_array($report['execution_target'] ?? null)) {
-                    $report['execution_target'] = [...$report['execution_target'], 'finished_at' => now()->toIso8601String(), 'result' => 'stopped'];
+        try {
+            $this->transition->handle($task, TaskTransition::Abandon, [], $running()->value('id'), function (Task $stopped) use ($running): array {
+                $runs = $running()->get();
+
+                foreach ($runs as $run) {
+                    $report = [...$run->report, 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.'];
+                    if (is_array($report['execution_target'] ?? null)) {
+                        $report['execution_target'] = [...$report['execution_target'], 'finished_at' => now()->toIso8601String(), 'result' => 'stopped'];
+                    }
+                    $run->update(['status' => $stopped->status, 'report' => $report]);
                 }
-                $run->newQuery()->whereKey($run->id)->where('status', 'running')->update([
-                    'status' => 'stopped',
-                    'report' => $report,
-                ]);
-            }
-            Orb::releaseTask($task->id);
-        });
+
+                Orb::releaseTask($stopped->id);
+
+                return ['reason' => 'run_interrupted', 'runs' => $runs->modelKeys()];
+            });
+        } catch (TaskTransitionIllegal) {
+            // The attempt ended before this process took the lock.
+        }
     }
 }
