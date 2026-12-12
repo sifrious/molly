@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecordRedBaseline;
@@ -90,8 +91,7 @@ it('classifies an authored test that queries an unmigrated database as a bootstr
             'causes' => [['cause' => 'database_not_migrated', 'tests' => ['it counts signed in users']]],
         ]);
 
-    expect(File::get($task->fresh()->journal_status['journal_path']))->toContain('#### Authored test check')
-        ->and(File::get($task->fresh()->journal_status['journal_path']))->toContain('database\_not\_migrated');
+    expect(File::get(app(ExportTaskJournal::class)->forWorkspace($this->workspace)['journal_path']))->toContain('#### Authored test check', 'database\_not\_migrated');
 });
 
 it('classifies an authored test outside the bound TestCase as a bootstrap error', function () {
