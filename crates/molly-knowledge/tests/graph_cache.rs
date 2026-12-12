@@ -3,7 +3,9 @@
 
 use molly_knowledge::graph_cache::{cache_path, cache_root};
 
+// The explicit root, MOLLY_HOME, HOME, USERPROFILE, the temporary directory, and the wanted root.
 type RootCase = (
+    Option<&'static str>,
     Option<&'static str>,
     Option<&'static str>,
     Option<&'static str>,
@@ -15,6 +17,7 @@ const ROOTS: &[RootCase] = &[
         Some("/explicit"),
         Some("/mh"),
         Some("/home/u"),
+        None,
         "/tmp",
         "/explicit",
     ),
@@ -22,6 +25,7 @@ const ROOTS: &[RootCase] = &[
         Some("/explicit/"),
         None,
         Some("/home/u"),
+        None,
         "/tmp",
         "/explicit/",
     ),
@@ -29,6 +33,7 @@ const ROOTS: &[RootCase] = &[
         None,
         Some("/mh"),
         Some("/home/u"),
+        None,
         "/tmp",
         "/mh/graph-cache",
     ),
@@ -36,6 +41,7 @@ const ROOTS: &[RootCase] = &[
         None,
         Some("/mh/"),
         Some("/home/u"),
+        None,
         "/tmp",
         "/mh/graph-cache",
     ),
@@ -43,6 +49,7 @@ const ROOTS: &[RootCase] = &[
         None,
         Some(""),
         Some("/home/u"),
+        None,
         "/tmp",
         "/home/u/.molly/graph-cache",
     ),
@@ -50,10 +57,12 @@ const ROOTS: &[RootCase] = &[
         None,
         None,
         Some("/home/u"),
+        None,
         "/tmp",
         "/home/u/.molly/graph-cache",
     ),
     (
+        None,
         None,
         None,
         None,
@@ -64,10 +73,67 @@ const ROOTS: &[RootCase] = &[
         None,
         Some("C:\\mh\\"),
         Some("/home/u"),
+        None,
         "/tmp",
         "C:/mh/graph-cache",
     ),
-    (Some("C:\\r"), None, None, "/tmp", "C:\\r"),
+    (Some("C:\\r"), None, None, None, "/tmp", "C:\\r"),
+    (
+        None,
+        None,
+        Some("/home/u"),
+        Some("/profile/u"),
+        "/tmp",
+        "/home/u/.molly/graph-cache",
+    ),
+    (
+        None,
+        None,
+        None,
+        Some("C:\\Users\\u\\"),
+        "/tmp",
+        "C:/Users/u/.molly/graph-cache",
+    ),
+    (
+        None,
+        None,
+        Some(""),
+        Some("/profile/u"),
+        "/tmp",
+        "/profile/u/.molly/graph-cache",
+    ),
+    (
+        None,
+        None,
+        Some("0"),
+        Some("/profile/u"),
+        "/tmp",
+        "/profile/u/.molly/graph-cache",
+    ),
+    (
+        None,
+        None,
+        None,
+        Some(""),
+        "/tmp",
+        "/tmp/.molly/graph-cache",
+    ),
+    (
+        None,
+        None,
+        None,
+        Some("0"),
+        "/tmp",
+        "/tmp/.molly/graph-cache",
+    ),
+    (
+        None,
+        Some("/mh"),
+        None,
+        Some("/profile/u"),
+        "/tmp",
+        "/mh/graph-cache",
+    ),
 ];
 
 const PATHS: &[(&str, &str, &str, &str)] = &[
@@ -90,11 +156,11 @@ const PATHS: &[(&str, &str, &str, &str)] = &[
 
 #[test]
 fn root_matches_php() {
-    for (explicit, molly_home, home, tmp, want) in ROOTS {
+    for (explicit, molly_home, home, userprofile, tmp, want) in ROOTS {
         assert_eq!(
-            cache_root(*explicit, *molly_home, *home, tmp),
+            cache_root(*explicit, *molly_home, *home, *userprofile, tmp),
             *want,
-            "{explicit:?} {molly_home:?} {home:?}"
+            "{explicit:?} {molly_home:?} {home:?} {userprofile:?}"
         );
     }
 }
