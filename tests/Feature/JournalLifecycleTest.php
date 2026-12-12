@@ -229,37 +229,43 @@ it('preserves a completed task when its journal directory becomes read only', fu
     expect(Artisan::output())->toContain('completed', 'Project journal unavailable.', 'php artisan molly:journal status-test --project');
 });
 
-it('retries a failed project refresh through the command and clears the warning', function (): void {
+it('writes the project journal after the cause of a failure is gone, and stores neither result on the task', function (): void {
     $task = lifecycleTask();
-    $originalUpdatedAt = $task->updated_at;
+    $before = $task->fresh()->getRawOriginal();
     File::delete($this->journalWorkspace.'/.molly/JOURNAL.md');
     File::makeDirectory($this->journalWorkspace.'/.molly/JOURNAL.md');
+    $this->travel(1)->minute();
 
     $failed = Artisan::call('molly:journal', ['task' => 'status-test', '--project' => true, '--json' => true]);
     $failure = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+
     expect($failed)->toBe(1)
         ->and($failure['status'])->toBe('unavailable')
         ->and($failure['task_id'])->toBe($task->id)
-        ->and($task->fresh()->status)->toBe('pending')
-        ->and($task->fresh()->journal_status['status'])->toBe('unavailable');
+        ->and($task->fresh()->getRawOriginal())->toBe($before);
     File::deleteDirectory($this->journalWorkspace.'/.molly/JOURNAL.md');
 
     $exit = Artisan::call('molly:journal', ['task' => $task->id, '--project' => true, '--json' => true]);
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($exit)->toBe(0)
-        ->and($result['status'])->toBe('written')
-        ->and($result['task_id'])->toBe($task->id)
-        ->and($task->fresh()->journal_status)->not->toHaveKey('reason')
-        ->and($task->fresh()->updated_at->equalTo($originalUpdatedAt))->toBeTrue()
-        ->and(Str::markdown(File::get($result['journal_path'])))->toContain($task->id, 'Status: pending');
-    $this->get('/molly/tasks/'.$task->id)->assertOk()->assertSee('Project journal refreshed at')->assertDontSee('Project journal unavailable.');
+        ->and($result)->toBe([
+            'task_id' => $task->id,
+            'path' => $this->journalWorkspace.'/.molly/journal/'.$task->id.'.md',
+            'attempt_count' => 0,
+            'status' => 'written',
+            'journal_path' => $this->journalWorkspace.'/.molly/JOURNAL.md',
+            'glossary_path' => $this->journalWorkspace.'/.molly/GLOSSARY.md',
+            'checked_at' => $result['checked_at'],
+        ])
+        ->and(Str::markdown(File::get($result['journal_path'])))->toContain($task->id, 'Status: pending')
+        ->and($task->fresh()->getRawOriginal())->toBe($before);
 });
 
-it('leaves unrelated tasks unchanged when a project refresh names an unknown task', function (): void {
+it('changes no task and no journal when the command names an unknown task', function (): void {
     $task = lifecycleTask();
+    olderJournal();
     $before = $task->fresh()->getRawOriginal();
-    $journal = File::get($task->journal_status['journal_path']);
 
     $exit = Artisan::call('molly:journal', ['task' => 'missing-task', '--project' => true, '--json' => true]);
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
@@ -267,7 +273,7 @@ it('leaves unrelated tasks unchanged when a project refresh names an unknown tas
     expect($exit)->toBe(1)
         ->and($result['error'])->toStartWith('TASK_NOT_FOUND:')
         ->and($task->fresh()->getRawOriginal())->toBe($before)
-        ->and(File::get($task->journal_status['journal_path']))->toBe($journal);
+        ->and(savedJournal())->toBe('An older journal.');
 });
 
 it('writes the same bytes again with private permissions', function (): void {

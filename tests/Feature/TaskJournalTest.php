@@ -172,8 +172,7 @@ it('writes the task journal and refreshes the project journal and glossary with 
         ->and(File::get($journal))->toContain('# Task journal', 'No attempts recorded.')
         ->and(fileperms($journal) & 0777)->toBe(0600)
         ->and(fileperms(dirname($journal)) & 0777)->toBe(0700)
-        ->and(File::get($result['journal_path']))->toContain('# Project journal')
-        ->and($task->fresh()->journal_status['status'])->toBe('written');
+        ->and(File::get($result['journal_path']))->toContain('# Project journal');
 
     File::delete($journal);
     $this->artisan('molly:journal', ['task' => $task->id, '--project' => true])

@@ -5,7 +5,6 @@ namespace Sifrious\Molly\Console;
 use Illuminate\Console\Command;
 use RuntimeException;
 use Sifrious\Molly\Actions\ExportTaskJournal;
-use Sifrious\Molly\Actions\RefreshProjectJournal;
 use Sifrious\Molly\Models\Task;
 use Throwable;
 
@@ -23,7 +22,7 @@ class MollyJournalCommand extends Command
 
     protected $description = 'Export saved task evidence to a local Markdown journal';
 
-    public function handle(ExportTaskJournal $action, RefreshProjectJournal $refresh): int
+    public function handle(ExportTaskJournal $action): int
     {
         try {
             $reference = $this->argument('task');
@@ -33,9 +32,9 @@ class MollyJournalCommand extends Command
                         ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
                     // With a task, --project also writes the task journal that molly:journal TASK writes.
                     $journal = $action->handle($task->id);
-                    $result = ['task_id' => $task->id, 'path' => $journal['path'], 'attempt_count' => $journal['attempt_count'], ...$refresh->handle($task)->journal_status];
+                    $result = ['task_id' => $task->id, 'path' => $journal['path'], 'attempt_count' => $journal['attempt_count'], ...$action->writeProject($task->workspace)];
                 } else {
-                    $result = ['task_id' => null, ...$refresh->forWorkspace((string) ($this->option('workspace') ?: base_path()))];
+                    $result = ['task_id' => null, ...$action->writeProject((string) ($this->option('workspace') ?: base_path()))];
                 }
                 if ($result['status'] !== 'written') {
                     // Keep the documented journal status keys on stdout; the code goes to stderr.
