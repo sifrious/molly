@@ -1,0 +1,185 @@
+//! What a process works from, and that it is frozen once for all processes of a run.
+
+use serde_json::json;
+
+use super::*;
+use crate::found::find;
+use crate::testing::{self, Dir};
+
+/// A run directory and the process that holds its lease.
+struct Process {
+    options: Options,
+    found: Found,
+    lease: Lease,
+    journal: Journal,
+}
+
+impl Process {
+    fn new(dir: &Dir) -> Self {
+        let mut options = testing::options(&dir.0);
+        options.run_id = Some("run-a".to_owned());
+        let found = find(&options, "t").expect("found");
+        let (lease, _) = Lease::acquire(&found.dir, "run-a", 60_000).expect("lease");
+        let journal = Journal::open(&found.dir, "run-a", &lease).expect("journal");
+        Self {
+            options,
+            found,
+            lease,
+            journal,
+        }
+    }
+
+    fn prepare(&mut self) -> (Plan, Workspace) {
+        let inputs = read_inputs(&self.options).expect("inputs");
+        let epoch = self.lease.epoch;
+        prepare(&self.options, &self.found, inputs, epoch, &mut self.journal).expect("prepared")
+    }
+
+    fn phases(&self) -> Vec<&str> {
+        self.journal
+            .entries()
+            .iter()
+            .map(|entry| entry["phase"].as_str().expect("phase"))
+            .collect()
+    }
+}
+
+#[test]
+fn the_first_process_freezes_the_inputs_and_the_base() {
+    let dir = Dir::new("setup-first");
+    let mut process = Process::new(&dir);
+    let (plan, workspace) = process.prepare();
+    assert_eq!(process.phases(), ["started", "base_frozen"]);
+    let entries = process.journal.entries();
+    assert_eq!(
+        entries[0]["task_sha256"],
+        json!(sha256_hex(&plan.inputs.task_file))
+    );
+    assert_eq!(
+        entries[0]["workflow_sha256"],
+        json!(sha256_hex(&plan.inputs.workflow_file))
+    );
+    assert_eq!(entries[1]["base"], json!(plan.base));
+    for (name, bytes) in [
+        ("task.json", &plan.inputs.task_file),
+        ("workflow.yaml", &plan.inputs.workflow_file),
+    ] {
+        let frozen = std::fs::read(process.found.dir.join(name)).expect("frozen");
+        assert_eq!(&frozen, bytes, "{name}");
+    }
+    assert_eq!(workspace.trusted, process.found.dir.join("work/trusted-e1"));
+    assert_eq!((workspace.base, workspace.epoch), (plan.base.clone(), 1));
+    assert!(
+        process
+            .found
+            .dir
+            .join("work/candidate-e1/src/lib.rs")
+            .is_file()
+    );
+}
+
+#[test]
+fn the_plan_holds_what_the_model_gets_to_see() {
+    let dir = Dir::new("setup-plan");
+    let (plan, _) = Process::new(&dir).prepare();
+    assert_eq!((plan.run_id.as_str(), plan.epoch), ("run-a", 1));
+    let paths: Vec<&str> = plan.pack.iter().map(|item| item.path.as_str()).collect();
+    assert_eq!(paths, ["src/lib.rs", "tests/arith.rs"]);
+    assert!(plan.dropped.is_empty());
+}
+
+#[test]
+fn a_later_process_works_on_the_same_base() {
+    let dir = Dir::new("setup-later");
+    let mut first = Process::new(&dir);
+    let (plan, _) = first.prepare();
+    first.lease.release().expect("release");
+
+    let mut second = Process::new(&dir);
+    let (again, workspace) = second.prepare();
+    assert_eq!(second.phases(), ["started", "base_frozen"], "nothing twice");
+    assert_eq!((again.base, again.epoch), (plan.base, 2));
+    assert_eq!(workspace.trusted, second.found.dir.join("work/trusted-e1"));
+    assert!(second.found.dir.join("work/candidate-e2").is_dir());
+}
+
+#[test]
+fn a_base_whose_repository_is_gone_is_frozen_again() {
+    let dir = Dir::new("setup-gone");
+    let mut first = Process::new(&dir);
+    first.prepare();
+    first.lease.release().expect("release");
+    std::fs::remove_dir_all(first.found.dir.join("work")).expect("remove");
+
+    let mut second = Process::new(&dir);
+    let (_, workspace) = second.prepare();
+    assert_eq!(second.phases(), ["started", "base_frozen", "base_frozen"]);
+    assert_eq!(workspace.trusted, second.found.dir.join("work/trusted-e2"));
+}
+
+#[test]
+fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
+    let dir = Dir::new("setup-lease");
+    let process = Process::new(&dir);
+    let holder = json!({"pid": std::process::id(), "node": "local"});
+    let acquired = json!({"phase": "lease_acquired", "holder": holder, "ttl_ms": 60_000});
+    assert_eq!(leased(&process.lease, &Previous::None), acquired);
+    assert_eq!(
+        leased(&process.lease, &Previous::Released { epoch: 1 }),
+        acquired
+    );
+    let expired = Previous::Expired {
+        epoch: 1,
+        holder: json!({"pid": 7, "node": "local"}),
+        expired_at_ms: 99,
+    };
+    assert_eq!(
+        leased(&process.lease, &expired).to_string(),
+        format!(
+            r#"{{"phase":"lease_recovered","holder":{holder},"ttl_ms":60000,"previous_holder":{{"pid":7,"node":"local"}},"expired_at_ms":99}}"#
+        )
+    );
+}
+
+#[test]
+fn relative_roots_are_resolved_once() {
+    let mut options = testing::options(std::path::Path::new("relative"));
+    options.run_id = Some("run-a".to_owned());
+    let absolute = absolute(&options).expect("absolute");
+    let here = std::env::current_dir().expect("cwd");
+    assert_eq!(absolute.state_root, here.join("relative/state"));
+    assert_eq!(absolute.evidence_root, here.join("relative/evidence"));
+    assert_eq!(absolute.task, options.task);
+    assert_eq!(absolute.run_id, options.run_id);
+}
+
+#[test]
+fn the_inputs_are_kept_as_they_were_written() {
+    let dir = Dir::new("setup-inputs");
+    let options = testing::options(&dir.0);
+    let inputs = read_inputs(&options).expect("inputs");
+    assert_eq!(inputs.task.id, "m1-fix-add");
+    assert_eq!(
+        inputs.task_file,
+        std::fs::read(&options.task).expect("task")
+    );
+    assert_eq!(
+        inputs.workflow_file,
+        std::fs::read(&options.workflow).expect("workflow")
+    );
+}
+
+#[test]
+fn a_workflow_that_asks_for_no_patch_is_refused() {
+    let dir = Dir::new("setup-no-patch");
+    let mut options = testing::options(&dir.0);
+    let text = std::fs::read_to_string(&options.workflow).expect("workflow");
+    let text: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains("uses: agent."))
+        .collect();
+    options.workflow = dir.0.join("workflow.yaml");
+    std::fs::write(&options.workflow, text.join("\n")).expect("write");
+    let error = read_inputs(&options).expect_err("refused").to_string();
+    assert!(error.contains("no agent.patch stage"), "{error}");
+}
