@@ -234,26 +234,30 @@ it('lets the next task in as soon as an attempt ended, whose reservation still f
         ->and(orbHolders())->toBe(['big' => 'other', 'small' => 'neighbor']);
 });
 
-it('loses an Orb to a task that was placed after it read who holds it', function (bool $used): void {
+it('loses an Orb to a task that was placed after it read who holds it', function (bool $used, string $first, string $second): void {
     $task = reservationScene();
     if ($used) {
         placeOnOrb($task, 'big');
         Task::whereKey($task->id)->update(['status' => 'failed', 'attempt_number' => 1]);
     }
     $updates = [];
-    DB::connection()->beforeExecuting(function (string $sql) use (&$updates): void {
+    DB::connection()->beforeExecuting(function (string $sql) use (&$updates, $first): void {
         if (str_starts_with($sql, 'update "molly_orbs" set "current_task_id"')) {
             $updates[] = $sql;
-            count($updates) > 1 ?: placeOnOrb(Task::findByReference('other'), 'big');
+            count($updates) > 1 ?: placeOnOrb(Task::findByReference($first), 'big');
         }
     });
 
-    expect(fn () => placeOnOrb($task, 'big'))->toThrow(RuntimeException::class, 'ORB_BUSY: Orb big is reserved for task other, which is queued on it.')
-        ->and(orbHolders())->toBe(['big' => 'other', 'small' => null])
+    expect(fn () => placeOnOrb(Task::findByReference($second), 'big'))->toThrow(RuntimeException::class, 'ORB_BUSY: Orb big is reserved for task '.$first.', which is queued on it.')
+        ->and(orbHolders())->toBe(['big' => $first, 'small' => null])
         ->and($updates)->toHaveCount(2)
         // PostgreSQL waits for the other update and then checks only the row again, not a joined table.
         ->and(implode($updates))->not->toContain('select');
-})->with(['an Orb that was never used' => false, 'an Orb whose last attempt ended' => true]);
+})->with([
+    'an Orb that was never used' => [false, 'other', 'ready'],
+    'an Orb whose last attempt ended' => [true, 'other', 'ready'],
+    'an Orb whose last task comes back for its retry' => [true, 'ready', 'other'],
+]);
 
 it('does not take an Orb that was revoked after it read who holds it', function (): void {
     $task = reservationScene();
@@ -461,21 +465,24 @@ it('queues again on an Orb whose last reservation of the task has ended, and giv
     expect($exit)->toBe(1)->and(orbHolders())->toBe(['big' => null, 'small' => null]);
 });
 
-it('frees the Orb when the start or retry queued on it is refused before the claim', function (bool $retry): void {
+it('frees the Orb when the start or retry queued on it is refused before the claim', function (bool $retry, Closure $break, string $error): void {
     $task = reservationScene();
     Task::whereKey($task->id)->update($retry ? ['status' => 'failed', 'attempt_number' => 1] : []);
     $big = Orb::where('name', 'big')->sole();
     mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big', ...($retry ? ['--retry' => true] : [])]);
-    fakeOrbOllama(['gpt-oss:20b']);
+    $break($task);
     ChangeWriter::fake()->preventStrayPrompts();
 
     expect(fn () => app(StartTask::class)->handle($task->id, retry: $retry, target: new ExecutionTargetRequest(ExecutionTargetKind::Orb, $big->id)))
-        ->toThrow(RuntimeException::class, 'ORB_UNHEALTHY')
+        ->toThrow(RuntimeException::class, $error)
         ->and($task->fresh()->status)->toBe($retry ? 'failed' : 'pending')
         ->and($task->fresh()->attempt_number)->toBe($retry ? 1 : 0)
         ->and($big->fresh()->activeTask())->toBeNull();
     ChangeWriter::assertNeverPrompted();
-})->with(['a start' => false, 'a retry' => true]);
+})->with(['a start' => false, 'a retry' => true])->with([
+    'before it takes the task lock' => [fn (Task $task) => File::append($task->workspace.'/tests/Feature/ReadyTest.php', '// Changed'), 'PROTECTED_TEST_CHANGED:'],
+    'when it holds the task lock' => [fn () => fakeOrbOllama(['gpt-oss:20b']), 'ORB_UNHEALTHY'],
+]);
 
 it('frees the Orb in the transaction that gives the claim back, when a start is refused after it', function (bool $retry): void {
     $task = reservationScene();
@@ -581,6 +588,23 @@ it('refuses a start whose place a stop took back before the claim, and runs no a
         ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
     ChangeWriter::assertNeverPrompted();
 })->with(['a start' => false, 'a retry' => true]);
+
+it('claims nothing for a task whose place on the Orb is gone', function (Closure $lose, string $error): void {
+    $task = reservationScene();
+    $orbId = placeOnOrb($task, 'big')->targetId;
+    $lose($task);
+    $before = $task->fresh()->getAttributes();
+
+    expect(fn () => app(LocalAgentBus::class)->claim($task->id, 'this-host:1', orbId: $orbId))->toThrow(RuntimeException::class, $error)
+        ->and($task->fresh()->getAttributes())->toBe($before);
+})->with([
+    'it was taken back' => [fn (Task $task) => Orb::withdraw($task->id), 'ORB_BUSY: The reservation of Orb big changed'],
+    'another task has it' => [function (Task $task): void {
+        Orb::withdraw($task->id);
+        placeOnOrb(Task::findByReference('other'), 'big');
+    }, 'ORB_BUSY: Orb big is reserved for task other'],
+    'the Orb was revoked' => [fn () => Orb::where('name', 'big')->update(['revoked_at' => now()]), 'ORB_REVOKED:'],
+]);
 
 it('takes back no place after the claim, and checks before the first write that the place is for this attempt', function (): void {
     $task = reservationScene();
