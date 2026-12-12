@@ -147,7 +147,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
     Ok(())
 }
 
-pub(crate) fn call_verifier(
+fn call_verifier(
     options: &Options,
     repo: &Path,
     base: &str,
