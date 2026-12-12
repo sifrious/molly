@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Sifrious\Molly\Journal\JournalRenderer;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\MollySettings;
+use Sifrious\Molly\Settings\SettingsStore;
 use Sifrious\Molly\Tests\Support\GraphGolden;
 
 beforeEach(function (): void {
@@ -18,6 +20,16 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     File::deleteDirectory($this->workspace);
+});
+
+it('reports the settings a run would use, not the ones the application leaves open', function (): void {
+    config(['molly.agent' => null, 'molly.model' => null, 'molly.timeout' => 60, 'molly.test_timeout' => null, 'molly.max_attempts' => null]);
+    app(SettingsStore::class)->write(MollySettings::fromArray(['runtime' => ['model' => 'machine-model'], 'loop' => ['max_iterations' => 5, 'timeout_seconds' => 90]]));
+
+    Artisan::call('molly:status', ['--workspace' => $this->workspace, '--json' => true]);
+    $status = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($status['config']['molly'])->toMatchArray(['agent' => 'ollama', 'model' => 'machine-model', 'timeout' => 60, 'test_timeout' => 120, 'max_attempts' => 5]);
 });
 
 it('reports readiness, open tasks with lease expiry, the worker, and effective settings as JSON', function (): void {
