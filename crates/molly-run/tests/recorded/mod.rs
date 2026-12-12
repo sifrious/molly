@@ -1,0 +1,125 @@
+//! The runs in `fixtures/recorded`, and the plan that they were made from.
+#![allow(dead_code)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use molly_run::next::Conclusion;
+use molly_run::plan::{Inputs, Plan};
+use molly_run::{PackItem, load_task, load_workflow, view};
+use serde_json::Value;
+
+pub const RUNS: [&str; 11] = [
+    "passed",
+    "repaired",
+    "repaired-after-no-code",
+    "no-code",
+    "no-progress",
+    "out-of-attempts",
+    "unavailable",
+    "unavailable-for-the-repair",
+    "failed-warm-up",
+    "lost-request",
+    "tracked",
+];
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
+}
+
+fn lines(text: &str) -> Vec<Value> {
+    text.lines()
+        .map(|line| serde_json::from_str(line).expect("json line"))
+        .collect()
+}
+
+pub fn journal(run: &str) -> Vec<Value> {
+    let path = fixtures().join("recorded").join(run).join("journal.jsonl");
+    lines(&std::fs::read_to_string(path).expect("journal"))
+}
+
+/// The files of a run's evidence bundle by their path inside it. Empty when the run has none.
+pub fn evidence(run: &str) -> BTreeMap<String, Vec<u8>> {
+    fn collect(dir: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            if entry.path().is_dir() {
+                collect(&entry.path(), &format!("{name}/"), files);
+            } else {
+                files.insert(name, std::fs::read(entry.path()).expect("bytes"));
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    let dir = fixtures().join("recorded").join(run).join("evidence");
+    collect(&dir, "", &mut files);
+    files
+}
+
+/// The inputs of `fixtures/m1`, with `from` replaced by `to` in the workflow.
+pub fn inputs(from: &str, to: &str) -> Inputs {
+    let (task, task_file) = load_task(&fixtures().join("m1/task.json")).expect("task");
+    let shipped =
+        std::fs::read_to_string(fixtures().join("m1/workflow.yaml")).expect("workflow.yaml");
+    assert!(shipped.contains(from), "{from}");
+    let workflow_file = shipped.replace(from, to).into_bytes();
+    Inputs {
+        task,
+        task_file,
+        workflow: load_workflow(&workflow_file).expect("workflow"),
+        workflow_file,
+    }
+}
+
+/// The plan of the process with this epoch.
+pub fn plan(run: &str, epoch: u64) -> Plan {
+    let item = |path: &str, reason: &str| PackItem {
+        path: path.to_owned(),
+        reason: reason.to_owned(),
+        content: std::fs::read_to_string(fixtures().join("m1/calc").join(path)).expect("file"),
+    };
+    let entries = journal(run);
+    Plan {
+        run_id: run.to_owned(),
+        epoch,
+        inputs: inputs("", ""),
+        base: view::base(&entries).expect("base").0.to_owned(),
+        pack: vec![
+            item(
+                "src/lib.rs",
+                "authorized file: the only file the patch may change",
+            ),
+            item("tests/arith.rs", "protected test that references `add`"),
+        ],
+        dropped: Vec::new(),
+    }
+}
+
+/// The plan of the process that concluded the run.
+pub fn last_plan(run: &str) -> Plan {
+    let last = journal(run).pop().expect("entry");
+    plan(run, last["epoch"].as_u64().expect("epoch"))
+}
+
+/// The runs that were recorded with their evidence.
+pub fn with_evidence() -> Vec<&'static str> {
+    RUNS.into_iter()
+        .filter(|run| !evidence(run).is_empty())
+        .collect()
+}
+
+/// How a recorded run ended, from its evidence.
+pub fn conclusion(run: &str) -> Conclusion {
+    let files = evidence(run);
+    let last = journal(run).pop().expect("entry");
+    Conclusion {
+        verdict: serde_json::from_slice(&files["verdict.json"]).expect("verdict.json"),
+        attempts: usize::try_from(last["result"]["attempts"].as_u64().expect("attempts"))
+            .expect("usize"),
+        diff: files
+            .get("candidate.diff")
+            .map_or_else(String::new, |diff| {
+                String::from_utf8_lossy(diff).into_owned()
+            }),
+    }
+}
