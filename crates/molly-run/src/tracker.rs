@@ -356,9 +356,8 @@ pub fn post(
     let issue = match resolve_issue(config) {
         Ok(id) => id,
         Err(error) => {
-            let error = scrub_error(&error);
             journal.append(
-                json!({"phase": "tracker_failed", "step": "resolve_issue", "error": error}),
+                json!({"phase": "tracker_failed", "step": "resolve_issue", "error": scrub_error(&error)}),
             )?;
             return Ok(());
         }
@@ -372,9 +371,8 @@ pub fn post(
                 json!({"phase": "tracker", "subject": &update.subject, "comment_id": &id}),
             )?,
             Err(error) => {
-                let error = scrub_error(&error);
                 journal.append(
-                    json!({"phase": "tracker_failed", "kind": update.kind, "error": error}),
+                    json!({"phase": "tracker_failed", "kind": update.kind, "error": scrub_error(&error)}),
                 )?;
                 return Ok(());
             }
