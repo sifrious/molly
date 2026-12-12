@@ -4,7 +4,7 @@
 //! stored: most come from one entry each, and the ones about preparing a workspace or
 //! reusing an earlier result follow from the first command a process runs.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::command::Command;
 use crate::prompt::extract_code;
@@ -39,7 +39,7 @@ struct Timeline<'a> {
 impl Timeline<'_> {
     /// Add an event, numbered after the lines already stored.
     fn add(&mut self, entry: &Value, event: &str, data: Value) {
-        let line = serde_json::json!({
+        let line = json!({
             "seq": self.lines.len(),
             "epoch": entry["epoch"],
             "at_ms": entry["at_ms"],
@@ -58,7 +58,7 @@ impl Timeline<'_> {
                 self.add(
                     entry,
                     "run.started",
-                    serde_json::json!({
+                    json!({
                         "run_id": self.run_id,
                         "task_sha256": entry["task_sha256"],
                         "workflow": workflow,
@@ -66,15 +66,11 @@ impl Timeline<'_> {
                     }),
                 );
             }
-            Some("base_frozen") => self.add(
-                entry,
-                "base.frozen",
-                serde_json::json!({ "base": entry["base"] }),
-            ),
+            Some("base_frozen") => self.add(entry, "base.frozen", json!({ "base": entry["base"] })),
             Some("torn_tail_discarded") => self.add(
                 entry,
                 "checkpoint.torn_tail_discarded",
-                serde_json::json!({ "bytes": entry["bytes"] }),
+                json!({ "bytes": entry["bytes"] }),
             ),
             Some("warmup") => self.warmup(entry),
             Some("tracker") => self.tracker_posted(entry),
@@ -91,26 +87,28 @@ impl Timeline<'_> {
                 self.add(
                     entry,
                     "model.requested",
-                    serde_json::json!({ "attempt": command.attempt(), "key": key }),
+                    json!({ "attempt": command.attempt(), "key": key }),
                 );
             }
-            (Some("intent"), Command::Verify { attempt, diff_sha256 }) => {
+            (
+                Some("intent"),
+                Command::Verify {
+                    attempt,
+                    diff_sha256,
+                },
+            ) => {
                 self.add(
                     entry,
                     "patch.applied",
-                    serde_json::json!({ "attempt": attempt, "diff_sha256": diff_sha256 }),
+                    json!({ "attempt": attempt, "diff_sha256": diff_sha256 }),
                 );
-                self.add(
-                    entry,
-                    "verification.started",
-                    serde_json::json!({ "attempt": attempt }),
-                );
+                self.add(entry, "verification.started", json!({ "attempt": attempt }));
             }
             (Some("interrupted"), _) => {
                 self.add(
                     entry,
                     "model.request_interrupted",
-                    serde_json::json!({
+                    json!({
                         "attempt": command.attempt(),
                         "key": key,
                         "epoch": entry["lost_epoch"],
@@ -121,7 +119,7 @@ impl Timeline<'_> {
                 self.add(
                     entry,
                     "model.receipt",
-                    serde_json::json!({ "attempt": attempt, "key": key }),
+                    json!({ "attempt": attempt, "key": key }),
                 );
                 self.reply(entry, *attempt);
             }
@@ -129,7 +127,7 @@ impl Timeline<'_> {
                 self.add(
                     entry,
                     "verification.verdict",
-                    serde_json::json!({
+                    json!({
                         "attempt": attempt,
                         "outcome": entry["result"]["verdict"]["outcome"],
                         "blockers": entry["result"]["verdict"]["blockers"],
@@ -146,18 +144,10 @@ impl Timeline<'_> {
     /// What became of a model's reply.
     fn reply(&mut self, entry: &Value, attempt: usize) {
         if entry["result"].get("error").is_some() {
-            self.add(
-                entry,
-                "model.unavailable",
-                serde_json::json!({ "attempt": attempt }),
-            );
+            self.add(entry, "model.unavailable", json!({ "attempt": attempt }));
         } else if let Some(response) = entry["result"]["response"].as_str() {
             if extract_code(response).is_none() {
-                self.add(
-                    entry,
-                    "model.invalid_output",
-                    serde_json::json!({ "attempt": attempt }),
-                );
+                self.add(entry, "model.invalid_output", json!({ "attempt": attempt }));
             }
         }
     }
@@ -170,7 +160,7 @@ impl Timeline<'_> {
         self.add(
             entry,
             "run.concluded",
-            serde_json::json!({
+            json!({
                 "outcome": outcome,
                 "attempts": result["attempts"],
                 "failed_attempts": result["failed_attempts"],
@@ -190,7 +180,7 @@ impl Timeline<'_> {
             Some("lease_recovered") => self.add(
                 entry,
                 "lease.recovered",
-                serde_json::json!({
+                json!({
                     "lease": lease,
                     "previous_epoch": entry["epoch"].as_i64().map(|epoch| epoch - 1),
                     "previous_holder": entry["previous_holder"],
@@ -205,7 +195,7 @@ impl Timeline<'_> {
                     self.add(
                         entry,
                         "lease.acquired",
-                        serde_json::json!({
+                        json!({
                             "lease": lease,
                             "previous_epoch": entry["epoch"].as_i64().map(|epoch| epoch - 1),
                         }),
@@ -221,9 +211,9 @@ impl Timeline<'_> {
         let stage = self
             .workflow
             .and_then(|workflow| workflow.stage("agent.patch"));
-        let model = serde_json::json!(stage.and_then(|stage| stage.model.clone()));
-        let keep_alive = serde_json::json!(stage.and_then(|stage| stage.keep_alive));
-        let mut data = serde_json::json!({
+        let model = json!(stage.and_then(|stage| stage.model.clone()));
+        let keep_alive = json!(stage.and_then(|stage| stage.keep_alive));
+        let mut data = json!({
             "model": model,
             "ok": entry.get("error").is_none(),
             "request_ms": entry["request_ms"],
@@ -247,7 +237,7 @@ impl Timeline<'_> {
         self.add(
             entry,
             "tracker.posted",
-            serde_json::json!({ "kind": kind, "comment_id": entry["comment_id"] }),
+            json!({ "kind": kind, "comment_id": entry["comment_id"] }),
         );
     }
 
