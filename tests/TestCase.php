@@ -50,6 +50,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('molly.model', 'local-test-model');
         $app['config']->set('molly.parallel_checks', false);
         $app['config']->set('molly.sandbox.allow_unsafe', true);
+        $app['config']->set('molly.tickets.project', __DIR__.'/Fixtures/LinearProject/missing.json');
     }
 
     protected function defineDatabaseMigrations(): void

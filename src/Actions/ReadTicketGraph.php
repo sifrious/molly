@@ -2,8 +2,7 @@
 
 namespace Sifrious\Molly\Actions;
 
-use JsonException;
-use RuntimeException;
+use Sifrious\Molly\Tickets\LinearSnapshot;
 
 class ReadTicketGraph
 {
@@ -23,13 +22,9 @@ class ReadTicketGraph
      */
     public function handle(string $snapshotPath, string $curatedPath): array
     {
-        $snapshot = $this->readJson($snapshotPath);
-        $curated = $this->readJson($curatedPath);
-
-        $issues = $snapshot['issues'] ?? null;
-        if (! is_array($issues)) {
-            throw new RuntimeException('TICKET_GRAPH_INVALID: '.$snapshotPath.' has no issues object.');
-        }
+        $snapshot = LinearSnapshot::read($snapshotPath);
+        $curated = LinearSnapshot::read($curatedPath);
+        $issues = LinearSnapshot::issues($snapshot, $snapshotPath);
 
         $keys = array_keys($issues);
         usort($keys, strnatcmp(...));
@@ -67,26 +62,6 @@ class ReadTicketGraph
             'milestones' => $this->milestones($curated),
             'acceptance' => $this->acceptance($curated),
         ];
-    }
-
-    /** @return array<string, mixed> */
-    private function readJson(string $path): array
-    {
-        if (! is_file($path)) {
-            throw new RuntimeException('TICKET_GRAPH_MISSING: '.$path.' does not exist.');
-        }
-
-        try {
-            $data = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw new RuntimeException('TICKET_GRAPH_INVALID: '.$path.' is not valid JSON: '.$exception->getMessage());
-        }
-
-        if (! is_array($data)) {
-            throw new RuntimeException('TICKET_GRAPH_INVALID: '.$path.' is not a JSON object.');
-        }
-
-        return $data;
     }
 
     /** @return array<string, array<string, mixed>> */
@@ -165,8 +140,8 @@ class ReadTicketGraph
 
         return [
             'key' => $key,
-            'slice' => $this->slice($title),
-            'title' => $this->plainTitle($title),
+            'slice' => LinearSnapshot::slice($title),
+            'title' => LinearSnapshot::plainTitle($title),
             'url' => (string) ($issue['url'] ?? ''),
             'status' => (string) ($issue['status'] ?? ''),
             'state' => $this->state((string) ($issue['status'] ?? ''), $open($blockedBy), $offMap, $open($after)),
@@ -204,24 +179,6 @@ class ReadTicketGraph
             $openAfter !== [] => 'waiting',
             default => 'ready',
         };
-    }
-
-    private function slice(string $title): string
-    {
-        if (preg_match('/^([A-Z][A-Z0-9-]+-\d+[a-z]?)\s+—\s+/u', $title, $match) === 1) {
-            return (string) preg_replace('/^MOLLY-/', '', $match[1]);
-        }
-
-        if (preg_match('/^MOLLY-([A-Z-]+):/', $title, $match) === 1) {
-            return $match[1];
-        }
-
-        return str_starts_with($title, '[EPIC]') ? 'EPIC' : '';
-    }
-
-    private function plainTitle(string $title): string
-    {
-        return (string) preg_replace(['/^[A-Z0-9-]+\s+—\s+/u', '/^MOLLY-[A-Z-]+:\s*/', '/^\[EPIC\]\s*/'], '', $title);
     }
 
     /**

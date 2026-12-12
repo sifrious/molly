@@ -109,11 +109,14 @@ return [
     ],
     /*
      | The ticket screens read a Linear snapshot and its curated order, both written by
-     | scripts/linear/ticket-graph.php. Molly reads these files only; Linear stays the source.
+     | scripts/linear/ticket-graph.php. The upcoming page reads a whole project, written by
+     | scripts/linear/project-snapshot.php to MOLLY_HOME/linear/project.json unless "project" names
+     | another copy. That file keeps private titles, so keep it out of repositories. Molly reads these files only; Linear stays the source.
      */
     'tickets' => [
         'snapshot' => env('MOLLY_TICKET_SNAPSHOT', base_path('docs/rust/ticket-graph.snapshot.json')),
         'curated' => env('MOLLY_TICKET_CURATED', base_path('scripts/linear/ticket-graph.json')),
+        'project' => env('MOLLY_LINEAR_PROJECT'),
         'pull_request_url' => env('MOLLY_TICKET_PULL_REQUEST_URL', 'https://github.com/sifrious/molly/pull/'),
     ],
 ];

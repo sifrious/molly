@@ -13,6 +13,12 @@ final class MollyHome
         return self::resolve(getenv('MOLLY_HOME'), getenv('HOME'), getenv('USERPROFILE'), sys_get_temp_dir());
     }
 
+    /** The same folder in a web request, where HOME can be missing. */
+    public static function inWebRequest(): string
+    {
+        return self::resolve(getenv('MOLLY_HOME'), UserHome::path(), getenv('USERPROFILE'), sys_get_temp_dir());
+    }
+
     public static function resolve(string|false $mollyHome, string|false $home, string|false $userProfile, string $temporaryDirectory): string
     {
         if (is_string($mollyHome) && $mollyHome !== '') {

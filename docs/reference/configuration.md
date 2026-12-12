@@ -35,6 +35,7 @@ Restart queue workers after configuration changes.
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
 | `molly.tickets.snapshot` | `docs/rust/ticket-graph.snapshot.json` | The Linear snapshot the ticket pages read, under the base path. Environment: `MOLLY_TICKET_SNAPSHOT`. |
 | `molly.tickets.curated` | `scripts/linear/ticket-graph.json` | The curated order, milestones and acceptance criteria for the ticket pages. Environment: `MOLLY_TICKET_CURATED`. |
+| `molly.tickets.project` | `null` | The Linear project snapshot the upcoming page reads. When it is `null`, Molly reads `MOLLY_HOME/linear/project.json`. Environment: `MOLLY_LINEAR_PROJECT`. |
 | `molly.tickets.pull_request_url` | `https://github.com/sifrious/molly/pull/` | Prefix for pull request links on a ticket page. Environment: `MOLLY_TICKET_PULL_REQUEST_URL`. |
 
 `null` in `molly.agent`, `molly.model`, `molly.timeout`, `molly.test_timeout`, or `molly.max_attempts` uses the setting saved for your machine, and without one the value in parentheses. A value here wins over the machine's. See [Which value a run uses](../settings.md#which-value-a-run-uses).
@@ -236,6 +237,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_UI_ENABLED` | Enable the web interface |
 | `MOLLY_TICKET_SNAPSHOT` | The Linear snapshot for the ticket pages |
 | `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |
+| `MOLLY_LINEAR_PROJECT` | The Linear project snapshot for the upcoming page |
 | `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |
 | `MOLLY_JEV_ENABLED` | Enable Jev |

@@ -22,6 +22,7 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'ticketsUrl' => route('molly.tickets.index'),
             'nav' => [
+                ['label' => 'Upcoming', 'href' => route('molly.tickets.upcoming')],
                 ['label' => 'Tickets', 'href' => route('molly.tickets.index')],
                 ['label' => 'Milestones', 'href' => route('molly.tickets.milestones')],
                 ['label' => 'Tasks', 'href' => route('molly.tasks.index')],

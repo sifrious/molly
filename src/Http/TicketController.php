@@ -7,6 +7,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
 use Sifrious\Molly\Actions\ReadTicketGraph;
+use Sifrious\Molly\Actions\ReadUpcomingTickets;
+use Sifrious\Molly\Tickets\LinearSnapshot;
 
 class TicketController
 {
@@ -15,6 +17,17 @@ class TicketController
         return $this->render('Tickets/Index', $read, fn (array $graph): array => [
             'selected' => $this->knownKey($graph, (string) $request->query('ticket', '')) ?? ($graph['critical'][1] ?? $graph['critical'][0] ?? null),
         ]);
+    }
+
+    public function upcoming(ReadUpcomingTickets $read): Response
+    {
+        $path = LinearSnapshot::projectPath();
+
+        try {
+            return Inertia::render('Tickets/Upcoming', ['upcoming' => $read->handle($path)]);
+        } catch (RuntimeException $exception) {
+            return Inertia::render('Tickets/UpcomingUnavailable', ['error' => $exception->getMessage(), 'path' => $path]);
+        }
     }
 
     public function milestones(ReadTicketGraph $read): Response

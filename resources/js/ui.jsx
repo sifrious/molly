@@ -8,7 +8,14 @@ export const STATES = [
     { id: 'done', label: 'Done' },
 ];
 
-export const stateLabel = (id) => STATES.find((state) => state.id === id)?.label ?? id;
+export const UPCOMING_STATES = [
+    { id: 'in_progress', label: 'In progress' },
+    { id: 'ready', label: 'Ready' },
+    { id: 'unchecked', label: 'Blockers not read' },
+    { id: 'blocked', label: 'Blocked' },
+];
+
+export const stateLabel = (id) => [...STATES, ...UPCOMING_STATES].find((state) => state.id === id)?.label ?? id;
 
 const INERTIA_PATHS = ['/tickets'];
 

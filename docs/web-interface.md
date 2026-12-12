@@ -36,6 +36,7 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly/plans` and `/molly/plans/{plan}` | Saved plans, the guided questions, and the Jev suggestion when one was requested. |
 | `/molly/graph` | The project graph for a workspace, blockers first. |
 | `/molly/guide` | The bundled planning guide and its sources. |
+| `/molly/tickets/upcoming` | Every open ticket in a Linear project, grouped by epic: what is in progress, what is ready, what is blocked and by which ticket. The tasks page links here when a project snapshot exists. |
 | `/molly/tickets` | The Linear ticket map as a tracker: counts by state, the critical path, and tickets grouped into Ready, Waiting, Blocked, In progress and Done. Dense shows one line per ticket; Detail adds why each ticket is in its state. |
 | `/molly/tickets/milestones` | The same map in milestone lanes, with Linear blocks, curated order and the critical path drawn between tickets. |
 | `/molly/tickets/{key}` | One ticket: what comes before and after it, why it is in its state, the next step, its properties and the acceptance criteria it serves. |
@@ -54,6 +55,23 @@ A ticket's state comes from those files:
 - **Ready** means neither applies.
 
 The critical path is the longest chain of tickets that are not done, following Linear blocks and the curated order.
+
+### Upcoming tickets
+
+The upcoming page reads a whole Linear project instead of the curated map. `scripts/linear/project-snapshot.php` writes that file to `MOLLY_HOME/linear/project.json`, or `~/.molly/linear/project.json` when `MOLLY_HOME` is not set. Set `MOLLY_LINEAR_PROJECT` to read another copy. The file keeps titles as Linear has them, private names included, so keep it out of repositories. The page reads the file and never calls Linear, so run the script again to see newer work:
+
+```bash
+LINEAR_API_KEY=... php scripts/linear/project-snapshot.php --fetch <project-uuid>
+```
+
+A ticket appears when it is open and none of its children are open. It is listed under the nearest parent whose title starts with `[EPIC]` or `Epic:`, or under its topmost parent in the project. Epics with work in progress come first, then epics by priority.
+
+- **In progress** means Linear counts the status as started. Open blockers are still listed.
+- **Ready** means the snapshot has the ticket's blockers and none of them is open.
+- **Blockers not read** means the snapshot has no blocker data for the ticket. `--fetch` reads blockers for every ticket. `--import` has them only for the tickets whose relations were exported.
+- **Blocked** means a blocker is open, or the Linear status is Blocked.
+
+Next up lists the first eight ready tickets by priority, then by how many open tickets each one unblocks.
 
 These pages are React with Inertia. The package ships the built files in `resources/dist`, including the Playfair Display and IBM Plex Mono fonts, and serves them from `/molly/assets`. The host application does not need Node, Vite or its own Inertia setup. To change the pages, run `npm install` and `npm run build` in the package. The font licenses are in `resources/fonts`.
 

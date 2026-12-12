@@ -1,0 +1,23 @@
+{
+    "fetched_at": "2026-12-12T00:00:00-05:00",
+    "source": "Linear",
+    "issues": {
+        "T-1": {"key": "T-1", "title": "[EPIC] Orchard", "url": "https://linear.app/example/issue/T-1", "status": "In Progress", "type": "started", "priority": 2, "assignee": null, "parent": null, "blockedBy": [], "blockersRead": true},
+        "T-2": {"key": "T-2", "title": "ORCHARD-01 — Plant the rows", "url": "https://linear.app/example/issue/T-2", "status": "Done", "type": "completed", "priority": 1, "assignee": "Ada", "parent": "T-1", "blockedBy": [], "blockersRead": true},
+        "T-3": {"key": "T-3", "title": "Water the rows", "url": "https://linear.app/example/issue/T-3", "status": "Backlog", "type": "backlog", "priority": 3, "assignee": null, "parent": "T-1", "blockedBy": ["T-2"], "blockersRead": true},
+        "T-4": {"key": "T-4", "title": "Prune the rows", "url": "https://linear.app/example/issue/T-4", "status": "Todo", "type": "unstarted", "priority": 1, "assignee": null, "parent": "T-1", "blockedBy": ["T-3", "X-9"], "blockersRead": true},
+        "T-5": {"key": "T-5", "title": "Pick the fruit", "url": "https://linear.app/example/issue/T-5", "status": "In Review", "type": "started", "priority": 4, "assignee": "Ada", "parent": "T-6", "blockedBy": ["T-3"], "blockersRead": true},
+        "T-6": {"key": "T-6", "title": "Harvest", "url": "https://linear.app/example/issue/T-6", "status": "Backlog", "type": "backlog", "priority": 0, "assignee": null, "parent": "T-1", "blockedBy": [], "blockersRead": false},
+        "T-7": {"key": "T-7", "title": "Sell the fruit", "url": "https://linear.app/example/issue/T-7", "status": "Backlog", "type": "backlog", "priority": 0, "assignee": null, "parent": "T-1", "blockedBy": [], "blockersRead": false},
+        "T-8": {"key": "T-8", "title": "Market plan", "url": "https://linear.app/example/issue/T-8", "status": "Backlog", "type": "backlog", "priority": 1, "assignee": null, "parent": "X-1", "blockedBy": [], "blockersRead": true},
+        "T-9": {"key": "T-9", "title": "Rent a stall", "url": "https://linear.app/example/issue/T-9", "status": "Blocked", "type": "started", "priority": 2, "assignee": null, "parent": "T-8", "blockedBy": ["T-13"], "blockersRead": true},
+        "T-10": {"key": "T-10", "title": "Paint the sign", "url": "https://linear.app/example/issue/T-10", "status": "Backlog", "type": "backlog", "priority": 0, "assignee": null, "parent": "T-8", "blockedBy": ["X-8"], "blockersRead": true},
+        "T-11": {"key": "T-11", "title": "Fix the gate", "url": "https://linear.app/example/issue/T-11", "status": "Backlog", "type": "backlog", "priority": 2, "assignee": null, "parent": null, "blockedBy": [], "blockersRead": true},
+        "T-12": {"key": "T-12", "title": "Fix the gate again", "url": "https://linear.app/example/issue/T-12", "status": "Duplicate", "type": "duplicate", "priority": 2, "assignee": null, "parent": "T-1", "blockedBy": [], "blockersRead": true},
+        "T-13": {"key": "T-13", "title": "Epic: Cider press", "url": "https://linear.app/example/issue/T-13", "status": "Backlog", "type": "backlog", "priority": 2, "assignee": null, "parent": "T-1", "blockedBy": [], "blockersRead": true}
+    },
+    "outside": {
+        "X-8": {"title": "Buy paint", "status": "Done", "type": "completed"},
+        "X-9": {"title": "Sharpen the shears", "status": "Backlog", "type": "backlog"}
+    }
+}
