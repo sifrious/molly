@@ -13,6 +13,8 @@
 //! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
 //! customization beyond this subset (MME-9524) are not here.
 
+pub mod accounting;
+pub mod bundle;
 pub mod command;
 pub mod durable;
 pub mod entry;
@@ -22,7 +24,9 @@ pub mod journal;
 pub mod legacy;
 mod local_url;
 mod model;
+pub mod next;
 mod pack;
+pub mod plan;
 mod prompt;
 mod replay;
 pub mod reply;
