@@ -7,6 +7,8 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
+use crate::DEFAULT_REQUEST_TIMEOUT_S;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workflow {
@@ -113,6 +115,51 @@ impl Workflow {
         self.stages
             .iter()
             .find(|stage| normalize_stage_id(&stage.id) == key)
+    }
+
+    /// The local model that the workflow names for patches and repairs.
+    #[must_use]
+    pub fn model(&self) -> &str {
+        self.stage("agent.patch")
+            .and_then(|stage| stage.model.as_deref())
+            .unwrap_or_default()
+    }
+
+    /// True when the patch stage asks to warm up the model before the first attempt.
+    #[must_use]
+    pub fn warms_up(&self) -> bool {
+        self.stage("agent.patch")
+            .and_then(|stage| stage.warmup)
+            .unwrap_or(false)
+    }
+
+    /// Seconds allowed for one model request, from the patch stage or the default.
+    #[must_use]
+    pub fn request_timeout_s(&self) -> u64 {
+        self.stage("agent.patch")
+            .and_then(|stage| stage.request_timeout_s)
+            .unwrap_or(DEFAULT_REQUEST_TIMEOUT_S)
+    }
+
+    /// How long Ollama keeps the patch model loaded, or None for Ollama's own default.
+    #[must_use]
+    pub fn keep_alive(&self) -> Option<i64> {
+        self.stage("agent.patch")
+            .and_then(|stage| stage.keep_alive)
+    }
+
+    /// The patch attempts plus the repair attempts.
+    #[must_use]
+    pub fn max_attempts(&self) -> usize {
+        let patches = self
+            .stage("agent.patch")
+            .and_then(|stage| stage.max_attempts)
+            .unwrap_or(1);
+        let repairs = self
+            .stage("agent.repair")
+            .and_then(|stage| stage.max_attempts)
+            .unwrap_or(0);
+        patches + repairs
     }
 }
 

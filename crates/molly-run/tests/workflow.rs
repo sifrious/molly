@@ -387,3 +387,51 @@ fn request_keys_on_a_repair_stage_are_refused_instead_of_ignored() {
     );
     assert!(error.to_string().contains("repair"), "{error}");
 }
+
+#[test]
+fn a_workflow_says_what_the_loop_needs_to_know() {
+    let workflow = load_workflow(workflow_text().as_bytes()).expect("loads");
+    assert_eq!(workflow.model(), "nemotron-3.5-super:120b-a12b-nvfp4");
+    assert_eq!(workflow.max_attempts(), 3, "two patches and one repair");
+    assert!(workflow.warms_up());
+    assert_eq!(workflow.request_timeout_s(), 1800);
+    assert_eq!(workflow.keep_alive(), Some(-1));
+}
+
+#[test]
+fn a_workflow_without_request_limits_gets_the_defaults() {
+    let text = workflow_without_request_limits();
+    let workflow = load_workflow(text.as_bytes()).expect("loads");
+    assert!(!workflow.warms_up());
+    assert_eq!(
+        workflow.request_timeout_s(),
+        molly_run::DEFAULT_REQUEST_TIMEOUT_S
+    );
+    assert_eq!(workflow.keep_alive(), None);
+}
+
+#[test]
+fn a_stage_without_max_attempts_gives_one_patch_and_no_repair() {
+    let attempts = |text: &str| {
+        load_workflow(text.as_bytes())
+            .expect("loads")
+            .max_attempts()
+    };
+    let text = workflow_text();
+    let one_patch = text.replace("max_attempts: 2, ", "");
+    assert_ne!(one_patch, text);
+    assert_eq!(attempts(&one_patch), 2, "one patch and one repair");
+    let no_repair = one_patch.replace(", max_attempts: 1", "");
+    assert_ne!(no_repair, one_patch);
+    assert_eq!(attempts(&no_repair), 1);
+    let start = text.find("  - { id: repair").expect("repair stage");
+    let end = start + text[start..].find('\n').expect("line") + 1;
+    let no_repair_stage = format!("{}{}", &text[..start], &text[end..]);
+    assert_eq!(attempts(&no_repair_stage), 2);
+}
+
+#[test]
+fn a_warm_up_that_is_switched_off_is_not_asked_for() {
+    let text = workflow_text().replace("warmup: true", "warmup: false");
+    assert!(!load_workflow(text.as_bytes()).expect("loads").warms_up());
+}
