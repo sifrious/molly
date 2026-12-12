@@ -8,16 +8,18 @@ use crate::{Outcome, VerificationCommand};
 /// What one command's result says about the candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Finding {
-    /// every protected test was reported as run and ok.
+    /// Every protected test was reported as run and ok.
     Confirmed,
-    /// the command never ran, which says nothing about the candidate.
+    /// The command never ran, which says nothing about the candidate.
     Unavailable(String),
-    /// the candidate did not pass this command.
+    /// The candidate did not pass this command.
     Blocked(String),
-    /// the command exited 0, and nobody confirmed the tests.
+    /// The command exited 0, and nobody confirmed the tests.
     Review(String),
 }
 
+/// What the result of one command says about the candidate. `expected` are the names of
+/// the protected tests.
 pub(crate) fn classify(
     command: &VerificationCommand,
     record: &Value,
@@ -85,6 +87,7 @@ fn confirm(
     }
 }
 
+/// The outcome of all commands with its blockers: the worst kind of finding decides.
 pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
     let mut unavailable: Vec<String> = Vec::new();
     let mut blocked: Vec<String> = Vec::new();
