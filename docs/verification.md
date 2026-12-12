@@ -83,6 +83,8 @@ The Pest test that defines a task is protected by default. Molly records its SHA
 
 When you want Molly to write the test itself, create a separate task with `--allow-test-edits`, then lock the result with `molly:lock-test` before the implementation task. [Tutorials](tutorials.md#write-the-test-first) shows the whole flow.
 
+The approved digest is saved once, as `test_digest` on the task. `source.test_lock` holds who approved the lock, when and why, the digest before it, and `after_run`: the last run before the first lock, or `null`. Runs up to that one do not count against `molly.max_attempts`. `molly:task --json` prints the lock with `after_digest` and `runs_before`, the number of those runs; Molly works both out each time.
+
 `molly:story` starts that flow from a plain-English story. It asks the configured model for numbered acceptance criteria, the files the implementation will change, and the Composer packages the behavior needs. For a protected behavior, the criteria include the negative cases, each with one exact outcome; see [Start from a story](tasks.md#start-from-a-story). It saves them on the task in `source.acceptance` and `source.scope` with the model name and a prompt digest, and creates the test-authoring task. The model gets the installed Livewire layout, and Molly moves a component class to that layout and adds its view; see [Start from a story](tasks.md#start-from-a-story). It does not run anything else. `molly:lock-test --approve` then uses the derived files as the implementation scope. [Tasks](tasks.md#start-from-a-story) shows the commands.
 
 ### RED baseline
@@ -98,7 +100,7 @@ When you want Molly to write the test itself, create a separate task with `--all
 
 The same classifier checks the test at the end of every test-authoring run and saves the result in `report.authored_test`, with a cause and the affected tests for each test that cannot run. `molly:lock-test --approve` refuses a test that cannot run with `AUTHORED_TEST_BROKEN`, so a new lock records only `missing_behavior`, `already_passing`, `not_recorded`, or a `bootstrap_error` from a cause outside the test, such as `pest_missing`. See [Troubleshooting](troubleshooting.md#the-authored-test-cannot-run).
 
-An implementation run of a locked task refuses to start with `RED_BASELINE_MISSING` or `RED_BASELINE_INVALID` until the baseline is `missing_behavior`. Fix the test file and run `molly:lock-test --approve` again; Molly locks the new digest and records a new baseline. A task created through `CreateTask` with `requireRedBaseline: false` skips the check. Tasks created with a hand-written test that was never locked are not checked. Run reports copy the baseline, and every receipt carries it under `context.red_baseline`.
+An implementation run of a locked task refuses to start with `RED_BASELINE_MISSING` or `RED_BASELINE_INVALID` until the baseline is `missing_behavior`. Fix the test file and run `molly:lock-test --approve` again; Molly locks the new digest and records a new baseline. A baseline that was still running for the earlier test is not saved. A task created through `CreateTask` with `requireRedBaseline: false` skips the check. Tasks created with a hand-written test that was never locked are not checked. Run reports copy the baseline, and every receipt carries it under `context.red_baseline`.
 
 ## The Tarpit review
 

@@ -126,6 +126,8 @@ Web and MCP starts work with the database, Redis, Beanstalkd, and SQS drivers. T
 
 With SQLite and more than one worker on PHP 8.4 or later, set `transaction_mode` to `IMMEDIATE` and `busy_timeout` to `10000` on the connection. Two workers on a SQLite queue need PHP 8.4 or later: Laravel ignores `transaction_mode` on PHP 8.3, and the workers fail each other with `database is locked`. On PHP 8.3, `molly:worker start` refuses a second worker in the workspace with `WORKER_CONCURRENCY_UNSUPPORTED` and starts nothing. Use one worker there, or a MySQL or PostgreSQL queue database. Molly does not change your database settings.
 
+Two processes can change the same task at the same time, such as a lock of its test and a comment on its issue. The second one waits for the first, and Molly keeps both changes. An application that sets `busy_timeout` to `0` or a very low value gets `database is locked` from such a write instead, and that one change is rolled back as a whole, so nothing that was saved before it is lost.
+
 Starting a task from Artisan needs no worker.
 
 ## Ask for advice
