@@ -221,7 +221,7 @@ fn add_blocker(verdict: &mut Value, blocker: &str) {
 
 /// Run a task end to end, durably. A run with an existing state directory resumes:
 /// work that has a receipt is reused, an expired lease is reclaimed, and a run that
-/// already concluded returns its stored summary without doing anything.
+/// already concluded returns its result without doing anything.
 ///
 /// # Errors
 ///

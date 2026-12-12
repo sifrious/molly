@@ -2,9 +2,9 @@
 //!
 //! `molly-core serve` lists the runs under a state root and shows one run's stages: the
 //! task, retrieval, model attempts, the patch and the independent verdict, with the
-//! checkpoint timeline and the evidence files. Everything comes from what the run
-//! persisted (`run.json`, `checkpoints.jsonl`, `receipts/`, `task.json`) and its evidence
-//! bundle. Nothing is invented from agent messages, and nothing is written.
+//! timeline and the evidence files. Everything comes from the run's `journal.jsonl`, its
+//! frozen `task.json` and `workflow.yaml`, and its evidence bundle. Nothing is invented
+//! from agent messages, and nothing is written.
 //!
 //! It binds a loopback address only, answers GET and HEAD only, refuses a Host header
 //! that is not loopback, never reads `lease.json`, and scrubs local paths and secrets
@@ -186,7 +186,7 @@ fn page(title: &str, body: &str) -> String {
 #[must_use]
 pub fn index_html(runs: &[Value]) -> String {
     let mut body = String::from(
-        "<h1>Runs</h1><p class=\"muted\">Persisted runs on this machine, newest first. Every value is read from saved state and receipts.</p><div class=\"card\"><table><tr><th>Run</th><th>Task</th><th>Status</th><th>Verdict</th><th>Attempts</th></tr>",
+        "<h1>Runs</h1><p class=\"muted\">Persisted runs on this machine, newest first. Every value comes from a run's journal and evidence.</p><div class=\"card\"><table><tr><th>Run</th><th>Task</th><th>Status</th><th>Verdict</th><th>Attempts</th></tr>",
     );
     for run in runs {
         let id = run["run_id"].as_str().unwrap_or_default();
