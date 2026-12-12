@@ -74,6 +74,18 @@ function orbOutcome(Process $process): array
     return [$process->getExitCode(), $printed['report']['error'] ?? $printed['error'] ?? null];
 }
 
+/** Run the task's first attempt without an Orb and stop it, so that the task can be retried. */
+function stopFirstAttempt(string $root, string $task): void
+{
+    touch($root.'/hold');
+    $start = startOrbArtisan($root, ['molly:start', $task]);
+    waitUntil(fn (): bool => count(orbGenerationCalls($root)) === 1, 'the first attempt reached the model call', 30);
+    orbArtisan($root, ['molly:stop', $task]);
+    unlink($root.'/hold');
+    $start->wait();
+    expect(orbExecutionState($root)['tasks'][$task])->toMatchArray(['status' => 'stopped', 'attempt_number' => 1]);
+}
+
 /** @return array<string, mixed> the run report of the task's only run, after checking there is exactly one */
 function onlyOrbRun(array $state, string $task): array
 {
@@ -412,4 +424,48 @@ it('runs one of two tasks that are placed in one worktree at the same time', fun
         ->and($finished)->toBe([0, null])
         ->and(orbGenerationCalls($root))->toHaveCount(1)
         ->and(array_column($after['orbs'], 'holder'))->toBe([null, null]);
+});
+
+it('keeps the Orb for an attempt that was claimed right before a stop wanted its place back, and stops it', function (): void {
+    skipWithoutCompetingWorkers();
+    $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one']);
+    stopFirstAttempt($root, 'one');
+    orbArtisan($root, ['molly:queue', 'one', '--retry', '--orb=big']);
+    touch($root.'/pause-withdrawal');
+    touch($root.'/hold');
+    // The stop found the task waiting for its retry, and the retry is claimed before it writes.
+    $stop = startOrbArtisan($root, ['molly:stop', 'one']);
+    waitForPaused($root, 'withdrawal');
+    $retry = startOrbArtisan($root, ['molly:retry', 'one', '--orb=big']);
+    waitUntil(fn (): bool => count(orbGenerationCalls($root)) === 2, 'the retry reached the model call', 30);
+    passPaused($root, 'withdrawal');
+    $asked = orbOutcome($stop);
+    $during = orbExecutionState($root);
+    unlink($root.'/hold');
+    orbOutcome($retry);
+    $after = orbExecutionState($root);
+
+    expect($asked)->toBe([0, null])
+        ->and($during['tasks']['one'])->toMatchArray(['status' => 'running', 'attempt_number' => 2])
+        ->and($during['tasks']['one']['stop_requested_at'])->not->toBeNull()
+        ->and($during['orbs']['big']['holder'])->toBe('one')
+        ->and($after['tasks']['one'])->toMatchArray(['status' => 'stopped', 'attempt_number' => 2])
+        ->and($after['runs']['one'][1]['report']['execution_target']['result'])->toBe('stopped')
+        ->and($after['orbs']['big']['holder'])->toBeNull();
+});
+
+it('keeps the place of a start that died before its claim, until the task is stopped', function (): void {
+    $this->root = $root = orbExecutionFixture(orbs: ['big' => 'gpt-oss:120b-code'], tasks: ['one']);
+    touch($root.'/pause-claim');
+    $start = startOrbArtisan($root, ['molly:start', 'one', '--orb=big']);
+    waitForPaused($root, 'claim');
+    $start->signal(SIGKILL);
+    waitUntil(fn (): bool => ! $start->isRunning(), 'the killed start exited', 5);
+    passPaused($root, 'claim');
+    $died = orbExecutionState($root);
+    orbArtisan($root, ['molly:stop', 'one']);
+
+    expect($died['tasks']['one'])->toMatchArray(['status' => 'pending', 'attempt_number' => 0])
+        ->and($died['orbs']['big']['holder'])->toBe('one')
+        ->and(orbExecutionState($root)['orbs']['big']['holder'])->toBeNull();
 });

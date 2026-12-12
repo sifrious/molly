@@ -22,13 +22,16 @@ class StopTask
         try {
             return $this->transition->handle($task, TaskTransition::Stop, ['stop_requested_at' => now()], within: function (Task $stopped): array {
                 // A stopped task no longer holds the Orb it was queued on.
-                Orb::releaseTask($stopped->id);
+                Orb::withdraw($stopped->id);
 
                 return [];
             });
         } catch (TaskTransitionIllegal) {
             // The task is not pending. A running attempt is asked to stop, and any other task stays as it is.
         }
+
+        // A retry queued on an Orb loses its place. One that a worker has claimed keeps it and is asked to stop.
+        Orb::withdraw($task->id);
 
         Task::whereKey($task->id)->where('status', 'running')->whereNull('stop_requested_at')->update([
             'stop_requested_at' => now(),
@@ -75,8 +78,6 @@ class StopTask
                     }
                     $run->update(['status' => $stopped->status, 'report' => $report]);
                 }
-
-                Orb::releaseTask($stopped->id);
 
                 return ['reason' => 'run_interrupted', 'runs' => $runs->modelKeys()];
             });

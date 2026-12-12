@@ -284,6 +284,42 @@ it('is free after each way an attempt ends, and takes the retry', function (Clos
     }, 'failed'],
 ]);
 
+it('frees the Orb when a queued start or retry is stopped', function (bool $retry): void {
+    $task = reservationScene();
+    Task::whereKey($task->id)->update($retry ? ['status' => 'failed', 'attempt_number' => 1] : []);
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big', ...($retry ? ['--retry' => true] : [])]);
+    expect(orbHolders())->toBe(['big' => 'ready', 'small' => null]);
+
+    [$exit, $stopped] = mollyJson('molly:stop', ['task' => 'ready']);
+
+    expect($exit)->toBe(0, json_encode($stopped))
+        ->and($task->fresh()->status)->toBe($retry ? 'failed' : 'stopped')
+        ->and($task->fresh()->attempt_number)->toBe($retry ? 1 : 0)
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null])
+        ->and(placeOnOrb($task, 'small')->targetId)->toBe(Orb::where('name', 'small')->value('id'));
+})->with(['a start' => false, 'a retry' => true]);
+
+it('refuses a start that is still in the queue after a stop, and places a retry again', function (): void {
+    $task = reservationScene();
+    $big = Orb::where('name', 'big')->value('id');
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big']);
+    mollyJson('molly:stop', ['task' => 'ready']);
+    ChangeWriter::fake()->preventStrayPrompts();
+    expect(fn () => app()->call([new StartSavedTask($task->id, false, $big), 'handle']))->toThrow(RuntimeException::class, 'TASK_NOT_PENDING:')
+        ->and($task->fresh()->attempt_number)->toBe(0);
+
+    mollyJson('molly:queue', ['task' => 'ready', '--retry' => true, '--orb' => 'big']);
+    mollyJson('molly:stop', ['task' => 'ready']);
+    placeOnOrb(Task::findByReference('other'), 'big');
+    expect(fn () => app()->call([new StartSavedTask($task->id, true, $big), 'handle']))->toThrow(RuntimeException::class, 'ORB_BUSY: Orb big is reserved for task other');
+    mollyJson('molly:stop', ['task' => 'other']);
+    reservationWriter();
+    app()->call([new StartSavedTask($task->id, true, $big), 'handle']);
+
+    expect($task->runs()->sole()->report['execution_target']['target_id'])->toBe($big)
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
+});
+
 it('releases a queued start or retry when its Orb is revoked, and says how to queue it elsewhere', function (bool $retry): void {
     $task = reservationScene();
     Task::whereKey($task->id)->update($retry ? ['status' => 'failed', 'attempt_number' => 1] : []);
