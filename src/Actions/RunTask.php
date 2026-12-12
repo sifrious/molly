@@ -63,7 +63,9 @@ class RunTask
             $before = $files->read($paths);
             // Refresh the task once under the lease; outer load stays for safe pre-lease digest/path prep.
             $taskRow = $taskId === null ? null : Task::find($taskId);
-            $identity = $this->runIdentity($taskRow, $files->path);
+            $reference = $this->bindWorkspaceReference->handle($files->path);
+            $reference->assertAvailableForExecution();
+            $identity = $reference->identity($taskRow?->getAttributes() ?? []);
             if ($executionTarget !== null) {
                 $executionTarget = [...$executionTarget, 'starting_revision' => $identity['base_sha'], 'started_at' => now()->toIso8601String()];
             }
@@ -71,16 +73,7 @@ class RunTask
                 'prompt' => $prompt,
                 'task_id' => $taskId,
                 'workspace' => $files->path,
-                'project_id' => $identity['project_id'],
-                'workspace_id' => $identity['workspace_id'],
-                'repository_id' => $identity['repository_id'],
-                'repository_remote_identity' => $identity['repository_remote_identity'],
-                'checkout_id' => $identity['checkout_id'],
-                'checkout_kind' => $identity['checkout_kind'],
-                'base_sha' => $identity['base_sha'],
-                'branch' => $identity['branch'],
-                'bloom_workspace_id' => $identity['bloom_workspace_id'],
-                'identity_status' => $identity['identity_status'],
+                ...$identity,
                 'status' => 'running',
                 'effective_config' => $this->resolveEffectiveRunConfig->document($settings),
                 'report' => [
@@ -598,46 +591,6 @@ class RunTask
                 'after' => ['status' => 'not_captured', 'reason' => 'The run has not captured the final workspace.'],
             ],
             'components' => ['status' => 'not_compared', 'reason' => 'The run has not captured the final workspace.'],
-        ];
-    }
-
-    /**
-     * Stored task IDs are kept as they are. The run records the revision and branch
-     * observed when it starts, so each attempt names the commit it ran against.
-     *
-     * @return array<string, mixed>
-     */
-    private function runIdentity(?Task $task, string $path): array
-    {
-        $reference = $this->bindWorkspaceReference->handle($path);
-        $reference->assertAvailableForExecution();
-
-        if ($task !== null && $task->identity_status === 'bound' && is_string($task->workspace_id) && $task->workspace_id !== '') {
-            return [
-                'project_id' => $task->project_id,
-                'workspace_id' => $task->workspace_id,
-                'repository_id' => $task->repository_id,
-                'repository_remote_identity' => $task->repository_remote_identity,
-                'checkout_id' => $task->checkout_id,
-                'checkout_kind' => $task->checkout_kind,
-                'base_sha' => $reference->head->sha,
-                'branch' => $reference->branch,
-                'bloom_workspace_id' => $task->bloom_workspace_id,
-                'identity_status' => 'bound',
-            ];
-        }
-
-        return [
-            'project_id' => $reference->project->id,
-            'workspace_id' => $reference->workspace->id,
-            'repository_id' => $reference->repositoryId,
-            'repository_remote_identity' => $reference->repositoryRemoteIdentity,
-            'checkout_id' => $reference->checkoutId,
-            'checkout_kind' => $reference->checkoutKind,
-            'base_sha' => $reference->head->sha,
-            'branch' => $reference->branch,
-            'bloom_workspace_id' => $reference->bloomWorkspaceId,
-            'identity_status' => 'bound',
         ];
     }
 }
