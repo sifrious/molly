@@ -1,15 +1,20 @@
 <?php
 
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CancelSeamRun;
 use Sifrious\Molly\Actions\CreatePlan;
 use Sifrious\Molly\Actions\CreateSeamPlan;
 use Sifrious\Molly\Actions\ExecuteSeamStep;
 use Sifrious\Molly\Actions\GuardSeamRevision;
 use Sifrious\Molly\Actions\InspectSeamRun;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecordSeamAttempt;
+use Sifrious\Molly\Actions\RecordSeamEvent;
 use Sifrious\Molly\Actions\RequestSeamStep;
 use Sifrious\Molly\Actions\WriteSeamTests;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Seams\InstructionPacks;
 use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Seams\WorkspaceEvidence;
@@ -54,6 +59,17 @@ it('recovers the cursor if a worker stops after persisting its result', function
     $this->revision->refresh()->update(['active_run_id' => $run->id, 'results' => [], 'cursor' => 0, 'status' => 'ready']);
     app(ExecuteSeamStep::class)->handle($run->id);
     expect($this->revision->fresh()->cursor)->toBe(1)->and($this->revision->fresh()->active_run_id)->toBeNull();
+});
+
+it('numbers an event after one that is not in the file yet, and past a damaged line', function () {
+    $run = app(RequestSeamStep::class)->handle($this->revision->id, $this->revision->digest, 'harness', 'numbering', queued: false);
+    File::append($this->seamWorkspace.'/.molly/lifecycle.jsonl', '{"schema":'."\n");
+    LifecycleEventRow::create(['event_id' => (string) Str::uuid(), 'workspace' => realpath($this->seamWorkspace), 'type' => 'check_recorded', 'task_id' => $run->task_id, 'run_id' => $run->id, 'occurred_at' => '2026-12-12T10:00:00Z', 'payload' => ['sequence' => 7]]);
+
+    app(RecordSeamEvent::class)->handle($this->revision, $run, LifecycleEventType::CommandStarted);
+
+    $started = app(RecordLifecycleEvent::class)->load($this->seamWorkspace)->latestOf($run->task_id, LifecycleEventType::CommandStarted);
+    expect($started?->payload['sequence'])->toBe(8);
 });
 
 it('rejects changed instructions and changed protected tests', function () {
