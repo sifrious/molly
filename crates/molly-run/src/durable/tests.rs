@@ -102,3 +102,18 @@ fn the_holder_names_this_process_in_the_lease_file_without_the_token() {
     assert_eq!(on_disk["token"], lease.token.as_str());
     assert!(!holder().to_string().contains(&lease.token));
 }
+
+#[test]
+fn the_lease_file_and_the_journal_give_a_lease_the_same_name() {
+    let dir = dir("lease-name");
+    let (lease, _) = Lease::acquire(&dir, "run-a", 60_000).expect("lease");
+    let file = read_lease(&dir.join("lease.json"))
+        .expect("readable")
+        .expect("there");
+    let entry = json!({"phase": "lease_acquired", "epoch": lease.epoch});
+    assert_eq!(
+        file["lease_id"],
+        crate::view::lease("run-a", &entry)["lease_id"]
+    );
+    assert_eq!(file["lease_id"], "lease:run-a:1");
+}

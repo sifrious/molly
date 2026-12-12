@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
+use crate::view;
+
 /// Milliseconds since the Unix epoch, from the local clock.
 #[must_use]
 pub fn now_ms() -> u64 {
@@ -149,7 +151,6 @@ fn read_lease(path: &Path) -> Result<Option<Value>, LeaseError> {
     }
 }
 
-/// A short critical section across processes: a lock file created exclusively.
 /// What a journal append needs in order to refuse a write after the lease is lost.
 #[derive(Debug, Clone)]
 pub(crate) struct LeaseFence {
@@ -171,6 +172,7 @@ pub(crate) fn assert_live_holder(fence: &LeaseFence) -> Result<(), LeaseError> {
     Ok(())
 }
 
+/// A short critical section across processes: a lock file created exclusively.
 fn with_lock<T>(dir: &Path, body: impl FnOnce() -> Result<T, LeaseError>) -> Result<T, LeaseError> {
     with_lock_result(dir, body)
 }
@@ -320,7 +322,7 @@ impl Lease {
             write_lease(
                 &path,
                 &json!({
-                    "lease_id": format!("lease:{run_id}:{epoch}"),
+                    "lease_id": view::lease_id(run_id, epoch),
                     "token": token,
                     "holder": holder(),
                     "epoch": epoch,
