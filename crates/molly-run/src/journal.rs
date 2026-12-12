@@ -27,14 +27,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::durable::{
-    self, Lease, LeaseError, LeaseFence, Store, now_ms, valid_receipt_name, write_atomic,
+    self, JOURNAL_MAX_BYTES, Lease, LeaseError, LeaseFence, Store, now_ms, read_existing_regular,
+    refuse_if_over_size, valid_receipt_name, write_atomic,
 };
 
 /// One typed, idempotent step of a run.
@@ -288,10 +289,8 @@ impl Journal {
         lease: Option<&Lease>,
     ) -> Result<Self, JournalWriteError> {
         let path = store.dir.join("journal.jsonl");
-        let mut text = String::new();
-        if let Ok(mut file) = File::open(&path) {
-            file.read_to_string(&mut text)?;
-        }
+        refuse_if_over_size(&path, JOURNAL_MAX_BYTES, 0, "journal.jsonl")?;
+        let text = read_existing_regular(&path)?.unwrap_or_default();
 
         let (complete, torn) = classify_lines(&text)?;
         if torn.is_some() {
@@ -329,7 +328,10 @@ impl Journal {
     ///
     /// Returns an I/O error, or `journal_corrupt` when the chain or a line is broken.
     pub fn verify(path: &Path) -> std::io::Result<()> {
-        let text = std::fs::read_to_string(path)?;
+        refuse_if_over_size(path, JOURNAL_MAX_BYTES, 0, "journal.jsonl")?;
+        let text = read_existing_regular(path)?.ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "journal.jsonl is missing")
+        })?;
         let (complete, _) = classify_lines(&text)?;
         replay_lines(&complete)?;
         Ok(())
@@ -400,6 +402,8 @@ impl Journal {
         body["at_ms"] = json!(now_ms());
         body["prev_sha256"] = json!(self.last_sha);
         let line = body.to_string();
+        let adding = u64::try_from(line.len().saturating_add(1)).unwrap_or(u64::MAX);
+        refuse_if_over_size(&self.path, JOURNAL_MAX_BYTES, adding, "journal.jsonl")?;
         self.file.write_all(format!("{line}\n").as_bytes())?;
         self.file.sync_data()?;
         self.last_sha = sha256_hex(line.as_bytes());
@@ -889,5 +893,28 @@ mod tests {
         assert!(error.to_string().contains("foreign_lease"), "{error}");
         assert_eq!(before, std::fs::read_to_string(&path).expect("read"));
         Journal::verify(&path).expect("the chain is intact");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_journal_is_refused() {
+        let store = store("journal-symlink");
+        let path = store.dir.join("journal.jsonl");
+        let outside = store.dir.join("outside.jsonl");
+        std::fs::write(&outside, "{}\n").expect("outside");
+        std::os::unix::fs::symlink(&outside, &path).expect("symlink");
+        let error = Journal::open(&store, 1, "run-a").expect_err("symlink");
+        assert!(error.to_string().contains("symlink"), "{error}");
+    }
+
+    #[test]
+    fn a_conclude_result_is_present_after_it_is_recorded() {
+        let store = store("conclude-once");
+        let mut journal = Journal::open(&store, 1, "run-a").expect("open");
+        journal.begin(&Command::Conclude).expect("begin");
+        journal
+            .complete(&Command::Conclude, &json!({"verdict": "PASS"}))
+            .expect("complete");
+        assert!(journal.result(&Command::Conclude).is_some());
     }
 }

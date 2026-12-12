@@ -76,6 +76,85 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Journals and checkpoint logs must not grow without bound on a local disk.
+pub const JOURNAL_MAX_BYTES: u64 = 32 * 1024 * 1024;
+pub const CHECKPOINTS_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Read a regular file, or `None` if it is missing. A symlink is refused so a run
+/// cannot be pointed at a file outside the state directory.
+pub(crate) fn read_existing_regular(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+        Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{} is a symlink; refusing to follow it",
+                path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned()
+                )
+            ),
+        )),
+        Ok(meta) if !meta.is_file() => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{} is not a regular file",
+                path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned()
+                )
+            ),
+        )),
+        Ok(_) => Ok(Some(std::fs::read_to_string(path)?)),
+    }
+}
+
+/// Refuse when the file is already over `cap`, or when writing `adding` more
+/// bytes would put it over `cap`. `adding` is 0 for open/verify, so a file of
+/// exactly `cap` bytes can still be read and replayed.
+pub(crate) fn refuse_if_over_size(
+    path: &Path,
+    cap: u64,
+    adding: u64,
+    what: &str,
+) -> std::io::Result<()> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    if meta.file_type().is_symlink() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{what} is a symlink; refusing to follow it"),
+        ));
+    }
+    if meta.len() > cap || meta.len().saturating_add(adding) > cap {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{what} is over {cap} bytes; refusing to open or append"),
+        ));
+    }
+    Ok(())
+}
+
+/// Create `path` as a real directory, or use it if it already is one. A symlink
+/// is refused so receipts or work cannot be pointed outside the run directory.
+pub(crate) fn ensure_real_dir(path: &Path, what: &str) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir_all(path),
+        Err(error) => Err(error),
+        Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{what} is a symlink; refusing to follow it"),
+        )),
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{what} is not a directory"),
+        )),
+    }
+}
+
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
@@ -107,8 +186,8 @@ impl Store {
     ///
     /// Returns the I/O error when the directories cannot be created.
     pub fn open(dir: &Path) -> std::io::Result<Self> {
-        std::fs::create_dir_all(dir.join("receipts"))?;
-        std::fs::create_dir_all(dir.join("work"))?;
+        ensure_real_dir(&dir.join("receipts"), "receipts")?;
+        ensure_real_dir(&dir.join("work"), "work")?;
 
         Ok(Self {
             dir: dir.to_path_buf(),
@@ -116,9 +195,32 @@ impl Store {
     }
 
     /// The current run state (`run.json`), if the run has started.
+    ///
+    /// A missing file is `None`. A file that exists but cannot be parsed is an
+    /// error, not `None`: treating a truncated concluded `run.json` as missing
+    /// would start a new epoch instead of refusing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the file cannot be read, or
+    /// [`std::io::ErrorKind::InvalidData`] when it is not JSON.
+    pub fn load_state(dir: &Path) -> std::io::Result<Option<Value>> {
+        match std::fs::read(dir.join("run.json")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+            Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("run.json is unreadable; refusing to treat it as missing: {error}"),
+                )
+            }),
+        }
+    }
+
+    /// The current run state when it is present and valid.
     #[must_use]
     pub fn state(&self) -> Option<Value> {
-        read_json(&self.dir.join("run.json"))
+        Self::load_state(&self.dir).ok().flatten()
     }
 
     /// Save the run state, raising its `version`.
@@ -155,6 +257,7 @@ impl Store {
                 format!("receipt name {name:?} is not a plain file name"),
             ));
         }
+        ensure_real_dir(&self.dir.join("receipts"), "receipts")?;
         write_atomic(
             &self.dir.join("receipts").join(format!("{name}.json")),
             &serde_json::to_vec_pretty(receipt).unwrap_or_default(),
@@ -198,10 +301,8 @@ impl Checkpoints {
     /// Returns the I/O error when the log cannot be read or opened.
     pub fn open(store: &Store, epoch: u64) -> std::io::Result<Self> {
         let path = store.dir.join("checkpoints.jsonl");
-        let mut text = String::new();
-        if let Ok(mut file) = File::open(&path) {
-            file.read_to_string(&mut text)?;
-        }
+        refuse_if_over_size(&path, CHECKPOINTS_MAX_BYTES, 0, "checkpoints.jsonl")?;
+        let text = read_existing_regular(&path)?.unwrap_or_default();
 
         // Only the last line can be torn by a crash: a write that never finished has no
         // newline. A bad line anywhere else is corruption, and dropping it would also drop
@@ -261,6 +362,13 @@ impl Checkpoints {
             "event": kind,
             "data": data,
         });
+        let adding = u64::try_from(line.to_string().len().saturating_add(1)).unwrap_or(u64::MAX);
+        refuse_if_over_size(
+            &self.path,
+            CHECKPOINTS_MAX_BYTES,
+            adding,
+            "checkpoints.jsonl",
+        )?;
         self.file.write_all(format!("{line}\n").as_bytes())?;
         self.file.sync_data()?;
         self.seq += 1;
@@ -324,6 +432,20 @@ impl std::fmt::Display for LeaseError {
 
 fn lease_io<E: std::fmt::Display>(error: E) -> LeaseError {
     LeaseError::Io(error.to_string())
+}
+
+impl Lease {
+    /// Read `lease.json` if it is there, without creating `receipts/` or `work/`.
+    ///
+    /// A missing file is no lease. A file that cannot be read, is not JSON, or
+    /// lacks the fields a lease has is [`LeaseError::Io`], never "no lease".
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LeaseError::Io`] when the file is present and unreadable or corrupt.
+    pub fn inspect(dir: &Path) -> Result<Option<Value>, LeaseError> {
+        read_lease(&dir.join("lease.json"))
+    }
 }
 
 /// Read `lease.json`. A missing file is no lease. A file that cannot be read, is not
@@ -391,16 +513,20 @@ where
 
     loop {
         match OpenOptions::new().write(true).create_new(true).open(&lock) {
-            Ok(_) => break,
+            Ok(mut file) => {
+                // The pid is recorded for an operator looking at a leftover lock.
+                // Staleness is decided by age, not by signalling the pid: this crate
+                // forbids unsafe, and the critical section is only a few milliseconds.
+                let _ = writeln!(file, "{}", std::process::id());
+                let _ = file.sync_all();
+                break;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                // A holder killed inside this few-millisecond section leaves the lock
-                // behind. A lock older than ten seconds is that, not a live holder.
-                let stale = std::fs::metadata(&lock)
-                    .and_then(|meta| meta.modified())
-                    .ok()
-                    .and_then(|modified| modified.elapsed().ok())
-                    .is_some_and(|age| age > Duration::from_secs(10));
-                if stale {
+                // This section only reads or writes lease.json, a few milliseconds.
+                // A lock older than four seconds is a killed holder, not a live one.
+                // (The previous ten-second window stalled a waiter for about 11s;
+                // one second made a paused holder's lock 10x easier to steal.)
+                if lock_is_stale(&lock) {
                     let _ = std::fs::remove_file(&lock);
                 } else if now_ms().saturating_sub(started) > 15_000 {
                     return Err(E::from(LeaseError::Io("lease.lock is busy".to_owned())));
@@ -415,6 +541,15 @@ where
     let result = body();
     let _ = std::fs::remove_file(&lock);
     result
+}
+
+/// True when the lock has been sitting longer than a live holder ever would.
+fn lock_is_stale(lock: &Path) -> bool {
+    std::fs::metadata(lock)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age > Duration::from_secs(4))
 }
 
 fn unpredictable_token() -> String {
@@ -864,5 +999,95 @@ mod tests {
             );
         }
         assert!(!outside.exists(), "nothing was written beside the run dir");
+    }
+
+    #[test]
+    fn a_stale_lock_is_taken_in_about_four_seconds_not_ten() {
+        let dir = dir("stale-lock");
+        // A leftover lock with a current mtime is stale after four seconds, not ten.
+        std::fs::write(dir.join("lease.lock"), "leftover\n").expect("lock");
+        let started = std::time::Instant::now();
+        let (lease, _) = Lease::acquire(&dir, "r", 1_000).expect("took stale lock");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(7),
+            "stale lock took {elapsed:?}, expected well under the old 11s"
+        );
+        assert!(
+            elapsed >= Duration::from_secs(3),
+            "stale lock took {elapsed:?}, expected the 4s threshold to be waited out"
+        );
+        assert_eq!(lease.epoch, 1);
+    }
+
+    #[test]
+    fn a_truncated_run_json_is_an_error_not_missing() {
+        let dir = dir("truncated-run");
+        std::fs::write(
+            dir.join("run.json"),
+            "{\n  \"contract\": \"molly-run-state/1\"",
+        )
+        .expect("truncate");
+        let error = Store::load_state(&dir).expect_err("truncated");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("run.json is unreadable"),
+            "{error}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("run.json")).expect("left alone"),
+            "{\n  \"contract\": \"molly-run-state/1\""
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_checkpoint_log_is_refused() {
+        let dir = dir("checkpoint-symlink");
+        let store = Store::open(&dir).expect("store");
+        let path = store.dir.join("checkpoints.jsonl");
+        let outside = store.dir.join("outside.jsonl");
+        std::fs::write(&outside, "{}\n").expect("outside");
+        std::os::unix::fs::symlink(&outside, &path).expect("symlink");
+        let error = Checkpoints::open(&store, 1).expect_err("symlink");
+        assert!(error.to_string().contains("symlink"), "{error}");
+    }
+
+    #[test]
+    fn a_log_over_the_size_cap_is_refused() {
+        let dir = dir("checkpoint-cap");
+        let path = dir.join("checkpoints.jsonl");
+        std::fs::write(&path, vec![b'x'; 64]).expect("write");
+        let error = refuse_if_over_size(&path, 32, 0, "checkpoints.jsonl").expect_err("cap");
+        assert!(error.to_string().contains("over 32 bytes"), "{error}");
+        std::fs::write(&path, vec![b"x"[0]; 32]).expect("exact");
+        refuse_if_over_size(&path, 32, 0, "checkpoints.jsonl").expect("exact cap still opens");
+        let error = refuse_if_over_size(&path, 32, 1, "checkpoints.jsonl").expect_err("append");
+        assert!(error.to_string().contains("over 32 bytes"), "{error}");
+        assert_eq!(std::fs::read(&path).expect("untouched").len(), 32);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_receipts_or_work_dir_is_refused() {
+        let receipts_dir = dir("symlink-dirs");
+        let outside = receipts_dir.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, receipts_dir.join("receipts")).expect("symlink");
+        let error = Store::open(&receipts_dir).expect_err("receipts");
+        assert!(error.to_string().contains("symlink"), "{error}");
+        assert!(
+            std::fs::read_dir(&outside)
+                .expect("outside")
+                .next()
+                .is_none(),
+            "outside must stay empty"
+        );
+        let work_dir = dir("symlink-work");
+        let outside = work_dir.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, work_dir.join("work")).expect("symlink");
+        let error = Store::open(&work_dir).expect_err("work");
+        assert!(error.to_string().contains("symlink"), "{error}");
     }
 }
