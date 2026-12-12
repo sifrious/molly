@@ -11,7 +11,8 @@ use crate::prompt::extract_code;
 use crate::view;
 use crate::workflow::Workflow;
 
-/// The events of a run, in order. What cannot be known without `workflow` is null.
+/// The events of a run, in order. What cannot be known without `workflow` or
+/// `pack` is null.
 #[must_use]
 pub fn timeline(
     run_id: &str,
@@ -101,13 +102,12 @@ impl Timeline<'_> {
         match entry["phase"].as_str() {
             Some("intent") => self.intent(entry, command, earlier),
             Some("interrupted") => {
-                let key = command.key(self.run_id);
                 self.add(
                     entry,
                     "model.request_interrupted",
                     json!({
                         "attempt": command.attempt(),
-                        "key": key,
+                        "key": command.key(self.run_id),
                         "epoch": entry["lost_epoch"],
                     }),
                 );
@@ -121,11 +121,10 @@ impl Timeline<'_> {
     fn intent(&mut self, entry: &Value, command: &Command, earlier: &[Value]) {
         match command {
             Command::ModelRequest { .. } => {
-                let key = command.key(self.run_id);
                 self.add(
                     entry,
                     "model.requested",
-                    json!({ "attempt": command.attempt(), "key": key }),
+                    json!({ "attempt": command.attempt(), "key": command.key(self.run_id) }),
                 );
             }
             Command::Verify {
@@ -143,11 +142,10 @@ impl Timeline<'_> {
     fn result(&mut self, entry: &Value, command: &Command) {
         match command {
             Command::ModelRequest { attempt, .. } => {
-                let key = command.key(self.run_id);
                 self.add(
                     entry,
                     "model.receipt",
-                    json!({ "attempt": attempt, "key": key }),
+                    json!({ "attempt": attempt, "key": command.key(self.run_id) }),
                 );
                 self.reply(entry, *attempt, &entry["result"]);
             }
@@ -166,7 +164,6 @@ impl Timeline<'_> {
         }
     }
 
-    /// What became of a model's reply.
     fn reply(&mut self, entry: &Value, attempt: usize, result: &Value) {
         if let Some(event) = unusable(result) {
             self.add(entry, event, json!({ "attempt": attempt }));
@@ -193,12 +190,11 @@ impl Timeline<'_> {
         );
     }
 
-    /// The event of an entry that names a lease.
     fn lease(&mut self, entry: &Value) {
         let lease = view::lease(self.run_id, entry);
         let previous_epoch = entry["epoch"].as_i64().map(|epoch| epoch - 1);
-        match entry["phase"].as_str() {
-            Some("lease_recovered") => self.add(
+        if entry["phase"] == "lease_recovered" {
+            self.add(
                 entry,
                 "lease.recovered",
                 json!({
@@ -208,26 +204,15 @@ impl Timeline<'_> {
                     "expired_at_ms": entry["expired_at_ms"],
                     "attempt": view::attempt_id(self.run_id),
                 }),
-            ),
-            Some("lease_acquired") => {
-                if entry["epoch"].as_i64() == Some(1) {
-                    self.add(entry, "lease.acquired", lease);
-                } else {
-                    self.add(
-                        entry,
-                        "lease.acquired",
-                        json!({
-                            "lease": lease,
-                            "previous_epoch": previous_epoch,
-                        }),
-                    );
-                }
-            }
-            _ => {}
+            );
+        } else if entry["epoch"] == 1 {
+            self.add(entry, "lease.acquired", lease);
+        } else {
+            let data = json!({ "lease": lease, "previous_epoch": previous_epoch });
+            self.add(entry, "lease.acquired", data);
         }
     }
 
-    /// The event of an entry that reports a model warmup.
     fn warmup(&mut self, entry: &Value) {
         let stage = self
             .workflow
@@ -246,7 +231,6 @@ impl Timeline<'_> {
         self.add(entry, "model.warmup", data);
     }
 
-    /// The event of an entry that posts a tracker comment.
     fn tracker_posted(&mut self, entry: &Value) {
         let kind = if entry["subject"] == "started" {
             "started"
@@ -262,7 +246,6 @@ impl Timeline<'_> {
         );
     }
 
-    /// The event of an entry that reports a tracker failure.
     fn tracker_failed(&mut self, entry: &Value) {
         let mut data = serde_json::Map::new();
         for field in ["step", "kind", "error"] {
@@ -360,7 +343,6 @@ impl Timeline<'_> {
         );
     }
 
-    /// A patch that was applied, whether newly or reused.
     fn patch_applied(&mut self, entry: &Value, attempt: usize, diff_sha256: &str) {
         self.add(
             entry,
@@ -403,7 +385,6 @@ fn unchanged_repair(earlier: &[Value]) -> Option<(usize, String)> {
             Some(Command::Verify {
                 attempt,
                 diff_sha256,
-                ..
             }) => Some((attempt, diff_sha256)),
             _ => None,
         })?;
