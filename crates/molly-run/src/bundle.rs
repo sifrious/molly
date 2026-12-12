@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::accounting::{accounting, attempts, summary};
@@ -11,7 +12,6 @@ use crate::events;
 use crate::next::Conclusion;
 use crate::plan::Plan;
 use crate::view;
-use molly_verify::sha256_hex;
 
 /// The files of the bundle by their path inside it, `bundle.sha256` last. `wall_ms` is how
 /// long this process worked on the run, and `at_ms` is when it concluded.
@@ -29,11 +29,17 @@ pub fn bundle(
 
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     files.push(("task.json".to_string(), plan.inputs.task_file.clone()));
-    files.push(("workflow.yaml".to_string(), plan.inputs.workflow_file.clone()));
+    files.push((
+        "workflow.yaml".to_string(),
+        plan.inputs.workflow_file.clone(),
+    ));
     files.push(("pack.json".to_string(), document(&pack)));
     files.push(("model-requests.jsonl".to_string(), lines(&requests)));
     if !conclusion.diff.is_empty() {
-        files.push(("candidate.diff".to_string(), conclusion.diff.as_bytes().to_vec()));
+        files.push((
+            "candidate.diff".to_string(),
+            conclusion.diff.as_bytes().to_vec(),
+        ));
     }
     files.extend(verifications(entries));
     files.push(("verdict.json".to_string(), document(&conclusion.verdict)));
@@ -53,12 +59,12 @@ pub fn bundle(
     files
 }
 
-/// Pretty-print a JSON value as bytes, with no trailing newline.
+/// A JSON document as a person reads it, without a newline at the end.
 fn document(value: &Value) -> Vec<u8> {
     serde_json::to_vec_pretty(value).unwrap_or_default()
 }
 
-/// Write each value as one compact JSON line, each line ending with a newline.
+/// Each value on a line of its own.
 fn lines(values: &[Value]) -> Vec<u8> {
     let mut out = String::new();
     for value in values {
@@ -67,7 +73,7 @@ fn lines(values: &[Value]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// Build the pack value from the plan, with items in lexical order by path.
+/// What the model got to see, by path and digest, and what the limit left out.
 fn pack(plan: &Plan) -> Value {
     let items: Vec<Value> = plan
         .pack
@@ -86,7 +92,7 @@ fn pack(plan: &Plan) -> Value {
     json!({"strategy": "lexical", "items": items, "dropped": plan.dropped})
 }
 
-/// For each verify- receipt, emit its candidate diff and verdict files.
+/// Every verified diff with its verdict.
 fn verifications(entries: &[Value]) -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for (name, receipt) in view::receipts(entries) {
@@ -102,7 +108,7 @@ fn verifications(entries: &[Value]) -> Vec<(String, Vec<u8>)> {
     files
 }
 
-/// The timeline events, with the conclusion entry appended here.
+/// The events of the run, its conclusion last.
 fn timeline(
     plan: &Plan,
     entries: &[Value],
@@ -111,7 +117,7 @@ fn timeline(
     at_ms: u64,
 ) -> Vec<Value> {
     // The journal does not say that the run is concluded before the bundle is complete,
-    // so the conclusion entry is written here.
+    // so that entry is made here.
     let mut copied = entries.to_vec();
     copied.push(seal(
         result(&Command::Conclude, summary),
@@ -120,16 +126,21 @@ fn timeline(
         at_ms,
         "",
     ));
-    events::timeline(&plan.run_id, &copied, Some(&plan.inputs.workflow), Some(pack))
+    events::timeline(
+        &plan.run_id,
+        &copied,
+        Some(&plan.inputs.workflow),
+        Some(pack),
+    )
 }
 
-/// The bundle.sha256 manifest: one line per file, sorted by path.
+/// The digest of each file, sorted by path.
 fn manifest(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = String::new();
     for (path, bytes) in sorted {
-        let _ = write!(out, "{}  {}\n", sha256_hex(bytes), path);
+        let _ = writeln!(out, "{}  {path}", sha256_hex(bytes));
     }
     out.into_bytes()
 }
