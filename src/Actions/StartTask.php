@@ -315,7 +315,7 @@ class StartTask
 
                 return;
             } catch (TaskTransitionIllegal) {
-                // A stop was requested, so this attempt ends as stopped.
+                // A stop was requested, so the attempt ends as stopped, or the claim is gone.
             }
         }
 
