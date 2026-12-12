@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -281,6 +283,62 @@ it('is free after each way an attempt ends, and takes the retry', function (Clos
         reservationRun('molly:start', null);
     }, 'failed'],
 ]);
+
+it('releases a queued start or retry when its Orb is revoked, and says how to queue it elsewhere', function (bool $retry): void {
+    $task = reservationScene();
+    Task::whereKey($task->id)->update($retry ? ['status' => 'failed', 'attempt_number' => 1] : []);
+    $flag = $retry ? ['--retry' => true] : [];
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big', ...$flag]);
+
+    [$exit, $revoked] = mollyJson('molly:orb-revoke', ['orb' => 'big']);
+    expect($exit)->toBe(0)
+        ->and($revoked['released_task'])->toBe('ready')
+        ->and($revoked['stopping_task'])->toBeNull()
+        ->and($revoked['orb']['current_task'])->toBeNull()
+        ->and($task->fresh()->status)->toBe($retry ? 'failed' : 'pending')
+        ->and($task->fresh()->stop_requested_at)->toBeNull()
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null])
+        // Not ORB_TASK_PLACED: the task can go to the other Orb.
+        ->and(placeOnOrb($task, 'small')->targetId)->toBe(Orb::where('name', 'small')->value('id'));
+
+    Artisan::call('molly:orb-revoke', ['orb' => 'small']);
+    expect(Artisan::output())->toContain($retry
+        ? 'Task ready was queued on this Orb. It is still failed. Queue it on another Orb with php artisan molly:queue ready --retry --orb=NAME.'
+        : 'Task ready was queued on this Orb. It is still pending. Queue it on another Orb with php artisan molly:queue ready --orb=NAME.');
+})->with(['a start' => false, 'a retry' => true]);
+
+it('releases a task that was placed while its Orb was being revoked', function (): void {
+    $task = reservationScene();
+    $placed = false;
+    // The command has read the free Orb, and the task is placed before the revocation is written.
+    DB::connection()->beforeStartingTransaction(function () use (&$placed, $task): void {
+        if (! $placed) {
+            $placed = true;
+            placeOnOrb($task, 'big');
+        }
+    });
+
+    [, $revoked] = mollyJson('molly:orb-revoke', ['orb' => 'big']);
+
+    expect($placed)->toBeTrue()
+        ->and($revoked['released_task'])->toBe('ready')
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
+});
+
+it('asks a running attempt to stop when its Orb is revoked, and keeps the Orb until it ended', function (): void {
+    $task = reservationScene();
+    $revoked = $during = [];
+    reservationWriter(during: function () use (&$revoked, &$during): void {
+        [, $revoked] = mollyJson('molly:orb-revoke', ['orb' => 'big']);
+        $during = orbHolders();
+    });
+    reservationRun('molly:start');
+
+    expect($revoked)->toMatchArray(['released_task' => null, 'stopping_task' => 'ready'])
+        ->and($during)->toBe(['big' => 'ready', 'small' => null])
+        ->and($task->fresh()->status)->toBe('stopped')
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
+});
 
 it('frees the Orb when the start or retry queued on it is refused before the claim', function (bool $retry): void {
     $task = reservationScene();

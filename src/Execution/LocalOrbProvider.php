@@ -123,9 +123,9 @@ final class LocalOrbProvider
     }
 
     /**
-     * Revoke an Orb. It keeps its identity and history and takes no new work. A task queued on
-     * it stays pending and loses its place, so it can be queued on another Orb. A running task
-     * is asked to stop at its next step, as molly:stop does.
+     * Revoke an Orb. It keeps its identity and history and takes no new work. A task whose start
+     * or retry is queued on it keeps its status and loses its place, so it can be queued on
+     * another Orb. A running task is asked to stop at its next step, as molly:stop does.
      *
      * @return array{orb: Orb, released_task: ?Task, stopping_task: ?Task, already_revoked: bool}
      */
@@ -139,19 +139,16 @@ final class LocalOrbProvider
 
         [$released, $stopping] = DB::transaction(function () use ($orb, $reason): array {
             Orb::whereKey($orb->id)->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_reason' => $reason]);
-            $task = $orb->activeTask();
-            if ($task?->status === 'pending') {
-                Orb::whereKey($orb->id)->where('current_task_id', $task->id)->update(['current_task_id' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
-
+            $task = $orb->refresh()->activeTask();
+            if ($task === null) {
+                return [null, null];
+            }
+            if ($task->status !== 'running' && Orb::withdraw($task->id, $orb->id) === 1) {
                 return [$task, null];
             }
-            if ($task?->status === 'running') {
-                Task::whereKey($task->id)->where('status', 'running')->whereNull('stop_requested_at')->update(['stop_requested_at' => now()]);
+            Task::whereKey($task->id)->where('status', 'running')->whereNull('stop_requested_at')->update(['stop_requested_at' => now()]);
 
-                return [null, $task];
-            }
-
-            return [null, null];
+            return [null, $task];
         });
 
         return ['orb' => $orb->refresh(), 'released_task' => $released, 'stopping_task' => $stopping, 'already_revoked' => false];
