@@ -12,7 +12,9 @@ use molly_verify::Outcome;
 
 /// The journal entries of one phase, in the order they were written.
 fn phase<'a>(entries: &'a [Value], phase: &'a str) -> impl Iterator<Item = &'a Value> + 'a {
-    entries.iter().filter(move |entry| entry["phase"].as_str() == Some(phase))
+    entries
+        .iter()
+        .filter(move |entry| entry["phase"].as_str() == Some(phase))
 }
 
 /// The first `started` journal entry, if the run has started.
@@ -182,7 +184,10 @@ pub fn run_state(run_id: &str, entries: &[Value]) -> Value {
     let (lease_value, epochs) = match lease_entry {
         Some(entry) => (
             lease(run_id, entry),
-            entry["epoch"].as_u64().map(Value::from).unwrap_or(Value::Null),
+            entry["epoch"]
+                .as_u64()
+                .map(Value::from)
+                .unwrap_or(Value::Null),
         ),
         None => (Value::Null, Value::Null),
     };
@@ -219,11 +224,11 @@ fn receipt_of(entry: &Value) -> Value {
 /// The lost request recorded by an `interrupted` entry, with its fields in the
 /// order the evidence bundle expects.
 fn lost_request(entry: &Value) -> Value {
-    let inputs = entry["inputs"].as_object().map(Clone::clone).unwrap_or_default();
+    let inputs = &entry["inputs"];
     serde_json::json!({
-        "attempt": inputs.get("attempt").cloned().unwrap_or(Value::Null),
-        "stage": inputs.get("stage").cloned().unwrap_or(Value::Null),
-        "prompt_sha256": inputs.get("prompt_sha256").cloned().unwrap_or(Value::Null),
+        "attempt": inputs["attempt"],
+        "stage": inputs["stage"],
+        "prompt_sha256": inputs["prompt_sha256"],
         "outcome": "interrupted",
         "verdict": "NOT_RUN",
         "epoch": entry["lost_epoch"].as_u64().unwrap_or(0),
