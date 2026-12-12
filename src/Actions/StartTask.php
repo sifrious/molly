@@ -247,7 +247,7 @@ class StartTask
 
             return $run->fresh();
         } catch (Throwable $exception) {
-            $this->endWithoutResult($task, $unclaimed, $runCreated, $exception->getMessage(), $retry);
+            $this->endWithoutResult($task, $unclaimed, $runCreated, $exception->getMessage(), $retry, $placement['target_id'] ?? null);
             throw $exception;
         }
     }
@@ -266,7 +266,7 @@ class StartTask
     }
 
     /**
-     * Save on the run how its attempt ended, free its Orb, and return the payload of the event that ends it.
+     * Save on the run how its attempt ended and return the payload of the event that ends it.
      *
      * @param  array<string, mixed>|null  $placement
      * @return array<string, mixed>
@@ -281,7 +281,6 @@ class StartTask
             $report['execution_target'] = [...($report['execution_target'] ?? $placement), 'finished_at' => now()->toIso8601String(), 'result' => $settled->status];
         }
         $run->update(['status' => $settled->status, 'report' => $report]);
-        Orb::releaseTask($settled->id);
 
         return [...$this->authoredTestSummary($report), ...$this->orbSummary($report)];
     }
@@ -299,15 +298,19 @@ class StartTask
     /**
      * End an attempt that returned no run. A start refused before any run was saved, such as
      * WORKSPACE_BUSY or BASELINE_MISSING, gets its claim columns back exactly as they were, unless
-     * a stop was requested. Any other attempt ends as failed or stopped.
+     * a stop was requested, and its Orb is free again. Any other attempt ends as failed or stopped.
      *
      * @param  array<string, mixed>  $unclaimed
      */
-    private function endWithoutResult(Task $task, array $unclaimed, bool $runCreated, string $message, bool $retry): void
+    private function endWithoutResult(Task $task, array $unclaimed, bool $runCreated, string $message, bool $retry, ?string $orbId): void
     {
         if (! $runCreated) {
             try {
-                $this->transition->handle($task, TaskTransition::Release, $unclaimed, within: fn (): array => $this->refusal($message, $retry));
+                $this->transition->handle($task, TaskTransition::Release, $unclaimed, within: function (Task $released) use ($message, $retry, $orbId): array {
+                    $this->withdraw($released, $orbId);
+
+                    return $this->refusal($message, $retry);
+                });
 
                 return;
             } catch (TaskTransitionIllegal) {
@@ -315,11 +318,15 @@ class StartTask
             }
         }
 
-        $this->settle($task, null, function (Task $settled): array {
-            Orb::releaseTask($settled->id);
+        $this->settle($task, null, fn (): array => []);
+    }
 
-            return [];
-        });
+    /** Free the Orb that is reserved for the attempt after the task's last one, which this start did not run. */
+    private function withdraw(Task $task, ?string $orbId): void
+    {
+        if ($orbId !== null) {
+            Orb::withdraw($task->id, $orbId, $task->attempt_number + 1);
+        }
     }
 
     /**

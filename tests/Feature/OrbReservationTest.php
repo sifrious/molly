@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Contracts\Bus\Dispatcher;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -422,6 +423,60 @@ it('frees the Orb when the start or retry queued on it is refused before the cla
         ->and($big->fresh()->activeTask())->toBeNull();
     ChangeWriter::assertNeverPrompted();
 })->with(['a start' => false, 'a retry' => true]);
+
+it('frees the Orb in the transaction that gives the claim back, when a start is refused after it', function (bool $retry): void {
+    $task = reservationScene();
+    if ($retry) {
+        reservationWriter(right: false);
+        reservationRun('molly:start', null);
+    }
+    $attempt = $retry ? 1 : 0;
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big', ...($retry ? ['--retry' => true] : [])]);
+    // The prompt is checked right before the first write, which is after the claim.
+    Task::whereKey($task->id)->update(['prompt' => 'Delete every route.']);
+    ChangeWriter::fake()->preventStrayPrompts();
+    $written = [];
+    $outside = DB::transactionLevel();
+    DB::listen(function (QueryExecuted $query) use (&$written, $outside): void {
+        if (preg_match('/\Aupdate "(molly_tasks|molly_orbs)" set .*"(attempt_number|current_task_id)" = /', Str::before($query->sql, ' where '), $found) === 1) {
+            $written[] = $found[1].' in '.(DB::transactionLevel() > $outside ? 'a transaction' : 'no transaction');
+        }
+    });
+
+    [$exit, $error] = reservationRun($retry ? 'molly:retry' : 'molly:start');
+
+    expect($exit)->toBe(1)
+        ->and($error)->toStartWith('ORB_PROMPT_CHANGED:')
+        ->and($task->fresh()->status)->toBe($retry ? 'failed' : 'pending')
+        ->and($task->fresh()->attempt_number)->toBe($attempt)
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null])
+        // The claim, then the claim given back together with the Orb.
+        ->and(implode(', ', $written))->toContain('molly_tasks in a transaction, molly_tasks in a transaction, molly_orbs in a transaction')
+        ->and($task->runs()->count())->toBe($attempt);
+})->with(['a start' => false, 'a retry' => true]);
+
+it('undoes both when the process ends between giving back the claim and the Orb', function (): void {
+    $task = reservationScene();
+    mollyJson('molly:queue', ['task' => 'ready', '--orb' => 'big']);
+    Task::whereKey($task->id)->update(['prompt' => 'Delete every route.']);
+    ChangeWriter::fake()->preventStrayPrompts();
+    $writes = 0;
+    DB::listen(function (QueryExecuted $query) use (&$writes): void {
+        // The first write of the attempt number is the claim, and the second gives it back.
+        if (preg_match('/\Aupdate "molly_tasks" set .*"attempt_number" = /', Str::before($query->sql, ' where ')) === 1 && ++$writes === 2) {
+            throw new Error('The process ended here.');
+        }
+    });
+
+    expect(fn () => app(StartTask::class)->handle($task->id, target: ExecutionTargetRequest::orb('big', null, null)))->toThrow(Error::class, 'The process ended here.')
+        // The claim is still there, so recovery ends the attempt, and that frees the Orb.
+        ->and($task->fresh()->status)->toBe('running')
+        ->and(orbHolders())->toBe(['big' => 'ready', 'small' => null]);
+    Task::whereKey($task->id)->update(['lease_expires_at' => now()->subMinute()]);
+    app(RecoverAbandonedTasks::class)->handle();
+    expect($task->fresh()->status)->toBe('failed')
+        ->and(orbHolders())->toBe(['big' => null, 'small' => null]);
+});
 
 it('leaves a place on another Orb to that Orb\'s own job when a start is refused', function (): void {
     reservationScene();
