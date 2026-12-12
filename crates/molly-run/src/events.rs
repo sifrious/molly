@@ -19,22 +19,22 @@ pub fn timeline(
     workflow: Option<&Workflow>,
     pack: Option<&Value>,
 ) -> Vec<Value> {
+    let mut begun_epoch = 0;
     let mut timeline = Timeline {
         run_id,
         workflow,
         pack,
         lines: Vec::new(),
-        begun_epoch: 0,
     };
     for (index, entry) in entries.iter().enumerate() {
         let earlier = &entries[..index];
         let epoch = entry["epoch"].as_i64().unwrap_or(0);
         let phase = entry["phase"].as_str();
         if matches!(phase, Some("warmup") | Some("intent") | Some("interrupted"))
-            && epoch > timeline.begun_epoch
+            && epoch > begun_epoch
         {
             timeline.begin(entry, earlier);
-            timeline.begun_epoch = epoch;
+            begun_epoch = epoch;
         }
         if let Some(command) = Command::parse(entry) {
             timeline.command(entry, &command, earlier);
@@ -51,7 +51,6 @@ struct Timeline<'a> {
     workflow: Option<&'a Workflow>,
     pack: Option<&'a Value>,
     lines: Vec<Value>,
-    begun_epoch: i64,
 }
 
 impl Timeline<'_> {
@@ -133,11 +132,7 @@ impl Timeline<'_> {
                 attempt,
                 diff_sha256,
             } => {
-                self.add(
-                    entry,
-                    "patch.applied",
-                    json!({ "attempt": attempt, "diff_sha256": diff_sha256 }),
-                );
+                self.patch_applied(entry, *attempt, diff_sha256);
                 self.add(entry, "verification.started", json!({ "attempt": attempt }));
             }
             Command::Conclude => self.no_progress(entry, earlier),
@@ -173,17 +168,11 @@ impl Timeline<'_> {
 
     /// What became of a model's reply.
     fn reply(&mut self, entry: &Value, attempt: usize, result: &Value) {
-        if result.get("error").is_some() {
-            self.add(entry, "model.unavailable", json!({ "attempt": attempt }));
-            return;
-        }
-        let response = result["response"].as_str().unwrap_or("");
-        if extract_code(response).is_none() {
-            self.add(entry, "model.invalid_output", json!({ "attempt": attempt }));
+        if let Some(event) = unusable(result) {
+            self.add(entry, event, json!({ "attempt": attempt }));
         }
     }
 
-    /// The conclusion of a run.
     fn conclusion(&mut self, entry: &Value) {
         let result = &entry["result"];
         let outcome = result["verdict"].clone();
@@ -207,13 +196,14 @@ impl Timeline<'_> {
     /// The event of an entry that names a lease.
     fn lease(&mut self, entry: &Value) {
         let lease = view::lease(self.run_id, entry);
+        let previous_epoch = entry["epoch"].as_i64().map(|epoch| epoch - 1);
         match entry["phase"].as_str() {
             Some("lease_recovered") => self.add(
                 entry,
                 "lease.recovered",
                 json!({
                     "lease": lease,
-                    "previous_epoch": entry["epoch"].as_i64().map(|epoch| epoch - 1),
+                    "previous_epoch": previous_epoch,
                     "previous_holder": entry["previous_holder"],
                     "expired_at_ms": entry["expired_at_ms"],
                     "attempt": view::attempt_id(self.run_id),
@@ -228,7 +218,7 @@ impl Timeline<'_> {
                         "lease.acquired",
                         json!({
                             "lease": lease,
-                            "previous_epoch": entry["epoch"].as_i64().map(|epoch| epoch - 1),
+                            "previous_epoch": previous_epoch,
                         }),
                     );
                 }
@@ -285,7 +275,6 @@ impl Timeline<'_> {
 
     /// The first command of a process: prepare the workspace and reuse earlier results.
     fn begin(&mut self, entry: &Value, earlier: &[Value]) {
-        let epoch = entry["epoch"].as_i64().unwrap_or(0);
         let base_frozen = earlier
             .iter()
             .any(|e| e["phase"].as_str() == Some("base_frozen") && e["epoch"] == entry["epoch"]);
@@ -293,6 +282,18 @@ impl Timeline<'_> {
             let base = view::base(earlier).map(|(base, _)| base.to_owned());
             self.add(entry, "base.reused", json!({ "base": base }));
         }
+        self.prepared(entry);
+        for result_entry in earlier
+            .iter()
+            .filter(|e| e["phase"].as_str() == Some("result"))
+        {
+            self.reused(entry, result_entry);
+        }
+    }
+
+    /// Preparing a workspace and packing the context.
+    fn prepared(&mut self, entry: &Value) {
+        let epoch = entry["epoch"].as_i64().unwrap_or(0);
         self.add(
             entry,
             "workspace.acquired",
@@ -316,12 +317,6 @@ impl Timeline<'_> {
                 json!({ "reason": "no deterministic fixer applies to this task" }),
             );
         }
-        for result_entry in earlier
-            .iter()
-            .filter(|e| e["phase"].as_str() == Some("result"))
-        {
-            self.reused(entry, result_entry);
-        }
     }
 
     /// One earlier result the new process did not have to ask for again.
@@ -342,51 +337,18 @@ impl Timeline<'_> {
                 attempt,
                 diff_sha256,
             } => {
-                self.add(
-                    entry,
-                    "patch.applied",
-                    json!({ "attempt": attempt, "diff_sha256": diff_sha256 }),
-                );
+                self.patch_applied(entry, attempt, &diff_sha256);
                 self.add(entry, "verification.reused", json!({ "attempt": attempt }));
             }
             Command::Conclude => {}
         }
     }
 
-    /// A repair that returned the unchanged candidate and was not verified again.
+    /// Add repair.no_progress when an earlier repair was never verified.
     fn no_progress(&mut self, entry: &Value, earlier: &[Value]) {
-        let Some((attempt, stage, model_entry)) = earlier.iter().rev().find_map(|e| {
-            if e["phase"].as_str() != Some("result") {
-                return None;
-            }
-            match Command::parse(e) {
-                Some(Command::ModelRequest { attempt, stage, .. }) => Some((attempt, stage, e)),
-                _ => None,
-            }
-        }) else {
+        let Some((attempt, diff_sha256)) = unchanged_repair(earlier) else {
             return;
         };
-        if stage != "repair" {
-            return;
-        }
-        let result = &model_entry["result"];
-        if result.get("error").is_some()
-            || extract_code(result["response"].as_str().unwrap_or("")).is_none()
-        {
-            return;
-        }
-        if earlier.iter().any(|e| {
-            matches!(
-                Command::parse(e),
-                Some(Command::Verify { attempt: a, .. }) if a == attempt
-            )
-        }) {
-            return;
-        }
-        let diff_sha256 = earlier.iter().rev().find_map(|e| match Command::parse(e) {
-            Some(Command::Verify { diff_sha256, .. }) => Some(diff_sha256),
-            _ => None,
-        });
         self.add(
             entry,
             "repair.no_progress",
@@ -397,4 +359,51 @@ impl Timeline<'_> {
             }),
         );
     }
+
+    /// A patch that was applied, whether newly or reused.
+    fn patch_applied(&mut self, entry: &Value, attempt: usize, diff_sha256: &str) {
+        self.add(
+            entry,
+            "patch.applied",
+            json!({ "attempt": attempt, "diff_sha256": diff_sha256 }),
+        );
+    }
+}
+
+/// Why a model reply cannot be used, as the event name that reports it.
+fn unusable(result: &Value) -> Option<&'static str> {
+    if result.get("error").is_some() {
+        return Some("model.unavailable");
+    }
+    let response = result["response"].as_str().unwrap_or("");
+    if extract_code(response).is_none() {
+        return Some("model.invalid_output");
+    }
+    None
+}
+
+/// A repair that returned the unchanged candidate and was not verified again.
+/// The values are the model request's attempt and the diff's sha256.
+fn unchanged_repair(earlier: &[Value]) -> Option<(usize, String)> {
+    let last = earlier.iter().rev().find(|e| {
+        e["phase"].as_str() == Some("result")
+            && matches!(Command::parse(e), Some(Command::ModelRequest { .. }))
+    })?;
+    let Some(Command::ModelRequest { attempt, stage, .. }) = Command::parse(last) else {
+        return None;
+    };
+    if stage != "repair" {
+        return None;
+    }
+    if unusable(&last["result"]).is_some() {
+        return None;
+    }
+    let (verify_attempt, diff_sha256) = earlier.iter().rev().find_map(|e| match Command::parse(e) {
+        Some(Command::Verify { attempt, diff_sha256, .. }) => Some((attempt, diff_sha256)),
+        _ => None,
+    })?;
+    if verify_attempt == attempt {
+        return None;
+    }
+    Some((attempt, diff_sha256))
 }
