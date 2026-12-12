@@ -24,7 +24,7 @@ php artisan molly:settings-set --patch='{"loop":{"max_iterations":5}}'
 | Usage | `usage.claude_code_dir` | `null`; Molly reads `$CLAUDE_CONFIG_DIR` or `~/.claude` |
 | Usage | `usage.local_min_free_gb` | `8`; below this much free memory, local Ollama reads as busy |
 
-`molly:settings-set` refuses an area that is not in this table with `SETTINGS_UNKNOWN_KEY`. A file an older Molly saved can hold keys that are no longer settings. Molly ignores them, and the next save leaves them out.
+`molly:settings-set` refuses a key that is not in this table, such as a mistyped `loop.max_iteratons`, with `SETTINGS_UNKNOWN_KEY`, and saves nothing. A file an older Molly saved can hold keys that are no longer settings. Molly ignores them, and the next save leaves them out.
 
 ## Which value a run uses
 

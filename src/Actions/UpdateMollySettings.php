@@ -16,7 +16,7 @@ final class UpdateMollySettings
      */
     public function handle(array $overrides): array
     {
-        $this->assertKnownShape($overrides);
+        $this->assertKnownKeys($overrides, MollySettings::DEFAULTS, '');
         $current = $this->store->read();
         $merged = MollySettings::fromArray(MollySettings::merge($current->toArray(), $overrides));
         $this->store->write($merged);
@@ -29,13 +29,20 @@ final class UpdateMollySettings
         ];
     }
 
-    /** @param  array<string, mixed>  $overrides */
-    private function assertKnownShape(array $overrides): void
+    /**
+     * Refuse a key that is not in the defaults, at any level.
+     *
+     * @param  array<mixed>  $overrides
+     * @param  array<string, mixed>  $shape
+     */
+    private function assertKnownKeys(array $overrides, array $shape, string $prefix): void
     {
-        $allowed = array_keys(MollySettings::DEFAULTS);
-        foreach (array_keys($overrides) as $key) {
-            if (! in_array($key, $allowed, true)) {
-                throw new RuntimeException('SETTINGS_UNKNOWN_KEY: Unsupported settings key "'.$key.'".');
+        foreach ($overrides as $key => $value) {
+            if (! array_key_exists($key, $shape)) {
+                throw new RuntimeException('SETTINGS_UNKNOWN_KEY: Unsupported settings key "'.$prefix.$key.'".');
+            }
+            if (is_array($value) && is_array($shape[$key]) && ! array_is_list($shape[$key])) {
+                $this->assertKnownKeys($value, $shape[$key], $prefix.$key.'.');
             }
         }
     }
