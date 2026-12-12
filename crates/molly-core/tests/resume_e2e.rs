@@ -374,6 +374,37 @@ fn a_process_that_lost_its_lease_does_not_load_the_model() {
     assert_eq!(run.journal().len(), 4, "the lease, and nothing after it");
 }
 
+/// The first process verified its code and died. The next one has to freeze the base again,
+/// finds another file there, and gets other code for its other prompt.
+#[test]
+fn a_verdict_about_older_code_does_not_end_the_run() {
+    let mut whole = new_run("other-code", &fake_ollama(vec![Reply::Answer(FIXED)]));
+    copy(&support::fixtures(), &whole.root.join("m1"));
+    whole.task = whole.root.join("m1/task.json");
+    assert_eq!(whole.once().0, 0);
+    let text = std::fs::read_to_string(whole.state().join("journal.jsonl")).expect("journal");
+    let verified: Vec<&str> = text.lines().take(8).collect();
+    assert!(verified[7].contains(r#""outcome":"PASS""#));
+
+    let model = fake_ollama(vec![Reply::Answer(WRONG)]);
+    let mut run = killed_after(&verified, &whole, &model);
+    run.task = whole.task.clone();
+    std::fs::remove_dir_all(run.state().join("work/trusted-e1")).expect("the frozen base");
+    let path = whole.root.join("m1/calc/src/lib.rs");
+    let source = std::fs::read_to_string(&path).expect("lib.rs");
+    std::fs::write(&path, format!("//! Changed.\n{source}")).expect("lib.rs");
+
+    let (code, summary) = run.once();
+    assert_eq!((code, &summary["verdict"]), (1, &Value::from("FAIL")));
+    let requests = std::fs::read_to_string(bundle(&run).join("model-requests.jsonl"));
+    let verdicts: Vec<Value> = requests
+        .expect("requests")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("json line")["verdict"].clone())
+        .collect();
+    assert_eq!(verdicts, ["PASS", "FAIL", "FAIL"], "each has its own");
+}
+
 /// The fixture task with a test command that waits for the file `go` when it is the first
 /// to run. The second process is not held up.
 fn slow_to_verify(root: &Path, begun: &Path, go: &Path) -> PathBuf {
