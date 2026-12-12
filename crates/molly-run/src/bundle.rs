@@ -39,15 +39,24 @@ pub fn bundle(
     files.extend(verifications(entries));
     files.extend([
         file("verdict.json", document(&conclusion.verdict)),
-        file("accounting.json", document(&accounting(&requests, &summary, plan.epoch))),
-        file("events.jsonl", lines(&timeline(plan, entries, &pack, &summary, at_ms))),
-        file("run-state.json", document(&view::run_state(&plan.run_id, entries))),
+        file(
+            "accounting.json",
+            document(&accounting(&requests, &summary, plan.epoch)),
+        ),
+        file(
+            "events.jsonl",
+            lines(&timeline(plan, entries, &pack, &summary, at_ms)),
+        ),
+        file(
+            "run-state.json",
+            document(&view::run_state(&plan.run_id, entries)),
+        ),
     ]);
     files.push(file("bundle.sha256", manifest(&files)));
     files
 }
 
-/// Create one bundle entry from a path and its bytes.
+/// A file of the bundle: its path inside it, and its bytes.
 fn file(path: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
     (path.to_string(), bytes)
 }
