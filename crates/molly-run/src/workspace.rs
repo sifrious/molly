@@ -3,34 +3,33 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::command::Command as Step;
-
 use molly_verify::git;
 use serde_json::{Value, json};
 
+use crate::command::Command as Step;
 use crate::{Options, RunError, io};
 
 /// Where one process works on a run.
 #[derive(Debug)]
 pub(crate) struct Workspace {
-    /// the directory of the run
+    /// The directory of the run.
     pub dir: PathBuf,
-    /// the repository copy that the base was frozen in
+    /// The repository copy that the base was frozen in.
     pub trusted: PathBuf,
-    /// the frozen revision
+    /// The frozen revision.
     pub base: String,
-    /// which process this is
+    /// Which process this is.
     pub epoch: u64,
 }
 
 impl Workspace {
-    /// <dir>/work/candidate-e<epoch>. Every process has its own checkout, so one
+    /// `<dir>/work/candidate-e<epoch>`. Every process has its own checkout, so one
     /// that was killed in the middle of a write leaves nothing for the next one.
     pub fn candidate(&self) -> PathBuf {
         self.dir.join(format!("work/candidate-e{}", self.epoch))
     }
 
-    /// Check out the base into the candidate directory unless it is already there.
+    /// Check out the base into the candidate directory, unless it is there already.
     pub fn check_out(&self) -> Result<(), RunError> {
         let candidate = self.candidate();
         if !candidate.is_dir() {
@@ -50,14 +49,14 @@ impl Workspace {
         Ok(())
     }
 
-    /// Write code to file inside the candidate and return the diff against the base.
+    /// Write `code` to `file` in the candidate, and give the diff against the base.
     pub fn apply(&self, file: &str, code: &str) -> Result<String, RunError> {
         let candidate = self.candidate();
         std::fs::write(candidate.join(file), code).map_err(io("write candidate"))?;
         git(&candidate, &["diff", &self.base]).map_err(io("git diff"))
     }
 
-    /// The verdict of the independent verifier.
+    /// The verdict of the independent verifier about `diff`.
     pub fn verify(&self, options: &Options, command: &Step, diff: &str) -> Result<Value, RunError> {
         // Each epoch's verifier writes its own directory, so a verifier orphaned by a killed holder
         // cannot overwrite the live one's output.
@@ -75,11 +74,16 @@ impl Workspace {
         ))
     }
 
-    /// Remove the candidate checkout now that the run is over.
+    /// Remove the candidate checkout. The run is over, so a failure changes nothing.
     pub fn remove(&self) {
         let _ = git(
             &self.trusted,
-            &["worktree", "remove", "--force", &self.candidate().to_string_lossy()],
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                &self.candidate().to_string_lossy(),
+            ],
         );
     }
 }
