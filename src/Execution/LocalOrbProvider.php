@@ -16,6 +16,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\ExecutionTargetSnapshot;
+use Sifrious\Molly\Contracts\TaskStatus;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace\GitBinary;
@@ -395,7 +396,7 @@ final class LocalOrbProvider
         if ($running !== null) {
             throw $this->occupied($running, $worktree, 'running');
         }
-        $queued = Task::where('workspace', $worktree)->whereKeyNot($task->id)->whereIn('status', Orb::HOLDING_STATUSES)
+        $queued = Task::where('workspace', $worktree)->whereKeyNot($task->id)->whereIn('status', TaskStatus::holdingOrb())
             ->whereIn('id', Orb::query()->select('current_task_id')->whereNotNull('current_task_id'))->first();
         if ($queued !== null) {
             throw $this->occupied($queued, $worktree, 'placed on an Orb');
@@ -417,7 +418,7 @@ final class LocalOrbProvider
     private function takeReservation(string $orbId, Task $task): bool
     {
         $free = Orb::whereKey($orbId)->whereNull('revoked_at')->where(fn ($query) => $query->whereNull('current_task_id')
-            ->orWhereNotIn('current_task_id', Task::query()->select('id')->whereIn('status', Orb::HOLDING_STATUSES)));
+            ->orWhereNotIn('current_task_id', Task::query()->select('id')->whereIn('status', TaskStatus::holdingOrb())));
         if ($free->update(['current_task_id' => $task->id, 'reserved_at' => now(), 'reserved_prompt_sha256' => hash('sha256', (string) $task->prompt)]) === 1) {
             return true;
         }
