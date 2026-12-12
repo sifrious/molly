@@ -125,6 +125,51 @@ fn a_torn_last_line_is_discarded_by_the_next_process_and_recorded() {
     assert_eq!(journal::read(&dir.0, RUN).expect("intact").len(), 5);
 }
 
+/// Take the run away from the process that holds `lease.json` in `dir`.
+fn taken_over(dir: &Path) {
+    let path = dir.join("lease.json");
+    let mut lease: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("lease")).expect("json");
+    lease["token"] = json!("foreign-token");
+    lease["epoch"] = json!(9);
+    std::fs::write(&path, lease.to_string()).expect("plant");
+}
+
+#[test]
+fn a_process_that_lost_the_lease_does_not_cut_the_journal() {
+    let dir = written("torn-foreign");
+    let torn = format!("{}{{\"seq\":3,\"pha", dir.text());
+    std::fs::write(dir.file(), &torn).expect("torn");
+    let held = lease(&dir.0);
+    taken_over(&dir.0);
+
+    let error = Journal::open(&dir.0, RUN, &held).expect_err("the lease is gone");
+    assert!(matches!(error, JournalWriteError::Lease(_)), "{error}");
+    assert!(error.to_string().contains("foreign_lease"), "{error}");
+    assert_eq!(dir.text(), torn, "the journal was changed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_torn_last_line_is_cut_in_place() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let dir = written("torn-in-place");
+    let whole = dir.text();
+    std::fs::write(dir.file(), format!("{whole}{{\"seq\":3")).expect("torn");
+    let inode = std::fs::metadata(dir.file()).expect("metadata").ino();
+
+    let held = lease(&dir.0);
+    let journal = Journal::open(&dir.0, RUN, &held).expect("open");
+    assert_eq!(journal.entries()[3]["bytes"], 8);
+    assert!(dir.text().starts_with(&whole));
+    assert_eq!(
+        std::fs::metadata(dir.file()).expect("metadata").ino(),
+        inode,
+        "another open handle must not be left on a replaced file"
+    );
+}
+
 #[test]
 fn damage_stops_the_run_and_leaves_the_file_as_it_is() {
     for (label, damage) in [
