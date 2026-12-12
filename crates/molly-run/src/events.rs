@@ -129,7 +129,10 @@ impl Timeline<'_> {
                     json!({ "attempt": command.attempt(), "key": key }),
                 );
             }
-            Command::Verify { attempt, diff_sha256 } => {
+            Command::Verify {
+                attempt,
+                diff_sha256,
+            } => {
                 self.add(
                     entry,
                     "patch.applied",
@@ -283,9 +286,9 @@ impl Timeline<'_> {
     /// The first command of a process: prepare the workspace and reuse earlier results.
     fn begin(&mut self, entry: &Value, earlier: &[Value]) {
         let epoch = entry["epoch"].as_i64().unwrap_or(0);
-        let base_frozen = earlier.iter().any(|e| {
-            e["phase"].as_str() == Some("base_frozen") && e["epoch"] == entry["epoch"]
-        });
+        let base_frozen = earlier
+            .iter()
+            .any(|e| e["phase"].as_str() == Some("base_frozen") && e["epoch"] == entry["epoch"]);
         if !base_frozen {
             let base = view::base(earlier).map(|(base, _)| base.to_owned());
             self.add(entry, "base.reused", json!({ "base": base }));
@@ -313,7 +316,10 @@ impl Timeline<'_> {
                 json!({ "reason": "no deterministic fixer applies to this task" }),
             );
         }
-        for result_entry in earlier.iter().filter(|e| e["phase"].as_str() == Some("result")) {
+        for result_entry in earlier
+            .iter()
+            .filter(|e| e["phase"].as_str() == Some("result"))
+        {
             self.reused(entry, result_entry);
         }
     }
@@ -332,7 +338,10 @@ impl Timeline<'_> {
                 );
                 self.reply(entry, attempt, &earlier["result"]);
             }
-            Command::Verify { attempt, diff_sha256 } => {
+            Command::Verify {
+                attempt,
+                diff_sha256,
+            } => {
                 self.add(
                     entry,
                     "patch.applied",
@@ -351,9 +360,7 @@ impl Timeline<'_> {
                 return None;
             }
             match Command::parse(e) {
-                Some(Command::ModelRequest { attempt, stage, .. }) => {
-                    Some((attempt, stage, e))
-                }
+                Some(Command::ModelRequest { attempt, stage, .. }) => Some((attempt, stage, e)),
                 _ => None,
             }
         }) else {
@@ -380,10 +387,14 @@ impl Timeline<'_> {
             Some(Command::Verify { diff_sha256, .. }) => Some(diff_sha256),
             _ => None,
         });
-        self.add(entry, "repair.no_progress", json!({
-            "attempt": attempt,
-            "reason": "unchanged_candidate",
-            "diff_sha256": diff_sha256,
-        }));
+        self.add(
+            entry,
+            "repair.no_progress",
+            json!({
+                "attempt": attempt,
+                "reason": "unchanged_candidate",
+                "diff_sha256": diff_sha256,
+            }),
+        );
     }
 }
