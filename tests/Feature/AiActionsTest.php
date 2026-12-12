@@ -189,9 +189,7 @@ it('accepts an app-scoped Pest Feature file when allow_test_edits authors the te
 });
 
 it('names an invalid molly.timeout instead of the generic provider message', function (mixed $timeout, string $shown): void {
-    config(['molly.timeout' => $timeout]);
-
-    expect(fn () => LocalOllama::validate('gpt-oss:20b'))
+    expect(fn () => LocalOllama::validate('gpt-oss:20b', $timeout))
         ->toThrow(RuntimeException::class, 'LOCAL_PROVIDER_INVALID: molly.timeout must be a whole number of seconds, 1 or more, and it is '.$shown.'. Set timeout in config/molly.php, then run php artisan config:clear.');
 })->with([
     'zero' => [0, '0'],

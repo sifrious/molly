@@ -49,7 +49,7 @@ it('uses isolated tool-free Amp settings and validates the returned proposal', f
 
 it('rejects Amp terminal failures disconnects tool calls and invalid JSON', function (string $output, string $error) {
     Process::fake(fn () => Process::result(output: $output));
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toThrow(RuntimeException::class, $error);
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toThrow(RuntimeException::class, $error);
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 })->with([
     'no result' => [ampEvents([['type' => 'system', 'subtype' => 'init', 'tools' => []]]), 'AMP_INCOMPLETE'],
@@ -70,7 +70,7 @@ it('requires a successful process exit and removes temporary settings on failure
 
         return Process::result(output: ampSuccess(['ok' => true]), exitCode: 1);
     });
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toThrow(RuntimeException::class, 'AMP_FAILED');
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toThrow(RuntimeException::class, 'AMP_FAILED');
     expect(is_dir($directory))->toBeFalse();
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
@@ -81,7 +81,7 @@ it('uses assistant JSON only after an explicit successful terminal result', func
         ['type' => 'assistant', 'message' => ['content' => [['type' => 'text', 'text' => '{"summary":"Review"}']]]],
         ['type' => 'result', 'subtype' => 'success', 'is_error' => false],
     ])));
-    expect(app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toBe(['summary' => 'Review']);
+    expect(app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toBe(['summary' => 'Review']);
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 
@@ -115,7 +115,7 @@ it('reports process exceptions without leaking output and cleans up settings', f
         $directory = $process->path;
         throw new RuntimeException('sensitive provider detail');
     });
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))
         ->toThrow(RuntimeException::class, 'AMP_FAILED: Amp could not return a complete response before the deadline.');
     expect(is_dir($directory))->toBeFalse();
 });
@@ -123,7 +123,7 @@ it('reports process exceptions without leaking output and cleans up settings', f
 it('rejects an unbounded Amp timeout before starting a process', function (mixed $timeout) {
     config(['molly.timeout' => $timeout]);
     Process::fake();
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toThrow(RuntimeException::class, 'AMP_TIMEOUT_INVALID');
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toThrow(RuntimeException::class, 'AMP_TIMEOUT_INVALID');
     Process::assertNothingRan();
 })->with([0, -1, 3601, '180']);
 

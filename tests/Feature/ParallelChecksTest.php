@@ -99,10 +99,10 @@ function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $r
 
 it('runs verification and review concurrently and joins immutable evidence', function (): void {
     $directory = parallelCheckWorkspace();
-    config(['molly.model' => 'snapshot-model', 'molly.timeout' => 15]);
+    config(['molly.model' => 'application-model']);
     try {
         $progress = [];
-        $result = runParallelChecks($directory, recordBranches: function (array $branches) use (&$progress): void {
+        $result = runParallelChecks($directory, settings: new RunSettings('ollama', 'chosen-model', 15, 30, 3), recordBranches: function (array $branches) use (&$progress): void {
             $progress[] = $branches;
         });
 
@@ -116,7 +116,7 @@ it('runs verification and review concurrently and joins immutable evidence', fun
         expect($result['review']['checks'])->toHaveCount(7);
         expect(array_column($result['branches'], 'status'))->toBe(['passed', 'passed']);
         $review = json_decode(file_get_contents($directory.'/review-start'), true);
-        expect($review['model'])->toBe('snapshot-model');
+        expect($review['model'])->toBe('chosen-model');
         expect($review['prompt']['before'])->toBe(['src/Example.php' => 'old']);
         expect($review['prompt']['after'])->toBe(['src/Example.php' => 'new']);
         expect($review['pid'])->not->toBe((int) file_get_contents($directory.'/verification-start'));

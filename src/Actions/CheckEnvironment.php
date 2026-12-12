@@ -13,6 +13,7 @@ use Sifrious\Molly\Classification\JevGate;
 use Sifrious\Molly\Complexity\Clever;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Native\RustCore;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
 use Throwable;
@@ -26,6 +27,7 @@ class CheckEnvironment
         private ObserveCheckout $observe,
         private LocalOllama $ollama,
         private RustCore $rustCore,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
     ) {}
 
     /**
@@ -210,19 +212,27 @@ class CheckEnvironment
     /** @param  callable(string, ?bool, string, string): void  $add */
     private function checkAgent(callable $add): void
     {
-        if (config('molly.agent', 'ollama') === 'amp') {
+        try {
+            $settings = $this->resolveEffectiveRunConfig->handle();
+        } catch (RuntimeException $exception) {
+            $add('Settings', false, 'settings_invalid', (string) preg_replace('/\A[A-Z_]+: /', '', $exception->getMessage()));
+
+            return;
+        }
+
+        if ($settings->agent === 'amp') {
             $this->checkAmp($add);
 
             return;
         }
 
-        if (config('molly.agent', 'ollama') !== 'ollama') {
+        if ($settings->agent !== 'ollama') {
             $add('Agent', false, 'agent_invalid', 'Choose amp or ollama for molly.agent.');
 
             return;
         }
 
-        $this->checkOllama($add);
+        $this->checkOllama($settings, $add);
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
@@ -239,13 +249,13 @@ class CheckEnvironment
     }
 
     /** @param  callable(string, ?bool, string, string): void  $add */
-    private function checkOllama(callable $add): void
+    private function checkOllama(RunSettings $settings, callable $add): void
     {
         $url = (string) config('ai.providers.ollama.url', '');
-        $model = trim((string) config('molly.model', ''));
+        $model = trim((string) $settings->model);
         $valid = false;
         try {
-            LocalOllama::validate();
+            LocalOllama::validate($settings->model, $settings->timeoutSeconds);
             $valid = true;
             $add('Local provider and model', true, 'ollama_configured', 'Laravel AI is configured for local Ollama model '.$model.' at '.$url.'.');
             $add('Configured endpoint', true, 'ollama_endpoint', 'Base URL: '.$url.' (loopback HTTP; no API key required for local QuickStart).');
