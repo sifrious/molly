@@ -66,3 +66,41 @@ it('decides in the function and in the query by the same rule', function (?int $
     expect(Orb::holds($reserved, $attempt, $status))->toBe($holds, 'the function')
         ->and(Orb::held()->orderBy('name')->pluck('name')->all())->toBe($holds ? ['big', 'other'] : ['other'], 'the query');
 })->with('reservations');
+
+it('takes back only a placement whose attempt has not begun', function (int $reserved, int $attempt, string $status, bool $taken): void {
+    $task = reservationTask($status, $attempt);
+    $orb = reservedOrb($task->id, $reserved);
+    $other = reservationTask();
+    reservedOrb($other->id, 1, 'other');
+    $before = $orb->fresh()->getAttributes();
+
+    expect(Orb::withdraw($task->id))->toBe($taken ? 1 : 0)
+        ->and(Orb::withdraw($task->id))->toBe(0)
+        ->and(Orb::where('name', 'other')->value('current_task_id'))->toBe($other->id);
+    $orb->refresh();
+    if ($taken) {
+        expect($orb->only(['current_task_id', 'reserved_attempt', 'reserved_at', 'reserved_prompt_sha256']))->toBe(['current_task_id' => null, 'reserved_attempt' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
+    } else {
+        expect($orb->getAttributes())->toBe($before);
+    }
+})->with([
+    'a queued start' => [1, 0, 'pending', true],
+    'a queued retry of a failed task' => [2, 1, 'failed', true],
+    'a queued retry of a stopped task' => [3, 2, 'stopped', true],
+    'a running start' => [1, 1, 'running', false],
+    'a running retry' => [2, 2, 'running', false],
+    'an attempt that ended' => [1, 1, 'failed', false],
+]);
+
+it('takes back a placement only on the Orb and for the attempt that the caller names', function (): void {
+    $task = reservationTask('failed', 1);
+    $orb = reservedOrb($task->id, 2);
+    $elsewhere = reservedOrb(null, null, 'small');
+
+    expect(Orb::withdraw($task->id, $elsewhere->id))->toBe(0)
+        ->and(Orb::withdraw($task->id, $orb->id, 1))->toBe(0)
+        ->and(Orb::withdraw($task->id, $orb->id, 3))->toBe(0)
+        ->and($orb->fresh()->activeTask()->id)->toBe($task->id)
+        ->and(Orb::withdraw($task->id, $orb->id, 2))->toBe(1)
+        ->and($orb->fresh()->activeTask())->toBeNull();
+});

@@ -85,6 +85,23 @@ class Orb extends Model
         return static::where('current_task_id', $taskId)->update(['current_task_id' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
     }
 
+    /**
+     * Take back a placement of the task whose attempt has not started, which frees the Orb. An
+     * attempt that has started keeps its Orb until it ends, so nothing changes then.
+     *
+     * @param  string|null  $orbId  Only on this Orb, or on any Orb when null.
+     * @param  int|null  $attempt  Only the placement for this attempt, or for any attempt when null.
+     * @return int The number of Orbs freed.
+     */
+    public static function withdraw(string $taskId, ?string $orbId = null, ?int $attempt = null): int
+    {
+        return static::where('current_task_id', $taskId)
+            ->where('reserved_attempt', '>', Task::whereKey($taskId)->select('attempt_number'))
+            ->when($orbId !== null, fn (Builder $query) => $query->where('id', $orbId))
+            ->when($attempt !== null, fn (Builder $query) => $query->where('reserved_attempt', $attempt))
+            ->update(['current_task_id' => null, 'reserved_attempt' => null, 'reserved_at' => null, 'reserved_prompt_sha256' => null]);
+    }
+
     /** The task that holds this Orb, or null when the Orb is free. */
     public function activeTask(): ?Task
     {
