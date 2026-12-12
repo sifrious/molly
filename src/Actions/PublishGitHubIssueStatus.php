@@ -47,11 +47,13 @@ class PublishGitHubIssueStatus
             throw new RuntimeException('GITHUB_COMMENT_INVALID: GitHub did not return a comment id and URL.');
         }
 
-        $source['github_comment_id'] = $id;
-        $source['github_comment_url'] = $url;
-        $source['github_comment_digest'] = $digest;
-        $source['github_commented_at'] = now()->toIso8601String();
-        $task->update(['source' => $source]);
+        $task->changeSource(fn (array $source): array => [
+            ...$source,
+            'github_comment_id' => $id,
+            'github_comment_url' => $url,
+            'github_comment_digest' => $digest,
+            'github_commented_at' => now()->toIso8601String(),
+        ]);
 
         return ['task_id' => $task->id, 'comment_id' => $id, 'comment_url' => $url, 'updated' => true];
     }

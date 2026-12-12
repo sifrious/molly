@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\PublishGitHubIssueStatus;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecordMerged;
 use Sifrious\Molly\Actions\RecordPullRequestOpened;
@@ -141,6 +142,24 @@ it('keeps the changes that two processes make at the same time', function (strin
         ->and($task->fresh()->source)->toEqual(['repository' => 'sifrious/molly', 'issue_number' => 42, 'left' => 150, 'right' => 150]);
 })->with(['a rollback journal' => 'DELETE', 'WAL' => 'WAL']);
 
+it('keeps the changes that two commands make at the same time', function (string $journalMode, Closure $command, string $key): void {
+    useSourceDatabaseOnDisk($journalMode);
+    fakeGitHubComment();
+    $tasks = array_map(fn (): Task => approvedSourceTask($key === 'test_lock' ? ['allow_test_edits' => true] : []), range(1, 25));
+
+    $failures = inTwoProcesses(
+        count($tasks),
+        fn (int $round) => $command($tasks[$round]),
+        fn (int $round) => app(PublishGitHubIssueStatus::class)->handle($tasks[$round]->id, true),
+    );
+    $lost = collect($tasks)->flatMap(fn (Task $task): array => array_diff(['issue_number', $key, 'github_comment_id'], array_keys($task->fresh()->source)));
+
+    expect($failures)->toBe([])->and($lost->countBy()->all())->toBe([]);
+})->with(['a rollback journal' => 'DELETE', 'WAL' => 'WAL'])->with([
+    'a RED baseline and a GitHub comment' => [fn (Task $task) => app(RecordRedBaseline::class)->handle(Task::findOrFail($task->id)), 'test_lock'],
+    'a pull request and a GitHub comment' => [fn (Task $task) => app(RecordPullRequestOpened::class)->handle($task->id, true, 'https://github.com/sifrious/molly/pull/12'), 'linked_pr'],
+]);
+
 it('writes before it reads, because SQLite refuses a write in a transaction that has read', function (): void {
     useSourceDatabaseOnDisk('DELETE');
     $task = sourceTask();
@@ -195,6 +214,7 @@ it('keeps what another process saved after a command read the task', function (C
         app(RecordLifecycleEvent::class)->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, payload: ['url' => 'https://github.com/sifrious/molly/pull/12']);
         app(RecordMerged::class)->handle($task->id, true, str_repeat('a', 40));
     }, 'linked_pr'],
+    'a GitHub comment' => [fn (Task $task) => app(PublishGitHubIssueStatus::class)->handle($task->id, true), 'github_comment_id'],
     'a RED baseline' => [fn (Task $task) => app(RecordRedBaseline::class)->handle(Task::findOrFail($task->id)), 'test_lock'],
 ]);
 
