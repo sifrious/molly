@@ -19,6 +19,7 @@ pub mod events;
 pub mod feedback;
 pub mod journal;
 mod local_url;
+mod old_journal;
 mod prompt;
 pub mod runid;
 pub mod tracker;
@@ -31,9 +32,9 @@ use std::process::Command;
 use std::time::Instant;
 
 use durable::{Checkpoints, Lease, LeaseError, Previous, Store, now_ms};
-use journal::{Command as Step, Journal, JournalWriteError};
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_verify::{git, sha256_hex};
+use old_journal::{Command as Step, Journal, JournalWriteError};
 use prompt::{NO_CODE_BLOCK, prompt};
 use serde::Deserialize;
 use serde_json::{Value, json};

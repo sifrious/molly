@@ -26,8 +26,8 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::durable::{Checkpoints, Lease};
-use crate::journal::{Journal, JournalWriteError};
 use crate::local_url;
+use crate::old_journal::{Journal, JournalWriteError};
 
 /// Where and how to post. `Debug` hides the token.
 #[derive(Clone)]
