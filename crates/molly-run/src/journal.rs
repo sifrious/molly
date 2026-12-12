@@ -9,11 +9,11 @@
 //!   the file is left as it is.
 
 use crate::durable::{
-    assert_live_holder, with_lock_result, write_atomic, now_ms, Lease, LeaseError, LeaseFence,
+    Lease, LeaseError, LeaseFence, assert_live_holder, now_ms, with_lock_result, write_atomic,
 };
 use crate::entry;
 use molly_verify::sha256_hex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -122,7 +122,13 @@ impl Journal {
     }
 
     fn write_line(&mut self, body: Value) -> Result<(), JournalWriteError> {
-        let entry = entry::seal(body, self.entries.len(), self.fence.epoch, now_ms(), &self.last_sha256);
+        let entry = entry::seal(
+            body,
+            self.entries.len(),
+            self.fence.epoch,
+            now_ms(),
+            &self.last_sha256,
+        );
         let line = entry.to_string();
         let mut bytes = line.as_bytes().to_vec();
         bytes.push(b'\n');
@@ -138,7 +144,7 @@ impl Journal {
 /// other error is returned, because a journal that cannot be read must never look like
 /// a run that did nothing.
 fn text(dir: &Path) -> std::io::Result<String> {
-    match std::fs::read_to_string(&dir.join(JOURNAL)) {
+    match std::fs::read_to_string(dir.join(JOURNAL)) {
         Ok(text) => Ok(text),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(String::new()),
         Err(err) => Err(err),
@@ -146,7 +152,6 @@ fn text(dir: &Path) -> std::io::Result<String> {
 }
 
 fn parse(text: &str, run_id: &str) -> std::io::Result<entry::Read> {
-    entry::read(text, run_id).map_err(|message| {
-        std::io::Error::new(ErrorKind::InvalidData, message)
-    })
+    entry::read(text, run_id)
+        .map_err(|message| std::io::Error::new(ErrorKind::InvalidData, message))
 }
