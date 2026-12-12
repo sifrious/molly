@@ -35,12 +35,12 @@ foreach (file(dirname(__DIR__, 2).'/molly-phpjson/tests/goldens.tsv', FILE_IGNOR
     $inputs[$text] = true;
     $inputs['{"loop":'.$text.'}'] = true;
     $inputs['{"runtime":{"model":'.$text.'}}'] = true;
-    $inputs['{"usage":{"claude_code_dir":'.$text.',"extra":'.$text.'}}'] = true;
-    $inputs['{"new":{"k":'.$text.'}}'] = true;
+    $inputs['{"usage":{"claude_code_dir":'.$text.'}}'] = true;
 }
 foreach ([
     '{}', '[]', '{"loop":{"max_iterations":5}}', '{"loop":[]}', '{"loop":{}}', '{"loop":"flat"}', '{"usage":["x","y"]}',
     '{"runtime":{"model":{}}}', '{"knowledge_sources":{"laravel_graph":false},"graph_storage":{"project_database":null}}',
+    '{"usage":{"extra":{"0":1}}}', '{"loop":{"retry_limit":9,"max_iterations":5}}',
     '{"runtime":{"model":{"0":"a"}}}', '{"new":{"0":{"0":1}}}', '[{"0":{}}]', '{"loop":{"0":[],"1":[]}}',
     '{"a":1.0}', '{"a":0.0}', '{"a":-0}', '{"a":-0.0}', '{"a":1e16}', '{"a":1e-7}', '{"a":1e25}', '{"a":1.0e+25}',
     '{"a":9223372036854775808}', '{"loop":{"max_iterations":1.0,"timeout_seconds":1e2}}',

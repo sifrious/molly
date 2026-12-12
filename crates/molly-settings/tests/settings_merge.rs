@@ -16,7 +16,7 @@ fn schema_version_matches_php() {
 fn defaults_match_php() {
     assert_eq!(
         to_json(&defaults()).expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -30,7 +30,7 @@ fn empty_overrides_leave_base_unchanged() {
 fn php_case_0() {
     assert_eq!(
         to_json(&from_overrides_text("{}").expect("settings")).expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -39,7 +39,7 @@ fn php_case_1() {
     assert_eq!(
         to_json(&from_overrides_text("{\"loop\":{\"max_iterations\":5}}").expect("settings"))
             .expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":5,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":5,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -47,7 +47,7 @@ fn php_case_1() {
 fn php_case_2() {
     assert_eq!(
         to_json(&from_overrides_text("{\"loop\":[]}").expect("settings")).expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -55,7 +55,7 @@ fn php_case_2() {
 fn php_case_3() {
     assert_eq!(
         to_json(&from_overrides_text("{\"loop\":{}}").expect("settings")).expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -67,7 +67,7 @@ fn php_case_4() {
                 .expect("settings")
         )
         .expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":\"qwen2.5-coder:7b\",\"extra\":true},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":\"qwen2.5-coder:7b\"},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -79,7 +79,7 @@ fn php_case_5() {
                 .expect("settings")
         )
         .expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"stop\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -88,7 +88,7 @@ fn php_case_6() {
     assert_eq!(
         to_json(&from_overrides_text("{\"new_section\":{\"a\":1}}").expect("settings"))
             .expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8},\"new_section\":{\"a\":1}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -96,7 +96,7 @@ fn php_case_6() {
 fn php_case_7() {
     assert_eq!(
         to_json(&from_overrides_text("{\"loop\":\"flat\"}").expect("settings")).expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":\"flat\",\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":\"flat\",\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -105,7 +105,7 @@ fn php_case_8() {
     assert_eq!(
         to_json(&from_overrides_text("{\"usage\":[\"x\",\"y\"]}").expect("settings"))
             .expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8,\"0\":\"x\",\"1\":\"y\"}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -114,7 +114,7 @@ fn php_case_9() {
     assert_eq!(
         to_json(&from_overrides_text("{\"runtime\":{\"model\":{}}}").expect("settings"))
             .expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":\".molly/knowledge.sqlite\",\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":[]},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":true,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":[]},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
@@ -122,35 +122,72 @@ fn php_case_9() {
 fn php_case_10() {
     assert_eq!(
         to_json(&from_overrides_text("{\"knowledge_sources\":{\"laravel_graph\":false},\"graph_storage\":{\"project_database\":null}}").expect("settings")).expect("encodes"),
-        "{\"graph_storage\":{\"project_database\":null,\"exact_version_cache\":\"~/.molly/graph-cache\"},\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120,\"retry_limit\":3,\"continuation\":\"retry_on_verification_failure\"},\"stop_success\":{\"stop_on_user_request\":true,\"success_requires_pest\":true,\"success_requires_tarpit\":true},\"verification\":{\"pest\":\"required\",\"tarpit\":\"required\",\"parallel_join\":\"required\",\"actions\":{\"pest\":\"retry\",\"tarpit\":\"retry\",\"parallel_join\":\"retry\"}},\"knowledge_sources\":{\"laravel_graph\":false,\"dependency_graphs\":true,\"project_graph\":true,\"cloud_conversation_ingest\":false},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
+        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
 
-/// Gage's QA table for #195: the added or changed part of PHP's `fromArray` for each override.
+/// Gage's QA table for #195: the changed part of PHP's `fromArray` for each override.
 #[test]
 fn qa_cases_match_php() {
     let cases = [
         (r#"{"runtime":{"model":{"0":"a"}}}"#, r#""model":["a"]"#),
-        (r#"{"new":{"0":{"0":1}}}"#, r#""new":[[1]]"#),
-        (r#"[{"0":{}}]"#, r#""0":[[]]"#),
-        (r#"{"loop":{"0":[],"1":[]}}"#, r#","0":[],"1":[]"#),
-        (r#"{"a":1.0}"#, r#""a":1}"#),
-        (r#"{"a":0.0}"#, r#""a":0}"#),
-        (r#"{"a":-0}"#, r#""a":0}"#),
-        (r#"{"a":-0.0}"#, r#""a":-0}"#),
-        (r#"{"a":1e16}"#, r#""a":10000000000000000}"#),
-        (r#"{"a":1e-7}"#, r#""a":1.0e-7}"#),
-        (r#"{"a":1e25}"#, r#""a":1.0e+25}"#),
-        (r#"{"a":1.0e+25}"#, r#""a":1.0e+25}"#),
         (
-            r#"{"a":9223372036854775808}"#,
-            r#""a":9.223372036854776e+18}"#,
+            r#"{"usage":{"claude_code_dir":{"0":{"0":1}}}}"#,
+            r#""claude_code_dir":[[1]]"#,
+        ),
+        (r#"{"runtime":{"model":1.0}}"#, r#""model":1}"#),
+        (r#"{"runtime":{"model":0.0}}"#, r#""model":0}"#),
+        (r#"{"runtime":{"model":-0}}"#, r#""model":0}"#),
+        (r#"{"runtime":{"model":-0.0}}"#, r#""model":-0}"#),
+        (
+            r#"{"runtime":{"model":1e16}}"#,
+            r#""model":10000000000000000}"#,
+        ),
+        (r#"{"runtime":{"model":1e-7}}"#, r#""model":1.0e-7}"#),
+        (r#"{"runtime":{"model":1e25}}"#, r#""model":1.0e+25}"#),
+        (r#"{"runtime":{"model":1.0e+25}}"#, r#""model":1.0e+25}"#),
+        (
+            r#"{"runtime":{"model":9223372036854775808}}"#,
+            r#""model":9.223372036854776e+18}"#,
         ),
     ];
     for (input, expected) in cases {
         let json = to_json(&from_overrides_text(input).expect("settings")).expect("encodes");
         assert!(json.contains(expected), "{input}: {expected} not in {json}");
     }
+}
+
+/// `MollySettings::fromArray` keeps only the keys in `DEFAULTS`, at every level.
+#[test]
+fn keys_that_are_not_settings_are_dropped() {
+    for input in [
+        r#"{"graph_storage":{"project_database":"x"},"loop":{"retry_limit":9}}"#,
+        r#"{"a":1.0}"#,
+        r#"[{"0":{}}]"#,
+        r#"{"loop":{"0":[],"1":[]}}"#,
+        r#"{"usage":{"allow_metered":false,"extra":{"0":1}}}"#,
+    ] {
+        assert_eq!(
+            from_overrides_text(input).expect("settings"),
+            defaults(),
+            "{input}"
+        );
+    }
+}
+
+/// The filter belongs to `from_overrides`. `merge` alone keeps an unknown key, as PHP's does.
+#[test]
+fn merge_keeps_a_key_the_base_does_not_have() {
+    let molly_phpjson::Value::Array(extra) =
+        molly_phpjson::decode(r#"{"loop":{"retry_limit":9}}"#, 512).expect("decodes")
+    else {
+        panic!("an object decodes to an array");
+    };
+    let json = to_json(&merge(&defaults(), &extra)).expect("encodes");
+    assert!(
+        json.contains(r#""test_timeout_seconds":120,"retry_limit":9"#),
+        "{json}"
+    );
 }
 
 fn unescape(text: &str) -> String {
