@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -9,10 +10,12 @@ use Sifrious\Molly\Contracts\TaskStatus;
 
 /**
  * A registered local execution target. The UUID is the Orb's identity; the name is a label
- * people type. current_task_id reserves the Orb for one task from placement until that
- * task's attempt ends, so an Orb takes one task at a time. A reservation stays active while
- * its task exists and has not completed: a failed or stopped task holds an Orb only while a
- * retry is queued on it, because every attempt frees its Orb when it ends.
+ * people type.
+ *
+ * A placement reserves the Orb for one attempt of one task: current_task_id names the task and
+ * reserved_attempt the attempt. Nothing is written when that attempt ends. Whether a reservation
+ * holds the Orb is computed from the task, by holds() for one record and by held() in a query, so
+ * a reservation that no longer holds may stay in the row until the next placement.
  */
 class Orb extends Model
 {
@@ -20,7 +23,7 @@ class Orb extends Model
 
     protected $table = 'molly_orbs';
 
-    protected $fillable = ['name', 'provider', 'device', 'runtime', 'model', 'repository_path', 'repository_git_dir', 'repository_remote_identity', 'worktree_root', 'health', 'health_reason', 'runtime_identity', 'health_checked_at', 'heartbeat_at', 'current_task_id', 'reserved_at', 'reserved_prompt_sha256', 'revoked_at', 'revoked_reason'];
+    protected $fillable = ['name', 'provider', 'device', 'runtime', 'model', 'repository_path', 'repository_git_dir', 'repository_remote_identity', 'worktree_root', 'health', 'health_reason', 'runtime_identity', 'health_checked_at', 'heartbeat_at', 'current_task_id', 'reserved_attempt', 'reserved_at', 'reserved_prompt_sha256', 'revoked_at', 'revoked_reason'];
 
     public static function findByReference(string $reference): ?self
     {
@@ -40,6 +43,40 @@ class Orb extends Model
     public function queue(): string
     {
         return self::queueName($this->id);
+    }
+
+    /**
+     * Whether a reservation holds its Orb: from the placement until its attempt ends. The attempt number and the status are the task's, and null when the task no longer exists.
+     */
+    public static function holds(?int $reservedAttempt, ?int $attemptNumber, ?string $status): bool
+    {
+        if ($reservedAttempt === null || $attemptNumber === null) {
+            return false;
+        }
+
+        if ($attemptNumber < $reservedAttempt) {
+            return true;
+        }
+
+        if ($attemptNumber === $reservedAttempt && $status === TaskStatus::Running->value) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * The Orbs that a reservation holds, by the same rule as holds(), so that a query or an update decides in one statement.
+     *
+     * @param  Builder<Orb>  $query
+     */
+    public function scopeHeld(Builder $query): void
+    {
+        $query->whereExists(Task::query()->selectRaw('1')
+            ->whereColumn('molly_tasks.id', 'molly_orbs.current_task_id')
+            ->where(fn (Builder $task) => $task->whereColumn('molly_tasks.attempt_number', '<', 'molly_orbs.reserved_attempt')
+                ->orWhere(fn (Builder $task) => $task->whereColumn('molly_tasks.attempt_number', '=', 'molly_orbs.reserved_attempt')
+                    ->where('molly_tasks.status', TaskStatus::Running->value))));
     }
 
     /** Clear the reservation a task holds on any Orb. Returns the number of Orbs released. */
@@ -71,6 +108,6 @@ class Orb extends Model
 
     protected function casts(): array
     {
-        return ['runtime_identity' => 'array', 'health_checked_at' => 'datetime', 'heartbeat_at' => 'datetime', 'reserved_at' => 'datetime', 'revoked_at' => 'datetime'];
+        return ['runtime_identity' => 'array', 'health_checked_at' => 'datetime', 'heartbeat_at' => 'datetime', 'reserved_attempt' => 'integer', 'reserved_at' => 'datetime', 'revoked_at' => 'datetime'];
     }
 }
