@@ -324,6 +324,17 @@ it('rebuilds a project chronology without duplicating entries or including anoth
         ->and($firstRun->fresh()->task_id)->toBe($firstTask->id);
 });
 
+it('reports the reason when the project journal cannot be written', function (): void {
+    $this->freezeTime();
+    File::makeDirectory($this->journalWorkspace.'/.molly/JOURNAL.md', 0700, true);
+
+    expect(app(ExportTaskJournal::class)->writeProject($this->journalWorkspace))->toBe([
+        'status' => 'unavailable',
+        'reason' => 'JOURNAL_PATH_INVALID: The journal destination must be a regular file without links.',
+        'checked_at' => now()->toIso8601String(),
+    ]);
+});
+
 it('writes an empty project journal without creating database records', function (): void {
     $result = app(ExportTaskJournal::class)->forWorkspace($this->journalWorkspace);
 
