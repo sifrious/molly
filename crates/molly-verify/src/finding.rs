@@ -1,6 +1,118 @@
 //! What the output of a verification command says about the candidate.
 
+use serde_json::Value;
 use std::path::Path;
+
+use crate::{Outcome, VerificationCommand};
+
+/// What one command's result says about the candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Finding {
+    /// every protected test was reported as run and ok.
+    Confirmed,
+    /// the command never ran, which says nothing about the candidate.
+    Unavailable(String),
+    /// the candidate did not pass this command.
+    Blocked(String),
+    /// the command exited 0, and nobody confirmed the tests.
+    Review(String),
+}
+
+pub(crate) fn classify(
+    command: &VerificationCommand,
+    record: &Value,
+    stdout: &[u8],
+    expected: &[String],
+) -> Finding {
+    let name = command.cmd.join(" ");
+
+    if let Some(error) = record["error"].as_str() {
+        return Finding::Unavailable(format!("command_unavailable: {name} ({error})"));
+    }
+    if record["timed_out"] == true {
+        return Finding::Blocked(format!("timeout: {name}"));
+    }
+    if record["escaped_group"] == true {
+        return Finding::Blocked(format!(
+            "process_escaped_group: {name} (output was still held open after the group was killed)"
+        ));
+    }
+    if record["exit_code"].as_i64() != Some(0) {
+        return Finding::Blocked(failed(&name, record));
+    }
+    confirm(command, &name, stdout, expected)
+}
+
+fn failed(name: &str, record: &Value) -> String {
+    let exit = match record["exit_code"].as_i64() {
+        Some(exit) => exit.to_string(),
+        None => "none".to_owned(),
+    };
+    let mut message = format!("command_failed: {name} (exit {exit})");
+    let failing = failing_tests(record["stdout_tail"].as_str().unwrap_or_default());
+    if !failing.is_empty() {
+        message.push_str("; failing tests: ");
+        message.push_str(&failing.join(", "));
+    }
+    message
+}
+
+fn confirm(
+    command: &VerificationCommand,
+    name: &str,
+    stdout: &[u8],
+    expected: &[String],
+) -> Finding {
+    // The command exited 0, which is not enough, because `std::process::exit(0)` in the
+    // candidate also exits 0.
+    if !is_cargo_test(&command.cmd) {
+        return Finding::Review(format!(
+            "test_run_unconfirmed: {name} exited 0; only cargo test output is checked per test so far"
+        ));
+    }
+    if expected.is_empty() {
+        return Finding::Review(format!("no_protected_tests_identified: {name}"));
+    }
+    let stdout_text = String::from_utf8_lossy(stdout);
+    let missing = tests_not_confirmed(&stdout_text, expected);
+    if missing.is_empty() {
+        Finding::Confirmed
+    } else {
+        Finding::Blocked(format!(
+            "tests_not_confirmed: {name} exited 0 but did not report these protected tests as ok: {}",
+            missing.join(", ")
+        ))
+    }
+}
+
+pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
+    let mut unavailable: Vec<String> = Vec::new();
+    let mut blocked: Vec<String> = Vec::new();
+    let mut review: Vec<String> = Vec::new();
+
+    for finding in findings {
+        match finding {
+            Finding::Confirmed => {}
+            Finding::Unavailable(text) => unavailable.push(text.clone()),
+            Finding::Blocked(text) => blocked.push(text.clone()),
+            Finding::Review(text) => review.push(text.clone()),
+        }
+    }
+
+    if findings.is_empty() {
+        return (Outcome::NotRun, vec!["no_verification_commands".to_owned()]);
+    }
+    if !unavailable.is_empty() {
+        return (Outcome::NotRun, unavailable);
+    }
+    if !blocked.is_empty() {
+        return (Outcome::Fail, blocked);
+    }
+    if !review.is_empty() {
+        return (Outcome::ReviewRequired, review);
+    }
+    (Outcome::Pass, Vec::new())
+}
 
 /// Function names that follow a `#[test]` attribute.
 #[must_use]
@@ -84,33 +196,4 @@ pub(crate) fn failing_tests(stdout: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_names_come_from_test_attributes() {
-        let source =
-            "#[test]\nfn a_b() {}\n#[test]\n#[should_panic]\npub fn c() {}\nfn helper() {}\n";
-        assert_eq!(test_names(source), vec!["a_b".to_owned(), "c".to_owned()]);
-    }
-
-    #[test]
-    fn exit_zero_without_test_lines_is_not_confirmed() {
-        let expected = vec!["add_works".to_owned(), "sub_works".to_owned()];
-        assert_eq!(tests_not_confirmed("", &expected), expected);
-        let half = "running 2 tests\ntest add_works ... ok\n";
-        assert_eq!(tests_not_confirmed(half, &expected), expected);
-        let ok = "running 2 tests\ntest add_works ... ok\ntest sub_works ... ok\n\ntest result: ok. 2 passed; 0 failed\n";
-        assert!(tests_not_confirmed(ok, &expected).is_empty());
-        let ignored = "test add_works ... ok\ntest sub_works ... ignored\ntest result: ok. 1 passed; 0 failed; 1 ignored\n";
-        assert_eq!(
-            tests_not_confirmed(ignored, &expected),
-            vec!["sub_works".to_owned()]
-        );
-        let doubled = "test add_works ... ok\ntest add_works ... ok\ntest sub_works ... ok\ntest result: ok. 3 passed\n";
-        assert_eq!(
-            tests_not_confirmed(doubled, &expected),
-            vec!["add_works".to_owned()]
-        );
-    }
-}
+mod tests;
