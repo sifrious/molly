@@ -85,18 +85,14 @@ fn after(
     if feedback::no_progress(past.prompt_sha256.as_deref(), &prompt_sha256) {
         return ControlFlow::Break(past.no_progress(attempt - 1));
     }
-    if let Some(lost_epoch) = view::lost_epochs(entries, &command, plan.epoch)
-        .first()
-        .copied()
-    {
+    if let Some(&lost_epoch) = view::lost_epochs(entries, &command, plan.epoch).first() {
         return ControlFlow::Break(Action::Settle {
             command,
             lost_epoch,
         });
     }
-    let receipt = match view::receipt(entries, &command) {
-        Some(receipt) => receipt,
-        None => return ControlFlow::Break(Action::Ask { command, prompt }),
+    let Some(receipt) = view::receipt(entries, &command) else {
+        return ControlFlow::Break(Action::Ask { command, prompt });
     };
     let past = Past {
         prompt_sha256: Some(prompt_sha256),
@@ -142,9 +138,8 @@ fn warm_up(plan: &Plan, entries: &[Value]) -> Option<Action> {
     if view::receipt(entries, &command).is_some() {
         return None;
     }
-    let warmup = match view::warmup(entries, plan.epoch) {
-        None => return Some(Action::Warm),
-        Some(warmup) => warmup,
+    let Some(warmup) = view::warmup(entries, plan.epoch) else {
+        return Some(Action::Warm);
     };
     if warmup.get("error").and_then(Value::as_str).is_some() {
         return Some(not_run(
