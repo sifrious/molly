@@ -13,7 +13,7 @@ For a first run, read [Getting started](../getting-started.md) instead of this p
 | `molly:start TASK [--orb=ORB]` | Runs a pending task in the terminal. Exits `0` only when the run completes. Ctrl-C or `SIGTERM` stops the run at its next step, saves it as `stopped`, and exits `130` or `143`. With an [Orb option](#orbs), the run executes on that Orb. |
 | `molly:retry TASK [--orb=ORB]` | Starts another attempt for a failed or stopped task, and recovers a task a killed process left `running`. Handles Ctrl-C and `SIGTERM` like `molly:start`, and takes the same Orb options. |
 | `molly:queue TASK [--retry] [--orb=ORB]` | Queues a start, or a retry with `--retry`, for a queue worker and returns. With an Orb option, the job goes to that Orb's queue. The queue needs the settings in [Queue requirements](../web-interface.md#queue-requirements); other settings fail with `QUEUE_DRIVER_UNSUPPORTED` or `QUEUE_RETRY_AFTER_TOO_SHORT`. `queued` means requested, not running or passed. While a start or retry of the task is still queued or running, Molly adds no second job and reports `already_queued`. |
-| `molly:stop TASK` | Stops a pending task, or asks a running one to stop at its next step. |
+| `molly:stop TASK` | Stops a pending task, or asks a running one to stop at its next step. A start or retry queued on an Orb loses its place there. |
 | `molly:tasks [--limit=20]` | Lists saved tasks, newest first. |
 | `molly:task TASK` | Shows one task, its display status, recorded pull request, and attempts. |
 | `molly:show RUN_ID [--verbose]` | Shows a saved run's evidence. |
@@ -91,7 +91,7 @@ A local Orb is a registered worker on this machine with its own ID, runtime, mod
 | --- | --- |
 | `molly:orb-register NAME --model=MODEL --worktree-root=PATH [--runtime=ollama] [--repository=PATH]` | Registers an Orb with a new UUID and checks its runtime. `--runtime` is `ollama` or `amp`; an Amp Orb takes no `--model`. `--repository` defaults to the application. Refuses with `ORB_NAME_INVALID`, `ORB_NAME_TAKEN`, `ORB_RUNTIME_INVALID`, `ORB_MODEL_INVALID`, `ORB_REPOSITORY_INVALID`, `ORB_WORKTREE_ROOT_REQUIRED`, or `ORB_WORKTREE_ROOT_INVALID` and saves nothing. |
 | `molly:orbs [--check]` | Lists every Orb with its ID, availability (`available`, `busy`, `unhealthy`, or `revoked`), health, runtime and model, capabilities, repository, worktree root, current task, and queue worker. `--check` asks each active Orb's runtime for its health first and records a heartbeat. |
-| `molly:orb-revoke ORB [--reason=TEXT]` | Revokes an Orb. It keeps its ID and history and takes no new task. A task queued on it stays pending and loses its place; a running task stops at its next step. |
+| `molly:orb-revoke ORB [--reason=TEXT]` | Revokes an Orb. It keeps its ID and history and takes no new task. A task whose start or retry is queued on it keeps its status and loses its place; a running task stops at its next step. |
 
 `molly:start`, `molly:retry`, and `molly:queue` take the same Orb options:
 
