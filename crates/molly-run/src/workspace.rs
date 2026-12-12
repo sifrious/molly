@@ -1,10 +1,12 @@
 //! The copy of the repository that a run works on.
 
 use std::path::Path;
+use std::process::Command;
 
 use molly_verify::git;
+use serde_json::{Value, json};
 
-use crate::{RunError, io};
+use crate::{Options, RunError, io};
 
 /// Copy the fixture into a new repository and commit it. Returns the base revision.
 ///
@@ -63,4 +65,37 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
     }
 
     Ok(())
+}
+
+pub(crate) fn call_verifier(
+    options: &Options,
+    repo: &Path,
+    base: &str,
+    task: &Path,
+    attempt_dir: &Path,
+) -> Value {
+    let output = Command::new(&options.verifier)
+        .arg("verify")
+        .arg("--repo")
+        .arg(repo)
+        .arg("--base")
+        .arg(base)
+        .arg("--candidate-base")
+        .arg(base)
+        .arg("--task")
+        .arg(task)
+        .arg("--diff")
+        .arg(attempt_dir.join("candidate.diff"))
+        .arg("--out")
+        .arg(attempt_dir)
+        .output();
+
+    match output {
+        Ok(output) => serde_json::from_slice(&output.stdout).unwrap_or_else(
+            |_| json!({"outcome": "NOT_RUN", "blockers": ["verifier_output_unreadable"]}),
+        ),
+        Err(error) => {
+            json!({"outcome": "NOT_RUN", "blockers": [format!("verifier_unavailable: {error}")]})
+        }
+    }
 }
