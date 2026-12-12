@@ -154,13 +154,12 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
             }
             command.receipt_name()
         }
-        "intent" => command.receipt_name(),
         "interrupted" => command.interrupted_receipt_name(
-            entry["lost_epoch"].as_u64().ok_or_else(|| {
-                "interrupted entry is missing lost_epoch".to_string()
-            })?,
+            entry["lost_epoch"]
+                .as_u64()
+                .ok_or_else(|| "interrupted entry is missing lost_epoch".to_string())?,
         ),
-        _ => unreachable!(),
+        _ => command.receipt_name(),
     };
     check_old_fields(entry, &name, &command, run_id)
 }
