@@ -1,56 +1,74 @@
-# Typed command journal (MME-9526)
+# The run journal (MME-9526, MME-9688)
 
-Every effectful step of a `molly-core run` is a typed command with an idempotency key,
-recorded in `<state>/<run-id>/journal.jsonl`. The journal is the source of truth for what
-the run did. Recovery replays it, and receipts are derived from it.
+`journal.jsonl` is the authoritative record of a `molly-core run`. The run's status, its result and its receipts are not stored anywhere else: Molly works them out from the journal each time it needs them, so they cannot disagree with it.
 
-## Commands
+A run directory, `<state>/<run-id>/`, holds these files:
 
-| Command | Inputs (what the key is made from) | Result |
+| File | What it is |
+| --- | --- |
+| `task.json`, `workflow.yaml` | The frozen inputs, as the caller gave them. |
+| `journal.jsonl` | What happened, one entry per line. |
+| `lease.json` | Which process holds the run now. It is not a fact about the run. |
+| `work/` | The copy of the repository, the candidate worktrees and the verifier's output. |
+
+To see what a run did, use `molly-core show <run-id>`, or read the journal. Each line is one JSON object.
+
+## Entries
+
+Every entry has `seq` (its line number, from 0), `epoch` (1 for the first process, one more after each restart), `at_ms`, `prev_sha256` (the digest of the line before it) and `phase`:
+
+| `phase` | Written when | Holds |
 | --- | --- | --- |
-| `model_request` | attempt, stage, sha256 of the exact prompt | the model receipt |
-| `verify` | attempt, sha256 of the exact diff | the independent verdict |
-| `conclude` | none | the final summary |
+| `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
+| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
+| `base_frozen` | The repository was copied and committed. | `base` |
+| `warmup` | The model was loaded before the first attempt. | `request_ms`, and `error` when it failed |
+| `intent` | A command is about to run. | `command`, `inputs` |
+| `result` | The command finished. | `command`, `inputs`, `result`, `result_sha256` |
+| `interrupted` | A request was sent by a process that was killed before the reply. | `command`, `inputs`, `lost_epoch` |
+| `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
+| `torn_tail_discarded` | A crash cut off the last line and the next process dropped it. | `bytes` |
 
-`key = sha256(run id | command kind | sha256(inputs))`. The same command in the same run
-always has the same key, so asking again is recognisably the same request.
+There are three commands:
 
-## Lines
+| `command` | `inputs` | `result` |
+| --- | --- | --- |
+| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, its token counts and how long it took, or the error |
+| `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
+| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time |
 
-Append-only, fsynced, and hash-chained (`prev_sha256` is the sha256 of the previous line,
-`seq` has no gaps):
+## What follows from the entries
 
-- `intent`: written *before* the model is asked or the verifier started.
-- `result`: the command finished; carries the result and its `result_sha256`.
-- `interrupted`: an intent from an older epoch with no result. The request was still
-  sent, so it is accounted once and the command runs again.
-- `torn_tail_discarded`: a crash left an unterminated last line; it was dropped. A bad line followed by more content is not a torn tail: it is `journal_corrupt`.
-- `tracker`: an optional tracker post for a journal subject (MME-9531).
+`crates/molly-run/src/view.rs` answers questions about a run from its entries. It opens no file and reads no clock.
 
-When the journal is opened under a live lease, every append re-validates that holder
-and epoch under `lease.lock`. A process that has lost the lease cannot write a line,
-so a stale holder cannot fork the hash chain.
+* The status is `preparing` until there is a `base_frozen` entry, then `running`. The `conclude` result ends it: `succeeded` for `PASS`, `needs_input` for `REVIEW_REQUIRED` and `failed` for `FAIL` or `NOT_RUN`. `molly_verify::Outcome` holds this mapping and the one to exit codes.
+* A receipt is the `result` entry of one exact command. Its name, such as `model-001`, follows from the command.
+* The timeline in `molly-core show` and in the bundle's `events.jsonl` is the list of entries under the event names that were there before.
 
 ## Recovery
 
-1. Open the journal: drop only an unterminated last line, verify the chain and every
-   result digest. A broken chain, or a bad line followed by more content, is
-   `journal_corrupt`, exit 1, and the file is left as it is. A concluded replay also
-   verifies the journal (without rewriting it) when the file is present.
-2. A command whose key has a `result` is never run again.
-3. An `intent` from an older epoch with no `result` becomes an `interrupted` line.
-4. `receipts/*.json` are projections of journal results. The file name is derived from
-   the typed command (`model-NNN`, `verify-NNN`, `finalize`, `interrupted-NNN-eN`), never
-   taken as a path from the stored `receipt` field. A name that does not match, or that
-   is not a plain file name, is `journal_corrupt`. Any receipt that is missing or differs
-   from the journal is rewritten (checkpoint `receipts.rebuilt_from_journal`), so a lost
-   or edited receipt file cannot change what the run did.
+1. Molly checks the whole journal before it uses any of it: the line numbers, the chain, each command and each result digest.
+2. A last line without a newline is what a crash leaves behind. It is dropped, and the journal says so.
+3. Any other bad line stops the run with `journal_corrupt`, the line number and the reason (exit code 1). The file stays as it is. Dropping the line would drop every line after it, including requests that were already sent.
+4. A command that has a `result` never runs again.
+5. A model request that has an `intent` from an older epoch and no `result` gets an `interrupted` entry. It was sent, so it is counted once, and then it is sent again.
 
-`checkpoints.jsonl` is still written for the timeline and the dashboard; the journal is
-what recovery trusts.
+Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
+
+`result_sha256` looks like a second copy of something the chain already covers. It is not. The chain covers a line through the line after it, and nothing follows the conclusion of a finished run. This digest is what catches an edit there.
+
+## Run directories from earlier versions
+
+Earlier versions also wrote `run.json`, `checkpoints.jsonl` and `receipts/` into the run directory, and stored `key`, `inputs_sha256` and `receipt` in the journal's entries. `crates/molly-run/src/legacy.rs` reads these directories. It does not convert or change them.
+
+| The directory has | `show`, `serve` | `run --run-id` |
+| --- | --- | --- |
+| A journal with a conclusion | Shows the run as before | Replays it as before |
+| A journal without a conclusion | Shows how far it got | Refuses it. Start a new run. |
+| No `journal.jsonl` | Holds no run | Refuses it and names the directory. Start a new run. |
+
+When `run.json` and the journal disagree, the journal is right. This could happen when a process was killed between two writes.
 
 ## What this does not protect against
 
-The chain detects edits, removed lines and reordering. It cannot detect someone who
-rewrites the whole file *and* every digest, because there is no signing key. Treat it as
-tamper-evident against accident and casual edits, not against a determined local attacker.
+The chain detects edits, removed lines and reordering. It cannot detect someone who rewrites the whole file and every digest, because there is no signing key.
