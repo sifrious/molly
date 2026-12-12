@@ -15,6 +15,7 @@
 pub mod command;
 pub mod durable;
 pub mod entry;
+pub mod events;
 pub mod feedback;
 pub mod journal;
 mod local_url;
