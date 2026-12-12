@@ -105,7 +105,7 @@ fn timed(
     (result, ms)
 }
 
-pub(crate) fn ollama(
+fn ollama(
     url: &str,
     model: &str,
     prompt: &str,

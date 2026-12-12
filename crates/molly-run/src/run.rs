@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::time::Instant;
 
+use serde_json::json;
+
 use crate::accounting::{attempts, summary};
 use crate::bundle::bundle;
 use crate::command::Command;
@@ -12,11 +14,10 @@ use crate::journal::Journal;
 use crate::next::{Action, next};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
-use crate::runid;
-use crate::tracker;
-use crate::view;
-use crate::{Options, RunError, Summary, check_local_model_url, entry, io, model, setup};
-use serde_json::json;
+use crate::{
+    Options, RunError, Summary, check_local_model_url, entry, io, model, runid, setup, tracker,
+    view,
+};
 
 /// Run a task end to end, durably. A run with an existing state directory resumes:
 /// work that has a receipt is reused, an expired lease is reclaimed, and a run that
@@ -34,7 +35,13 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let inputs = setup::read_inputs(options)?;
     let found = find(options, &inputs.task.id)?;
     if let Some(conclusion) = view::conclusion(&found.entries) {
-        return replay(options, &found.run_id, &found.dir, &found.entries, &conclusion);
+        return replay(
+            options,
+            &found.run_id,
+            &found.dir,
+            &found.entries,
+            &conclusion,
+        );
     }
     found.check_resumable(&inputs)?;
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
@@ -48,7 +55,10 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             Action::Warm => {
                 journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;
             }
-            Action::Settle { command, lost_epoch } => {
+            Action::Settle {
+                command,
+                lost_epoch,
+            } => {
                 journal.append(entry::interrupted(&command, lost_epoch))?;
             }
             Action::Ask { command, prompt } => {
@@ -63,18 +73,29 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
             Action::Verify { command, diff } => {
                 journal.append(entry::intent(&command))?;
                 let verdict = workspace.verify(options, &command, &diff)?;
-                journal.append(entry::result(&command, &json!({"diff": diff, "verdict": verdict})))?;
+                journal.append(entry::result(
+                    &command,
+                    &json!({"diff": diff, "verdict": verdict}),
+                ))?;
                 post(options, &plan, &mut journal, &lease)?;
             }
             Action::Conclude(conclusion) => {
                 journal.append(entry::intent(&Command::Conclude))?;
                 let wall_ms = elapsed_ms(started);
-                let evidence = runid::create_contained(&options.evidence_root, &plan.run_id, !found.entries.is_empty())?;
-                // The bundle has to be complete before the journal says that the run is concluded.
-                for (path, bytes) in bundle(&plan, journal.entries(), &conclusion, wall_ms, now_ms()) {
+                let evidence = runid::create_contained(
+                    &options.evidence_root,
+                    &plan.run_id,
+                    !found.entries.is_empty(),
+                )?;
+                // The bundle has to be complete before the journal says that the run is
+                // concluded.
+                for (path, bytes) in
+                    bundle(&plan, journal.entries(), &conclusion, wall_ms, now_ms())
+                {
                     write(&evidence.join(path), &bytes)?;
                 }
-                let summary_value = summary(&attempts(&plan, journal.entries()), &conclusion, wall_ms);
+                let summary_value =
+                    summary(&attempts(&plan, journal.entries()), &conclusion, wall_ms);
                 journal.append(entry::result(&Command::Conclude, &summary_value))?;
                 post(options, &plan, &mut journal, &lease)?;
             }
@@ -83,10 +104,21 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     lease.release()?;
     workspace.remove();
     let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
-    Ok(summary_from(&plan.run_id, &found.dir, &conclusion, &options.evidence_root, false))
+    Ok(summary_from(
+        &plan.run_id,
+        &found.dir,
+        &conclusion,
+        &options.evidence_root,
+        false,
+    ))
 }
 
-fn post(options: &Options, plan: &Plan, journal: &mut Journal, lease: &Lease) -> Result<(), RunError> {
+fn post(
+    options: &Options,
+    plan: &Plan,
+    journal: &mut Journal,
+    lease: &Lease,
+) -> Result<(), RunError> {
     if let Some(config) = &options.tracker {
         tracker::post(config, &plan.run_id, journal, lease)?;
     }
