@@ -33,6 +33,7 @@ class InstallModel
         private HardwareProbe $probe,
         private ModelRecords $records,
         private CheckModelReadiness $readiness,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
     ) {}
 
     /**
@@ -104,7 +105,7 @@ class InstallModel
      */
     public function install(string $model, ?string $destination = null, int $authorizedBytes = 0, ?Closure $progress = null): array
     {
-        LocalOllama::validate($model);
+        LocalOllama::validate($model, $this->resolveEffectiveRunConfig->handle()->timeoutSeconds);
         $events = [];
         $log = function (string $step, string $detail) use (&$events): void {
             $events[] = ['at' => now()->utc()->toIso8601ZuluString(), 'step' => $step, 'detail' => $detail];

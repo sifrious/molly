@@ -186,6 +186,12 @@ it('records an unhealthy Orb, refuses to place a task on it, and rechecks health
         ->and(strtotime($checked['orbs'][0]['heartbeat_at']))->toBeGreaterThan(strtotime($stale['orbs'][0]['heartbeat_at']));
 });
 
+it('checks an Orb with the machine timeout when the application sets none', function (): void {
+    config(['molly.timeout' => null]);
+
+    expect(registerOrb('big', 'gpt-oss:20b')['health'])->toBe('healthy');
+});
+
 it('reports an unreachable Ollama as unhealthy', function (): void {
     fakeOrbOllama(null);
     $big = registerOrb('big', 'gpt-oss:20b');

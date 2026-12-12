@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process as ProcessFacade;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
@@ -34,7 +35,7 @@ final class LocalOrbProvider
 {
     public const PROVIDER = 'local';
 
-    public function __construct(private SandboxCapability $sandbox, private ObserveCheckout $observe) {}
+    public function __construct(private SandboxCapability $sandbox, private ObserveCheckout $observe, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
 
     public function register(string $name, string $runtime, ?string $model, string $repository, string $worktreeRoot): Orb
     {
@@ -509,7 +510,7 @@ final class LocalOrbProvider
     private function checkOllama(string $model): array
     {
         try {
-            LocalOllama::validate($model);
+            LocalOllama::validate($model, $this->resolveEffectiveRunConfig->handle()->timeoutSeconds);
         } catch (Throwable $exception) {
             return ['unhealthy', $exception->getMessage(), null];
         }

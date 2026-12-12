@@ -1,9 +1,13 @@
 <?php
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\EvaluateChanges;
 use Sifrious\Molly\Actions\GenerateChanges;
@@ -168,4 +172,27 @@ it('records no model identity for an Amp run', function () {
 
     expect(app(RecordModelIdentity::class)->handle(null, new RunSettings('amp', 'chosen-model', 77, 33, 4)))->toBeNull();
     Http::assertNothingSent();
+});
+
+it('sends the model and the timeout of the settings to Ollama', function () {
+    ChangeWriter::fake([$this->proposal])->preventStrayPrompts();
+
+    app(LocalOllama::class)->prompt(ChangeWriter::make(), '{}', $this->settings);
+
+    ChangeWriter::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->model === 'chosen-model' && $prompt->timeout === 77);
+});
+
+it('names the timeout and the model of the settings when Ollama does not answer in time', function () {
+    ChangeWriter::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
+
+    expect(fn () => app(LocalOllama::class)->prompt(ChangeWriter::make(), '{}', $this->settings))
+        ->toThrow(RuntimeException::class, 'PROVIDER_TIMEOUT: Ollama did not answer for model chosen-model within molly.timeout, 77 seconds.');
+});
+
+it('stops Amp after the timeout of the settings', function () {
+    Process::fake(fn () => Process::result(output: ''));
+
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', new RunSettings('amp', null, 77, 33, 4)))->toThrow(RuntimeException::class);
+
+    Process::assertRan(fn (PendingProcess $process): bool => $process->command[0] === 'amp' && $process->timeout === 77);
 });

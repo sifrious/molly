@@ -12,12 +12,13 @@ use Laravel\Ai\Responses\StructuredAgentResponse;
 use RuntimeException;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 use TypeError;
 
 /**
  * The one place Molly prompts the local Ollama provider. Every model call site
- * sends its agent through prompt(), which checks the configuration and the
+ * sends its agent through prompt(), which checks the provider, the settings and the
  * model's memory first and turns provider failures into coded messages without
  * class names or paths.
  */
@@ -25,14 +26,11 @@ class LocalOllama
 {
     public function __construct(private HardwareProbe $probe) {}
 
-    public static function validate(?string $model = null): void
+    public static function validate(mixed $model, mixed $timeout): void
     {
-        $model ??= config('molly.model');
         $provider = config('ai.providers.ollama', []);
         $url = $provider['url'] ?? '';
         $parts = is_string($url) ? parse_url($url) : false;
-
-        $timeout = config('molly.timeout');
 
         if (($provider['driver'] ?? null) !== 'ollama'
             || ! is_array($parts)
@@ -51,23 +49,23 @@ class LocalOllama
     }
 
     /**
-     * Prompt the configured local model with a structured agent and return its answer.
+     * Prompt the local model the settings name with a structured agent and return its answer.
      *
      * @return array<string, mixed>
      */
-    public function prompt(Agent $agent, string $input): array
+    public function prompt(Agent $agent, string $input, RunSettings $settings): array
     {
-        self::validate();
-        $model = (string) config('molly.model');
+        self::validate($settings->model, $settings->timeoutSeconds);
+        $model = $settings->model;
         $memory = $this->memory($model);
         if ($memory['status'] === 'exceeds') {
             throw new RuntimeException('MODEL_MEMORY_INSUFFICIENT: '.$memory['message']);
         }
 
         try {
-            $response = $agent->prompt($input, provider: 'ollama', model: $model, timeout: config('molly.timeout'));
+            $response = $agent->prompt($input, provider: 'ollama', model: $model, timeout: $settings->timeoutSeconds);
         } catch (Throwable $exception) {
-            throw $this->translate($exception, $model);
+            throw $this->translate($exception, $settings);
         }
 
         return $response instanceof StructuredAgentResponse ? $response->toArray() : [];
@@ -138,8 +136,9 @@ class LocalOllama
      * Name the provider failure with a Molly code. The message keeps the HTTP status and
      * the model name, never the provider's body, a PHP class name, or a file path.
      */
-    private function translate(Throwable $exception, string $model): Throwable
+    private function translate(Throwable $exception, RunSettings $settings): Throwable
     {
+        $model = $settings->model;
         $request = $this->find($exception, RequestException::class);
         if ($request instanceof RequestException) {
             $status = $request->response->status();
@@ -153,7 +152,7 @@ class LocalOllama
 
         if ($this->find($exception, ConnectionException::class) !== null) {
             if ($this->timedOut($exception)) {
-                $timeout = (int) config('molly.timeout');
+                $timeout = $settings->timeoutSeconds;
 
                 return new RuntimeException('PROVIDER_TIMEOUT: Ollama did not answer for model '.$model.' within molly.timeout, '.$timeout.' '.Str::plural('second', $timeout).'. Molly stopped waiting. Try a smaller task or a faster model, or raise molly.timeout in config/molly.php.', 0, $exception);
             }

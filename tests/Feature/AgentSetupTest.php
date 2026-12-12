@@ -34,6 +34,16 @@ it('saves an installed local model without changing unrelated environment settin
     Process::assertNothingRan();
 });
 
+it('leaves the running configuration alone when it saves the choice', function (): void {
+    Http::fake(['localhost:11434/api/tags' => Http::response(['models' => [['name' => 'qwen:7b']]])]);
+    $before = config('molly');
+
+    app(ConfigureAgent::class)->handle('ollama', 'qwen:7b');
+
+    expect(config('molly'))->toBe($before)
+        ->and(file_get_contents($this->setupDirectory.'/.env'))->toBe("MOLLY_AGENT=ollama\nMOLLY_LOCAL_MODEL=qwen:7b\n");
+});
+
 it('rejects uninstalled or injected models without writing configuration', function (string $model): void {
     Http::fake(['localhost:11434/api/tags' => Http::response(['models' => [['name' => 'qwen:7b']]])]);
     $this->artisan('molly:setup', ['--agent' => 'ollama', '--model' => $model, '--json' => true])->assertFailed()->run();

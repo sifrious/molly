@@ -12,10 +12,12 @@ use Sifrious\Molly\Agents\LocalOllama;
 
 class ConfigureAgent
 {
+    public function __construct(private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
+
     /** @return list<string> */
     public function models(): array
     {
-        LocalOllama::validate('local');
+        LocalOllama::validate('local', $this->resolveEffectiveRunConfig->handle()->timeoutSeconds);
         $response = Http::timeout(10)->withoutRedirecting()->get(rtrim(config('ai.providers.ollama.url'), '/').'/api/tags');
         if (! $response->successful() || ! is_array($response->json('models'))) {
             throw new RuntimeException('Could not list installed Ollama models. Check that Ollama is running.');
@@ -55,10 +57,6 @@ class ConfigureAgent
             throw new RuntimeException('ENV_LAYOUT_UNSUPPORTED: Setup cannot update this environment layout without changing other values. Edit the Molly settings manually.');
         }
         $this->replaceEnvironmentFile($path, $contents);
-        config(['molly.agent' => $agent]);
-        if ($model !== null && $agent === 'ollama') {
-            config(['molly.model' => $model]);
-        }
     }
 
     /** @return array<string, string|null> */

@@ -9,14 +9,15 @@ use JsonException;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasStructuredOutput;
 use RuntimeException;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 class AmpResponse
 {
     /** @return array<string, mixed> */
-    public function prompt(Agent&HasStructuredOutput $agent, string $input): array
+    public function prompt(Agent&HasStructuredOutput $agent, string $input, RunSettings $settings): array
     {
-        $timeout = config('molly.timeout');
+        $timeout = $settings->timeoutSeconds;
         if (! is_int($timeout) || $timeout < 1 || $timeout > 3600) {
             throw new RuntimeException('AMP_TIMEOUT_INVALID: Set molly.timeout to an integer from 1 to 3600 seconds.');
         }
@@ -25,10 +26,10 @@ class AmpResponse
             throw new RuntimeException('AMP_TEMP_FAILED: Molly could not create an isolated Amp directory.');
         }
         try {
-            $settings = $directory.'/settings.json';
-            touch($settings);
-            chmod($settings, 0600);
-            file_put_contents($settings, json_encode([
+            $settingsFile = $directory.'/settings.json';
+            touch($settingsFile);
+            chmod($settingsFile, 0600);
+            file_put_contents($settingsFile, json_encode([
                 'amp.tools.enable' => ['__molly_no_tools__'],
                 'amp.tools.disable' => ['*'],
                 'amp.mcpServers' => new \stdClass,
@@ -45,7 +46,7 @@ class AmpResponse
                 .json_encode($schema->object($agent->schema($schema))->toArray(), JSON_THROW_ON_ERROR)
                 ."\n\nTask data:\n".$input;
             $result = Process::path($directory)->timeout($timeout)->input($prompt)->run([
-                'amp', '--settings-file', $settings, '--log-file', $directory.'/amp.log',
+                'amp', '--settings-file', $settingsFile, '--log-file', $directory.'/amp.log',
                 '--no-ide', '--no-remote-control-terminal', '--visibility', 'private', '--stream-json', '-x',
             ]);
             if (! $result->successful()) {

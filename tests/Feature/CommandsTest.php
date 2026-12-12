@@ -7,8 +7,10 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Actions\RunTask;
+use Sifrious\Molly\Actions\UpdateMollySettings;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Settings\RunSettings;
+use Sifrious\Molly\Settings\SettingsStore;
 use Symfony\Component\Process\Process;
 
 it('requires a prompt for unattended execution and emits only JSON', function (): void {
@@ -75,6 +77,30 @@ it('prints doctor checks as JSON and fails when requirements are missing', funct
     expect($exit)->toBe(1)->and($result['ready'])->toBeFalse()
         ->and(array_column($result['checks'], 'code'))->toContain('migration_missing', 'pest_missing', 'model_missing', 'clever_ready');
     Http::assertSentCount(1);
+});
+
+it('checks the model from the machine settings when the application sets none', function (): void {
+    Http::fake(['localhost:11434/api/tags' => Http::response(['models' => [['name' => 'different-model']]])]);
+    config(['molly.model' => null]);
+    app(UpdateMollySettings::class)->handle(['runtime' => ['model' => 'machine-model']]);
+
+    $checks = array_column(app(CheckEnvironment::class)->handle(__DIR__.'/../..')['checks'], null, 'name');
+
+    expect($checks['Installed model'])->toMatchArray(['code' => 'model_missing'])
+        ->and($checks['Installed model']['message'])->toContain('model machine-model is not installed');
+});
+
+it('reports a settings file it cannot read instead of checking an agent', function (): void {
+    Http::fake();
+    $path = app(SettingsStore::class)->path();
+    File::ensureDirectoryExists(dirname($path));
+    File::put($path, '{');
+
+    $checks = array_column(app(CheckEnvironment::class)->handle(__DIR__.'/../..')['checks'], null, 'name');
+
+    expect($checks['Settings'])->toBe(['name' => 'Settings', 'status' => 'failed', 'code' => 'settings_invalid', 'message' => $path.' is not valid JSON.'])
+        ->and($checks)->not->toHaveKeys(['Agent', 'Amp account', 'Local provider and model']);
+    Http::assertNothingSent();
 });
 
 it('does not contact a nonlocal Ollama endpoint', function (): void {
