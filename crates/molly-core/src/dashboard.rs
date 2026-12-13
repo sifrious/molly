@@ -9,12 +9,16 @@
 //! It binds a loopback address only, answers GET and HEAD only, refuses a Host header
 //! that is not loopback, never reads `lease.json`, and scrubs local paths and secrets
 //! from everything it shows. This is not MME-9527's revision-bound recovery proof.
+//!
+//! Eight threads answer the connections, and every client has five seconds to send its
+//! request and five to take the answer.
 
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use molly_redaction::Redactor;
 use serde_json::Value;
@@ -22,6 +26,21 @@ use serde_json::Value;
 use crate::runs;
 
 mod request;
+use request::{Refusal, Request};
+
+/// How many connections are answered at the same time; the system keeps the others waiting.
+const THREADS: usize = 8;
+
+/// How long a client has to send its request, and then again to take the answer.
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// An answer is written in pieces of this size, because one long write to a client that
+/// takes a little at a time goes on after its timeout.
+const PIECE: usize = 16 * 1024;
+
+const HTML: &str = "text/html; charset=utf-8";
+const JSON: &str = "application/json";
+const TEXT: &str = "text/plain";
 
 /// Where the dashboard reads from.
 #[derive(Debug, Clone)]
@@ -474,41 +493,74 @@ pub fn loopback(address: &str) -> Option<IpAddr> {
     address.parse::<IpAddr>().ok().filter(IpAddr::is_loopback)
 }
 
-fn host_is_loopback(host: &str) -> bool {
-    let name = if let Some(bracketed) = host.strip_prefix('[') {
-        bracketed.split(']').next().unwrap_or_default()
-    } else {
-        host.rsplit_once(':').map_or(host, |(name, _)| name)
+/// What a client gets for its request: the status, the content type and the body.
+struct Answer {
+    status: &'static str,
+    kind: &'static str,
+    body: String,
+}
+
+impl Answer {
+    /// The status line and the headers, up to and with the empty line.
+    fn header(&self) -> String {
+        format!(
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+            self.status,
+            self.kind,
+            self.body.len(),
+        )
+    }
+}
+
+/// What the client gets for its request: the status, the content type and the body.
+fn answer(path: &str, sources: &Sources) -> Answer {
+    let ok = |kind: &'static str, body: String| Answer {
+        status: "200 OK",
+        kind,
+        body,
     };
-    name.eq_ignore_ascii_case("localhost") || loopback(name).is_some()
-}
+    let not_found = |text: &'static str| Answer {
+        status: "404 Not Found",
+        kind: TEXT,
+        body: text.to_owned(),
+    };
 
-fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8], head_only: bool) {
-    let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    if !head_only {
-        let _ = stream.write_all(body);
+    if path == "/" || path == "/api/runs" {
+        let scrubbed = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
+        let runs = match &scrubbed {
+            Value::Array(runs) => runs.as_slice(),
+            _ => &[],
+        };
+        return if path == "/" {
+            ok(HTML, index_html(runs))
+        } else {
+            ok(JSON, scrubbed.to_string())
+        };
     }
-}
 
-/// Read one header or request line, refusing it once it exceeds `max` bytes
-/// rather than buffering the rest first.
-fn read_line_capped(reader: &mut impl BufRead, max: usize) -> Option<String> {
-    let mut line = String::new();
-    let mut limited = reader.take(u64::try_from(max).ok()?.saturating_add(1));
-    match limited.read_line(&mut line) {
-        Ok(0) => None,
-        Ok(_) if line.len() > max => None,
-        Ok(_) => Some(line),
-        Err(_) => None,
+    if path == "/healthz" {
+        return ok(TEXT, "ok\n".to_owned());
     }
+
+    if let Some(id) = path.strip_prefix("/api/runs/") {
+        return match run_view(sources, id.trim_end_matches('/')) {
+            Some(view) => ok(JSON, view.to_string()),
+            None => not_found("no such run\n"),
+        };
+    }
+    if let Some(id) = path.strip_prefix("/runs/") {
+        return match run_view(sources, id.trim_end_matches('/')) {
+            Some(view) => ok(HTML, run_html(&view)),
+            None => not_found("no such run\n"),
+        };
+    }
+
+    not_found("not found\n")
 }
 
-fn remaining_timeout(started: Instant, deadline: Duration) -> Option<Duration> {
-    let remaining = deadline.saturating_sub(started.elapsed());
+/// The time from now to `end`, and `None` when it is over.
+fn left(end: Instant) -> Option<Duration> {
+    let remaining = end.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         None
     } else {
@@ -516,149 +568,83 @@ fn remaining_timeout(started: Instant, deadline: Duration) -> Option<Duration> {
     }
 }
 
-/// Answer one HTTP request.
-pub fn handle(mut stream: TcpStream, sources: &Sources) {
-    const HEADER_DEADLINE: Duration = Duration::from_secs(5);
-    let started = Instant::now();
-    let _ = stream.set_read_timeout(Some(HEADER_DEADLINE));
-    let Ok(clone) = stream.try_clone() else {
-        return;
-    };
-    let mut reader = BufReader::new(clone);
-    let Some(request_line) = read_line_capped(&mut reader, 2048) else {
-        return;
-    };
-    let mut host = String::new();
-    let mut seen_host = false;
-    let mut duplicate_host = false;
-    for _ in 0..100 {
-        let Some(timeout) = remaining_timeout(started, HEADER_DEADLINE) else {
-            return;
-        };
+/// Read one request, byte by byte, until `request::parse` decides it is complete.
+/// `None` when the client stops, a read fails, or the deadline passes.
+fn read_request(stream: &mut TcpStream, end: Instant) -> Option<Result<Request, Refusal>> {
+    let mut bytes = Vec::new();
+    loop {
+        let timeout = left(end)?;
         let _ = stream.set_read_timeout(Some(timeout));
-        let Some(line) = read_line_capped(&mut reader, 2048) else {
-            return;
+        let mut buf = [0u8; 4096];
+        let n = match stream.read(&mut buf) {
+            Ok(n) => n,
+            Err(_) => return None,
         };
-        if line == "\r\n" || line == "\n" {
-            break;
+        if n == 0 {
+            return None;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("host")
-        {
-            if seen_host {
-                duplicate_host = true;
-            } else {
-                value.trim().clone_into(&mut host);
-                seen_host = true;
-            }
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(result) = request::parse(&bytes) {
+            return Some(result);
         }
     }
+}
 
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or_default();
-    let target = parts.next().unwrap_or_default();
-    let path = target.split(['?', '#']).next().unwrap_or_default();
-    let head_only = method == "HEAD";
-    const HTML: &str = "text/html; charset=utf-8";
-    const JSON: &str = "application/json";
+/// Write `bytes` in pieces of at most `PIECE`, stopping when the deadline passes.
+/// `None` when a write fails, writes zero bytes, or the time is over.
+fn write_until(stream: &mut TcpStream, mut bytes: &[u8], end: Instant) -> Option<()> {
+    while !bytes.is_empty() {
+        let timeout = left(end)?;
+        let _ = stream.set_write_timeout(Some(timeout));
+        let n = match stream.write(&bytes[..bytes.len().min(PIECE)]) {
+            Ok(n) => n,
+            Err(_) => return None,
+        };
+        if n == 0 {
+            return None;
+        }
+        bytes = &bytes[n..];
+    }
+    Some(())
+}
 
-    if method != "GET" && !head_only {
-        respond(
-            &mut stream,
-            "405 Method Not Allowed",
-            "text/plain",
-            b"read-only\n",
-            false,
-        );
+/// Answer one HTTP request: read it, build the answer, then write header and body.
+fn handle(mut stream: TcpStream, sources: &Sources, deadline: Duration) {
+    let Some(result) = read_request(&mut stream, Instant::now() + deadline) else {
         return;
-    }
-    if duplicate_host {
-        respond(
-            &mut stream,
-            "400 Bad Request",
-            "text/plain",
-            b"duplicate host\n",
+    };
+    let (reply, head_only) = match result {
+        Ok(request) => (answer(&request.path, sources), request.head_only),
+        Err(refusal) => (
+            Answer {
+                status: refusal.status,
+                kind: TEXT,
+                body: refusal.text.to_owned(),
+            },
             false,
-        );
-        return;
+        ),
+    };
+    let end = Instant::now() + deadline;
+    let _ = write_until(&mut stream, reply.header().as_bytes(), end);
+    if !head_only {
+        let _ = write_until(&mut stream, reply.body.as_bytes(), end);
     }
-    if !host_is_loopback(&host) {
-        respond(
-            &mut stream,
-            "403 Forbidden",
-            "text/plain",
-            b"loopback hosts only\n",
-            false,
-        );
-        return;
-    }
+}
 
-    match path {
-        "/" => {
-            let scrubbed = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
-            let runs = match &scrubbed {
-                Value::Array(runs) => runs.as_slice(),
-                _ => &[],
-            };
-            respond(
-                &mut stream,
-                "200 OK",
-                HTML,
-                index_html(runs).as_bytes(),
-                head_only,
-            )
+/// Give every connection to `answer`. Inside `std::thread::scope`, `THREADS` threads each
+/// run `for stream in listener.incoming().flatten()` and call `answer(stream)` inside
+/// `catch_unwind(AssertUnwindSafe(|| …))`. A panic then ends one connection and not one of
+/// the eight threads; its message still goes to stderr.
+fn answer_all(listener: &TcpListener, answer: impl Fn(TcpStream) + Sync) {
+    std::thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| {
+                for stream in listener.incoming().flatten() {
+                    let _ = catch_unwind(AssertUnwindSafe(|| answer(stream)));
+                }
+            });
         }
-        "/api/runs" => {
-            let runs = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
-            respond(
-                &mut stream,
-                "200 OK",
-                JSON,
-                runs.to_string().as_bytes(),
-                head_only,
-            );
-        }
-        "/healthz" => respond(&mut stream, "200 OK", "text/plain", b"ok\n", head_only),
-        _ => {
-            let (id, api) = if let Some(id) = path.strip_prefix("/api/runs/") {
-                (id, true)
-            } else if let Some(id) = path.strip_prefix("/runs/") {
-                (id, false)
-            } else {
-                respond(
-                    &mut stream,
-                    "404 Not Found",
-                    "text/plain",
-                    b"not found\n",
-                    head_only,
-                );
-                return;
-            };
-            match run_view(sources, id.trim_end_matches('/')) {
-                Some(view) if api => respond(
-                    &mut stream,
-                    "200 OK",
-                    JSON,
-                    view.to_string().as_bytes(),
-                    head_only,
-                ),
-                Some(view) => respond(
-                    &mut stream,
-                    "200 OK",
-                    HTML,
-                    run_html(&view).as_bytes(),
-                    head_only,
-                ),
-                None => respond(
-                    &mut stream,
-                    "404 Not Found",
-                    "text/plain",
-                    b"no such run\n",
-                    head_only,
-                ),
-            }
-        }
-    }
+    });
 }
 
 /// Serve until killed. Prints the URL first, so a caller can read the chosen port.
@@ -673,10 +659,7 @@ pub fn serve(address: SocketAddr, sources: &Sources) -> std::io::Result<()> {
     let _ = writeln!(stdout, "Serving Molly runs read-only at http://{bound}/");
     let _ = stdout.flush();
 
-    for stream in listener.incoming().flatten() {
-        let sources = sources.clone();
-        std::thread::spawn(move || handle(stream, &sources));
-    }
+    answer_all(&listener, |stream| handle(stream, sources, DEADLINE));
 
     Ok(())
 }
