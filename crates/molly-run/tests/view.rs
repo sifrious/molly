@@ -87,6 +87,12 @@ fn the_base_names_the_trusted_copy_of_the_epoch_that_froze_it() {
 }
 
 #[test]
+fn every_verification_of_every_epoch_has_a_directory_of_its_own() {
+    assert_eq!(view::verify_dir("verify-001", 1), "work/verify-001-e1");
+    assert_eq!(view::verify_dir("verify-012", 3), "work/verify-012-e3");
+}
+
+#[test]
 fn a_receipt_is_the_inputs_the_epoch_and_the_result() {
     let entries = journal(&[asked(2), replied(2, "code")]);
     assert_eq!(

@@ -30,6 +30,13 @@ pub fn trusted_dir(epoch: u64) -> String {
     format!("work/trusted-e{epoch}")
 }
 
+/// The directory, relative to the run directory, in which an epoch's verifier found its
+/// patch and left its verdict.
+#[must_use]
+pub fn verify_dir(name: &str, epoch: u64) -> String {
+    format!("work/{name}-e{epoch}")
+}
+
 /// The revision in the last `base_frozen` entry, with the trusted directory of
 /// that entry's epoch.
 #[must_use]
