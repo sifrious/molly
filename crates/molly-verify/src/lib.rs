@@ -326,33 +326,39 @@ fn protected_test_names(request: &Request<'_>) -> Vec<String> {
     names
 }
 
-/// Run git in `dir` and return stdout, or stderr as the error.
+/// Whether git gets this variable. The ones that begin with `GIT_` can lead a command away from
+/// its own directory, to another repository, index, hook or author, and git gets new ones. So
+/// none of them passes, except the dates of a commit, which name nothing, and the three that
+/// choose the settings files, because a person sets them to keep settings out.
+fn git_may_see(variable: &str) -> bool {
+    !variable.starts_with("GIT_")
+        || variable.ends_with("_DATE")
+        || matches!(variable, "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM")
+}
+
+/// Run git in `dir` as [`git_bytes`] does, and return stdout as text, or stderr as the error.
 ///
 /// # Errors
 ///
 /// Returns git's stderr when git exits non-zero or cannot start.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .map_err(|error| error.to_string())?;
-
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
-    }
+    git_bytes(dir, args).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Run git in `dir` and return raw stdout, or stderr as the error.
+/// Run git in `dir`, whatever repository the environment names, and return raw stdout, or
+/// stderr as the error.
 ///
 /// # Errors
 ///
 /// Returns git's stderr when git exits non-zero or cannot start.
 pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if !git_may_see(&name.to_string_lossy()) {
+            command.env_remove(&name);
+        }
+    }
+    let output = command
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -375,3 +381,6 @@ pub fn scratch_dir(label: &str) -> PathBuf {
 
     std::env::temp_dir().join(format!("molly-{label}-{}-{nanos}", std::process::id()))
 }
+
+#[cfg(test)]
+mod tests;
