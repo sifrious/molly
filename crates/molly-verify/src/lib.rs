@@ -17,6 +17,8 @@
 //! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
 //! `docs/rust/verifier-isolation.md`.
 
+#[cfg(test)]
+mod cases;
 mod command;
 mod finding;
 mod outcome;
