@@ -301,7 +301,9 @@ fn walk(root: &Path, dir: &Path, base_files: &[String], task: &Task, blockers: &
     }
 }
 
-fn escapes(path: &str) -> bool {
+/// Whether a path leaves the repository: an absolute one, and one with `..` or a `.` at its start.
+#[must_use]
+pub fn escapes(path: &str) -> bool {
     let path = Path::new(path);
 
     path.is_absolute()

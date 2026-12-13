@@ -32,6 +32,30 @@ fn a_pattern_matches_one_file_or_all_below_a_directory() {
     }
 }
 
+/// Molly asks this about the paths of a task too, before a run writes to one.
+#[test]
+fn a_path_with_anything_but_names_in_it_leaves_the_repository() {
+    for path in [
+        "/etc/hosts",
+        "..",
+        "../notes.rs",
+        "src/../../notes.rs",
+        "src/../src/lib.rs",
+        "./src/lib.rs",
+    ] {
+        assert!(escapes(path), "{path}");
+    }
+    for path in [
+        "src/lib.rs",
+        "tests/**",
+        ".github/x.yml",
+        "src/..rs",
+        "a..b",
+    ] {
+        assert!(!escapes(path), "{path}");
+    }
+}
+
 #[test]
 fn build_control_files_are_recognized_at_any_depth() {
     for path in [
@@ -43,6 +67,8 @@ fn build_control_files_are_recognized_at_any_depth() {
         "rust-toolchain.toml",
         ".gitattributes",
         ".git/hooks/pre-commit",
+        ".git",
+        "crates/x/.GIT/config",
         "BUILD.RS",
     ] {
         assert!(is_build_control(path), "{path}");
