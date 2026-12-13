@@ -48,7 +48,7 @@ pub(crate) fn prompt(
     text
 }
 
-/// The files that the model gets, and the names of the protected test files that did not fit.
+/// The files that the model gets, and the names of the protected test files that it does not get.
 fn files(task: &Task, pack: &[PackItem], dropped: &[Value]) -> String {
     let mut text = String::new();
     for item in pack {
@@ -60,7 +60,7 @@ fn files(task: &Task, pack: &[PackItem], dropped: &[Value]) -> String {
     }
     let unseen = unseen_tests(task, dropped);
     if !unseen.is_empty() {
-        text.push_str("\nThese protected test files did not fit here, so you do not see them: `");
+        text.push_str("\nThese protected test files are not shown here: `");
         text.push_str(&unseen.join("`, `"));
         text.push_str("`. They run on your code too.\n");
     }

@@ -62,9 +62,9 @@ fn a_prompt_says_nothing_about_files_when_every_protected_test_is_in_it() {
 }
 
 #[test]
-fn the_protected_tests_that_did_not_fit_are_named_in_one_line() {
+fn the_protected_tests_that_are_not_shown_are_named_in_one_line() {
     let dropped = dropped(&["tests/b.rs", "crates/a/tests/one.rs", "tests/c.php"]);
-    let line = "\nThese protected test files did not fit here, so you do not see them: `tests/b.rs`, `tests/c.php`. They run on your code too.\n";
+    let line = "\nThese protected test files are not shown here: `tests/b.rs`, `tests/c.php`. They run on your code too.\n";
     let reply = "\nReply with the complete";
     let expected = WHOLE.replace(reply, &format!("{line}{reply}"));
     assert_eq!(prompt(&task(), &pack(), &dropped, None), expected);
