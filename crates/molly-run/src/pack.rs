@@ -40,7 +40,7 @@ fn candidates(task: &Task, listing: &str) -> Vec<String> {
     let (protected_tests, rest): (Vec<&str>, Vec<&str>) = listing
         .lines()
         .filter(|line| !task.authorized_files.iter().any(|known| known == *line))
-        .partition(|path| is_protected_test(task, *path));
+        .partition(|path| is_protected_test(task, path));
 
     for path in protected_tests {
         paths.push(path.to_owned());
