@@ -61,18 +61,23 @@ pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
     parts.join("\n\n")
 }
 
-/// The record of the command whose output a repair gets: the first that failed, or the last
-/// test command when none did. All can exit 0 and a protected test still not be reported, and
-/// the output of a gate says nothing about that.
+/// The record of the command whose output a repair gets: the first test command that failed,
+/// because it says why the code is wrong, or else the first gate that failed. When none did, a
+/// protected test was not reported, and the last test command is shown. The output of a gate
+/// says nothing about that.
 fn shown(commands: &[Value]) -> Option<&Value> {
-    commands
+    let (gates, tests): (Vec<&Value>, Vec<&Value>) = commands.iter().partition(|record| record["kind"] == "gate");
+    let failed = |record: &&Value| {
+        record["exit_code"] != 0
+            || record["timed_out"] == true
+            || record["escaped_group"] == true
+    };
+    tests
         .iter()
-        .find(|record| {
-            record["exit_code"] != 0
-                || record["timed_out"] == true
-                || record["escaped_group"] == true
-        })
-        .or_else(|| commands.iter().rfind(|record| record["kind"] != "gate"))
+        .copied()
+        .find(failed)
+        .or_else(|| gates.iter().copied().find(failed))
+        .or_else(|| tests.last().copied())
 }
 
 /// True when a repair prompt is byte-identical to the previous one (same prompt hash).

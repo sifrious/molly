@@ -4,6 +4,7 @@
 mod calc;
 
 use calc::{Repo, blockers, set_add, task};
+use molly_run::feedback::repair_feedback;
 use molly_verify::{Kind, Outcome, Task, Verdict, VerificationCommand, verification_problems};
 use serde_json::{Value, json};
 
@@ -190,6 +191,31 @@ fn a_gate_that_exits_0_hides_no_wrong_candidate() {
             "{}",
             blockers(&verdict)
         );
+    }
+}
+
+/// The verdict names both commands, and a repair gets the output of the tests.
+#[test]
+fn a_candidate_that_is_wrong_and_not_formatted_is_repaired_from_its_tests() {
+    for (label, commands) in [
+        ("g-both-1", [gate(FMT), test()]),
+        ("g-both-2", [test(), gate(FMT)]),
+    ] {
+        let verdict = verdict(label, "a  * b", &commands);
+        assert_eq!(verdict.outcome, Outcome::Fail);
+        assert_eq!(verdict.blockers.len(), 2, "{}", blockers(&verdict));
+        let shown = repair_feedback(
+            &json!({"blockers": verdict.blockers, "commands": verdict.commands}),
+            "",
+        );
+        for text in [
+            "command_failed: cargo fmt --all --check (exit 1)",
+            "command_failed: cargo test --offline (exit 101)",
+            "test add_returns_the_sum ... FAILED",
+        ] {
+            assert!(shown.contains(text), "{text}: {shown}");
+        }
+        assert!(!shown.contains("Diff in"), "{shown}");
     }
 }
 
