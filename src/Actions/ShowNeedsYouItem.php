@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Tickets\LinearSnapshot;
@@ -110,17 +111,27 @@ class ShowNeedsYouItem
         ];
     }
 
-    /** @return array{allowed: bool, used: int, limit: int|null} */
+    /** @return array{allowed: bool, text: string} whether the page offers a retry, and what it says about the attempts */
     private function retry(Task $task): array
     {
-        $used = $task->attemptsUsed();
         try {
             $limit = $this->settings->handle($task->settingsOverrides())->maxAttempts;
         } catch (RuntimeException) {
-            $limit = null;
+            return ['allowed' => false, 'text' => 'The attempt limit could not be read. Check Readiness.'];
         }
 
-        return ['allowed' => in_array($task->status, ['failed', 'stopped'], true) && $limit !== null && $used < $limit, 'used' => $used, 'limit' => $limit];
+        $used = $task->attemptsUsed();
+        $refusal = AttemptRefusal::of($used, $limit, $task->repeatedFailure()['failures'] ?? 0, config('molly.repair.per_failure', 3));
+
+        return [
+            'allowed' => $refusal === null && in_array($task->status, ['failed', 'stopped'], true),
+            'text' => match ($refusal) {
+                null => "$used of $limit attempts used.",
+                AttemptRefusal::LimitReached => "$used of $limit attempts used. Raise molly.max_attempts to try again.",
+                AttemptRefusal::BudgetExhausted => 'The same failure used up the repair budget. Change the task scope, test, or model before another attempt.',
+                AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => $refusal->correction().'.',
+            },
+        ];
     }
 
     /** @return array<string, mixed> */

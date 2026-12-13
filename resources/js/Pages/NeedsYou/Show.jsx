@@ -133,9 +133,7 @@ function Decision({ item, evidence, decideUrl }) {
                     <p className="hint" id="files-help" style={{ margin: 0 }}>One path per line. Molly runs the test once before locking it, so this can take a minute.</p>
                 </>
             )}
-            {item.action === 'retry' && evidence.retry && (
-                <p style={{ margin: 0 }}>{evidence.retry.limit === null ? 'The attempt limit could not be read. Check Readiness.' : `${evidence.retry.used} of ${evidence.retry.limit} attempts used.`}{evidence.retry.limit !== null && ! evidence.retry.allowed && ' Raise molly.max_attempts to try again.'}</p>
-            )}
+            {item.action === 'retry' && evidence.retry && <p style={{ margin: 0 }}>{evidence.retry.text}</p>}
             <div className="row">
                 {item.action === 'approve' && <button type="button" className="button" disabled={busy} onClick={() => send(item.url, { action: 'approve' })}>Approve</button>}
                 {item.action === 'lock' && <button type="button" className="button" disabled={busy} onClick={() => send(item.url, { action: 'lock', files })}>{busy ? 'Running the test' : 'Lock the test'}</button>}

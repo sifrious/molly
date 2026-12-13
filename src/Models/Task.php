@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Redaction\RedactedJson;
 use Sifrious\Molly\Redaction\RedactsPrompt;
 
@@ -270,16 +271,14 @@ class Task extends Model
         }
 
         $limit = app(ResolveEffectiveRunConfig::class)->handle($this->settingsOverrides())->maxAttempts;
-        $budget = config('molly.repair.per_failure', 3);
-        $repeated = $this->repeatedFailure();
-        if ((is_int($limit) && $this->attemptsUsed() >= $limit) || (is_int($budget) && $repeated !== null && $repeated['failures'] >= $budget)) {
-            return ['command' => $this->lockTestCommand(), 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'];
-        }
+        $refusal = AttemptRefusal::of($this->attemptsUsed(), $limit, $this->repeatedFailure()['failures'] ?? 0, config('molly.repair.per_failure', 3));
+        $attempt = 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference();
 
-        return [
-            'command' => 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference(),
-            'reason' => 'Have Molly rewrite '.$this->test_path.' with guidance for this cause.',
-        ];
+        return match ($refusal) {
+            null => ['command' => $attempt, 'reason' => 'Have Molly rewrite '.$this->test_path.' with guidance for this cause.'],
+            AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => ['command' => $attempt, 'reason' => $refusal->correction().'.'],
+            AttemptRefusal::LimitReached, AttemptRefusal::BudgetExhausted => ['command' => $this->lockTestCommand(), 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'],
+        };
     }
 
     /**

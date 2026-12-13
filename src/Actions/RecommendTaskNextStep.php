@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Verification\AttemptEvidence;
@@ -46,7 +47,7 @@ class RecommendTaskNextStep
             }
             $run = $latest;
         }
-        if ($run !== null && in_array($run->status, ['completed', 'failed', 'stopped'], true)) {
+        if ($run?->hasEnded()) {
             $advice['persisted'] = $this->save($run, $advice);
             if (! $advice['persisted']) {
                 $current = Task::find($task->id)?->load('runs')
@@ -66,14 +67,17 @@ class RecommendTaskNextStep
     private function deterministic(Task $task, ?Run $run): array
     {
         $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
-        $validLimit = is_int($limit) && $limit >= 1 && $limit <= 10;
         $count = $task->attemptsUsed();
-        $retryAllowed = $validLimit && in_array($task->status, ['failed', 'stopped'], true) && $count < $limit;
+        $failures = $task->repeatedFailure()['failures'] ?? 0;
+        $refusal = AttemptRefusal::of($count, $limit, $failures, config('molly.repair.per_failure', 3));
+        $retryAllowed = $refusal === null && in_array($task->status, ['failed', 'stopped'], true);
         [$action, $reason] = match (true) {
-            ! $validLimit => ['inspect', 'The attempt limit is invalid. Set molly.max_attempts to an integer from 1 to 10 before starting another attempt.'],
+            $refusal === AttemptRefusal::LimitInvalid => ['inspect', 'The attempt limit is invalid. '.$refusal->correction().' before starting another attempt.'],
             $task->status === 'running' => ['wait', 'This task is marked running. Inspect its current evidence before requesting another action.'],
             $task->status === 'completed' => ['done', 'This task is completed. Review the saved evidence and changed files before committing.'],
-            $count >= $limit => ['stop', 'This task has used all '.$limit.' allowed attempts. Another start or retry is blocked.'],
+            $refusal === AttemptRefusal::LimitReached => ['stop', 'This task has used all '.$limit.' allowed attempts. Another start or retry is blocked.'],
+            $refusal === AttemptRefusal::BudgetInvalid => ['inspect', 'The repair budget is invalid. '.$refusal->correction().' before starting another attempt.'],
+            $refusal === AttemptRefusal::BudgetExhausted => ['stop', 'The same failure has happened '.$failures.' times, which uses up the repair budget. Another start or retry is blocked.'],
             $task->status === 'pending' => ['start', 'This task is pending and has an attempt available. Start it when you are ready.'],
             $task->status === 'stopped' => ['inspect', 'This task stopped. Inspect any applied changes before choosing whether to retry.'],
             $task->status === 'failed' => ['inspect', $run === null ? 'This task failed without a saved attempt. Inspect the task before choosing whether to retry.' : 'This task failed. Inspect its test and Tarpit evidence before choosing whether to retry.'],
@@ -84,7 +88,7 @@ class RecommendTaskNextStep
             'task_id' => $task->id, 'run_id' => $run?->id, 'task_reference' => $task->reference(),
             'status' => 'deterministic', 'next_action' => $action, 'reason' => $reason,
             'retry_allowed' => $retryAllowed, 'command' => $this->command($action, $task, $run),
-            'observed' => ['task_status' => $task->status, 'attempt_count' => $count, 'max_attempts' => $validLimit ? $limit : null],
+            'observed' => ['task_status' => $task->status, 'attempt_count' => $count, 'max_attempts' => $refusal === AttemptRefusal::LimitInvalid ? null : $limit],
             'evidence_refs' => ['task' => 'molly:task '.$task->id, 'run' => $run === null ? null : 'molly:show '.$run->id, 'verification' => $run === null ? null : 'report.verification', 'review' => $run === null ? null : 'report.review'],
             'provider' => $this->provider(['status' => 'not_requested', 'reason' => 'deterministic_guidance']),
             'confidence' => null, 'fallback' => false, 'persisted' => false, 'recorded_at' => now()->toIso8601String(),

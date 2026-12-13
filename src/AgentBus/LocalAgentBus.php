@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\TransitionTask;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Models\Task;
@@ -96,13 +97,16 @@ final class LocalAgentBus
         }
 
         $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
-        if (! is_int($limit) || $limit < 1 || $limit > 10) {
-            throw new RuntimeException('ATTEMPT_LIMIT_INVALID: Set molly.max_attempts to an integer from 1 to 10.');
+        $repeated = $task->repeatedFailure();
+        $refusal = AttemptRefusal::of($task->attemptsUsed(), $limit, $repeated['failures'] ?? 0, config('molly.repair.per_failure', 3));
+
+        if ($refusal !== null) {
+            throw new RuntimeException($refusal->value.': '.match ($refusal) {
+                AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => $refusal->correction().'.',
+                AttemptRefusal::LimitReached => 'This task has used its allowed attempts.',
+                AttemptRefusal::BudgetExhausted => $this->repeatedFailureMessage($task, $repeated),
+            });
         }
-        if ($task->attemptsUsed() >= $limit) {
-            throw new RuntimeException('ATTEMPT_LIMIT_REACHED: This task has used its allowed attempts.');
-        }
-        $this->refuseExhaustedRepair($task);
     }
 
     public function heartbeat(string $taskId, string $workerId, ?int $seconds = null): Task
@@ -241,26 +245,15 @@ final class LocalAgentBus
         return $task->lease_expires_at->lt($now);
     }
 
-    /**
-     * Refuse another attempt when the latest failure has already happened
-     * molly.repair.per_failure times in this scope. The total cap in
-     * molly.max_attempts still applies separately.
-     */
-    private function refuseExhaustedRepair(Task $task): void
+    /** @param  array{digest: string, failures: int, authored_test_causes?: list<string>}  $repeated */
+    private function repeatedFailureMessage(Task $task, array $repeated): string
     {
-        $budget = config('molly.repair.per_failure', 3);
-        if (! is_int($budget) || $budget < 1 || $budget > 10) {
-            throw new RuntimeException('REPAIR_BUDGET_INVALID: Set molly.repair.per_failure to an integer from 1 to 10.');
+        if (isset($repeated['authored_test_causes'])) {
+            return 'Molly wrote '.$task->test_path.' '.$repeated['failures'].' times and each time it could not run for the same cause ('
+                .implode(', ', $repeated['authored_test_causes']).', fingerprint '.$repeated['digest'].'). Edit the test to fix the cause, then lock it with '.$task->lockTestCommand().'. Run php artisan molly:task '.$task->reference().' to read the cause.';
         }
 
-        $repeated = $task->repeatedFailure();
-        if ($repeated !== null && $repeated['failures'] >= $budget && isset($repeated['authored_test_causes'])) {
-            throw new RuntimeException('REPAIR_BUDGET_EXHAUSTED: Molly wrote '.$task->test_path.' '.$repeated['failures'].' times and each time it could not run for the same cause ('
-                .implode(', ', $repeated['authored_test_causes']).', fingerprint '.$repeated['digest'].'). Edit the test to fix the cause, then lock it with '.$task->lockTestCommand().'. Run php artisan molly:task '.$task->reference().' to read the cause.');
-        }
-        if ($repeated !== null && $repeated['failures'] >= $budget) {
-            throw new RuntimeException('REPAIR_BUDGET_EXHAUSTED: The same failure has happened '.$repeated['failures'].' times (fingerprint '.$repeated['digest'].'). Change the task scope, test, or model before another attempt.');
-        }
+        return 'The same failure has happened '.$repeated['failures'].' times (fingerprint '.$repeated['digest'].'). Change the task scope, test, or model before another attempt.';
     }
 
     private function refuseDuplicateSuccess(Task $task, ?string $idempotencyKey): void

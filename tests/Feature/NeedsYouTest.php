@@ -128,7 +128,7 @@ it('approves a task that waits for approval', function () {
     }
 
     $this->get('/molly/needs-you/task/'.$task->id)->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->where('item.action', 'approve')->where('evidence.checks.0.passed', true));
+        ->where('item.action', 'approve')->where('evidence.checks.0.passed', true)->where('evidence.retry.allowed', false));
     $this->post('/molly/needs-you/task/'.$task->id, ['action' => 'approve'])->assertRedirect(route('molly.needs-you'))->assertSessionHasNoErrors();
 
     expect(app(RecordLifecycleEvent::class)->load($task->workspace)->displayStatus($task->id)->value)->toBe('approved')
