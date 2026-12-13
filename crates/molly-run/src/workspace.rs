@@ -90,13 +90,18 @@ impl Workspace {
 }
 
 /// Copy the fixture into a new repository and commit it. Returns the base revision. Says on
-/// stderr which files the copy left out.
+/// stderr which files the copy left out. Copies nothing when it refuses the fixture.
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Io`] when copying or git fails.
+/// Returns [`RunError::Io`] when the fixture has a `.git` entry or a link, and when copying or
+/// git fails.
 pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
-    if let Some(line) = left_out_line(copy_tree(fixture, repo)?) {
+    let (missing, files): (Vec<PathBuf>, Vec<PathBuf>) = list(fixture, Path::new(""))?
+        .into_iter()
+        .partition(|path| path.file_name().is_some_and(|name| left_out(name, false)));
+    copy(fixture, repo, &files)?;
+    if let Some(line) = left_out_line(missing) {
         eprintln!("{line}");
     }
 
@@ -132,6 +137,12 @@ pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
     name == if is_dir { "target" } else { ".env" }
 }
 
+/// Whether an entry with this name refuses the repository, because it is a repository that
+/// somebody works in, or leads to one. The disk of a Mac does not look at the case of letters.
+fn is_repository(name: &OsStr) -> bool {
+    name.eq_ignore_ascii_case(".git")
+}
+
 /// The line about the files that the copy left out, if there are any.
 fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
     files.sort();
@@ -148,39 +159,49 @@ fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
     ))
 }
 
-/// Copy a directory. Gives the `.env` files that were left out, by their path inside it.
-fn copy_tree(from: &Path, to: &Path) -> Result<Vec<PathBuf>, RunError> {
-    std::fs::create_dir_all(to).map_err(io("mkdir"))?;
-
-    let mut missing = Vec::new();
-
-    for entry in std::fs::read_dir(from).map_err(io("read fixture"))? {
+/// The files below `dir`, by their paths inside the repository, with the `.env` files.
+/// `inside` is the path of `dir` itself. Refuses a repository that a run must not copy.
+fn list(dir: &Path, inside: &Path) -> Result<Vec<PathBuf>, RunError> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(io("read fixture"))? {
         let entry = entry.map_err(io("read fixture"))?;
         let kind = entry.file_type().map_err(io("read fixture"))?;
-        let target = to.join(entry.file_name());
+        let name = entry.file_name();
 
-        if left_out(&entry.file_name(), kind.is_dir()) {
-            if !kind.is_dir() {
-                missing.push(PathBuf::from(entry.file_name()));
-            }
-            continue;
+        if is_repository(&name) {
+            return Err(RunError::Io(format!(
+                "repo has a .git entry: {}. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git.",
+                entry.path().display()
+            )));
         }
 
-        if kind.is_symlink() {
+        if kind.is_dir() {
+            if !left_out(&name, true) {
+                files.extend(list(&entry.path(), &inside.join(&name))?);
+            }
+        } else if kind.is_symlink() && !left_out(&name, false) {
             return Err(RunError::Io(format!(
                 "fixture contains a symlink: {}",
                 entry.path().display()
             )));
-        } else if kind.is_dir() {
-            for path in copy_tree(&entry.path(), &target)? {
-                missing.push(Path::new(&entry.file_name()).join(path));
-            }
         } else {
-            std::fs::copy(entry.path(), &target).map_err(io("copy"))?;
+            files.push(inside.join(&name));
         }
     }
+    Ok(files)
+}
 
-    Ok(missing)
+/// Copy these files of `from` to the same paths in `to`.
+fn copy(from: &Path, to: &Path, files: &[PathBuf]) -> Result<(), RunError> {
+    std::fs::create_dir_all(to).map_err(io("mkdir"))?;
+    for file in files {
+        let target = to.join(file);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(io("mkdir"))?;
+        }
+        std::fs::copy(from.join(file), &target).map_err(io("copy"))?;
+    }
+    Ok(())
 }
 
 fn call_verifier(

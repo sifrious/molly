@@ -188,12 +188,15 @@ fn frozen(dir: &Dir, repository: &Path) -> (Vec<String>, String) {
     (files.lines().map(str::to_owned).collect(), tree)
 }
 
-const KEPT: [&str; 7] = [
+const KEPT: [&str; 10] = [
     ".env.example",
     ".env.testing",
     ".envrc",
+    ".github/ci.yml",
+    ".gitkeep",
     "config/.env/notes",
     "config/env",
+    "docs/molly.git/HEAD",
     "src/lib.rs",
     "src/target",
 ];
@@ -204,7 +207,15 @@ fn the_copy_has_every_file_but_dotenv_files_and_build_output() {
     let (files, expected) = frozen(&dir, &repository(&dir, "plain", &KEPT));
     assert_eq!(files, KEPT);
 
-    let more = [".env", "src/.env", "a/b/.env", "target/x", "src/b/target/x"];
+    // Nothing in a directory that the copy leaves out refuses the repository.
+    let more = [
+        ".env",
+        "src/.env",
+        "a/b/.env",
+        "target/x",
+        "src/b/target/x",
+        "target/package/.git",
+    ];
     let all = [&KEPT[..], &more[..]].concat();
     let (files, tree) = frozen(&dir, &repository(&dir, "more", &all));
     assert_eq!(files, KEPT);
@@ -221,6 +232,14 @@ fn a_dotenv_file_that_git_ignores_is_not_copied() {
     assert_eq!(files, [".gitignore", "lib.rs"]);
 }
 
+/// The error about a repository that a run does not take. There is no copy of a part of it.
+fn refused(dir: &Dir, repository: &Path) -> String {
+    let copy = dir.0.join("refused");
+    let error = materialize(repository, &copy).expect_err("refused");
+    assert!(!copy.exists(), "{error}");
+    error.to_string()
+}
+
 #[test]
 fn a_link_stops_the_copy_unless_its_name_is_left_out() {
     let dir = Dir::new("links");
@@ -228,14 +247,52 @@ fn a_link_stops_the_copy_unless_its_name_is_left_out() {
     let link = |name: &str| std::os::unix::fs::symlink("lib.rs", root.join(name)).expect("link");
     link(".env");
     assert_eq!(frozen(&dir, &root).0, ["lib.rs"]);
+    let mut seen = list(&root, Path::new("")).expect("files");
+    seen.sort();
+    assert_eq!(
+        seen,
+        [".env", "lib.rs"].map(PathBuf::from),
+        "the run says that it left the link out"
+    );
 
     link("target");
-    let error = materialize(&root, &dir.0.join("refused")).expect_err("a link");
     assert_eq!(
-        error.to_string(),
+        refused(&dir, &root),
         format!(
             "fixture contains a symlink: {}",
             root.join("target").display()
         )
     );
+}
+
+/// The disk of a Mac does not look at the case of letters, so Git finds `.GIT` there.
+#[test]
+fn a_git_entry_of_any_kind_refuses_the_repository() {
+    let dir = Dir::new("git-entry");
+    let files = ["a/lib.rs", "lib.rs", "z/lib.rs"];
+    for (label, entry) in [
+        ("file", ".git"),
+        ("nested-file", "a/b/.git"),
+        ("directory", ".git/HEAD"),
+        ("nested-directory", "z/.git/HEAD"),
+        ("capitals", "a/.GIT"),
+        ("mixed", ".Git/HEAD"),
+        ("link", "a/.git"),
+        ("link-in-capitals", ".GIT"),
+    ] {
+        let root = repository(&dir, label, &files);
+        if label.starts_with("link") {
+            std::os::unix::fs::symlink("lib.rs", root.join(entry)).expect("link");
+        } else {
+            repository(&dir, label, &[entry]);
+        }
+        let named = root.join(entry.trim_end_matches("/HEAD"));
+        assert_eq!(
+            refused(&dir, &root),
+            format!(
+                "repo has a .git entry: {}. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git.",
+                named.display()
+            )
+        );
+    }
 }
