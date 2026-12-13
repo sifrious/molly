@@ -17,6 +17,7 @@ Nothing runs until all of these hold:
 While commands run:
 
 * The environment is cleared. Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` pass through, plus `CARGO_TARGET_DIR` (a scratch directory), `CARGO_TERM_COLOR=never` and `CARGO_NET_OFFLINE=true`.
+* The Git commands of the verifier itself get the environment without the variables that begin with `GIT_`, so a verification in a Git hook does not reach the repository of the hook. [Export a clean copy](../operating/molly-first.md#2-export-a-clean-copy-of-the-repository) lists the five that stay.
 * Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`.
 * A `cargo test` command passes only when three things hold:
   * it exits 0;

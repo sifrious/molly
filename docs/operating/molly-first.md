@@ -10,14 +10,14 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | --- | --- |
 | Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
 | Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
-| Target repository | A plain directory. The loop copies it (skipping `target/`, refusing symlinks), runs `git init`, and commits it as the frozen base. It does not run on an existing checkout. |
+| Target repository | A plain directory without a `.git` entry. The loop copies it (skipping `target/` and files named `.env`, refusing symlinks), runs `git init`, and commits it as the frozen base. It refuses a clone and a linked worktree ([how to make a copy of one](#2-export-a-clean-copy-of-the-repository)). |
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
 | Edits | One file: the model returns the complete new contents of `authorized_files[0]`. No multi-file changes, no bounded edits yet (MME-9364). |
 | Context | Lexical: the authorized file, plus files under the repository's top-level `tests/` that mention a task symbol, within `retrieval.max_context_tokens`. Tests in nested crates (`crates/<name>/tests/`) are not picked up. |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). Any other command (Pest, PHPUnit, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | A task that names a `.env` in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (both before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Refusals | A repository with a `.git` entry at any depth, a task that names a `.env` in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
 | Not yet | PHP or Laravel targets, per-test confirmation of Pest and PHPUnit, Pint as a gate, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
@@ -41,12 +41,22 @@ Add the test to the crate's test file in a fresh worktree of `origin/main`. Run 
 
 ### 2. Export a clean copy of the repository
 
-The loop copies its `repo` directory into a new git repository, so give it a directory with no `.git` entry. Never point `repo` at a checkout or a linked worktree.
+The loop copies its `repo` directory into a new Git repository and commits there, so give it a directory without a `.git` entry.
 
 ```bash
 rsync -a --exclude .git --exclude target --exclude vendor --exclude node_modules \
   <worktree>/ <pilot>/<task>/repo/
 ```
+
+`molly-core` looks at every name before it copies the first file. When it finds an entry named `.git`, as a directory, a file or a link, at any depth and in any case of letters, it copies nothing and the run ends with exit code 1:
+
+```text
+repo has a .git entry: /pilot/task/repo/.git. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git.
+```
+
+In a linked worktree, `.git` is a file that leads to the real repository. Earlier versions copied it, and the run then made its commits on the branch of the worktree. They also took a normal clone, and worked in a copy of its whole history. If a task of yours names a clone, run the command above and name the copy.
+
+You can start a run from a Git hook. Git tells a hook which repository it works on in variables such as `GIT_DIR` and `GIT_INDEX_FILE`. `molly-core` starts Git without the variables that begin with `GIT_`, so a run does not touch the repository of the hook. Git still gets `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`, and the three that choose its settings files: `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`.
 
 The loop leaves two things out of its copy: directories named `target`, and files named exactly `.env`, at any depth. A check could print a `.env`, and then its values would be in the evidence. When there is one, `molly-core` says so once, on stderr, when the run starts:
 
