@@ -9,8 +9,8 @@ use Sifrious\Molly\Models\Run;
 /**
  * Save the conversation of a run that has ended. A run that still works has none.
  *
- * Everything in the conversation follows from the row of the run, also its ID, so two processes
- * that save it at once write the same file.
+ * Everything in the conversation follows from the saved run and its task, also its ID, so two
+ * processes that save it at once write the same file.
  *
  * The run is only read. A report that is written back here would undo the one it saved meanwhile.
  */
