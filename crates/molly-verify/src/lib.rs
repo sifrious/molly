@@ -48,7 +48,7 @@ use scope::{numstat_paths, path_blockers, protected_changes, scope_violations, t
 
 pub use finding::{test_names, tests_not_confirmed};
 pub use outcome::Outcome;
-pub use packages::{copy_vendor, is_dotenv};
+pub use packages::is_dotenv;
 pub use runner::verification_problems;
 pub use scope::{escapes, is_build_control, matches, parse_mode};
 pub use task::{Kind, Task, VerificationCommand};
