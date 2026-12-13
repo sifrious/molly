@@ -34,20 +34,14 @@ pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize
         if element.name != "testMethod" {
             continue;
         }
-        let Some(parent_index) = element.parent else {
-            return Err("a <testMethod> is not in a <testClass>".to_owned());
-        };
-        let parent = elements
-            .get(parent_index)
-            .ok_or_else(|| "a <testMethod> is not in a <testClass>".to_owned())?;
-        if parent.name != "testClass" {
-            return Err("a <testMethod> is not in a <testClass>".to_owned());
-        }
+        let parent = element
+            .parent
+            .and_then(|at| elements.get(at))
+            .filter(|parent| parent.name == "testClass")
+            .ok_or("a <testMethod> is not in a <testClass>")?;
         let class = parent
             .attribute("name")
             .ok_or_else(|| "a <testClass> has no name".to_owned())?;
-        // Php::Pest writes another class name into the report than into the list: it leaves out
-        // everything up to and including the first `P\` in the name. Php::PhpUnit keeps the name.
         let class = match program {
             Php::Pest => pest_class_name(class),
             Php::PhpUnit => class.to_owned(),
@@ -60,7 +54,8 @@ pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize
     Ok(counts)
 }
 
-/// Pest writes the class name without everything up to and including the first `P\`.
+/// The name that Pest writes into the report: without everything up to and including the first `P\`
+/// in the name that it writes into the list.
 fn pest_class_name(name: &str) -> String {
     if let Some(position) = name.find("P\\") {
         name[position + 2..].to_owned()
@@ -83,43 +78,35 @@ pub(crate) fn reported(report: &[u8]) -> Result<Vec<Case>, String> {
             "system-out",
         ],
     )?;
-    let is_problem = |name: &str| matches!(name, "failure" | "error" | "skipped");
-    for element in &elements {
-        if is_problem(&element.name) {
-            let Some(parent_index) = element.parent else {
-                return Err(format!("a <{}> is not in a <testcase>", element.name));
-            };
-            let parent = elements
-                .get(parent_index)
-                .ok_or_else(|| format!("a <{}> is not in a <testcase>", element.name))?;
-            if parent.name != "testcase" {
-                return Err(format!("a <{}> is not in a <testcase>", element.name));
-            }
-        }
-    }
-    let mut cases = Vec::new();
+    let mut cases: BTreeMap<usize, Case> = BTreeMap::new();
     for (index, element) in elements.iter().enumerate() {
-        if element.name != "testcase" {
-            continue;
+        match element.name.as_str() {
+            "testcase" => {
+                let class = element
+                    .attribute("class")
+                    .ok_or_else(|| "a <testcase> has no class".to_owned())?;
+                let name = element
+                    .attribute("name")
+                    .ok_or_else(|| "a <testcase> has no name".to_owned())?;
+                cases.insert(
+                    index,
+                    Case {
+                        class: class.to_owned(),
+                        name: name.to_owned(),
+                        problem: None,
+                    },
+                );
+            }
+            "failure" | "error" | "skipped" => {
+                let Some(case) = element.parent.and_then(|at| cases.get_mut(&at)) else {
+                    return Err(format!("a <{}> is not in a <testcase>", element.name));
+                };
+                case.problem.get_or_insert_with(|| element.name.clone());
+            }
+            _ => {}
         }
-        let class = element
-            .attribute("class")
-            .ok_or_else(|| "a <testcase> has no class".to_owned())?;
-        let name = element
-            .attribute("name")
-            .ok_or_else(|| "a <testcase> has no name".to_owned())?;
-        let problem = elements
-            .iter()
-            .filter(|other| other.parent == Some(index) && is_problem(&other.name))
-            .map(|other| other.name.clone())
-            .next();
-        cases.push(Case {
-            class: class.to_owned(),
-            name: name.to_owned(),
-            problem,
-        });
     }
-    Ok(cases)
+    Ok(cases.into_values().collect())
 }
 
 /// What a run says about the tests of the frozen base, when the command exited 0. `expected`
@@ -139,48 +126,19 @@ pub(crate) fn confirm_cases(
         }
     };
     let found = count_cases(cases, expected);
-    if let Some(classes) = filter_classes(expected, &found, |f, n| f == 0, |c, _, _| c.to_owned()) {
-        return Finding::Blocked(format!(
-            "test_classes_missing: {name} exited 0, and its report has no test of {classes}"
-        ));
+    if let Some((code, what)) = failure(stdout, cases, expected, &found) {
+        return Finding::Blocked(format!("{code}: {name} exited 0, and {what}"));
     }
-    if let Some(classes) = filter_classes(
-        expected,
-        &found,
-        |f, n| f < n,
-        |c, f, n| format!("{c} ({f} of {n})"),
-    ) {
-        return Finding::Blocked(format!(
-            "tests_missing: {name} exited 0, and its report has fewer tests than the frozen base: {classes}"
-        ));
-    }
-    let mut problems = Vec::new();
-    for case in cases {
-        if expected.contains_key(&case.class) {
-            if let Some(problem) = &case.problem {
-                problems.push(format!("{}: {} ({})", case.class, case.name, problem));
-            }
-        }
-    }
-    if !problems.is_empty() {
-        return Finding::Blocked(format!(
-            "tests_not_passed: {name} exited 0, and these protected tests did not pass: {}",
-            problems.join(", ")
-        ));
-    }
-    if says_failed(stdout) {
-        return Finding::Blocked(format!(
-            "output_says_failed: {name} exited 0, and its report has no failure, but its output says that a test failed"
-        ));
-    }
-    if let Some(classes) = filter_classes(
+    let more = classes(
         expected,
         &found,
         |f, n| f > n,
         |c, f, n| format!("{c} ({f} instead of {n})"),
-    ) {
+    );
+    if !more.is_empty() {
+        // A dataset can come from code that the candidate changed, so a person has to look.
         return Finding::Review(format!(
-            "more_tests_than_listed: {name} exited 0, and its report has more tests than the frozen base: {classes}"
+            "more_tests_than_listed: {name} exited 0, and its report has more tests than the frozen base: {more}"
         ));
     }
     Finding::Confirmed
@@ -197,62 +155,104 @@ fn count_cases(cases: &[Case], expected: &BTreeMap<String, usize>) -> BTreeMap<S
     found
 }
 
-/// The classes of `expected` whose counts match `cmp`, each rendered by `render` and joined
-/// with `, `.
-fn filter_classes<F, R>(
+/// The classes whose number of cases is wrong, as one text. Empty when there is none.
+fn classes(
     expected: &BTreeMap<String, usize>,
     found: &BTreeMap<String, usize>,
-    cmp: F,
-    render: R,
-) -> Option<String>
-where
-    F: Fn(usize, usize) -> bool,
-    R: Fn(&str, usize, usize) -> String,
-{
-    let mut parts = Vec::new();
-    for (class, number) in expected {
-        let found_count = found.get(class).copied().unwrap_or(0);
-        if cmp(found_count, *number) {
-            parts.push(render(class, found_count, *number));
-        }
-    }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join(", "))
-    }
+    is_wrong: fn(usize, usize) -> bool,
+    text: fn(&str, usize, usize) -> String,
+) -> String {
+    expected
+        .iter()
+        .filter_map(|(class, number)| {
+            let found_count = found.get(class).copied().unwrap_or_default();
+            if is_wrong(found_count, *number) {
+                Some(text(class, found_count, *number))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
-/// Whether a line of the output says that a test failed.
-fn says_failed(stdout: &str) -> bool {
-    for line in stdout.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let Some(first) = words.first() else {
-            continue;
-        };
-        if line == "FAILURES!" || line == "ERRORS!" {
-            return true;
-        }
-        if !line.starts_with(|c: char| c.is_whitespace()) {
-            continue;
-        }
-        if (*first == "FAIL" || *first == "FAILED") && words.len() > 1 {
-            return true;
-        }
-        if *first == "Tests:" {
-            for (i, word) in words.iter().enumerate() {
-                if is_number(word) {
-                    if let Some(next) = words.get(i + 1) {
-                        if matches!(
-                            *next,
-                            "failed" | "failed," | "error" | "error," | "errors" | "errors,"
-                        ) {
-                            return true;
-                        }
-                    }
-                }
+/// What speaks against a run whose report can be read: a code, and what is wrong.
+fn failure(
+    stdout: &str,
+    cases: &[Case],
+    expected: &BTreeMap<String, usize>,
+    found: &BTreeMap<String, usize>,
+) -> Option<(&'static str, String)> {
+    let missing = classes(expected, found, |f, _| f == 0, |c, _, _| c.to_owned());
+    if !missing.is_empty() {
+        return Some((
+            "test_classes_missing",
+            format!("its report has no test of {missing}"),
+        ));
+    }
+    let fewer = classes(
+        expected,
+        found,
+        |f, n| f < n,
+        |c, f, n| format!("{c} ({f} of {n})"),
+    );
+    if !fewer.is_empty() {
+        return Some((
+            "tests_missing",
+            format!("its report has fewer tests than the frozen base: {fewer}"),
+        ));
+    }
+    let mut problems = Vec::new();
+    for case in cases {
+        if expected.contains_key(&case.class) {
+            if let Some(problem) = &case.problem {
+                problems.push(format!("{}: {} ({})", case.class, case.name, problem));
             }
         }
+    }
+    if !problems.is_empty() {
+        return Some((
+            "tests_not_passed",
+            format!(
+                "these protected tests did not pass: {}",
+                problems.join(", ")
+            ),
+        ));
+    }
+    if says_failed(stdout) {
+        return Some((
+            "output_says_failed",
+            "its report has no failure, but its output says that a test failed".to_owned(),
+        ));
+    }
+    None
+}
+
+/// Whether the output says that a test failed.
+fn says_failed(stdout: &str) -> bool {
+    stdout.lines().any(line_says_failed)
+}
+
+/// Whether one line of the output says that a test failed.
+fn line_says_failed(line: &str) -> bool {
+    if line == "FAILURES!" || line == "ERRORS!" {
+        return true;
+    }
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let Some(first) = words.first() else {
+        return false;
+    };
+    if !line.starts_with(|c: char| c.is_whitespace()) {
+        return false;
+    }
+    if (*first == "FAIL" || *first == "FAILED") && words.len() > 1 {
+        return true;
+    }
+    if *first == "Tests:" {
+        return words.windows(2).any(|pair| {
+            is_number(pair[0])
+                && matches!(pair[1].trim_end_matches(','), "failed" | "error" | "errors")
+        });
     }
     false
 }
