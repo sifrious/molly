@@ -68,6 +68,9 @@ pub fn next(plan: &Plan, entries: &[Value], diff: Option<&str>) -> Action {
             lost_epoch,
         };
     }
+    if let Some(blocker) = not_shown(plan) {
+        return not_run(&[&blocker], String::new());
+    }
     if let Some(warmup) = &warmup {
         if warmup.get("error").and_then(Value::as_str).is_some() {
             return not_run(&["local_model_unavailable", "warmup_failed"], String::new());
@@ -137,11 +140,27 @@ fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, Str
 /// A process loads the model before it sends the first request of the run, and not for
 /// anything else.
 fn warms_up(plan: &Plan, entries: &[Value]) -> bool {
-    if !plan.inputs.workflow.warms_up() {
+    if !plan.inputs.workflow.warms_up() || not_shown(plan).is_some() {
         return false;
     }
     let (command, _) = request(plan, 1, None);
     view::reply(entries, &command).is_none()
+}
+
+/// The blocker of a run whose model does not see the file that it has to rewrite.
+fn not_shown(plan: &Plan) -> Option<String> {
+    let file = plan.inputs.task.authorized_files.first()?;
+    let entry = plan
+        .dropped
+        .iter()
+        .find(|entry| entry["path"].as_str() == Some(file.as_str()))?;
+    let reason = entry["reason"].as_str().unwrap_or("");
+    let mut size = String::new();
+    if let Some(tokens) = entry["tokens"].as_u64() {
+        let budget = plan.inputs.workflow.retrieval.max_context_tokens;
+        size = format!(": {tokens} of {budget} tokens");
+    }
+    Some(format!("authorized_file_not_shown: {file} ({reason}{size})"))
 }
 
 fn not_run(blockers: &[&str], diff: String) -> Action {
