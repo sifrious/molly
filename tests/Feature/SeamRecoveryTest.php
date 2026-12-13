@@ -326,3 +326,35 @@ it('refuses tracked files whose parent directory was replaced with a symbolic li
         File::deleteDirectory($outside);
     }
 });
+
+it('bounds distinct step requests without charging code attempts or blocking durable replay', function () {
+    config(['molly-seams.max_step_attempts' => 2, 'molly.max_attempts' => 1]);
+    $first = seamRequest('first-interrupted');
+    $first->update(['status' => 'running']);
+    expect(app(ExecuteSeamStep::class)->handle($first->id)->report['step_result']['state'])->toBe('NOT_RUN');
+
+    $second = seamRequest('second-interrupted');
+    expect($second->report['seam']['previous_attempt_id'])->toBe($first->id);
+    $second->update(['status' => 'running']);
+    expect(app(ExecuteSeamStep::class)->handle($second->id)->report['step_result']['state'])->toBe('NOT_RUN');
+
+    expect(seamProgress()->stepAttempts)->toBe(['harness' => 2])
+        ->and($this->revision->task->fresh()->attemptsUsed())->toBe(0)
+        ->and(fn () => seamRequest('third'))->toThrow(SeamError::class, 'SEAM_ATTEMPT_LIMIT_REACHED');
+    $status = app(InspectSeamRun::class)->handle($this->revision->id);
+    expect($status['blockers'])->toContain('SEAM_ATTEMPT_LIMIT_REACHED')
+        ->and($status['allowed_actions'])->not->toContain('advance')
+        ->and($status['completed'])->toBeFalse();
+    expect(seamRequest('first-interrupted')->id)->toBe($first->id)
+        ->and(app(ExecuteSeamStep::class)->handle($second->id)->id)->toBe($second->id)
+        ->and($this->revision->task->runs()->count())->toBe(2);
+
+    // A deliberate operator change affects only admission of new requests.
+    config(['molly-seams.max_step_attempts' => 3]);
+    $third = seamRequest('third');
+    expect($third->report['seam']['previous_attempt_id'])->toBe($second->id)
+        ->and(app(ExecuteSeamStep::class)->handle($third->id)->report['step_result']['state'])->toBe('PASS');
+    $next = seamRequest('first-pre', 'pre');
+    expect($next->report['seam']['step_id'])->toBe('pre')
+        ->and(seamProgress()->stepAttempts)->toBe(['harness' => 3, 'pre' => 1]);
+});

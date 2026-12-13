@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Models;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -185,15 +186,28 @@ class Task extends Model
     }
 
     /**
-     * Attempts counted against molly.max_attempts. Locking an authored Pest
-     * test starts the implementation scope, so runs made while authoring the
-     * test are not charged to the implementation.
+     * Code-changing attempts in the current scope. Locate the first lock in
+     * the complete history before excluding seam verification runs.
+     *
+     * @return Collection<int, Run>
      */
+    private function budgetRuns(): Collection
+    {
+        $runs = $this->runs()->get(['id', 'status', 'report']);
+
+        return $runs
+            ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
+            ->reject(function (Run $run): bool {
+                $step = $run->report['seam']['step_id'] ?? null;
+
+                return is_string($step) && $step !== '';
+            });
+    }
+
+    /** Attempts counted against molly.max_attempts, including unsuccessful code-changing attempts. */
     public function attemptsUsed(): int
     {
-        $runIds = $this->runIds();
-
-        return count($runIds) - self::runsBefore($runIds, $this->source['test_lock']['after_run'] ?? null);
+        return $this->budgetRuns()->count();
     }
 
     /**
@@ -206,9 +220,7 @@ class Task extends Model
      */
     public function repeatedFailure(): ?array
     {
-        $runs = $this->runs()->get();
-        $fingerprints = $runs
-            ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
+        $fingerprints = $this->budgetRuns()
             ->filter(fn (Run $run): bool => $run->status === 'failed')
             ->map(fn (Run $run): mixed => $run->report['failure_fingerprint'] ?? null)
             ->filter(fn (mixed $fingerprint): bool => is_string($fingerprint['digest'] ?? null))
