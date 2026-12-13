@@ -42,12 +42,11 @@ final class InspectRun
                 'mode' => $report['mode'] ?? null,
                 'agent' => $report['provider'] ?? $runtime['agent'] ?? null,
                 'model' => $report['model'] ?? $runtime['model'] ?? null,
-                'iterations' => $report['iterations'] ?? $report['iteration'] ?? null,
             ],
             'timing' => [
-                'started_at' => $report['started_at'] ?? optional($run->created_at)?->toIso8601String(),
-                'finished_at' => $report['finished_at'] ?? null,
-                'duration_ms' => $report['duration_ms'] ?? null,
+                'started_at' => optional($run->created_at)?->toIso8601String(),
+                'finished_at' => $run->ended_at?->toIso8601String(),
+                'duration_ms' => $run->ended_at === null ? null : (int) $run->created_at->diffInMilliseconds($run->ended_at),
             ],
             'inputs' => [
                 'prompt' => $run->redactedPrompt(),
@@ -57,7 +56,6 @@ final class InspectRun
                 'summary' => $report['summary'] ?? null,
                 'changes' => $report['changes'] ?? [],
             ],
-            'retries' => $report['retries'] ?? $report['retry_of'] ?? null,
             'stop_reason' => $report['stop_reason'] ?? ($run->status === 'stopped' ? 'stopped' : null),
             'verification' => $report['verification'] ?? null,
             'verification_receipts' => $report['verification_receipts'] ?? null,

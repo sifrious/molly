@@ -11,6 +11,24 @@ php artisan molly:inspect --conversations
 
 The first form shows the task, its runs, and the conversation of the latest run. `--run` starts from one run and includes its loop phase, timing, inputs, outputs, verification, receipts, and stop reason. `--conversation` prints the messages of one conversation. `--conversations` lists them all, and `--conversations --task=ready-check` those of one task. Add `--json` for scripts.
 
+## When a run ended
+
+`molly:inspect --run=RUN_ID` shows when a run started, when it ended, and how long that took:
+
+```json
+"timing": {
+    "started_at": "2026-12-13T10:00:00+00:00",
+    "finished_at": "2026-12-13T10:01:35+00:00",
+    "duration_ms": 95000
+}
+```
+
+`finished_at` is the column `ended_at` of the run, and `molly:task --json` and the MCP operations `show` and `show_run` print it under that name. Molly saves the moment once. When a run is ended a second time, for example because you stopped its task right after the last step, the status changes and the moment stays. The duration is worked out from the two times, which are saved to the second.
+
+Both values are `null` while the run works, and for runs that ended before Molly saved the moment.
+
+The duration is not always working time. A run whose process was killed ends when Molly notices it, and that can be days later. For the run of a task, that is at `molly:stop` or when the task is [recovered](tasks.md#recovery-after-a-crash). For [a `molly:run`](tasks.md#a-killed-mollyrun), it is when somebody looks at the run or the next run starts in the same checkout. The run of a seam step starts when the step is requested, so its duration includes the wait in the queue.
+
 ## Where things live
 
 Tasks, runs, and the events of their history are rows in your application database (`molly_tasks`, `molly_runs`, and `molly_lifecycle_events`). Conversations are JSON files under `~/.molly/conversations/`, or `$MOLLY_HOME/conversations/` if you set `MOLLY_HOME`. A conversation has the ID of its run:

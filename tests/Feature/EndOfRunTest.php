@@ -116,6 +116,26 @@ function conversationOf(Run $run): array
     return array_column(conversationFile($run)['messages'], 'body');
 }
 
+it('shows when a run ended and how long it took', function (string $command, string $place, string $tests): void {
+    $task = taskToEnd($place);
+    replaceTheSteps(function () use (&$working): void {
+        $working = mollyJson('molly:inspect', ['--run' => Run::sole()->id])[1]['inspection']['timing'];
+        test()->travel(95)->seconds();
+    }, $tests);
+
+    [, $printed] = mollyJson($command, $command === 'molly:run'
+        ? ['prompt' => 'Return Hello.', '--workspace' => $task->workspace, '--file' => ['app/Greeting.php'], '--test' => 'tests/GreetingTest.php']
+        : ['task' => $task->id, ...($place === 'on an Orb' ? ['--orb' => 'big'] : [])]);
+    $this->travel(1)->hour();
+    Run::sole()->touch();
+
+    expect($printed['status'])->toBe($tests === 'passed' ? 'completed' : 'failed')
+        ->and($working)->toBe(['started_at' => '2026-12-13T10:00:00+00:00', 'finished_at' => null, 'duration_ms' => null])
+        ->and(mollyJson('molly:inspect', ['--run' => $printed['id']])[1]['inspection']['timing'])
+        ->toBe(['started_at' => '2026-12-13T10:00:00+00:00', 'finished_at' => '2026-12-13T10:01:35+00:00', 'duration_ms' => 95_000])
+        ->and($printed['report']['execution_target']['finished_at'] ?? '2026-12-13T10:01:35+00:00')->toBe('2026-12-13T10:01:35+00:00');
+})->with([['molly:run', 'here'], ['molly:start', 'here'], ['molly:start', 'on an Orb']])->with(['passed', 'failed']);
+
 it('says in the conversation why a run was stopped', function (string $place, Closure $stop, string $reason): void {
     $task = taskToEnd($place);
 

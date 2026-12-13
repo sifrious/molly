@@ -15,6 +15,8 @@ use Sifrious\Molly\Conversations\Conversation;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Projects\ProjectRegistry;
+use Sifrious\Molly\Workspace;
 
 beforeEach(function (): void {
     $this->home = sys_get_temp_dir().'/molly-inspect-'.Str::uuid();
@@ -121,6 +123,52 @@ it('inspects a task with run and conversation links both ways', function (): voi
         ->and($conversation['messages'])->not->toBeEmpty()
         ->and($conversation['links']['tasks'][0])->toBe('molly.task:'.$task->id);
 });
+
+it('shows a run under these keys', function (string $status): void {
+    $shown = inspectFromTheCommandLine(runWithoutConversation(['iterations' => 2, 'retries' => 1], $status));
+
+    expect(array_keys($shown))->toBe(['run', 'task', 'loop', 'timing', 'inputs', 'outputs', 'stop_reason', 'verification', 'verification_receipts', 'evidence', 'effective_config', 'conversation_id', 'links', 'report'])
+        ->and(array_keys($shown['loop']))->toBe(['phase', 'mode', 'agent', 'model'])
+        ->and(array_keys($shown['timing']))->toBe(['started_at', 'finished_at', 'duration_ms']);
+})->with(['running', 'completed']);
+
+it('shows no end and no duration when none is saved', function (string $status, array $report): void {
+    $this->travelTo('2026-12-13 10:00:00');
+    $run = runWithoutConversation($report, $status);
+    $this->travel(5)->minutes();
+    $run->touch();
+
+    expect(inspectFromTheCommandLine($run)['timing'])->toBe(['started_at' => '2026-12-13T10:00:00+00:00', 'finished_at' => null, 'duration_ms' => null]);
+})->with([
+    'while the run works' => ['running', ['phase' => 'Writing the selected files']],
+    'before Molly saved it' => ['completed', ['summary' => 'Done.']],
+    'before Molly saved it, on an Orb' => ['failed', ['execution_target' => ['kind' => 'orb', 'started_at' => '2026-12-13T10:00:01+00:00', 'finished_at' => '2026-12-13T10:04:00+00:00', 'result' => 'failed']]],
+    'with other times in the report' => ['stopped', ['started_at' => '2026-12-13T09:00:00+00:00', 'finished_at' => '2026-12-13T10:04:00+00:00', 'duration_ms' => 240_000]],
+]);
+
+it('counts the time until Molly noticed that the process of a run was gone', function (Closure $settle, string $status): void {
+    $this->travelTo('2026-12-10 10:00:00');
+    File::ensureDirectoryExists($this->home.'/app');
+    $workspace = realpath($this->home.'/app');
+    $run = runWithoutConversation(['phase' => 'Writing the selected files'], 'running');
+    $run->update(['workspace' => $workspace]);
+    $run->task->forceFill(['workspace' => $workspace, 'worker_id' => 'other-host:41', 'lease_expires_at' => now()->addMinutes(5)])->save();
+    $this->travelTo('2026-12-13 10:00:00');
+
+    $settle($run);
+
+    $shown = inspectFromTheCommandLine($run);
+    expect($shown['run']['status'])->toBe($status)
+        ->and($shown['timing'])->toBe(['started_at' => '2026-12-10T10:00:00+00:00', 'finished_at' => '2026-12-13T10:00:00+00:00', 'duration_ms' => 3 * 24 * 60 * 60 * 1000]);
+})->with([
+    'molly:stop' => [fn (Run $run) => app(StopTask::class)->handle($run->task_id), 'stopped'],
+    'recovery' => [fn () => app(LocalAgentBus::class)->recoverAbandoned(), 'failed'],
+    'a look at a run without a task' => [function (Run $run): void {
+        // What a killed molly:run leaves: the identity of its checkout and lock files that nobody holds.
+        $run->forceFill(['task_id' => null, 'checkout_id' => app(ProjectRegistry::class)->checkoutIdentity($run->workspace)['checkout_id']])->save();
+        (new Workspace($run->workspace))->exclusively(fn (): null => null);
+    }, 'failed'],
+]);
 
 it('shows the agent and the model a run recorded before the ones its settings name', function (): void {
     $task = Task::create(['prompt' => 'Show the run', 'workspace' => base_path(), 'paths' => [], 'test_path' => 'tests/ExampleTest.php', 'status' => 'completed']);
