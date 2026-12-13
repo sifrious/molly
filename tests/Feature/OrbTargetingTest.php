@@ -411,6 +411,7 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
         ->and($run['report']['model'])->toBe('gpt-oss:120b-code')
         ->and($receipt['context']['execution_target'])->toMatchArray(['target_id' => $big['id'], 'worktree' => $worktree, 'starting_revision' => $task->base_sha])
         ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($target['diff']['sha256'])
+        ->and($target['diff']['path'])->toBe(storage_path('molly/'.$run['id'].'/worktree.patch'))
         ->and($run['report']['diff'])->toBe(['id' => $target['diff']['sha256'], 'task_id' => $task->id, 'run_id' => $run['id'], 'status' => 'captured'])
         ->and($run['report']['receipt'])->toBe(['id' => $receipt['evidence_digest'], 'task_id' => $task->id, 'run_id' => $run['id'], 'verifier' => 'pest', 'state' => 'PASS'])
         ->and($events[array_search('dispatch_requested', $types, true)]['payload'])->toMatchArray(['target' => 'orb', 'orb_id' => $big['id'], 'orb_name' => 'big', 'runtime' => 'ollama', 'model' => 'gpt-oss:120b-code', 'worktree' => $worktree])
@@ -449,6 +450,7 @@ it('covers the patch with the receipts of a run on an Orb that fails after its c
     $receipt = json_decode(File::get($worktree.'/.molly/receipts/'.$run['id'].'/pest.json'), true);
 
     expect([$exit, $run['status'], $run['report']['error']])->toBe([1, 'failed', 'The second measurement failed.'])
+        ->and($diff['path'])->toBe(storage_path('molly/'.$run['id'].'/worktree.patch'))
         ->and(File::get($diff['path']))->toContain("+Route::get('/ready'")
         ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($diff['sha256'])
         ->and($run['report']['diff'])->toMatchArray(['id' => $diff['sha256'], 'run_id' => $run['id'], 'status' => 'captured'])

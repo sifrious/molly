@@ -39,16 +39,19 @@ it('builds the initial run report from one leased task snapshot', function () {
         'paths' => ['routes/web.php'],
         'test_path' => 'tests/Feature/ExampleTest.php',
         'test_digest' => $digest,
-        'source' => ['test_lock' => ['red_baseline' => $baseline]],
+        'source' => ['test_lock' => ['red_baseline' => [...$baseline, 'seed' => 'before the lease']]],
         'context_snapshot' => ['seed' => 'before the lease'],
     ]);
     config(['molly.preview.url' => 'http://localhost/preview']);
     // The run reads the task twice. The report holds what it read second, when it had the workspace.
     $leased = ['settings_overrides' => ['parallel_checks' => false], 'seed' => 'creation-snapshot'];
     $reads = 0;
-    Task::retrieved(function () use ($task, $leased, &$reads): void {
+    Task::retrieved(function () use ($task, $leased, $baseline, &$reads): void {
         if (++$reads === 1) {
-            DB::table('molly_tasks')->where('id', $task->id)->update(['context_snapshot' => json_encode($leased)]);
+            DB::table('molly_tasks')->where('id', $task->id)->update([
+                'context_snapshot' => json_encode($leased),
+                'source' => json_encode(['test_lock' => ['red_baseline' => $baseline]]),
+            ]);
         }
     });
     $saved = function (RunSettings $settings, ?string $taskId) use ($root): array {
