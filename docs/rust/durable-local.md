@@ -17,6 +17,7 @@ molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> \
 - Evidence may already exist only when there is a run to resume. Replaying with a different `--evidence` root prints the real bundle path when that root has the bundle, and an empty path when it does not.
 - Relative `--state` and `--evidence`, including the default `--state .molly/runs`, are resolved against the caller's current directory before use.
 - A run directory that an earlier version wrote can be read and replayed, but not resumed. See [the run journal](command-journal.md#run-directories-from-earlier-versions).
+- A resume first looks at the copy that the run froze, `work/trusted-eE`. When its `.git` is not a directory, Git could work in another repository, so the run is refused before Git starts. An earlier version made such a copy when the task named a linked worktree. Start a new run with [a copy without `.git`](../operating/molly-first.md#2-export-a-clean-copy-of-the-repository).
 
 ## State directory: `<state>/<run-id>/`
 

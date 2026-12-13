@@ -56,7 +56,9 @@ repo has a .git entry: /pilot/task/repo/.git. A run commits in its copy of the r
 
 In a linked worktree, `.git` is a file that leads to the real repository. Earlier versions copied it, and the run then made its commits on the branch of the worktree. They also took a normal clone, and worked in a copy of its whole history. If a task of yours names a clone, run the command above and name the copy.
 
-You can start a run from a Git hook. Git tells a hook which repository it works on in variables such as `GIT_DIR` and `GIT_INDEX_FILE`. `molly-core` starts Git without the variables that begin with `GIT_`, so a run does not touch the repository of the hook. Git still gets `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`, and the three that choose its settings files: `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM`.
+You can start a run from a Git hook. Git tells a hook which repository it works on in variables such as `GIT_DIR` and `GIT_INDEX_FILE`. `molly-core` starts Git without the variables that begin with `GIT_`, so a run does not touch the repository of the hook. Only `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` stay.
+
+Your Git settings do not change a run. `molly-core` starts Git so that it reads no settings, ignored files or attributes from your home directory or from the computer, and runs no hook. Earlier versions read them, and a setting such as `diff.noprefix`, `color.ui = always` or a program in `diff.external` made a correct candidate end in `FAIL`.
 
 The loop leaves two things out of its copy: directories named `target`, and files named exactly `.env`, at any depth. A check could print a `.env`, and then its values would be in the evidence. When there is one, `molly-core` says so once, on stderr, when the run starts:
 
