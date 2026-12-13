@@ -1,6 +1,7 @@
 //! What the dashboard shows about the runs on this machine, read from each run's journal,
-//! its frozen task and workflow, and its evidence bundle. A file that is there and cannot be read
-//! is named, and a run whose journal cannot be read is shown with a status that says so, rather than hidden.
+//! its frozen task and workflow, and its evidence bundle. A file that is there and cannot
+//! be read is named, and a run whose journal cannot be read is shown with a status that
+//! says so, rather than hidden.
 //!
 //! Nothing is invented from agent messages, and nothing is written. The values still hold
 //! local paths and whatever a command printed: the dashboard scrubs them before it shows
@@ -62,7 +63,7 @@ struct Run {
     workflow: Option<Workflow>,
     /// The task, null when there is none.
     task: Value,
-    /// The status of a run whose record could not be read. Such a run has no entries and no timeline.
+    /// The status of a run whose record could not be read. It has no entries and no timeline.
     unread: Option<&'static str>,
     /// The files that are there and could not be read.
     unreadable: Vec<Value>,
@@ -89,8 +90,7 @@ fn read_run(
     Ok((entries, timeline))
 }
 
-/// Why a run's journal could not be read: `journal_corrupt`, `journal_too_large`,
-/// or `journal_unreadable`.
+/// The status of a run whose record could not be read for this reason.
 fn unread_status(reason: ErrorKind) -> &'static str {
     match reason {
         ErrorKind::InvalidData => "journal_corrupt",
@@ -114,18 +114,23 @@ fn read_record(
             Err(error) => return Err((path, error)),
         }
     }
-    read_run(dir, id, workflow, pack)
-        .map_err(|error| (dir.join(RECORD[0]), error))
+    read_run(dir, id, workflow, pack).map_err(|error| (dir.join(RECORD[0]), error))
 }
 
-/// Gives `None` when there is no record or nothing in it; a record that is there and
-/// cannot be read gives a run without entries, named in `unreadable`.
+/// Load a run from its directory. Gives `None` when there is no record or nothing in it. A
+/// record that is there and cannot be read gives a run without entries, and is named in
+/// `unreadable`.
 fn load(dir: &Path, id: &str, pack: Option<&Value>) -> Option<Run> {
     let mut unreadable = Vec::new();
-    let workflow = files::take(&dir.join("workflow.yaml"), |bytes| load_workflow(bytes).ok(), &mut unreadable);
-    let task = files::take(&dir.join("task.json"), files::object, &mut unreadable).unwrap_or(Value::Null);
+    let workflow = files::take(
+        &dir.join("workflow.yaml"),
+        |bytes| load_workflow(bytes).ok(),
+        &mut unreadable,
+    );
+    let task =
+        files::take(&dir.join("task.json"), files::object, &mut unreadable).unwrap_or(Value::Null);
     match read_record(dir, id, workflow.as_ref(), pack) {
-        Ok((entries, timeline)) if entries.is_empty() => None,
+        Ok((entries, _)) if entries.is_empty() => None,
         Ok((entries, timeline)) => Some(Run {
             entries,
             timeline,
@@ -223,12 +228,13 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
     let dir = resolve_run_dir(&sources.state, id)?;
     let mut unreadable = Vec::new();
     let evidence = resolve_run_dir(&sources.evidence, id);
-    let pack = evidence.as_ref().and_then(|dir| {
-        files::take(&dir.join("pack.json"), files::object, &mut unreadable)
-    });
-    let evidence_files = evidence.as_ref().and_then(|dir| {
-        files::take(&dir.join("bundle.sha256"), files::manifest, &mut unreadable)
-    }).unwrap_or_default();
+    let pack = evidence
+        .as_ref()
+        .and_then(|dir| files::take(&dir.join("pack.json"), files::object, &mut unreadable));
+    let evidence_files = evidence
+        .as_ref()
+        .and_then(|dir| files::take(&dir.join("bundle.sha256"), files::manifest, &mut unreadable))
+        .unwrap_or_default();
     let mut run = load(&dir, id, pack.as_ref())?;
     run.unreadable.extend(unreadable);
     let task = &run.task;
