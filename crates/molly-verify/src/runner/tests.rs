@@ -27,13 +27,16 @@ fn the_known_gates_are_accepted() {
         "cargo fmt --all -- --check",
         "cargo fmt -p molly-verify --check",
         "cargo fmt --package molly-verify -p molly-run -- --check",
+        "cargo fmt --check --",
+        "cargo fmt --check -- --check",
         "cargo clippy",
+        "cargo clippy --",
         "cargo clippy -- -D warnings",
         "cargo clippy --workspace --all-targets -- -D warnings",
         "cargo clippy --offline --locked -j 2 --workspace --all-targets -- -D warnings",
-        "cargo clippy -p molly-run --package molly-verify --no-deps -- -D clippy::all",
-        "cargo clippy --all-features -- -D warnings -D clippy::too-many-lines",
-        "cargo clippy --no-default-features --features a_b,dep/c -- -D unsafe_code",
+        "cargo clippy -p molly-run --package molly-verify --no-deps -- -D warnings",
+        "cargo clippy --all-features -- -D warnings",
+        "cargo clippy --no-default-features --features a_b,dep/c -- -D warnings",
     ] {
         assert_eq!(refused(gate), Vec::<String>::new(), "{gate}");
     }
@@ -89,7 +92,10 @@ fn a_gate_that_checks_nothing_is_refused() {
         "cargo clippy -- -D warnings --cap-lints allow",
         "cargo clippy -- -D warnings -A warnings",
         "cargo clippy -- -D warnings -W warnings",
-        "cargo clippy -- -D @lints.txt",
+        "cargo clippy --workspace -- -D warning",
+        "cargo clippy -- -D nosuchlint",
+        "cargo clippy -- -D clippy::nosuch",
+        "cargo clippy -- -D /",
     ] {
         assert_eq!(refused(gate).len(), 1, "{gate}");
     }
@@ -140,19 +146,9 @@ fn a_refused_word_is_named_with_the_words_that_are_accepted() {
             "cargo fmt --check -q",
             "-q is not one of --all, --check, -p <package>, --package <package>",
         ),
-        ("cargo fmt -- --all --check", "--all is not one of --check"),
         (
             "cargo clippy --fix",
             "--fix is not one of --workspace, --all-targets, --all-features, --no-default-features, --features <list>, --no-deps, --offline, --locked, -p <package>, --package <package>, -j <number>",
-        ),
-        ("cargo clippy -- -A warnings", "-A is not one of -D <lint>"),
-        (
-            "cargo clippy -- warnings",
-            "warnings is not one of -D <lint>",
-        ),
-        (
-            "cargo clippy -- -Dwarnings",
-            "-Dwarnings is not one of -D <lint>",
         ),
         (
             "cargo clippy --workspace -D warnings",
@@ -163,8 +159,77 @@ fn a_refused_word_is_named_with_the_words_that_are_accepted() {
     }
 }
 
-/// An option cannot take the next option for its value, and a value cannot bring more words:
-/// rustc reads `@file` as a file with arguments.
+/// Clippy only warns about a lint that it does not know, so `-D warning` checks nothing and
+/// exits 0. No name of a lint is accepted: the words after `--` are these, or there are none.
+#[test]
+fn the_words_after_the_two_dashes_are_fixed() {
+    for after in [
+        "-D warning",
+        "-D clippy::nosuch",
+        "-D clippy::all",
+        "-D",
+        "warnings",
+        "warnings -D",
+        "-Dwarnings",
+        "-D @lints",
+        "-D Warnings",
+        "-D warnings -D warnings",
+        "-D warnings -D clippy::all",
+        "-D warnings -A warnings",
+        "-D warnings --",
+        "-D warnings -- -D warnings",
+        "-- -D warnings",
+        "-A warnings",
+        "--check",
+        "",
+    ] {
+        assert_eq!(
+            refused(&format!("cargo clippy -- {after}")),
+            [format!(
+                "gate_refused: cargo clippy -- {after} (after -- only -D warnings is accepted)"
+            )]
+        );
+    }
+    for after in [
+        "--all --check",
+        "--check --check",
+        "--check --",
+        "-- --check",
+        "--checks",
+        "-D warnings",
+    ] {
+        assert_eq!(
+            refused(&format!("cargo fmt --check -- {after}")),
+            [format!(
+                "gate_refused: cargo fmt --check -- {after} (after -- only --check is accepted)"
+            )]
+        );
+    }
+}
+
+/// `"-D warnings"` as one word names the lint ` warnings`, which no one knows either.
+#[test]
+fn two_words_in_one_are_refused() {
+    for (cmd, why) in [
+        (
+            ["cargo", "clippy", "--", "-D warnings"],
+            "after -- only -D warnings is accepted",
+        ),
+        (
+            ["cargo", "fmt", "--check", "-p a"],
+            "-p a is not one of --all, --check, -p <package>, --package <package>",
+        ),
+    ] {
+        let mut gate = command("", Kind::Gate);
+        gate.cmd = cmd.map(str::to_owned).to_vec();
+        assert_eq!(
+            verification_problems(&[gate]),
+            [format!("gate_refused: {} ({why})", cmd.join(" "))]
+        );
+    }
+}
+
+/// An option cannot take the next option for its value, and only these characters are known.
 #[test]
 fn an_option_with_a_value_needs_one() {
     for (gate, option) in [
@@ -176,16 +241,15 @@ fn an_option_with_a_value_needs_one() {
         ("cargo clippy -p --fix", "-p <package>"),
         ("cargo clippy --features", "--features <list>"),
         ("cargo clippy -j -- -D warnings", "-j <number>"),
-        ("cargo clippy -- -D", "-D <lint>"),
-        ("cargo clippy -- -D -A", "-D <lint>"),
-        ("cargo clippy -- -D @lints", "-D <lint>"),
-        ("cargo clippy -- -D warnings -D --", "-D <lint>"),
-        ("cargo clippy -- -D a=b", "-D <lint>"),
+        ("cargo clippy -p @file", "-p <package>"),
+        ("cargo clippy -p name@1.0", "-p <package>"),
+        ("cargo clippy -p a:b", "-p <package>"),
+        ("cargo clippy --features a=b", "--features <list>"),
     ] {
         assert_eq!(
             refused(gate),
             [format!(
-                "gate_refused: {gate} ({option} needs a value of letters, digits and _-:,/)"
+                "gate_refused: {gate} ({option} needs a value of letters, digits and _-,/)"
             )]
         );
     }
