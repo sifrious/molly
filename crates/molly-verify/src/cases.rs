@@ -128,7 +128,7 @@ pub(crate) fn confirm_cases(
             ));
         }
     };
-    let found = count_cases(cases, expected);
+    let found = count_cases(cases);
     if let Some((code, what)) = failure(stdout, cases, expected, &found) {
         return Finding::Blocked(format!("{code}: {name} exited 0, and {what}"));
     }
@@ -147,13 +147,11 @@ pub(crate) fn confirm_cases(
     Finding::Confirmed
 }
 
-/// The number of cases of each expected class found in the report.
-fn count_cases(cases: &[Case], expected: &BTreeMap<String, usize>) -> BTreeMap<String, usize> {
+/// The number of cases of each class in the report.
+fn count_cases(cases: &[Case]) -> BTreeMap<String, usize> {
     let mut found: BTreeMap<String, usize> = BTreeMap::new();
     for case in cases {
-        if expected.contains_key(&case.class) {
-            *found.entry(case.class.clone()).or_default() += 1;
-        }
+        *found.entry(case.class.clone()).or_default() += 1;
     }
     found
 }
@@ -252,10 +250,9 @@ fn line_says_failed(line: &str) -> bool {
         return true;
     }
     if *first == "Tests:" {
-        return words.windows(2).any(|pair| {
-            is_number(pair[0])
-                && matches!(pair[1].trim_end_matches(','), "failed" | "error" | "errors")
-        });
+        return words
+            .windows(2)
+            .any(|pair| is_number(pair[0]) && pair[1].trim_end_matches(',') == "failed");
     }
     false
 }

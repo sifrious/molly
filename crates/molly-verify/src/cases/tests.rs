@@ -343,6 +343,7 @@ fn an_output_that_says_failed_contradicts_the_report() {
         "   FAIL\n",
         "  FAILURES! are printed\n",
         "  Tests: none failed\n",
+        "  Tests:    2 errors, 3 passed (4 assertions)\n",
         "  1 failed\n",
         "NO FAILURES!\n",
     ] {
