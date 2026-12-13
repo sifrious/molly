@@ -66,26 +66,21 @@ fn a_protected_file_that_is_not_as_it_was_at_the_base_is_named() {
     for name in ["changed", "gone", "kept", "link", "open"] {
         std::fs::write(repo.join(name), name).expect("write");
     }
+    let run = |step: &[&str]| git(&repo, step).expect("git").trim().to_owned();
+    let commit = || {
+        run(&["add", "-A"]);
+        let person = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
+        let quiet = ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "t"];
+        run(&[&person[..], &quiet].concat());
+        run(&["rev-parse", "HEAD"])
+    };
+    run(&["init", "-q"]);
+    let base = commit();
+    // The branch went on after the base. Only the base counts.
+    std::fs::write(repo.join("changed"), "altered").expect("write");
+    commit();
     let path = workspace.to_string_lossy();
-    for step in [
-        &["init", "-q"][..],
-        &["add", "-A"],
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "base",
-        ],
-        &["worktree", "add", "-q", "--detach", &path],
-    ] {
-        git(&repo, step).expect("git");
-    }
+    run(&["worktree", "add", "-q", "--detach", &path, &base]);
     let task = Task {
         id: "t".to_owned(),
         authorized_files: Vec::new(),
@@ -96,15 +91,15 @@ fn a_protected_file_that_is_not_as_it_was_at_the_base_is_named() {
     };
     let request = Request {
         repo: &repo,
-        frozen_base: "HEAD",
-        candidate_base: "HEAD",
+        frozen_base: &base,
+        candidate_base: &base,
         diff: b"",
         task: &task,
         scratch: &scratch,
     };
     assert_eq!(protected_changes(&request, &workspace), Ok(4));
 
-    std::fs::write(workspace.join("changed"), "other").expect("write");
+    std::fs::write(workspace.join("changed"), "altered").expect("write");
     std::fs::write(workspace.join("open"), "other").expect("write");
     std::fs::remove_file(workspace.join("gone")).expect("remove");
     std::fs::remove_file(workspace.join("link")).expect("remove");
