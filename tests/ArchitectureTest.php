@@ -33,6 +33,15 @@ arch('MCP tools never call the actions that record a human decision')
         'Sifrious\Molly\Actions\HandOffTask',
     ]);
 
+arch('the ticket graph is worked out without configuration, container or database')
+    ->expect('Sifrious\Molly\Tickets\TicketGraph')
+    ->toOnlyUse(['Sifrious\Molly\Tickets\LinearSnapshot']);
+
+// toOnlyUse does not see the functions of PHP itself.
+arch('the ticket graph is worked out without files, environment or clock')
+    ->expect('Sifrious\Molly\Tickets\TicketGraph')
+    ->not->toUse(['file', 'file_get_contents', 'fopen', 'getenv', 'time', 'microtime', 'date', 'DateTimeImmutable']);
+
 arch('bundled measurements do not depend on task execution or agents')
     ->expect('Sifrious\Molly\Complexity')
     ->not->toUse([

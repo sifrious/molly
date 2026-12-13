@@ -1,0 +1,297 @@
+{
+    "fetchedAt": "2026-12-08T19:30:00-05:00",
+    "source": "Linear",
+    "tickets": [
+        {
+            "key": "T-1",
+            "slice": "RUST-01",
+            "title": "Workspace and contract",
+            "url": "https://linear.app/example/issue/T-1",
+            "status": "Done",
+            "state": "done",
+            "assignee": "Mary Perry",
+            "labels": [],
+            "parent": null,
+            "related": [],
+            "blockedBy": [],
+            "blocks": [
+                "T-2"
+            ],
+            "after": [],
+            "before": [],
+            "openBlockers": [],
+            "openAfter": [],
+            "offMapBlockers": [],
+            "unblocks": [
+                "T-2"
+            ],
+            "handsOff": false,
+            "milestone": "M0",
+            "group": "Foundation (M0)",
+            "order": "1 · M0",
+            "note": null,
+            "pullRequests": [
+                167
+            ]
+        },
+        {
+            "key": "T-2",
+            "slice": "RUST-02",
+            "title": "Task loop",
+            "url": "https://linear.app/example/issue/T-2",
+            "status": "In Progress",
+            "state": "in_progress",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "related": [],
+            "blockedBy": [
+                "T-1"
+            ],
+            "blocks": [
+                "T-3"
+            ],
+            "after": [],
+            "before": [
+                "T-5"
+            ],
+            "openBlockers": [],
+            "openAfter": [],
+            "offMapBlockers": [],
+            "unblocks": [
+                "T-3",
+                "T-5"
+            ],
+            "handsOff": false,
+            "milestone": "M0",
+            "group": "Foundation (M0)",
+            "order": "2 · M0",
+            "note": "Task loop.",
+            "pullRequests": []
+        },
+        {
+            "key": "T-3",
+            "slice": "RUST-03",
+            "title": "Verifier",
+            "url": "https://linear.app/example/issue/T-3",
+            "status": "Backlog",
+            "state": "blocked",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "related": [],
+            "blockedBy": [
+                "T-2"
+            ],
+            "blocks": [
+                "T-7"
+            ],
+            "after": [],
+            "before": [],
+            "openBlockers": [
+                "T-2"
+            ],
+            "openAfter": [],
+            "offMapBlockers": [],
+            "unblocks": [
+                "T-7"
+            ],
+            "handsOff": false,
+            "milestone": "M1",
+            "group": null,
+            "order": null,
+            "note": null,
+            "pullRequests": []
+        },
+        {
+            "key": "T-4",
+            "slice": "",
+            "title": "Molly: isolate verification",
+            "url": "https://linear.app/example/issue/T-4",
+            "status": "Backlog",
+            "state": "blocked",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "related": [],
+            "blockedBy": [],
+            "blocks": [],
+            "after": [],
+            "before": [],
+            "openBlockers": [],
+            "openAfter": [],
+            "offMapBlockers": [
+                "X-9"
+            ],
+            "unblocks": [],
+            "handsOff": true,
+            "milestone": null,
+            "group": "Claude lanes",
+            "order": "lane",
+            "note": null,
+            "pullRequests": []
+        },
+        {
+            "key": "T-5",
+            "slice": "RUST-05",
+            "title": "Graph records",
+            "url": "https://linear.app/example/issue/T-5",
+            "status": "Backlog",
+            "state": "waiting",
+            "assignee": null,
+            "labels": [],
+            "parent": null,
+            "related": [],
+            "blockedBy": [],
+            "blocks": [],
+            "after": [
+                "T-2"
+            ],
+            "before": [],
+            "openBlockers": [],
+            "openAfter": [
+                "T-2"
+            ],
+            "offMapBlockers": [],
+            "unblocks": [],
+            "handsOff": false,
+            "milestone": "M1",
+            "group": null,
+            "order": null,
+            "note": null,
+            "pullRequests": []
+        },
+        {
+            "key": "T-6",
+            "slice": "EPIC",
+            "title": "Native execution",
+            "url": "https://linear.app/example/issue/T-6",
+            "status": "Backlog",
+            "state": "ready",
+            "assignee": null,
+            "labels": [
+                "claude"
+            ],
+            "parent": null,
+            "related": [],
+            "blockedBy": [],
+            "blocks": [],
+            "after": [],
+            "before": [],
+            "openBlockers": [],
+            "openAfter": [],
+            "offMapBlockers": [],
+            "unblocks": [],
+            "handsOff": false,
+            "milestone": null,
+            "group": null,
+            "order": null,
+            "note": null,
+            "pullRequests": []
+        },
+        {
+            "key": "T-7",
+            "slice": "RUST-07",
+            "title": "Acceptance run",
+            "url": "https://linear.app/example/issue/T-7",
+            "status": "Backlog",
+            "state": "blocked",
+            "assignee": null,
+            "labels": [],
+            "parent": "T-6",
+            "related": [],
+            "blockedBy": [
+                "T-3"
+            ],
+            "blocks": [],
+            "after": [],
+            "before": [],
+            "openBlockers": [
+                "T-3"
+            ],
+            "openAfter": [],
+            "offMapBlockers": [],
+            "unblocks": [],
+            "handsOff": false,
+            "milestone": "M1",
+            "group": null,
+            "order": null,
+            "note": null,
+            "pullRequests": []
+        }
+    ],
+    "edges": [
+        {
+            "from": "T-1",
+            "to": "T-2",
+            "kind": "blocks",
+            "open": false,
+            "critical": false
+        },
+        {
+            "from": "T-2",
+            "to": "T-3",
+            "kind": "blocks",
+            "open": true,
+            "critical": true
+        },
+        {
+            "from": "T-3",
+            "to": "T-7",
+            "kind": "blocks",
+            "open": true,
+            "critical": true
+        },
+        {
+            "from": "T-2",
+            "to": "T-5",
+            "kind": "soft",
+            "open": true,
+            "critical": false
+        }
+    ],
+    "counts": {
+        "ready": 1,
+        "in_progress": 1,
+        "waiting": 1,
+        "blocked": 3,
+        "done": 1
+    },
+    "critical": [
+        "T-2",
+        "T-3",
+        "T-7"
+    ],
+    "milestones": [
+        {
+            "id": "M0",
+            "name": "Foundation",
+            "summary": "Workspace and contract.",
+            "tickets": [
+                "T-1",
+                "T-2"
+            ]
+        },
+        {
+            "id": "M1",
+            "name": "Vertical slice",
+            "summary": "One task end to end.",
+            "tickets": [
+                "T-3",
+                "T-5",
+                "T-7",
+                "T-2"
+            ]
+        }
+    ],
+    "acceptance": [
+        {
+            "criterion": "Standalone execution",
+            "tickets": [
+                "T-2",
+                "T-3"
+            ],
+            "evidence": "Evidence bundle."
+        }
+    ]
+}
