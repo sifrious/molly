@@ -178,7 +178,7 @@ fn an_option_with_a_value_needs_one() {
         ("cargo clippy -j -- -D warnings", "-j <number>"),
         ("cargo clippy -- -D", "-D <lint>"),
         ("cargo clippy -- -D -A", "-D <lint>"),
-        ("cargo clippy -- -D @lints.txt", "-D <lint>"),
+        ("cargo clippy -- -D @lints", "-D <lint>"),
         ("cargo clippy -- -D warnings -D --", "-D <lint>"),
         ("cargo clippy -- -D a=b", "-D <lint>"),
     ] {
