@@ -1,11 +1,12 @@
 //! What the dashboard shows about the runs on this machine, read from each run's journal,
-//! its frozen task and workflow, and its evidence bundle. A run with a damaged journal
-//! is shown as `journal_corrupt` rather than hidden.
+//! its frozen task and workflow, and its evidence bundle. A file that is there and cannot be read
+//! is named, and a run whose journal cannot be read is shown with a status that says so, rather than hidden.
 //!
 //! Nothing is invented from agent messages, and nothing is written. The values still hold
 //! local paths and whatever a command printed: the dashboard scrubs them before it shows
 //! them.
 
+use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use molly_run::{Workflow, events, journal, legacy, load_workflow, view};
@@ -15,9 +16,8 @@ use crate::dashboard::Sources;
 
 mod files;
 
-fn read_json(path: &Path) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
-}
+/// The files that hold the record of a run; only an old run has the second one.
+const RECORD: [&str; 2] = ["journal.jsonl", "checkpoints.jsonl"];
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -25,12 +25,6 @@ fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-}
-
-fn task_title(dir: &Path) -> String {
-    read_json(&dir.join("task.json"))
-        .and_then(|task| task["title"].as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 /// A real directory, not a symlink. `is_dir` follows links; this does not.
@@ -43,7 +37,7 @@ fn real_run_dir(path: PathBuf) -> Option<PathBuf> {
     }
 }
 
-/// The run directory whose listing name is exactly `id`.
+/// The directory of a run, or of its evidence, whose listing name is exactly `id`.
 ///
 /// The comparison uses the directory entry's name, not `join`, so a request
 /// for `upper` cannot open a directory named `UPPER` on a case-insensitive
@@ -61,23 +55,22 @@ fn resolve_run_dir(root: &Path, id: &str) -> Option<PathBuf> {
     None
 }
 
-/// One run's journal entries, event timeline, workflow and damage flag.
-/// `damaged` means the journal could not be trusted, so `entries` and
-/// `timeline` are empty.
+/// What the directory of a run holds.
 struct Run {
     entries: Vec<Value>,
     timeline: Vec<Value>,
     workflow: Option<Workflow>,
-    damaged: bool,
+    /// The task, null when there is none.
+    task: Value,
+    /// The status of a run whose record could not be read. Such a run has no entries and no timeline.
+    unread: Option<&'static str>,
+    /// The files that are there and could not be read.
+    unreadable: Vec<Value>,
 }
 
 impl Run {
     fn status(&self) -> &'static str {
-        if self.damaged {
-            "journal_corrupt"
-        } else {
-            view::status(&self.entries)
-        }
+        self.unread.unwrap_or_else(|| view::status(&self.entries))
     }
 }
 
@@ -96,29 +89,62 @@ fn read_run(
     Ok((entries, timeline))
 }
 
-/// Load a run from its journal, falling back to the legacy record for old runs.
-///
-/// Returns `None` when the run cannot be read or has nothing in it, and a
-/// damaged run (with no entries) so the dashboard can show the corruption.
+/// Why a run's journal could not be read: `journal_corrupt`, `journal_too_large`,
+/// or `journal_unreadable`.
+fn unread_status(reason: ErrorKind) -> &'static str {
+    match reason {
+        ErrorKind::InvalidData => "journal_corrupt",
+        ErrorKind::FileTooLarge => "journal_too_large",
+        _ => "journal_unreadable",
+    }
+}
+
+/// The record of a run when its files may be read, or the file that gave no record and why.
+fn read_record(
+    dir: &Path,
+    id: &str,
+    workflow: Option<&Workflow>,
+    pack: Option<&Value>,
+) -> Result<(Vec<Value>, Vec<Value>), (PathBuf, Error)> {
+    for name in RECORD {
+        let path = dir.join(name);
+        match files::check(&path, files::JOURNAL_LIMIT) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err((path, error)),
+        }
+    }
+    read_run(dir, id, workflow, pack)
+        .map_err(|error| (dir.join(RECORD[0]), error))
+}
+
+/// Gives `None` when there is no record or nothing in it; a record that is there and
+/// cannot be read gives a run without entries, named in `unreadable`.
 fn load(dir: &Path, id: &str, pack: Option<&Value>) -> Option<Run> {
-    let workflow = std::fs::read(dir.join("workflow.yaml"))
-        .ok()
-        .and_then(|bytes| load_workflow(&bytes).ok());
-    match read_run(dir, id, workflow.as_ref(), pack) {
-        Ok((entries, _)) if entries.is_empty() => None,
+    let mut unreadable = Vec::new();
+    let workflow = files::take(&dir.join("workflow.yaml"), |bytes| load_workflow(bytes).ok(), &mut unreadable);
+    let task = files::take(&dir.join("task.json"), files::object, &mut unreadable).unwrap_or(Value::Null);
+    match read_record(dir, id, workflow.as_ref(), pack) {
+        Ok((entries, timeline)) if entries.is_empty() => None,
         Ok((entries, timeline)) => Some(Run {
             entries,
             timeline,
             workflow,
-            damaged: false,
+            task,
+            unread: None,
+            unreadable,
         }),
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Some(Run {
-            entries: Vec::new(),
-            timeline: Vec::new(),
-            workflow,
-            damaged: true,
-        }),
-        Err(_) => None,
+        Err((path, error)) => {
+            unreadable.push(files::note(&path, &error)?);
+            Some(Run {
+                entries: Vec::new(),
+                timeline: Vec::new(),
+                workflow,
+                task,
+                unread: Some(unread_status(error.kind())),
+                unreadable,
+            })
+        }
     }
 }
 
@@ -144,13 +170,14 @@ pub fn list_runs(sources: &Sources) -> Vec<Value> {
             let updated_at_ms = run.entries.last().and_then(|entry| entry["at_ms"].as_u64());
             Some(json!({
                 "run_id": id,
-                "title": task_title(&dir),
+                "title": run.task["title"].as_str().unwrap_or_default(),
                 "status": run.status(),
                 "concluded": !result.is_null(),
                 "verdict": result["verdict"],
                 "attempts": result["attempts"],
                 "created_at_ms": created_at_ms,
                 "updated_at_ms": updated_at_ms,
+                "unreadable": run.unreadable,
             }))
         })
         .collect();
@@ -194,10 +221,17 @@ fn diff_stats(diff: &str) -> Value {
 #[must_use]
 pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
     let dir = resolve_run_dir(&sources.state, id)?;
-    let evidence_dir = sources.evidence.join(id);
-    let pack = read_json(&evidence_dir.join("pack.json"));
-    let run = load(&dir, id, pack.as_ref())?;
-    let task = read_json(&dir.join("task.json")).unwrap_or(Value::Null);
+    let mut unreadable = Vec::new();
+    let evidence = resolve_run_dir(&sources.evidence, id);
+    let pack = evidence.as_ref().and_then(|dir| {
+        files::take(&dir.join("pack.json"), files::object, &mut unreadable)
+    });
+    let evidence_files = evidence.as_ref().and_then(|dir| {
+        files::take(&dir.join("bundle.sha256"), files::manifest, &mut unreadable)
+    }).unwrap_or_default();
+    let mut run = load(&dir, id, pack.as_ref())?;
+    run.unreadable.extend(unreadable);
+    let task = &run.task;
     let result = view::conclusion(&run.entries).unwrap_or(Value::Null);
     let event = |name: &str| {
         run.timeline
@@ -276,13 +310,6 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
         })
         .collect();
 
-    let evidence_files: Vec<Value> = std::fs::read_to_string(evidence_dir.join("bundle.sha256"))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| line.split_once("  "))
-        .map(|(sha, file)| json!({"file": file, "sha256": sha}))
-        .collect();
-
     let view = json!({
         "run_id": id,
         "status": run.status(),
@@ -319,7 +346,8 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
             "patch_and_verdict": verifications,
         },
         "timeline": timeline,
-        "evidence": {"dir": format!("<evidence>/{id}"), "present": evidence_dir.is_dir(), "files": evidence_files},
+        "evidence": {"dir": format!("<evidence>/{id}"), "present": evidence.is_some(), "files": evidence_files},
+        "unreadable": run.unreadable,
     });
 
     Some(view)
@@ -348,8 +376,8 @@ pub fn shortened(mut view: Value) -> Value {
 pub fn changed_patch(sources: &Sources, id: &str) -> Option<String> {
     let dir = resolve_run_dir(&sources.state, id)?;
     let dir = std::path::absolute(&dir).unwrap_or(dir);
-    let run = load(&dir, id, None)?;
-    let receipts = view::receipts(&run.entries);
+    let (entries, _) = read_run(&dir, id, None, None).ok()?;
+    let receipts = view::receipts(&entries);
     let (name, receipt) = receipts
         .into_iter()
         .rfind(|(name, _)| name.starts_with("verify-"))?;
