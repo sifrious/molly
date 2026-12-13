@@ -2,6 +2,8 @@
 //! binary, a scripted fake Ollama and a fake Linear. Nothing here touches the network.
 #![allow(dead_code)]
 
+pub mod reworded;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};

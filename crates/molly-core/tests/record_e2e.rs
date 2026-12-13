@@ -13,7 +13,7 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use support::{
     FIXED, Reply, Run, WRONG, fake_linear, fake_linear_holding_the_conclusion, fake_ollama, kill_9,
-    wait_until,
+    reworded, wait_until,
 };
 
 const TOKEN: &str = "lin_api_TESTTOKEN0123456789abcdef";
@@ -335,11 +335,12 @@ fn a_concluded_old_run_replays_and_shows_as_before() {
         let (code, replay) = run.once();
         assert_eq!(code, 0, "{replay}");
         assert_eq!(replay, recorded(&run, "replay"));
-        let shown: Value = serde_json::from_slice(
-            &std::fs::read(old_layout().join(format!("output/{run_id}.show.json")))
-                .expect("recorded"),
-        )
-        .expect("json");
+        let path = old_layout().join(format!("output/{run_id}.show.json"));
+        let mut shown = std::fs::read_to_string(path).expect("recorded");
+        if run_id == "old-interrupted" {
+            shown = reworded::note(&shown);
+        }
+        let shown: Value = serde_json::from_str(&shown).expect("json");
         assert_eq!(run.view(), shown);
         assert_eq!(contents(&run.root), before, "{run_id}: nothing was changed");
         assert_eq!(model.hits(), 0);

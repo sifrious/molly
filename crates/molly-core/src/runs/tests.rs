@@ -1,3 +1,6 @@
+#[path = "../../tests/support/reworded.rs"]
+mod reworded;
+
 use molly_run::command::Command;
 use molly_run::entry;
 use molly_verify::sha256_hex;
@@ -75,7 +78,12 @@ fn an_old_run_still_gives_the_same_view() {
         evidence: root.join("evidence"),
     };
     for run in ["old-repaired", "old-interrupted"] {
-        let shown = read_json(&root.join(format!("output/{run}.show.json"))).expect("recorded");
+        let path = root.join(format!("output/{run}.show.json"));
+        let mut shown = std::fs::read_to_string(path).expect("recorded");
+        if run == "old-interrupted" {
+            shown = reworded::note(&shown);
+        }
+        let shown: Value = serde_json::from_str(&shown).expect("json");
         let view = run_view(&sources, run).expect("view");
         for (stage, value) in shown["stages"].as_object().expect("object") {
             for (field, value) in value.as_object().into_iter().flatten() {

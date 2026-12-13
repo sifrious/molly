@@ -1,6 +1,8 @@
 //! A run's status, result and receipts are read from its journal entries alone. The
 //! entries below are literal, so each test shows exactly what a conclusion rests on.
 
+mod reworded;
+
 use molly_run::command::Command;
 use molly_run::view;
 use serde_json::{Value, json};
@@ -277,7 +279,7 @@ fn a_lost_request_was_still_sent_and_counts_as_not_run() {
             "outcome": "interrupted",
             "verdict": "NOT_RUN",
             "epoch": 1,
-            "note": "Sent before the holder was killed; the reply was lost, so the request is sent again.",
+            "note": reworded::NOTE,
         })
     );
 }

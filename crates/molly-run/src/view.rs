@@ -273,6 +273,6 @@ pub fn lost_request(entry: &Value) -> Value {
         "outcome": "interrupted",
         "verdict": "NOT_RUN",
         "epoch": entry["lost_epoch"].as_u64().unwrap_or(0),
-        "note": "Sent before the holder was killed; the reply was lost, so the request is sent again.",
+        "note": "Sent before the holder was killed, so the reply was lost.",
     })
 }
