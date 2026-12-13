@@ -72,6 +72,10 @@ A ticket's state comes from those files:
 - **Waiting** means nothing in Linear blocks the ticket, but the curated order puts it after a ticket that is not done.
 - **Ready** means neither applies.
 
+A blocking relation counts when either of its two tickets has it in the snapshot. A ticket is hands-off when its group in the curated order has `"handsOff": true`. The label `claude` alone does not mark it.
+
+`TicketGraph::from()` in `src/Tickets/TicketGraph.php` works all of this out from the two files. The pages and `docs/rust/ticket-graph.md` show its result, so they agree.
+
 The critical path is the longest chain of tickets that are not done, following Linear blocks and the curated order.
 
 ### Upcoming tickets
@@ -91,7 +95,7 @@ A ticket appears when it is open and none of its children are open. It is listed
 
 Next up lists the first eight ready tickets by priority, then by how many open tickets each one unblocks.
 
-These pages are React with Inertia. The package ships the built files in `resources/dist`, including the Playfair Display and IBM Plex Mono fonts, and serves them from `/molly/assets`. The host application does not need Node, Vite or its own Inertia setup. To change the pages, run `npm install` and `npm run build` in the package. The font licenses are in `resources/fonts`.
+These pages are React with Inertia. The package ships the built files in `resources/dist`, including the Playfair Display and IBM Plex Mono fonts, and serves them from `/molly/assets`. The host application does not need Node, Vite or its own Inertia setup. Molly serves these files itself because files published to `public/` would skip the local-only check. To change the pages, run `npm ci` and `npm run build` in the package and commit `resources/dist` with the change. [A push checks the built files](contributing.md#built-page-files). The font licenses are in `resources/fonts`.
 
 ## Readiness
 
