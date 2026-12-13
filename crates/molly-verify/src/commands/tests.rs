@@ -136,7 +136,7 @@ fn the_report_of_a_run_decides_and_not_its_exit_code() {
         blocker(&repository, "outcome() { echo failure; }\n"),
         (
             Outcome::Fail,
-            "command_failed: vendor/bin/pest tests (exit 1)".to_owned()
+            "command_failed: vendor/bin/pest tests (exit 1); failing tests: A: one (failure), A: two (failure), B: one (failure)".to_owned()
         )
     );
 }

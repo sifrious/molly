@@ -53,7 +53,7 @@ pub(crate) fn classify(
         ));
     }
     if record["exit_code"].as_i64() != Some(0) {
-        return Finding::Blocked(failed(&name, record));
+        return Finding::Blocked(failed(&name, record, expected));
     }
     if command.kind == Kind::Gate {
         return Finding::GatePassed;
@@ -61,16 +61,20 @@ pub(crate) fn classify(
     confirm(&name, stdout, expected)
 }
 
-fn failed(name: &str, record: &Value) -> String {
+/// The blocker about a command that did not exit 0, with the tests that failed.
+fn failed(name: &str, record: &Value, expected: &Expected<'_>) -> String {
     let exit = match record["exit_code"].as_i64() {
         Some(exit) => exit.to_string(),
         None => "none".to_owned(),
     };
     let mut message = format!("command_failed: {name} (exit {exit})");
-    let failing = failing_tests(record["stdout_tail"].as_str().unwrap_or_default());
-    if !failing.is_empty() {
+    let names = match expected {
+        Expected::Cases(_, Ok(cases)) => crate::cases::failing(cases),
+        _ => failing_tests(record["stdout_tail"].as_str().unwrap_or_default()).join(", "),
+    };
+    if !names.is_empty() {
         message.push_str("; failing tests: ");
-        message.push_str(&failing.join(", "));
+        message.push_str(&names);
     }
     message
 }

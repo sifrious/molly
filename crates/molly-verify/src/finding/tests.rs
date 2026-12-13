@@ -220,9 +220,26 @@ fn a_run_of_php_tests_is_confirmed_by_its_report() {
     );
 }
 
-/// A report about passed tests does not help a command that failed.
+/// A report about passed tests does not help a command that failed. A report about failed ones
+/// says which.
 #[test]
-fn a_run_of_php_tests_that_failed_is_blocked_before_its_report_is_read() {
+fn a_run_of_php_tests_that_failed_is_blocked_and_names_the_failing_tests() {
+    let mut failed = passed(&["A", "B"]);
+    if let Ok(cases) = &mut failed {
+        cases[1].problem = Some("failure".to_owned());
+    }
+    assert_eq!(
+        classify(
+            &command("vendor/bin/pest tests"),
+            &ended(Some(1), "test x ... FAILED\n"),
+            b"",
+            &Expected::Cases(&classes(&[("A", 1)]), failed)
+        ),
+        Finding::Blocked(
+            "command_failed: vendor/bin/pest tests (exit 1); failing tests: B: it works (failure)"
+                .to_owned()
+        )
+    );
     for report in [passed(&["A"]), Err("it is empty".to_owned())] {
         assert_eq!(
             classify(
