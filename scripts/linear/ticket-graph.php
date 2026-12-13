@@ -332,7 +332,7 @@ function render(array $snapshot, array $config): string
         }
     }
     foreach ($graph['tickets'] as $ticket) {
-        if (isset($tickets[$ticket['parent']])) {
+        if ($ticket['parent'] !== null && isset($tickets[$ticket['parent']])) {
             $lines[] = '  '.$id($ticket['parent']).' -.-> '.$id($ticket['key']);
         }
     }
