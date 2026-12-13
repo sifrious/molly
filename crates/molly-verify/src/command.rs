@@ -201,8 +201,8 @@ pub(crate) fn run_command(
     (record, stdout)
 }
 
-/// The end of an output, at most 4,000 bytes.
-/// The text has to be clean already: half of a secret that lies across the cut looks like nothing that anybody would replace.
+/// The end of an output, at most 4,000 bytes. The text has to be clean already: half of a
+/// secret that lies across the cut looks like nothing that anybody would replace.
 fn tail(text: &str) -> &str {
     let mut start = text.len().saturating_sub(4000);
     while !text.is_char_boundary(start) {
