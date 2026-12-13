@@ -131,6 +131,37 @@ pub fn status(entries: &[Value]) -> &'static str {
     }
 }
 
+/// The first model request of an epoch before `epoch` that has no reply and no
+/// `interrupted` entry, with the epoch that sent it.
+#[must_use]
+pub fn unanswered(entries: &[Value], epoch: u64) -> Option<(Command, u64)> {
+    entries.iter().enumerate().find_map(|(index, entry)| {
+        if entry["phase"].as_str() != Some("intent") {
+            return None;
+        }
+        let command = Command::parse(entry)?;
+        let Command::ModelRequest { .. } = &command else {
+            return None;
+        };
+        let intent_epoch = entry["epoch"].as_u64()?;
+        if intent_epoch >= epoch {
+            return None;
+        }
+        let settled = entries[index + 1..].iter().any(|later| {
+            Command::parse(later).as_ref() == Some(&command)
+                && match later["phase"].as_str() {
+                    Some("result") => true,
+                    Some("interrupted") => later["lost_epoch"].as_u64() == Some(intent_epoch),
+                    _ => false,
+                }
+        });
+        if settled {
+            return None;
+        }
+        Some((command, intent_epoch))
+    })
+}
+
 /// The epochs before `epoch` that sent `command` and never settled it, in
 /// journal order.
 #[must_use]
