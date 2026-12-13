@@ -8,8 +8,8 @@ use std::path::Path;
 /// A journal has every reply and every diff of a run, and nothing limits a reply.
 pub const JOURNAL_LIMIT: u64 = 4 * 1024 * 1024;
 
-/// Molly writes the other files small: the context of the model limits the largest one, the pack.
-const FILE_LIMIT: u64 = 1024 * 1024;
+/// Molly writes the others small. With every file at its limit, eight requests take under 512 MB.
+const FILE_LIMIT: u64 = 512 * 1024;
 
 /// Whether a file of this kind and size is read.
 fn allowed(regular: bool, bytes: u64, limit: u64) -> Result<()> {

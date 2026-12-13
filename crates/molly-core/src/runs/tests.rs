@@ -413,8 +413,8 @@ fn a_file_that_cannot_be_read_is_named() {
             std::fs::write(&path, damaged).expect("damage");
             expect("it cannot be parsed");
         }
-        stretch(&path, 1024 * 1024 + 1);
-        expect("too large: 1048577 bytes, the limit is 1048576");
+        stretch(&path, 512 * 1024 + 1);
+        expect("too large: 524289 bytes, the limit is 524288");
         std::fs::remove_file(&path).expect("remove");
         std::os::unix::fs::symlink(&outside, &path).expect("link");
         expect("not a regular file");

@@ -91,7 +91,7 @@ fn a_file_is_taken_or_named_with_the_reason() {
         "cut off"
     );
 
-    let full = format!("{{}}{}", " ".repeat(1024 * 1024 - 2));
+    let full = format!("{{}}{}", " ".repeat(512 * 1024 - 2));
     std::fs::write(&path, &full).expect("write");
     assert_eq!(take_it(), (Some(json!({})), Vec::new()), "at the limit");
     std::fs::write(&path, full + " ").expect("write");
@@ -99,7 +99,7 @@ fn a_file_is_taken_or_named_with_the_reason() {
         take_it(),
         (
             None,
-            why(&path, "too large: 1048577 bytes, the limit is 1048576")
+            why(&path, "too large: 524289 bytes, the limit is 524288")
         ),
         "over the limit"
     );
