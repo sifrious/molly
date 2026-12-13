@@ -342,7 +342,10 @@ pub(crate) fn protected_changes(
         }
 
         checked += 1;
-        let base = git_bytes(request.repo, &["show", &format!("{}:{path}", request.frozen_base)]);
+        let base = git_bytes(
+            request.repo,
+            &["show", &format!("{}:{path}", request.frozen_base)],
+        );
         let current = std::fs::symlink_metadata(workspace.join(path))
             .ok()
             .filter(|meta| meta.file_type().is_file())
