@@ -31,3 +31,32 @@ fn build_control_files_are_recognized_at_any_depth() {
     }
     assert!(!is_build_control("src/lib.rs"));
 }
+
+/// rustfmt and clippy read these files from the folder of a source file and from every
+/// folder above it, so a candidate could turn a gate off with one.
+#[test]
+fn the_settings_of_rustfmt_and_clippy_are_refused_even_when_authorized() {
+    for path in [
+        "rustfmt.toml",
+        ".rustfmt.toml",
+        "clippy.toml",
+        ".clippy.toml",
+        "crates/x/rustfmt.toml",
+        "crates/x/src/.clippy.toml",
+        "RustFmt.toml",
+    ] {
+        let task = Task {
+            id: "t".to_owned(),
+            authorized_files: vec![path.to_owned()],
+            protected: Vec::new(),
+            verification: Vec::new(),
+        };
+        assert_eq!(
+            path_blockers(&[path.to_owned()], &task),
+            [format!("build_control_path: {path}")]
+        );
+    }
+    for path in ["src/rustfmt.rs", "clippy.toml.md", "docs/clippy.md"] {
+        assert!(!is_build_control(path), "{path}");
+    }
+}
