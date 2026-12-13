@@ -80,26 +80,10 @@ fn kill_group(pid: u32) {
         .status();
 }
 
-/// Run a command in `workspace`, with `added` between the program and the words of the task.
-/// What it needs besides the workspace is in `scratch`. Gives the record and the whole stdout.
-pub(crate) fn run_command(
-    workspace: &Path,
-    scratch: &Path,
-    command: &VerificationCommand,
-    _added: &[String],
-    scrub: &Scrubber,
-) -> (Value, Vec<u8>) {
-    let Some((program, args)) = command.cmd.split_first() else {
-        return (
-            json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": "empty command"}),
-            Vec::new(),
-        );
-    };
-
-    let started = Instant::now();
+/// The process of a command, with a cleared environment. It is not started yet.
+fn process(workspace: &Path, scratch: &Path, program: &str, home: Option<&Path>) -> Command {
     let mut builder = Command::new(program);
     builder
-        .args(args)
         .current_dir(workspace)
         .env_clear()
         .stdin(Stdio::null())
@@ -110,6 +94,9 @@ pub(crate) fn run_command(
             builder.env(name, value);
         }
     }
+    if let Some(home) = home {
+        builder.env("HOME", home);
+    }
     builder
         .env("CARGO_TARGET_DIR", scratch.join("target"))
         .env("CARGO_TERM_COLOR", "never")
@@ -119,6 +106,31 @@ pub(crate) fn run_command(
         use std::os::unix::process::CommandExt as _;
         builder.process_group(0);
     }
+    builder
+}
+
+/// Run a command in `workspace`, with `added` between the program and the words of the task.
+/// What it needs besides the workspace is in `scratch`. Gives the record and the whole stdout.
+pub(crate) fn run_command(
+    workspace: &Path,
+    scratch: &Path,
+    command: &VerificationCommand,
+    added: &[String],
+    scrub: &Scrubber,
+) -> (Value, Vec<u8>) {
+    let Some((program, args)) = command.cmd.split_first() else {
+        return (
+            json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": "empty command"}),
+            Vec::new(),
+        );
+    };
+
+    let is_vendor = crate::runner::needs_vendor(&command.cmd);
+    let home_dir = is_vendor.then_some(scratch.join("home"));
+
+    let started = Instant::now();
+    let mut builder = process(workspace, scratch, program, home_dir.as_deref());
+    builder.args(added.iter().chain(args.iter()).map(|word| word.as_str()));
 
     let mut child = match builder.spawn() {
         Ok(child) => child,
@@ -188,19 +200,34 @@ pub(crate) fn run_command(
     }
     let escaped = open > 0;
 
-    let record = json!({
+    let env = if is_vendor {
+        "cleared; allowlist PATH USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus HOME (an empty directory) CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE"
+    } else {
+        "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE"
+    };
+
+    let mut record = json!({
         "cmd": command.cmd,
         "cwd": "<verifier workspace at frozen base + candidate diff>",
         "exit_code": status.and_then(|status| status.code()),
         "timed_out": timed_out,
         "escaped_group": escaped,
         "duration_ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        "env": "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE",
+        "env": env,
         "stdout_sha256": sha256_hex(&stdout),
         "stderr_sha256": sha256_hex(&stderr),
         "stdout_tail": tail(&scrub.clean(&stdout)),
         "stderr_tail": tail(&scrub.clean(&stderr)),
     });
+
+    if !added.is_empty() {
+        record["added"] = json!(
+            added
+                .iter()
+                .map(|word| scrub.clean(word.as_bytes()))
+                .collect::<Vec<_>>()
+        );
+    }
 
     (record, stdout)
 }
