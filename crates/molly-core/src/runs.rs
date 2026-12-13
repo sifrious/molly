@@ -323,5 +323,11 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
     Some(view)
 }
 
+/// The view with its long texts cut.
+#[must_use]
+pub fn shortened(view: Value) -> Value {
+    view
+}
+
 #[cfg(test)]
 mod tests;

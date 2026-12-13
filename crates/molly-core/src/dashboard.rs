@@ -128,7 +128,8 @@ impl Scrubber {
 /// One run's stages, timeline and evidence, scrubbed. `None` when the run does not exist.
 #[must_use]
 pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
-    runs::run_view(sources, id).map(|view| Scrubber::new(sources).value(&view))
+    let view = runs::run_view(sources, id)?;
+    Some(runs::shortened(Scrubber::new(sources).value(&view)))
 }
 
 fn escape(text: &str) -> String {
