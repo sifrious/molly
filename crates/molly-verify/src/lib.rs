@@ -23,6 +23,8 @@ mod outcome;
 mod runner;
 mod scope;
 mod task;
+#[cfg(test)]
+mod xml;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
