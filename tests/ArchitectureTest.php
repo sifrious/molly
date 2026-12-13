@@ -187,7 +187,6 @@ it('encodes JSON in console code only for writeJson and for output that is not a
     expect($encoding)->toBe([
         'src/Console/MollyChatCommand.php' => 1, // the --mcp-config argument Amp receives
         'src/Console/MollyCheckCommand.php' => 1, // the check envelope, written to a file
-        'src/Console/MollyInspectCommand.php' => 1, // a note for people without --json
         'src/Console/MollyPreflightCommand.php' => 2, // values in the table for people without --json
         'src/Console/MollySeamCommand.php' => 1, // a note for people without --json
         'src/Console/MollySettingsCommand.php' => 1, // a note for people without --json

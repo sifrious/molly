@@ -443,3 +443,13 @@ it('keeps conversation messages ordered with provenance', function (): void {
         ->and($conversation->messages[0]['sequence'])->toBe(0)
         ->and($conversation->messages[1]['sequence'])->toBe(1);
 });
+
+it('prints the same document with and without --json, without it one value on each line', function (Closure $look): void {
+    $run = runWithoutConversation(['summary' => 'Return <info>Hello</info> from `<?php echo "a\b";`, <fg=red>not  Hi</>... '.str_repeat('A long line. ', 400)]);
+    Artisan::call('molly:inspect', [...$look($run), '--json' => true]);
+    $document = json_decode($json = Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($json)->toBe(json_encode($document, JSON_UNESCAPED_SLASHES)."\n")
+        ->and(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and(Artisan::output())->toBe(json_encode($document, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
+})->with('ways to look at a run');

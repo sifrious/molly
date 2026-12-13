@@ -9,8 +9,6 @@ use Sifrious\Molly\Actions\ListConversations;
 use Sifrious\Molly\Actions\ShowConversation;
 use Throwable;
 
-use function Laravel\Prompts\note;
-
 class MollyInspectCommand extends Command
 {
     use ReportsFailures;
@@ -61,11 +59,7 @@ class MollyInspectCommand extends Command
                 }
             }
 
-            if ($this->option('json')) {
-                $this->writeJson($payload);
-            } else {
-                note(json_encode($payload, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-            }
+            $this->writeJson($payload, $this->option('json') ? 0 : JSON_PRETTY_PRINT);
 
             return self::SUCCESS;
         } catch (Throwable $exception) {
