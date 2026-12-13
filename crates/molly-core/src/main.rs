@@ -98,7 +98,7 @@ fn line_count(args: &[&str]) -> Result<String, Failure> {
     Ok(molly_complexity::count_lines(&contents, profile).to_json())
 }
 
-/// the flag that was typed, without a value after `=`.
+/// The flag that was typed, without a value after `=`. That value can have a password in it.
 fn name_of(arg: &str) -> &str {
     arg.split('=').next().unwrap_or(arg)
 }
@@ -109,11 +109,17 @@ fn flags<'a>(args: &[&'a str], allowed: &[&str]) -> Result<Vec<(&'a str, &'a str
 
     for pair in args.chunks(2) {
         let [name, value] = pair else {
-            return Err(Failure::Usage(format!("{} needs a value.", name_of(pair[0]))));
+            return Err(Failure::Usage(format!(
+                "{} needs a value.",
+                name_of(pair[0])
+            )));
         };
 
         if !allowed.contains(name) || pairs.iter().any(|(known, _)| known == name) {
-            return Err(Failure::Usage(format!("Unexpected flag {}.", name_of(name))));
+            return Err(Failure::Usage(format!(
+                "Unexpected flag {}.",
+                name_of(name)
+            )));
         }
 
         pairs.push((*name, *value));
