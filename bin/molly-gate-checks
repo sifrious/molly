@@ -4,6 +4,7 @@
     molly-gate-checks refs     [--message-file FILE | --range A..B | --text-file FILE]
     molly-gate-checks codename [--message-file FILE | --range A..B]
     molly-gate-checks tests    [--range A..B]
+    molly-gate-checks ui       [--range A..B]
 
 refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or Resolves
           before a MME ticket id. Write "Refs MME-1234". A final slice may be allowed by
@@ -17,17 +18,25 @@ codename  Rule 1. Fails when a private codename appears, ASCII case-insensitivel
 tests     Rule 4. Prints REVIEW REQUIRED when production code under crates/*/src or src/
           changed and no test changed. It always exits 0: it cannot judge whether the
           tests cover edges, boundaries or negative cases. It never stays silent.
+ui        Fails when resources/dist is not what npm run build makes from the page sources of
+          the last commit in the range. It builds that commit in a temporary folder, and only
+          when a page file changed in the range. It fails when node_modules is missing, when
+          node_modules is not what package-lock.json of that commit asks for, and when the
+          build fails.
 
 Every finding prints file:line, the rule id and the review comment that motivated it.
 Nothing here uses the network.
 """
 import argparse
+import contextlib
 import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SOURCES = {
@@ -46,11 +55,13 @@ BARE_CLOSING = re.compile(rf'^\s*(?P<verb>{KEYWORD})\s*[:.!]?\s*$', re.IGNORECAS
 PRODUCTION = re.compile(r'^(crates/[^/]+/src/.+\.rs|src/.+\.php)$')
 TEST_PATH = re.compile(r'^(tests/.+|crates/[^/]+/tests/.+)$')
 RUST_TEST_LINE = re.compile(r'#\[(?:cfg\(test\)|test\b|[a-z_:]+::test\b)')
+PAGE_FILE = re.compile(r'^(resources/(js|css|fonts|dist)/.+|vite\.config\.js|package(-lock)?\.json)$')
+BUILT = 'resources/dist'
 
 
-def git(*args):
+def git(*args, text=True):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k in ('GIT_SSH_COMMAND',)}
-    result = subprocess.run(['git', *args], capture_output=True, text=True, env=env)
+    result = subprocess.run(['git', *args], capture_output=True, text=text, env=env)
     if result.returncode != 0:
         fail(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
@@ -229,6 +240,121 @@ def command_tests(args):
     return 0
 
 
+@contextlib.contextmanager
+def temporary_folder():
+    """A folder that is removed when this process ends, however it ends."""
+    folder = tempfile.mkdtemp(prefix='molly-ui-')
+    # Lefthook kills its jobs when a push is interrupted, so this process cannot always clean up.
+    # The shell runs in its own session and waits for the pipe, which closes when this process ends.
+    remover = subprocess.Popen(['sh', '-c', 'cat; rm -rf "$1"', 'sh', folder], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        yield Path(folder)
+    finally:
+        remover.stdin.close()
+        remover.wait()
+
+
+def export_pages(commit, folder):
+    """Write the page sources of a commit into a folder. Return its committed build, path to bytes."""
+    committed = {}
+    for name in git('ls-tree', '-r', '-z', '--name-only', '--full-tree', commit).split('\0'):
+        if not PAGE_FILE.match(name):
+            continue
+        data = git('cat-file', 'blob', f'{commit}:{name}', text=False)
+        if name.startswith(f'{BUILT}/'):
+            committed[name] = data
+        else:
+            target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    return committed
+
+
+def build_pages(folder, node_modules):
+    """Run npm run build in the folder. Return the files it made, path to bytes."""
+    # Vite writes the path of each font into the manifest, and a linked node_modules changes it.
+    shutil.copytree(node_modules, folder / 'node_modules', symlinks=True)
+    result = subprocess.run(
+        ['npm', 'run', 'build'],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        env={**os.environ, 'NODE_ENV': 'production', 'npm_config_update_notifier': 'false'},
+    )
+    built = {}
+    for path in (folder / BUILT).rglob('*'):
+        if path.is_file():
+            built[path.relative_to(folder).as_posix()] = path.read_bytes()
+    if result.returncode != 0 or not built:
+        fail(f'npm run build failed, so {BUILT} is not checked.\n{result.stdout}{result.stderr}')
+    return built
+
+
+def compare_packages(installed, locked):
+    """Return a line for each package that npm ci would change, from the package lists that npm writes."""
+    lines = []
+    for name in sorted(set(installed) | set(locked)):
+        if name == '':
+            continue
+        have = installed.get(name, {}).get('version')
+        want = locked.get(name, {}).get('version')
+        if have == want:
+            continue
+        if have is None and locked.get(name, {}).get('optional'):
+            # npm leaves out the optional packages that are for another system.
+            continue
+        lines.append(f"{name.removeprefix('node_modules/')}: {have or 'not'} installed, {want or 'not'} in package-lock.json")
+    return lines
+
+
+def compare_builds(committed, built):
+    """Return (path, what is wrong) for each file that is not the same in both."""
+    findings = []
+    for name in sorted(set(committed) | set(built)):
+        if name not in built:
+            findings.append((name, 'committed, but npm run build does not make it'))
+        elif name not in committed:
+            findings.append((name, 'made by npm run build, but not committed'))
+        elif committed[name] != built[name]:
+            findings.append((name, 'not the bytes that npm run build makes'))
+    return findings
+
+
+def command_ui(args):
+    base, head = split_range(args.range or 'origin/main..HEAD')
+    names = git('diff', '--name-only', '-z', '--no-renames', f'{base}...{head}').split('\0')
+    if not any(PAGE_FILE.match(name) for name in names):
+        print('molly-gate-checks ui: no page file changed. Nothing to build.')
+        return 0
+    node_modules = Path(git('rev-parse', '--show-toplevel').rstrip('\n')) / 'node_modules'
+    package_lock = node_modules / '.package-lock.json'
+    if not package_lock.is_file():
+        fail(f'a page file changed, and {BUILT} cannot be checked because node_modules is missing. Run npm ci, then push again.')
+    installed = json.loads(package_lock.read_text())['packages']
+    locked = json.loads(git('show', f'{head}:package-lock.json'))['packages']
+    lines = compare_packages(installed, locked)
+    if lines:
+        fail('a page file changed, and node_modules is not what package-lock.json asks for. Run npm ci, then push again.\n' + '\n'.join(lines))
+    with temporary_folder() as folder:
+        committed = export_pages(head, folder)
+        built = build_pages(folder, node_modules)
+    findings = compare_builds(committed, built)
+    for name, text in findings:
+        print(f'{hide_path()(name)}: {text}')
+    if findings:
+        node = subprocess.run(['node', '--version'], capture_output=True, text=True).stdout.strip()
+        npm = subprocess.run(['npm', '--version'], capture_output=True, text=True).stdout.strip()
+        print(
+            f'molly-gate-checks ui: {len(findings)} file(s) of {BUILT} are not what npm run build makes from {head} '
+            f'with node {node}, npm {npm}. Run npm ci and npm run build, and commit {BUILT}. '
+            f'If you did, compare these versions with the ones the committed files were built with.',
+            file=sys.stderr,
+        )
+        return 1
+    print(f'molly-gate-checks ui: {BUILT} is what npm run build makes from {head}, {len(built)} files.')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -241,8 +367,10 @@ def main():
     code.add_argument('--range')
     tests = sub.add_parser('tests')
     tests.add_argument('--range')
+    ui = sub.add_parser('ui')
+    ui.add_argument('--range')
     args = parser.parse_args()
-    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests}[args.command](args)
+    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests, 'ui': command_ui}[args.command](args)
 
 
 if __name__ == '__main__':

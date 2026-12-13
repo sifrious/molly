@@ -1,4 +1,4 @@
-"""Tests for bin/molly-gate-checks and the Semgrep rules (MME-9630).
+"""Tests for bin/molly-gate-checks and the Semgrep rules (MME-9630, MME-9696).
 
 Run: python3 -m unittest discover -s tests/Gates -p 'test_*.py'
 
@@ -7,8 +7,10 @@ The codename in these tests is a made-up word. The real list never enters this r
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -257,6 +259,208 @@ class TestPresenceTest(Workdir):
         result = run(['tests', '--range', 'main..HEAD'], cwd=repo)
         self.assertEqual(result.returncode, 0)
         self.assertIn('Nothing to review', result.stdout)
+
+
+# Stands for npm: it joins a page source, a font and a package into one file, as a build would, and
+# it writes into node_modules, as Vite does.
+NPM = """#!/bin/sh
+[ "$1" = --version ] && { echo 10.0.0; exit 0; }
+[ "$*" = 'run build' ] || { echo "unexpected npm $*" >&2; exit 64; }
+grep -q 'makes nothing' resources/js/app.jsx && exit 0
+mkdir -p resources/dist/.vite
+: > node_modules/.cache
+cat resources/js/app.jsx resources/fonts/font.bin node_modules/dep/index.js > resources/dist/app.js
+echo '{}' > resources/dist/.vite/manifest.json
+grep -q 'wait here' resources/js/app.jsx && { pwd > "$STARTED"; sleep 60; }
+grep -q 'syntax error' resources/js/app.jsx && { echo 'app.jsx: cannot parse' >&2; exit 1; }
+[ "$NODE_ENV" = production ]
+"""
+FONT = b'\x00\xff\r\nfont\r'
+
+
+class PageBuildTest(Workdir):
+    """molly-gate-checks ui, with a small script in place of npm."""
+
+    def setUp(self):
+        super().setUp()
+        self.tools = self.tmp / 'tools'
+        self.folders = self.tmp / 'folders'
+        self.tools.mkdir()
+        self.folders.mkdir()
+        for name, text in {'npm': NPM, 'node': '#!/bin/sh\necho v22.0.0\n'}.items():
+            (self.tools / name).write_text(text)
+            (self.tools / name).chmod(0o755)
+        self.repo_dir = self.repo()
+        self.git(self.repo_dir, 'checkout', '-q', 'main')
+        self.commit(self.repo_dir, {'.gitignore': 'node_modules/\n', 'package.json': '{}', 'package-lock.json': self.lock(), **self.pages('one')})
+        self.git(self.repo_dir, 'checkout', '-q', '-B', 'topic')
+        modules = self.repo_dir / 'node_modules'
+        (modules / 'dep').mkdir(parents=True)
+        (modules / 'dep/index.js').write_text('dep 1\n')
+        (modules / '.package-lock.json').write_text(self.lock())
+
+    def lock(self, dep='1.0.0', **more):
+        packages = {'node_modules/dep': {'version': dep}, **more}
+        return json.dumps({'packages': packages})
+
+    def pages(self, source, built=None):
+        """A page source, a font, and the files that the build makes from them."""
+        font = self.repo_dir / 'resources/fonts/font.bin'
+        font.parent.mkdir(parents=True, exist_ok=True)
+        font.write_bytes(FONT)
+        dist = self.repo_dir / 'resources/dist'
+        (dist / '.vite').mkdir(parents=True, exist_ok=True)
+        (dist / 'app.js').write_bytes(f'{built or source}\n'.encode() + FONT + b'dep 1\n')
+        return {'resources/js/app.jsx': f'{source}\n', 'resources/dist/.vite/manifest.json': '{}\n'}
+
+    def env(self, **extra):
+        return clean_env(MOLLY_SCRUB_MAP=str(self.list), TMPDIR=str(self.folders), STARTED=str(self.tmp / 'started'), PATH=f"{self.tools}{os.pathsep}{os.environ['PATH']}", **extra)
+
+    def check(self, **extra):
+        return subprocess.run([str(SCRIPT), 'ui', '--range', 'main..HEAD'], capture_output=True, text=True, cwd=self.repo_dir, env=self.env(**extra))
+
+    def assert_fails(self, result, *expected):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        for text in expected:
+            self.assertIn(text, result.stdout + result.stderr)
+        self.assertEqual(list(self.folders.iterdir()), [], 'the temporary folder is still there')
+
+    def test_a_push_without_a_page_file_builds_nothing(self):
+        shutil.rmtree(self.repo_dir / 'node_modules')
+        self.commit(self.repo_dir, {'src/Thing.php': '<?php\n', 'docs/package.json': '{}', 'resources/views/layout.blade.php': 'x\n', 'resources/dist.md': 'x\n'})
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('no page file changed', result.stdout)
+
+    def test_every_kind_of_page_file_starts_the_check(self):
+        shutil.rmtree(self.repo_dir / 'node_modules')
+        for name in ('resources/js/a/b.jsx', 'resources/js/\u00e9.jsx', 'resources/css/app.css', 'resources/fonts/OFL.txt', 'resources/dist/app.js', 'vite.config.js', 'package.json', 'package-lock.json'):
+            self.commit(self.repo_dir, {name: f'changed {name}\n'})
+            self.assert_fails(self.check(), 'npm ci')
+            self.git(self.repo_dir, 'reset', '-q', '--hard', 'main')
+
+    def test_a_deleted_page_file_starts_the_check(self):
+        self.git(self.repo_dir, 'rm', '-q', 'resources/dist/app.js')
+        self.git(self.repo_dir, 'commit', '-q', '-m', 'Delete')
+        self.assert_fails(self.check(), 'resources/dist/app.js: made by npm run build, but not committed')
+
+    def test_a_page_file_that_moves_away_starts_the_check(self):
+        (self.repo_dir / 'docs').mkdir()
+        self.git(self.repo_dir, 'mv', 'resources/js/app.jsx', 'docs/app.jsx')
+        self.git(self.repo_dir, 'commit', '-q', '-m', 'Move')
+        self.assert_fails(self.check(), 'resources/dist/app.js')
+
+    def test_the_committed_build_passes_and_the_folder_is_removed(self):
+        self.commit(self.repo_dir, self.pages('two'))
+        result = self.check(NODE_ENV='development')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('2 files', result.stdout)
+        self.assertEqual(list(self.folders.iterdir()), [])
+
+    def test_a_stale_build_fails_and_names_the_file_and_the_tools(self):
+        self.commit(self.repo_dir, self.pages('two', built='one'))
+        result = self.check()
+        self.assert_fails(result, 'resources/dist/app.js: not the bytes that npm run build makes', 'npm run build', 'v22.0.0', '10.0.0')
+        self.assertNotIn('manifest.json', result.stdout)
+
+    def test_a_committed_file_that_the_build_does_not_make_fails(self):
+        self.commit(self.repo_dir, {**self.pages('two'), 'resources/dist/old.js': 'old\n'})
+        self.assert_fails(self.check(), 'resources/dist/old.js: committed, but npm run build does not make it')
+
+    def test_it_builds_the_last_commit_and_not_the_working_tree(self):
+        self.commit(self.repo_dir, self.pages('two'))
+        (self.repo_dir / 'resources/js/app.jsx').write_text('three\n')
+        self.assertEqual(self.check().returncode, 0)
+        self.git(self.repo_dir, 'checkout', '-q', '.')
+        self.commit(self.repo_dir, {'resources/js/app.jsx': 'three\n'})
+        self.pages('three')
+        self.assert_fails(self.check(), 'resources/dist/app.js')
+
+    def test_it_changes_nothing_in_the_working_tree(self):
+        def files():
+            return {path: path.read_bytes() for path in self.repo_dir.rglob('*') if path.is_file() and '.git' not in path.parts}
+
+        for pages in (self.pages('two'), self.pages('three', built='two'), self.pages('syntax error')):
+            self.commit(self.repo_dir, pages)
+            (self.repo_dir / 'resources/css').mkdir(exist_ok=True)
+            (self.repo_dir / 'resources/css/app.css').write_text('not committed\n')
+            before = files()
+            self.check()
+            self.assertEqual(files(), before)
+            (self.repo_dir / 'resources/css/app.css').unlink()
+
+    def test_a_failed_build_fails_and_shows_why(self):
+        self.commit(self.repo_dir, self.pages('syntax error'))
+        self.assert_fails(self.check(), 'npm run build failed', 'cannot parse')
+
+    def test_a_build_that_makes_nothing_fails(self):
+        self.git(self.repo_dir, 'rm', '-q', '-r', 'resources/dist')
+        self.commit(self.repo_dir, {'resources/js/app.jsx': 'makes nothing\n'})
+        self.assert_fails(self.check(), 'npm run build failed')
+
+    def test_a_path_with_a_codename_is_withheld(self):
+        self.commit(self.repo_dir, {**self.pages('two'), f'resources/dist/{FAKE}.js': 'old\n'})
+        result = self.check()
+        self.assert_fails(result, 'path withheld')
+        self.assertNotIn(FAKE, result.stdout + result.stderr)
+
+    def test_missing_node_modules_fails_and_names_the_command(self):
+        self.commit(self.repo_dir, self.pages('two'))
+        shutil.rmtree(self.repo_dir / 'node_modules')
+        self.assert_fails(self.check(), 'node_modules is missing', 'Run npm ci')
+
+    def test_a_package_raised_in_the_lock_file_only_fails(self):
+        self.commit(self.repo_dir, {'package-lock.json': self.lock('1.1.0')})
+        self.assert_fails(self.check(), 'Run npm ci', 'dep: 1.0.0 installed, 1.1.0 in package-lock.json')
+
+    def test_packages_are_compared_with_the_lock_file_of_the_commit(self):
+        self.commit(self.repo_dir, self.pages('two'))
+        (self.repo_dir / 'package-lock.json').write_text(self.lock('1.1.0'))
+        self.assertEqual(self.check().returncode, 0)
+        self.git(self.repo_dir, 'commit', '-q', '-a', '-m', 'Raise dep')
+        (self.repo_dir / 'package-lock.json').write_text(self.lock())
+        self.assert_fails(self.check(), 'dep: 1.0.0 installed, 1.1.0 in package-lock.json')
+
+    def test_an_added_or_removed_package_fails_and_one_for_another_system_does_not(self):
+        # npm lists the project itself, under an empty name, only in package-lock.json. A linked package has no version.
+        linked = {'node_modules/linked': {'resolved': '../linked', 'link': True}}
+        (self.repo_dir / 'node_modules/.package-lock.json').write_text(self.lock(**linked))
+        locked = {'': {'version': '9.0.0'}, 'node_modules/other-system': {'version': '3.0.0', 'optional': True}, **linked}
+        self.commit(self.repo_dir, {'package-lock.json': self.lock(**locked)})
+        self.assertEqual(self.check().returncode, 0)
+        self.commit(self.repo_dir, {'package-lock.json': self.lock(**locked, **{'node_modules/new': {'version': '2.0.0'}})})
+        self.assert_fails(self.check(), 'new: not installed, 2.0.0 in package-lock.json')
+        self.commit(self.repo_dir, {'package-lock.json': json.dumps({'packages': {}})})
+        self.assert_fails(self.check(), 'dep: 1.0.0 installed, not in package-lock.json')
+
+    def test_a_killed_check_leaves_no_folder(self):
+        self.commit(self.repo_dir, self.pages('wait here'))
+        started = self.tmp / 'started'
+        process = subprocess.Popen([str(SCRIPT), 'ui', '--range', 'main..HEAD'], cwd=self.repo_dir, env=self.env(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.wait_for(started.exists)
+        self.assertEqual(len(list(self.folders.iterdir())), 1)
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        self.wait_for(lambda: list(self.folders.iterdir()) == [])
+
+    def wait_for(self, condition):
+        deadline = time.monotonic() + 20
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, 'waited 20 s')
+            time.sleep(0.05)
+
+    def test_the_push_job_refuses_a_stale_build(self):
+        self.git(self.repo_dir, 'update-ref', 'refs/remotes/origin/main', 'main')
+        (self.repo_dir / 'bin').mkdir()
+        shutil.copy(SCRIPT, self.repo_dir / 'bin/molly-gate-checks')
+        shutil.copy(ROOT / 'lefthook.yml', self.repo_dir / 'lefthook.yml')
+        self.commit(self.repo_dir, self.pages('two'))
+        job = ['lefthook', 'run', 'pre-push', '--force', '--no-auto-install', '--job', 'built page files']
+        result = subprocess.run(job, capture_output=True, text=True, cwd=self.repo_dir, env=self.env())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('is what npm run build makes', result.stdout + result.stderr)
+        self.commit(self.repo_dir, self.pages('three', built='two'))
+        self.assert_fails(subprocess.run(job, capture_output=True, text=True, cwd=self.repo_dir, env=self.env()), 'resources/dist/app.js')
 
 
 class SemgrepTest(unittest.TestCase):

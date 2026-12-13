@@ -71,6 +71,12 @@ pre-push:
     - name: tests accompany production code
       run: python3 bin/molly-gate-checks tests --range origin/main..HEAD
 
+    # MME-9696. Builds the pages of the pushed commit in a temporary folder and compares them
+    # with resources/dist. It builds only when a page file changed. A missing or outdated
+    # node_modules fails the job and names npm ci.
+    - name: built page files
+      run: python3 bin/molly-gate-checks ui --range origin/main..HEAD
+
     - name: gate check tests
       run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR python3 -m unittest discover -s tests/Gates -p 'test_*.py'
 

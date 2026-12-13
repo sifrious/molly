@@ -22,7 +22,8 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 `.githooks/pre-push` runs the `pre-push` jobs in `lefthook.yml` before a push leaves your machine. Install [Lefthook](https://github.com/evilmartians/lefthook) once (`brew install lefthook`). The jobs run in this order and the first failure stops the push, with the job name and its output on screen:
 
 - `required tools`: `composer`, `python3`, `semgrep`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
-- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about eight seconds and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first.
+- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about 25 seconds, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first.
+- `built page files`: builds the pages and compares them with `resources/dist` when the push changes a [page file](#built-page-files). It runs after `tests accompany production code`.
 - `cargo fmt`: `cargo fmt --all --check`
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test`: `cargo test --workspace`, run once at the default thread count. The end-to-end tests start `molly-core` with a 30 s lease and make a killed or paused holder's lease expire by backdating `lease.json` (`Run::expire_lease` in the test support), so they do not wait on a wall clock or depend on machine load. One test, `a_killed_holders_lease_expires_by_wall_clock_alone`, still waits out a short real lease. The job unsets `GIT_DIR` and the other variables git exports to a hook, because some tests make a throwaway repository and commit in it.
@@ -69,12 +70,35 @@ bin/molly-semgrep                                   # semgrep test .semgrep/, th
 python3 bin/molly-gate-checks refs --range origin/main..HEAD
 python3 bin/molly-gate-checks codename --range origin/main..HEAD
 python3 bin/molly-gate-checks tests --range origin/main..HEAD
+python3 bin/molly-gate-checks ui --range origin/main..HEAD
 python3 -m unittest discover -s tests/Gates -p 'test_*.py'
 ```
 
 `semgrep test .semgrep/` runs the positive and negative fixtures next to each rule (`# ruleid:` lines must match, `# ok:` lines must not). The scan excludes `.semgrep`, `target` and `vendor`. The Python tests use a made-up codename and a temporary Git repository, and they unset the `GIT_*` variables so a hook cannot leak into them.
 
 The Semgrep rule is a heuristic. It sees a search of the same name that the loop iterates, and it misses a search hidden behind a helper or a closure. A finding means "look at this"; if the collection is small and capped, say so in a comment.
+
+### Built page files
+
+`resources/dist` holds the built pages, because an application that uses Molly has no Node. When a push changes a file in `resources/js`, `resources/css`, `resources/fonts` or `resources/dist`, or changes `vite.config.js`, `package.json` or `package-lock.json`, the job `built page files` runs `npm run build` and compares the result with the committed files, byte for byte. This takes about four seconds. A push that changes none of these files builds nothing and needs no Node.
+
+The job builds the last commit, not your working tree, and it builds in a temporary folder. It removes that folder when it ends, also after a failed build or an interrupted push. The push stops when:
+
+| Message | What to do |
+| --- | --- |
+| `node_modules is missing` | Run `npm ci`. |
+| `node_modules is not what package-lock.json asks for` | Run `npm ci`. The message lists each package with the installed and the locked version. |
+| `npm run build failed` | Correct the error that Vite prints below the message. |
+| `file(s) of resources/dist are not what npm run build makes` | Run `npm run build` and commit `resources/dist`. |
+
+The last message also names your Node and npm versions. The same sources gave the same bytes in every build on one Mac with Node 22. If a fresh build still differs from the committed files, compare the versions before you commit it: another version can build other bytes from the same sources.
+
+```bash
+npm ci
+npm run build
+git add resources/dist
+python3 bin/molly-gate-checks ui --range origin/main..HEAD   # after the commit
+```
 
 ### Why there was no pre-push hook
 
