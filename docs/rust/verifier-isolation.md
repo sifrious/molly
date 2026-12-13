@@ -36,7 +36,7 @@ The commands run as the invoking user. Code in an authorized file is compiled an
 * Use the network. `CARGO_NET_OFFLINE` only stops cargo itself.
 * Start processes that leave the process group, for example with `setsid` or a double fork, and outlive the timeout. The pipe check catches the ones that keep output open, but not ones that close it.
 * Forge libtest output from inside the test process, by writing fake `test … ok` lines to stdout and exiting 0. Per-test confirmation stops the plain `exit(0)` route. It cannot stop code that imitates the harness on purpose.
-* Read secrets that live outside the environment, in files the user can read, and print them. Redaction only knows environment values.
+* Read secrets that live outside the environment, in files the user can read, and print them. Redaction only knows environment values. `molly-core run` leaves the `.env` files out of its copy of the repository, but a command can still read the original by its path.
 
 Linux gets the same treatment. No seccomp, namespace or container isolation is applied there either. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
 

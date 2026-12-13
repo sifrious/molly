@@ -17,7 +17,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Context | Lexical: the authorized file, plus files under the repository's top-level `tests/` that mention a task symbol, within `retrieval.max_context_tokens`. Tests in nested crates (`crates/<name>/tests/`) are not picked up. |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the last command's stdout and stderr tails (compiler errors included) and its own previous candidate diff. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. Any other command (Pest, PHPUnit, `cargo fmt`, `cargo clippy`, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | Empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Refusals | A task that names a `.env` in `authorized_files`, empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
 | Not yet | PHP or Laravel targets, non-cargo per-test confirmation, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
@@ -47,6 +47,14 @@ The loop copies its `repo` directory into a new git repository, so give it a dir
 rsync -a --exclude .git --exclude target --exclude vendor --exclude node_modules \
   <worktree>/ <pilot>/<task>/repo/
 ```
+
+The loop leaves two things out of its copy: directories named `target`, and files named exactly `.env`, at any depth. A check could print a `.env`, and then its values would be in the evidence. When there is one, `molly-core` says so once, on stderr, when the run starts:
+
+```text
+repo.warn: left out .env, tests/.env. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence. A check that needs one fails.
+```
+
+If a check needs settings, put made-up values in a file with another name, such as `.env.testing`.
 
 Do not use `git archive` for this repository: `export-ignore` attributes drop `crates/`, `docs/` and the Cargo files.
 
@@ -100,7 +108,9 @@ The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has 
 Keep these limits in mind:
 
 * Every process knows its own environment. `molly-core show` and the dashboard find a secret that only the environment of the run knew by its shape alone. The evidence is cleaned by the process that finishes the run, so resume a run with the same variables that it was started with.
-* `molly-core` does not read the `.env` of the repository. A secret that is only there is found by its shape alone, for example when a verification command prints the file.
+* Only files named exactly `.env` are left out of a run. `.env.testing`, `.env.local` and other files with settings are copied, and `molly-core` does not read them. A real value in one of them is found by its shape alone, so keep real values out of them.
+* `molly-core verify` without a run checks the revision that you name, with its `.env` if somebody committed one. A value in that file is found by its shape alone too.
+* In JSON, only text is replaced. A secret that is made of digits only stays when it is a JSON number, such as a `timeout_s` in the task. The PHP side does the same.
 * `diff_sha256` in `verdict.json` is the digest of the exact diff. A `candidate.diff` in which a secret was replaced has another digest.
 
 ## What to record on the ticket
