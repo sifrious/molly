@@ -74,6 +74,9 @@ final class RunRecord
      * A stop before Pest still records verification as not_run. A stop before a patch records the diff as
      * not_produced. The ids are the trace, not a claim that a model ran.
      *
+     * When the end of a run cannot be saved, the run is ended a second time with the same report. It then
+     * keeps the diff and the receipt of the first time.
+     *
      * @param  array<string, mixed>  $report
      * @return array<string, mixed> the keys to set in the report
      */

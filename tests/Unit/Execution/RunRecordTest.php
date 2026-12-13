@@ -126,3 +126,11 @@ it('names the run in the trace of a run without a task', function (): void {
         'receipt' => ['id' => 'the-run', 'task_id' => null, 'run_id' => 'the-run', 'verifier' => 'pest', 'state' => 'not_run'],
     ]);
 });
+
+it('keeps the diff and the receipt of a run that is ended a second time', function (): void {
+    $report = ['changes' => [['path' => 'app/Greeting.php']], 'verification' => ['status' => 'passed']];
+    $first = RunRecord::trace($report, 'the-run', 'the-task');
+
+    expect($first)->toHaveKeys(['diff', 'receipt'])
+        ->and(RunRecord::trace([...$report, ...$first, 'error' => 'The end could not be saved.', 'changes' => []], 'the-run', 'the-task'))->toBe([]);
+});
