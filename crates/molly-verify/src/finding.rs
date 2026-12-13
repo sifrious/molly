@@ -78,18 +78,21 @@ fn failed(name: &str, record: &Value) -> String {
 fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
     // The command exited 0, which is not enough, because `std::process::exit(0)` in the
     // candidate also exits 0.
-    let no_protected_tests = format!("no_protected_tests_identified: {name}");
+    let nothing_expected = match expected {
+        Expected::Unreadable => false,
+        Expected::Names(names) => names.is_empty(),
+        Expected::Cases(numbers, _) => numbers.is_empty(),
+    };
+    if nothing_expected {
+        return Finding::Review(format!("no_protected_tests_identified: {name}"));
+    }
+    let stdout = String::from_utf8_lossy(stdout);
     match expected {
         Expected::Unreadable => Finding::Review(format!(
             "test_run_unconfirmed: {name} exited 0; the verifier reads the result of each test only from cargo test, and from vendor/bin/pest and vendor/bin/phpunit with nothing but paths"
         )),
-        Expected::Names([]) => Finding::Review(no_protected_tests.clone()),
-        Expected::Cases(numbers, _) if numbers.is_empty() => {
-            Finding::Review(no_protected_tests.clone())
-        }
         Expected::Names(names) => {
-            let stdout_text = String::from_utf8_lossy(stdout);
-            let missing = tests_not_confirmed(&stdout_text, names);
+            let missing = tests_not_confirmed(&stdout, names);
             if missing.is_empty() {
                 Finding::Confirmed
             } else {
@@ -99,10 +102,7 @@ fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
                 ))
             }
         }
-        Expected::Cases(numbers, report) => {
-            let stdout_text = String::from_utf8_lossy(stdout);
-            confirm_cases(name, &stdout_text, report, numbers)
-        }
+        Expected::Cases(numbers, report) => confirm_cases(name, &stdout, report, numbers),
     }
 }
 
