@@ -45,6 +45,7 @@ class RunTask
         private ObserveCheckout $observe,
         private RecordRedBaseline $redBaseline,
         private EnsureRunConversation $ensureConversation,
+        private EndInterruptedRuns $interrupted,
     ) {}
 
     /**
@@ -66,6 +67,8 @@ class RunTask
             $taskRow = $taskId === null ? null : Task::find($taskId);
             $reference = $this->bindWorkspaceReference->handle($files->path);
             $reference->assertAvailableForExecution();
+            // This process holds the run lock now, so a run that should hold it was killed.
+            $this->interrupted->handle($files->path, $reference->checkoutId)->each(fn ($run) => $this->ensureConversation->saveAtEnd($run));
             $identity = $reference->identity($taskRow?->getAttributes() ?? []);
             if ($executionTarget !== null) {
                 $executionTarget = [...$executionTarget, 'starting_revision' => $identity['base_sha'], 'started_at' => now()->toIso8601String()];

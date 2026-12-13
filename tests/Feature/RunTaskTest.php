@@ -11,6 +11,7 @@ use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RunTask;
+use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
@@ -18,6 +19,7 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Conversations\Conversation;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 
@@ -615,3 +617,28 @@ it('proves RunTask phase order and failure semantics', function () {
         ->and($badParallel->report['error'])->toStartWith('PARALLEL_CONFIG_INVALID:');
     config(['molly.parallel_checks' => false]);
 });
+
+it('ends the run of a killed process in this checkout before it saves the next run', function (bool $ofATask): void {
+    measureMollyFixture();
+    $killed = Run::create([
+        'prompt' => 'Return Hi.', 'workspace' => realpath($this->workspace), 'status' => 'running', 'report' => ['phase' => 'Running Pest'],
+        'checkout_id' => app(ProjectRegistry::class)->checkoutIdentity($this->workspace)['checkout_id'],
+    ]);
+    $elsewhere = Run::create(['prompt' => 'Return Hi.', 'workspace' => realpath($this->workspace), 'status' => 'running', 'report' => [], 'checkout_id' => (string) Str::uuid()]);
+    $saved = [];
+    Run::created(function () use (&$saved, $killed): void {
+        $saved = [$killed->fresh()->status, savedConversations()[0]->id ?? null];
+    });
+    ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $run = $ofATask
+        ? app(StartTask::class)->handle(app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php')->id)
+        : runMollyFixture();
+
+    expect($saved)->toBe(['failed', $killed->id])
+        ->and($killed->fresh()->report)->toBe(['phase' => 'Running Pest', 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.'])
+        ->and($elsewhere->fresh()->status)->toBe('running')
+        ->and($run->status)->toBe('completed');
+})->with(['molly:run' => false, 'the start of a task' => true]);
