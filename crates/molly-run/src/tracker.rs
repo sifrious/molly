@@ -135,32 +135,33 @@ fn result_update(run_id: &str, entry: &Value, redactor: &Redactor) -> Option<Upd
             diff_sha256,
         } => {
             let outcome = result["verdict"]["outcome"].as_str().unwrap_or("NOT_RUN");
-            let confirmed = confirmed_tests(&result["verdict"]);
             (
                 "verdict",
                 format!(
                     "Independent verdict for attempt {attempt}: **{outcome}**.\n\n- diff sha256: `{diff_sha256}`\n- verdict sha256: `{}`\n- evidence: `<evidence>/{run_id}/verify/attempt-{attempt}/verdict.json`\n- protected tests confirmed: {}",
                     sha256_hex(&document(redactor, &result["verdict"])),
-                    if confirmed.is_empty() { "none".to_owned() } else { confirmed },
+                    confirmed_tests(&result["verdict"]),
                 ),
             )
         }
-        Command::Conclude => {
-            (
-                "concluded",
-                format!(
-                    "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}+{} tokens.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
-                    result["verdict"].as_str().unwrap_or("NOT_RUN"),
-                    result["attempts"],
-                    result["failed_attempts"],
-                    result["prompt_tokens"],
-                    result["completion_tokens"],
-                ),
-            )
-        }
+        Command::Conclude => (
+            "concluded",
+            format!(
+                "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}+{} tokens.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
+                result["verdict"].as_str().unwrap_or("NOT_RUN"),
+                result["attempts"],
+                result["failed_attempts"],
+                result["prompt_tokens"],
+                result["completion_tokens"],
+            ),
+        ),
         _ => return None,
     };
-    Some(Update { subject, kind, body })
+    Some(Update {
+        subject,
+        kind,
+        body,
+    })
 }
 
 /// The names of the protected tests that the verifier confirmed, or `none`.
@@ -176,7 +177,8 @@ fn confirmed_tests(verdict: &Value) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         })
-        .unwrap_or_default()
+        .filter(|names| !names.is_empty())
+        .unwrap_or_else(|| "none".to_owned())
 }
 
 /// Updates that do not yet have a `tracker` journal record.
