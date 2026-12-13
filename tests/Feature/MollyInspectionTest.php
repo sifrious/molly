@@ -200,6 +200,33 @@ it('prints the ID of one conversation each time someone inspects a run', functio
         ->and(app(ConversationStore::class)->all())->toEqual($saved);
 });
 
+it('never shows a conversation whose file is gone', function (): void {
+    $run = runWithoutConversation(['summary' => 'Done.', 'conversation_id' => 'gone']);
+
+    $shown = app(InspectRun::class)->handle($run->id, ensureConversation: false);
+    expect($shown['conversation_id'])->toBeNull()
+        ->and($shown['links']['conversation'])->toBeNull();
+
+    $printed = inspectFromTheCommandLine($run);
+    $saved = app(ConversationStore::class)->findForRun($run->id);
+
+    expect($saved)->not->toBeNull()
+        ->and($printed['conversation_id'])->toBe($saved->id)->not->toBe('gone')
+        ->and($printed['links']['conversation'])->toBe('molly.conversation:'.$saved->id);
+});
+
+it('prints the report that the new conversation is made from', function (): void {
+    $run = runWithoutConversation(['summary' => 'The first summary.'], 'running');
+    saveWhileTheConversationIsCreated($run, ['summary' => 'The second summary.']);
+
+    $shown = app(InspectRun::class)->handle($run->id);
+    $messages = app(ConversationStore::class)->find($shown['conversation_id'])->messages;
+
+    expect($shown['outputs']['summary'])->toBe('The first summary.')
+        ->and(array_column($messages, 'body'))->toContain('The first summary.')
+        ->and($run->fresh()->status)->toBe('completed');
+});
+
 it('keeps conversation messages ordered with provenance', function (): void {
     $task = Task::create([
         'nickname' => 'order-demo',
