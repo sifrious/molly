@@ -1,6 +1,8 @@
 <?php
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\EnsureRunConversation;
@@ -8,6 +10,7 @@ use Sifrious\Molly\Actions\InspectRun;
 use Sifrious\Molly\Actions\InspectTaskChain;
 use Sifrious\Molly\Actions\ShowConversation;
 use Sifrious\Molly\Conversations\ConversationStore;
+use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
 beforeEach(function (): void {
@@ -22,6 +25,44 @@ afterEach(function (): void {
     putenv('MOLLY_HOME');
     unset($_ENV['MOLLY_HOME']);
 });
+
+/** @param  array<string, mixed>  $report */
+function runWithoutConversation(array $report, string $status = 'completed'): Run
+{
+    $task = Task::create(['nickname' => 'look-demo', 'prompt' => 'Show the run', 'workspace' => base_path(), 'paths' => [], 'test_path' => 'tests/ExampleTest.php', 'status' => $status]);
+
+    return $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => $status, 'report' => $report]);
+}
+
+/**
+ * Save a report on the run while Molly creates its conversation: after it has read the run, when it
+ * asks for the first ID of the new conversation.
+ *
+ * @param  array<string, mixed>  $report
+ */
+function saveWhileTheConversationIsCreated(Run $run, array $report): void
+{
+    Str::createUuidsUsing(function () use ($run, $report) {
+        Str::createUuidsNormally();
+        Run::findOrFail($run->id)->update(['status' => 'completed', 'report' => $report]);
+
+        return Str::uuid();
+    });
+}
+
+/** @return array<string, mixed> what `molly:inspect --run` prints */
+function inspectFromTheCommandLine(Run $run): array
+{
+    expect(Artisan::call('molly:inspect', ['--run' => $run->id, '--json' => true]))->toBe(0);
+
+    return json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['inspection'];
+}
+
+dataset('ways to look at a run', [
+    'the run' => [fn (Run $run): array => ['--run' => $run->id]],
+    'its task' => [fn (Run $run): array => ['--task' => $run->task_id]],
+    'the conversation list' => [fn (): array => ['--conversations' => true]],
+]);
 
 it('inspects a task with run and conversation links both ways', function (): void {
     $task = Task::create([
@@ -112,6 +153,51 @@ it('saves a conversation when inspect or the conversation list is opened', funct
 
     $again = app(InspectTaskChain::class)->handle($task->nickname, ensureConversations: false);
     expect($again['conversation_ids'])->toBe([$saved->id]);
+});
+
+it('keeps the report a run saves while its conversation is created', function (Closure $look): void {
+    $run = runWithoutConversation(['phase' => 'Running the required Pest test'], 'running');
+    $newer = ['phase' => 'Completing the run', 'verification' => ['status' => 'passed', 'tests' => 1], 'verification_receipts' => [['id' => 'receipt-1']]];
+    saveWhileTheConversationIsCreated($run, $newer);
+
+    expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and($run->fresh()->report)->toBe($newer)
+        ->and($run->fresh()->status)->toBe('completed')
+        ->and(app(ConversationStore::class)->findForRun($run->id))->not->toBeNull();
+})->with('ways to look at a run');
+
+it('writes nothing to the database when someone looks at a run that still works', function (Closure $look): void {
+    $run = runWithoutConversation([], 'running');
+    // Molly saves JSON without these spaces, so a report that is read and saved again has other bytes.
+    DB::table('molly_runs')->update(['report' => '{ "phase": "Running the required Pest test" }']);
+    $stored = (array) DB::table('molly_runs')->sole();
+    $writes = [];
+    DB::listen(function (QueryExecuted $query) use (&$writes): void {
+        if (! str_starts_with($query->sql, 'select')) {
+            $writes[] = $query->sql;
+        }
+    });
+    $this->travel(1)->hour();
+
+    expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and($writes)->toBe([])
+        ->and((array) DB::table('molly_runs')->sole())->toBe($stored)
+        ->and(app(ConversationStore::class)->findForRun($run->id))->not->toBeNull();
+})->with('ways to look at a run');
+
+it('prints the ID of one conversation each time someone inspects a run', function (): void {
+    $run = runWithoutConversation(['summary' => 'Done.']);
+
+    $first = inspectFromTheCommandLine($run);
+    $saved = app(ConversationStore::class)->all();
+
+    expect($saved)->toHaveCount(1)
+        ->and($saved[0]->runIds)->toBe([$run->id])
+        ->and($first['conversation_id'])->toBe($saved[0]->id)
+        ->and($first['links']['conversation'])->toBe('molly.conversation:'.$saved[0]->id)
+        ->and($first['report'])->toBe(['summary' => 'Done.'])
+        ->and(inspectFromTheCommandLine($run))->toBe($first)
+        ->and(app(ConversationStore::class)->all())->toEqual($saved);
 });
 
 it('keeps conversation messages ordered with provenance', function (): void {

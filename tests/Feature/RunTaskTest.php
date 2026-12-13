@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
@@ -13,6 +15,7 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
@@ -100,10 +103,11 @@ it('persists completion only after tests and the complete review pass', function
     $run = runMollyFixture();
 
     $saved = Run::findOrFail($run->id);
+    $conversation = app(ConversationStore::class)->findForRun($run->id);
     expect($run->status)->toBe('completed')
         ->and($saved->status)->toBe('completed')
-        ->and($saved->report['conversation_id'])->not->toBeEmpty()
-        ->and(File::exists($this->mollyHome.'/conversations/'.$saved->report['conversation_id'].'.json'))->toBeTrue()
+        ->and($conversation?->id)->not->toBeEmpty()
+        ->and(File::exists($this->mollyHome.'/conversations/'.$conversation->id.'.json'))->toBeTrue()
         ->and($run->report['verification']['tests'])->toBe(1)
         ->and($run->report['changes'])->toHaveCount(1)
         ->and($run->report['changes'][0]['status'])->toBe('modified')
@@ -111,6 +115,30 @@ it('persists completion only after tests and the complete review pass', function
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return "Hello";');
     ChangeWriter::assertPromptedTimes(1);
     TarpitReviewer::assertPromptedTimes(1);
+});
+
+it('leaves the stored report as it is when someone inspects the run while it works', function () {
+    measureMollyFixture();
+    $stored = [];
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function () use (&$stored): array {
+        $stored[] = (array) DB::table('molly_runs')->sole();
+        Artisan::call('molly:inspect', ['--run' => $stored[0]['id']]);
+        $stored[] = (array) DB::table('molly_runs')->sole();
+
+        return mollyProposalFixture();
+    });
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $run = runMollyFixture();
+
+    $conversations = app(ConversationStore::class)->all();
+    expect($stored[0]['status'])->toBe('running')
+        ->and($stored[1])->toBe($stored[0])
+        ->and($run->status)->toBe('completed')
+        ->and($run->report)->not->toHaveKey('conversation_id')
+        ->and($conversations)->toHaveCount(1)
+        ->and(array_column($conversations[0]->messages, 'body'))->toContain('Verification: passed');
 });
 
 it('keeps a run failed when required tests fail despite a clean review', function () {

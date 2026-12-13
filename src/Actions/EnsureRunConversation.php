@@ -9,6 +9,9 @@ use Sifrious\Molly\Models\Run;
 
 /**
  * Build or refresh a persisted conversation from a run's prompt + report events.
+ *
+ * The run is only read. It may still be working, and a report that is written back here would undo
+ * the one it saved meanwhile. The conversation names its runs, so the run does not store an ID.
  */
 final class EnsureRunConversation
 {
@@ -49,13 +52,7 @@ final class EnsureRunConversation
             );
         }
 
-        $saved = $this->store->put($conversation);
-
-        $report = is_array($run->report) ? $run->report : [];
-        $report['conversation_id'] = $saved->id;
-        $run->forceFill(['report' => $report])->save();
-
-        return $saved;
+        return $this->store->put($conversation);
     }
 
     /** @return list<array{id: string, sequence: int, role: string, body: string, at: string, provenance: array{source: string, kind: string, ref?: string}}> */
