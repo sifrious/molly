@@ -64,7 +64,14 @@ pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
 /// The record of the command whose output a repair gets: the first that failed, or the last
 /// one when none did. All can exit 0 and a protected test still not be reported.
 fn shown(commands: &[Value]) -> Option<&Value> {
-    commands.iter().find(|record| record["exit_code"] != 0 || record["timed_out"] == true || record["escaped_group"] == true).or(commands.last())
+    commands
+        .iter()
+        .find(|record| {
+            record["exit_code"] != 0
+                || record["timed_out"] == true
+                || record["escaped_group"] == true
+        })
+        .or(commands.last())
 }
 
 /// True when a repair prompt is byte-identical to the previous one (same prompt hash).
