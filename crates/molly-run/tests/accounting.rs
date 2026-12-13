@@ -83,6 +83,24 @@ fn a_conclusion_without_an_outcome_is_summed_up_as_not_run() {
     assert_eq!(summary(&[], &conclusion, 5)["verdict"], "NOT_RUN");
 }
 
+/// The last process can end at a lower attempt than an earlier one had reached: the repair
+/// was lost, the base was frozen again, and the first patch passes on it.
+#[test]
+fn the_attempts_are_the_patches_and_repairs_that_were_asked_for() {
+    let attempts = |requests: &[Value]| {
+        let conclusion = recorded::conclusion("repaired");
+        summary(requests, &conclusion, 5)["attempts"].clone()
+    };
+    let answered = |attempt: usize| json!({"attempt": attempt, "outcome": "patch_proposed"});
+    let lost = |attempt: usize| json!({"attempt": attempt, "outcome": "interrupted"});
+    assert_eq!(attempts(&[]), 0, "nothing was asked for");
+    assert_eq!(attempts(&[lost(1)]), 1, "a lost request was sent");
+    assert_eq!(attempts(&[lost(1), answered(1)]), 1, "asked for twice");
+    assert_eq!(attempts(&[answered(1), answered(2), answered(3)]), 3);
+    assert_eq!(attempts(&[answered(1), lost(2)]), 2, "ended at the first");
+    assert_eq!(attempts(&[answered(1), answered(2), answered(1)]), 2);
+}
+
 #[test]
 fn the_accounting_holds_the_requests_and_the_totals() {
     for run in recorded::with_evidence() {
