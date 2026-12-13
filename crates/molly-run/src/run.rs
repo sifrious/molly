@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use molly_redaction::Redactor;
 use serde_json::json;
 
 use crate::accounting::{attempts, summary};
@@ -89,9 +90,14 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 )?;
                 // The bundle has to be complete before the journal says that the run is
                 // concluded.
-                for (path, bytes) in
-                    bundle(&plan, journal.entries(), &conclusion, wall_ms, now_ms())
-                {
+                for (path, bytes) in bundle(
+                    &plan,
+                    journal.entries(),
+                    &conclusion,
+                    wall_ms,
+                    now_ms(),
+                    &Redactor::of_process(),
+                ) {
                     write(&evidence.join(path), &bytes)?;
                 }
                 let summary_value =

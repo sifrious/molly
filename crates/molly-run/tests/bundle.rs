@@ -4,9 +4,16 @@ mod recorded;
 
 use std::collections::BTreeMap;
 
+use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_run::bundle::bundle;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
+
+/// A redactor that knows one password, which is in none of the runs.
+fn redactor() -> Redactor {
+    let environment = [("PROBE_PASSWORD".to_owned(), b"value-value-value".to_vec())];
+    Redactor::new(&environment, &WorkspaceEnv::Absent)
+}
 
 /// The bundle of a recorded run, made from the journal as it was when the process
 /// concluded: everything but the last entry.
@@ -23,6 +30,7 @@ fn files(run: &str) -> Vec<(String, Vec<u8>)> {
         &recorded::conclusion(run),
         wall_ms,
         last["at_ms"].as_u64().expect("at_ms"),
+        &redactor(),
     )
 }
 
@@ -64,7 +72,8 @@ fn a_file_that_did_not_fit_the_pack_is_named_in_it() {
     let mut plan = recorded::last_plan("no-code");
     plan.dropped = vec![json!({"path": "src/big.rs", "reason": "context_budget"})];
     let conclusion = recorded::conclusion("no-code");
-    let files = bundle(&plan, &recorded::journal("no-code"), &conclusion, 1, 2);
+    let entries = recorded::journal("no-code");
+    let files = bundle(&plan, &entries, &conclusion, 1, 2, &redactor());
     let (_, pack) = files
         .iter()
         .find(|(path, _)| path == "pack.json")

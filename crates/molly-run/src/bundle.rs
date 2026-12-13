@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use molly_redaction::Redactor;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
@@ -22,6 +23,7 @@ pub fn bundle(
     conclusion: &Conclusion,
     wall_ms: u64,
     at_ms: u64,
+    _redactor: &Redactor,
 ) -> Vec<(String, Vec<u8>)> {
     let requests = attempts(plan, entries);
     let summary = summary(&requests, conclusion, wall_ms);
