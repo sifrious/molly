@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Sifrious\Molly\CodedMessage;
+
 /**
  * Identify a failed run by what failed, not by how the failure was worded.
  * The digest covers failing verifiers, the error code, the Pest reason and
@@ -37,7 +39,7 @@ class FingerprintRunFailure
                 array_keys($failing),
                 $failing,
             )),
-            'error' => is_string($report['error'] ?? null) && preg_match('/\A([A-Z][A-Z0-9_]+):/', $report['error'], $match) === 1 ? $match[1] : null,
+            'error' => is_string($report['error'] ?? null) ? CodedMessage::split($report['error'])[0] : null,
             'pest' => is_array($report['verification'] ?? null) ? [
                 'reason' => is_string($report['verification']['reason'] ?? null) ? $report['verification']['reason'] : null,
                 'tests' => $this->sorted(array_map(

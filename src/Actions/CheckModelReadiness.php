@@ -6,6 +6,7 @@ use Closure;
 use ParseError;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\ReadinessCheck;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\ModelFit\ModelRecords;
 use Sifrious\Molly\Settings\RunSettings;
@@ -185,9 +186,10 @@ PHP;
             $error = null;
         } catch (Throwable $exception) {
             $result = null;
-            $error = preg_match('/\A[A-Z][A-Z0-9_]+: /', $exception->getMessage()) === 1
-                ? $exception->getMessage()
-                : 'READINESS_STEP_FAILED: '.$exception->getMessage();
+            $message = $exception->getMessage();
+            $error = CodedMessage::split($message)[0] !== null
+                ? $message
+                : 'READINESS_STEP_FAILED: '.$message;
         }
 
         return [$result, intdiv(hrtime(true) - $start, 1_000_000), $error];

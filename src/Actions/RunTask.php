@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\LivewireLayout;
@@ -375,11 +376,7 @@ class RunTask
 
     private function failureCode(?string $message): string
     {
-        if (is_string($message) && preg_match('/\A([A-Z][A-Z0-9_]+):/', $message, $match) === 1) {
-            return $match[1];
-        }
-
-        return 'VERIFICATION_NOT_RUN';
+        return CodedMessage::split($message ?? '')[0] ?? 'VERIFICATION_NOT_RUN';
     }
 
     private function applyProposal(Workspace $workspace, array $edits, array $before, string $evidence): void

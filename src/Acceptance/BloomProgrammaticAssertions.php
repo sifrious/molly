@@ -10,6 +10,7 @@ use Sifrious\Molly\Actions\ListTasks;
 use Sifrious\Molly\Actions\QueryProjectGraph;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\ShowRun;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Journal\JournalRenderer;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
@@ -434,8 +435,9 @@ final class BloomProgrammaticAssertions
             return null;
         }
         $record = ['status' => strtolower($state)];
-        if (is_string($report['error'] ?? null) && preg_match('/\A([A-Z][A-Z0-9_]+):/', $report['error'], $match) === 1) {
-            $record['reason'] = $match[1];
+        $code = is_string($report['error'] ?? null) ? CodedMessage::split($report['error'])[0] : null;
+        if ($code !== null) {
+            $record['reason'] = $code;
         }
 
         return $record;

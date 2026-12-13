@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -395,7 +396,7 @@ class StartTask
     private function refusal(string $message, bool $retry): array
     {
         return [
-            'code' => preg_match('/\A([A-Z][A-Z0-9_]+):/', $message, $match) === 1 ? $match[1] : 'COMMAND_FAILED',
+            'code' => CodedMessage::split($message)[0] ?? 'COMMAND_FAILED',
             'message' => $this->boundedText($message, 512),
             'retry' => $retry,
         ];

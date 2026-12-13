@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Hardware\HardwareSnapshot;
 use Sifrious\Molly\ModelFit\AdmissionPolicy;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
@@ -61,7 +62,7 @@ class DecideModelFit
             return $this->document($machine, $inputs, [
                 'status' => ModelFitStatus::Unknown->value,
                 'message' => 'Molly could not use its approved model catalogue, so it cannot decide which model fits this Mac. It downloads nothing. '.$exception->getMessage(),
-                'reasons' => [strtolower((string) strtok($exception->getMessage(), ':'))],
+                'reasons' => [strtolower((string) CodedMessage::split($exception->getMessage())[0])],
                 'constraints' => [],
                 'runtime_selection' => null,
                 'model_selection' => null,

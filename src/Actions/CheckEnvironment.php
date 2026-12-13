@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Native\RustCore;
@@ -214,7 +215,8 @@ class CheckEnvironment
         try {
             $settings = $this->resolveEffectiveRunConfig->handle();
         } catch (RuntimeException $exception) {
-            $add('Settings', false, 'settings_invalid', (string) preg_replace('/\A[A-Z_]+: /', '', $exception->getMessage()));
+            [, $message] = CodedMessage::split($exception->getMessage());
+            $add('Settings', false, 'settings_invalid', $message);
 
             return;
         }
@@ -319,7 +321,8 @@ class CheckEnvironment
         try {
             $memory = $this->ollama->memory($model);
         } catch (RuntimeException $exception) {
-            $add('Model memory', false, 'memory_headroom_invalid', (string) preg_replace('/\A[A-Z_]+: /', '', $exception->getMessage()));
+            [, $message] = CodedMessage::split($exception->getMessage());
+            $add('Model memory', false, 'memory_headroom_invalid', $message);
 
             return;
         }

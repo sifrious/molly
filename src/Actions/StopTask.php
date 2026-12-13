@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use RuntimeException;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
@@ -51,7 +52,7 @@ class StopTask
                 });
             });
         } catch (RuntimeException $exception) {
-            if (! str_starts_with($exception->getMessage(), 'WORKSPACE_BUSY:')) {
+            if (CodedMessage::split($exception->getMessage())[0] !== 'WORKSPACE_BUSY') {
                 throw $exception;
             }
         }
