@@ -21,6 +21,8 @@ use serde_json::Value;
 
 use crate::runs;
 
+mod request;
+
 /// Where the dashboard reads from.
 #[derive(Debug, Clone)]
 pub struct Sources {

@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 use crate::dashboard::Sources;
 
+mod files;
+
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
