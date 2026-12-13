@@ -47,14 +47,28 @@ pub(crate) fn prompt(task: &Task, pack: &[PackItem], failure: Option<&str>) -> S
 }
 
 /// The contents of the first fenced code block, if any.
+/// The block starts at a line that begins with three backticks and ends at the
+/// next line that holds nothing else, and white space around them does not count.
+/// A file that itself has a line of only three backticks is still cut there.
 #[must_use]
 pub fn extract_code(reply: &str) -> Option<String> {
-    let start = reply.find("```")?;
-    let after = &reply[start + 3..];
-    let body_start = after.find('\n')? + 1;
-    let body = &after[body_start..];
-    let end = body.find("```")?;
-    let code = body[..end].to_owned();
+    let fence = "```";
+    let mut lines = reply.split_inclusive('\n');
 
-    (!code.trim().is_empty()).then_some(code)
+    // Skip lines until the first line that begins with the fence.
+    while let Some(line) = lines.next() {
+        if line.trim_start().starts_with(fence) {
+            break;
+        }
+    }
+
+    let mut code = String::new();
+    for line in lines {
+        if line.trim() == fence {
+            return (!code.trim().is_empty()).then_some(code);
+        }
+        code.push_str(line);
+    }
+
+    None
 }

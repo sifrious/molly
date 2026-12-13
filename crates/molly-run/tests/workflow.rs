@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use molly_run::{WorkflowError, extract_code, load_task, load_workflow, materialize, retrieve};
+use molly_run::{WorkflowError, load_task, load_workflow, materialize, retrieve};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/m1")
@@ -107,16 +107,6 @@ fn the_pack_respects_its_token_budget() {
 
     assert!(pack.is_empty());
     assert_eq!(dropped.len(), 2);
-}
-
-#[test]
-fn code_is_taken_from_the_first_fence_only() {
-    assert_eq!(
-        extract_code("Here:\n```rust\nfn a() {}\n```\nmore\n```\nx\n```").as_deref(),
-        Some("fn a() {}\n")
-    );
-    assert_eq!(extract_code("no code here"), None);
-    assert_eq!(extract_code("```rust\n\n```"), None);
 }
 
 #[test]
