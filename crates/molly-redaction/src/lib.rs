@@ -267,13 +267,11 @@ impl Redactor {
     #[must_use]
     pub fn of_process() -> Self {
         let environment: Vec<EnvPair> = std::env::vars_os()
-            .map(|(name, value)| {
+            .flat_map(|(name, value)| {
                 let name = name.to_string_lossy().into_owned();
                 let lossy = value.to_string_lossy().into_owned().into_bytes();
-                let exact = value.into_encoded_bytes();
-                vec![(name.clone(), lossy), (name, exact)]
+                [(name.clone(), lossy), (name, value.into_encoded_bytes())]
             })
-            .flatten()
             .collect();
 
         Self::new(&environment, &WorkspaceEnv::Absent)
