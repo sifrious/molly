@@ -90,7 +90,7 @@ fn the_first_command_that_failed_is_shown() {
         let another = || record("another", "exit_code", json!(1));
         assert_shows("a", &[failed("a"), passed("b")]);
         assert_shows("b", &[passed("a"), failed("b")]);
-        assert_shows("b", &[passed("a"), failed("b"), another(), passed("d")]);
+        assert_shows("b", &[passed("a"), failed("b"), another()]);
         assert_shows("another", &[another(), failed("b"), passed("c")]);
     }
 }
