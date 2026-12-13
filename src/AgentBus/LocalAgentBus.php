@@ -209,20 +209,16 @@ final class LocalAgentBus
             : 'RUN_ABANDONED: Worker '.($workerId ?? 'unknown').' exited before this run finished, and no process holds the task lock. Saved evidence remains available.';
 
         $running = fn (): HasMany => $task->runs()->where('status', 'running');
-        $recoveredAt = Carbon::parse($now ?? now())->toIso8601String();
+        $recoveredAt = Carbon::parse($now ?? now());
         try {
             $this->transition->handle($task, TaskTransition::Abandon, ['worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null], $running()->value('id'), function (Task $settled) use ($running, $error, $reason, $workerId, $recoveredAt, $leaseExpiresAt): array {
                 $runs = $running()->get();
                 foreach ($runs as $run) {
-                    $report = [...($run->report ?? []), 'error' => $error, 'recovery' => [
+                    $run->end($settled->status, [...($run->report ?? []), 'error' => $error, 'recovery' => [
                         'reason' => $reason,
                         'worker_id' => $workerId,
-                        'recovered_at' => $recoveredAt,
-                    ]];
-                    if (is_array($report['execution_target'] ?? null)) {
-                        $report['execution_target'] = [...$report['execution_target'], 'finished_at' => $recoveredAt, 'result' => $settled->status];
-                    }
-                    $run->update(['status' => $settled->status, 'report' => $report]);
+                        'recovered_at' => $recoveredAt->toIso8601String(),
+                    ]], $recoveredAt);
                 }
 
                 return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $runs->modelKeys()];

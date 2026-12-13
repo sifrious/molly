@@ -264,7 +264,7 @@ class RunTask
             $report['failure_fingerprint'] = $this->fingerprint->handle($report);
         }
         $this->recordTrace($run, $report);
-        $run->update(['status' => $decision['completed'] ? 'completed' : 'failed', 'report' => $report]);
+        $run->end($decision['completed'] ? 'completed' : 'failed', $report);
         $this->persistConversation($run);
     }
 
@@ -298,7 +298,7 @@ class RunTask
             $report['failure_fingerprint'] = $this->fingerprint->handle($report);
         }
         $this->recordTrace($run, $report);
-        $run->update(['status' => $exception instanceof RunStopped ? 'stopped' : 'failed', 'report' => $report]);
+        $run->end($exception instanceof RunStopped ? 'stopped' : 'failed', $report);
         $this->persistConversation($run);
     }
 

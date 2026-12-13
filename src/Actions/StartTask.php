@@ -303,12 +303,9 @@ class StartTask
         if ($settled->stop_requested_at !== null) {
             $report['stop_reason'] = $this->stopReason($placement);
         }
-        if ($placement !== null) {
-            $report['execution_target'] = [...($report['execution_target'] ?? $placement), 'finished_at' => now()->toIso8601String(), 'result' => $settled->status];
-        }
-        $run->update(['status' => $settled->status, 'report' => $report]);
+        $run->end($settled->status, $report);
 
-        return [...$this->authoredTestSummary($report), ...$this->orbSummary($report)];
+        return [...$this->authoredTestSummary($run->report), ...$this->orbSummary($run->report)];
     }
 
     /** @param  array<string, mixed>|null  $placement */
