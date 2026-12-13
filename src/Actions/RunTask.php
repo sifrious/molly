@@ -3,7 +3,6 @@
 namespace Sifrious\Molly\Actions;
 
 use Closure;
-use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -20,7 +19,6 @@ use Sifrious\Molly\Workspace\BindWorkspaceReference;
 use Sifrious\Molly\Workspace\Directory;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
-use Symfony\Component\Process\Process;
 use Throwable;
 
 class RunTask
@@ -46,6 +44,7 @@ class RunTask
         private RecordRedBaseline $redBaseline,
         private EnsureRunConversation $ensureConversation,
         private EndInterruptedRuns $interrupted,
+        private CaptureWorktreeDiff $worktreeDiff,
     ) {}
 
     /**
@@ -248,7 +247,7 @@ class RunTask
     {
         $report['verification_outcomes'] = $decision['outcomes'];
         $report['completion_blockers'] = $decision['blockers'];
-        $this->recordWorktreeDiff($report, $workspace, $run->id);
+        $report = $this->worktreeDiff->handle($workspace->path, $run->id, $report);
         $report['verification_receipts'] = $this->receipts->handle($workspace->path, $run->id, $report);
         $classification = $this->classify->handle([
             'run_id' => $run->id,
@@ -285,7 +284,7 @@ class RunTask
             $decision = $this->decideCompletion->forTerminated($report);
             $report['verification_outcomes'] = $decision['outcomes'];
             $report['completion_blockers'] = $decision['blockers'];
-            $this->recordWorktreeDiff($report, $workspace, $run->id);
+            $report = $this->worktreeDiff->handle($workspace->path, $run->id, $report);
             $report['verification_receipts'] = $this->receipts->handle($workspace->path, $run->id, $report);
             $report['terminated_before_completion'] = true;
         } catch (Throwable $receiptFailure) {
@@ -338,64 +337,6 @@ class RunTask
     {
         $report['snapshots']['after'] = $this->withPreview($workspace, $contents, 'after');
         $report['components'] = ['status' => 'compared', 'changes' => $workspace->componentChanges($report['changes'] ?? [], $before)];
-    }
-
-    /**
-     * For a run on an Orb, save the difference between the starting revision and the worktree
-     * for the task's files as a patch beside the run's evidence, and record its path, size, and
-     * SHA-256 digest. A new file is compared with an empty one. The receipts cover the digest.
-     *
-     * @param  array<string, mixed>  $report
-     */
-    private function recordWorktreeDiff(array &$report, Workspace $workspace, string $runId): void
-    {
-        $target = $report['execution_target'] ?? null;
-        if (! is_array($target) || ($target['kind'] ?? null) !== 'orb') {
-            return;
-        }
-        $base = $target['starting_revision'] ?? null;
-        $paths = array_values(array_unique(array_filter([...($report['scope'] ?? []), $report['protected_test']['path'] ?? null], is_string(...))));
-        sort($paths, SORT_STRING);
-        try {
-            if (! is_string($base) || preg_match('/\A[0-9a-f]{40}\z/', $base) !== 1) {
-                throw new RuntimeException('The run has no starting revision.');
-            }
-            $patch = '';
-            foreach ($paths as $path) {
-                $tracked = $this->git($workspace->path, ['cat-file', '-e', $base.':'.$path])->isSuccessful();
-                $diff = $tracked
-                    ? $this->git($workspace->path, ['diff', '--no-color', '--no-ext-diff', '--binary', $base, '--', $path])
-                    : (is_file($workspace->path.'/'.$path) ? $this->git($workspace->path, ['diff', '--no-color', '--no-ext-diff', '--binary', '--no-index', '--', '/dev/null', $path]) : null);
-                if ($diff !== null && ! in_array($diff->getExitCode(), [0, 1], true)) {
-                    throw new RuntimeException('git diff failed for '.$path.': '.trim($diff->getErrorOutput()));
-                }
-                $patch .= $diff?->getOutput() ?? '';
-            }
-            $file = storage_path('molly/'.$runId.'/worktree.patch');
-            Directory::ensure(dirname($file), 0700);
-            File::put($file, $patch);
-            @chmod($file, 0600);
-            $report['execution_target']['diff'] = [
-                'status' => 'captured',
-                'base' => $base,
-                'paths' => $paths,
-                'path' => $file,
-                'bytes' => strlen($patch),
-                'sha256' => hash('sha256', $patch),
-            ];
-        } catch (Throwable $exception) {
-            $report['execution_target']['diff'] = ['status' => 'unavailable', 'reason' => 'WORKTREE_DIFF_UNAVAILABLE: '.$exception->getMessage()];
-        }
-    }
-
-    /** @param  list<string>  $arguments */
-    private function git(string $directory, array $arguments): Process
-    {
-        $process = new Process(['git', '-C', $directory, ...$arguments]);
-        $process->setTimeout(30);
-        $process->run();
-
-        return $process;
     }
 
     /** @param  array<string, mixed>  $payload */

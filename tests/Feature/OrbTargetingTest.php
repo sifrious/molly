@@ -434,6 +434,27 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
         ->assertSee('sha256 '.$target['diff']['sha256']);
 });
 
+it('covers the patch with the receipts of a run on an Orb that fails after its changes', function (): void {
+    registerOrb('big', 'gpt-oss:120b-code');
+    $worktree = orbTargetingWorktree('ready');
+    orbTargetingTask($worktree, 'ready');
+    ChangeWriter::fake([['summary' => 'Add the readiness route.', 'files' => [['path' => 'routes/web.php', 'content' => readyRoute()]]]])->preventStrayPrompts();
+    TarpitReviewer::fake([['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding.']), 'findings' => []]])->preventStrayPrompts();
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->andReturnUsing(
+        fn (string $workspace, string $evidence): array => str_ends_with($evidence, '/before') ? ['status' => 'skipped', 'probes' => []] : throw new RuntimeException('The second measurement failed.'),
+    );
+
+    [$exit, $run] = mollyJson('molly:start', ['task' => 'ready', '--orb' => 'big']);
+    $diff = $run['report']['execution_target']['diff'];
+    $receipt = json_decode(File::get($worktree.'/.molly/receipts/'.$run['id'].'/pest.json'), true);
+
+    expect([$exit, $run['status'], $run['report']['error']])->toBe([1, 'failed', 'The second measurement failed.'])
+        ->and(File::get($diff['path']))->toContain("+Route::get('/ready'")
+        ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($diff['sha256'])
+        ->and($run['report']['diff'])->toMatchArray(['id' => $diff['sha256'], 'run_id' => $run['id'], 'status' => 'captured'])
+        ->and($run['report']['receipt'])->toMatchArray(['id' => $receipt['evidence_digest'], 'run_id' => $run['id'], 'state' => 'PASS']);
+});
+
 it('refuses to launch a task whose prompt changed after it was placed, and frees the Orb', function (): void {
     registerOrb('big', 'gpt-oss:120b-code');
     $worktree = orbTargetingWorktree('ready');
