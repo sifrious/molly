@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use molly_redaction::{Redactor, WorkspaceEnv};
+use molly_redaction::Redactor;
 use serde_json::{Value, json};
 
 use crate::durable::elapsed_ms;
@@ -14,14 +14,16 @@ use crate::{RunError, Workflow, local_url};
 ///
 /// # Errors
 ///
+/// The message does not repeat the URL, because a URL can hold a password or a token.
+///
 /// Returns [`RunError::Task`] for any other scheme or host.
 pub fn check_local_model_url(url: &str) -> Result<(), RunError> {
     if local_url::is_loopback_http(url) {
         Ok(())
     } else {
-        Err(RunError::Task(format!(
-            "local_only: the model endpoint must be http:// on a loopback address (127.0.0.1, [::1] or localhost), not {url:?}"
-        )))
+        Err(RunError::Task(
+            "local_only: the model endpoint (--ollama) must be http:// on a loopback address (127.0.0.1, [::1] or localhost)".to_string(),
+        ))
     }
 }
 
@@ -99,7 +101,7 @@ fn timed(
     );
     let ms = elapsed_ms(start);
     let result = result.map_err(|error| {
-        let redactor = Redactor::new(&[], &WorkspaceEnv::Absent);
+        let redactor = Redactor::of_process();
         redactor.text(error.as_bytes()).escape_ascii().to_string()
     });
     (result, ms)

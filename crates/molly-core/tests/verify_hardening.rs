@@ -115,3 +115,34 @@ fn run_refuses_a_non_loopback_model_endpoint_before_doing_anything() {
         "nothing may be written for a refused endpoint"
     );
 }
+
+#[test]
+fn a_refused_model_endpoint_is_not_repeated_on_the_terminal() {
+    for url in [
+        "http://somebody:swordfish@models.example:11434",
+        "http://somebody:swordfish@[models.example",
+        "http://models.example:11434/?token=swordfish",
+    ] {
+        let root = scratch_dir("run-refused");
+        let output = molly_core()
+            .args(["run", "--ollama", url, "--task"])
+            .arg(fixture().join("task.json"))
+            .arg("--workflow")
+            .arg(fixture().join("workflow.yaml"))
+            .arg("--evidence")
+            .arg(root.join("evidence"))
+            .arg("--state")
+            .arg(root.join("state"))
+            .output()
+            .expect("molly-core run");
+        let printed = [output.stdout, output.stderr].concat();
+        let printed = String::from_utf8_lossy(&printed);
+
+        assert!(!output.status.success());
+        assert!(!root.exists(), "nothing may be written");
+        assert!(printed.contains("--ollama"), "{printed}");
+        for part in ["somebody", "swordfish", "models.example"] {
+            assert!(!printed.contains(part), "{printed}");
+        }
+    }
+}
