@@ -11,6 +11,7 @@ use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RunTask;
+use Sifrious\Molly\Actions\ShowRun;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
@@ -22,6 +23,7 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
+use Sifrious\Molly\Workspace;
 
 function mollyReviewFixture(): array
 {
@@ -642,3 +644,29 @@ it('ends the run of a killed process in this checkout before it saves the next r
         ->and($elsewhere->fresh()->status)->toBe('running')
         ->and($run->status)->toBe('completed');
 })->with(['molly:run' => false, 'the start of a task' => true]);
+
+it('keeps a task as it was when its start meets a look at a killed run, and starts it the next time', function (): void {
+    measureMollyFixture();
+    $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    (new Workspace($this->workspace))->exclusively(fn (): null => null);
+    $killed = Run::create(['prompt' => 'Return Hi.', 'workspace' => $task->workspace, 'status' => 'running', 'report' => [], 'checkout_id' => $task->checkout_id]);
+    $before = $task->fresh()->only(['status', 'attempt_number', 'worker_id', 'lease_expires_at', 'idempotency_key']);
+    $refused = null;
+    Run::updated(function () use ($task, $before, &$refused): void {
+        if ($refused === null) {
+            $refused = rescue(fn () => app(StartTask::class)->handle($task->id), fn (Throwable $exception): string => $exception->getMessage(), report: false);
+            expect($task->fresh()->only(array_keys($before)))->toBe($before);
+        }
+    });
+    ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $shown = app(ShowRun::class)->handle($killed->id);
+
+    expect($shown->status)->toBe('failed')
+        ->and($refused)->toStartWith('WORKSPACE_BUSY:')
+        ->and($task->runs()->count())->toBe(0)
+        ->and(app(StartTask::class)->handle($task->id)->status)->toBe('completed')
+        ->and($task->fresh()->attempt_number)->toBe(1);
+});

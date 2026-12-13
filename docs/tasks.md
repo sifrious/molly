@@ -132,7 +132,7 @@ php artisan molly:stop ready-check
 
 A pending task stops immediately. A running task is asked to stop at its next step, and Molly records the request. Applied edits may already be in the working tree, so check `git status` afterward. A stopped task can be retried.
 
-To stop a run in your own terminal, press Ctrl-C while `molly:start` or `molly:retry` runs. Sending `SIGTERM` to the command does the same. Molly records the stop request, as `molly:stop` does, and sends `SIGTERM` to the processes the run started, such as Pest and the parallel checks. The run ends at its next step as `stopped`, its report gets a `stop_reason` that names the signal, the task becomes `stopped`, and the command exits with `130` for Ctrl-C or `143` for `SIGTERM`. With `--json`, the command still prints the run document. A model request already waiting for an answer finishes or reaches `molly.timeout` first, and Molly then stops before it applies any change. A signal that arrives before the task is claimed leaves the task unchanged. `SIGKILL` cannot be handled; see [Recovery after a crash](#recovery-after-a-crash). `molly:run` does not handle these signals.
+To stop a run in your own terminal, press Ctrl-C while `molly:start` or `molly:retry` runs. Sending `SIGTERM` to the command does the same. Molly records the stop request, as `molly:stop` does, and sends `SIGTERM` to the processes the run started, such as Pest and the parallel checks. The run ends at its next step as `stopped`, its report gets a `stop_reason` that names the signal, the task becomes `stopped`, and the command exits with `130` for Ctrl-C or `143` for `SIGTERM`. With `--json`, the command still prints the run document. A model request already waiting for an answer finishes or reaches `molly.timeout` first, and Molly then stops before it applies any change. A signal that arrives before the task is claimed leaves the task unchanged. `SIGKILL` cannot be handled; see [Recovery after a crash](#recovery-after-a-crash). `molly:run` does not handle any of these signals: its run is ended later, as [a killed `molly:run`](#a-killed-mollyrun).
 
 ## Name a task
 
@@ -213,6 +213,19 @@ php artisan molly:run 'Rename the greeting method.' \
 ```
 
 The run saves a report but cannot be retried or stopped later.
+
+### A killed `molly:run`
+
+A `molly:run` has no task, so it has no claim and no lease. When its process is killed, its run stays `running` until one of these happens:
+
+- Somebody looks at the run, with `molly:show`, `molly:inspect run:RUN_ID`, MCP `molly_task` with `show_run`, or the run page.
+- The next run starts in the same checkout, with `molly:run`, `molly:start`, or `molly:retry`.
+
+Molly then ends the run as `failed`, with an `error` that starts with `RUN_INTERRUPTED:`. The run keeps the evidence it had saved and gets its conversation.
+
+Molly ends the run only when it is certain that nothing works on it. A run holds `.molly/run.lock` for its whole time, and a check it started holds `.molly/checks.lock` until the check ends, even when the run is gone. Looking never waits for these locks: while one of them is held, or when one of them does not exist, the run stays as it is.
+
+The run must also belong to the checkout at its saved path, by the checkout ID in `.molly/identity.json`. A run of a checkout that was removed stays `running`. Local locks say nothing about another machine, so do not share one Molly database between two machines that have the same checkout, copied with its `.molly/` folder, at the same path.
 
 ## Next
 

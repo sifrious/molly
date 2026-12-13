@@ -16,7 +16,7 @@ For a first run, read [Getting started](../getting-started.md) instead of this p
 | `molly:stop TASK` | Stops a pending task, or asks a running one to stop at its next step. A start or retry queued on an Orb loses its place there. |
 | `molly:tasks [--limit=20]` | Lists saved tasks, newest first. |
 | `molly:task TASK` | Shows one task, its display status, recorded pull request, and attempts. |
-| `molly:show RUN_ID [--verbose]` | Shows a saved run's evidence. |
+| `molly:show RUN_ID [--verbose]` | Shows a saved run's evidence. Ends [a killed `molly:run`](../tasks.md#a-killed-mollyrun) first. |
 | `molly:receipt RUN_ID` | Shows the run's verification receipts from `.molly/receipts/`, with the run facts each receipt's digest covers, such as the model identity and the Orb. |
 | `molly:inspect [TARGET]` | Follows links between a task, its runs, and conversations. |
 | `molly:name TASK NAME` | Gives a task a nickname. |

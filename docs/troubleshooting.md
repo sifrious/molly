@@ -280,6 +280,8 @@ php artisan molly:task TASK
 
 `WORKSPACE_BUSY` means another run holds the workspace lock. Check whether it is still working before doing anything else. Do not delete files under `.molly/` to force a retry.
 
+There is one short case. When somebody opens a `molly:run` whose process was killed, Molly holds the same lock for a few milliseconds to [end that run](tasks.md#a-killed-mollyrun). A task that starts at that moment gets `WORKSPACE_BUSY` too. The task is unchanged, and starting it again works. A queue worker does not start it again by itself: run `molly:start`, `molly:retry`, or `molly:queue` again.
+
 When the process that ran the task was killed or its host restarted, run `php artisan molly:retry TASK`. On the same host, the retry sees that no process holds the task's lock, settles the task and its abandoned run with a `RUN_ABANDONED` error, and starts a new attempt. A claim from another host, or from a worker with a fixed `molly.agent_bus.worker_id`, can be recovered this way only after its lease expires. See [Recovery after a crash](tasks.md#recovery-after-a-crash).
 
 ## A second worker is refused

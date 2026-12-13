@@ -3,18 +3,17 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
-use Sifrious\Molly\Models\Run;
 
 final class InspectRun
 {
-    public function __construct(private EnsureRunConversation $ensureConversation) {}
+    public function __construct(private EnsureRunConversation $ensureConversation, private ShowRun $show) {}
 
     /**
      * @return array<string, mixed>
      */
     public function handle(string $id): array
     {
-        $run = Run::with('task')->find($id)
+        $run = $this->show->handle($id)
             ?? throw new RuntimeException('RUN_NOT_FOUND: No saved run has that ID.');
 
         $report = is_array($run->report) ? $run->report : [];
