@@ -116,6 +116,26 @@ fn the_files_that_were_left_out_are_said_once() {
     let _ = std::fs::remove_dir_all(&run.root);
 }
 
+#[test]
+fn a_task_that_may_change_a_dotenv_file_is_refused() {
+    for (files, named) in [
+        (vec![".env"], ".env"),
+        (vec!["src/lib.rs", "config/.env"], "config/.env"),
+    ] {
+        let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+        let run = run_with("refused", &model, &[named], |task| {
+            task["authorized_files"] = json!(files);
+        });
+        let message = format!(
+            "authorized_files names {named}. A run works without the .env files of its repository, so it cannot change one.\n"
+        );
+        assert_eq!(finish(&run), (Some(1), message));
+        assert_eq!((model.hits(), model.warmups()), (0, 0));
+        assert!(!run.state().exists());
+        let _ = std::fs::remove_dir_all(&run.root);
+    }
+}
+
 /// The task may name a pattern that could match a `.env`, and it may protect one.
 #[test]
 fn a_task_that_only_protects_a_dotenv_file_runs() {
