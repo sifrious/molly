@@ -178,9 +178,7 @@ fn listed(value: &Value) -> String {
 
 /// The line about the files of a run that are there and could not be read; `None` when there is none.
 fn could_not_read(run: &Value) -> Option<String> {
-    let Some(items) = run["unreadable"].as_array() else {
-        return None;
-    };
+    let items = run["unreadable"].as_array()?;
     if items.is_empty() {
         return None;
     }
