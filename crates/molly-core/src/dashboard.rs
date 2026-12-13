@@ -176,6 +176,35 @@ fn listed(value: &Value) -> String {
     }
 }
 
+/// The line about the files of a run that are there and could not be read; `None` when there is none.
+fn could_not_read(run: &Value) -> Option<String> {
+    let Some(items) = run["unreadable"].as_array() else {
+        return None;
+    };
+    if items.is_empty() {
+        return None;
+    }
+    let mut line = String::from("Could not read: ");
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            line.push_str(", ");
+        }
+        line.push_str(&plain(&item["file"]));
+        line.push_str(" (");
+        line.push_str(&plain(&item["why"]));
+        line.push(')');
+    }
+    Some(line)
+}
+
+/// The same line as a badge for a page, or nothing.
+fn unreadable_badge(run: &Value) -> String {
+    let Some(line) = could_not_read(run) else {
+        return String::new();
+    };
+    format!("<p class=\"badge warn\">{}</p>", escape(&line))
+}
+
 fn badge(outcome: &str) -> String {
     let class = match outcome {
         "PASS" => "pass",
@@ -203,11 +232,14 @@ pub fn index_html(runs: &[Value]) -> String {
     );
     for run in runs {
         let id = run["run_id"].as_str().unwrap_or_default();
+        let title = escape(&plain(&run["title"]));
+        let unreadable = unreadable_badge(run);
         let _ = write!(
             body,
-            "<tr><td><a href=\"/runs/{0}\"><code>{0}</code></a></td><td>{1}</td><td>{2}</td><td>{3}</td><td>{4}</td></tr>",
+            "<tr><td><a href=\"/runs/{0}\"><code>{0}</code></a></td><td>{1}{2}</td><td>{3}</td><td>{4}</td><td>{5}</td></tr>",
             escape(id),
-            escape(&plain(&run["title"])),
+            title,
+            unreadable,
             escape(&plain(&run["status"])),
             badge(run["verdict"].as_str().unwrap_or("—")),
             escape(&plain(&run["attempts"])),
@@ -230,7 +262,7 @@ pub fn run_html(view: &Value) -> String {
     let mut body = String::new();
     let _ = write!(
         body,
-        "<h1>{} {}</h1><p class=\"muted\"><code>{}</code> · {} · {} attempt(s), {} failed · {} model request(s) · {}+{} tokens · {} ms · epoch {}</p>",
+        "<h1>{} {}</h1><p class=\"muted\"><code>{}</code> · {} · {} attempt(s), {} failed · {} model request(s) · {}+{} tokens · {} ms · epoch {}</p>{}",
         escape(&plain(&task["title"])),
         badge(result["verdict"].as_str().unwrap_or("—")),
         escape(id),
@@ -242,6 +274,7 @@ pub fn run_html(view: &Value) -> String {
         escape(&plain(&result["completion_tokens"])),
         escape(&plain(&result["wall_ms"])),
         escape(&plain(&result["epoch"])),
+        unreadable_badge(view),
     );
 
     let _ = write!(
@@ -414,6 +447,9 @@ pub fn run_text(view: &Value) -> String {
         plain(&result["completion_tokens"]),
         plain(&result["wall_ms"]),
     );
+    if let Some(line) = could_not_read(view) {
+        let _ = writeln!(out, "  {line}");
+    }
     let _ = writeln!(out, "  1 Task       {}", plain(&task["title"]));
     let _ = writeln!(
         out,
