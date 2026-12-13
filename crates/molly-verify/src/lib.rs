@@ -12,6 +12,9 @@
 //! gitlink or other non-regular file, no path escape, no binary patch), protected-file
 //! integrity against the base, and then the project's own test commands. A test command
 //! passes only when it exits 0 *and* every protected test is reported as run and `ok`.
+//! For `cargo test` the output says so. For Pest and PHPUnit it is the report that the
+//! verifier asks them for, compared with the number of tests that they find in the frozen
+//! base.
 //! A gate, such as `cargo fmt --check`, passes when it exits 0. It is never a reason for a PASS.
 //!
 //! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
@@ -20,14 +23,11 @@
 mod cases;
 mod checkout;
 mod command;
-#[cfg(test)]
 mod commands;
 mod finding;
-#[cfg(test)]
 mod listing;
 mod outcome;
 mod packages;
-#[cfg(test)]
 mod php;
 mod protected;
 mod runner;
@@ -43,8 +43,6 @@ use std::process::Command;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use command::{Scrubber, run_command};
-use finding::{Expected, Finding, classify, decide};
 use scope::{numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope};
 
 pub use finding::{test_names, tests_not_confirmed};
@@ -182,39 +180,19 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
     };
     run.pass("write_scope", json!(touched));
 
-    let workspace = request.scratch.join("workspace");
-    let added = git(
-        request.repo,
-        &[
-            "worktree",
-            "add",
-            "--detach",
-            &workspace.to_string_lossy(),
-            request.frozen_base,
-        ],
-    );
-
-    if let Err(error) = added {
-        return run.finish(
-            Outcome::NotRun,
-            "fresh_workspace",
-            vec![format!("workspace_unavailable: {error}")],
-        );
-    }
+    let workspace = match crate::checkout::Checkout::new(request, "workspace") {
+        Ok(workspace) => workspace,
+        Err(error) => {
+            return run.finish(
+                Outcome::NotRun,
+                "fresh_workspace",
+                vec![format!("workspace_unavailable: {error}")],
+            );
+        }
+    };
     run.pass("fresh_workspace", json!("<verifier scratch>/workspace"));
 
-    let verdict = verify_in(request, &workspace, run);
-    let _ = git(
-        request.repo,
-        &[
-            "worktree",
-            "remove",
-            "--force",
-            &workspace.to_string_lossy(),
-        ],
-    );
-
-    verdict
+    verify_in(request, workspace.path(), run)
 }
 
 fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
@@ -266,80 +244,7 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
         Err(blockers) => return run.finish(Outcome::Fail, "protected_integrity", blockers),
     }
 
-    let expected = protected_test_names(request);
-    let findings = run_commands(request, workspace, &expected, &mut run);
-
-    let (outcome, blockers) = decide(&findings);
-
-    if outcome == Outcome::Pass {
-        run.pass(
-            "commands",
-            json!({"commands": request.task.verification.len(), "protected_tests_confirmed": expected}),
-        );
-    }
-
-    run.finish(outcome, "commands", blockers)
-}
-
-/// Run every command of the task, also after one that failed, and say what each result means.
-fn run_commands(
-    request: &Request<'_>,
-    workspace: &Path,
-    expected: &[String],
-    run: &mut Run,
-) -> Vec<Finding> {
-    let scrub = Scrubber::new(request.scratch, workspace);
-
-    let mut findings = Vec::new();
-
-    for command in &request.task.verification {
-        let (mut record, stdout) = run_command(workspace, request.scratch, command, &[], &scrub);
-        if command.kind == Kind::Gate {
-            record["kind"] = json!("gate");
-        }
-        findings.push(classify(
-            command,
-            &record,
-            &stdout,
-            &Expected::Names(expected),
-        ));
-        run.commands.push(record);
-    }
-
-    findings
-}
-
-/// Test names declared with `#[test]` in the protected `.rs` files at the frozen base.
-/// They come from the trusted revision, never from the candidate.
-fn protected_test_names(request: &Request<'_>) -> Vec<String> {
-    let Ok(listing) = git(
-        request.repo,
-        &["ls-tree", "-r", "--name-only", request.frozen_base],
-    ) else {
-        return Vec::new();
-    };
-    let mut names = Vec::new();
-
-    for path in listing.lines().filter(|path| {
-        path.ends_with(".rs")
-            && request
-                .task
-                .protected
-                .iter()
-                .any(|pattern| matches(pattern, path))
-    }) {
-        let Ok(source) = git(
-            request.repo,
-            &["show", &format!("{}:{path}", request.frozen_base)],
-        ) else {
-            continue;
-        };
-        names.extend(test_names(&source));
-    }
-
-    names.sort();
-    names.dedup();
-    names
+    commands::verify_commands(request, workspace, run)
 }
 
 /// What keeps git from reading a file outside the repository: the settings of the person and of
