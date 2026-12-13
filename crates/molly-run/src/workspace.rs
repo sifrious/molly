@@ -104,8 +104,8 @@ impl Workspace {
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Io`] when the fixture has a `.git` entry or a link outside of `vendor/`, and when copying or
-/// git fails.
+/// Returns [`RunError::Io`] when the fixture has a `.git` entry or a link outside of `vendor/`,
+/// and when copying or git fails.
 pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
     let (missing, files): (Vec<PathBuf>, Vec<PathBuf>) = list(fixture, Path::new(""))?
         .into_iter()
@@ -173,8 +173,9 @@ fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
     ))
 }
 
-/// The files below dir, by their paths inside the repository, with the .env files and the links in vendor/.
-/// `inside` is the path of `dir` itself. Refuses a repository that a run must not copy.
+/// The files below `dir`, by their paths inside the repository, with the `.env` files and the
+/// links in `vendor/`. `inside` is the path of `dir` itself. Refuses a repository that a run
+/// must not copy.
 fn list(dir: &Path, inside: &Path) -> Result<Vec<PathBuf>, RunError> {
     let in_vendor = inside.starts_with("vendor");
     let mut files = Vec::new();
