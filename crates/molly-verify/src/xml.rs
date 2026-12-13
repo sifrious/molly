@@ -71,8 +71,7 @@ fn apply_tag(
     open: &mut Vec<usize>,
     known: &[&str],
 ) -> Result<(), String> {
-    if tag.starts_with('/') {
-        let name = &tag[1..];
+    if let Some(name) = tag.strip_prefix('/') {
         let idx = open.last().copied();
         match idx {
             None => return Err(format!("</{}> closes nothing", name)),
@@ -85,11 +84,9 @@ fn apply_tag(
         }
         return Ok(());
     }
-    let self_closing = tag.ends_with('/');
-    let tag = if self_closing {
-        &tag[..tag.len() - 1]
-    } else {
-        tag
+    let (tag, self_closing) = match tag.strip_suffix('/') {
+        Some(stripped) => (stripped, true),
+        None => (tag, false),
     };
     if open.is_empty() && !found.is_empty() {
         return Err("it has something outside of its first element".to_owned());
@@ -154,12 +151,18 @@ fn decode(text: &str) -> Result<String, String> {
             "apos" => out.push('\''),
             s if s.starts_with('#') => {
                 let num = &s[1..];
-                let value = if let Some(hex) = num.strip_prefix('x') {
-                    u32::from_str_radix(hex, 16).ok()
+                let (radix, digits) = if let Some(hex) = num.strip_prefix('x') {
+                    (16, hex)
                 } else {
-                    num.parse::<u32>().ok()
+                    (10, num)
                 };
-                match value.and_then(char::from_u32) {
+                if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                    return Err(format!("unknown entity &{};", entity));
+                }
+                match u32::from_str_radix(digits, radix)
+                    .ok()
+                    .and_then(char::from_u32)
+                {
                     Some(c) => out.push(c),
                     None => return Err(format!("unknown entity &{};", entity)),
                 }

@@ -114,6 +114,8 @@ fn a_document_that_these_programs_do_not_write_is_refused() {
         ("<a>&#;</a>", "unknown entity &#;"),
         ("<a>&#x;</a>", "unknown entity &#x;"),
         ("<a>&#xD800;</a>", "unknown entity &#xD800;"),
+        ("<a>&#+65;</a>", "unknown entity &#+65;"),
+        ("<a>&#x+41;</a>", "unknown entity &#x+41;"),
         ("<a>&#99999999999;</a>", "unknown entity &#99999999999;"),
         ("<a b/>", "the attributes of <a> cannot be read"),
         ("<a b=c/>", "the attributes of <a> cannot be read"),
