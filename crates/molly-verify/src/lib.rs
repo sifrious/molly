@@ -333,7 +333,10 @@ fn protected_test_names(request: &Request<'_>) -> Vec<String> {
 fn git_may_see(variable: &str) -> bool {
     !variable.starts_with("GIT_")
         || variable.ends_with("_DATE")
-        || matches!(variable, "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM")
+        || matches!(
+            variable,
+            "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM"
+        )
 }
 
 /// Run git in `dir` as [`git_bytes`] does, and return stdout as text, or stderr as the error.
