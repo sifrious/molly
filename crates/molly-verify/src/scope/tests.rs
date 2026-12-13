@@ -69,6 +69,8 @@ fn build_control_files_are_recognized_at_any_depth() {
         ".git/hooks/pre-commit",
         ".git",
         "crates/x/.GIT/config",
+        ".github/workflows/x.yml",
+        "docs/.gitlab/x.md",
         "BUILD.RS",
     ] {
         assert!(is_build_control(path), "{path}");
