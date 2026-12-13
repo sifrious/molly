@@ -325,7 +325,8 @@ fn protected_test_names(request: &Request<'_>) -> Vec<String> {
 }
 
 /// What keeps git from reading a file outside the repository: the settings of the person and of
-/// the computer, and their lists of ignored files and attributes.
+/// the computer, and their lists of ignored files and attributes. The last one keeps it from
+/// reading another object than the one that a name stands for.
 const OWN_SETTINGS_ONLY: [(&str, &str); 5] = [
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
     // Apple's git has a settings file of its own, and reads it whatever GIT_CONFIG_SYSTEM names.
