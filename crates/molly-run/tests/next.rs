@@ -321,13 +321,11 @@ fn code_that_changes_nothing_is_left_to_the_verifier() {
     assert_eq!((end.attempts, end.diff.as_str()), (2, ""));
 }
 
-#[test]
-fn a_repair_is_told_what_went_wrong() {
-    let plan = plan(2, 1);
-    let Action::Ask { command, prompt } = next(&plan, &[], None) else {
+/// The prompt of the first attempt, and the one of the repair after its patch failed.
+fn prompts(plan: &Plan) -> [String; 2] {
+    let Action::Ask { command, prompt } = next(plan, &[], None) else {
         panic!("the first action is a request");
     };
-    assert!(!prompt.contains("previous attempt failed"));
     let mut entries = Vec::new();
     append(&mut entries, 1, entry::result(&command, &reply(CODE_A)));
     let verify = Command::Verify {
@@ -336,24 +334,30 @@ fn a_repair_is_told_what_went_wrong() {
     };
     let result = json!({"diff": "+old", "verdict": verdict("FAIL")});
     append(&mut entries, 1, entry::result(&verify, &result));
-    let Action::Ask { prompt, .. } = next(&plan, &entries, None) else {
+    let Action::Ask { prompt: repair, .. } = next(plan, &entries, None) else {
         panic!("a failed verdict is followed by a request");
     };
-    assert!(prompt.contains("Blockers: [\"FAIL because\"]"), "{prompt}");
-    assert!(prompt.contains("+old"), "{prompt}");
+    [prompt, repair]
 }
 
-/// The protected tests run on the code whether or not the model saw them.
+#[test]
+fn a_repair_is_told_what_went_wrong() {
+    let [first, repair] = prompts(&plan(2, 1));
+    assert!(!first.contains("previous attempt failed"));
+    assert!(repair.contains("Blockers: [\"FAIL because\"]"), "{repair}");
+    assert!(repair.contains("+old"), "{repair}");
+}
+
+/// The protected tests run on the code whether or not the model saw them. So each attempt says
+/// which ones it does not show.
 #[test]
 fn the_model_is_told_which_protected_tests_did_not_fit() {
-    let mut plan = plan(1, 0);
-    let Action::Ask { prompt: whole, .. } = next(&plan, &[], None) else {
-        panic!("no request");
-    };
+    let mut plan = plan(2, 1);
+    for whole in prompts(&plan) {
+        assert!(!whole.contains("tests/big.rs"), "{whole}");
+    }
     plan.dropped = vec![json!({"path": "tests/big.rs", "reason": "too long", "tokens": 40_000})];
-    let Action::Ask { prompt, .. } = next(&plan, &[], None) else {
-        panic!("no request");
-    };
-    assert!(prompt.contains("`tests/big.rs`"), "{prompt}");
-    assert!(!whole.contains("tests/big.rs"), "{whole}");
+    for prompt in prompts(&plan) {
+        assert!(prompt.contains("`tests/big.rs`"), "{prompt}");
+    }
 }
