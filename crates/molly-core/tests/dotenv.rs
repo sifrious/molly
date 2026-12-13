@@ -64,21 +64,22 @@ fn assert_without_value(dir: &Path) {
     }
 }
 
-/// The first patch is wrong, so a repair prompt is sent with the output of the last check.
+/// The check always fails, so both repair prompts show its output, also the one after a patch
+/// that passes the other check.
 #[test]
 fn a_check_that_prints_a_dotenv_file_finds_none() {
     for file in [".env", "config/.env"] {
         let model = fake_ollama(vec![Reply::Answer(WRONG), Reply::Answer(FIXED)]);
         let run = run_with("printed", &model, &[file], |task| {
             let checks = task["verification"].as_array_mut().expect("checks");
-            checks.push(json!({"cmd": ["cat", file], "timeout_s": 10}));
+            checks.insert(0, json!({"cmd": ["cat", file], "timeout_s": 10}));
         });
         assert_eq!(finish(&run), (Some(1), warning(file)));
 
         let prompts = model.prompts.lock().expect("lock").join("\n");
-        assert!(model.hits() > 1, "{prompts}");
+        assert_eq!(model.hits(), 3, "{prompts}");
         let missing = format!("cat: {file}: No such file or directory");
-        assert!(prompts.contains(&missing), "{prompts}");
+        assert_eq!(prompts.matches(&missing).count(), 2, "{prompts}");
         assert!(!prompts.contains(VALUE), "{prompts}");
         assert!(!prompts.contains("repo.warn"), "{prompts}");
 

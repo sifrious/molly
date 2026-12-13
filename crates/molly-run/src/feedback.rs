@@ -6,8 +6,8 @@ pub const TAIL_CHARS: usize = 3000;
 /// At most this many characters from the start of the previous candidate diff.
 pub const DIFF_CHARS: usize = 6000;
 
-/// The `<verification>` body for a repair prompt: blockers, the last command's output tails and
-/// the previous candidate diff.
+/// The `<verification>` body for a repair prompt: blockers, the output tails of one command
+/// and the previous candidate diff.
 pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
     // 1. Blockers part
     let blockers_json = verdict
@@ -17,12 +17,12 @@ pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
         .unwrap_or_else(|| "[]".to_string());
     let mut parts = vec![format!("Blockers: {}", blockers_json)];
 
-    // 2. Last command's stdout/stderr tails
+    // 2. The stdout/stderr tails of one command
     if let Some(commands) = verdict.get("commands").and_then(|v| v.as_array()) {
-        if let Some(last_cmd) = commands.last() {
+        if let Some(record) = shown(commands) {
             // Helper to process a tail field
             let process_tail = |field: &str, tag: &str| {
-                let raw = last_cmd
+                let raw = record
                     .get(field)
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
@@ -59,6 +59,12 @@ pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
     }
 
     parts.join("\n\n")
+}
+
+/// The record of the command whose output a repair gets: the first that failed, or the last
+/// one when none did. All can exit 0 and a protected test still not be reported.
+fn shown(commands: &[Value]) -> Option<&Value> {
+    commands.iter().find(|record| record["exit_code"] != 0 || record["timed_out"] == true || record["escaped_group"] == true).or(commands.last())
 }
 
 /// True when a repair prompt is byte-identical to the previous one (same prompt hash).

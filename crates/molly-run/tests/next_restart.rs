@@ -8,6 +8,7 @@ use molly_run::command::Command;
 use molly_run::next::{Action, Conclusion, next};
 use molly_run::plan::Plan;
 use molly_run::{entry, extract_code, view};
+use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 fn append(entries: &mut Vec<Value>, epoch: u64, body: Value) {
@@ -305,6 +306,47 @@ fn a_lost_repair_is_settled_before_the_first_patch_is_verified_again() {
     append(&mut entries, 2, frozen(2));
     let (names, _) = work(&shows("x", 2), &mut entries, "PASS", 9);
     assert_eq!(names, ["settle 2 of 1", "apply", "verify 1", "conclude"]);
+}
+
+/// The second process finishes a run in which the first patch failed. The first process was
+/// of the version that showed a repair the output of the last command. It died after `steps`
+/// more actions, and it got no reply when `lost`.
+fn finish_after_the_version_before(commands: &[&str], steps: usize, lost: bool) -> Vec<String> {
+    let record = |name: &&str| json!({"exit_code": i32::from(*name == "RED"), "stdout_tail": name});
+    let commands: Vec<Value> = commands.iter().map(record).collect();
+    let (first, mut entries) = (shows("x", 1), Vec::new());
+    work(&first, &mut entries, "FAIL", 3);
+    entries[2]["result"]["verdict"]["commands"] = json!(commands);
+    let Action::Ask { prompt, .. } = next(&first, &entries, None) else {
+        panic!("a repair comes next");
+    };
+    assert_eq!(prompt.matches("RED").count(), 1, "{prompt}");
+    let last = commands[1]["stdout_tail"].as_str().expect("output");
+    let sent = sha256_hex(prompt.replace("RED", last).as_bytes());
+    work(&first, &mut entries, "PASS", steps);
+    for entry in entries.iter_mut().skip(3) {
+        if entry["command"] == "model_request" {
+            entry["inputs"]["prompt_sha256"] = json!(sent);
+        }
+    }
+    if lost {
+        entries.pop();
+    }
+    work(&shows("x", 2), &mut entries, "PASS", 9).0
+}
+
+/// A repair that was shown another output is another request, so its reply and the verdict
+/// about it do not count. A repair that was shown the same one is not sent again.
+#[test]
+fn a_repair_is_sent_again_when_the_version_before_showed_another_output() {
+    let all = ["settle 2 of 1", "ask 2", "apply", "verify 2", "conclude"];
+    for (commands, answered, verified) in [(["RED", "GREEN"], 1, 1), (["GREEN", "RED"], 2, 4)] {
+        let finish = |steps, lost| finish_after_the_version_before(&commands, steps, lost);
+        assert_eq!(finish(0, false), all[1..], "{commands:?}, not sent");
+        assert_eq!(finish(1, true), all, "{commands:?}, no reply");
+        assert_eq!(finish(1, false), all[answered..], "{commands:?}, a reply");
+        assert_eq!(finish(3, false), all[verified..], "{commands:?}, a verdict");
+    }
 }
 
 /// Three processes, of which the first two die after any number of actions, also in the
