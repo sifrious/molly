@@ -335,25 +335,11 @@ pub(crate) fn protected_changes(
     request: &Request<'_>,
     workspace: &Path,
 ) -> Result<usize, Vec<String>> {
-    let listing = git(
-        request.repo,
-        &["ls-tree", "-r", "--name-only", request.frozen_base],
-    )
-    .map_err(|error| vec![format!("ls_tree: {error}")])?;
+    let files = crate::protected::protected_files(request, "")
+        .map_err(|error| vec![format!("ls_tree: {error}")])?;
     let mut blockers = Vec::new();
-    let mut checked = 0;
 
-    for path in listing.lines() {
-        if !request
-            .task
-            .protected
-            .iter()
-            .any(|pattern| matches(pattern, path))
-        {
-            continue;
-        }
-
-        checked += 1;
+    for path in &files {
         let base = git_bytes(
             request.repo,
             &["show", &format!("{}:{path}", request.frozen_base)],
@@ -369,7 +355,7 @@ pub(crate) fn protected_changes(
     }
 
     if blockers.is_empty() {
-        Ok(checked)
+        Ok(files.len())
     } else {
         Err(blockers)
     }
