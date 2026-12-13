@@ -8,6 +8,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Sifrious\Molly\CommandLog\CommandLog;
 use Sifrious\Molly\Contracts\JsonDocument;
 use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -16,18 +17,27 @@ use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
+use Throwable;
 
 /**
  * Lifecycle events are rows. `.molly/lifecycle.jsonl` in the workspace is a copy that other programs read.
  */
 class RecordLifecycleEvent
 {
-    public function __construct(private SecretRedactor $redactor) {}
+    public function __construct(
+        private SecretRedactor $redactor,
+        private CommandLog $commands,
+        private ReportCommandsToHub $hub,
+    ) {}
 
     /** @param  array<string, mixed>  $payload */
     public function handle(string $workspace, LifecycleEventType $type, string $taskId, ?string $runId = null, array $payload = [], ?string $eventId = null): bool
     {
         $root = realpath($workspace) ?: $workspace;
+        $ticket = config('molly.command_log.ticket');
+        if (is_string($ticket) && $ticket !== '') {
+            $payload += ['ticket' => $ticket];
+        }
 
         $event = LifecycleEvent::make(
             $type,
@@ -95,9 +105,10 @@ class RecordLifecycleEvent
 
         try {
             flock($file, LOCK_EX);
+            $recorded = $this->recorded($root);
             $missing = LifecycleLog::missingFrom(
                 (string) stream_get_contents($file, offset: 0),
-                $this->recorded($root),
+                $recorded,
             );
             [$written, $reason] = Directory::attempt(fn () => fwrite($file, $missing));
             if ($written !== strlen($missing)) {
@@ -105,6 +116,23 @@ class RecordLifecycleEvent
             }
         } finally {
             fclose($file);
+        }
+
+        $this->copyToCommandLog($root, $recorded);
+    }
+
+    /**
+     * The command log and the hub report are copies, so a problem with either is reported and never stops a task.
+     *
+     * @param  Collection<int, LifecycleEvent>  $recorded
+     */
+    private function copyToCommandLog(string $root, Collection $recorded): void
+    {
+        try {
+            $this->commands->follow($root, $recorded);
+            $this->hub->whenDue($root);
+        } catch (Throwable $exception) {
+            report($exception);
         }
     }
 

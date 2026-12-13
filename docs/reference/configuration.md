@@ -252,6 +252,10 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_PREVIEW_COMMAND`, `MOLLY_PREVIEW_URL`, `MOLLY_PREVIEW_VIEWPORT` | Component previews |
 | `MOLLY_WORKER_PHP_BINARY` | PHP binary for `molly:worker` |
 | `MOLLY_RUST_CORE` | Path to the optional `molly-core` binary. Unset keeps everything in PHP |
+| `MOLLY_COMMAND_LOG`, `MOLLY_COMMAND_LOG_RETENTION_DAYS` | Turn the [command log](../command-log.md) off, or change how many days it keeps |
+| `MOLLY_TICKET` | The ticket ID saved with each lifecycle event that names none |
+| `MOLLY_HUB_REPORTS`, `MOLLY_HUB_REPORTER` | Turn hub reports off, or change the reporter name |
+| `NEEDS_YOU_CONFIG` | The needs-you config with the hub address, token and health keys. Defaults to `~/.config/needs-you/config`. `NEEDS_YOU_URL`, `NEEDS_YOU_TOKEN`, `NEEDS_YOU_HEALTH_PUBLIC_KEY` and `NEEDS_YOU_HEALTH_PRIVATE_KEY_FILE` win over it |
 | `MOLLY_HOME` | Where global settings, conversations, the graph cache, local model records, and the decisions from the Needs you inbox live. Defaults to `~/.molly`. |
 | `APP_ENV`, `QUEUE_CONNECTION` | The application's environment and queue |
 

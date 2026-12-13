@@ -22,6 +22,7 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 | [Project graph](project-graph.md) | You want to know why a task is blocked or what a run touched. |
 | [Laravel knowledge](knowledge-graph.md) | You want to see what the agent is given about Laravel. |
 | [Journals and decisions](journal.md) | You want Markdown views of tasks or a committed decision record. |
+| [Command log](command-log.md) | You want every task step in order, a check that none were changed, or sealed reports to a needs-you hub. |
 | [Inspecting tasks and runs](inspection.md) | You want to follow a task to its runs and conversations. |
 | [Component snapshots](component-snapshots.md) | You want before-and-after evidence for views and components. |
 | [Change impact](change-impact.md) | You want a graph-backed overlay of what changed and what it affects. |

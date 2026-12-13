@@ -14,5 +14,12 @@
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="MOLLY_HUB_REPORTS" value="false" force="true"/>
+        <env name="MOLLY_TICKET" value="" force="true"/>
+        <env name="NEEDS_YOU_CONFIG" value="/nonexistent/needs-you/config" force="true"/>
+        <env name="NEEDS_YOU_URL" value="" force="true"/>
+        <env name="NEEDS_YOU_TOKEN" value="" force="true"/>
+        <env name="NEEDS_YOU_HEALTH_PUBLIC_KEY" value="" force="true"/>
+        <env name="NEEDS_YOU_HEALTH_PRIVATE_KEY_FILE" value="" force="true"/>
     </php>
 </phpunit>
