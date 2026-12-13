@@ -19,6 +19,8 @@ php artisan molly:doctor
 
 Restart queue workers after configuration changes too.
 
+Stop queue workers before you update Molly, and start them again after `php artisan migrate`. A worker that keeps running has the earlier code, and that code can let two tasks use one Orb.
+
 | Code | What to do |
 | --- | --- |
 | `migration_missing` | Run `php artisan migrate`. |
