@@ -21,11 +21,18 @@ pub struct PackItem {
 pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, Vec<Value>) {
     let listing = git(repo, &["ls-files"]).unwrap_or_default();
 
-    let files: Vec<(String, String)> = candidates(task, &listing)
+    let files: Vec<(String, Option<String>)> = candidates(task, &listing)
         .iter()
         .map(|path| {
-            let content = std::fs::read_to_string(repo.join(path)).unwrap_or_default();
-            (path.clone(), content)
+            let content = std::fs::read_to_string(repo.join(path));
+            match content {
+                Ok(content) => (path.clone(), Some(content)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    // The model can create an authorized file, so it starts with an empty one.
+                    (path.clone(), Some(String::new()))
+                }
+                Err(_) => (path.clone(), None),
+            }
         })
         .collect();
 
@@ -73,9 +80,10 @@ fn is_protected_test(task: &Task, path: &str) -> bool {
 }
 
 /// Choose which files fit in the token budget and why each was chosen.
+/// A file without content is not valid text.
 pub(crate) fn choose(
     task: &Task,
-    files: Vec<(String, String)>,
+    files: Vec<(String, Option<String>)>,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
     let mut pack = Vec::new();
@@ -83,7 +91,12 @@ pub(crate) fn choose(
     let mut used = 0;
 
     for (path, content) in files {
-        let Some(reason) = reason(task, &path, &content) else {
+        let Some(reason) = reason(task, &path, content.as_deref().unwrap_or("")) else {
+            continue;
+        };
+
+        let Some(content) = content else {
+            dropped.push(json!({"path": path, "reason": "not valid text"}));
             continue;
         };
 
@@ -126,7 +139,7 @@ fn reason(task: &Task, path: &str, content: &str) -> Option<String> {
     None
 }
 
-/// The protected test files among the files that did not fit.
+/// The protected test files among the files that the model does not get.
 pub(crate) fn unseen_tests<'a>(task: &Task, dropped: &'a [Value]) -> Vec<&'a str> {
     dropped
         .iter()
