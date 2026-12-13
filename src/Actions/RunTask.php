@@ -85,11 +85,8 @@ class RunTask
                     ...($executionTarget === null ? [] : ['execution_target' => $executionTarget]),
                 ],
             ]);
-            if ($prepared !== null) {
-                $prepared($run);
-            }
 
-            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat, $settings);
+            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat, $prepared, $settings);
         });
     }
 
@@ -129,7 +126,7 @@ class RunTask
     }
 
     /** @param array<string, ?string> $before */
-    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat, RunSettings $settings): Run
+    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat, ?Closure $prepared, RunSettings $settings): Run
     {
         $report = $run->report;
         $evidence = storage_path('molly/'.$run->id);
@@ -140,6 +137,7 @@ class RunTask
         };
 
         try {
+            $prepared?->__invoke($run);
             Directory::ensure($evidence, 0700);
             $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Measuring complexity before changes');
             // Clever is advisory: an unavailable or failed measurement is recorded with its

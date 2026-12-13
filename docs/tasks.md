@@ -185,6 +185,8 @@ Molly records the history of a task as events, such as `created`, `agent_started
 
 When Molly cannot write that file, the command ends with `LIFECYCLE_UNWRITABLE`. The change and its event are saved all the same: `molly:task` shows them, and the next event Molly records in that workspace also writes the missing lines. In the same way, deleting `.molly/lifecycle.jsonl` does not clear the history. The next event writes the saved events to a new file. Events that an earlier version of Molly recorded are only in the file, so keep it when you upgrade.
 
+When the first event of an attempt cannot be written, the run and its task end as `failed` with that error, and the model is not asked. Make the file writable, then run `molly:retry`.
+
 ### Recovery after a crash
 
 A process that is killed, for example with `kill -9`, or that dies with its host cannot record anything, so its task and run stay `running`. Molly recovers such a task in two cases:

@@ -9,6 +9,7 @@ use Sifrious\Molly\Actions\CaptureComponentPreview;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\RetryTask;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\StopTask;
@@ -256,3 +257,47 @@ it('saves when a run on an Orb ended whose worker is gone', function (Closure $e
     'recovered at the time that the caller gives' => [fn (Task $task) => app(LocalAgentBus::class)->recover($task, 'lease_expired', Carbon::parse('2026-12-13 10:03:00')), 'failed', '2026-12-13T10:03:00+00:00'],
     'stopped by a person' => [fn (Task $task) => app(StopTask::class)->handle($task->id), 'stopped', '2026-12-13T10:05:00+00:00'],
 ]);
+
+/** Let Molly save this event and fail right after, the way it does when it cannot write the event file. */
+function failToRecord(string $type, Closure $how): void
+{
+    LifecycleEventRow::created(fn (LifecycleEventRow $event) => $event->type === $type && $how());
+}
+
+it('ends a run whose preparation could not be recorded', function (string $place, bool $retry): void {
+    $task = taskToEnd($place);
+    $retry && runToItsEnd($task, tests: 'failed');
+    failToRecord($retry ? 'retry_scheduled' : 'workspace_prepared', fn () => throw new RuntimeException('LIFECYCLE_UNWRITABLE: The disk is full.'));
+    $this->mock(GenerateChanges::class)->shouldNotReceive('handle');
+    $this->travel(1)->minute();
+
+    $target = $place === 'here' ? null : ExecutionTargetRequest::orb('big');
+    $run = $retry ? app(RetryTask::class)->handle($task->id, target: $target) : app(StartTask::class)->handle($task->id, target: $target);
+
+    expect([$run->status, $task->fresh()->status])->toBe(['failed', 'failed'])
+        ->and(Run::where('status', 'running')->count())->toBe(0)
+        ->and($run->report['error'])->toBe('LIFECYCLE_UNWRITABLE: The disk is full.')
+        ->and($run->report['verification'])->toBe(['status' => 'not_run', 'reason' => 'LIFECYCLE_UNWRITABLE'])
+        ->and($run->report['changes'])->toBe([])
+        ->and($run->report)->not->toHaveKey('phase')
+        ->and($run->report['execution_target']['finished_at'] ?? '2026-12-13T10:01:00+00:00')->toBe('2026-12-13T10:01:00+00:00')
+        ->and(array_column(app(ConversationStore::class)->find($run->id)->messages, 'body'))->toContain('Error: LIFECYCLE_UNWRITABLE: The disk is full.')
+        ->and($task->fresh()->only(['attempt_number', 'worker_id', 'lease_expires_at']))->toBe(['attempt_number' => $retry ? 2 : 1, 'worker_id' => null, 'lease_expires_at' => null])
+        ->and(LifecycleEventRow::where('type', 'failed')->get()->last()->run_id)->toBe($run->id);
+})->with(['here', 'on an Orb'])->with(['a start' => false, 'a retry' => true]);
+
+it('ends a run and its task when the event file cannot be written from then on', function (): void {
+    skipWhenRootIgnoresPermissions();
+    $task = taskToEnd('here');
+    $file = $task->workspace.'/.molly/lifecycle.jsonl';
+    failToRecord('workspace_prepared', fn () => chmod($file, 0400));
+    $this->mock(GenerateChanges::class)->shouldNotReceive('handle');
+
+    expect(fn () => app(StartTask::class)->handle($task->id))->toThrow(RuntimeException::class, 'LIFECYCLE_UNWRITABLE: ');
+    $run = Run::sole();
+
+    expect([$run->status, $task->fresh()->status])->toBe(['failed', 'failed'])
+        ->and($run->report['error'])->toStartWith('LIFECYCLE_UNWRITABLE: Molly saved the event but could not write it to '.$file)
+        ->and(conversationOf($run))->toContain('Error: '.$run->report['error'])
+        ->and($task->fresh()->worker_id)->toBeNull();
+});
