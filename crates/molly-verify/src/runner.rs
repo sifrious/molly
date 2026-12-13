@@ -1,8 +1,9 @@
 //! The commands that the verifier knows: the gates, and the test runners whose result it can
 //! read.
 
-use std::path::{Component, Path};
+use std::path::Path;
 
+use crate::scope::escapes;
 use crate::{Kind, VerificationCommand};
 
 /// A command that can be a gate.
@@ -144,11 +145,7 @@ fn is_value(word: &str) -> bool {
 
 /// Whether a word is a path inside of the repository.
 fn is_path(word: &str) -> bool {
-    !word.is_empty()
-        && !word.starts_with('-')
-        && Path::new(word)
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)))
+    !word.is_empty() && !word.starts_with('-') && !escapes(word)
 }
 
 /// A program that runs tests, and whose result the verifier can read test by test.
