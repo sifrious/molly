@@ -16,3 +16,10 @@ it('ends a run in Run::end only', function (): void {
     expect(mollyMethodsMatching($write))->toBe(['Actions/TransitionTask.php' => ['write'], 'Models/Run.php' => ['end']])
         ->and(mollyMethodsMatching('/\'execution_target\'\] = [^;]*\'finished_at\' =>/'))->toBe(['Models/Run.php' => ['end']]);
 });
+
+it('says in one place that a run was interrupted', function (): void {
+    expect(mollyMethodsMatching('/RUN_INTERRUPTED/'))->toBe(['Models/Run.php' => ['endInterrupted']])
+        ->and(array_map(count(...), mollySourceMatches('/no longer holds the workspace lock/')))->toBe(['Models/Run.php' => 1])
+        // The runs of a task end with their task. Nothing else ends a run as interrupted.
+        ->and(mollyMethodsMatching('/->endInterrupted\(/'))->toBe(['Actions/EndInterruptedRuns.php' => ['handle'], 'Actions/StopTask.php' => ['settleInterrupted']]);
+});
