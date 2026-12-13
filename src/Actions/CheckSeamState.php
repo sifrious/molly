@@ -31,7 +31,7 @@ final class CheckSeamState implements StepHandler
             return new StepResult($locked ? VerificationState::Pass : VerificationState::ReviewRequired,
                 ['approval' => 'human', 'test_digest' => $revision->snapshot['preview']['sha256']], ['locked' => $locked],
                 $locked ? null : new SeamError('HUMAN_APPROVAL_REQUIRED', 'A person must review and lock this test.', $task->test_path,
-                    repair: 'Run php artisan molly:lock-test '.$task->id.' --approve, then retry this step.'));
+                    repair: 'Run '.$task->lockTestCommand().', then retry this step.'));
         }
         if ($step === 'handoff') {
             $ack = $revision->handoff_acknowledgement;

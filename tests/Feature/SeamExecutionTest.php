@@ -63,8 +63,10 @@ it('executes meaningful RED, human lock, GREEN and targeted sensitivity through 
         $result = executeSeamTestStep($revision, $step);
         expect($result['state'])->toBe('PASS', json_encode($result));
     }
+    $revision->task->update(['nickname' => 'ready-check']);
     $lock = executeSeamTestStep($revision, 'lock', 'unapproved-lock');
-    expect($lock['state'])->toBe('REVIEW_REQUIRED');
+    expect($lock['state'])->toBe('REVIEW_REQUIRED')
+        ->and($lock['error']['next_action'])->toBe('Run php artisan molly:lock-test ready-check --approve, then retry this step.');
     app(LockProtectedTest::class)->handle($revision->task_id, true);
     expect(executeSeamTestStep($revision, 'lock', 'approved-lock')['state'])->toBe('PASS');
 

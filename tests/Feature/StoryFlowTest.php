@@ -210,7 +210,7 @@ it('shows the derived files and the lock command in molly:task after the authori
     Task::whereKey($task->id)->update(['status' => 'failed']);
 
     Artisan::call('molly:task', ['task' => 'counter-story']);
-    expect(Artisan::output())->toContain('lock it with php artisan molly:lock-test counter-story --approve.');
+    expect(Artisan::output())->toContain('then lock it. Run php artisan molly:lock-test counter-story --approve.');
 });
 
 it('checks the packages the story needs against composer.json and composer.lock', function () {

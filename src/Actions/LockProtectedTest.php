@@ -59,7 +59,7 @@ class LockProtectedTest
             // Files derived from the story come first, then existing files.
             $choices = array_values(array_unique([...$this->scope($task, [])[0], ...$workspace->sourceFiles()]));
             $suggested = array_slice($choices, 0, 3);
-            $command = 'php artisan molly:lock-test '.$task->reference().' --approve'
+            $command = $task->lockTestCommand()
                 .($suggested === [] ? ' --file=app/Example.php' : implode('', array_map(fn (string $path): string => ' --file='.$path, $suggested)));
 
             throw ChoiceRequired::fromList('SCOPE_REQUIRED: Task '.$task->reference().' has no implementation files. Name the files the implementation may change, for example: '.$command.'.', $choices, 'file', multiple: true, rerun: $command);

@@ -46,6 +46,12 @@ class Task extends Model
         return $this->nickname ?? $this->id;
     }
 
+    /** The command a person runs to approve and lock this task's Pest test. */
+    public function lockTestCommand(): string
+    {
+        return 'php artisan molly:lock-test '.$this->reference().' --approve';
+    }
+
     /** The project journal in this task's workspace, when molly:journal --project has written one. */
     public function projectJournal(): ?string
     {
@@ -259,16 +265,15 @@ class Task extends Model
      */
     public function authoringNextStep(array $check): array
     {
-        $lock = 'php artisan molly:lock-test '.$this->reference().' --approve';
         if (($check['test_broken'] ?? false) !== true) {
-            return ['command' => $lock, 'reason' => 'Review '.$this->test_path.', then lock it.'];
+            return ['command' => $this->lockTestCommand(), 'reason' => 'Review '.$this->test_path.', then lock it.'];
         }
 
         $limit = app(ResolveEffectiveRunConfig::class)->handle($this->settingsOverrides())->maxAttempts;
         $budget = config('molly.repair.per_failure', 3);
         $repeated = $this->repeatedFailure();
         if ((is_int($limit) && $this->attemptsUsed() >= $limit) || (is_int($budget) && $repeated !== null && $repeated['failures'] >= $budget)) {
-            return ['command' => $lock, 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'];
+            return ['command' => $this->lockTestCommand(), 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'];
         }
 
         return [

@@ -49,7 +49,7 @@ class MollyStoryCommand extends Command
             $reference = $task->reference();
             $packages = array_values(array_filter($task->source['scope']['required_packages'], fn (array $package): bool => $package['command'] !== null));
             // The lock uses the task's files and the derived scope, so the printed command needs no --file.
-            $next = ['php artisan molly:start '.$reference, 'php artisan molly:lock-test '.$reference.' --approve', 'php artisan molly:start '.$reference];
+            $next = ['php artisan molly:start '.$reference, $task->lockTestCommand(), 'php artisan molly:start '.$reference];
 
             if ($this->option('json')) {
                 $this->writeJson([
