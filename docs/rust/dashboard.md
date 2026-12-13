@@ -44,7 +44,10 @@ which is written at the end.
 - GET and HEAD only; anything else gets 405. It never starts, resumes or changes a run.
 - It never reads `lease.json`. Run ids are validated before any file is opened.
 - Output passes through molly-redaction and replaces state, evidence, repository,
-  temporary and home paths with labels such as `<evidence>`.
+  temporary and home paths with labels such as `<evidence>`. A reply and a diff are cut
+  to their excerpt after that, so half of a secret is never shown.
+- It knows the environment of its own process, not that of the run. A secret that only
+  the run's environment knew is found by its shape alone.
 - Responses carry `Content-Security-Policy: default-src 'none'` (inline styles only),
   `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 - No supervisor, queue, multi-run controls or remote access. Those belong to the rest

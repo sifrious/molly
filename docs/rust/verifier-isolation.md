@@ -24,9 +24,9 @@ While commands run:
   * libtest reports each `#[test]` from the protected files at the frozen base exactly once, as `ok`.
 
   Other runners get `REVIEW_REQUIRED` until their output is checked per test the same way.
-* Before `stdout_tail` and `stderr_tail` are written, they go through `molly-redaction`, using every secret-named variable in the verifier's environment. Local paths are then replaced: the workspace, the scratch directory, the temp directory and the home directory.
+* The whole output of a command goes through `molly-redaction`, using every secret-named variable in the verifier's environment. Local paths are then replaced: the workspace, the scratch directory, the temp directory and the home directory. Only then is the output cut to its last 4,000 bytes for `stdout_tail` and `stderr_tail`, so half of a secret cannot stay behind. `stdout_sha256` and `stderr_sha256` are the digests of what the command printed.
 
-The model endpoint must be `http://` on a loopback address. Redirects are not followed.
+The model endpoint must be `http://` on a loopback address. Redirects are not followed. The message about a refused endpoint names the flag, `--ollama`, and not the URL, because a URL can hold a password.
 
 ## What it does not stop
 

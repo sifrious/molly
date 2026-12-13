@@ -29,6 +29,8 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
 | `torn_tail_discarded` | A crash cut off the last line and the next process dropped it. | `bytes` |
 
+A reply and a diff are in the journal as they were, with a secret in them if there was one. What Molly makes from the journal shows no secrets: see [secrets in a run](../operating/molly-first.md#secrets-in-a-run).
+
 There are three commands:
 
 | `command` | `inputs` | `result` |

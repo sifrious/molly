@@ -55,6 +55,8 @@ Molly replaces secrets with `[redacted:NAME]` before it saves or prints run evid
 
 The pass runs on the run report and `effective_config` when they are saved and again when they are read, so reports saved by an older Molly are also redacted in `molly:show`, `molly:task`, the web pages, MCP, journals, and handoffs. It also runs on receipts before the evidence digest is computed, on lifecycle event payloads, on exported journals, on the Bloom contract request, on saved conversations, and on command error messages. Files in `storage/molly/RUN_ID`, such as the raw JUnit report, are kept as the tools wrote them. Task and run prompts are stored as typed, because the model needs them. Everywhere Molly shows a prompt, it is redacted: the output of `molly:create`, `molly:task`, `molly:tasks`, and `molly:inspect`, MCP results, the web pages, journals, and the Bloom contract. Journals are redacted before Markdown escaping, because an escaped secret such as `sk\-...` no longer matches. The context of a handoff is redacted before the envelope is printed or saved.
 
+`molly-core run` replaces the same variables and token shapes in its evidence, but it does not read a `.env`. [Secrets in a run](operating/molly-first.md#secrets-in-a-run) says which texts it keeps as they were.
+
 ## The Pest check
 
 Molly runs only the required test file, not your whole suite, and it wants real evidence: a JUnit report naming that file with at least one executed test and at least one assertion.

@@ -18,7 +18,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the last command's stdout and stderr tails (compiler errors included) and its own previous candidate diff. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. Any other command (Pest, PHPUnit, `cargo fmt`, `cargo clippy`, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
 | Refusals | Empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
-| Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Local paths are scrubbed. |
+| Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
 | Not yet | PHP or Laravel targets, non-cargo per-test confirmation, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
 
@@ -86,10 +86,21 @@ On a shared machine, keep `-j 2` and `--test-threads=2` in the verification comm
 ### 5. Review and land
 
 1. Read `candidate.diff` yourself. A `PASS` is necessary, not sufficient.
-2. Apply it verbatim to a branch from `origin/main` and commit it with the test, as the loop's commit.
+2. Apply it verbatim to a branch from `origin/main` and commit it with the test, as the loop's commit. When `molly-core` printed `evidence.warn: candidate.diff is not the exact patch that was checked`, do not apply that file. The line names the exact patch, so apply that one. If it differs because it has a secret in it, take the secret out of the code before you commit. `molly-core show <run id>` prints the line again.
 3. Run the checks the loop does not run yet: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and the full `cargo test`. Put any formatting or review edits in a **separate** commit, so the loop's output stays visible.
 4. In this repository, copy the evidence bundle to `docs/rust/evidence/<lane>/<run id>/` and check it with `shasum -a 256 -c bundle.sha256`.
 5. In the pull request body, give the ticket (`Refs <ticket>`), the run ids, the model, the verdicts and the evidence paths relative to the repository. Commits carry no tool attribution trailers.
+
+### Secrets in a run
+
+`molly-core` replaces secrets with `[redacted:NAME]` in everything that it hands out: every file of the evidence bundle, `molly-core show`, the dashboard and the comments in the tracker. It knows the values of the variables with a secret name in the environment of its own process, and the token shapes that [Secret redaction](../verification.md#secret-redaction) lists. The digests in `bundle.sha256` are those of the files without the secrets.
+
+The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has the replies of the model and the diffs as they were, because a process that takes over a run decides from them. Do not publish that directory. A repair prompt has the exact diff too. It goes to the local model only, and the journal keeps its digest, not its text.
+
+Keep these limits in mind:
+
+* Every process knows its own environment. `molly-core show` and the dashboard find a secret that only the environment of the run knew by its shape alone. The evidence is cleaned by the process that finishes the run, so resume a run with the same variables that it was started with.
+* `diff_sha256` in `verdict.json` is the digest of the exact diff. A `candidate.diff` in which a secret was replaced has another digest.
 
 ## What to record on the ticket
 
