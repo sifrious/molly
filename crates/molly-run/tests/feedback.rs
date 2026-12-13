@@ -106,6 +106,19 @@ fn the_last_command_is_shown_when_none_failed() {
     assert_shows("b", &[passed("a"), passed("b")]);
 }
 
+/// A gate only has to exit 0, so its output says nothing about a test that was not reported.
+#[test]
+fn the_output_of_a_gate_is_shown_only_when_the_gate_failed() {
+    let gate = |name, exit| {
+        let mut gate = record(name, "exit_code", json!(exit));
+        gate["kind"] = json!("gate");
+        gate
+    };
+    assert_shows("b", &[passed("a"), passed("b"), gate("c", 0), gate("d", 0)]);
+    assert_shows("a", &[gate("c", 0), passed("a"), gate("d", 0)]);
+    assert_shows("d", &[gate("c", 0), passed("a"), gate("d", 1)]);
+}
+
 /// The directory of one verification. A process that a command left behind ends with it.
 struct Scratch(PathBuf);
 
