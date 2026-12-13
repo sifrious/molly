@@ -40,8 +40,7 @@ class HandOffTask
             throw new RuntimeException('HANDOFF_UNCONFIRMED: Molly hands a task to another workspace only after --approve. It still does not merge or open a pull request.');
         }
 
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         if ($task->allow_test_edits) {
             throw new RuntimeException('HANDOFF_TEST_WRITABLE: Hand off implementation only after the required Pest test is locked.');
         }

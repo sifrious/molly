@@ -3,7 +3,6 @@
 namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
-use RuntimeException;
 use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\ShowTask;
 use Throwable;
@@ -20,9 +19,6 @@ class MollyTaskCommand extends Command
     {
         try {
             $task = $action->handle((string) $this->argument('task'));
-            if ($task === null) {
-                throw new RuntimeException('TASK_NOT_FOUND: No saved task has that ID.');
-            }
             $inspection = $inspect->handle($task);
             if ($this->option('json')) {
                 $check = $task->latestAuthoredTest();

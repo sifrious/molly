@@ -21,8 +21,7 @@ class RecordPullRequestOpened
         }
 
         $parsed = $this->parse($url);
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $sourceRepository = $task->source['repository'] ?? null;
         if (is_string($sourceRepository) && $sourceRepository !== $parsed['repository']) {
             throw new RuntimeException('PR_RECORD_REPOSITORY: The pull request must belong to the imported GitHub repository.');

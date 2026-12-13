@@ -6,8 +6,11 @@ use Sifrious\Molly\Models\Task;
 
 class ShowTask
 {
-    public function handle(string $id): ?Task
+    /**
+     * The task with its runs; refuses a name or ID that no task has.
+     */
+    public function handle(string $id): Task
     {
-        return Task::findByReference($id)?->load('runs');
+        return Task::findOrRefuse($id)->load('runs');
     }
 }

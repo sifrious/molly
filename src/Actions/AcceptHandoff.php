@@ -13,8 +13,7 @@ class AcceptHandoff
 
     public function handle(HandoffEnvelope $handoff, string $reference, string $recipientWorkspaceId): HandoffEnvelope
     {
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $this->assertUnchanged($handoff, $task, $recipientWorkspaceId);
         $this->lifecycle->handle(
             $task->workspace,

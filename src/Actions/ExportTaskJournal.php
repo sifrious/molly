@@ -27,9 +27,6 @@ class ExportTaskJournal
     public function handle(string $reference): array
     {
         $task = $this->showTask->handle($reference);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        }
         if (! Str::isUuid($task->id)) {
             throw new RuntimeException('JOURNAL_PATH_INVALID: A task journal requires a valid task UUID.');
         }

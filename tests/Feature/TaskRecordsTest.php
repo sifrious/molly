@@ -101,7 +101,7 @@ it('loads attempts oldest first and preserves standalone runs', function () {
         ->and($found->runs->modelKeys())->toBe([$earlier->id, $later->id])
         ->and($earlier->task->id)->toBe($task->id)
         ->and($standalone->fresh()->task)->toBeNull()
-        ->and(app(ShowTask::class)->handle((string) Str::uuid()))->toBeNull();
+        ->and(fn () => app(ShowTask::class)->handle((string) Str::uuid()))->toThrow(RuntimeException::class, 'TASK_NOT_FOUND: No saved task has that name or ID.');
 });
 
 it('lists recent tasks within the requested limit', function () {

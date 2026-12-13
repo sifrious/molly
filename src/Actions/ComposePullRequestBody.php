@@ -13,8 +13,7 @@ class ComposePullRequestBody
 
     public function handle(string $reference, bool $closeIssue = false): array
     {
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $status = $this->lifecycle->load($task->workspace)->displayStatus($task->id);
         if (! in_array($status, [DisplayStatus::Approved, DisplayStatus::Merged], true)) {
             throw new RuntimeException('APPROVAL_REQUIRED: Record human approval with molly:approve before composing a pull request body.');

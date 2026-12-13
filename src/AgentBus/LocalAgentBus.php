@@ -59,7 +59,7 @@ final class LocalAgentBus
 
         return DB::transaction(function () use ($taskId, $workerId, $retry, $idempotencyKey, $orbId): Task {
             $task = Task::query()->whereKey($taskId)->lockForUpdate()->first()
-                ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
+                ?? throw new RuntimeException(Task::NOT_FOUND);
 
             $this->recoverIfAbandoned($task);
             $this->refuseUnclaimable($task, $retry, $idempotencyKey);
@@ -111,7 +111,7 @@ final class LocalAgentBus
 
         return DB::transaction(function () use ($taskId, $workerId, $seconds): Task {
             $task = Task::query()->whereKey($taskId)->lockForUpdate()->first()
-                ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
+                ?? throw new RuntimeException(Task::NOT_FOUND);
 
             if ($task->status !== 'running' || $task->worker_id !== $workerId) {
                 throw new RuntimeException('TASK_LEASE_INVALID: Only the active claiming worker may heartbeat this task.');

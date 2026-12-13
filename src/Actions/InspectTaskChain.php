@@ -2,7 +2,6 @@
 
 namespace Sifrious\Molly\Actions;
 
-use RuntimeException;
 use Sifrious\Molly\Models\Task;
 
 /**
@@ -21,8 +20,7 @@ final class InspectTaskChain
      */
     public function handle(string $reference): array
     {
-        $task = $this->show->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = $this->show->handle($reference);
 
         $inspection = $this->inspect->handle($task);
         $runs = $task->runs->values();

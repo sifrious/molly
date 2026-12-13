@@ -21,9 +21,6 @@ class ExportBloomContract
     public function handle(string $reference, string $bloomWorkspaceId, string $branch, string $baseSha, string $owner = 'local', string $name = 'workspace'): TaskContract
     {
         $task = app(ShowTask::class)->handle($reference);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        }
         if (! is_string($task->test_digest) || $task->test_digest === '') {
             throw new RuntimeException('PROTECTED_TEST_MISSING: Export a Bloom contract only after the required Pest test is approved.');
         }

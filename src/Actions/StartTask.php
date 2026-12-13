@@ -74,10 +74,7 @@ class StartTask
      */
     public function handle(string $id, ?Closure $progress = null, bool $retry = false, ?ExecutionTargetRequest $target = null): Run
     {
-        $task = Task::findByReference($id);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
-        }
+        $task = Task::findOrRefuse($id);
         $orbTarget = $target?->kind === ExecutionTargetKind::Orb ? $target : null;
         $idempotencyKey = $task->id.':'.($retry ? 'retry' : 'start');
         try {

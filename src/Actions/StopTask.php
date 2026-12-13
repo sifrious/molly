@@ -17,8 +17,7 @@ class StopTask
 
     public function handle(string $id): Task
     {
-        $task = Task::findByReference($id)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches that name or ID.');
+        $task = Task::findOrRefuse($id);
 
         try {
             return $this->transition->handle($task, TaskTransition::Stop, ['stop_requested_at' => now()], within: function (Task $stopped): array {

@@ -19,8 +19,7 @@ class ApproveTask
             throw new RuntimeException('APPROVAL_UNCONFIRMED: Molly records human approval only after --approve.');
         }
 
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $log = $this->lifecycle->load($task->workspace);
         $status = $log->displayStatus($task->id);
         $run = $task->runs->last();

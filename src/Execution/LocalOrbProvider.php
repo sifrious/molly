@@ -233,7 +233,7 @@ final class LocalOrbProvider
             throw new RuntimeException('ORB_NOT_FOUND: The Orb this task was placed on is no longer registered.');
         }
         $this->assertReserved($orb, $task, $task->attempt_number);
-        $task = $task->fresh() ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
+        $task = $task->fresh() ?? throw new RuntimeException(Task::NOT_FOUND);
         if (! hash_equals((string) $orb->reserved_prompt_sha256, hash('sha256', (string) $task->prompt))) {
             throw new RuntimeException('ORB_PROMPT_CHANGED: The prompt of task '.$task->reference().' changed after it was placed on Orb '.$orb->name.'. Molly launches only the prompt it placed. Save a new task instead.');
         }

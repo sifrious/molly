@@ -10,8 +10,7 @@ class NameTask
 {
     public function handle(string $reference, string $nickname): Task
     {
-        $task = Task::findByReference($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = Task::findOrRefuse($reference);
         $nickname = Task::validateNickname($nickname, $task->id);
 
         try {

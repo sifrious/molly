@@ -24,8 +24,8 @@ class LockProtectedTest
      */
     public function handle(string $reference, bool $approved, array $implementationPaths = [], string $reason = 'Human approved the Pest test as the locked acceptance test.'): array
     {
-        $task = app(ShowTask::class)->handle($reference);
         if (! $approved) {
+            $task = Task::findByReference($reference);
             // Show the scope the approval would cover; nothing is saved.
             [$paths] = $task !== null && $task->allow_test_edits ? $this->scope($task, $implementationPaths) : [[]];
 
@@ -33,7 +33,7 @@ class LockProtectedTest
                 .($paths === [] ? '' : ' The implementation may then change: '.implode(', ', $paths).'.'));
         }
 
-        $task ??= throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         app(GuardSeamRevision::class)->beforeLock($task);
         if (! $task->allow_test_edits) {
             return $this->confirmLocked($task, $reason);

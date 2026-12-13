@@ -38,7 +38,7 @@ class QueueTask
      */
     public function request(string $id, bool $retry = false, ?ExecutionTargetRequest $target = null): array
     {
-        $task = $this->show->handle($id) ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = $this->show->handle($id);
         $this->assertAvailable();
         if ($target === null || $target->kind !== ExecutionTargetKind::Orb) {
             return ['task' => $task, 'queued' => $this->dispatch(new StartSavedTask($task->id, $retry))];

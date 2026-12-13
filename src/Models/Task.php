@@ -23,6 +23,9 @@ class Task extends Model
 
     protected $attributes = ['status' => 'pending'];
 
+    /** The error for a task that is not saved. */
+    public const NOT_FOUND = 'TASK_NOT_FOUND: No saved task has that name or ID.';
+
     public static function findByReference(string $reference): ?self
     {
         $reference = strtolower(trim($reference));
@@ -30,6 +33,12 @@ class Task extends Model
         return Str::isUuid($reference)
             ? static::find($reference)
             : static::where('nickname', $reference)->first();
+    }
+
+    /** The task with this name or ID; refuses a name or ID that no task has. */
+    public static function findOrRefuse(string $reference): self
+    {
+        return static::findByReference($reference) ?? throw new RuntimeException(self::NOT_FOUND);
     }
 
     public function reference(): string

@@ -16,8 +16,7 @@ class PublishGitHubIssueStatus
             throw new RuntimeException('GITHUB_WRITEBACK_UNAPPROVED: Molly posts a GitHub comment only after explicit approval.');
         }
 
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $source = $task->source ?? [];
         $repository = $source['repository'] ?? null;
         $number = $source['issue_number'] ?? null;

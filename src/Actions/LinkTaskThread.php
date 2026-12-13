@@ -11,8 +11,7 @@ class LinkTaskThread
     /** @return array{id: int, task_id: string, thread_id: string, linked_at: string, source: string} */
     public function handle(string $reference, string $threadId): array
     {
-        $task = Task::findByReference($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = Task::findOrRefuse($reference);
         $threadId = trim($threadId);
         if (! preg_match('/\AT-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z/i', $threadId)) {
             throw new RuntimeException('AMP_THREAD_INVALID: Enter an Amp thread ID beginning with T-.');
