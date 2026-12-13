@@ -81,7 +81,7 @@ class RunTask
                 'status' => 'running',
                 'effective_config' => $this->resolveEffectiveRunConfig->document($settings),
                 'report' => [
-                    ...$this->initialReport($files, $before, $paths, $testPath, $testDigest, $allowTestEdits, $taskRow, $settings),
+                    ...RunRecord::initialReport($paths, $testPath, $testDigest, $allowTestEdits, $taskRow?->source['test_lock']['red_baseline'] ?? null, $taskRow?->context_snapshot, $this->withPreview($files, $before, 'before'), $settings),
                     ...($executionTarget === null ? [] : ['execution_target' => $executionTarget]),
                 ],
             ]);
@@ -458,31 +458,5 @@ class RunTask
         } catch (Throwable) {
             return [];
         }
-    }
-
-    /**
-     * @param  array<string, ?string>  $before
-     * @param  list<string>  $paths
-     * @return array<string, mixed>
-     */
-    private function initialReport(Workspace $files, array $before, array $paths, string $testPath, ?string $testDigest, bool $allowTestEdits, ?Task $taskRow, RunSettings $settings): array
-    {
-        return [
-            'scope' => $paths,
-            'protected_test' => [
-                'path' => $testPath,
-                'digest' => $testDigest,
-                'writable' => $allowTestEdits,
-            ],
-            'red_baseline' => $taskRow?->source['test_lock']['red_baseline'] ?? null,
-            'provider' => $settings->agent,
-            'model' => $settings->model,
-            'snapshots' => [
-                'task_creation' => $taskRow?->context_snapshot,
-                'before' => $this->withPreview($files, $before, 'before'),
-                'after' => ['status' => 'not_captured', 'reason' => 'The run has not captured the final workspace.'],
-            ],
-            'components' => ['status' => 'not_compared', 'reason' => 'The run has not captured the final workspace.'],
-        ];
     }
 }

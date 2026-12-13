@@ -53,7 +53,7 @@ arch('the ticket graph is worked out without configuration, container or databas
 
 arch('what a run writes about itself is worked out without models, configuration, container or database')
     ->expect('Sifrious\Molly\Execution\RunRecord')
-    ->toOnlyUse(['Sifrious\Molly\CodedMessage']);
+    ->toOnlyUse(['Sifrious\Molly\CodedMessage', 'Sifrious\Molly\Settings\RunSettings']);
 
 // toOnlyUse does not see the functions of PHP itself.
 arch('the ticket graph and what a run writes about itself are worked out without files, environment or clock')

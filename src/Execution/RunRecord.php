@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Execution;
 
 use Sifrious\Molly\CodedMessage;
+use Sifrious\Molly\Settings\RunSettings;
 
 /**
  * What a run writes about itself in its report and its events. It is worked out from values that the run already
@@ -10,6 +11,36 @@ use Sifrious\Molly\CodedMessage;
  */
 final class RunRecord
 {
+    /**
+     * The report that a run is saved with before it starts.
+     *
+     * @param  list<string>  $paths
+     * @param  mixed  $redBaseline  the RED run of the locked test
+     * @param  array<string, mixed>|null  $taskCreation  the snapshot that was taken when the task was created
+     * @param  array<string, mixed>  $before  the snapshot of the files before the run changes them
+     * @return array<string, mixed>
+     */
+    public static function initialReport(array $paths, string $testPath, ?string $testDigest, bool $allowTestEdits, mixed $redBaseline, ?array $taskCreation, array $before, RunSettings $settings): array
+    {
+        return [
+            'scope' => $paths,
+            'protected_test' => [
+                'path' => $testPath,
+                'digest' => $testDigest,
+                'writable' => $allowTestEdits,
+            ],
+            'red_baseline' => $redBaseline,
+            'provider' => $settings->agent,
+            'model' => $settings->model,
+            'snapshots' => [
+                'task_creation' => $taskCreation,
+                'before' => $before,
+                'after' => ['status' => 'not_captured', 'reason' => 'The run has not captured the final workspace.'],
+            ],
+            'components' => ['status' => 'not_compared', 'reason' => 'The run has not captured the final workspace.'],
+        ];
+    }
+
     /**
      * Where the run was dispatched, for the dispatch_requested lifecycle event.
      *

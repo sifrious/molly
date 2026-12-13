@@ -1,11 +1,43 @@
 <?php
 
 use Sifrious\Molly\Execution\RunRecord;
+use Sifrious\Molly\Settings\RunSettings;
 
 /*
  * RunRecord works out what a run writes about itself. It takes values and returns values, so nothing here starts a
  * run, opens a workspace or reads the database.
  */
+
+it('starts the report of a run with what is known before the run', function (): void {
+    $report = RunRecord::initialReport(
+        ['app/Greeting.php'], 'tests/GreetingTest.php', 'the-digest', false,
+        ['classification' => 'missing_behavior'], ['files' => ['at the creation']], ['files' => ['before the run']],
+        new RunSettings('ollama', 'chosen-model', 60, 30, 3),
+    );
+
+    expect($report)->toBe([
+        'scope' => ['app/Greeting.php'],
+        'protected_test' => ['path' => 'tests/GreetingTest.php', 'digest' => 'the-digest', 'writable' => false],
+        'red_baseline' => ['classification' => 'missing_behavior'],
+        'provider' => 'ollama',
+        'model' => 'chosen-model',
+        'snapshots' => [
+            'task_creation' => ['files' => ['at the creation']],
+            'before' => ['files' => ['before the run']],
+            'after' => ['status' => 'not_captured', 'reason' => 'The run has not captured the final workspace.'],
+        ],
+        'components' => ['status' => 'not_compared', 'reason' => 'The run has not captured the final workspace.'],
+    ]);
+});
+
+it('starts the report of a run without a task, and of a run that may write its test', function (): void {
+    $report = RunRecord::initialReport(['tests/GreetingTest.php'], 'tests/GreetingTest.php', null, true, null, null, [], new RunSettings('amp', 'chosen-model', 60, 30, 3));
+
+    expect($report['protected_test'])->toBe(['path' => 'tests/GreetingTest.php', 'digest' => null, 'writable' => true])
+        ->and($report)->toHaveKey('red_baseline', null)
+        ->and($report['snapshots'])->toHaveKey('task_creation', null)
+        ->and([$report['provider'], $report['model']])->toBe(['amp', null]);
+});
 
 it('says that a run was dispatched to this machine', function (?array $target): void {
     expect(RunRecord::dispatchPayload($target))->toBe(['target' => 'local']);
