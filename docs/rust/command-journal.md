@@ -35,7 +35,7 @@ There are three commands:
 | --- | --- | --- |
 | `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, its token counts and how long it took, or the error |
 | `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
-| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time |
+| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time. `attempts` is the highest attempt number among the requests, the lost ones too. |
 
 ## What a run does next
 
@@ -44,11 +44,13 @@ There are three commands:
 | Action | When |
 | --- | --- |
 | `Warm` | The workflow asks for a warm-up, this process would send the first request, and it has not warmed the model. |
-| `Settle` | A process that was killed sent the next request. |
+| `Settle` | An earlier process sent a request and was killed before the reply, and the journal has no `interrupted` entry about it yet. |
 | `Ask` | The next attempt has no reply, or its last reply answers another prompt. |
 | `Apply` | The reply has code, and nothing verified it since the reply and since the base was frozen. |
 | `Verify` | The code was applied, and its diff is not the one that just failed. |
-| `Conclude` | The verdict is not `FAIL`, the model did not answer, the attempts are used up, or a repair repeated itself. |
+| `Conclude` | The model could not be loaded, the verdict is not `FAIL`, the model did not answer, the attempts are used up, or a repair repeated itself. |
+
+The first two come first, in this order. A process that has to load the model tries that once. Then it settles every lost request, one by one, whatever prompt or attempt it was for. Only then does the run go on, or end because the model could not be loaded.
 
 `next` opens no file, reads no clock and does not know about the lease. The same plan and entries always give the same action, so a process that takes over a run with the same prompts and base decides what the process before it would have decided.
 
@@ -70,7 +72,7 @@ Two processes can send different prompts for one attempt. The order of the entri
 2. A last line without a newline is what a crash leaves behind. The process that holds the lease cuts it off, and the journal says so.
 3. Any other bad line stops the run with `journal_corrupt`, the line number and the reason (exit code 1). The file stays as it is. Dropping the line would drop every line after it, including requests that were already sent.
 4. A command whose `result` still counts does not run again. [What a run does next](#what-a-run-does-next) says when it counts.
-5. A model request that has an `intent` from an older epoch and no `result` after it gets an `interrupted` entry. It was sent, so it is counted once, and then it is sent again.
+5. A model request that has an `intent` from an older epoch and no `result` after it gets an `interrupted` entry. It was sent, so it is counted once. The run asks again only if it still needs the answer.
 
 Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
 
