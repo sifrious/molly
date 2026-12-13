@@ -2,9 +2,11 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Arr;
 use Sifrious\Molly\Conversations\Conversation;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
+use Throwable;
 
 /**
  * Find or save the conversations of runs that have ended. A run that still works has none.
@@ -12,7 +14,7 @@ use Sifrious\Molly\Models\Run;
  * Everything in the conversation follows from the saved run and its task, also its ID, so two
  * processes that save it at once write the same file.
  *
- * The run is only read. A report that is written back here would undo the one it saved meanwhile.
+ * handle() and save() only read the run. A report that is written back there would undo the one it saved meanwhile.
  */
 final class EnsureRunConversation
 {
@@ -61,6 +63,35 @@ final class EnsureRunConversation
         $run->loadMissing('task');
 
         return $this->store->put($this->conversationOf($run));
+    }
+
+    /**
+     * Save the conversation of a run that this process has ended, from the run as it is saved now. The report
+     * then says why this save failed, or nothing when it worked. The run keeps its status.
+     */
+    public function saveAtEnd(Run $run): void
+    {
+        $error = null;
+        try {
+            $this->save($run->fresh() ?? $run);
+        } catch (Throwable $exception) {
+            $error = $exception->getMessage();
+        }
+
+        $saved = $run->fresh() ?? $run;
+        $report = $this->withConversationError($saved->report ?? [], $error);
+        if ($report !== ($saved->report ?? [])) {
+            $saved->update(['report' => $report]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     * @return array<string, mixed>
+     */
+    private function withConversationError(array $report, ?string $error): array
+    {
+        return $error === null ? Arr::except($report, 'conversation_error') : [...$report, 'conversation_error' => $error];
     }
 
     /**

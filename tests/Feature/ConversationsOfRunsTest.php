@@ -4,6 +4,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\EnsureRunConversation;
 use Sifrious\Molly\Actions\ListConversations;
 use Sifrious\Molly\Conversations\Conversation;
@@ -44,6 +45,21 @@ function unreadableConversation(string $id): void
     File::ensureDirectoryExists(app(ConversationStore::class)->root());
     File::put(app(ConversationStore::class)->path($id), '{}');
     chmod(app(ConversationStore::class)->path($id), 0);
+}
+
+/** @param  'writable'|'read-only'|'a file'  $state  a file can only take the place of a folder that is not there yet */
+function conversationFolder(string $state): void
+{
+    $root = app(ConversationStore::class)->root();
+    File::ensureDirectoryExists(dirname($root));
+    File::isFile($root) && File::delete($root);
+    if ($state === 'a file') {
+        File::put($root, '');
+
+        return;
+    }
+    File::ensureDirectoryExists($root);
+    chmod($root, $state === 'writable' ? 0700 : 0500);
 }
 
 /** @return array<string, int> how often the work opens each file that nobody may read */
@@ -118,6 +134,69 @@ it('answers with the older conversation that was updated last', function (array 
     'the second of three' => [['older-a' => '09:00', 'older-b' => '11:00', 'older-c' => '10:00'], 'older-b'],
     'both at the same time' => [['older-a' => '10:00', 'older-b' => '10:00'], 'older-a'],
 ]);
+
+it('saves the conversation at the end of a run from the saved run', function (): void {
+    $seen = runOf($this->task, 'stopped');
+    Run::findOrFail($seen->id)->update(['report' => ['summary' => 'Done.', 'stop_reason' => 'The task received a stop request.']]);
+
+    app(EnsureRunConversation::class)->saveAtEnd($seen);
+
+    expect(array_column(app(ConversationStore::class)->find($seen->id)->messages, 'body'))->toBe(['Show the run', 'Done.', 'Stop reason: The task received a stop request.']);
+});
+
+it('puts the reason on the report when the conversation cannot be saved at the end of a run', function (): void {
+    skipWhenRootIgnoresPermissions();
+    $seen = runOf($this->task, 'stopped');
+    Run::findOrFail($seen->id)->update(['report' => ['summary' => 'Done.', 'stop_reason' => 'The task received a stop request.']]);
+    conversationFolder('read-only');
+
+    app(EnsureRunConversation::class)->saveAtEnd($seen);
+    conversationFolder('writable');
+
+    $saved = $seen->fresh();
+    expect($saved->status)->toBe('stopped')
+        ->and(array_keys($saved->report))->toBe(['summary', 'stop_reason', 'conversation_error'])
+        ->and($saved->report['conversation_error'])->toStartWith('CONVERSATION_STORE: ')
+        ->and(savedConversations())->toBe([]);
+});
+
+it('says on the report how the last save at the end of a run went', function (string $first, string $second, array $report): void {
+    skipWhenRootIgnoresPermissions();
+    $seen = runOf($this->task, 'stopped');
+
+    foreach ([$first, $second] as $state) {
+        conversationFolder($state);
+        app(EnsureRunConversation::class)->saveAtEnd($seen);
+    }
+    conversationFolder('writable');
+
+    $saved = $seen->fresh();
+    expect($saved->status)->toBe('stopped')
+        ->and(array_map(fn (string $text): string => Str::before($text, ':'), $saved->report))->toBe($report);
+})->with([
+    'it fails, then it works' => ['read-only', 'writable', ['summary' => 'Done.']],
+    'it works, then it fails' => ['writable', 'read-only', ['summary' => 'Done.', 'conversation_error' => 'CONVERSATION_STORE']],
+    'it fails twice, with another reason' => ['a file', 'read-only', ['summary' => 'Done.', 'conversation_error' => 'CONVERSATION_STORE']],
+]);
+
+it('leaves the run as it is when a save at its end changes nothing on the report', function (string $state): void {
+    skipWhenRootIgnoresPermissions();
+    $run = runOf($this->task);
+    // Reading this report and writing it again would save [] for {}.
+    DB::table('molly_runs')->where('id', $run->id)->update(['report' => '{"summary":"Done.","probes":{}}']);
+    $rows = [(array) DB::table('molly_runs')->find($run->id)];
+    conversationFolder($state);
+
+    foreach (['first', 'second'] as $save) {
+        $this->travel(1)->minute();
+        app(EnsureRunConversation::class)->saveAtEnd($run);
+        $rows[] = (array) DB::table('molly_runs')->find($run->id);
+    }
+    conversationFolder('writable');
+
+    expect($rows[2])->toBe($rows[1])
+        ->and($rows[1] === $rows[0])->toBe($state === 'writable');
+})->with(['it works twice' => 'writable', 'it fails twice for the same reason' => 'read-only']);
 
 it('answers for many runs with one pass over the files', function (): void {
     skipWhenRootIgnoresPermissions();
