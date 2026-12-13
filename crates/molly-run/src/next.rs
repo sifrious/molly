@@ -35,8 +35,6 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conclusion {
     pub verdict: Value,
-    /// How many patches and repairs were asked for.
-    pub attempts: usize,
     /// The diff that was verified last, empty when none was.
     pub diff: String,
 }
@@ -58,8 +56,17 @@ struct Past {
 /// one thing the journal does not hold yet.
 #[must_use]
 pub fn next(plan: &Plan, entries: &[Value], diff: Option<&str>) -> Action {
-    if let Some(action) = warm_up(plan, entries) {
-        return action;
+    let warmup = view::warmup(entries, plan.epoch);
+    if warmup.is_none() && warms_up(plan, entries) {
+        return Action::Warm;
+    }
+    if let Some((command, lost_epoch)) = view::unanswered(entries, plan.epoch) {
+        return Action::Settle { command, lost_epoch };
+    }
+    if let Some(warmup) = &warmup {
+        if warmup.get("error").and_then(Value::as_str).is_some() {
+            return not_run(&["local_model_unavailable", "warmup_failed"], String::new());
+        }
     }
     let limit = plan.inputs.workflow.max_attempts();
     let mut past = Past::default();
@@ -69,7 +76,7 @@ pub fn next(plan: &Plan, entries: &[Value], diff: Option<&str>) -> Action {
             ControlFlow::Continue(updated) => past = updated,
         }
     }
-    past.conclude(limit)
+    past.conclude()
 }
 
 /// One attempt is replayed; the first gap in the journal is the answer.
@@ -83,13 +90,7 @@ fn after(
     let (command, prompt) = request(plan, attempt, past.feedback.as_deref());
     let prompt_sha256 = sha256_hex(prompt.as_bytes());
     if feedback::no_progress(past.prompt_sha256.as_deref(), &prompt_sha256) {
-        return ControlFlow::Break(past.no_progress(attempt - 1));
-    }
-    if let Some(&lost_epoch) = view::lost_epochs(entries, &command, plan.epoch).first() {
-        return ControlFlow::Break(Action::Settle {
-            command,
-            lost_epoch,
-        });
+        return ControlFlow::Break(past.no_progress());
     }
     let Some(receipt) = view::reply(entries, &command) else {
         return ControlFlow::Break(Action::Ask { command, prompt });
@@ -101,14 +102,14 @@ fn after(
     // A verdict counts for the code and the base that it is about.
     match Reply::of(&receipt) {
         Reply::Unavailable => {
-            ControlFlow::Break(not_run(&["local_model_unavailable"], attempt, past.diff))
+            ControlFlow::Break(not_run(&["local_model_unavailable"], past.diff))
         }
         Reply::NoCode => ControlFlow::Continue(Past {
             feedback: Some(NO_CODE_BLOCK.to_string()),
             ..past
         }),
         Reply::Code(code) => match view::verified(view::since_base(entries), attempt) {
-            Some(verified) => past.judged(attempt, &verified),
+            Some(verified) => past.judged(&verified),
             None => ControlFlow::Break(past.unverified(attempt, code, diff)),
         },
     }
@@ -130,32 +131,19 @@ fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, Str
     (command, prompt)
 }
 
-/// A warm-up belongs to a process, so what an earlier one recorded decides nothing.
-fn warm_up(plan: &Plan, entries: &[Value]) -> Option<Action> {
+/// A process loads the model before it sends the first request of the run, and not for
+/// anything else.
+fn warms_up(plan: &Plan, entries: &[Value]) -> bool {
     if !plan.inputs.workflow.warms_up() {
-        return None;
+        return false;
     }
     let (command, _) = request(plan, 1, None);
-    if view::reply(entries, &command).is_some() {
-        return None;
-    }
-    let Some(warmup) = view::warmup(entries, plan.epoch) else {
-        return Some(Action::Warm);
-    };
-    if warmup.get("error").and_then(Value::as_str).is_some() {
-        return Some(not_run(
-            &["local_model_unavailable", "warmup_failed"],
-            0,
-            String::new(),
-        ));
-    }
-    None
+    view::reply(entries, &command).is_none()
 }
 
-fn not_run(blockers: &[&str], attempts: usize, diff: String) -> Action {
+fn not_run(blockers: &[&str], diff: String) -> Action {
     Action::Conclude(Conclusion {
         verdict: json!({"outcome": "NOT_RUN", "blockers": blockers}),
-        attempts,
         diff,
     })
 }
@@ -165,7 +153,7 @@ impl Past {
     fn unverified(self, attempt: usize, code: String, diff: Option<&str>) -> Action {
         match diff {
             None => Action::Apply { code },
-            Some(diff) if !diff.is_empty() && diff == self.diff => self.no_progress(attempt),
+            Some(diff) if !diff.is_empty() && diff == self.diff => self.no_progress(),
             Some(diff) => Action::Verify {
                 command: Command::Verify {
                     attempt,
@@ -177,7 +165,7 @@ impl Past {
     }
 
     /// Only a failure is worth a repair; anything else ends the run.
-    fn judged(self, attempt: usize, verified: &Value) -> ControlFlow<Action, Self> {
+    fn judged(self, verified: &Value) -> ControlFlow<Action, Self> {
         let verdict = verified["verdict"].clone();
         let diff = match &verified["diff"] {
             Value::String(diff) => diff.clone(),
@@ -186,7 +174,6 @@ impl Past {
         if verdict["outcome"] != "FAIL" {
             return ControlFlow::Break(Action::Conclude(Conclusion {
                 verdict,
-                attempts: attempt,
                 diff,
             }));
         }
@@ -199,19 +186,18 @@ impl Past {
     }
 
     /// A limit with no verdict means no valid patch was ever produced.
-    fn conclude(self, attempts: usize) -> Action {
+    fn conclude(self) -> Action {
         match self.verdict {
             Some(verdict) => Action::Conclude(Conclusion {
                 verdict,
-                attempts,
                 diff: self.diff,
             }),
-            None => not_run(&["no_valid_patch"], attempts, self.diff),
+            None => not_run(&["no_valid_patch"], self.diff),
         }
     }
 
     /// A repair that repeats itself cannot succeed, so the last verdict stands.
-    fn no_progress(mut self, attempts: usize) -> Action {
+    fn no_progress(mut self) -> Action {
         if let Some(verdict) = &mut self.verdict {
             if let Some(Value::Array(blockers)) = verdict.get_mut("blockers") {
                 blockers.push(json!("repair_no_progress"));
@@ -219,6 +205,6 @@ impl Past {
                 verdict["blockers"] = json!(["repair_no_progress"]);
             }
         }
-        self.conclude(attempts)
+        self.conclude()
     }
 }

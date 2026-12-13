@@ -374,13 +374,28 @@ fn a_process_that_lost_its_lease_does_not_load_the_model() {
     assert_eq!(run.journal().len(), 4, "the lease, and nothing after it");
 }
 
-/// The first process verified its code and died. The next one has to freeze the base again,
-/// finds another file there, and gets other code for its other prompt.
+/// A run of its own copy of the fixture, so a test can change the files.
+fn with_own_files(mut run: Run) -> Run {
+    copy(&support::fixtures(), &run.root.join("m1"));
+    run.task = run.root.join("m1/task.json");
+    run
+}
+
+/// Somebody edits a file that the prompt shows, and the frozen copy of the base is gone. So
+/// the next process freezes the base again and sends another prompt.
+fn change_the_base(run: &Run) {
+    std::fs::remove_dir_all(run.state().join("work/trusted-e1")).expect("the frozen base");
+    let path = run.task.with_file_name("calc/src/lib.rs");
+    let source = std::fs::read_to_string(&path).expect("lib.rs");
+    std::fs::write(&path, format!("//! Changed.\n{source}")).expect("lib.rs");
+}
+
+/// The first process verified its code and died. The next one gets other code for its other
+/// prompt.
 #[test]
 fn a_verdict_about_older_code_does_not_end_the_run() {
-    let mut whole = new_run("other-code", &fake_ollama(vec![Reply::Answer(FIXED)]));
-    copy(&support::fixtures(), &whole.root.join("m1"));
-    whole.task = whole.root.join("m1/task.json");
+    let whole = new_run("other-code", &fake_ollama(vec![Reply::Answer(FIXED)]));
+    let whole = with_own_files(whole);
     assert_eq!(whole.once().0, 0);
     let text = std::fs::read_to_string(whole.state().join("journal.jsonl")).expect("journal");
     let verified: Vec<&str> = text.lines().take(8).collect();
@@ -389,10 +404,7 @@ fn a_verdict_about_older_code_does_not_end_the_run() {
     let model = fake_ollama(vec![Reply::Answer(WRONG)]);
     let mut run = killed_after(&verified, &whole, &model);
     run.task = whole.task.clone();
-    std::fs::remove_dir_all(run.state().join("work/trusted-e1")).expect("the frozen base");
-    let path = whole.root.join("m1/calc/src/lib.rs");
-    let source = std::fs::read_to_string(&path).expect("lib.rs");
-    std::fs::write(&path, format!("//! Changed.\n{source}")).expect("lib.rs");
+    change_the_base(&run);
 
     let (code, summary) = run.once();
     assert_eq!((code, &summary["verdict"]), (1, &Value::from("FAIL")));
@@ -403,6 +415,29 @@ fn a_verdict_about_older_code_does_not_end_the_run() {
         .map(|line| serde_json::from_str::<Value>(line).expect("json line")["verdict"].clone())
         .collect();
     assert_eq!(verdicts, ["PASS", "FAIL", "FAIL"], "each has its own");
+}
+
+#[test]
+fn a_lost_request_is_counted_when_the_next_process_has_another_prompt() {
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
+    let run = with_own_files(new_run("other-prompt", &model));
+    let mut first = run.spawn();
+    wait_until("the first request", || model.hits() >= 1);
+    kill_9(&mut first);
+    run.expire_lease();
+    change_the_base(&run);
+
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(summary["attempts"], 1);
+    assert_eq!(summary["model_requests"], 2, "the lost one and the new one");
+    let accounting = std::fs::read(bundle(&run).join("accounting.json")).expect("accounting");
+    let accounting: Value = serde_json::from_slice(&accounting).expect("json");
+    assert_eq!(accounting["totals"]["interrupted_requests"], 1);
+    let requests = &accounting["attempts"];
+    assert_eq!(requests[0]["outcome"], "interrupted");
+    assert_eq!(requests[1]["verdict"], "PASS");
+    assert_ne!(requests[0]["prompt_sha256"], requests[1]["prompt_sha256"]);
 }
 
 /// The fixture task with a test command that waits for the file `go` when it is the first

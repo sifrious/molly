@@ -4,6 +4,7 @@
 
 mod recorded;
 
+use molly_run::accounting;
 use molly_run::command::Command;
 use molly_run::entry;
 use molly_run::next::{Action, Conclusion, next};
@@ -46,9 +47,27 @@ fn diff_of(code: &str) -> String {
     }
 }
 
+/// How a run ended. `attempts` is the number in its summary.
+struct End {
+    verdict: Value,
+    diff: String,
+    attempts: usize,
+}
+
+fn end(plan: &Plan, entries: &[Value], conclusion: Conclusion) -> End {
+    let requests = accounting::attempts(plan, entries);
+    let summary = accounting::summary(&requests, &conclusion, 1);
+    let attempts = summary["attempts"].as_u64().expect("attempts");
+    End {
+        verdict: conclusion.verdict,
+        diff: conclusion.diff,
+        attempts: usize::try_from(attempts).expect("usize"),
+    }
+}
+
 /// Do what `next` says until it concludes. Attempt `n` gets the n-th reply, and the n-th
-/// verification the n-th verdict. Gives the names of the actions and the conclusion.
-fn play(plan: &Plan, replies: &[Value], verdicts: &[Value]) -> (Vec<String>, Conclusion) {
+/// verification the n-th verdict. Gives the names of the actions and how the run ended.
+fn play(plan: &Plan, replies: &[Value], verdicts: &[Value]) -> (Vec<String>, End) {
     let (mut entries, mut names) = (Vec::new(), Vec::new());
     let mut verdicts = verdicts.iter();
     let mut diff: Option<String> = None;
@@ -90,7 +109,7 @@ fn play(plan: &Plan, replies: &[Value], verdicts: &[Value]) -> (Vec<String>, Con
                 let result = json!({"diff": verified, "verdict": verdict});
                 append(&mut entries, plan.epoch, entry::result(&command, &result));
             }
-            Action::Conclude(conclusion) => return (names, conclusion),
+            Action::Conclude(conclusion) => return (names, end(plan, &entries, conclusion)),
             other => panic!("{other:?} after {names:?}"),
         }
     }

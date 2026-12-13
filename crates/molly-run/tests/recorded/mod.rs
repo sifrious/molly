@@ -111,11 +111,8 @@ pub fn with_evidence() -> Vec<&'static str> {
 /// How a recorded run ended, from its evidence.
 pub fn conclusion(run: &str) -> Conclusion {
     let files = evidence(run);
-    let last = journal(run).pop().expect("entry");
     Conclusion {
         verdict: serde_json::from_slice(&files["verdict.json"]).expect("verdict.json"),
-        attempts: usize::try_from(last["result"]["attempts"].as_u64().expect("attempts"))
-            .expect("usize"),
         diff: files
             .get("candidate.diff")
             .map_or_else(String::new, |diff| {

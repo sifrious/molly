@@ -4,10 +4,11 @@
 
 mod recorded;
 
+use molly_run::accounting::{attempts, summary};
 use molly_run::command::Command;
 use molly_run::next::{Action, Conclusion, next};
 use molly_run::plan::Plan;
-use molly_run::{entry, extract_code};
+use molly_run::{entry, extract_code, view};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
@@ -71,7 +72,6 @@ fn failed_warm_up() -> (Value, Action) {
     entry["error"] = json!("gone");
     let conclusion = Conclusion {
         verdict: json!({"outcome": "NOT_RUN", "blockers": ["local_model_unavailable", "warmup_failed"]}),
-        attempts: 0,
         diff: String::new(),
     };
     (entry, Action::Conclude(conclusion))
@@ -88,18 +88,29 @@ fn a_failed_warm_up_ends_the_run_before_the_first_attempt() {
     );
 }
 
-/// This pins the order of today: the warm-up comes first, so the lost request gets no
-/// `interrupted` entry and is missing from the totals. MME-9705 changes this expectation.
+/// A process that cannot warm the model sends nothing, but what the ones before it sent
+/// still counts.
 #[test]
-fn a_failed_warm_up_leaves_a_lost_request_unsettled_until_mme_9705() {
-    let (entry, concluded) = failed_warm_up();
+fn lost_requests_are_settled_before_a_failed_warm_up_ends_the_run() {
+    let (failed, concluded) = failed_warm_up();
+    let command = first_request();
+    let plan = recorded::plan("passed", 3);
     let mut entries = Vec::new();
-    append(&mut entries, 1, entry::intent(&first_request()));
-    append(&mut entries, 2, entry);
-    assert_eq!(
-        next(&recorded::plan("passed", 2), &entries, None),
-        concluded
-    );
+    append(&mut entries, 1, entry::intent(&command));
+    append(&mut entries, 2, entry::intent(&command));
+    assert_eq!(next(&plan, &entries, None), Action::Warm, "the first thing");
+    append(&mut entries, 3, failed);
+    for lost_epoch in [1, 2] {
+        assert_eq!(
+            next(&plan, &entries, None),
+            Action::Settle {
+                command: command.clone(),
+                lost_epoch
+            }
+        );
+        append(&mut entries, 3, entry::interrupted(&command, lost_epoch));
+    }
+    assert_eq!(next(&plan, &entries, None), concluded);
 }
 
 #[test]
@@ -164,11 +175,19 @@ fn work(
                 let result = json!({"diff": diff, "verdict": verdict});
                 append(entries, epoch, entry::result(&command, &result));
             }
+            Action::Settle {
+                command,
+                lost_epoch,
+            } => {
+                let attempt = &command.inputs()["attempt"];
+                names.push(format!("settle {attempt} of {lost_epoch}"));
+                append(entries, epoch, entry::interrupted(&command, lost_epoch));
+            }
             Action::Conclude(conclusion) => {
                 names.push("conclude".to_owned());
                 return (names, Some(conclusion));
             }
-            other => panic!("{other:?} after {names:?}"),
+            Action::Warm => panic!("this plan does not warm the model"),
         }
     }
     (names, None)
@@ -227,11 +246,10 @@ fn a_run_whose_prompt_changes_and_changes_back_concludes() {
             let (names, end) = work(&shows("x", 3), &mut entries, outcome, 10);
             let label = format!("{outcome}, dead after {first} and {second}: {names:?}");
             let end = end.unwrap_or_else(|| panic!("the run does not end, {label}"));
-            let last = entries.iter().rev().find(|entry| {
-                entry["phase"] == "result"
-                    && entry["command"] == "model_request"
-                    && entry["inputs"]["attempt"] == end.attempts
-            });
+            let last = entries
+                .iter()
+                .rev()
+                .find(|entry| entry["phase"] == "result" && entry["command"] == "model_request");
             let reply = last.expect("a reply")["result"]["response"].as_str();
             let code = extract_code(reply.expect("text")).expect("code");
             assert_eq!(end.diff, format!("+{code}"), "{label}");
@@ -255,6 +273,70 @@ fn a_lost_request_is_settled_although_its_prompt_was_answered_before() {
     };
     append(&mut entries, 4, entry::interrupted(&command, 3));
     assert!(matches!(next(&last, &entries, None), Action::Ask { .. }));
+}
+
+/// Let a process work on the run and kill it right after it sent its last request.
+fn die_asking(plan: &Plan, entries: &mut Vec<Value>, outcome: &str, steps: usize) {
+    let (names, _) = work(plan, entries, outcome, steps);
+    assert!(names.last().expect("action").starts_with("ask"));
+    entries.pop();
+}
+
+#[test]
+fn a_lost_request_is_settled_when_the_next_process_has_another_prompt() {
+    let mut entries = Vec::new();
+    die_asking(&shows("x", 1), &mut entries, "PASS", 1);
+    let (names, _) = work(&shows("y", 2), &mut entries, "PASS", 9);
+    assert_eq!(
+        names,
+        ["settle 1 of 1", "ask 1", "apply", "verify 1", "conclude"]
+    );
+}
+
+/// The first patch failed and the repair was lost. Then the base was frozen again, and the
+/// same patch passes on it, so no second attempt is looked at any more.
+#[test]
+fn a_lost_repair_is_settled_before_the_first_patch_is_verified_again() {
+    let mut entries = Vec::new();
+    append(&mut entries, 1, frozen(1));
+    die_asking(&shows("x", 1), &mut entries, "FAIL", 4);
+    append(&mut entries, 2, frozen(2));
+    let (names, _) = work(&shows("x", 2), &mut entries, "PASS", 9);
+    assert_eq!(names, ["settle 2 of 1", "apply", "verify 1", "conclude"]);
+}
+
+/// Three processes, of which the first two die after any number of actions, also in the
+/// middle of a request. The base may be frozen again and the prompt may change. Every
+/// request that was sent is in the accounting once.
+#[test]
+fn every_request_that_was_sent_is_counted_once() {
+    let deaths = (0..11).flat_map(|first| (0..12).map(move |second| (first, second)));
+    let prompts = [["x", "x", "x"], ["x", "y", "x"]];
+    for ((first, second), shown) in
+        deaths.flat_map(|death| prompts.iter().map(move |shown| (death, shown)))
+    {
+        for outcomes in [["FAIL", "FAIL", "PASS"], ["FAIL", "FAIL", "FAIL"]] {
+            let mut entries = Vec::new();
+            for (index, steps) in [first, second, 30].into_iter().enumerate() {
+                let epoch = index as u64 + 1;
+                append(&mut entries, epoch, frozen(epoch));
+                let plan = shows(shown[index], epoch);
+                let (names, _) = work(&plan, &mut entries, outcomes[index], steps);
+                if epoch < 3 && names.last().is_some_and(|name| name.starts_with("ask")) {
+                    entries.pop();
+                }
+            }
+            let label = format!("{shown:?}, {outcomes:?}, dead after {first} and {second}");
+            let sent =
+                |entry: &&Value| entry["phase"] == "intent" && entry["command"] == "model_request";
+            assert_eq!(
+                attempts(&shows("x", 3), &entries).len(),
+                entries.iter().filter(sent).count(),
+                "{label}"
+            );
+            assert_eq!(view::unanswered(&entries, 4), None, "{label}");
+        }
+    }
 }
 
 /// What `entry` records about the action before it.
@@ -392,8 +474,26 @@ fn a_recorded_run_ends_as_its_evidence_says() {
             end.verdict["blockers"], expected.verdict["blockers"],
             "{run}"
         );
-        assert_eq!(end.attempts, expected.attempts, "{run}");
         assert_eq!(end.diff, expected.diff, "{run}");
         assert_eq!(end.verdict, expected.verdict, "{run}");
+    }
+}
+
+#[test]
+fn a_recorded_run_ends_with_the_summary_in_its_journal() {
+    for run in recorded::RUNS {
+        let entries = recorded::journal(run);
+        let concluding = entries
+            .iter()
+            .position(|entry| entry["phase"] == "intent" && entry["command"] == "conclude");
+        let (before, after) = entries.split_at(concluding.expect("a conclusion"));
+        let plan = recorded::plan(run, after[0]["epoch"].as_u64().expect("epoch"));
+        let Action::Conclude(end) = decided(run, &plan, before, after) else {
+            panic!("{run} does not end");
+        };
+        let expected = &after[1]["result"];
+        let wall_ms = expected["wall_ms"].as_u64().expect("wall_ms");
+        let actual = summary(&attempts(&plan, before), &end, wall_ms);
+        assert_eq!(actual.to_string(), expected.to_string(), "{run}");
     }
 }

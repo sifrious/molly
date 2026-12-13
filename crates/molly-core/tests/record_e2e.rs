@@ -7,6 +7,8 @@ mod support;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use molly_run::command::Command;
+use molly_run::entry;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use support::{
@@ -104,6 +106,37 @@ fn a_finished_run_replays_from_the_journal_alone() {
     assert_eq!(run.view(), view);
     assert_eq!(contents(&run.state()), before, "replaying changes nothing");
     assert_eq!(model.hits(), 2);
+}
+
+/// An earlier version counted `attempts` differently for some runs that were resumed. The
+/// number in the conclusion is what the run ended with, so replaying does not count again.
+#[test]
+fn a_concluded_run_keeps_the_attempts_in_its_conclusion() {
+    let model = fake_ollama(vec![Reply::Answer(WRONG), Reply::Answer(FIXED)]);
+    let run = Run::new("record-kept-attempts", &model.url);
+    let (code, summary) = run.once();
+    assert_eq!((code, &summary["attempts"]), (0, &json!(2)), "{summary}");
+
+    let mut entries = run.journal();
+    let last = entries.pop().expect("entry");
+    let mut result = last["result"].clone();
+    result["attempts"] = json!(1);
+    entries.push(entry::seal(
+        entry::result(&Command::Conclude, &result),
+        entries.len(),
+        last["epoch"].as_u64().expect("epoch"),
+        last["at_ms"].as_u64().expect("at_ms"),
+        last["prev_sha256"].as_str().expect("prev_sha256"),
+    ));
+    let journal: String = entries.iter().map(|entry| format!("{entry}\n")).collect();
+    std::fs::write(run.state().join("journal.jsonl"), &journal).expect("journal");
+
+    let (code, replay) = run.once();
+    assert_eq!((code, &replay["attempts"]), (0, &json!(1)), "{replay}");
+    assert_eq!(replay["model_requests"], 2);
+    assert_eq!(run.view()["result"]["attempts"], 1);
+    let after = std::fs::read_to_string(run.state().join("journal.jsonl")).expect("journal");
+    assert_eq!(after, journal, "replaying changes nothing");
 }
 
 /// The process has journaled its conclusion and dies before it exits. This used to leave
