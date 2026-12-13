@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::finding::Finding;
 use crate::runner::Php;
+use crate::xml::Element;
 
 /// One case of a report. A test with a dataset has a case for each row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,20 +83,7 @@ pub(crate) fn reported(report: &[u8]) -> Result<Vec<Case>, String> {
     for (index, element) in elements.iter().enumerate() {
         match element.name.as_str() {
             "testcase" => {
-                let class = element
-                    .attribute("class")
-                    .ok_or_else(|| "a <testcase> has no class".to_owned())?;
-                let name = element
-                    .attribute("name")
-                    .ok_or_else(|| "a <testcase> has no name".to_owned())?;
-                cases.insert(
-                    index,
-                    Case {
-                        class: class.to_owned(),
-                        name: name.to_owned(),
-                        problem: None,
-                    },
-                );
+                cases.insert(index, case(element)?);
             }
             "failure" | "error" | "skipped" => {
                 let Some(case) = element.parent.and_then(|at| cases.get_mut(&at)) else {
@@ -107,6 +95,21 @@ pub(crate) fn reported(report: &[u8]) -> Result<Vec<Case>, String> {
         }
     }
     Ok(cases.into_values().collect())
+}
+
+/// The case that a `testcase` element stands for. Nothing is known about a problem yet.
+fn case(element: &Element) -> Result<Case, String> {
+    let class = element
+        .attribute("class")
+        .ok_or_else(|| "a <testcase> has no class".to_owned())?;
+    let name = element
+        .attribute("name")
+        .ok_or_else(|| "a <testcase> has no name".to_owned())?;
+    Ok(Case {
+        class: class.to_owned(),
+        name: name.to_owned(),
+        problem: None,
+    })
 }
 
 /// What a run says about the tests of the frozen base, when the command exited 0. `expected`
@@ -166,11 +169,7 @@ fn classes(
         .iter()
         .filter_map(|(class, number)| {
             let found_count = found.get(class).copied().unwrap_or_default();
-            if is_wrong(found_count, *number) {
-                Some(text(class, found_count, *number))
-            } else {
-                None
-            }
+            is_wrong(found_count, *number).then(|| text(class, found_count, *number))
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -202,21 +201,11 @@ fn failure(
             format!("its report has fewer tests than the frozen base: {fewer}"),
         ));
     }
-    let mut problems = Vec::new();
-    for case in cases {
-        if expected.contains_key(&case.class) {
-            if let Some(problem) = &case.problem {
-                problems.push(format!("{}: {} ({})", case.class, case.name, problem));
-            }
-        }
-    }
-    if !problems.is_empty() {
+    let not_passed = not_passed(cases, expected);
+    if !not_passed.is_empty() {
         return Some((
             "tests_not_passed",
-            format!(
-                "these protected tests did not pass: {}",
-                problems.join(", ")
-            ),
+            format!("these protected tests did not pass: {not_passed}"),
         ));
     }
     if says_failed(stdout) {
@@ -226,6 +215,20 @@ fn failure(
         ));
     }
     None
+}
+
+/// The cases of an expected class that did not pass, as one text. Empty when there is none.
+fn not_passed(cases: &[Case], expected: &BTreeMap<String, usize>) -> String {
+    cases
+        .iter()
+        .filter(|case| expected.contains_key(&case.class))
+        .filter_map(|case| {
+            case.problem
+                .as_ref()
+                .map(|problem| format!("{}: {} ({})", case.class, case.name, problem))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Whether the output says that a test failed.
