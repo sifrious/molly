@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use molly_verify::git;
-use support::files::copy;
+use support::files::{copy, with_own_files};
 use support::{FIXED, Reply, Run, fake_ollama, fixtures};
 
 /// A repository that a person works in, with a commit and a new file that is staged.
@@ -143,4 +143,34 @@ fn a_run_makes_its_base_in_its_own_repository_whatever_the_environment_names() {
         let _ = std::fs::remove_dir_all(&run.root);
     }
     let _ = std::fs::remove_dir_all(&first.root);
+}
+
+/// In a clone, `.git` is a directory. In a linked worktree it is a file that names the real
+/// repository. The model is not asked.
+#[test]
+fn a_run_refuses_the_repository_of_a_person_and_leaves_it_alone() {
+    for linked in [false, true] {
+        let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+        let run = with_own_files(Run::new("refused", &model.url));
+        let repo = real(&run.root);
+        let named = run.task.with_file_name("calc");
+        std::fs::remove_dir_all(&named).expect("the plain copy");
+        if linked {
+            let path = named.to_string_lossy();
+            git(&repo, &["worktree", "add", "-q", "-b", "work", &path]).expect("worktree");
+            std::fs::write(named.join("src/lib.rs"), "not committed yet").expect("write");
+        } else {
+            std::fs::rename(&repo, &named).expect("rename");
+        }
+
+        let before = files(&run.root);
+        let (code, output) = run.once();
+        let said = output["stderr"].as_str().unwrap_or_default();
+        let expected = format!("repo has a .git entry: {}", named.join(".git").display());
+        assert!(code == 1 && said.starts_with(&expected), "{code} {output}");
+        std::fs::remove_dir_all(run.root.join("state")).expect("the state of the run");
+        assert_untouched("a run that is refused", &run.root, &before);
+        assert_eq!((model.hits(), model.warmups()), (0, 0));
+        let _ = std::fs::remove_dir_all(&run.root);
+    }
 }
