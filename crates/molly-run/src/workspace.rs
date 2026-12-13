@@ -104,12 +104,12 @@ impl Workspace {
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Io`] when the fixture has a `.git` entry or a link, and when copying or
+/// Returns [`RunError::Io`] when the fixture has a `.git` entry or a link outside of `vendor/`, and when copying or
 /// git fails.
 pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
     let (missing, files): (Vec<PathBuf>, Vec<PathBuf>) = list(fixture, Path::new(""))?
         .into_iter()
-        .partition(|path| path.file_name().is_some_and(|name| left_out(name, false)));
+        .partition(|path| stays_out(fixture, path));
     copy(fixture, repo, &files)?;
     if let Some(line) = left_out_line(missing) {
         eprintln!("{line}");
@@ -144,7 +144,11 @@ pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
 /// Whether the copy leaves out an entry with this name: the directory of build output,
 /// or a file with the secrets of one machine. The name decides it, nothing is read.
 pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
-    name == if is_dir { "target" } else { ".env" }
+    if is_dir {
+        name == "target"
+    } else {
+        molly_verify::is_dotenv(name)
+    }
 }
 
 /// Whether an entry with this name refuses the repository, because it is a repository that
@@ -165,13 +169,14 @@ fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
         .collect::<Vec<_>>()
         .join(", ");
     Some(format!(
-        "repo.warn: left out {listed}. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence. A check that needs one fails."
+        "repo.warn: left out {listed}. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence, and without the links in its vendor/. A check that needs one of them fails."
     ))
 }
 
-/// The files below `dir`, by their paths inside the repository, with the `.env` files.
+/// The files below dir, by their paths inside the repository, with the .env files and the links in vendor/.
 /// `inside` is the path of `dir` itself. Refuses a repository that a run must not copy.
 fn list(dir: &Path, inside: &Path) -> Result<Vec<PathBuf>, RunError> {
+    let in_vendor = inside.starts_with("vendor");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(io("read fixture"))? {
         let entry = entry.map_err(io("read fixture"))?;
@@ -186,10 +191,10 @@ fn list(dir: &Path, inside: &Path) -> Result<Vec<PathBuf>, RunError> {
         }
 
         if kind.is_dir() {
-            if !left_out(&name, true) {
+            if in_vendor || !left_out(&name, true) {
                 files.extend(list(&entry.path(), &inside.join(&name))?);
             }
-        } else if kind.is_symlink() && !left_out(&name, false) {
+        } else if kind.is_symlink() && !in_vendor && !left_out(&name, false) {
             return Err(RunError::Io(format!(
                 "fixture contains a symlink: {}",
                 entry.path().display()
@@ -199,6 +204,12 @@ fn list(dir: &Path, inside: &Path) -> Result<Vec<PathBuf>, RunError> {
         }
     }
     Ok(files)
+}
+
+/// Whether the copy leaves out a path that `list` gives: a file with the name `.env`, or a
+/// link. `list` gives links of `vendor/` only, where Composer makes them.
+fn stays_out(fixture: &Path, file: &Path) -> bool {
+    file.file_name().is_some_and(|name| left_out(name, false)) || fixture.join(file).is_symlink()
 }
 
 /// Copy these files of `from` to the same paths in `to`.

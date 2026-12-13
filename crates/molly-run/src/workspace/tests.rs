@@ -287,6 +287,63 @@ fn a_link_stops_the_copy_unless_its_name_is_left_out() {
     );
 }
 
+/// Composer links a package that comes from a directory of this machine. A package has the
+/// files that its maker put in, so a directory `target` in it is no build output.
+#[test]
+fn the_vendor_at_the_root_comes_without_its_links() {
+    let dir = Dir::new("vendor");
+    let kept = [
+        "a/vendor/lib.rs",
+        "vendor/a/b/target/x.php",
+        "vendor/autoload.php",
+        "vendor/target/y.php",
+    ];
+    let more = ["vendor/.env", "vendor/a/.env", "a/vendor/target/z"];
+    let root = repository(&dir, "php", &[&kept[..], &more[..]].concat());
+    for (target, name) in [
+        ("../a", "vendor/a/linked"),
+        ("autoload.php", "vendor/link.php"),
+        ("nowhere", "vendor/target/broken"),
+    ] {
+        std::os::unix::fs::symlink(target, root.join(name)).expect("link");
+    }
+    assert_eq!(frozen(&dir, &root).0, kept);
+
+    let elsewhere = root.join("a/vendor/link.rs");
+    std::os::unix::fs::symlink("lib.rs", &elsewhere).expect("link");
+    assert_eq!(
+        refused(&dir, &root),
+        format!("fixture contains a symlink: {}", elsewhere.display())
+    );
+}
+
+#[test]
+fn a_vendor_that_is_a_link_refuses_the_repository() {
+    let dir = Dir::new("vendor-link");
+    let root = repository(&dir, "php", &["packages/autoload.php"]);
+    std::os::unix::fs::symlink("packages", root.join("vendor")).expect("link");
+    assert_eq!(
+        refused(&dir, &root),
+        format!(
+            "fixture contains a symlink: {}",
+            root.join("vendor").display()
+        )
+    );
+}
+
+/// Most PHP projects keep `vendor/` out of Git. The verifier takes it from the copy.
+#[test]
+fn a_vendor_that_git_ignores_is_in_the_copy_and_not_in_the_base() {
+    let dir = Dir::new("vendor-ignored");
+    let root = repository(&dir, "php", &["a.php", "vendor/a/b.php"]);
+    std::fs::write(root.join(".gitignore"), "/vendor/\n").expect("write");
+    let copy = dir.0.join("copy");
+    materialize(&root, &copy).expect("base");
+    let files = git(&copy, &["ls-files"]).expect("files");
+    assert_eq!(files, ".gitignore\na.php\n");
+    assert!(copy.join("vendor/a/b.php").is_file());
+}
+
 /// The disk of a Mac does not look at the case of letters, so Git finds `.GIT` there.
 #[test]
 fn a_git_entry_of_any_kind_refuses_the_repository() {
@@ -299,12 +356,17 @@ fn a_git_entry_of_any_kind_refuses_the_repository() {
         ("nested-directory", "z/.git/HEAD"),
         ("capitals", "a/.GIT"),
         ("mixed", ".Git/HEAD"),
+        ("package-from-source", "vendor/a/b/.git/HEAD"),
+        ("file-in-a-package", "vendor/a/b/.git"),
         ("link", "a/.git"),
+        ("link-in-a-package", "vendor/a/.git"),
         ("link-in-capitals", ".GIT"),
     ] {
         let root = repository(&dir, label, &files);
         if label.starts_with("link") {
-            std::os::unix::fs::symlink("lib.rs", root.join(entry)).expect("link");
+            let link = root.join(entry);
+            std::fs::create_dir_all(link.parent().expect("parent")).expect("mkdir");
+            std::os::unix::fs::symlink("lib.rs", link).expect("link");
         } else {
             repository(&dir, label, &[entry]);
         }

@@ -18,7 +18,7 @@ const VALUE: &str = "only-in-the-dotenv-file";
 /// What a run writes to stderr when it left out these files.
 fn warning(files: &str) -> String {
     format!(
-        "repo.warn: left out {files}. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence. A check that needs one fails.\n"
+        "repo.warn: left out {files}. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence, and without the links in its vendor/. A check that needs one of them fails.\n"
     )
 }
 
@@ -115,6 +115,18 @@ fn the_files_that_were_left_out_are_said_once() {
     run.expire_lease();
     assert_eq!(finish(&run), (Some(0), String::new()), "the next process");
     assert_eq!(finish(&run), (Some(0), String::new()), "a replay");
+    let _ = std::fs::remove_dir_all(&run.root);
+}
+
+/// The links in the `vendor/` at the root are left out and said like a `.env`.
+#[test]
+fn a_link_in_vendor_is_said_too() {
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let run = run_with("linked", &model, &["vendor/a/.env", ".env"], |_| {});
+    let link = run.task.with_file_name("calc/vendor/linked");
+    std::os::unix::fs::symlink("a", link).expect("link");
+    let said = warning(".env, vendor/a/.env, vendor/linked");
+    assert_eq!(finish(&run), (Some(0), said));
     let _ = std::fs::remove_dir_all(&run.root);
 }
 
