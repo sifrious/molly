@@ -309,12 +309,17 @@ fn the_vendor_at_the_root_comes_without_its_links() {
     }
     assert_eq!(frozen(&dir, &root).0, kept);
 
-    let elsewhere = root.join("a/vendor/link.rs");
-    std::os::unix::fs::symlink("lib.rs", &elsewhere).expect("link");
-    assert_eq!(
-        refused(&dir, &root),
-        format!("fixture contains a symlink: {}", elsewhere.display())
-    );
+    for place in ["a/vendor", "vendors"] {
+        let elsewhere = repository(&dir, "elsewhere", &["lib.rs"]).join(place);
+        std::fs::create_dir_all(&elsewhere).expect("mkdir");
+        let link = elsewhere.join("link.rs");
+        std::os::unix::fs::symlink("lib.rs", &link).expect("link");
+        assert_eq!(
+            refused(&dir, &dir.0.join("elsewhere")),
+            format!("fixture contains a symlink: {}", link.display())
+        );
+        std::fs::remove_file(link).expect("remove the link");
+    }
 }
 
 #[test]
