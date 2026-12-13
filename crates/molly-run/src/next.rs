@@ -120,7 +120,7 @@ fn after(
 
 /// The request of an attempt, and the prompt that it sends.
 fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, String) {
-    let prompt = prompt(&plan.inputs.task, &plan.pack, feedback);
+    let prompt = prompt(&plan.inputs.task, &plan.pack, &plan.dropped, feedback);
     let stage = if feedback.is_none() {
         "implement"
     } else {

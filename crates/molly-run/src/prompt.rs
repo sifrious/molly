@@ -3,12 +3,19 @@
 
 use std::fmt::Write as _;
 
+use serde_json::Value;
+
 use crate::{PackItem, Task};
 
 /// The feedback a repair gets when the reply held no code to verify.
 pub(crate) const NO_CODE_BLOCK: &str = "Your reply had no ```rust code block.";
 
-pub(crate) fn prompt(task: &Task, pack: &[PackItem], failure: Option<&str>) -> String {
+pub(crate) fn prompt(
+    task: &Task,
+    pack: &[PackItem],
+    _dropped: &[Value],
+    failure: Option<&str>,
+) -> String {
     let target = &task.authorized_files[0];
     let mut text = format!(
         "You are fixing a bug in a small Rust crate.\n\nTask: {}\n{}\n\nAcceptance:\n",
