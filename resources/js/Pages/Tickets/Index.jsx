@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import {
-    Grad, Heading, Page, Plate, STATES, StateChip, explain, fetchedOn, indexTickets, ticketName, unblocks, useTicketHref, waitingOn,
+    Grad, Heading, Page, Plate, STATES, StateChip, explain, fetchedOn, indexTickets, ticketName, useTicketHref, waitingOn,
 } from '../../ui';
 
 const GROUP_ORDER = ['ready', 'waiting', 'blocked', 'in_progress', 'done'];
@@ -162,8 +162,6 @@ function TicketTable({ rows, byKey, critical, selected, onSelect, expanded }) {
                 </thead>
                 <tbody>
                     {rows.map((ticket) => {
-                        const next = unblocks(ticket, byKey);
-
                         return [
                             <tr
                                 key={ticket.key}
@@ -184,7 +182,7 @@ function TicketTable({ rows, byKey, critical, selected, onSelect, expanded }) {
                                 <td>{ticket.milestone ?? '—'}</td>
                                 <td>{ticket.status}</td>
                                 <td>{waitingOn(ticket, byKey) || '—'}</td>
-                                <td>{next.length ? next.length : '—'}</td>
+                                <td>{ticket.unblocks.length || '—'}</td>
                             </tr>,
                             expanded && (
                                 <tr key={`${ticket.key}-detail`} className="expanded" aria-selected={selected === ticket.key}>

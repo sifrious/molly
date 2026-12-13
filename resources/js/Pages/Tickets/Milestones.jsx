@@ -186,16 +186,9 @@ function Legend() {
 }
 
 function layout(graph) {
-    const lanesOf = new Map();
-    graph.milestones.forEach((milestone, index) => {
-        milestone.tickets.forEach((key) => {
-            if (! lanesOf.has(key) && graph.tickets.some((ticket) => ticket.key === key)) {
-                lanesOf.set(key, index);
-            }
-        });
-    });
-
-    const onBoard = (key) => lanesOf.has(key);
+    const byKey = indexTickets(graph);
+    const inLane = (milestone) => milestone.tickets.filter((key) => byKey[key]?.milestone === milestone.id);
+    const onBoard = (key) => byKey[key].milestone !== null;
     const boardEdges = graph.edges.filter((edge) => onBoard(edge.from) && onBoard(edge.to));
     const offBoard = graph.edges.filter((edge) => onBoard(edge.from) !== onBoard(edge.to)).length;
 
@@ -214,13 +207,13 @@ function layout(graph) {
 
         return value;
     };
-    [...lanesOf.keys()].forEach(rankOf);
+    graph.milestones.flatMap(inLane).forEach(rankOf);
 
     const slots = new Map();
     const cards = [];
     let top = 0;
     const lanes = graph.milestones.map((milestone, index) => {
-        const keys = [...lanesOf.keys()].filter((key) => lanesOf.get(key) === index);
+        const keys = inLane(milestone);
         keys.forEach((key) => {
             const slotKey = `${index}:${rank.get(key)}`;
             const slot = slots.get(slotKey) ?? 0;
@@ -229,7 +222,7 @@ function layout(graph) {
         });
         const depth = Math.max(1, ...keys.map((key) => slots.get(`${index}:${rank.get(key)}`)));
         const height = Math.max(LANE_MIN, PAD * 2 + depth * CARD_H + (depth - 1) * ROW_GAP);
-        const tickets = keys.map((key) => graph.tickets.find((ticket) => ticket.key === key));
+        const tickets = keys.map((key) => byKey[key]);
         const lane = {
             id: milestone.id,
             name: milestone.name,
@@ -244,7 +237,6 @@ function layout(graph) {
     });
 
     const critical = new Set(graph.critical);
-    const criticalEdge = new Set(graph.critical.slice(1).map((key, index) => `${graph.critical[index]}>${key}`));
     const placed = new Map(cards.map((card) => {
         const lane = lanes[card.lane];
         const used = slots.get(`${card.lane}:${card.rank}`);
@@ -264,7 +256,7 @@ function layout(graph) {
         const y2 = to.y + CARD_H / 2;
         const bend = to.x - (COL_W - CARD_W) / 2;
         const d = Math.abs(y1 - y2) < 1 ? `M ${x1} ${y1} H ${x2}` : `M ${x1} ${y1} H ${bend} V ${y2} H ${x2}`;
-        const kind = criticalEdge.has(`${edge.from}>${edge.to}`) ? 'critical' : edge.kind;
+        const kind = edge.critical ? 'critical' : edge.kind;
 
         return { ...edge, kind, d };
     }).sort((a, b) => (a.kind === 'critical') - (b.kind === 'critical'));

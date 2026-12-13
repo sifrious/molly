@@ -118,10 +118,6 @@ export function waitingOn(ticket, byKey) {
     return ticket.openAfter.map((key) => `${name(key)} (order)`).join(', ');
 }
 
-export function unblocks(ticket, byKey) {
-    return [...ticket.blocks, ...ticket.before].filter((key) => byKey[key]?.state !== 'done');
-}
-
 export function explain(ticket, byKey) {
     const list = (keys) => keys.map((key) => (byKey[key] ? `${key} (${byKey[key].status})` : key)).join(', ');
 
