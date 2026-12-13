@@ -16,7 +16,7 @@ use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use molly_redaction::{EnvPair, Redactor, WorkspaceEnv};
+use molly_redaction::Redactor;
 use serde_json::Value;
 
 use crate::runs;
@@ -67,18 +67,9 @@ impl Scrubber {
         prefixes.sort_by_key(|pair| std::cmp::Reverse(pair.0.len()));
         prefixes.dedup();
 
-        let environment: Vec<EnvPair> = std::env::vars_os()
-            .map(|(name, value)| {
-                (
-                    name.to_string_lossy().into_owned(),
-                    value.to_string_lossy().into_owned().into_bytes(),
-                )
-            })
-            .collect();
-
         Self {
             prefixes,
-            redactor: Redactor::new(&environment, &WorkspaceEnv::Absent),
+            redactor: Redactor::of_process(),
         }
     }
 
