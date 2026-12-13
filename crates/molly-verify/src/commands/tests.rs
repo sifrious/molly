@@ -99,6 +99,18 @@ fn a_candidate_that_passes_every_protected_php_test_is_a_pass() {
 }
 
 #[test]
+fn a_class_that_two_programs_run_is_named_once() {
+    let commands = [PEST, "vendor/bin/phpunit tests"];
+    let verdict = verdict(&repository("commands-both", &commands), RIGHT);
+
+    let confirmed = json!({"commands": 2, "protected_tests_confirmed": ["A (2)", "B (1)"]});
+    assert_eq!(
+        check(&verdict, "commands").expect("a check")["detail"],
+        confirmed
+    );
+}
+
+#[test]
 fn the_report_of_a_run_decides_and_not_its_exit_code() {
     let repository = repository("commands-report", &[PEST]);
     for (code, says) in [

@@ -252,6 +252,34 @@ fn a_program_that_does_not_list_its_tests_stops_the_verification() {
     );
 }
 
+#[test]
+fn a_program_that_is_not_installed_stops_the_verification() {
+    let repository = repository("php-no-program", &["vendor/bin/pest tests"], LISTS);
+    std::fs::remove_file(repository.path().join("vendor/bin/pest")).expect("remove pest");
+    let (_, blocker) = prepared(&repository).0.expect_err("no program");
+    assert!(
+        blocker.starts_with("tests_not_listed: command_unavailable: vendor/bin/pest "),
+        "{blocker}"
+    );
+}
+
+/// The list of one program says nothing about another one.
+#[test]
+fn each_program_gives_a_list_of_its_own() {
+    let commands = ["vendor/bin/pest tests", "vendor/bin/phpunit tests"];
+    let repository = repository("php-own-list", &commands, LISTS);
+    repository.program("vendor/bin/phpunit", "#!/bin/sh\n");
+    let (_, blocker) = prepared(&repository).0.expect_err("one list is missing");
+    assert!(
+        blocker.starts_with("tests_not_listed: its list cannot be used: it is empty."),
+        "{blocker}"
+    );
+    assert!(
+        blocker.contains("vendor/bin/phpunit has to know"),
+        "{blocker}"
+    );
+}
+
 /// The blocker stays short, also when the program prints a lot.
 #[test]
 fn only_the_end_of_a_long_output_is_in_the_blocker() {
