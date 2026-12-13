@@ -56,12 +56,17 @@ struct Past {
 /// one thing the journal does not hold yet.
 #[must_use]
 pub fn next(plan: &Plan, entries: &[Value], diff: Option<&str>) -> Action {
+    // A warm-up belongs to a process, so what an earlier one recorded decides nothing.
     let warmup = view::warmup(entries, plan.epoch);
     if warmup.is_none() && warms_up(plan, entries) {
         return Action::Warm;
     }
+    // A lost request counts whatever the run does next, so this comes before every end of it.
     if let Some((command, lost_epoch)) = view::unanswered(entries, plan.epoch) {
-        return Action::Settle { command, lost_epoch };
+        return Action::Settle {
+            command,
+            lost_epoch,
+        };
     }
     if let Some(warmup) = &warmup {
         if warmup.get("error").and_then(Value::as_str).is_some() {
@@ -101,9 +106,7 @@ fn after(
     };
     // A verdict counts for the code and the base that it is about.
     match Reply::of(&receipt) {
-        Reply::Unavailable => {
-            ControlFlow::Break(not_run(&["local_model_unavailable"], past.diff))
-        }
+        Reply::Unavailable => ControlFlow::Break(not_run(&["local_model_unavailable"], past.diff)),
         Reply::NoCode => ControlFlow::Continue(Past {
             feedback: Some(NO_CODE_BLOCK.to_string()),
             ..past
@@ -172,10 +175,7 @@ impl Past {
             _ => String::new(),
         };
         if verdict["outcome"] != "FAIL" {
-            return ControlFlow::Break(Action::Conclude(Conclusion {
-                verdict,
-                diff,
-            }));
+            return ControlFlow::Break(Action::Conclude(Conclusion { verdict, diff }));
         }
         ControlFlow::Continue(Past {
             feedback: Some(feedback::repair_feedback(&verdict, &diff)),

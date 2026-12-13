@@ -96,6 +96,7 @@ pub struct Summary {
     pub run_id: String,
     pub verdict: String,
     pub evidence: PathBuf,
+    /// How many patches and repairs were asked for.
     pub attempts: usize,
     /// Patch attempts that did not end in PASS, including invalid model output.
     pub failed_attempts: usize,

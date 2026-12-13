@@ -48,7 +48,11 @@ pub fn attempts(plan: &Plan, entries: &[Value]) -> Vec<Value> {
 #[must_use]
 pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Value {
     let verdict = conclusion.verdict["outcome"].as_str().unwrap_or("NOT_RUN");
-    let attempts = requests.iter().filter_map(|request| request["attempt"].as_u64()).max().unwrap_or(0);
+    let attempts = requests
+        .iter()
+        .filter_map(|request| request["attempt"].as_u64())
+        .max()
+        .unwrap_or(0);
     let failed_attempts = requests
         .iter()
         .filter(|request| request["verdict"].as_str() != Some("PASS"))
