@@ -1,15 +1,17 @@
 //! What the output of a verification command says about the candidate.
 
 use serde_json::Value;
-use std::path::Path;
 
-use crate::{Outcome, VerificationCommand};
+use crate::runner::is_cargo_test;
+use crate::{Kind, Outcome, VerificationCommand};
 
 /// What one command's result says about the candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Finding {
     /// Every protected test was reported as run and ok.
     Confirmed,
+    /// A gate exited 0, which says nothing about the tests.
+    GatePassed,
     /// The command never ran, which says nothing about the candidate.
     Unavailable(String),
     /// The candidate did not pass this command.
@@ -41,6 +43,9 @@ pub(crate) fn classify(
     }
     if record["exit_code"].as_i64() != Some(0) {
         return Finding::Blocked(failed(&name, record));
+    }
+    if command.kind == Kind::Gate {
+        return Finding::GatePassed;
     }
     confirm(command, &name, stdout, expected)
 }
@@ -87,7 +92,8 @@ fn confirm(
     }
 }
 
-/// The outcome of all commands with its blockers: the worst kind of finding decides.
+/// The outcome of all commands with its blockers: the worst kind of finding decides. A PASS
+/// needs a command that confirmed the tests.
 pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
     let mut unavailable: Vec<String> = Vec::new();
     let mut blocked: Vec<String> = Vec::new();
@@ -95,7 +101,7 @@ pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
 
     for finding in findings {
         match finding {
-            Finding::Confirmed => {}
+            Finding::Confirmed | Finding::GatePassed => {}
             Finding::Unavailable(text) => unavailable.push(text.clone()),
             Finding::Blocked(text) => blocked.push(text.clone()),
             Finding::Review(text) => review.push(text.clone()),
@@ -113,6 +119,12 @@ pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
     }
     if !review.is_empty() {
         return (Outcome::ReviewRequired, review);
+    }
+    if !findings.contains(&Finding::Confirmed) {
+        return (
+            Outcome::ReviewRequired,
+            vec!["no_test_command: every command is a gate, so no command ran the tests".to_owned()],
+        );
     }
     (Outcome::Pass, Vec::new())
 }
@@ -145,13 +157,6 @@ pub fn test_names(source: &str) -> Vec<String> {
     }
 
     names
-}
-
-fn is_cargo_test(cmd: &[String]) -> bool {
-    cmd.first()
-        .and_then(|program| Path::new(program).file_name())
-        .is_some_and(|name| name == "cargo")
-        && cmd.iter().skip(1).any(|arg| arg == "test")
 }
 
 /// Expected protected tests that libtest did not report as `ok`. A `FAILED` summary or
