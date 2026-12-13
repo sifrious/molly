@@ -80,7 +80,9 @@ pub fn parse(bytes: &[u8]) -> Option<Result<Request, Refusal>> {
 
 /// What a complete header asks for, or why it is refused.
 fn decide(header: &[u8]) -> Result<Request, Refusal> {
-    let Ok(header) = std::str::from_utf8(header) else { return Err(NOT_TEXT) };
+    let Ok(header) = std::str::from_utf8(header) else {
+        return Err(NOT_TEXT);
+    };
 
     let mut lines = header.lines();
     let mut words = lines.next().unwrap_or_default().split_whitespace();
