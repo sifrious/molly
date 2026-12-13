@@ -91,6 +91,8 @@ it('stops a retry before it changes a file when the baseline has a path that no 
     File::ensureDirectoryExists($theirs);
     File::put($theirs.'/Clock.php', '<?php // theirs');
     File::link($theirs, $this->workspace.'/app/Linked');
+    File::link($theirs.'/nowhere', $this->workspace.'/app/Gone');
+    File::ensureDirectoryExists($this->workspace.'/app/Folder.php');
     $path = str_replace('THEIRS', basename($theirs), $path);
     $task = failedTaskWithBaseline(['app/Greeting.php' => '<?php return null;', $path => $contents]);
     $this->mock(GenerateChanges::class)->shouldNotReceive('handle');
@@ -104,6 +106,8 @@ it('stops a retry before it changes a file when the baseline has a path that no 
     'a path out of the workspace' => ['../THEIRS/Clock.php', 'Select relative files under app, routes, resources, or tests.'],
     'a path out of an allowed directory' => ['app/../../THEIRS/Clock.php', 'Hidden files and relative traversal are not allowed.'],
     'a directory that is a link now' => ['app/Linked/Clock.php', 'Selected files must not pass through symbolic links.'],
+    'a link that leads nowhere' => ['app/Gone/Clock.php', 'Selected files must not pass through symbolic links.'],
+    'a directory in the place of the file' => ['app/Folder.php', 'Select regular files, not directories or special files.'],
     'a file that no task can have' => ['.env', 'Select relative files under app, routes, resources, or tests.'],
 ])->with([
     'contents to write' => '<?php // from the baseline',
