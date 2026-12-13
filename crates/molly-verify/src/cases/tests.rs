@@ -18,6 +18,9 @@ const LIST: &str = r##"<?xml version="1.0"?>
   <testClass name="P\Tests\Unit\PestTest" file="TestCaseFactory.php(179) : eval()'d code">
    <testMethod id="P\Tests\Unit\PestTest::__pest_evaluable_it_is_second" name="__pest_evaluable_it_is_second"/>
   </testClass>
+  <testClass name="P\Tests\MVP\CartTest" file="TestCaseFactory.php(179) : eval()'d code">
+   <testMethod id="P\Tests\MVP\CartTest::__pest_evaluable_it_sums" name="__pest_evaluable_it_sums"/>
+  </testClass>
  </tests>
  <groups>
   <group name="default">
@@ -79,6 +82,7 @@ fn a_list_gives_the_classes_as_the_report_names_them() {
             ("Tests\\Unit\\CalcTest", 3),
             ("Tests\\Unit\\PestTest", 2),
             ("Tests\\DeepTest", 1),
+            ("Tests\\MVP\\CartTest", 1),
         ]))
     );
     assert_eq!(
@@ -87,6 +91,7 @@ fn a_list_gives_the_classes_as_the_report_names_them() {
             ("Tests\\Unit\\CalcTest", 3),
             ("P\\Tests\\Unit\\PestTest", 2),
             ("App\\PHP\\Tests\\DeepTest", 1),
+            ("P\\Tests\\MVP\\CartTest", 1),
         ]))
     );
 }
