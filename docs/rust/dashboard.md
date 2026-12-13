@@ -58,6 +58,10 @@ it does not name a file of the evidence. A missing file is normal, for example t
 | `journal_corrupt at seq …` | The journal is damaged at this entry. |
 | A message of the operating system, such as `Permission denied` | The file cannot be opened. |
 
+The limits fit usual journals: with every file at its limit, eight requests at once took at most
+464 MB in our measurements. A journal of 4 MiB made of 20,000 short entries took up to 1,290 MB,
+but the longest of 358 real journals has 18 entries.
+
 The status of a run comes from its journal and from nothing else. A damaged `task.json` does
 not change it. When the journal itself cannot be read, the run has no result, and its status is
 `journal_corrupt`, `journal_too_large` or `journal_unreadable`. The dashboard does not guess
