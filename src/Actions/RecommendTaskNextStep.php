@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Actions;
 use RuntimeException;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Verification\AttemptEvidence;
 use Throwable;
 
 class RecommendTaskNextStep
@@ -166,9 +167,9 @@ class RecommendTaskNextStep
         }
 
         return [
-            'name' => 'typesafe', 'status' => $this->boundedText($evaluation['status'] ?? 'unavailable', 32),
-            'reason' => $this->boundedText($evaluation['reason'] ?? 'provider_unavailable', 64),
-            'model' => isset($evaluation['model']) ? $this->boundedText($evaluation['model'], 128) : null,
+            'name' => 'typesafe', 'status' => AttemptEvidence::text($evaluation['status'] ?? 'unavailable', 32),
+            'reason' => AttemptEvidence::text($evaluation['reason'] ?? 'provider_unavailable', 64),
+            'model' => isset($evaluation['model']) ? AttemptEvidence::text($evaluation['model'], 128) : null,
             'threshold' => $this->probability(config('molly.jev.confidence_threshold')),
             'answers' => $answers, 'duration_ms' => is_int($evaluation['duration_ms'] ?? null) ? $evaluation['duration_ms'] : null,
         ];
@@ -185,49 +186,19 @@ class RecommendTaskNextStep
     private function evidence(Task $task, Run $run): array
     {
         $report = $run->report ?? [];
-        $evidence = ['prompt' => $this->boundedText($task->prompt, 2048), 'verification' => [], 'review' => ['checks' => [], 'findings' => []]];
+        $evidence = ['prompt' => AttemptEvidence::text($task->prompt, 2048), 'verification' => [], 'review' => ['checks' => [], 'findings' => []]];
         if (is_string($report['verification']['status'] ?? null)) {
-            $evidence['verification']['status'] = $this->boundedText($report['verification']['status'], 32);
+            $evidence['verification']['status'] = AttemptEvidence::text($report['verification']['status'], AttemptEvidence::STATUS);
         }
-        foreach (['tests', 'assertions', 'failures', 'errors', 'skipped'] as $key) {
-            if (is_int($report['verification'][$key] ?? null) && $report['verification'][$key] >= 0) {
-                $evidence['verification'][$key] = $report['verification'][$key];
-            }
-        }
+        $evidence['verification'] += AttemptEvidence::counts($report['verification'] ?? []);
         foreach (range('A', 'G') as $code) {
             if (is_string($report['review']['checks'][$code]['status'] ?? null)) {
-                $evidence['review']['checks'][$code] = ['status' => $this->boundedText($report['review']['checks'][$code]['status'], 32)];
+                $evidence['review']['checks'][$code] = ['status' => AttemptEvidence::text($report['review']['checks'][$code]['status'], AttemptEvidence::STATUS)];
             }
         }
-        $findings = collect($report['review']['findings'] ?? [])->filter(fn (mixed $finding): bool => is_array($finding) && in_array($finding['path'] ?? null, $task->paths ?? [], true))
-            ->sortByDesc(fn (array $finding): bool => ($finding['severity'] ?? null) === 'blocking')->take(3);
-        foreach ($findings as $finding) {
-            $selected = [];
-            foreach (['code' => 8, 'classification' => 24, 'severity' => 16, 'path' => 192, 'problem' => 384, 'recommendation' => 384] as $key => $limit) {
-                if (is_string($finding[$key] ?? null)) {
-                    $selected[$key] = $this->boundedText($finding[$key], $limit);
-                }
-            }
-            if (is_int($finding['line'] ?? null) && $finding['line'] > 0) {
-                $selected['line'] = $finding['line'];
-            }
-            $evidence['review']['findings'][] = $selected;
-        }
+        $evidence['review']['findings'] = AttemptEvidence::findings($report['review']['findings'] ?? [], $task->paths ?? []);
 
         return $evidence;
-    }
-
-    private function boundedText(mixed $value, int $bytes): string
-    {
-        if (! is_string($value)) {
-            return '';
-        }
-        $value = mb_strcut(mb_convert_encoding($value, 'UTF-8', 'UTF-8'), 0, $bytes, 'UTF-8');
-        while (strlen(json_encode($value, JSON_THROW_ON_ERROR)) > $bytes) {
-            $value = mb_strcut($value, 0, intdiv(strlen($value), 2), 'UTF-8');
-        }
-
-        return $value;
     }
 
     private function probability(mixed $value): ?float
