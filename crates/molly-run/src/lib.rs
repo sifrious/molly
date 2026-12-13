@@ -171,7 +171,9 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
     }
 
     if let Some(file) = task.authorized_files.iter().find(|file| {
-        Path::new(file).file_name().is_some_and(|name| workspace::left_out(name, false))
+        Path::new(file)
+            .file_name()
+            .is_some_and(|name| workspace::left_out(name, false))
     }) {
         return Err(RunError::Task(format!(
             "authorized_files names {file}. A run works without the .env files of its repository, so it cannot change one."
