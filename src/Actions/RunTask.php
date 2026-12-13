@@ -6,8 +6,8 @@ use Closure;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
-use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Execution\RunRecord;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
@@ -264,7 +264,7 @@ class RunTask
         if (! $decision['completed']) {
             $report['failure_fingerprint'] = $this->fingerprint->handle($report);
         }
-        $this->recordTrace($run, $report);
+        $report = [...$report, ...RunRecord::trace($report, $run->id, $run->task_id)];
         $run->end($decision['completed'] ? 'completed' : 'failed', $report);
         $this->ensureConversation->saveAtEnd($run);
     }
@@ -298,70 +298,9 @@ class RunTask
         if (! $exception instanceof RunStopped) {
             $report['failure_fingerprint'] = $this->fingerprint->handle($report);
         }
-        $this->recordTrace($run, $report);
+        $report = [...$report, ...RunRecord::trace($report, $run->id, $run->task_id)];
         $run->end($exception instanceof RunStopped ? 'stopped' : 'failed', $report);
         $this->ensureConversation->saveAtEnd($run);
-    }
-
-    /**
-     * Keep the run status, the verifier record, and the task/run ids for the
-     * diff and receipt on the report. A stop before Pest still records
-     * verification as not_run. A stop before a patch records the diff as
-     * not_produced. The ids are the trace, not a claim that a model ran.
-     *
-     * @param  array<string, mixed>  $report
-     */
-    private function recordTrace(Run $run, array &$report): void
-    {
-        if (! is_array($report['verification'] ?? null)) {
-            $report['verification'] = [
-                'status' => 'not_run',
-                'reason' => $this->failureCode(is_string($report['error'] ?? null) ? $report['error'] : null),
-            ];
-        }
-
-        if (! is_array($report['diff'] ?? null) || $report['diff'] === []) {
-            $captured = $report['execution_target']['diff'] ?? null;
-            $changes = $report['changes'] ?? null;
-            $status = 'not_produced';
-            if (is_array($captured) && ($captured['status'] ?? null) === 'captured') {
-                $status = 'captured';
-            } elseif (is_array($changes) && $changes !== []) {
-                $status = 'edits_recorded';
-            }
-            $report['diff'] = [
-                'id' => is_array($captured) && is_string($captured['sha256'] ?? null) ? $captured['sha256'] : $run->id,
-                'task_id' => $run->task_id,
-                'run_id' => $run->id,
-                'status' => $status,
-            ];
-            if ($status === 'not_produced') {
-                $report['diff']['reason'] = $this->failureCode(is_string($report['error'] ?? null) ? $report['error'] : null);
-            }
-        }
-
-        if (! is_array($report['receipt'] ?? null) || $report['receipt'] === []) {
-            $pest = null;
-            foreach ($report['verification_receipts'] ?? [] as $receipt) {
-                if (is_array($receipt) && ($receipt['verifier'] ?? null) === 'pest') {
-                    $pest = $receipt;
-                    break;
-                }
-            }
-            $state = is_array($pest) ? ($pest['state'] ?? null) : ($report['verification_outcomes']['pest']['state'] ?? null);
-            $report['receipt'] = [
-                'id' => is_array($pest) && is_string($pest['evidence_digest'] ?? null) ? $pest['evidence_digest'] : $run->id,
-                'task_id' => $run->task_id,
-                'run_id' => $run->id,
-                'verifier' => 'pest',
-                'state' => is_string($state) ? $state : 'not_run',
-            ];
-        }
-    }
-
-    private function failureCode(?string $message): string
-    {
-        return CodedMessage::split($message ?? '')[0] ?? 'VERIFICATION_NOT_RUN';
     }
 
     private function applyProposal(Workspace $workspace, array $edits, array $before, string $evidence): void

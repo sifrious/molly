@@ -411,6 +411,8 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
         ->and($run['report']['model'])->toBe('gpt-oss:120b-code')
         ->and($receipt['context']['execution_target'])->toMatchArray(['target_id' => $big['id'], 'worktree' => $worktree, 'starting_revision' => $task->base_sha])
         ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($target['diff']['sha256'])
+        ->and($run['report']['diff'])->toBe(['id' => $target['diff']['sha256'], 'task_id' => $task->id, 'run_id' => $run['id'], 'status' => 'captured'])
+        ->and($run['report']['receipt'])->toBe(['id' => $receipt['evidence_digest'], 'task_id' => $task->id, 'run_id' => $run['id'], 'verifier' => 'pest', 'state' => 'PASS'])
         ->and($events[array_search('dispatch_requested', $types, true)]['payload'])->toMatchArray(['target' => 'orb', 'orb_id' => $big['id'], 'orb_name' => 'big', 'runtime' => 'ollama', 'model' => 'gpt-oss:120b-code', 'worktree' => $worktree])
         ->and($events[array_search('verification_finished', $types, true)]['payload']['execution_target'])->toMatchArray(['orb_id' => $big['id'], 'result' => 'completed'])
         ->and(Orb::findOrFail($big['id'])->activeTask())->toBeNull()

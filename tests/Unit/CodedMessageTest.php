@@ -3,10 +3,10 @@
 use Sifrious\Molly\Acceptance\BloomProgrammaticAssertions;
 use Sifrious\Molly\Actions\CheckModelReadiness;
 use Sifrious\Molly\Actions\FingerprintRunFailure;
-use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Console\MollyTaskCommand;
+use Sifrious\Molly\Execution\RunRecord;
 use Sifrious\Molly\Seams\SeamError;
 
 /*
@@ -40,7 +40,7 @@ function codesReadFrom(string $message): array
 
     return [
         'a refused start' => $private(StartTask::class, 'refusal', $message, false)['code'],
-        'a failed run' => $private(RunTask::class, 'failureCode', $message),
+        'a failed run' => RunRecord::trace(['error' => $message], 'the-run', null)['verification']['reason'],
         'the fingerprint' => app(FingerprintRunFailure::class)->handle(['error' => $message])['inputs']['error'] ?? null,
         'the Bloom record' => $private(BloomProgrammaticAssertions::class, 'verifierRecord', ['verification_outcomes' => ['pest' => ['state' => 'ERROR']], 'error' => $message])['reason'] ?? null,
         'a seam error' => SeamError::from(new RuntimeException($message))->getMessage(),

@@ -1,0 +1,77 @@
+<?php
+
+namespace Sifrious\Molly\Execution;
+
+use Sifrious\Molly\CodedMessage;
+
+/**
+ * What a run writes about itself in its report. It is worked out from values that the run already has, and reads no
+ * configuration, file, clock or database.
+ */
+final class RunRecord
+{
+    /**
+     * The verifier record, and the task/run ids for the diff and receipt, of a run that is about to end.
+     * A stop before Pest still records verification as not_run. A stop before a patch records the diff as
+     * not_produced. The ids are the trace, not a claim that a model ran.
+     *
+     * @param  array<string, mixed>  $report
+     * @return array<string, mixed> the keys to set in the report
+     */
+    public static function trace(array $report, string $runId, ?string $taskId): array
+    {
+        $trace = [];
+
+        if (! is_array($report['verification'] ?? null)) {
+            $trace['verification'] = [
+                'status' => 'not_run',
+                'reason' => self::failureCode(is_string($report['error'] ?? null) ? $report['error'] : null),
+            ];
+        }
+
+        if (! is_array($report['diff'] ?? null) || $report['diff'] === []) {
+            $captured = $report['execution_target']['diff'] ?? null;
+            $changes = $report['changes'] ?? null;
+            $status = 'not_produced';
+            if (is_array($captured) && ($captured['status'] ?? null) === 'captured') {
+                $status = 'captured';
+            } elseif (is_array($changes) && $changes !== []) {
+                $status = 'edits_recorded';
+            }
+            $trace['diff'] = [
+                'id' => is_array($captured) && is_string($captured['sha256'] ?? null) ? $captured['sha256'] : $runId,
+                'task_id' => $taskId,
+                'run_id' => $runId,
+                'status' => $status,
+            ];
+            if ($status === 'not_produced') {
+                $trace['diff']['reason'] = self::failureCode(is_string($report['error'] ?? null) ? $report['error'] : null);
+            }
+        }
+
+        if (! is_array($report['receipt'] ?? null) || $report['receipt'] === []) {
+            $pest = null;
+            foreach ($report['verification_receipts'] ?? [] as $receipt) {
+                if (is_array($receipt) && ($receipt['verifier'] ?? null) === 'pest') {
+                    $pest = $receipt;
+                    break;
+                }
+            }
+            $state = is_array($pest) ? ($pest['state'] ?? null) : ($report['verification_outcomes']['pest']['state'] ?? null);
+            $trace['receipt'] = [
+                'id' => is_array($pest) && is_string($pest['evidence_digest'] ?? null) ? $pest['evidence_digest'] : $runId,
+                'task_id' => $taskId,
+                'run_id' => $runId,
+                'verifier' => 'pest',
+                'state' => is_string($state) ? $state : 'not_run',
+            ];
+        }
+
+        return $trace;
+    }
+
+    private static function failureCode(?string $message): string
+    {
+        return CodedMessage::split($message ?? '')[0] ?? 'VERIFICATION_NOT_RUN';
+    }
+}

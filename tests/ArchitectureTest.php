@@ -51,9 +51,13 @@ arch('the ticket graph is worked out without configuration, container or databas
     ->expect('Sifrious\Molly\Tickets\TicketGraph')
     ->toOnlyUse(['Sifrious\Molly\Tickets\LinearSnapshot']);
 
+arch('what a run writes about itself is worked out without models, configuration, container or database')
+    ->expect('Sifrious\Molly\Execution\RunRecord')
+    ->toOnlyUse(['Sifrious\Molly\CodedMessage']);
+
 // toOnlyUse does not see the functions of PHP itself.
-arch('the ticket graph is worked out without files, environment or clock')
-    ->expect('Sifrious\Molly\Tickets\TicketGraph')
+arch('the ticket graph and what a run writes about itself are worked out without files, environment or clock')
+    ->expect(['Sifrious\Molly\Tickets\TicketGraph', 'Sifrious\Molly\Execution\RunRecord'])
     ->not->toUse(['file', 'file_get_contents', 'fopen', 'getenv', 'time', 'microtime', 'date', 'DateTimeImmutable']);
 
 arch('bundled measurements do not depend on task execution or agents')
