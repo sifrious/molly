@@ -10,6 +10,8 @@ use Sifrious\Molly\Contracts\JsonDocument;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Tests\TestCase;
 
+require_once __DIR__.'/Support/SourceCode.php';
+
 uses(TestCase::class);
 
 arch('application actions do not depend on transport or presentation')
@@ -32,6 +34,16 @@ arch('MCP tools never call the actions that record a human decision')
         'Sifrious\Molly\Actions\PublishGitHubIssueStatus',
         'Sifrious\Molly\Actions\HandOffTask',
     ]);
+
+arch('models do not depend on actions')
+    ->expect('Sifrious\Molly\Models')
+    ->not->toUse('Sifrious\Molly\Actions');
+
+it('reads no configuration in a model, and asks the container only for the planning guide', function () {
+    $asked = array_filter(mollySourceMatches('/\b(?:app|resolve|config)\([^)]*\)|\b(?:App|Config)::\w+/'), fn (string $file): bool => str_starts_with($file, 'Models/'), ARRAY_FILTER_USE_KEY);
+
+    expect($asked)->toBe(['Models/Plan.php' => ['app(PlanningGuide::class)']]);
+});
 
 arch('the ticket graph is worked out without configuration, container or database')
     ->expect('Sifrious\Molly\Tickets\TicketGraph')

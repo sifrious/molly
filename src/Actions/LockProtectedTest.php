@@ -16,6 +16,7 @@ class LockProtectedTest
         private TransitionTask $transition,
         private RecordRedBaseline $redBaseline,
         private RestoreTaskBaseline $retryBaseline,
+        private ReadTaskAttempts $attempts,
     ) {}
 
     /**
@@ -50,7 +51,7 @@ class LockProtectedTest
         // Run the test as it is now. A test that cannot run is not locked; it goes back for a rewrite.
         $check = $this->redBaseline->check($task);
         if (($check['test_broken'] ?? false) === true) {
-            throw new AuthoredTestBroken($task, $check, $task->authoringNextStep($check));
+            throw new AuthoredTestBroken($task, $check, $this->attempts->authoringNextStep($task, $check));
         }
 
         $before = is_string($task->test_digest) && $task->test_digest !== '' ? $task->test_digest : null;

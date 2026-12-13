@@ -1,10 +1,11 @@
 <?php
 
 use Sifrious\Molly\Contracts\AttemptRefusal;
+use Sifrious\Molly\Models\Task;
 
 /*
  * AttemptRefusal::of() is the one rule for another attempt. The claim refuses by it, molly:advice
- * explains it, and Task::authoringNextStep() picks the next step with it.
+ * explains it, and Task::authoringNextStep() picks the next step with it. ReadTaskAttempts asks it.
  */
 
 require_once __DIR__.'/../../Support/SourceCode.php';
@@ -44,12 +45,21 @@ it('says how to correct an invalid setting', function (): void {
 });
 
 it('is the only place that compares an attempt or a failure with its limit', function (): void {
+    expect(mollySourceMatches('/(?:attemptsUsed\(\)|\[\'failures\'\]|\$count|\$used|\$failures) [<>]=? \$(?:limit|budget)/'))->toBe(['Contracts/AttemptRefusal.php' => ['$used >= $limit', '$failures >= $budget']])
+        ->and(array_keys(mollySourceMatches('/Set molly\.(?:max_attempts|repair\.per_failure) to/')))->toBe(['Contracts/AttemptRefusal.php']);
+});
+
+it('is asked by the actions and the claim, and not by a model', function (): void {
     expect(mollyMethodsMatching('/AttemptRefusal::of\(/'))->toBe([
+        'Actions/ReadTaskAttempts.php' => ['handle'],
         'Actions/RecommendTaskNextStep.php' => ['deterministic'],
         'Actions/ShowNeedsYouItem.php' => ['retry'],
         'AgentBus/LocalAgentBus.php' => ['refuseUnclaimable'],
-        'Models/Task.php' => ['authoringNextStep'],
-    ])
-        ->and(mollySourceMatches('/(?:attemptsUsed\(\)|\[\'failures\'\]|\$count|\$used|\$failures) [<>]=? \$(?:limit|budget)/'))->toBe(['Contracts/AttemptRefusal.php' => ['$used >= $limit', '$failures >= $budget']])
-        ->and(array_keys(mollySourceMatches('/Set molly\.(?:max_attempts|repair\.per_failure) to/')))->toBe(['Contracts/AttemptRefusal.php']);
+    ]);
+});
+
+// The method of the task needs the refusal. Everything else asks ReadTaskAttempts, which knows when to read it.
+it('gives the next step of a task its refusal in one place', function (): void {
+    expect(mollySourceMatches('/(?<!attempts)(?:->|::)authoringNextStep\(/'))->toBe(['Actions/ReadTaskAttempts.php' => ['->authoringNextStep(']])
+        ->and((new ReflectionMethod(Task::class, 'authoringNextStep'))->getNumberOfRequiredParameters())->toBe(2);
 });

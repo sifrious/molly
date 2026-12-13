@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
 use Sifrious\Molly\Actions\InspectTask;
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\ShowTask;
 use Throwable;
 
@@ -15,7 +16,7 @@ class MollyTaskCommand extends Command
 
     protected $description = 'Read a saved task and its run history';
 
-    public function handle(ShowTask $action, InspectTask $inspect, TaskReport $report): int
+    public function handle(ShowTask $action, InspectTask $inspect, TaskReport $report, ReadTaskAttempts $attempts): int
     {
         try {
             $task = $action->handle((string) $this->argument('task'));
@@ -28,7 +29,7 @@ class MollyTaskCommand extends Command
                     'display_status' => $inspection['display_status'],
                     'linked_pr' => $inspection['linked_pr'],
                     'issue_url' => $inspection['issue_url'],
-                    ...($check === null ? [] : ['authored_test' => $check, 'next' => $task->authoringNextStep($check)]),
+                    ...($check === null ? [] : ['authored_test' => $check, 'next' => $attempts->authoringNextStep($task, $check)]),
                     'task' => $task->toArray(),
                 ]);
             } else {

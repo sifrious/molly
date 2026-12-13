@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Console;
 
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -13,6 +14,8 @@ use function Laravel\Prompts\warning;
 
 class RunReport
 {
+    public function __construct(private ReadTaskAttempts $attempts) {}
+
     public function show(Run $run, bool $verbose = false): void
     {
         $report = $run->report ?? [];
@@ -126,7 +129,7 @@ class RunReport
             return null;
         }
 
-        return $task->authoringNextStep($check);
+        return $this->attempts->authoringNextStep($task, $check);
     }
 
     /** @param array<string, mixed> $report */

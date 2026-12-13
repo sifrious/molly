@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
-use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Redaction\RedactedJson;
 use Sifrious\Molly\Redaction\RedactsPrompt;
@@ -260,18 +259,17 @@ class Task extends Model
      * The next command for a test-authoring task once its authored test was
      * checked. A test that cannot run goes back to Molly for a rewrite while
      * attempts remain; otherwise a person reviews or repairs it and locks it.
+     * $refusal says why a broken test may not have another attempt, or is null when it may.
      *
      * @param  array<string, mixed>  $check
      * @return array{command: string, reason: string}
      */
-    public function authoringNextStep(array $check): array
+    public function authoringNextStep(array $check, ?AttemptRefusal $refusal): array
     {
         if (($check['test_broken'] ?? false) !== true) {
             return ['command' => $this->lockTestCommand(), 'reason' => 'Review '.$this->test_path.', then lock it.'];
         }
 
-        $limit = app(ResolveEffectiveRunConfig::class)->handle($this->settingsOverrides())->maxAttempts;
-        $refusal = AttemptRefusal::of($this->attemptsUsed(), $limit, $this->repeatedFailure()['failures'] ?? 0, config('molly.repair.per_failure', 3));
         $attempt = 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference();
 
         return match ($refusal) {

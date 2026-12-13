@@ -7,6 +7,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Request;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\FingerprintRunFailure;
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\RecommendTaskNextStep;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Mcp\MollyTask;
@@ -139,7 +140,7 @@ it('picks the next step for a broken test by the same rule', function (int $limi
     config(['molly.max_attempts' => $limit, 'molly.repair.per_failure' => $budget]);
     $task = taskThatFailedThreeTimes('failed', authoring: true);
 
-    expect($task->authoringNextStep($task->latestAuthoredTest()))->toBe(['command' => $command, 'reason' => $reason]);
+    expect(app(ReadTaskAttempts::class)->authoringNextStep($task, $task->latestAuthoredTest()))->toBe(['command' => $command, 'reason' => $reason]);
 
     Artisan::call('molly:task', ['task' => 'greeting']);
     expect(Artisan::output())->toContain('Next: '.$reason.' Run '.$command.'.');

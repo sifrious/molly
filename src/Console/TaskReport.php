@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Console;
 
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -11,6 +12,8 @@ use function Laravel\Prompts\warning;
 
 class TaskReport
 {
+    public function __construct(private ReadTaskAttempts $attempts) {}
+
     /**
      * @param  array{display_status: string, linked_pr: array{url: string, number: int|null, merge_sha: string|null}|null, issue_url: string|null}|null  $inspection
      */
@@ -67,7 +70,7 @@ class TaskReport
                 }
             }
             if ($task->allow_test_edits && $task->runs->isNotEmpty() && $task->status !== 'running') {
-                $next = $task->authoringNextStep($check ?? []);
+                $next = $this->attempts->authoringNextStep($task, $check ?? []);
                 note('Next: '.$next['reason'].' Run '.$next['command'].'.');
             }
             if ($task->runs->isEmpty()) {
