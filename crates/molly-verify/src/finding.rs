@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::cases::Case;
-use crate::runner::is_cargo_test;
+use crate::cases::{Case, confirm_cases};
 use crate::{Kind, Outcome, VerificationCommand};
 
 /// What one command's result says about the candidate.
@@ -59,7 +58,7 @@ pub(crate) fn classify(
     if command.kind == Kind::Gate {
         return Finding::GatePassed;
     }
-    confirm(command, &name, stdout, expected)
+    confirm(&name, stdout, expected)
 }
 
 fn failed(name: &str, record: &Value) -> String {
@@ -76,35 +75,34 @@ fn failed(name: &str, record: &Value) -> String {
     message
 }
 
-fn confirm(
-    command: &VerificationCommand,
-    name: &str,
-    stdout: &[u8],
-    expected: &Expected<'_>,
-) -> Finding {
-    let expected = match expected {
-        Expected::Names(names) => *names,
-        Expected::Unreadable | Expected::Cases(..) => &[],
-    };
+fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
     // The command exited 0, which is not enough, because `std::process::exit(0)` in the
     // candidate also exits 0.
-    if !is_cargo_test(&command.cmd) {
-        return Finding::Review(format!(
-            "test_run_unconfirmed: {name} exited 0; only cargo test output is checked per test so far"
-        ));
-    }
-    if expected.is_empty() {
-        return Finding::Review(format!("no_protected_tests_identified: {name}"));
-    }
-    let stdout_text = String::from_utf8_lossy(stdout);
-    let missing = tests_not_confirmed(&stdout_text, expected);
-    if missing.is_empty() {
-        Finding::Confirmed
-    } else {
-        Finding::Blocked(format!(
-            "tests_not_confirmed: {name} exited 0 but did not report these protected tests as ok: {}",
-            missing.join(", ")
-        ))
+    let no_protected_tests = format!("no_protected_tests_identified: {name}");
+    match expected {
+        Expected::Unreadable => Finding::Review(format!(
+            "test_run_unconfirmed: {name} exited 0; the verifier reads the result of each test only from cargo test, and from vendor/bin/pest and vendor/bin/phpunit with nothing but paths"
+        )),
+        Expected::Names([]) => Finding::Review(no_protected_tests.clone()),
+        Expected::Cases(numbers, _) if numbers.is_empty() => {
+            Finding::Review(no_protected_tests.clone())
+        }
+        Expected::Names(names) => {
+            let stdout_text = String::from_utf8_lossy(stdout);
+            let missing = tests_not_confirmed(&stdout_text, names);
+            if missing.is_empty() {
+                Finding::Confirmed
+            } else {
+                Finding::Blocked(format!(
+                    "tests_not_confirmed: {name} exited 0 but did not report these protected tests as ok: {}",
+                    missing.join(", ")
+                ))
+            }
+        }
+        Expected::Cases(numbers, report) => {
+            let stdout_text = String::from_utf8_lossy(stdout);
+            confirm_cases(name, &stdout_text, report, numbers)
+        }
     }
 }
 
