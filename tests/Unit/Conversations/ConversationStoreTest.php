@@ -18,6 +18,28 @@ function savedConversation(string $id, string $runId, string $body = 'Return Hel
     ));
 }
 
+it('gives the saved conversations one at a time, in the order of their file names', function (): void {
+    skipWhenRootIgnoresPermissions();
+    $store = app(ConversationStore::class);
+    savedConversation('b', 'run-2', updatedAt: '2026-12-12T11:00:00+00:00');
+    savedConversation('a', 'run-1');
+    File::put($store->path('a-half'), '{"id": "a-half", "run_ids": ["run-1"');
+    File::put($store->path('a-nothing'), '');
+
+    expect(iterator_to_array($store->each()))->toEqual([$store->find('a'), $store->find('b')]);
+
+    chmod($store->path('b'), 0);
+    foreach ($store->each() as $conversation) {
+        // The file of the next one would fail here.
+        expect($conversation->id)->toBe('a');
+        break;
+    }
+});
+
+it('gives no conversation when none was saved', function (): void {
+    expect(iterator_to_array(app(ConversationStore::class)->each()))->toBe([]);
+});
+
 it('finds the conversation of a run by its name without reading another file', function (): void {
     skipWhenRootIgnoresPermissions();
     $store = app(ConversationStore::class);

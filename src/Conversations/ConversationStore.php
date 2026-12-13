@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Conversations;
 
+use Generator;
 use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Workspace\Directory;
@@ -18,6 +19,22 @@ final class ConversationStore
     public function path(string $id): string
     {
         return $this->root().'/'.$id.'.json';
+    }
+
+    /**
+     * Every saved conversation, in the order of the file names. Each is read when the caller gets to it,
+     * so only what the caller keeps stays in memory. A file that is not a conversation is left out.
+     *
+     * @return Generator<int, Conversation>
+     */
+    public function each(): Generator
+    {
+        foreach (glob($this->root().'/*.json') ?: [] as $file) {
+            $conversation = $this->readFile($file);
+            if ($conversation !== null) {
+                yield $conversation;
+            }
+        }
     }
 
     /** @return list<Conversation> */
