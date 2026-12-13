@@ -120,9 +120,11 @@ it('persists completion only after tests and the complete review pass', function
 it('leaves the stored report as it is when someone inspects the run while it works', function () {
     measureMollyFixture();
     $stored = [];
-    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function () use (&$stored): array {
+    $shown = null;
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function () use (&$stored, &$shown): array {
         $stored[] = (array) DB::table('molly_runs')->sole();
-        Artisan::call('molly:inspect', ['--run' => $stored[0]['id']]);
+        Artisan::call('molly:inspect', ['--run' => $stored[0]['id'], '--json' => true]);
+        $shown = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['inspection'];
         $stored[] = (array) DB::table('molly_runs')->sole();
 
         return mollyProposalFixture();
@@ -135,9 +137,12 @@ it('leaves the stored report as it is when someone inspects the run while it wor
     $conversations = app(ConversationStore::class)->all();
     expect($stored[0]['status'])->toBe('running')
         ->and($stored[1])->toBe($stored[0])
+        ->and($shown['loop']['phase'])->toBe('Writing the selected files with Ollama')
+        ->and($shown['conversation_id'])->toBeNull()
         ->and($run->status)->toBe('completed')
         ->and($run->report)->not->toHaveKey('conversation_id')
         ->and($conversations)->toHaveCount(1)
+        ->and($conversations[0]->id)->toBe($run->id)
         ->and(array_column($conversations[0]->messages, 'body'))->toContain('Verification: passed');
 });
 

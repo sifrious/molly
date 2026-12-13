@@ -9,6 +9,9 @@ use Sifrious\Molly\Actions\EnsureRunConversation;
 use Sifrious\Molly\Actions\InspectRun;
 use Sifrious\Molly\Actions\InspectTaskChain;
 use Sifrious\Molly\Actions\ShowConversation;
+use Sifrious\Molly\Actions\StopTask;
+use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\Conversations\Conversation;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
@@ -35,19 +38,28 @@ function runWithoutConversation(array $report, string $status = 'completed'): Ru
 }
 
 /**
- * Save a report on the run while Molly creates its conversation: after it has read the run, when it
- * asks for the first ID of the new conversation.
+ * Save a newer report on the run as soon as Molly has read it, so before Molly creates its conversation.
  *
  * @param  array<string, mixed>  $report
  */
-function saveWhileTheConversationIsCreated(Run $run, array $report): void
+function saveOnceTheRunIsRead(Run $run, array $report): void
 {
-    Str::createUuidsUsing(function () use ($run, $report) {
-        Str::createUuidsNormally();
-        Run::findOrFail($run->id)->update(['status' => 'completed', 'report' => $report]);
-
-        return Str::uuid();
+    $saved = false;
+    Run::retrieved(function () use ($run, $report, &$saved): void {
+        if (! $saved) {
+            $saved = true;
+            Run::findOrFail($run->id)->update(['report' => $report]);
+        }
     });
+}
+
+/** @return list<string> the messages of the only saved conversation */
+function messagesOfTheOnlyConversation(): array
+{
+    $saved = app(ConversationStore::class)->all();
+    expect($saved)->toHaveCount(1);
+
+    return array_column($saved[0]->messages, 'body');
 }
 
 /** @return array<string, mixed> what `molly:inspect --run` prints */
@@ -156,18 +168,17 @@ it('saves a conversation when inspect or the conversation list is opened', funct
 });
 
 it('keeps the report a run saves while its conversation is created', function (Closure $look): void {
-    $run = runWithoutConversation(['phase' => 'Running the required Pest test'], 'running');
-    $newer = ['phase' => 'Completing the run', 'verification' => ['status' => 'passed', 'tests' => 1], 'verification_receipts' => [['id' => 'receipt-1']]];
-    saveWhileTheConversationIsCreated($run, $newer);
+    $run = runWithoutConversation(['phase' => 'Writing the selected files', 'verification' => ['status' => 'not_run']], 'stopped');
+    $newer = [...$run->report, 'stop_reason' => 'The task received a stop request.'];
+    saveOnceTheRunIsRead($run, $newer);
 
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
         ->and($run->fresh()->report)->toBe($newer)
-        ->and($run->fresh()->status)->toBe('completed')
         ->and(app(ConversationStore::class)->findForRun($run->id))->not->toBeNull();
 })->with('ways to look at a run');
 
-it('writes nothing to the database when someone looks at a run that still works', function (Closure $look): void {
-    $run = runWithoutConversation([], 'running');
+it('writes nothing to the database when someone looks at a run', function (Closure $look, string $status): void {
+    $run = runWithoutConversation([], $status);
     // Molly saves JSON without these spaces, so a report that is read and saved again has other bytes.
     DB::table('molly_runs')->update(['report' => '{ "phase": "Running the required Pest test" }']);
     $stored = (array) DB::table('molly_runs')->sole();
@@ -182,7 +193,142 @@ it('writes nothing to the database when someone looks at a run that still works'
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
         ->and($writes)->toBe([])
         ->and((array) DB::table('molly_runs')->sole())->toBe($stored)
-        ->and(app(ConversationStore::class)->findForRun($run->id))->not->toBeNull();
+        ->and(app(ConversationStore::class)->all())->toHaveCount($status === 'running' ? 0 : 1);
+})->with('ways to look at a run')->with(['running', 'completed']);
+
+it('shows no conversation while a run works and the whole one once it has ended', function (Closure $look, string $status): void {
+    $run = runWithoutConversation(['phase' => 'Writing the selected files'], $status);
+
+    expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and(app(ConversationStore::class)->all())->toBe([]);
+    $shown = inspectFromTheCommandLine($run);
+    expect($shown['conversation_id'])->toBeNull()
+        ->and($shown['links']['conversation'])->toBeNull()
+        ->and(app(InspectTaskChain::class)->handle($run->task_id)['conversation_ids'])->toBe([]);
+
+    $run->update(['status' => 'completed', 'report' => ['phase' => 'Completing the run', 'verification' => ['status' => 'passed']]]);
+
+    expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and(messagesOfTheOnlyConversation())->toBe(['Show the run', 'Phase: Completing the run', 'Verification: passed'])
+        ->and(inspectFromTheCommandLine($run)['conversation_id'])->toBe($run->id)
+        ->and(app(InspectTaskChain::class)->handle($run->task_id)['conversation_ids'])->toBe([$run->id]);
+})->with('ways to look at a run')->with(['queued', 'running']);
+
+it('keeps one whole conversation when a run ends while someone inspects it', function (array $order): void {
+    $run = runWithoutConversation(['phase' => 'Writing the selected files'], 'running');
+    $read = ['the look' => Run::findOrFail($run->id)];
+    $run->update(['status' => 'completed', 'report' => ['phase' => 'Completing the run', 'verification' => ['status' => 'passed']]]);
+    $read['the run'] = $run->fresh();
+
+    foreach ($order as $writer) {
+        app(EnsureRunConversation::class)->handle($read[$writer]);
+    }
+
+    expect(messagesOfTheOnlyConversation())->toBe(['Show the run', 'Phase: Completing the run', 'Verification: passed'])
+        ->and(inspectFromTheCommandLine($run)['conversation_id'])->toBe($run->id);
+})->with([
+    'the run saves last' => [['the look', 'the run']],
+    'the look goes on last' => [['the run', 'the look']],
+]);
+
+it('saves the conversation of a run that has ended from the row of the run', function (Closure $look, string $status): void {
+    $this->travelTo('2026-12-12 10:00:00');
+    $run = runWithoutConversation(['summary' => 'Return a greeting.', 'error' => 'VERIFICATION_FAILED'], $status);
+    $this->travelTo('2026-12-12 10:05:00');
+    $run->touch();
+    $this->travelTo('2026-12-12 11:00:00');
+
+    Artisan::call('molly:inspect', $look($run));
+    expect(Artisan::call('molly:inspect', ['--conversation' => $run->id, '--json' => true]))->toBe(0);
+
+    $message = fn (int $place, string $role, string $body, string $kind): array => [
+        'id' => 'm'.$place, 'sequence' => $place, 'role' => $role, 'body' => $body, 'at' => '2026-12-12T10:00:00+00:00',
+        'provenance' => ['source' => 'run', 'kind' => $kind, 'ref' => $run->id],
+    ];
+    expect(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['conversation'])->toBe([
+        'id' => $run->id,
+        'title' => 'Run for look-demo',
+        'workspace' => $run->workspace,
+        'task_ids' => [$run->task_id],
+        'run_ids' => [$run->id],
+        'messages' => [
+            $message(0, 'user', 'Show the run', 'prompt'),
+            $message(1, 'assistant', 'Return a greeting.', 'summary'),
+            $message(2, 'system', 'Error: VERIFICATION_FAILED', 'error'),
+        ],
+        'created_at' => '2026-12-12T10:00:00+00:00',
+        'updated_at' => '2026-12-12T10:05:00+00:00',
+        'links' => ['tasks' => ['molly.task:'.$run->task_id], 'runs' => ['molly.run:'.$run->id]],
+    ]);
+})->with('ways to look at a run')->with(['completed', 'failed', 'stopped']);
+
+it('saves the conversation of a run whose worker died once the run is settled', function (Closure $settle, string $status, string $error): void {
+    $workspace = $this->home.'/app';
+    File::ensureDirectoryExists($workspace);
+    $run = runWithoutConversation(['phase' => 'Writing the selected files'], 'running');
+    $run->task->forceFill(['workspace' => $workspace, 'worker_id' => 'other-host:41', 'lease_expires_at' => now()->subMinutes(5)])->save();
+    expect(inspectFromTheCommandLine($run)['conversation_id'])->toBeNull();
+
+    $settle($run);
+
+    expect($run->fresh()->status)->toBe($status)
+        ->and(inspectFromTheCommandLine($run)['conversation_id'])->toBe($run->id)
+        ->and(messagesOfTheOnlyConversation()[2])->toStartWith('Error: '.$error);
+})->with([
+    'molly:stop' => [fn (Run $run) => app(StopTask::class)->handle($run->task_id), 'stopped', 'RUN_INTERRUPTED:'],
+    'recovery' => [fn () => app(LocalAgentBus::class)->recoverAbandoned(), 'failed', 'RUN_ABANDONED:'],
+]);
+
+it('saves the same bytes for a run that has ended at any time', function (): void {
+    $run = runWithoutConversation(['summary' => 'Done.']);
+    $path = app(ConversationStore::class)->path($run->id);
+    app(EnsureRunConversation::class)->handle(Run::findOrFail($run->id));
+    $saved = File::get($path);
+
+    $this->travel(1)->hour();
+    File::delete($path);
+    app(EnsureRunConversation::class)->handle(Run::findOrFail($run->id));
+
+    expect(File::get($path))->toBe($saved);
+});
+
+it('keeps the conversation as it is when the run changes after its end', function (Closure $look): void {
+    $run = runWithoutConversation(['summary' => 'Done.']);
+    Artisan::call('molly:inspect', $look($run));
+    $path = app(ConversationStore::class)->path($run->id);
+    $saved = File::get($path);
+
+    $this->travel(1)->hour();
+    $run->update(['report' => ['summary' => 'Done.', 'stop_reason' => 'The task received a stop request.']]);
+
+    expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and(File::get($path))->toBe($saved)
+        ->and(app(ConversationStore::class)->all())->toHaveCount(1);
+})->with('ways to look at a run');
+
+it('saves the conversation again when a run that was given up on ends by itself', function (): void {
+    $run = runWithoutConversation(['error' => 'RUN_ABANDONED: The lease expired.'], 'failed');
+    inspectFromTheCommandLine($run);
+    expect(messagesOfTheOnlyConversation())->toContain('Error: RUN_ABANDONED: The lease expired.');
+
+    $run->update(['report' => ['error' => 'TASK_LEASE_INVALID: The worker lost its claim.', 'verification' => ['status' => 'not_run']]]);
+    app(EnsureRunConversation::class)->handle($run->fresh());
+
+    expect(inspectFromTheCommandLine($run)['conversation_id'])->toBe($run->id)
+        ->and(messagesOfTheOnlyConversation())->toBe(['Show the run', 'Verification: not_run', 'Error: TASK_LEASE_INVALID: The worker lost its claim.']);
+});
+
+it('keeps the ID of a conversation from before conversations had the ID of their run', function (Closure $look): void {
+    $run = runWithoutConversation(['summary' => 'Done.']);
+    $older = new Conversation('0b0c8f5e-3a4e-4a57-9a1c-5d1f0a3c9e11', 'Run for look-demo', [], [$run->task_id], [$run->id], '2026-12-11T10:00:00+00:00', '2026-12-11T10:00:00+00:00');
+    app(ConversationStore::class)->put($older);
+    $saved = File::get(app(ConversationStore::class)->path($older->id));
+
+    expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
+        ->and(inspectFromTheCommandLine($run)['conversation_id'])->toBe($older->id)
+        ->and(app(InspectTaskChain::class)->handle($run->task_id)['conversation_ids'])->toBe([$older->id])
+        ->and(app(ConversationStore::class)->all())->toHaveCount(1)
+        ->and(File::get(app(ConversationStore::class)->path($older->id)))->toBe($saved);
 })->with('ways to look at a run');
 
 it('prints the ID of one conversation each time someone inspects a run', function (): void {
@@ -216,15 +362,15 @@ it('never shows a conversation whose file is gone', function (): void {
 });
 
 it('prints the report that the new conversation is made from', function (): void {
-    $run = runWithoutConversation(['summary' => 'The first summary.'], 'running');
-    saveWhileTheConversationIsCreated($run, ['summary' => 'The second summary.']);
+    $run = runWithoutConversation(['summary' => 'The first summary.']);
+    saveOnceTheRunIsRead($run, ['summary' => 'The second summary.']);
 
     $shown = app(InspectRun::class)->handle($run->id);
     $messages = app(ConversationStore::class)->find($shown['conversation_id'])->messages;
 
     expect($shown['outputs']['summary'])->toBe('The first summary.')
         ->and(array_column($messages, 'body'))->toContain('The first summary.')
-        ->and($run->fresh()->status)->toBe('completed');
+        ->and($run->fresh()->report['summary'])->toBe('The second summary.');
 });
 
 it('keeps conversation messages ordered with provenance', function (): void {
