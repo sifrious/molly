@@ -117,6 +117,49 @@ fn a_base_whose_repository_is_gone_is_frozen_again() {
     assert_eq!(workspace.trusted, second.found.dir.join("work/trusted-e2"));
 }
 
+/// Earlier versions copied the `.git` entry of the repository, and in a linked worktree that is
+/// a file that leads to the real one. Without any entry, Git takes the next repository above.
+#[test]
+fn a_base_that_is_no_repository_of_its_own_is_refused_before_git_runs() {
+    for (label, real) in [("file", "real"), ("link", "real"), ("none", ".git")] {
+        let dir = Dir::new(&format!("setup-{label}"));
+        let mut first = Process::new(&dir);
+        first.prepare();
+        first.lease.release().expect("release");
+        let entry = first.found.dir.join("work/trusted-e1/.git");
+        let real = dir.0.join(real);
+        std::fs::rename(&entry, &real).expect("rename");
+        match label {
+            "file" => {
+                std::fs::write(&entry, format!("gitdir: {}\n", real.display())).expect("write");
+            }
+            "link" => std::os::unix::fs::symlink(&real, &entry).expect("link"),
+            _ => {}
+        }
+
+        let mut second = Process::new(&dir);
+        let inputs = read_inputs(&second.options).expect("inputs");
+        let error = prepare(
+            &second.options,
+            &second.found,
+            inputs,
+            2,
+            &mut second.journal,
+        )
+        .map(|_| ())
+        .expect_err(label)
+        .to_string();
+        assert_eq!(
+            error,
+            "the frozen copy work/trusted-e1 has no .git directory of its own, so Git could work in another repository. Start a new run.",
+            "{label}"
+        );
+        assert!(!second.found.dir.join("work/candidate-e2").exists());
+        let worktrees = std::fs::read_dir(real.join("worktrees")).expect("worktrees");
+        assert_eq!(worktrees.count(), 1, "{label}: only the one of the first");
+    }
+}
+
 #[test]
 fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
     let dir = Dir::new("setup-lease");

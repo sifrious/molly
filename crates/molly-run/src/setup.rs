@@ -142,10 +142,16 @@ fn freeze_base(
     journal: &mut Journal,
 ) -> Result<Workspace, RunError> {
     if let Some((revision, directory)) = view::base(journal.entries()) {
-        if dir.join(&directory).is_dir() {
+        let trusted = dir.join(&directory);
+        if trusted.is_dir() {
+            if !has_own_repository(&trusted) {
+                return Err(RunError::Io(format!(
+                    "the frozen copy {directory} has no .git directory of its own, so Git could work in another repository. Start a new run."
+                )));
+            }
             return Ok(Workspace {
                 dir: dir.to_path_buf(),
-                trusted: dir.join(&directory),
+                trusted,
                 base: revision.to_owned(),
                 epoch,
             });
@@ -160,6 +166,12 @@ fn freeze_base(
         base: revision,
         epoch,
     })
+}
+
+/// Whether this copy is a repository of its own. A `.git` that is a file or a link leads to
+/// another one, and without any, git takes the next one in the directories above.
+fn has_own_repository(copy: &Path) -> bool {
+    std::fs::symlink_metadata(copy.join(".git")).is_ok_and(|metadata| metadata.is_dir())
 }
 
 #[cfg(test)]
