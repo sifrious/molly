@@ -131,9 +131,13 @@ fn lost_requests_are_settled_one_by_one_before_the_request_is_sent_again() {
         );
         append(&mut entries, 3, entry::interrupted(&command, lost_epoch));
     }
-    assert!(
-        matches!(next(&plan, &entries, None), Action::Ask { command: again, .. } if again == command)
-    );
+    // Its own request is not a lost one, so the answer stays the same once that is written.
+    for _ in 0..2 {
+        assert!(
+            matches!(next(&plan, &entries, None), Action::Ask { command: again, .. } if again == command)
+        );
+        append(&mut entries, 3, entry::intent(&command));
+    }
 }
 
 /// The plan of a process whose prompts show `shown`. Two processes of one run can differ
