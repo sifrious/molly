@@ -9,6 +9,8 @@ php scripts/linear/ticket-graph.php --render                     # map from the 
 php scripts/linear/ticket-graph.php --check                      # exit 1 when the map is stale
 ```
 
+The links between tickets, the slice codes and the hands-off lanes on the map come from `TicketGraph::from()` in `src/Tickets/TicketGraph.php`. The ticket pages use the same function. The script loads that file by path, so it runs without `vendor/`.
+
 ## The scrub map is local only
 
 This repository is public. Some Linear titles name products that are not public, so `--fetch` and `--import` replace those names before anything is written. The replacement map is **never committed**. It is a JSON object of `"private name": "replacement"`, read from the first of these that exists:
