@@ -307,7 +307,9 @@ fn a_concluded_old_run_replays_and_shows_as_before() {
         if run_id == "old-interrupted" {
             shown = reworded::note(&shown);
         }
-        let shown: Value = serde_json::from_str(&shown).expect("json");
+        let mut shown: Value = serde_json::from_str(&shown).expect("json");
+        // This key came later. Every file of these runs can be read.
+        shown["unreadable"] = json!([]);
         assert_eq!(run.view(), shown);
         assert_eq!(contents(&run.root), before, "{run_id}: nothing was changed");
         assert_eq!(model.hits(), 0);
