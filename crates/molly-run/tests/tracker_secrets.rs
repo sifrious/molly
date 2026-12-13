@@ -77,13 +77,16 @@ fn a_comment_shows_no_secret() {
 #[test]
 fn the_subject_is_the_same_whatever_the_process_knows() {
     let entries = journal(|_| {});
-    let environment = [("PROBE_TOKEN".to_owned(), b"repaired-1".to_vec())];
-    let knows = Redactor::new(&environment, &WorkspaceEnv::Absent);
     let subjects = |redactor: &Redactor| -> Vec<String> {
         unposted("repaired-1", &entries, redactor)
             .into_iter()
             .map(|update| update.subject)
             .collect()
     };
-    assert_eq!(subjects(&knows), subjects(&redactor()));
+    let expected = subjects(&redactor());
+    for secret in ["repaired-1", expected.last().expect("a subject")] {
+        let environment = [("PROBE_TOKEN".to_owned(), secret.as_bytes().to_vec())];
+        let knows = Redactor::new(&environment, &WorkspaceEnv::Absent);
+        assert_eq!(subjects(&knows), expected, "{secret}");
+    }
 }
