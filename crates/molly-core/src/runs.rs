@@ -224,7 +224,7 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
                 "completion_tokens": receipt["completion_tokens"],
                 "request_ms": receipt["request_ms"],
                 "error": receipt["error"],
-                "response": excerpt(receipt["response"].as_str().unwrap_or_default(), 2000),
+                "response": receipt["response"].as_str().unwrap_or_default(),
             })
         })
         .collect();
@@ -245,7 +245,7 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
                 "attempt": receipt["attempt"],
                 "diff_sha256": receipt["diff_sha256"],
                 "diff_stats": diff_stats(diff),
-                "diff": excerpt(diff, 8000),
+                "diff": diff,
                 "outcome": verdict["outcome"],
                 "blockers": verdict["blockers"],
                 "uncertainty": verdict["uncertainty"],
@@ -323,9 +323,20 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
     Some(view)
 }
 
-/// The view with its long texts cut.
+/// The view with the replies of the model and the diffs cut to what a page can show.
+/// It has to be clean already, because half of a secret that lies across the cut
+/// looks like nothing that anybody would replace.
 #[must_use]
-pub fn shortened(view: Value) -> Value {
+pub fn shortened(mut view: Value) -> Value {
+    let cut = |list: &mut Value, field: &str, limit: usize| {
+        for attempt in list.as_array_mut().into_iter().flatten() {
+            if let Some(text) = attempt.get(field).and_then(|value| value.as_str()) {
+                attempt[field] = Value::String(excerpt(text, limit));
+            }
+        }
+    };
+    cut(&mut view["stages"]["model"]["attempts"], "response", 2000);
+    cut(&mut view["stages"]["patch_and_verdict"], "diff", 8000);
     view
 }
 
