@@ -1,4 +1,6 @@
 use super::*;
+use crate::checkout::Checkout;
+use crate::testing::{Repository, write};
 
 #[test]
 fn modes_are_octal_and_leading_zeros_do_not_hide_a_symlink() {
@@ -157,4 +159,33 @@ fn the_files_that_direct_the_php_tools_are_refused_even_when_authorized() {
     ] {
         assert!(!is_build_control(path), "{path}");
     }
+}
+
+/// Git writes a name with an umlaut in quotes, unless it is asked not to.
+#[test]
+fn a_protected_file_with_an_umlaut_in_its_name_is_compared_too() {
+    let file = "tests/\u{dc}berTest.php";
+    let mut repository = Repository::new("umlaut", &[(file, "as it was"), ("a.php", "a")]);
+    repository.task.protected = vec!["tests/**".to_owned()];
+    repository.request(|request| {
+        let workspace = Checkout::new(request, "workspace").expect("a workspace");
+        assert_eq!(protected_changes(request, workspace.path()), Ok(1));
+        write(&workspace.path().join(file), "altered");
+        assert_eq!(
+            protected_changes(request, workspace.path()),
+            Err(vec![format!("protected_changed: {file}")])
+        );
+    });
+}
+
+#[test]
+fn protected_files_that_git_cannot_list_are_not_unchanged() {
+    let mut repository = Repository::new("no-base", &[("tests/a.php", "a")]);
+    repository.task.protected = vec!["tests/**".to_owned()];
+    repository.base = "0123456789012345678901234567890123456789".to_owned();
+    let blockers = repository
+        .request(|request| protected_changes(request, request.scratch))
+        .expect_err("no such base");
+    assert_eq!(blockers.len(), 1);
+    assert!(blockers[0].starts_with("ls_tree: "), "{blockers:?}");
 }

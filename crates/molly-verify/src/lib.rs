@@ -27,7 +27,6 @@ mod outcome;
 mod packages;
 #[cfg(test)]
 mod php;
-#[cfg(test)]
 mod protected;
 mod runner;
 mod scope;

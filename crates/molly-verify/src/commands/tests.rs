@@ -44,13 +44,17 @@ fn verdict(repository: &Repository, code: &str) -> Verdict {
     repository.request(|request| {
         let workspace = Checkout::new(request, "workspace").expect("a workspace");
         write(&workspace.path().join("src/code.sh"), code);
-        let run = Run {
-            checks: Vec::new(),
-            commands: Vec::new(),
-            uncertainty: Vec::new(),
-        };
-        verify_commands(request, workspace.path(), run)
+        verify_commands(request, workspace.path(), run())
     })
+}
+
+/// The beginning of a verdict.
+fn run() -> Run {
+    Run {
+        checks: Vec::new(),
+        commands: Vec::new(),
+        uncertainty: Vec::new(),
+    }
 }
 
 /// The outcome and the only blocker.
@@ -189,6 +193,21 @@ fn without_vendor_no_command_runs() {
         (&last["check"], &last["result"]),
         (&json!("vendor"), &json!("NOT_RUN"))
     );
+}
+
+#[test]
+fn protected_tests_that_git_cannot_list_stop_the_verification() {
+    let mut repository = repository("commands-no-base", &["cargo --version"]);
+    repository.base = "0123456789012345678901234567890123456789".to_owned();
+
+    let verdict = repository.request(|request| verify_commands(request, request.scratch, run()));
+
+    assert_eq!(verdict.outcome, Outcome::NotRun);
+    let blocker = &verdict.blockers[0];
+    assert!(blocker.starts_with("tests_not_listed: "), "{blocker}");
+    assert!(blocker.contains(&repository.base), "{blocker}");
+    assert_eq!(verdict.commands, Vec::<Value>::new());
+    assert!(check(&verdict, "protected_tests").is_some());
 }
 
 #[test]

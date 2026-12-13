@@ -199,6 +199,20 @@ fn a_repository_without_vendor_is_told_to_install_it() {
     assert_eq!(checks, Vec::<Value>::new());
 }
 
+#[test]
+fn protected_files_that_git_cannot_list_stop_the_verification() {
+    let mut repository = repository("php-no-base", &["vendor/bin/pest tests"], LISTS);
+    repository.base = "0123456789012345678901234567890123456789".to_owned();
+
+    let (counts, _) = prepared(&repository);
+
+    let (check, blocker) = counts.expect_err("no such base");
+    assert_eq!(check, "protected_tests");
+    assert!(blocker.starts_with("tests_not_listed: "), "{blocker}");
+    assert!(blocker.contains(&repository.base), "{blocker}");
+    assert_eq!(calls(&repository), [""; 0]);
+}
+
 /// The blocker about a program that does not give a list.
 fn not_listed(label: &str, program: &str, timeout_s: u64) -> String {
     let mut repository = repository(label, &["vendor/bin/pest tests"], program);
