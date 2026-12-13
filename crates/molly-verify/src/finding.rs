@@ -123,7 +123,9 @@ pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
     if !findings.contains(&Finding::Confirmed) {
         return (
             Outcome::ReviewRequired,
-            vec!["no_test_command: every command is a gate, so no command ran the tests".to_owned()],
+            vec![
+                "no_test_command: every command is a gate, so no command ran the tests".to_owned(),
+            ],
         );
     }
     (Outcome::Pass, Vec::new())
