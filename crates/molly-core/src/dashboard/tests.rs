@@ -126,6 +126,32 @@ fn idle_clients_are_closed_at_the_deadline_and_the_next_one_is_answered() {
     }
 }
 
+/// Eight are answered at the same time: seven that send nothing leave a thread for the next.
+#[test]
+fn seven_idle_clients_do_not_keep_the_next_one_waiting() {
+    let address = dashboard(PATIENCE);
+    let idle: Vec<TcpStream> = (0..7).map(|_| connect(address)).collect();
+    let started = Instant::now();
+    let answer = ask(address, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(answer.ends_with("ok\n"), "{answer}");
+    assert!(started.elapsed() < PATIENCE);
+    drop(idle);
+}
+
+/// Nothing more can come, so the thread does not wait for the deadline.
+#[test]
+fn a_client_that_stops_in_the_middle_is_let_go_at_once() {
+    let address = dashboard(PATIENCE);
+    let started = Instant::now();
+    let mut stream = connect(address);
+    stream.write_all(b"GET / HT").expect("write");
+    stream
+        .shutdown(std::net::Shutdown::Write)
+        .expect("shutdown");
+    assert_eq!(rest(stream), "");
+    assert!(started.elapsed() < PATIENCE);
+}
+
 /// The deadline is for the whole request. What has come does not give a client more time.
 #[test]
 fn a_client_that_sends_a_little_at_a_time_is_closed_at_the_deadline() {
@@ -169,7 +195,8 @@ fn a_client_that_does_not_take_its_answer_is_left_at_the_deadline() {
         let (mut stream, _) = listener.accept().expect("accept");
         let (done, is_done) = mpsc::channel();
         let long = &long;
-        std::thread::scope(|scope| {
+        // The client moves in, so that a failure closes it and lets the thread go.
+        std::thread::scope(move |scope| {
             scope.spawn(move || {
                 let started = Instant::now();
                 let written = write_until(&mut stream, long, started + deadline);
