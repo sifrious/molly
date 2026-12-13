@@ -20,6 +20,8 @@
 mod cases;
 mod checkout;
 mod command;
+#[cfg(test)]
+mod commands;
 mod finding;
 mod outcome;
 mod packages;
