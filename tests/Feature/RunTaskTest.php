@@ -146,6 +146,28 @@ it('leaves the stored report as it is when someone inspects the run while it wor
         ->and(array_column($conversations[0]->messages, 'body'))->toContain('Verification: passed');
 });
 
+it('keeps the result of a run whose conversation cannot be saved', function () {
+    skipWhenRootIgnoresPermissions();
+    ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    measureMollyFixture();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+    File::ensureDirectoryExists($this->mollyHome.'/conversations');
+    chmod($this->mollyHome.'/conversations', 0500);
+
+    $run = runMollyFixture();
+    chmod($this->mollyHome.'/conversations', 0700);
+
+    expect($run->status)->toBe('completed')
+        ->and($run->report['verification']['status'])->toBe('passed')
+        ->and($run->report['conversation_error'])->toStartWith('CONVERSATION_STORE: ')
+        ->and(app(ConversationStore::class)->all())->toBe([]);
+
+    // The next look saves what the run could not.
+    Artisan::call('molly:inspect', ['--run' => $run->id]);
+    expect(app(ConversationStore::class)->find($run->id))->not->toBeNull();
+});
+
 it('keeps a run failed when required tests fail despite a clean review', function () {
     ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
     TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();

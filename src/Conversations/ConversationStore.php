@@ -2,8 +2,6 @@
 
 namespace Sifrious\Molly\Conversations;
 
-use Illuminate\Support\Str;
-use RuntimeException;
 use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Workspace\Directory;
@@ -20,11 +18,6 @@ final class ConversationStore
     public function path(string $id): string
     {
         return $this->root().'/'.$id.'.json';
-    }
-
-    public function makeId(): string
-    {
-        return (string) Str::uuid();
     }
 
     /** @return list<Conversation> */
@@ -55,6 +48,12 @@ final class ConversationStore
 
     public function findForRun(string $runId): ?Conversation
     {
+        $conversation = $this->find($runId);
+        if ($conversation !== null) {
+            return $conversation;
+        }
+
+        // Conversations saved before they had the ID of their run have a random one.
         foreach ($this->all() as $conversation) {
             if (in_array($runId, $conversation->runIds, true)) {
                 return $conversation;
@@ -80,9 +79,7 @@ final class ConversationStore
 
         $path = $this->path($conversation->id);
         $json = json_encode($this->redactor->value($conversation->toArray()), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if (file_put_contents($path, $json."\n") === false) {
-            throw new RuntimeException('CONVERSATION_STORE: Could not write '.$path);
-        }
+        Directory::replaceFile($path, $json."\n", 'CONVERSATION_STORE', 0644);
 
         return $conversation;
     }
