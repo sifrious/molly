@@ -285,8 +285,7 @@ fn run_commands(
     let mut findings = Vec::new();
 
     for command in &request.task.verification {
-        let (mut record, stdout) =
-            run_command(workspace, &request.scratch.join("target"), command, &scrub);
+        let (mut record, stdout) = run_command(workspace, request.scratch, command, &[], &scrub);
         if command.kind == Kind::Gate {
             record["kind"] = json!("gate");
         }

@@ -79,10 +79,13 @@ fn kill_group(pid: u32) {
         .status();
 }
 
+/// Run a command in `workspace`, with `added` between the program and the words of the task.
+/// What it needs besides the workspace is in `scratch`. Gives the record and the whole stdout.
 pub(crate) fn run_command(
     workspace: &Path,
-    target: &Path,
+    scratch: &Path,
     command: &VerificationCommand,
+    _added: &[String],
     scrub: &Scrubber,
 ) -> (Value, Vec<u8>) {
     let Some((program, args)) = command.cmd.split_first() else {
@@ -107,7 +110,7 @@ pub(crate) fn run_command(
         }
     }
     builder
-        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_TARGET_DIR", scratch.join("target"))
         .env("CARGO_TERM_COLOR", "never")
         .env("CARGO_NET_OFFLINE", "true");
     #[cfg(unix)]
@@ -210,3 +213,6 @@ fn tail(text: &str) -> &str {
     }
     &text[start..]
 }
+
+#[cfg(test)]
+mod tests;
