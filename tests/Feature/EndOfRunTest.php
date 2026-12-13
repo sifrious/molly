@@ -82,6 +82,16 @@ function afterTheLastStep(Closure $then): void
     });
 }
 
+/** Do something between the two times that the conversation is saved: the run has ended, and the event of it is recorded. */
+function onceTheEndIsRecorded(Closure $then): void
+{
+    LifecycleEventRow::created(function (LifecycleEventRow $event) use ($then): void {
+        if (in_array($event->type, ['verification_finished', 'failed', 'stopped'], true)) {
+            $then();
+        }
+    });
+}
+
 /** @return array<string, mixed> the only conversation, as its file has it */
 function conversationFile(Run $run): array
 {
@@ -95,6 +105,21 @@ function conversationOf(Run $run): array
 {
     return array_column(conversationFile($run)['messages'], 'body');
 }
+
+it('says in the conversation why a run was stopped', function (string $place, Closure $stop, string $reason): void {
+    $task = taskToEnd($place);
+
+    $run = runToItsEnd($task, $stop);
+
+    expect([$run->status, $task->fresh()->status])->toBe(['stopped', 'stopped'])
+        ->and($run->report['stop_reason'])->toBe($reason)
+        ->and(Arr::last(conversationOf($run)))->toBe('Stop reason: '.$reason);
+})->with([
+    'molly:stop' => ['here', fn () => app(StopTask::class)->handle(Task::sole()->id), 'The task received a stop request.'],
+    'molly:stop on an Orb' => ['on an Orb', fn () => app(StopTask::class)->handle(Task::sole()->id), 'The task received a stop request.'],
+    'a signal' => ['here', fn (StartTask $start) => $start->interrupt(SIGTERM), 'Molly received SIGTERM and stopped at the next step.'],
+    'a revoked Orb' => ['on an Orb', fn () => mollyJson('molly:orb-revoke', ['orb' => 'big']), 'ORB_REVOKED: Orb big was revoked during the run, so Molly stopped at the next step.'],
+]);
 
 it('ends a run as stopped when the stop came after its last step', function (string $place): void {
     $task = taskToEnd($place);
@@ -111,8 +136,25 @@ it('ends a run as stopped when the stop came after its last step', function (str
         ->and($run->report)->not->toHaveKey('error')
         ->and($run->report['stop_reason'])->toBe('The task received a stop request.')
         ->and($run->report['execution_target']['result'] ?? 'stopped')->toBe('stopped')
-        ->and(LifecycleEventRow::where('type', 'stopped')->sole()->payload['execution_target']['result'] ?? 'stopped')->toBe('stopped');
+        ->and(LifecycleEventRow::where('type', 'stopped')->sole()->payload['execution_target']['result'] ?? 'stopped')->toBe('stopped')
+        ->and(Arr::last(conversationOf($run)))->toBe('Stop reason: The task received a stop request.')
+        ->and(json_encode(conversationFile($run)))->not->toContain('completed');
 })->with(['here', 'on an Orb']);
+
+it('saves the conversation of a run that nobody stopped as it was', function (string $place, string $tests): void {
+    $first = null;
+    onceTheEndIsRecorded(function () use (&$first): void {
+        $first = conversationFile(Run::sole());
+        test()->travel(3)->seconds();
+    });
+
+    $run = runToItsEnd(taskToEnd($place), tests: $tests);
+
+    expect($run->status)->toBe($tests === 'passed' ? 'completed' : 'failed')
+        ->and(Arr::except(conversationFile($run), 'updated_at'))->toBe(Arr::except($first, 'updated_at'))
+        ->and(conversationFile($run)['updated_at'])->toBe($run->updated_at->toIso8601String())
+        ->and(conversationOf($run))->toBe([$run->prompt, 'Phase: Measuring complexity after changes', 'Return Hello.', 'Verification: '.$tests, 'Verification receipts recorded for this run.']);
+})->with(['here', 'on an Orb'])->with(['passed', 'failed']);
 
 it('keeps the result of a worker whose task was recovered while it worked', function (Closure $when, string $status, ?string $error): void {
     $task = taskToEnd('on an Orb');
@@ -146,6 +188,57 @@ it('keeps the result of a worker whose task was recovered while it worked', func
         return null;
     }, 'completed', null],
 ]);
+
+it('keeps how a run ended when its conversation cannot be saved', function (string $place): void {
+    skipWhenRootIgnoresPermissions();
+    $task = taskToEnd($place);
+
+    $run = runToItsEnd($task, function () use ($task): void {
+        File::ensureDirectoryExists(app(ConversationStore::class)->root());
+        chmod(app(ConversationStore::class)->root(), 0500);
+        app(StopTask::class)->handle($task->id);
+    });
+    chmod(app(ConversationStore::class)->root(), 0700);
+
+    expect([$run->status, $task->fresh()->status])->toBe(['stopped', 'stopped'])
+        ->and($run->report['stop_reason'])->toBe('The task received a stop request.')
+        ->and($run->report['conversation_error'])->toStartWith('CONVERSATION_STORE: ')
+        ->and(savedConversations())->toBe([]);
+})->with(['here', 'on an Orb']);
+
+it('keeps how a run ended when only the second save of its conversation fails', function (): void {
+    skipWhenRootIgnoresPermissions();
+    $task = taskToEnd('here');
+    onceTheEndIsRecorded(fn () => chmod(app(ConversationStore::class)->root(), 0500));
+
+    $run = runToItsEnd($task);
+    chmod(app(ConversationStore::class)->root(), 0700);
+
+    expect([$run->status, $task->fresh()->status])->toBe(['completed', 'completed'])
+        ->and($run->report['verification']['status'])->toBe('passed')
+        ->and($run->report['conversation_error'])->toStartWith('CONVERSATION_STORE: ')
+        ->and(conversationOf($run))->toContain('Verification: passed');
+});
+
+it('does not keep why the first save of a conversation failed when the second one works', function (): void {
+    skipWhenRootIgnoresPermissions();
+    $first = null;
+    onceTheEndIsRecorded(function () use (&$first): void {
+        $first = Run::sole()->report['conversation_error'] ?? null;
+        chmod(app(ConversationStore::class)->root(), 0700);
+    });
+
+    $run = runToItsEnd(taskToEnd('here'), function (): void {
+        File::ensureDirectoryExists(app(ConversationStore::class)->root());
+        chmod(app(ConversationStore::class)->root(), 0500);
+    });
+
+    expect($first)->toStartWith('CONVERSATION_STORE: ')
+        ->and($run->status)->toBe('completed')
+        ->and($run->report)->not->toHaveKey('conversation_error')
+        ->and($run->report['verification']['status'])->toBe('passed')
+        ->and(conversationOf($run))->toContain('Verification: passed');
+});
 
 it('saves when a run on an Orb ended whose worker is gone', function (Closure $end, string $status, string $finishedAt): void {
     $task = taskToEnd('on an Orb');

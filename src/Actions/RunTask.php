@@ -265,7 +265,7 @@ class RunTask
         }
         $this->recordTrace($run, $report);
         $run->end($decision['completed'] ? 'completed' : 'failed', $report);
-        $this->persistConversation($run);
+        $this->ensureConversation->saveAtEnd($run);
     }
 
     /**
@@ -299,23 +299,7 @@ class RunTask
         }
         $this->recordTrace($run, $report);
         $run->end($exception instanceof RunStopped ? 'stopped' : 'failed', $report);
-        $this->persistConversation($run);
-    }
-
-    /**
-     * Save the conversation this run produced. A failure to write it is recorded on the
-     * report and does not change the run status.
-     */
-    private function persistConversation(Run $run): void
-    {
-        try {
-            $this->ensureConversation->save($run->fresh() ?? $run);
-        } catch (Throwable $exception) {
-            $current = $run->fresh() ?? $run;
-            $report = is_array($current->report) ? $current->report : [];
-            $report['conversation_error'] = $exception->getMessage();
-            $current->update(['report' => $report]);
-        }
+        $this->ensureConversation->saveAtEnd($run);
     }
 
     /**

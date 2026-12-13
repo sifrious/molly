@@ -47,6 +47,7 @@ class StartTask
         private SelectExecutionTarget $targets,
         private LocalOrbProvider $orbs,
         private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+        private EnsureRunConversation $conversations,
     ) {}
 
     /**
@@ -270,6 +271,7 @@ class StartTask
                 ],
             );
             $this->settle($task, $run->id, fn (Task $settled): array => $this->finishRun($run, $settled, $placement));
+            $this->conversations->saveAtEnd($run);
 
             return $run->fresh();
         } catch (Throwable $exception) {

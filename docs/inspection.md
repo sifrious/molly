@@ -23,13 +23,13 @@ A run saves its conversation when it ends; looking at a run never changes one. A
 
 Some runs end without saving a conversation, such as a run whose process was killed before `molly:stop` or recovery settled it. Inspecting the run, its task, or the conversation list saves the missing conversation. Bloom's Tasks, Runs, and Conversations screens do the same. `--ensure-conversations` is still accepted and is not required.
 
-Changes that Molly saves on a run after its end do not reach the conversation.
+When Molly cannot write the conversation at the end of the run, the saved report of the run has the reason as `conversation_error`. A later look saves the conversation and leaves the report as it is.
 
 Conversations from earlier versions have an ID of their own. They keep it, and Molly finds them by their run once the run has ended. If you inspected a run while it worked and updated Molly before it ended, the run has two conversations. `molly:inspect` links to the complete one.
 
 ## What a conversation holds
 
-The messages are the prompt Molly sent, the phase changes, the verification receipts, and any error, each with a timestamp and a provenance record naming the run it came from. Model responses that were rejected before they were applied are not replayed as messages; the error explains why.
+The messages are the prompt Molly sent, the phase changes, the verification receipts, any error, and, for a run that was stopped, the stop reason, each with a timestamp and a provenance record naming the run it came from. Model responses that were rejected before they were applied are not replayed as messages; the error explains why.
 
 Retrying or stopping stays with `molly:retry` and `molly:stop`. Inspecting never changes a task or a run, so you can do it while the run still works.
 

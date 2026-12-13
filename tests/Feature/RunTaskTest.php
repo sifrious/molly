@@ -163,6 +163,16 @@ it('saves the whole conversation when a run ends, also when there is a file alre
     expect(array_column(app(ConversationStore::class)->find($run->id)->messages, 'body'))->toContain('Verification: passed');
 });
 
+it('saves the conversation of a run that ends before its tests', function () {
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andThrow(new RuntimeException('LOCAL_PROVIDER_INVALID: Use a local Ollama model.'));
+
+    $run = runMollyFixture();
+
+    expect($run->status)->toBe('failed')
+        ->and(array_column(app(ConversationStore::class)->find($run->id)->messages, 'body'))->toContain('Error: LOCAL_PROVIDER_INVALID: Use a local Ollama model.');
+});
+
 it('keeps the result of a run whose conversation cannot be saved', function () {
     skipWhenRootIgnoresPermissions();
     ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
