@@ -7,7 +7,7 @@ use molly_verify::git;
 use serde_json::{Value, json};
 
 use crate::command::Command as Step;
-use crate::{Options, RunError, io};
+use crate::{Options, RunError, io, view};
 
 /// Where one process works on a run.
 #[derive(Debug)]
@@ -62,7 +62,7 @@ impl Workspace {
         // cannot overwrite the live one's output.
         let out = self
             .dir
-            .join(format!("work/{}-e{}", command.receipt_name(), self.epoch));
+            .join(view::verify_dir(&command.receipt_name(), self.epoch));
         std::fs::create_dir_all(&out).map_err(io("mkdir"))?;
         std::fs::write(out.join("candidate.diff"), diff).map_err(io("write"))?;
         Ok(call_verifier(
