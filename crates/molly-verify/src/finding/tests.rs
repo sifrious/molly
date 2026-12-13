@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Outcome, VerificationCommand};
+use crate::{Kind, Outcome, VerificationCommand};
 use serde_json::{Value, json};
 
 #[test]
@@ -32,6 +32,7 @@ fn command(text: &str) -> VerificationCommand {
     VerificationCommand {
         cmd: text.split(' ').map(str::to_owned).collect(),
         timeout_s: 60,
+        kind: Kind::Test,
     }
 }
 

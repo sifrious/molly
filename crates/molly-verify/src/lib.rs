@@ -12,6 +12,7 @@
 //! gitlink or other non-regular file, no path escape, no binary patch), protected-file
 //! integrity against the base, and then the project's own test commands. A test command
 //! passes only when it exits 0 *and* every protected test is reported as run and `ok`.
+//! A gate, such as `cargo fmt --check`, passes when it exits 0. It is never a reason for a PASS.
 //!
 //! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
 //! `docs/rust/verifier-isolation.md`.
@@ -19,6 +20,7 @@
 mod command;
 mod finding;
 mod outcome;
+mod runner;
 mod scope;
 
 use std::path::{Path, PathBuf};
@@ -29,14 +31,26 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use command::{Scrubber, run_command};
-use finding::{classify, decide};
+use finding::{Finding, classify, decide};
 use scope::{
     matches, numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope,
 };
 
 pub use finding::{test_names, tests_not_confirmed};
 pub use outcome::Outcome;
+pub use runner::verification_problems;
 pub use scope::{is_build_control, parse_mode};
+
+/// What a verification command is for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Its output has to report every protected test as run and `ok`.
+    #[default]
+    Test,
+    /// It only has to exit 0, and it says nothing about the tests.
+    Gate,
+}
 
 /// One project-native verification command from the task manifest.
 #[derive(Debug, Clone, Deserialize)]
@@ -44,6 +58,8 @@ pub use scope::{is_build_control, parse_mode};
 pub struct VerificationCommand {
     pub cmd: Vec<String>,
     pub timeout_s: u64,
+    #[serde(default)]
+    pub kind: Kind,
 }
 
 /// The frozen task, as the verifier reads it. Fields the verifier does not use are ignored.
@@ -138,7 +154,7 @@ pub const ISOLATION: &str = "isolation: limited (MME-7375). Commands run as the 
 /// Verify one candidate diff. Never panics on bad input; every problem becomes a verdict.
 #[must_use]
 pub fn verify(request: &Request<'_>) -> Verdict {
-    let mut run = Run {
+    let run = Run {
         checks: Vec::new(),
         commands: Vec::new(),
         uncertainty: vec![
@@ -147,6 +163,15 @@ pub fn verify(request: &Request<'_>) -> Verdict {
         ],
     };
 
+    let problems = verification_problems(&request.task.verification);
+    if !problems.is_empty() {
+        return run.finish(Outcome::NotRun, "verification", problems);
+    }
+    verify_candidate(request, run)
+}
+
+/// Check the diff and the frozen base, and verify the candidate in a workspace of its own.
+fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
     if request.diff.iter().all(u8::is_ascii_whitespace) {
         return run.finish(
             Outcome::Fail,
@@ -259,16 +284,7 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
     }
 
     let expected = protected_test_names(request);
-    let scrub = Scrubber::new(request.scratch, workspace);
-
-    let mut findings = Vec::new();
-
-    for command in &request.task.verification {
-        let (record, stdout) =
-            run_command(workspace, &request.scratch.join("target"), command, &scrub);
-        findings.push(classify(command, &record, &stdout, &expected));
-        run.commands.push(record);
-    }
+    let findings = run_commands(request, workspace, &expected, &mut run);
 
     let (outcome, blockers) = decide(&findings);
 
@@ -280,6 +296,30 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
     }
 
     run.finish(outcome, "commands", blockers)
+}
+
+/// Run every command of the task, also after one that failed, and say what each result means.
+fn run_commands(
+    request: &Request<'_>,
+    workspace: &Path,
+    expected: &[String],
+    run: &mut Run,
+) -> Vec<Finding> {
+    let scrub = Scrubber::new(request.scratch, workspace);
+
+    let mut findings = Vec::new();
+
+    for command in &request.task.verification {
+        let (mut record, stdout) =
+            run_command(workspace, &request.scratch.join("target"), command, &scrub);
+        if command.kind == Kind::Gate {
+            record["kind"] = json!("gate");
+        }
+        findings.push(classify(command, &record, &stdout, expected));
+        run.commands.push(record);
+    }
+
+    findings
 }
 
 /// Test names declared with `#[test]` in the protected `.rs` files at the frozen base.
