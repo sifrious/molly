@@ -163,6 +163,7 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
 .button.ghost { background: transparent; color: var(--ink); }
 .button:hover { color: var(--cta-fg); box-shadow: var(--shadow-card); }
 .button.ghost:hover { color: var(--ink); }
+.button:disabled, .button.ghost:disabled { background: transparent; color: var(--muted); border-style: dashed; box-shadow: none; cursor: not-allowed; }
 
 .chain { display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; }
 .chain-col { display: flex; flex-direction: column; gap: 8px; min-width: 200px; flex: 1 1 200px; }
