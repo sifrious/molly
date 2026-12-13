@@ -7,6 +7,43 @@ use Sifrious\Molly\Execution\RunRecord;
  * run, opens a workspace or reads the database.
  */
 
+it('says that a run was dispatched to this machine', function (?array $target): void {
+    expect(RunRecord::dispatchPayload($target))->toBe(['target' => 'local']);
+})->with([
+    'no target' => [null],
+    'a local target' => [['kind' => 'local', 'target_id' => 'local', 'orb' => ['name' => 'big'], 'worktree' => '/orbs/ready']],
+    'a target without a kind' => [['target_id' => 'the-orb']],
+]);
+
+it('says to which Orb a run was dispatched', function (): void {
+    expect(RunRecord::dispatchPayload([
+        'kind' => 'orb', 'target_id' => 'the-orb', 'capabilities' => ['git_worktree'], 'selection_reason' => 'Asked for by name.',
+        'orb' => ['id' => 'the-orb', 'name' => 'big', 'device' => 'studio', 'runtime' => 'ollama', 'model' => 'gpt-oss:120b-code'],
+        'repository' => ['path' => '/code/app', 'remote_identity' => 'github:example/app'],
+        'worktree' => '/orbs/ready', 'starting_revision' => 'the-revision', 'prompt_sha256' => 'the-prompt',
+    ]))->toBe([
+        'target' => 'orb',
+        'orb_id' => 'the-orb',
+        'orb_name' => 'big',
+        'device' => 'studio',
+        'runtime' => 'ollama',
+        'model' => 'gpt-oss:120b-code',
+        'capabilities' => ['git_worktree'],
+        'repository' => '/code/app',
+        'worktree' => '/orbs/ready',
+        'starting_revision' => 'the-revision',
+        'prompt_sha256' => 'the-prompt',
+        'selection_reason' => 'Asked for by name.',
+    ]);
+});
+
+it('keeps every key of the dispatch when the Orb says little', function (): void {
+    expect(RunRecord::dispatchPayload(['kind' => 'orb']))->toBe([
+        'target' => 'orb', 'orb_id' => null, 'orb_name' => null, 'device' => null, 'runtime' => null, 'model' => null, 'capabilities' => [],
+        'repository' => null, 'worktree' => null, 'starting_revision' => null, 'prompt_sha256' => null, 'selection_reason' => null,
+    ]);
+});
+
 it('records Pest as not run when the run has no verification', function (array $report, string $reason): void {
     expect(RunRecord::trace($report, 'the-run', 'the-task')['verification'])->toBe(['status' => 'not_run', 'reason' => $reason]);
 })->with([

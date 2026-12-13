@@ -5,11 +5,39 @@ namespace Sifrious\Molly\Execution;
 use Sifrious\Molly\CodedMessage;
 
 /**
- * What a run writes about itself in its report. It is worked out from values that the run already has, and reads no
- * configuration, file, clock or database.
+ * What a run writes about itself in its report and its events. It is worked out from values that the run already
+ * has, and reads no configuration, file, clock or database.
  */
 final class RunRecord
 {
+    /**
+     * Where the run was dispatched, for the dispatch_requested lifecycle event.
+     *
+     * @param  array<string, mixed>|null  $target  the execution target of the run, when it has one
+     * @return array<string, mixed>
+     */
+    public static function dispatchPayload(?array $target): array
+    {
+        if (($target['kind'] ?? null) !== 'orb') {
+            return ['target' => 'local'];
+        }
+
+        return [
+            'target' => 'orb',
+            'orb_id' => $target['target_id'] ?? null,
+            'orb_name' => $target['orb']['name'] ?? null,
+            'device' => $target['orb']['device'] ?? null,
+            'runtime' => $target['orb']['runtime'] ?? null,
+            'model' => $target['orb']['model'] ?? null,
+            'capabilities' => $target['capabilities'] ?? [],
+            'repository' => $target['repository']['path'] ?? null,
+            'worktree' => $target['worktree'] ?? null,
+            'starting_revision' => $target['starting_revision'] ?? null,
+            'prompt_sha256' => $target['prompt_sha256'] ?? null,
+            'selection_reason' => $target['selection_reason'] ?? null,
+        ];
+    }
+
     /**
      * The verifier record, and the task/run ids for the diff and receipt, of a run that is about to end.
      * A stop before Pest still records verification as not_run. A stop before a patch records the diff as

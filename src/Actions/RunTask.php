@@ -144,7 +144,7 @@ class RunTask
             // status and reason, never as passing, and the run continues.
             $report['complexity_before'] = $this->measure->handle($workspace->path, $evidence.'/before');
 
-            $this->record($workspace->path, LifecycleEventType::DispatchRequested, $taskId, $run->id, $this->dispatchPayload($report));
+            $this->record($workspace->path, LifecycleEventType::DispatchRequested, $taskId, $run->id, RunRecord::dispatchPayload($report['execution_target'] ?? null));
             $this->record($workspace->path, LifecycleEventType::AgentStarted, $taskId, $run->id);
             $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.($settings->agent === 'amp' ? 'Amp' : 'Ollama'));
             $generationStarted = hrtime(true);
@@ -338,35 +338,6 @@ class RunTask
     {
         $report['snapshots']['after'] = $this->withPreview($workspace, $contents, 'after');
         $report['components'] = ['status' => 'compared', 'changes' => $workspace->componentChanges($report['changes'] ?? [], $before)];
-    }
-
-    /**
-     * Where the run was dispatched, for the dispatch_requested lifecycle event.
-     *
-     * @param  array<string, mixed>  $report
-     * @return array<string, mixed>
-     */
-    private function dispatchPayload(array $report): array
-    {
-        $target = $report['execution_target'] ?? null;
-        if (! is_array($target) || ($target['kind'] ?? null) !== 'orb') {
-            return ['target' => 'local'];
-        }
-
-        return [
-            'target' => 'orb',
-            'orb_id' => $target['target_id'] ?? null,
-            'orb_name' => $target['orb']['name'] ?? null,
-            'device' => $target['orb']['device'] ?? null,
-            'runtime' => $target['orb']['runtime'] ?? null,
-            'model' => $target['orb']['model'] ?? null,
-            'capabilities' => $target['capabilities'] ?? [],
-            'repository' => $target['repository']['path'] ?? null,
-            'worktree' => $target['worktree'] ?? null,
-            'starting_revision' => $target['starting_revision'] ?? null,
-            'prompt_sha256' => $target['prompt_sha256'] ?? null,
-            'selection_reason' => $target['selection_reason'] ?? null,
-        ];
     }
 
     /**
