@@ -13,7 +13,9 @@ enum AttemptRefusal: string
     case BudgetExhausted = 'REPAIR_BUDGET_EXHAUSTED';
 
     /**
-     * Decide from the saved attempts and two settings whether another attempt is allowed; null means another attempt is allowed.
+     * Null when the task may have another attempt. $used counts its attempts against
+     * molly.max_attempts. $failures counts how many times its latest failure has happened, against
+     * molly.repair.per_failure.
      */
     public static function of(int $used, mixed $limit, int $failures, mixed $budget): ?self
     {
@@ -27,7 +29,7 @@ enum AttemptRefusal: string
     }
 
     /**
-     * How a person corrects the refused setting, or null when the setting is fine.
+     * How a person corrects the invalid setting, without a full stop, or null when both are valid.
      */
     public function correction(): ?string
     {
