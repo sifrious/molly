@@ -149,7 +149,7 @@ A nickname starts with a letter and uses lowercase letters, digits, and hyphens.
 php artisan molly:advice ready-check
 ```
 
-Advice reads the saved state and the attempt limit and tells you which action is allowed: start, inspect, retry, stop, or done. It never performs the action. [Task advice](task-advice.md) covers the optional Jev suggestion.
+Advice reads the saved state, the attempt limit, and the repair budget, and tells you which action is allowed: start, inspect, retry, stop, or done. It never performs the action. [Task advice](task-advice.md) covers the optional Jev suggestion.
 
 ## Approve, then record the pull request
 

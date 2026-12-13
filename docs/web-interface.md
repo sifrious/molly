@@ -83,7 +83,7 @@ The inbox lists work that stopped because a person has to look at it. Molly keep
 | Review | A ticket whose status is In Review in the Linear project file. | Open it in Linear, then mark it as dealt with. |
 | Approve | A saved task whose required checks passed. | Approve, as `molly:approve --approve` does. |
 | Approve | A test Molly wrote. | Name the files and lock it, as `molly:lock-test --approve` does. Molly runs the test first. |
-| Fix or retry | A failed or stopped saved task. | Retry through the queue while attempts remain, or set aside. |
+| Fix or retry | A failed or stopped saved task. | Retry through the queue while another attempt is allowed, or set aside. The page says why a retry is not allowed. |
 | Fix or retry | The newest run of a loop task, when its checks failed. | Accept, reject with a note, or set aside. |
 | Answer | A guided plan with an open question. | Answer it. The next question follows. |
 
