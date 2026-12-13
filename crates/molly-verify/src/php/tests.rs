@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
-
 use serde_json::{Value, json};
 
 use super::*;
@@ -40,10 +38,7 @@ fn repository(label: &str, commands: &[&str], program: &str) -> Repository {
     let log = repository.path().join("log").display().to_string();
     let program = program.replace("$LOG", &log);
     for name in ["pest", "phpunit", "pint"] {
-        let path = format!("vendor/bin/{name}");
-        repository.write(&[(&path, &program)]);
-        let path = repository.path().join(path);
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("the mode");
+        repository.program(&format!("vendor/bin/{name}"), &program);
     }
     repository.write(&[("vendor/a/b.php", "package"), ("vendor/a/.env", "SECRET=1")]);
     repository

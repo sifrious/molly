@@ -1,8 +1,38 @@
 //! A small repository for the tests in this crate.
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use crate::{Kind, Request, Task, VerificationCommand, git, scratch_dir};
+
+/// Pest and PHPUnit in small. A test file has a line for each case: a class and a name. The
+/// code under test is `src/code.sh`. Its function `outcome` says what becomes of a case.
+pub(crate) const PROGRAM: &str = r#"#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list-tests-xml|--log-junit) mode=$1; out=$2; shift 2;;
+    --*) shift;;
+    *) break;;
+  esac
+done
+cases() { find "$@" -name '*.php' | sort | xargs cat; }
+if [ "$mode" = --list-tests-xml ]; then
+  echo '<testSuite><tests>' > "$out"
+  cases "$@" | while read -r class name; do
+    echo "<testClass name=\"$class\"><testMethod name=\"$name\"/></testClass>" >> "$out"
+  done
+  echo '</tests></testSuite>' >> "$out"
+  exit 0
+fi
+. ./src/code.sh
+echo '<testsuites>' > "$out"
+cases "$@" | while read -r class name; do
+  result=$(outcome "$class" "$name")
+  echo "<testcase class=\"$class\" name=\"$name\">${result:+<$result/>}</testcase>" >> "$out"
+done
+echo '</testsuites>' >> "$out"
+! grep -q '<failure/>' "$out"
+"#;
 
 /// A repository with one commit, next to an empty scratch directory. Both are removed at the
 /// end of a test.
@@ -44,6 +74,25 @@ impl Repository {
         for (path, text) in files {
             write(&self.path().join(path), text);
         }
+    }
+
+    /// Write a program into the working tree.
+    pub(crate) fn program(&self, path: &str, text: &str) {
+        self.write(&[(path, text)]);
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(self.path().join(path), mode).expect("set the mode");
+    }
+
+    /// The diff of a candidate that writes these files. The working tree stays as it is.
+    pub(crate) fn diff(&self, files: &[(&str, &str)]) -> String {
+        self.write(files);
+        git(&self.path(), &["add", "-A", "--force"]).expect("git add");
+        let diff = git(
+            &self.path(),
+            &["diff", "--cached", "--no-renames", &self.base],
+        );
+        git(&self.path(), &["reset", "-q", "--hard", &self.base]).expect("git reset");
+        diff.expect("git diff")
     }
 
     /// Write files and commit everything that Git does not ignore. Gives the revision.

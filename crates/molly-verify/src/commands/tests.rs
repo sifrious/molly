@@ -1,40 +1,9 @@
-use std::os::unix::fs::PermissionsExt as _;
-
 use serde_json::{Value, json};
 
 use super::*;
 use crate::Kind;
 use crate::checkout::Checkout;
-use crate::testing::{Repository, write};
-
-/// Pest and PHPUnit in small. A test file has a line for each case: a class and a name. The
-/// code under test is `src/code.sh`. Its function `outcome` says what becomes of a case.
-const PROGRAM: &str = r#"#!/bin/sh
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --list-tests-xml|--log-junit) mode=$1; out=$2; shift 2;;
-    --*) shift;;
-    *) break;;
-  esac
-done
-cases() { find "$@" -name '*.php' | sort | xargs cat; }
-if [ "$mode" = --list-tests-xml ]; then
-  echo '<testSuite><tests>' > "$out"
-  cases "$@" | while read -r class name; do
-    echo "<testClass name=\"$class\"><testMethod name=\"$name\"/></testClass>" >> "$out"
-  done
-  echo '</tests></testSuite>' >> "$out"
-  exit 0
-fi
-. ./src/code.sh
-echo '<testsuites>' > "$out"
-cases "$@" | while read -r class name; do
-  result=$(outcome "$class" "$name")
-  echo "<testcase class=\"$class\" name=\"$name\">${result:+<$result/>}</testcase>" >> "$out"
-done
-echo '</testsuites>' >> "$out"
-! grep -q '<failure/>' "$out"
-"#;
+use crate::testing::{PROGRAM, Repository, write};
 
 /// Every case passes.
 const RIGHT: &str = "outcome() { :; }\n";
@@ -65,10 +34,7 @@ fn repository(label: &str, commands: &[&str]) -> Repository {
         ("pint", "#!/bin/sh\n! grep -q ugly src/code.sh\n"),
         ("other", "#!/bin/sh\n"),
     ] {
-        let path = format!("vendor/bin/{name}");
-        repository.write(&[(&path, text)]);
-        let path = repository.path().join(path);
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("the mode");
+        repository.program(&format!("vendor/bin/{name}"), text);
     }
     repository
 }

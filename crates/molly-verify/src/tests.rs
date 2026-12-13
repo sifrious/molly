@@ -3,6 +3,8 @@
 use crate::scope::protected_changes;
 use crate::{Request, Task, git, git_may_see, scratch_dir};
 
+mod php;
+
 /// Every variable of Git can lead a command away from its own directory, also one that this
 /// list does not know.
 #[test]
