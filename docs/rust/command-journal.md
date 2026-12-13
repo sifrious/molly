@@ -11,7 +11,7 @@ A run directory, `<state>/<run-id>/`, holds these files:
 | `lease.json` | Which process holds the run now. It is not a fact about the run. |
 | `work/` | The copy of the repository, the candidate worktrees and the verifier's output. |
 
-To see what a run did, use `molly-core show <run-id>`, or read the journal. Each line is one JSON object.
+To see what a run did, use `molly-core show <run-id>`, or read the journal. Each line is one JSON object. `show` and the dashboard do not read a journal over 4 MiB, and say so: see [When a file cannot be read](dashboard.md#when-a-file-cannot-be-read).
 
 ## Entries
 
