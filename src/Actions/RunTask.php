@@ -239,10 +239,6 @@ class RunTask
     }
 
     /**
-     * @param  list<array{path: string, content: string}>  $edits
-     * @param  array<string, ?string>  $before
-     */
-    /**
      * @param  array<string, mixed>  $report
      * @param  array{completed: bool, outcomes: mixed, blockers: mixed}  $decision
      * @param  array<string, ?string>  $before
@@ -303,6 +299,10 @@ class RunTask
         $this->ensureConversation->saveAtEnd($run);
     }
 
+    /**
+     * @param  list<array{path: string, content: string}>  $edits
+     * @param  array<string, ?string>  $before
+     */
     private function applyProposal(Workspace $workspace, array $edits, array $before, string $evidence): void
     {
         $sandbox = $this->sandbox;
