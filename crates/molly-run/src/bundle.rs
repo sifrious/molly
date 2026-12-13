@@ -26,49 +26,39 @@ pub fn bundle(
     at_ms: u64,
     redactor: &Redactor,
 ) -> Vec<(String, Vec<u8>)> {
-    let requests = attempts(plan, entries);
-    let summary = summary(&requests, conclusion, wall_ms);
-    let pack = pack(plan);
-
-    let mut files: Vec<(String, Content)> = vec![
-        file("task.json", Content::Given(plan.inputs.task_file.clone())),
-        file(
-            "workflow.yaml",
-            Content::Given(plan.inputs.workflow_file.clone()),
-        ),
-        file("pack.json", Content::Document(pack.clone())),
-        file("model-requests.jsonl", Content::Lines(requests.clone())),
-    ];
-    if !conclusion.diff.is_empty() {
-        files.push(file(
-            "candidate.diff",
-            Content::Given(conclusion.diff.as_bytes().to_vec()),
-        ));
-    }
-    files.extend(verifications(entries));
-    files.extend([
-        file(
-            "verdict.json",
-            Content::Document(conclusion.verdict.clone()),
-        ),
-        file(
-            "accounting.json",
-            Content::Document(accounting(&requests, &summary, plan.epoch)),
-        ),
-        file(
-            "events.jsonl",
-            Content::Lines(timeline(plan, entries, &pack, &summary, at_ms)),
-        ),
-        file(
-            "run-state.json",
-            Content::Document(view::run_state(&plan.run_id, entries)),
-        ),
-    ]);
-    let mut files: Vec<(String, Vec<u8>)> = files
+    let mut files: Vec<(String, Vec<u8>)> = contents(plan, entries, conclusion, wall_ms, at_ms)
         .into_iter()
         .map(|(path, content)| (path, content.bytes(redactor)))
         .collect();
     files.push(("bundle.sha256".to_string(), manifest(&files)));
+    files
+}
+
+/// What every file of the bundle holds, by its path inside it. `bundle.sha256` is not
+/// among them, because it is made from the others.
+fn contents(plan: &Plan, entries: &[Value], conclusion: &Conclusion, wall_ms: u64, at_ms: u64) -> Vec<(String, Content)> {
+    let requests = attempts(plan, entries);
+    let summary = summary(&requests, conclusion, wall_ms);
+    let pack = pack(plan);
+    let accounting = accounting(&requests, &summary, plan.epoch);
+    let events = timeline(plan, entries, &pack, &summary, at_ms);
+
+    let mut files: Vec<(String, Content)> = vec![
+        file("task.json", Content::Given(plan.inputs.task_file.clone())),
+        file("workflow.yaml", Content::Given(plan.inputs.workflow_file.clone())),
+        file("pack.json", Content::Document(pack)),
+        file("model-requests.jsonl", Content::Lines(requests)),
+    ];
+    if !conclusion.diff.is_empty() {
+        files.push(file("candidate.diff", Content::Given(conclusion.diff.clone().into_bytes())));
+    }
+    files.extend(verifications(entries));
+    files.extend([
+        file("verdict.json", Content::Document(conclusion.verdict.clone())),
+        file("accounting.json", Content::Document(accounting)),
+        file("events.jsonl", Content::Lines(events)),
+        file("run-state.json", Content::Document(view::run_state(&plan.run_id, entries))),
+    ]);
     files
 }
 
