@@ -49,13 +49,9 @@ it('is the only place that compares an attempt or a failure with its limit', fun
         ->and(array_keys(mollySourceMatches('/Set molly\.(?:max_attempts|repair\.per_failure) to/')))->toBe(['Contracts/AttemptRefusal.php']);
 });
 
-it('is asked by the actions and the claim, and not by a model', function (): void {
-    expect(mollyMethodsMatching('/AttemptRefusal::of\(/'))->toBe([
-        'Actions/ReadTaskAttempts.php' => ['handle'],
-        'Actions/RecommendTaskNextStep.php' => ['deterministic'],
-        'Actions/ShowNeedsYouItem.php' => ['retry'],
-        'AgentBus/LocalAgentBus.php' => ['refuseUnclaimable'],
-    ]);
+it('is asked in one place, which reads the settings and the attempts', function (): void {
+    expect(mollyMethodsMatching('/AttemptRefusal::of\(/'))->toBe(['Actions/ReadTaskAttempts.php' => ['handle']])
+        ->and(mollyMethodsMatching('/[\'"]molly\.repair(?:\.per_failure)?[\'"]/'))->toBe(['Actions/ReadTaskAttempts.php' => ['handle']]);
 });
 
 // The method of the task needs the refusal. Everything else asks ReadTaskAttempts, which knows when to read it.

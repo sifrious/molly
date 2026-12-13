@@ -23,7 +23,7 @@ class ShowNeedsYouItem
     public function __construct(
         private ReadLoopRuns $runs,
         private ReadTaskChange $changes,
-        private ResolveEffectiveRunConfig $settings,
+        private ReadTaskAttempts $attempts,
     ) {}
 
     /**
@@ -115,13 +115,10 @@ class ShowNeedsYouItem
     private function retry(Task $task): array
     {
         try {
-            $limit = $this->settings->handle($task->settingsOverrides())->maxAttempts;
+            ['used' => $used, 'limit' => $limit, 'refusal' => $refusal] = $this->attempts->handle($task);
         } catch (RuntimeException) {
             return ['allowed' => false, 'text' => 'The attempt limit could not be read. Check Readiness.'];
         }
-
-        $used = $task->attemptsUsed();
-        $refusal = AttemptRefusal::of($used, $limit, $task->repeatedFailure()['failures'] ?? 0, config('molly.repair.per_failure', 3));
 
         return [
             'allowed' => $refusal === null && in_array($task->status, ['failed', 'stopped'], true),

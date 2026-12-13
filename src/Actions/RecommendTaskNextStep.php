@@ -11,7 +11,7 @@ use Throwable;
 
 class RecommendTaskNextStep
 {
-    public function __construct(private EvaluateWithTypeSafe $evaluator, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
+    public function __construct(private EvaluateWithTypeSafe $evaluator, private ReadTaskAttempts $attempts) {}
 
     /** @return array<string, mixed> */
     public function handle(string $reference): array
@@ -66,10 +66,7 @@ class RecommendTaskNextStep
     /** @return array<string, mixed> */
     private function deterministic(Task $task, ?Run $run): array
     {
-        $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
-        $count = $task->attemptsUsed();
-        $failures = $task->repeatedFailure()['failures'] ?? 0;
-        $refusal = AttemptRefusal::of($count, $limit, $failures, config('molly.repair.per_failure', 3));
+        ['used' => $count, 'limit' => $limit, 'repeated' => $repeated, 'refusal' => $refusal] = $this->attempts->handle($task);
         $retryAllowed = $refusal === null && in_array($task->status, ['failed', 'stopped'], true);
         [$action, $reason] = match (true) {
             $refusal === AttemptRefusal::LimitInvalid => ['inspect', 'The attempt limit is invalid. '.$refusal->correction().' before starting another attempt.'],
@@ -77,7 +74,7 @@ class RecommendTaskNextStep
             $task->status === 'completed' => ['done', 'This task is completed. Review the saved evidence and changed files before committing.'],
             $refusal === AttemptRefusal::LimitReached => ['stop', 'This task has used all '.$limit.' allowed attempts. Another start or retry is blocked.'],
             $refusal === AttemptRefusal::BudgetInvalid => ['inspect', 'The repair budget is invalid. '.$refusal->correction().' before starting another attempt.'],
-            $refusal === AttemptRefusal::BudgetExhausted => ['stop', 'The same failure has happened '.$failures.' times, which uses up the repair budget. Another start or retry is blocked.'],
+            $refusal === AttemptRefusal::BudgetExhausted => ['stop', 'The same failure has happened '.$repeated['failures'].' times, which uses up the repair budget. Another start or retry is blocked.'],
             $task->status === 'pending' => ['start', 'This task is pending and has an attempt available. Start it when you are ready.'],
             $task->status === 'stopped' => ['inspect', 'This task stopped. Inspect any applied changes before choosing whether to retry.'],
             $task->status === 'failed' => ['inspect', $run === null ? 'This task failed without a saved attempt. Inspect the task before choosing whether to retry.' : 'This task failed. Inspect its test and Tarpit evidence before choosing whether to retry.'],

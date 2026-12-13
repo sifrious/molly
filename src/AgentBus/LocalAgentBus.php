@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
-use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\TransitionTask;
 use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Contracts\TaskTransition;
@@ -21,7 +21,7 @@ use Sifrious\Molly\TaskTransitionIllegal;
  */
 final class LocalAgentBus
 {
-    public function __construct(private TransitionTask $transition, private LocalOrbProvider $orbs, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
+    public function __construct(private TransitionTask $transition, private LocalOrbProvider $orbs, private ReadTaskAttempts $attempts) {}
 
     public function leaseSeconds(): int
     {
@@ -96,9 +96,7 @@ final class LocalAgentBus
                 : 'TASK_NOT_PENDING: Start a pending task or retry a failed or stopped task.');
         }
 
-        $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
-        $repeated = $task->repeatedFailure();
-        $refusal = AttemptRefusal::of($task->attemptsUsed(), $limit, $repeated['failures'] ?? 0, config('molly.repair.per_failure', 3));
+        ['repeated' => $repeated, 'refusal' => $refusal] = $this->attempts->handle($task);
 
         if ($refusal !== null) {
             throw new RuntimeException($refusal->value.': '.match ($refusal) {
