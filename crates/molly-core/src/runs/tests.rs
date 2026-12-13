@@ -260,3 +260,70 @@ fn list_runs_skips_symlinks_and_matches_ids_case_sensitively() {
     assert!(run_view(&sources, "UPPER").is_none());
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A run with two checked patches, the second one by its second process, and the
+/// `candidate.diff` that its evidence hands out.
+fn plant_patches(sources: &Sources, handed_out: Option<&str>) -> PathBuf {
+    let checked = |attempt: usize, diff: &str| {
+        let command = Command::Verify {
+            attempt,
+            diff_sha256: sha256_hex(diff.as_bytes()),
+        };
+        entry::result(&command, &json!({"diff": diff, "verdict": {}}))
+    };
+    let dir = sources.state.join("patched");
+    plant_run(
+        &dir,
+        &[started(), checked(1, "first"), checked(2, "second")],
+    );
+    let work = dir.join("work/verify-002-e1");
+    std::fs::create_dir_all(&work).expect("work");
+    std::fs::write(work.join("candidate.diff"), "second").expect("exact patch");
+    let evidence = sources.evidence.join("patched");
+    std::fs::create_dir_all(&evidence).expect("evidence");
+    if let Some(diff) = handed_out {
+        std::fs::write(evidence.join("candidate.diff"), diff).expect("candidate.diff");
+    }
+    work.join("candidate.diff")
+}
+
+#[test]
+fn a_patch_that_is_not_the_checked_one_is_warned_about() {
+    let (sources, root) = scratch("patched");
+    let exact = plant_patches(&sources, Some("first"));
+    let line = |place: &str| {
+        Some(format!(
+            "evidence.warn: candidate.diff is not the exact patch that was checked: a secret in it was replaced, or the file was changed. Do not apply it. The exact patch is {place}"
+        ))
+    };
+    assert_eq!(
+        changed_patch(&sources, "patched"),
+        line(&exact.display().to_string())
+    );
+    let journal = sources.state.join("patched/journal.jsonl");
+    let in_the_journal = line(&format!(
+        "result.diff of the last \"verify\" result in {}",
+        journal.display()
+    ));
+    std::fs::write(&exact, "another").expect("change");
+    assert_eq!(changed_patch(&sources, "patched"), in_the_journal);
+    std::fs::remove_file(&exact).expect("remove");
+    assert_eq!(changed_patch(&sources, "patched"), in_the_journal);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_checked_patch_is_not_warned_about() {
+    for handed_out in [Some("second"), None] {
+        let (sources, root) = scratch("checked");
+        plant_patches(&sources, handed_out);
+        assert_eq!(changed_patch(&sources, "patched"), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+    let (sources, root) = scratch("unchecked");
+    plant_run(&sources.state.join("new"), &[started(), frozen()]);
+    for id in ["new", "missing", "../new"] {
+        assert_eq!(changed_patch(&sources, id), None, "{id}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}

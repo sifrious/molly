@@ -340,5 +340,34 @@ pub fn shortened(mut view: Value) -> Value {
     view
 }
 
+/// The line that warns a person about a `candidate.diff` that is not the patch that was checked,
+/// with the place of the exact one. `None` when the file is that patch, or is not there.
+#[must_use]
+pub fn changed_patch(sources: &Sources, id: &str) -> Option<String> {
+    let dir = resolve_run_dir(&sources.state, id)?;
+    let dir = std::path::absolute(&dir).unwrap_or(dir);
+    let run = load(&dir, id, None)?;
+    let receipts = view::receipts(&run.entries);
+    let (name, receipt) = receipts.into_iter().rfind(|(name, _)| name.starts_with("verify-"))?;
+    let exact = receipt["diff"].as_str()?;
+    let candidate_path = sources.evidence.join(id).join("candidate.diff");
+    let candidate = std::fs::read(&candidate_path).ok()?;
+    if candidate == exact.as_bytes() {
+        return None;
+    }
+    let epoch = receipt["epoch"].as_u64()?;
+    let verified_path = dir.join(view::verify_dir(&name, epoch)).join("candidate.diff");
+    let place = match std::fs::read(&verified_path) {
+        Ok(bytes) if bytes == exact.as_bytes() => verified_path.to_string_lossy().into_owned(),
+        _ => format!(
+            "result.diff of the last \"verify\" result in {}",
+            dir.join("journal.jsonl").display()
+        ),
+    };
+    Some(format!(
+        "evidence.warn: candidate.diff is not the exact patch that was checked: a secret in it was replaced, or the file was changed. Do not apply it. The exact patch is {place}"
+    ))
+}
+
 #[cfg(test)]
 mod tests;
