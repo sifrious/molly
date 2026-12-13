@@ -55,6 +55,8 @@ pub struct FakeOllama {
     pub url: String,
     hits: Arc<AtomicUsize>,
     warmups: Arc<AtomicUsize>,
+    /// Every prompt that was sent, in order.
+    pub prompts: Arc<Mutex<Vec<String>>>,
     gate: Gate,
 }
 
@@ -106,6 +108,8 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
     let counter = Arc::clone(&hits);
     let warmups = Arc::new(AtomicUsize::new(0));
     let loaded = Arc::clone(&warmups);
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sent = Arc::clone(&prompts);
     let script = Arc::new(Mutex::new(script));
     let gate = Gate::new(true);
     let held = gate.clone();
@@ -114,6 +118,7 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             let Ok(mut stream) = stream else { continue };
             let counter = Arc::clone(&counter);
             let loaded = Arc::clone(&loaded);
+            let sent = Arc::clone(&sent);
             let script = Arc::clone(&script);
             let held = held.clone();
             std::thread::spawn(move || {
@@ -128,6 +133,9 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
                     );
                     return;
                 }
+                let request: Value = serde_json::from_slice(&body).unwrap_or_default();
+                let prompt = request["prompt"].as_str().unwrap_or_default();
+                sent.lock().expect("lock").push(prompt.to_owned());
                 let index = counter.fetch_add(1, Ordering::SeqCst);
                 let reply = {
                     let script = script.lock().expect("lock");
@@ -154,6 +162,7 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
         url,
         hits,
         warmups,
+        prompts,
         gate,
     }
 }
