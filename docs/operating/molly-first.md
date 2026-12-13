@@ -100,6 +100,7 @@ The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has 
 Keep these limits in mind:
 
 * Every process knows its own environment. `molly-core show` and the dashboard find a secret that only the environment of the run knew by its shape alone. The evidence is cleaned by the process that finishes the run, so resume a run with the same variables that it was started with.
+* `molly-core` does not read the `.env` of the repository. A secret that is only there is found by its shape alone, for example when a verification command prints the file.
 * `diff_sha256` in `verdict.json` is the digest of the exact diff. A `candidate.diff` in which a secret was replaced has another digest.
 
 ## What to record on the ticket
