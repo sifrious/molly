@@ -139,7 +139,7 @@ fn a_file_that_may_not_be_opened_is_named() {
     let dir = scratch();
     let path = dir.join("task.json");
     std::fs::write(&path, "{}").expect("write");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).expect("mode");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0)).expect("mode");
     // The superuser may open every file.
     if std::fs::read(&path).is_err() {
         let mut unreadable = Vec::new();
