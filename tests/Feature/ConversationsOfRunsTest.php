@@ -289,10 +289,11 @@ it('lists the same conversations for the name of a task as for its ID', function
 })->with(['many-runs', ' Many-Runs ']);
 
 it('lists nothing and saves nothing for a task that nobody knows', function (string $reference): void {
-    runOf($this->task);
+    olderConversation('older', runOf($this->task));
+    $unsaved = runOf($this->task);
 
     expect(inspected(['--conversations' => true, '--task' => $reference]))->toBe(['status' => 'ok', 'path' => app(ConversationStore::class)->root(), 'conversations' => []])
-        ->and(File::isDirectory(app(ConversationStore::class)->root()))->toBeFalse();
+        ->and(app(ConversationStore::class)->find($unsaved->id))->toBeNull();
 })->with(['no-such-task', '99999999-9999-4999-8999-999999999999']);
 
 it('loads only the runs of the task that is asked for', function (?string $reference, int $expected): void {
