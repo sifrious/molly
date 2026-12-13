@@ -55,7 +55,6 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
 
 - `crates/molly-core/tests/durable_e2e.rs` runs the real binary against a scripted fake Ollama, sends SIGKILL at a chosen point, and restarts:
   - killed during a model request (lease refused while alive, reclaimed at epoch 2, lost request counted and resent once, replay changes nothing);
-  - killed during a model request, and the next process cannot load the model (lost request counted, run ends as `NOT_RUN`, replay changes nothing);
   - killed after the model's reply (reply reused, not requested again, tokens counted once);
   - a changed task cannot resume (`stale_attempt`);
   - a corrupt line in the middle of the journal stops the run, and nothing is dropped or sent again;
@@ -65,7 +64,6 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - a finished run replays from the journal alone;
   - a run killed right after its conclusion is concluded;
   - an edited conclusion is refused;
-  - a concluded run keeps the number of attempts in its conclusion;
   - the evidence bundle has the same file names and shapes as one from an earlier version;
   - old run directories replay and show as before, and unfinished ones are refused unchanged.
 - `crates/molly-core/tests/run_id_containment.rs` runs the real binary with task ids and run ids that try to leave the roots (`../../x`, `../x`, `a/b`, a trailing `/`, `../victim/` into an existing directory, a directory that is not a run, a symlink) and checks that each exits non-zero and writes nothing outside the roots.
@@ -75,14 +73,17 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - a process killed in the middle of writing the evidence bundle leaves no conclusion in the journal, and the next one writes the whole bundle;
   - a process that loses its lease during a model request or during a verification writes nothing and exits 4;
   - a process that lost its lease before its first action does not even load the model;
-  - a process that gets other code than the one before it has that code verified, and does not end with the earlier verdict;
-  - a process with another prompt than the one before it counts the request that was lost.
+  - a process that gets other code than the one before it has that code verified, and does not end with the earlier verdict.
+- `crates/molly-core/tests/counting_e2e.rs` runs the real binary and checks the totals:
+  - killed during a model request, and the next process cannot load the model (lost request counted, run ends as `NOT_RUN`, replay changes nothing);
+  - killed during a model request, and the next process has another prompt (lost request and new one counted);
+  - a concluded run keeps the number of attempts in its conclusion.
 - `crates/molly-run/src/durable/tests.rs` covers:
   - lease contention, expiry and takeover fencing;
   - heartbeat renewal (held for twice its TTL, checked throughout) and release;
   - corrupt lease files;
   - the token staying out of the holder's name.
-- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`) and old run directories (`legacy.rs`).
+- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `view_lost.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`, `next_recorded.rs`) and old run directories (`legacy.rs`).
 - `docs/rust/evidence/durable/` holds a real local-model run that was killed with `kill -9` mid-request and restarted.
 
 ## Not covered yet

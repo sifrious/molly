@@ -527,43 +527,6 @@ fn killed_during_the_model(run_id: &'static str) -> (FakeOllama, Run) {
     (model, run)
 }
 
-/// The model is gone when the second process starts, so the request is not sent again. It
-/// was sent all the same.
-#[test]
-fn a_lost_request_is_counted_when_the_next_process_cannot_load_the_model() {
-    let (model, mut run) = killed_during_the_model("kill-then-no-model");
-    let closed = TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr());
-    run.ollama = format!("http://{}", closed.expect("a port that nobody listens on"));
-
-    let (code, summary) = run.once();
-    assert_eq!(code, 3, "{summary}");
-    assert_eq!(summary["verdict"], "NOT_RUN");
-    assert_eq!(summary["attempts"], 1);
-    assert_eq!(summary["model_requests"], 1);
-    let evidence = PathBuf::from(summary["evidence"].as_str().expect("evidence"));
-    let file = |name: &str| -> Value {
-        serde_json::from_slice(&std::fs::read(evidence.join(name)).expect(name)).expect("json")
-    };
-    assert_eq!(
-        file("verdict.json")["blockers"],
-        json!(["local_model_unavailable", "warmup_failed"])
-    );
-    let accounting = file("accounting.json");
-    assert_eq!(accounting["totals"]["model_requests"], 1);
-    assert_eq!(accounting["totals"]["interrupted_requests"], 1);
-    assert_eq!(accounting["attempts"][0]["outcome"], "interrupted");
-    let lost = |event: &String| event == "model.request_interrupted";
-    assert_eq!(run.events().iter().filter(|event| lost(event)).count(), 1);
-
-    let before = run.journal();
-    let (code, replay) = run.once();
-    assert_eq!(code, 3, "{replay}");
-    assert_eq!(replay["replayed"], true);
-    assert_eq!(replay["model_requests"], 1);
-    assert_eq!(run.journal(), before, "a third process changes nothing");
-    assert_eq!(model.hits(), 1);
-}
-
 #[test]
 fn a_corrupt_middle_line_fails_loudly_and_nothing_is_dropped_or_resent() {
     let (model, run) = killed_during_the_model("corrupt-line");
