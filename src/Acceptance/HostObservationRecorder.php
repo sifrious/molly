@@ -340,9 +340,9 @@ final class HostObservationRecorder
     }
 
     /**
-     * Find the newest reading of the running process that has a partner from before the restart, and the newest such partner.
-     *
-     * The position in the list says which reading came first, because a clock can be set back between two readings.
+     * Find the newest reading of the running process that has a partner from before the restart,
+     * and the newest such partner. The position in the list says which reading came first, because
+     * a clock can be set back between two readings.
      *
      * @param  list<array{task_id: string, pid: int, source: string, observed_at: string}>  $reads
      * @return array{0: array{task_id: string, pid: int, source: string, observed_at: string}, 1: array{task_id: string, pid: int, source: string, observed_at: string}}|null
