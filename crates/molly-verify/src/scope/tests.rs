@@ -14,6 +14,24 @@ fn modes_are_octal_and_leading_zeros_do_not_hide_a_symlink() {
     assert!(refused_mode_line("new file mode 0100755").is_none());
 }
 
+/// A name that only begins like the directory is not in it.
+#[test]
+fn a_pattern_matches_one_file_or_all_below_a_directory() {
+    for (pattern, path, expected) in [
+        ("tests/**", "tests/a.rs", true),
+        ("tests/**", "tests/deep/a.rs", true),
+        ("tests/**", "tests.rs", false),
+        ("tests/**", "tests2/a.rs", false),
+        ("tests/**", "src/tests/a.rs", false),
+        ("tests/a.rs", "tests/a.rs", true),
+        ("tests/a.rs", "tests/a.rs.snap", false),
+        ("tests", "tests/a.rs", false),
+        ("tests/*.rs", "tests/a.rs", false),
+    ] {
+        assert_eq!(matches(pattern, path), expected, "{pattern} {path}");
+    }
+}
+
 #[test]
 fn build_control_files_are_recognized_at_any_depth() {
     for path in [
