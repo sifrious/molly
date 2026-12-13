@@ -66,11 +66,10 @@ pub fn repair_feedback(verdict: &Value, previous_diff: &str) -> String {
 /// protected test was not reported, and the last test command is shown. The output of a gate
 /// says nothing about that.
 fn shown(commands: &[Value]) -> Option<&Value> {
-    let (gates, tests): (Vec<&Value>, Vec<&Value>) = commands.iter().partition(|record| record["kind"] == "gate");
+    let (gates, tests): (Vec<&Value>, Vec<&Value>) =
+        commands.iter().partition(|record| record["kind"] == "gate");
     let failed = |record: &&Value| {
-        record["exit_code"] != 0
-            || record["timed_out"] == true
-            || record["escaped_group"] == true
+        record["exit_code"] != 0 || record["timed_out"] == true || record["escaped_group"] == true
     };
     tests
         .iter()
