@@ -1,7 +1,12 @@
 //! The repair feedback contract: blockers, stdout and stderr tails, the previous candidate, and
 //! the no-progress stop.
 
+use std::path::PathBuf;
+use std::process::Command;
+
 use molly_run::feedback::{DIFF_CHARS, TAIL_CHARS, no_progress, repair_feedback};
+use molly_run::materialize;
+use molly_verify::{Outcome, Request, Task, scratch_dir, verify};
 use serde_json::{Value, json};
 
 #[test]
@@ -99,6 +104,66 @@ fn the_first_command_that_failed_is_shown() {
 #[test]
 fn the_last_command_is_shown_when_none_failed() {
     assert_shows("b", &[passed("a"), passed("b")]);
+}
+
+/// The directory of one verification. A process that a command left behind ends with it.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Ok(left) = std::fs::read_to_string(self.0.join("verify/left")) {
+            let _ = Command::new("kill").args(["-9", &left]).status();
+        }
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const NEW_FILE: &[u8] = b"diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+x\n";
+
+/// Leaves a process behind that is not in the command's group and holds its output open. No
+/// `set -m` here: without a terminal, a `sh` on Linux refuses it.
+const LEAVE: &str = r#"perl -e 'if ($left = fork) { setpgrp $left, $left; open FILE, ">../left"; print FILE $left } else { sleep 3600 }'"#;
+
+/// The verifier and `repair_feedback` each have the rule for a command that failed. This test
+/// holds them together: real commands fail in every way that the verifier knows, and a repair
+/// does not show the command after them that passed. A way to fail that is added to the
+/// verifier alone is not noticed, so add a case here with it.
+#[test]
+fn a_command_that_the_verifier_blocks_is_not_passed_over() {
+    for (script, timeout_s, blocker) in [
+        ("exit 1", 600, "command_failed: "),
+        ("kill -9 $$", 600, "command_failed: "),
+        ("exec sleep 3600", 1, "timeout: "),
+        (LEAVE, 600, "process_escaped_group: "),
+    ] {
+        let dir = Scratch(scratch_dir("failed"));
+        let (repo, scratch) = (dir.0.join("repo"), dir.0.join("verify"));
+        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/m1/calc");
+        let base = materialize(fixture.as_ref(), &repo).expect("repository");
+        std::fs::create_dir(&scratch).expect("scratch");
+        let task = json!({"id": "t", "authorized_files": ["new.txt"], "protected": [], "verification": [
+            {"cmd": ["sh", "-c", script], "timeout_s": timeout_s},
+            {"cmd": ["echo", "PASSED"], "timeout_s": 600}
+        ]});
+        let task: Task = serde_json::from_value(task).expect("task");
+        let request = Request {
+            repo: &repo,
+            frozen_base: &base,
+            candidate_base: &base,
+            diff: NEW_FILE,
+            task: &task,
+            scratch: &scratch,
+        };
+        let verdict = verify(&request);
+        assert_eq!(verdict.outcome, Outcome::Fail, "{:?}", verdict.blockers);
+        assert!(
+            verdict.blockers[0].starts_with(blocker),
+            "{script}: {:?}",
+            verdict.blockers
+        );
+        let shown = repair_feedback(&verdict.to_json(&request), "");
+        assert!(!shown.contains("PASSED"), "{shown}");
+    }
 }
 
 #[test]
