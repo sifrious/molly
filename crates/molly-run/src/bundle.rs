@@ -36,28 +36,40 @@ pub fn bundle(
 
 /// What every file of the bundle holds, by its path inside it. `bundle.sha256` is not
 /// among them, because it is made from the others.
-fn contents(plan: &Plan, entries: &[Value], conclusion: &Conclusion, wall_ms: u64, at_ms: u64) -> Vec<(String, Content)> {
+fn contents(
+    plan: &Plan,
+    entries: &[Value],
+    conclusion: &Conclusion,
+    wall_ms: u64,
+    at_ms: u64,
+) -> Vec<(String, Content)> {
+    use Content::{Document, Given, Lines};
+
     let requests = attempts(plan, entries);
     let summary = summary(&requests, conclusion, wall_ms);
     let pack = pack(plan);
     let accounting = accounting(&requests, &summary, plan.epoch);
     let events = timeline(plan, entries, &pack, &summary, at_ms);
+    let state = view::run_state(&plan.run_id, entries);
 
     let mut files: Vec<(String, Content)> = vec![
-        file("task.json", Content::Given(plan.inputs.task_file.clone())),
-        file("workflow.yaml", Content::Given(plan.inputs.workflow_file.clone())),
-        file("pack.json", Content::Document(pack)),
-        file("model-requests.jsonl", Content::Lines(requests)),
+        file("task.json", Given(plan.inputs.task_file.clone())),
+        file("workflow.yaml", Given(plan.inputs.workflow_file.clone())),
+        file("pack.json", Document(pack)),
+        file("model-requests.jsonl", Lines(requests)),
     ];
     if !conclusion.diff.is_empty() {
-        files.push(file("candidate.diff", Content::Given(conclusion.diff.clone().into_bytes())));
+        files.push(file(
+            "candidate.diff",
+            Given(conclusion.diff.clone().into()),
+        ));
     }
     files.extend(verifications(entries));
     files.extend([
-        file("verdict.json", Content::Document(conclusion.verdict.clone())),
-        file("accounting.json", Content::Document(accounting)),
-        file("events.jsonl", Content::Lines(events)),
-        file("run-state.json", Content::Document(view::run_state(&plan.run_id, entries))),
+        file("verdict.json", Document(conclusion.verdict.clone())),
+        file("accounting.json", Document(accounting)),
+        file("events.jsonl", Lines(events)),
+        file("run-state.json", Document(state)),
     ]);
     files
 }
