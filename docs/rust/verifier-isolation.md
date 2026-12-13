@@ -10,7 +10,7 @@ Nothing runs until all of these hold:
 
 1. The diff is not empty, and its base equals the frozen base.
 2. The patch text has no symlink, gitlink, directory or unreadable mode line. Modes are parsed as octal, so `0120000` counts as a symlink. Binary patches are refused.
-3. `git apply --numstat -z` reports only authorized paths. "Authorized" excludes path escapes, protected paths and build-control files: `build.rs`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, anything under `.cargo/` or `.git*`, `.gitattributes`, `.gitmodules`, and other manifests. Build-control files are refused even when the task authorizes them. This reads git's view of the patch, so headerless or mixed-format sections are covered.
+3. `git apply --numstat -z` reports only authorized paths. "Authorized" excludes path escapes, protected paths and build-control files: `build.rs`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml` (also with a dot in front), anything under `.cargo/` or `.git*`, `.gitattributes`, `.gitmodules`, and other manifests. Build-control files are refused even when the task authorizes them. This reads git's view of the patch, so headerless or mixed-format sections are covered.
 4. After applying, `git diff --cached --raw --no-renames -z` reports only authorized paths, each with mode 100644 or 100755. A walk of the whole tree finds no symlink and no other non-regular file, and no file that is neither in the base nor authorized. Ignored paths are included.
 5. Every protected file is byte-identical to the base.
 
@@ -24,9 +24,53 @@ While commands run:
   * libtest reports each `#[test]` from the protected files at the frozen base exactly once, as `ok`.
 
   Other runners get `REVIEW_REQUIRED` until their output is checked per test the same way.
+* A [gate](#gates) passes when it exits 0.
 * The whole output of a command goes through `molly-redaction`, using every secret-named variable in the verifier's environment. Local paths are then replaced: the workspace, the scratch directory, the temp directory and the home directory. Only then is the output cut to its last 4,000 bytes for `stdout_tail` and `stderr_tail`, so half of a secret cannot stay behind. `stdout_sha256` and `stderr_sha256` are the digests of what the command printed.
 
 The model endpoint must be `http://` on a loopback address. Redirects are not followed. The message about a refused endpoint names the flag, `--ollama`, and not the URL, because a URL can hold a password.
+
+## Gates
+
+A gate is a command that only has to exit 0, such as `cargo fmt --check`. Give its entry in the task `"kind": "gate"`. An entry without a `kind` is a test command.
+
+```json
+"verification": [
+  {"cmd": ["cargo", "fmt", "--all", "--check"], "timeout_s": 60, "kind": "gate"},
+  {"cmd": ["cargo", "clippy", "--offline", "--workspace", "--all-targets", "--", "-D", "warnings"], "timeout_s": 900, "kind": "gate"},
+  {"cmd": ["cargo", "test", "--offline"], "timeout_s": 900}
+]
+```
+
+A gate never gives a `PASS`. It can only take one away.
+
+| Commands of the task | Verdict |
+| --- | --- |
+| Every test command is confirmed and every gate exits 0. | `PASS` |
+| A gate exits with anything but 0, runs out of time or leaves a process behind. | `FAIL`, with the end of its output in the verdict, like every command |
+| All of them are gates, and all exit 0. | `REVIEW_REQUIRED` with `no_test_command` |
+| A gate is not in the table below. | `NOT_RUN` with `gate_refused`. Nothing runs. `molly-core run` refuses such a task when it reads it, before it asks the model. |
+
+The verifier accepts these gates, and these options:
+
+| Gate | Options | After `--` |
+| --- | --- | --- |
+| `cargo fmt`, always with `--check` | `--all`, `--check`, `-p` or `--package` with a name | `--check` |
+| `cargo clippy` | `--workspace`, `--all-targets`, `--all-features`, `--no-default-features`, `--features` with a list, `--no-deps`, `--offline`, `--locked`, `-p` or `--package` with a name, `-j` with a number | `-D` with a lint |
+
+Write each word of the command as its own text, so `-D`, `warnings` and not `-Dwarnings`. The lists are in `crates/molly-verify/src/runner.rs`. Any other option refuses the task, also one that would do no harm, because some look like a check and are none:
+
+* `cargo fmt` without `--check`, `cargo fmt --check -- -- --check` and `cargo clippy --fix` write files. The tests after them would run on code that is not the candidate.
+* `--version`, `--help`, and `--bins` in a crate without a binary exit 0 and check nothing.
+* `--config` sets an option of Cargo or rustfmt from the task. `disable_all_formatting=true` makes every code pass. Put settings into the repository. The verifier takes them from the frozen base, and a candidate cannot change them. For the same reason `-A`, `-W` and `--cap-lints` are not accepted. Allow a lint in `Cargo.toml`, under `[lints]`.
+* `cargo +nightly` picks a toolchain. The gates use the toolchain that the tests use: the one in `rust-toolchain.toml`, which a candidate cannot change, or the one in `RUSTUP_TOOLCHAIN`.
+
+Keep these limits in mind:
+
+* A candidate can write `#![allow(clippy::all)]` or `#[rustfmt::skip]` into its own file, and then the gate exits 0. Look for both when you read the diff.
+* Without `-D warnings`, `cargo clippy` exits 0 when it has warnings, unless the repository denies them. Without `--workspace` it looks at the package in the root only.
+* A gate sees the files as the commands before it left them, and a test can write files. Put the gates first.
+* rustfmt reads the settings in your home directory when the repository has none.
+* A gate whose tool is not installed gives `FAIL`, because `cargo` itself runs and exits with an error. The output in the verdict names the missing command.
 
 ## What it does not stop
 

@@ -9,18 +9,18 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Area | Today |
 | --- | --- |
 | Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
-| Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, `verification` (`[{ "cmd": [...], "timeout_s": N }]`) |
+| Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
 | Target repository | A plain directory. The loop copies it (skipping `target/`, refusing symlinks), runs `git init`, and commits it as the frozen base. It does not run on an existing checkout. |
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
 | Edits | One file: the model returns the complete new contents of `authorized_files[0]`. No multi-file changes, no bounded edits yet (MME-9364). |
 | Context | Lexical: the authorized file, plus files under the repository's top-level `tests/` that mention a task symbol, within `retrieval.max_context_tokens`. Tests in nested crates (`crates/<name>/tests/`) are not picked up. |
-| Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of the first command that failed (compiler errors included) and its own previous candidate diff. When every command exited 0 and a protected test was still not reported, the tails are those of the last command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
-| Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. Any other command (Pest, PHPUnit, `cargo fmt`, `cargo clippy`, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | A task that names a `.env` in `authorized_files`, empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of the first command that failed (compiler errors included) and its own previous candidate diff. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
+| Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). Any other command (Pest, PHPUnit, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
+| Refusals | A task that names a `.env` in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (both before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
-| Not yet | PHP or Laravel targets, non-cargo per-test confirmation, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
+| Not yet | PHP or Laravel targets, per-test confirmation of Pest and PHPUnit, Pint as a gate, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
 
 ## When to use the loop
 
@@ -74,6 +74,15 @@ Do not use `git archive` for this repository: `export-ignore` attributes drop `c
 }
 ```
 
+To have the formatting and the lints checked in the same run, add gates in front of the test command:
+
+```json
+{"cmd": ["cargo", "fmt", "--all", "--check"], "timeout_s": 60, "kind": "gate"},
+{"cmd": ["cargo", "clippy", "--offline", "-j", "2", "-p", "molly-run", "--all-targets", "--", "-D", "warnings"], "timeout_s": 900, "kind": "gate"}
+```
+
+A candidate that is right and not formatted then ends in `FAIL`, and the repair gets the difference that `cargo fmt` printed. [Gates](../rust/verifier-isolation.md#gates) lists the options that a gate can have.
+
 Keep `protected` to the test files that the verification command actually runs. The verifier requires every `#[test]` in every protected file to be reported `ok`. Protecting a directory of fixture crates that the command does not run turns every correct patch into `FAIL` with `tests_not_confirmed`. Other files are already safe: anything outside `authorized_files` is refused.
 
 ### Workflow stage ids
@@ -95,7 +104,7 @@ On a shared machine, keep `-j 2` and `--test-threads=2` in the verification comm
 
 1. Read `candidate.diff` yourself. A `PASS` is necessary, not sufficient.
 2. Apply it verbatim to a branch from `origin/main` and commit it with the test, as the loop's commit. When `molly-core` printed `evidence.warn: candidate.diff is not the exact patch that was checked`, do not apply that file. The line names the exact patch, so apply that one. If it differs because it has a secret in it, take the secret out of the code before you commit. `molly-core show <run id>` prints the line again.
-3. Run the checks the loop does not run yet: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and the full `cargo test`. Put any formatting or review edits in a **separate** commit, so the loop's output stays visible.
+3. Run the checks that your task did not have: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and the full `cargo test`. Put any formatting or review edits in a **separate** commit, so the loop's output stays visible.
 4. In this repository, copy the evidence bundle to `docs/rust/evidence/<lane>/<run id>/` and check it with `shasum -a 256 -c bundle.sha256`.
 5. In the pull request body, give the ticket (`Refs <ticket>`), the run ids, the model, the verdicts and the evidence paths relative to the repository. Commits carry no tool attribution trailers.
 
