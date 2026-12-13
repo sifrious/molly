@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -285,6 +286,30 @@ it('ends a run whose preparation could not be recorded', function (string $place
         ->and($task->fresh()->only(['attempt_number', 'worker_id', 'lease_expires_at']))->toBe(['attempt_number' => $retry ? 2 : 1, 'worker_id' => null, 'lease_expires_at' => null])
         ->and(LifecycleEventRow::where('type', 'failed')->get()->last()->run_id)->toBe($run->id);
 })->with(['here', 'on an Orb'])->with(['a start' => false, 'a retry' => true]);
+
+it('tells the person who ran the command that the preparation could not be recorded', function (string $command, bool $json): void {
+    $task = taskToEnd('here');
+    $retry = $command === 'molly:retry';
+    $retry && runToItsEnd($task, tests: 'failed');
+    failToRecord($retry ? 'retry_scheduled' : 'workspace_prepared', fn () => throw new RuntimeException('LIFECYCLE_UNWRITABLE: The disk is full.'));
+    $this->mock(GenerateChanges::class)->shouldNotReceive('handle');
+    $this->travel(1)->minute();
+
+    $exit = Artisan::call($command, ['task' => $task->id, ...($json ? ['--json' => true] : [])]);
+    $output = Artisan::output();
+    $run = $task->runs()->get()->last();
+
+    expect($exit)->toBe(1)
+        ->and($task->runs()->count())->toBe($retry ? 2 : 1);
+    if ($json) {
+        $document = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        expect(Arr::only($document, ['id', 'task_id', 'status']))->toBe(['id' => $run->id, 'task_id' => $task->id, 'status' => 'failed'])
+            ->and($document['report']['error'])->toBe('LIFECYCLE_UNWRITABLE: The disk is full.');
+    } else {
+        expect($output)->toContain('LIFECYCLE_UNWRITABLE: The disk is full.')
+            ->toContain('Task failed. Review the evidence before retrying.');
+    }
+})->with(['molly:start', 'molly:retry'])->with(['plain' => false, '--json' => true]);
 
 it('ends a run and its task when the event file cannot be written from then on', function (): void {
     skipWhenRootIgnoresPermissions();
