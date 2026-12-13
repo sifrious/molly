@@ -95,7 +95,9 @@ impl Workspace {
 ///
 /// Returns [`RunError::Io`] when copying or git fails.
 pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
-    copy_tree(fixture, repo)?;
+    if let Some(line) = left_out_line(copy_tree(fixture, repo)?) {
+        eprintln!("{line}");
+    }
 
     let steps: [&[&str]; 3] = [
         &["init", "-q", "-b", "base"],
@@ -129,8 +131,27 @@ pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
     name == if is_dir { "target" } else { ".env" }
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
+/// the line about the files that the copy left out, if there are any.
+fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
+    files.sort();
+    if files.is_empty() {
+        return None;
+    }
+    let listed = files
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "repo.warn: left out {listed}. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence. A check that needs one fails."
+    ))
+}
+
+/// Copy a directory. Gives the `.env` files that were left out, by their path inside it.
+fn copy_tree(from: &Path, to: &Path) -> Result<Vec<PathBuf>, RunError> {
     std::fs::create_dir_all(to).map_err(io("mkdir"))?;
+
+    let mut missing = Vec::new();
 
     for entry in std::fs::read_dir(from).map_err(io("read fixture"))? {
         let entry = entry.map_err(io("read fixture"))?;
@@ -138,6 +159,9 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
         let target = to.join(entry.file_name());
 
         if left_out(&entry.file_name(), kind.is_dir()) {
+            if !kind.is_dir() {
+                missing.push(PathBuf::from(entry.file_name()));
+            }
             continue;
         }
 
@@ -147,13 +171,15 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
                 entry.path().display()
             )));
         } else if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
+            for path in copy_tree(&entry.path(), &target)? {
+                missing.push(Path::new(&entry.file_name()).join(path));
+            }
         } else {
             std::fs::copy(entry.path(), &target).map_err(io("copy"))?;
         }
     }
 
-    Ok(())
+    Ok(missing)
 }
 
 fn call_verifier(
