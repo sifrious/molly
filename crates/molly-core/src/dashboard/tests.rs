@@ -72,6 +72,17 @@ fn ask(address: SocketAddr, request: &str) -> String {
 }
 
 #[test]
+fn the_length_of_an_answer_is_in_bytes() {
+    let answer = Answer {
+        status: "200 OK",
+        kind: HTML,
+        body: "\u{e9}\u{2026}".to_owned(),
+    };
+    let header = answer.header();
+    assert!(header.contains("\r\nContent-Length: 5\r\n"), "{header}");
+}
+
+#[test]
 fn an_answer_has_its_length_and_the_headers_that_keep_it_here() {
     let address = dashboard(PATIENCE);
     let expected = |status: &str, length: usize, body: &str| {
@@ -189,7 +200,7 @@ fn a_client_that_sends_a_little_at_a_time_is_closed_at_the_deadline() {
 fn a_client_that_does_not_take_its_answer_is_left_at_the_deadline() {
     let deadline = Duration::from_millis(500);
     let long = vec![b'x'; 64 * 1024 * 1024];
-    for piece in [0, 64 * 1024] {
+    for piece in [0, 1024 * 1024] {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let mut client = connect(listener.local_addr().expect("address"));
         let (mut stream, _) = listener.accept().expect("accept");

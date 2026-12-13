@@ -524,17 +524,18 @@ fn answer(path: &str, sources: &Sources) -> Answer {
         kind: TEXT,
         body: text.to_owned(),
     };
-
     if path == "/healthz" {
         return ok(TEXT, "ok\n".to_owned());
     }
-
     if path == "/" || path == "/api/runs" {
         let scrubbed = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
         return if path == "/api/runs" {
             ok(JSON, scrubbed.to_string())
         } else {
-            ok(HTML, index_html(scrubbed.as_array().map_or(&[], Vec::as_slice)))
+            ok(
+                HTML,
+                index_html(scrubbed.as_array().map_or(&[], Vec::as_slice)),
+            )
         };
     }
 

@@ -63,8 +63,8 @@ struct Run {
     timeline: Vec<Value>,
     workflow: Option<Workflow>,
     task: Value,
+    /// The status of a run whose record could not be read. It has no entries and no timeline.
     unread: Option<&'static str>,
-    /// The files that are there and could not be read.
     unreadable: Vec<Value>,
 }
 
