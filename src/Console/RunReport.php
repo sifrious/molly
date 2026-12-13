@@ -35,7 +35,7 @@ class RunReport
         $this->showMeasurements($report, $verbose);
         $this->showAdvice($report);
         $this->showErrors($report);
-        $this->showOutcome($run->status);
+        $this->showOutcome($run);
     }
 
     /** @param array<string, mixed> $report */
@@ -166,11 +166,13 @@ class RunReport
         }
     }
 
-    private function showOutcome(string $status): void
+    private function showOutcome(Run $run): void
     {
-        outro(match ($status) {
+        outro(match ($run->status) {
             'completed' => 'Task completed. Review the changed files before committing.',
-            'running' => 'Run is marked running. An interrupted run may still have this status.',
+            'running' => $run->task_id === null
+                ? 'Run is marked running. A process still holds the workspace lock, or Molly could not check it.'
+                : 'Run is marked running. An interrupted run may still have this status.',
             'stopped' => 'Task stopped. Review any applied changes before retrying.',
             default => 'Task failed. Review the evidence before retrying.',
         });

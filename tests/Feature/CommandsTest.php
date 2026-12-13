@@ -9,6 +9,7 @@ use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\UpdateMollySettings;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Settings\SettingsStore;
 use Symfony\Component\Process\Process;
@@ -268,10 +269,23 @@ it('shows probe limitations and the workspace without dumping file arrays', func
         ->expectsOutputToContain('Run git shortlog -s in the selected workspace.')
         ->expectsOutputToContain('Standalone Clever commands use the host application root or molly-complexity.root.')
         ->expectsOutputToContain('/tmp/evidence/clever.json')
-        ->expectsOutputToContain('An interrupted run may still have this status.')
+        ->expectsOutputToContain('A process still holds the workspace lock, or Molly could not check it.')
         ->doesntExpectOutputToContain('NESTED_DETAILS_NOT_FOR_TABLE')
         ->assertSuccessful();
 });
+
+it('says what a running status means for a run with and without a task', function (bool $ofATask, string $meaning, string $other): void {
+    $task = Task::create(['prompt' => 'Fix greeting', 'workspace' => '/tmp/another-checkout', 'paths' => ['app/Greeting.php'], 'test_path' => 'tests/GreetingTest.php', 'status' => 'running']);
+    $run = Run::create(['prompt' => 'Fix greeting', 'workspace' => '/tmp/another-checkout', 'status' => 'running', 'task_id' => $ofATask ? $task->id : null, 'report' => []]);
+
+    $this->artisan('molly:show', ['run' => $run->id])
+        ->expectsOutputToContain('Run is marked running. '.$meaning)
+        ->doesntExpectOutputToContain($other)
+        ->assertSuccessful();
+})->with([
+    'a run of a task' => [true, 'An interrupted run may still have this status.', 'holds the workspace lock'],
+    'a run without a task' => [false, 'A process still holds the workspace lock, or Molly could not check it.', 'An interrupted run'],
+]);
 
 it('compares compact measurements and keeps full caveats behind verbose output', function (bool $verbose): void {
     $probe = [

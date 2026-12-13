@@ -190,6 +190,15 @@ it('checks the local UI guard again for live status requests', function () {
     $component->call('$refresh')->assertNotFound();
 });
 
+it('says on the run page what to do when the progress of a run has stopped', function (bool $ofATask, string $hint, string $other) {
+    $run = Run::create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'running', 'report' => [], 'task_id' => $ofATask ? webMollyTask()->id : null]);
+
+    Livewire::test(RunStatus::class, ['runId' => $run->id])->assertSee('If progress has stopped')->assertSee($hint)->assertDontSee($other);
+})->with([
+    'a run of a task' => [true, 'A running status may remain after an interruption. Check the worker output before stopping or retrying the task.', 'holds the workspace lock'],
+    'a run without a task' => [false, 'A process still holds the workspace lock, or Molly could not check it.', 'retrying the task'],
+]);
+
 it('requires a CSRF token before saving a task outside the test bypass', function () {
     $this->app->detectEnvironment(fn () => 'local');
     try {
