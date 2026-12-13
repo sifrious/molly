@@ -22,6 +22,11 @@ class Run extends Model
         return $this->belongsTo(Task::class);
     }
 
+    public function hasEnded(): bool
+    {
+        return in_array($this->status, ['completed', 'failed', 'stopped'], true);
+    }
+
     protected function casts(): array
     {
         return ['report' => RedactedJson::class, 'effective_config' => RedactedJson::class.':settings'];
