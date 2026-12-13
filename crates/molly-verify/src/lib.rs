@@ -18,6 +18,7 @@
 //! `docs/rust/verifier-isolation.md`.
 
 mod cases;
+mod checkout;
 mod command;
 mod finding;
 mod outcome;
@@ -25,6 +26,8 @@ mod packages;
 mod runner;
 mod scope;
 mod task;
+#[cfg(test)]
+mod testing;
 mod xml;
 
 use std::path::{Path, PathBuf};
