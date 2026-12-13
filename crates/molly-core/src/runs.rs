@@ -348,7 +348,9 @@ pub fn changed_patch(sources: &Sources, id: &str) -> Option<String> {
     let dir = std::path::absolute(&dir).unwrap_or(dir);
     let run = load(&dir, id, None)?;
     let receipts = view::receipts(&run.entries);
-    let (name, receipt) = receipts.into_iter().rfind(|(name, _)| name.starts_with("verify-"))?;
+    let (name, receipt) = receipts
+        .into_iter()
+        .rfind(|(name, _)| name.starts_with("verify-"))?;
     let exact = receipt["diff"].as_str()?;
     let candidate_path = sources.evidence.join(id).join("candidate.diff");
     let candidate = std::fs::read(&candidate_path).ok()?;
@@ -356,7 +358,9 @@ pub fn changed_patch(sources: &Sources, id: &str) -> Option<String> {
         return None;
     }
     let epoch = receipt["epoch"].as_u64()?;
-    let verified_path = dir.join(view::verify_dir(&name, epoch)).join("candidate.diff");
+    let verified_path = dir
+        .join(view::verify_dir(&name, epoch))
+        .join("candidate.diff");
     let place = match std::fs::read(&verified_path) {
         Ok(bytes) if bytes == exact.as_bytes() => verified_path.to_string_lossy().into_owned(),
         _ => format!(
