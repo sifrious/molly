@@ -28,10 +28,29 @@ const LINE_LIMIT: usize = 2048;
 /// The most lines after the first one, without the empty line.
 const LINE_COUNT: usize = 100;
 
-/// A request header that is too large.
 const TOO_LARGE: Refusal = Refusal {
     status: "431 Request Header Fields Too Large",
     text: "request header too large\n",
+};
+
+const NOT_TEXT: Refusal = Refusal {
+    status: "400 Bad Request",
+    text: "the request is not text\n",
+};
+
+const READ_ONLY: Refusal = Refusal {
+    status: "405 Method Not Allowed",
+    text: "read-only\n",
+};
+
+const DUPLICATE_HOST: Refusal = Refusal {
+    status: "400 Bad Request",
+    text: "duplicate host\n",
+};
+
+const FOREIGN_HOST: Refusal = Refusal {
+    status: "403 Forbidden",
+    text: "loopback hosts only\n",
 };
 
 /// Work out what a client asks the dashboard for from the bytes it has sent so far.
@@ -59,56 +78,39 @@ pub fn parse(bytes: &[u8]) -> Option<Result<Request, Refusal>> {
     None
 }
 
+/// What a complete header asks for, or why it is refused.
 fn decide(header: &[u8]) -> Result<Request, Refusal> {
-    let text = std::str::from_utf8(header).map_err(|_| Refusal {
-        status: "400 Bad Request",
-        text: "the request is not text\n",
-    })?;
+    let Ok(header) = std::str::from_utf8(header) else { return Err(NOT_TEXT) };
 
-    let mut lines = text.lines();
-    let request_line = lines.next().unwrap_or("");
-    let mut words = request_line.split_whitespace();
-    let method = words.next().unwrap_or("");
-    let target = words.next().unwrap_or("");
+    let mut lines = header.lines();
+    let mut words = lines.next().unwrap_or_default().split_whitespace();
+    let method = words.next().unwrap_or_default();
+    let target = words.next().unwrap_or_default();
 
-    let mut hosts: Vec<&str> = Vec::new();
-    for line in lines {
-        if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("host") {
-                hosts.push(value.trim());
-            }
-        }
-    }
+    let hosts: Vec<&str> = lines
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
+        .map(|(_, value)| value.trim())
+        .collect();
 
     if method != "GET" && method != "HEAD" {
-        return Err(Refusal {
-            status: "405 Method Not Allowed",
-            text: "read-only\n",
-        });
+        return Err(READ_ONLY);
     }
     if hosts.len() > 1 {
-        return Err(Refusal {
-            status: "400 Bad Request",
-            text: "duplicate host\n",
-        });
+        return Err(DUPLICATE_HOST);
     }
-    match hosts.into_iter().next() {
-        Some(host) if host_is_loopback(host) => {}
-        _ => {
-            return Err(Refusal {
-                status: "403 Forbidden",
-                text: "loopback hosts only\n",
-            })
-        }
+    if !hosts.iter().any(|host| host_is_loopback(host)) {
+        return Err(FOREIGN_HOST);
     }
 
-    let path = target.split(|c| c == '?' || c == '#').next().unwrap_or("");
+    let path = target.split(['?', '#']).next().unwrap_or_default();
     Ok(Request {
         path: path.to_string(),
         head_only: method == "HEAD",
     })
 }
 
+/// Whether the value of a Host header names this machine itself.
 fn host_is_loopback(host: &str) -> bool {
     let name = if let Some(bracketed) = host.strip_prefix('[') {
         bracketed.split(']').next().unwrap_or_default()
