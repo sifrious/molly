@@ -2,8 +2,6 @@
 
 namespace Sifrious\Molly\Acceptance;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use RuntimeException;
 use Sifrious\Molly\Actions\ListMollyProjects;
 use Sifrious\Molly\Actions\ListTasks;
@@ -342,38 +340,46 @@ final class HostObservationRecorder
     }
 
     /**
+     * Find the newest reading of the running process that has a partner from before the restart, and the newest such partner.
+     *
+     * The position in the list says which reading came first, because a clock can be set back between two readings.
+     *
      * @param  list<array{task_id: string, pid: int, source: string, observed_at: string}>  $reads
      * @return array{0: array{task_id: string, pid: int, source: string, observed_at: string}, 1: array{task_id: string, pid: int, source: string, observed_at: string}}|null
      */
     private function pair(array $reads, int $currentPid): ?array
     {
-        $matched = null;
-        foreach ($reads as $left) {
-            foreach ($reads as $right) {
-                if ($left === $right || $left['task_id'] !== $right['task_id'] || $left['source'] === $right['source']) {
+        $count = count($reads);
+        for ($afterIndex = $count - 1; $afterIndex >= 0; $afterIndex--) {
+            $after = $reads[$afterIndex];
+            if ($after['pid'] !== $currentPid) {
+                continue;
+            }
+            for ($beforeIndex = $afterIndex - 1; $beforeIndex >= 0; $beforeIndex--) {
+                $before = $reads[$beforeIndex];
+                if ($before['task_id'] !== $after['task_id']) {
                     continue;
                 }
-                if ($left['pid'] === $right['pid'] || $left['observed_at'] === $right['observed_at']) {
+                if ($before['source'] === $after['source']) {
                     continue;
                 }
-                $before = $left['observed_at'] < $right['observed_at'] ? $left : $right;
-                $after = $before === $left ? $right : $left;
-                if ($after['pid'] !== $currentPid) {
+                if ($before['pid'] === $after['pid']) {
                     continue;
                 }
-                $matched = [$before, $after];
+                if ($before['observed_at'] === $after['observed_at']) {
+                    continue;
+                }
+
+                return [$before, $after];
             }
         }
 
-        return $matched;
+        return null;
     }
 
     private function observedAt(): string
     {
-        $seconds = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $fraction = str_pad((string) (hrtime(true) % 1000000000), 9, '0', STR_PAD_LEFT);
-
-        return $seconds->format('Y-m-d\TH:i:s').'.'.$fraction.'Z';
+        return now('UTC')->format('Y-m-d\TH:i:s.u\Z');
     }
 
     private function normalize(string $path): string
