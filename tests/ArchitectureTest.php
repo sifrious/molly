@@ -184,6 +184,19 @@ it('encodes JSON in console code only for writeJson and for output that is not a
     ]);
 });
 
+it('reads the Linear relations of the ticket map in one place', function () {
+    $readers = [];
+    foreach (File::allFiles(dirname(__DIR__).'/src') as $file) {
+        if (preg_match('/\bblockedBy\b/', $file->getContents()) === 1) {
+            $readers[] = str_replace(dirname(__DIR__).'/', '', $file->getPathname());
+        }
+    }
+    sort($readers);
+
+    // ReadUpcomingTickets reads another file, the project snapshot. Everything else asks TicketGraph.
+    expect($readers)->toBe(['src/Actions/ReadUpcomingTickets.php', 'src/Tickets/TicketGraph.php']);
+});
+
 it('resolves collaborator-bearing actions from the Laravel container', function () {
     foreach ([CreateTask::class, VerifyChanges::class] as $action) {
         expect(app($action))->toBeInstanceOf($action);

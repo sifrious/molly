@@ -33,7 +33,7 @@ it('keeps a Linear block and a curated order between the same tickets as one blo
 
     $between = collect($graph['edges'])->where('from', 'T-2')->where('to', 'T-3')->values()->all();
 
-    expect($between)->toBe([['from' => 'T-2', 'to' => 'T-3', 'kind' => 'blocks', 'open' => true]])
+    expect($between)->toBe([['from' => 'T-2', 'to' => 'T-3', 'kind' => 'blocks', 'open' => true, 'critical' => true]])
         ->and(fixtureTicket($graph, 'T-5'))->toMatchArray(['after' => ['T-2'], 'openAfter' => ['T-2'], 'blockedBy' => []]);
 });
 
@@ -54,7 +54,7 @@ it('splits slice codes from titles and carries curated fields', function () {
     $graph = readFixtureTicketGraph();
 
     expect(fixtureTicket($graph, 'T-1'))->toMatchArray(['slice' => 'RUST-01', 'title' => 'Workspace and contract', 'milestone' => 'M0', 'order' => '1 · M0', 'pullRequests' => [167]])
-        ->and(fixtureTicket($graph, 'T-6'))->toMatchArray(['slice' => 'EPIC', 'title' => 'Native execution', 'handsOff' => true])
+        ->and(fixtureTicket($graph, 'T-6'))->toMatchArray(['slice' => 'EPIC', 'title' => 'Native execution', 'handsOff' => false, 'labels' => ['claude']])
         ->and(fixtureTicket($graph, 'T-2')['milestone'])->toBe('M0')
         ->and($graph['milestones'][1])->toBe(['id' => 'M1', 'name' => 'Vertical slice', 'summary' => 'One task end to end.', 'tickets' => ['T-3', 'T-5', 'T-7', 'T-2']])
         ->and($graph['acceptance'])->toBe([['criterion' => 'Standalone execution', 'tickets' => ['T-2', 'T-3'], 'evidence' => 'Evidence bundle.']]);
