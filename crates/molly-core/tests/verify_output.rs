@@ -5,6 +5,7 @@ mod support;
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use molly_run::materialize;
 use molly_verify::{scratch_dir, sha256_hex};
@@ -32,7 +33,11 @@ fn across_the_cut(secret: &str) -> String {
 /// The verifier's record of a command that prints `stdout` and `stderr`. Its process has
 /// the variables of `environment`.
 fn record(environment: &[(&str, String)], stdout: &str, stderr: &str) -> Value {
-    let root = scratch_dir("verify-output");
+    // Two tests can start within the same microsecond, and the clock is all that tells their
+    // directories apart.
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let made = MADE.fetch_add(1, Ordering::Relaxed);
+    let root = scratch_dir(&format!("verify-output-{made}"));
     let source = root.join("source");
     std::fs::create_dir_all(&source).expect("mkdir");
     let write = |path: &Path, text: &str| std::fs::write(path, text).expect("write");
