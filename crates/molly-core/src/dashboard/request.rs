@@ -68,7 +68,7 @@ pub fn parse(bytes: &[u8]) -> Option<Result<Request, Refusal>> {
         if !line.ends_with(b"\n") {
             return None;
         }
-        if index != 0 && (line == b"\r\n" || line == b"\n") {
+        if line == b"\r\n" || line == b"\n" {
             return Some(decide(&bytes[..total]));
         }
         if index > LINE_COUNT {

@@ -87,7 +87,7 @@ fn every_other_request_is_refused_with_the_reason() {
         (format!("POST / HTTP/1.1\r\n{HOST}\r\n"), &read_only),
         (format!("get / HTTP/1.1\r\n{HOST}\r\n"), &read_only),
         (format!("\r\nGET / HTTP/1.1\r\n{HOST}\r\n"), &read_only),
-        ("\r\n\r\n".into(), &read_only),
+        ("\r\n".into(), &read_only),
         (
             format!("POST / HTTP/1.1\r\n{HOST}Host: evil.example\r\n\r\n"),
             &read_only,
