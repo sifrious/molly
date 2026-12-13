@@ -72,7 +72,7 @@ class StopTask
                 $runs = $running()->get();
 
                 foreach ($runs as $run) {
-                    $run->end($stopped->status, [...$run->report, 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.']);
+                    $run->endInterrupted($stopped->status);
                 }
 
                 return ['reason' => 'run_interrupted', 'runs' => $runs->modelKeys()];

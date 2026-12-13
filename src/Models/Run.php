@@ -46,6 +46,25 @@ class Run extends Model
         $this->update(['status' => $status, 'report' => $report]);
     }
 
+    /**
+     * Whether the process of this run has to hold the run lock of this checkout: the run has no task and is marked
+     * running. When somebody else holds that lock, the process is gone.
+     *
+     * The path and the ID both have to match. A checkout that was copied with its .molly folder has the ID of the
+     * original, and another checkout can be at the same path later.
+     */
+    public function mustHoldRunLockOf(string $workspace, string $checkoutId): bool
+    {
+        return $this->task_id === null && $this->status === 'running'
+            && $this->workspace === $workspace && $this->checkout_id === $checkoutId;
+    }
+
+    /** End a run whose process was killed. Its report keeps what it had saved. */
+    public function endInterrupted(string $status): void
+    {
+        $this->end($status, [...($this->report ?? []), 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.']);
+    }
+
     protected function casts(): array
     {
         return ['report' => RedactedJson::class, 'effective_config' => RedactedJson::class.':settings'];
