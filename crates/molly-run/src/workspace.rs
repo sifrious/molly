@@ -89,7 +89,8 @@ impl Workspace {
     }
 }
 
-/// Copy the fixture into a new repository and commit it. Returns the base revision.
+/// Copy the fixture into a new repository and commit it. Returns the base revision. Says on
+/// stderr which files the copy left out.
 ///
 /// # Errors
 ///
@@ -131,7 +132,7 @@ pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
     name == if is_dir { "target" } else { ".env" }
 }
 
-/// the line about the files that the copy left out, if there are any.
+/// The line about the files that the copy left out, if there are any.
 fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
     files.sort();
     if files.is_empty() {
