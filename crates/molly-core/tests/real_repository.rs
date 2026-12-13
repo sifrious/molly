@@ -145,6 +145,128 @@ fn a_run_makes_its_base_in_its_own_repository_whatever_the_environment_names() {
     let _ = std::fs::remove_dir_all(&first.root);
 }
 
+/// Settings that a person or a computer can have, in a file that a variable names: directly, or
+/// as `git/…` below the directory of `XDG_CONFIG_HOME`, which is `~/.config` by default. Each of
+/// them changes what a run does, unless Git does not read it. `ROOT` is the directory of
+/// [`personal_files`].
+const SETTINGS: [(&str, &str, &str); 14] = [
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[core]\nhooksPath = ROOT/template/hooks",
+    ),
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[init]\ntemplateDir = ROOT/template",
+    ),
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[core]\nfsmonitor = ROOT/program",
+    ),
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[diff]\nexternal = ROOT/program",
+    ),
+    ("GIT_CONFIG_GLOBAL", "config", "[diff]\nnoprefix = true"),
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[diff]\nmnemonicPrefix = true",
+    ),
+    ("GIT_CONFIG_GLOBAL", "config", "[color]\nui = always"),
+    ("GIT_CONFIG_GLOBAL", "config", "[core]\nautocrlf = true"),
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[core]\nexcludesFile = ROOT/ignored",
+    ),
+    (
+        "GIT_CONFIG_GLOBAL",
+        "config",
+        "[core]\nattributesFile = ROOT/filtered\n[filter \"x\"]\nclean = ROOT/program\nsmudge = ROOT/program",
+    ),
+    ("GIT_CONFIG_SYSTEM", "config", "[diff]\nnoprefix = true"),
+    ("XDG_CONFIG_HOME", "config", "[diff]\nnoprefix = true"),
+    ("XDG_CONFIG_HOME", "ignore", "tests/"),
+    ("XDG_CONFIG_HOME", "attributes", "*.rs text eol=crlf"),
+];
+
+/// What the settings name, in `root`: a program and hooks that write their name to `log` and
+/// fail, and lists of files.
+fn personal_files(root: &Path) {
+    std::fs::create_dir_all(root.join("template/hooks")).expect("mkdir");
+    let log = root.join("log");
+    let text = format!("#!/bin/sh\necho \"$0\" >> '{}'\nexit 1\n", log.display());
+    for name in [
+        "program",
+        "template/hooks/pre-commit",
+        "template/hooks/post-checkout",
+    ] {
+        let path = root.join(name);
+        std::fs::write(&path, &text).expect("program");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    }
+    std::fs::write(root.join("ignored"), "tests/\n").expect("write");
+    std::fs::write(root.join("filtered"), "*.rs filter=x\n").expect("write");
+}
+
+/// Write one of the [`SETTINGS`] and no other, and give the variable that leads Git to it.
+fn write_setting(root: &Path, (variable, file, text): (&str, &str, &str)) -> (String, String) {
+    let home = root.join("settings");
+    let file = home.join("git").join(file);
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("git")).expect("mkdir");
+    let text = text.replace("ROOT", &root.display().to_string());
+    std::fs::write(&file, text + "\n").expect("settings");
+    let named = match variable {
+        "XDG_CONFIG_HOME" => home,
+        _ => file,
+    };
+    (variable.to_owned(), named.display().to_string())
+}
+
+/// What a run comes to: its exit code, its verdict, its base and its patch.
+fn result(setting: Option<(String, String)>) -> (i32, String, String, String) {
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let mut run = Run::new("settings", &model.url);
+    let date = "2026-12-12T12:00:00Z";
+    for name in ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"] {
+        run.env.push((name.to_owned(), date.to_owned()));
+    }
+    run.env.extend(setting);
+    let (code, summary) = run.once();
+    let base = run.state().join("work/trusted-e1");
+    let base = git(&base, &["rev-parse", "HEAD"]).unwrap_or_default();
+    let patch = run.root.join("evidence/settings/candidate.diff");
+    let patch = std::fs::read_to_string(patch).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&run.root);
+    (code, summary["verdict"].to_string(), base, patch)
+}
+
+/// A run follows from its inputs, so a person with other settings gets the same base, the same
+/// patch and the same verdict.
+#[test]
+fn a_run_is_the_same_whatever_settings_a_person_has() {
+    let root = molly_verify::scratch_dir("person");
+    personal_files(&root);
+    let plain = result(None);
+    assert_eq!((plain.0, plain.1.as_str()), (0, "\"PASS\""));
+    let mut wrong = Vec::new();
+    for setting in SETTINGS {
+        let other = result(Some(write_setting(&root, setting)));
+        let ran = std::fs::read_to_string(root.join("log")).unwrap_or_default();
+        let _ = std::fs::remove_file(root.join("log"));
+        if other != plain || !ran.is_empty() {
+            wrong.push(format!("{setting:?}: {} {}, ran {ran:?}", other.0, other.1));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// In a clone, `.git` is a directory. In a linked worktree it is a file that names the real
 /// repository. The model is not asked.
 #[test]

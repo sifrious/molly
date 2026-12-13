@@ -23,7 +23,9 @@ fn git_does_not_see_what_leads_to_another_repository() {
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_KEY_0",
         "GIT_CONFIG_VALUE_0",
-        "GIT_CONFIG_GLOBAL_X",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
         "GIT_AUTHOR_NAME",
         "GIT_AUTHOR_EMAIL",
         "GIT_COMMITTER_NAME",
@@ -34,17 +36,12 @@ fn git_does_not_see_what_leads_to_another_repository() {
     }
 }
 
-/// The dates of a commit name nothing. The settings files are the choice of the person: without
-/// these three, a run would read the settings in the home directory again, for example one that
-/// signs each commit and asks for a passphrase.
+/// The dates of a commit name nothing.
 #[test]
-fn git_sees_the_dates_the_choice_of_settings_files_and_all_that_is_not_about_git() {
+fn git_sees_the_dates_and_all_that_is_not_about_git() {
     for variable in [
         "GIT_AUTHOR_DATE",
         "GIT_COMMITTER_DATE",
-        "GIT_CONFIG_GLOBAL",
-        "GIT_CONFIG_SYSTEM",
-        "GIT_CONFIG_NOSYSTEM",
         "GITHUB_TOKEN",
         "MY_GIT_DIR",
         "git_dir",
@@ -54,6 +51,19 @@ fn git_sees_the_dates_the_choice_of_settings_files_and_all_that_is_not_about_git
     ] {
         assert!(git_may_see(variable), "{variable}");
     }
+}
+
+/// What Git would read for every repository: the files of the person, of the computer, and one
+/// that Apple keeps in its developer tools.
+#[test]
+fn git_reads_no_settings_from_outside_the_repository() {
+    let scratch = scratch_dir("settings");
+    std::fs::create_dir_all(&scratch).expect("mkdir");
+    let settings = git(&scratch, &["config", "--list", "--show-origin"]).expect("settings");
+    let attributes = git(&scratch, &["var", "GIT_ATTR_SYSTEM"]);
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert!(!settings.contains("file:"), "{settings}");
+    assert!(attributes.is_err(), "{attributes:?}");
 }
 
 /// A patch of a protected file is refused for its path before, so no patch gets this far. It is

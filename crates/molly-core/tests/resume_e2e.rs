@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use molly_verify::sha256_hex;
+use molly_verify::{git, sha256_hex};
 use serde_json::Value;
 use support::files::{change_the_base, copy, with_own_files};
 use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama, kill_9, wait_until};
@@ -339,33 +339,23 @@ fn a_process_that_lost_its_lease_does_not_load_the_model() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let run = killed_after(&frozen, &whole, &model);
 
-    // Git runs this hook when the process checks out its copy of the base. That is after
-    // it took the lease and right before its first action.
-    let hooks = run.root.join("hooks");
+    // Git runs this filter when the process checks out its copy of the base. That is after it
+    // took the lease and right before its first action. A hook would not run.
     let lease = run.state().join("lease.json");
     let mut foreign: Value =
         serde_json::from_slice(&std::fs::read(&lease).expect("lease.json")).expect("json");
     foreign["token"] = Value::from("somebody else");
     foreign["epoch"] = Value::from(9);
-    std::fs::create_dir_all(&hooks).expect("hooks");
-    std::fs::write(hooks.join("foreign.json"), foreign.to_string()).expect("foreign.json");
-    let hook = hooks.join("post-checkout");
-    let script = format!(
-        "#!/bin/sh\ncp '{}' '{}'\n",
-        hooks.join("foreign.json").display(),
-        lease.display()
-    );
-    std::fs::write(&hook, script).expect("hook");
-    for command in [
-        Command::new("chmod").arg("+x").arg(&hook),
-        Command::new("git")
-            .arg("-C")
-            .arg(run.state().join("work/trusted-e1"))
-            .args(["config", "core.hooksPath"])
-            .arg(&hooks),
-    ] {
-        assert!(command.status().expect("command").success());
-    }
+    let other = run.root.join("foreign.json");
+    std::fs::write(&other, foreign.to_string()).expect("foreign.json");
+    let base = run.state().join("work/trusted-e1");
+    let filter = format!("cp '{}' '{}' && cat", other.display(), lease.display());
+    git(&base, &["config", "filter.lease.smudge", &filter]).expect("filter");
+    std::fs::write(
+        base.join(".git/info/attributes"),
+        "src/lib.rs filter=lease\n",
+    )
+    .expect("write");
 
     let (code, output) = run.once();
     assert_eq!(code, 4, "{output}");

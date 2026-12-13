@@ -1,6 +1,7 @@
 //! `molly-core verify` and `molly-core run` against Gage's environment and endpoint
 //! repros on molly#171 (comment 7467357440).
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -145,4 +146,41 @@ fn a_refused_model_endpoint_is_not_repeated_on_the_terminal() {
             assert!(!printed.contains(part), "{printed}");
         }
     }
+}
+
+/// `verify` checks out the base in the repository it is given. A hook there is the code of
+/// somebody, and it would run outside the sandbox.
+#[test]
+fn no_hook_of_the_repository_runs_during_a_verification() {
+    let root = scratch_dir("verify-hook");
+    let trusted = root.join("trusted");
+    let base = materialize(&fixture().join("calc"), &trusted).expect("fixture");
+    let diff = candidate(&trusted, &base, &root.join("cand"), "a + b");
+    std::fs::write(root.join("candidate.diff"), &diff).expect("diff");
+    let ran = root.join("ran");
+    for hooks in [".git/hooks", ".githooks"] {
+        let hook = trusted.join(hooks).join("post-checkout");
+        std::fs::create_dir_all(trusted.join(hooks)).expect("mkdir");
+        let script = format!("#!/bin/sh\necho {hooks} >> '{}'\nexit 1\n", ran.display());
+        std::fs::write(&hook, script).expect("hook");
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let path = trusted.join(hooks).display().to_string();
+        git(&trusted, &["config", "core.hooksPath", &path]).expect("setting");
+
+        let output = molly_core()
+            .args(["verify", "--repo"])
+            .arg(&trusted)
+            .args(["--base", &base, "--candidate-base", &base, "--task"])
+            .arg(fixture().join("task.json"))
+            .arg("--diff")
+            .arg(root.join("candidate.diff"))
+            .arg("--out")
+            .arg(root.join("out"))
+            .output()
+            .expect("molly-core verify");
+        let verdict: serde_json::Value = serde_json::from_slice(&output.stdout).expect("verdict");
+        assert!(!ran.exists(), "{hooks}: the hook ran, {verdict}");
+        assert_eq!(verdict["outcome"], "PASS", "{hooks}: {verdict}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }

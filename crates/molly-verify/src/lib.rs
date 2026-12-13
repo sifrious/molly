@@ -324,17 +324,21 @@ fn protected_test_names(request: &Request<'_>) -> Vec<String> {
     names
 }
 
+/// What keeps git from reading a file outside the repository: the settings of the person and of
+/// the computer, and their lists of ignored files and attributes.
+const OWN_SETTINGS_ONLY: [(&str, &str); 4] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    // Apple's git has a settings file of its own, and reads it whatever GIT_CONFIG_SYSTEM names.
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_ATTR_NOSYSTEM", "1"),
+    ("XDG_CONFIG_HOME", "/dev/null"),
+];
+
 /// Whether git gets this variable. The ones that begin with `GIT_` can lead a command away from
 /// its own directory, to another repository, index, hook or author, and git gets new ones. So
-/// none of them passes, except the dates of a commit, which name nothing, and the three that
-/// choose the settings files, because a person sets them to keep settings out.
+/// none of them passes, except the dates of a commit, which name nothing.
 fn git_may_see(variable: &str) -> bool {
-    !variable.starts_with("GIT_")
-        || variable.ends_with("_DATE")
-        || matches!(
-            variable,
-            "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM"
-        )
+    !variable.starts_with("GIT_") || variable.ends_with("_DATE")
 }
 
 /// Run git in `dir` as [`git_bytes`] does, and return stdout as text, or stderr as the error.
@@ -346,8 +350,8 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     git_bytes(dir, args).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Run git in `dir`, whatever repository the environment names, and return raw stdout, or
-/// stderr as the error.
+/// Run git in `dir`, with the settings of the repository alone and without hooks, whatever the
+/// environment names, and return raw stdout, or stderr as the error.
 ///
 /// # Errors
 ///
@@ -360,6 +364,9 @@ pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         }
     }
     let output = command
+        .envs(OWN_SETTINGS_ONLY)
+        // A hook of the repository itself is in no settings file. It would run outside the sandbox.
+        .args(["-c", "core.hooksPath=/dev/null"])
         .arg("-C")
         .arg(dir)
         .args(args)
