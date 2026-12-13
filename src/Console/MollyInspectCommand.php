@@ -33,32 +33,31 @@ class MollyInspectCommand extends Command
         ShowConversation $showConversation,
     ): int {
         try {
-            // Opening a task, run, or conversation list saves a conversation for every ended
-            // run that does not have one. --ensure-conversations remains for scripts.
-            $ensure = true;
+            // A task, a run and the conversation list show the conversation of every run that has ended, and save
+            // the missing ones. --ensure-conversations asks for the same and remains for scripts.
             $payload = null;
 
             if ($this->option('conversations')) {
-                $payload = ['status' => 'ok', ...$listConversations->handle($this->option('task') ?: null, $ensure)];
+                $payload = ['status' => 'ok', ...$listConversations->handle($this->option('task') ?: null, ensure: true)];
             } elseif (is_string($this->option('conversation')) && $this->option('conversation') !== '') {
                 $payload = ['status' => 'ok', 'conversation' => $showConversation->handle((string) $this->option('conversation'))];
             } elseif (is_string($this->option('run')) && $this->option('run') !== '') {
-                $payload = ['status' => 'ok', 'inspection' => $runs->handle((string) $this->option('run'), $ensure)];
+                $payload = ['status' => 'ok', 'inspection' => $runs->handle((string) $this->option('run'))];
             } elseif (is_string($this->option('task')) && $this->option('task') !== '') {
-                $payload = ['status' => 'ok', 'inspection' => $tasks->handle((string) $this->option('task'), $ensure)];
+                $payload = ['status' => 'ok', 'inspection' => $tasks->handle((string) $this->option('task'))];
             } else {
                 $target = trim((string) ($this->argument('target') ?? ''));
                 if ($target === '') {
                     throw new \InvalidArgumentException('Pass a task ref, --task, --run, --conversation, or --conversations.');
                 }
                 if (str_starts_with($target, 'run:')) {
-                    $payload = ['status' => 'ok', 'inspection' => $runs->handle(substr($target, 4), $ensure)];
+                    $payload = ['status' => 'ok', 'inspection' => $runs->handle(substr($target, 4))];
                 } elseif (str_starts_with($target, 'conversation:')) {
                     $payload = ['status' => 'ok', 'conversation' => $showConversation->handle(substr($target, 13))];
                 } elseif (str_starts_with($target, 'task:')) {
-                    $payload = ['status' => 'ok', 'inspection' => $tasks->handle(substr($target, 5), $ensure)];
+                    $payload = ['status' => 'ok', 'inspection' => $tasks->handle(substr($target, 5))];
                 } else {
-                    $payload = ['status' => 'ok', 'inspection' => $tasks->handle($target, $ensure)];
+                    $payload = ['status' => 'ok', 'inspection' => $tasks->handle($target)];
                 }
             }
 
