@@ -54,20 +54,21 @@ The verifier accepts these gates, and these options:
 
 | Gate | Options | After `--` |
 | --- | --- | --- |
-| `cargo fmt`, always with `--check` | `--all`, `--check`, `-p` or `--package` with a name | `--check` |
-| `cargo clippy` | `--workspace`, `--all-targets`, `--all-features`, `--no-default-features`, `--features` with a list, `--no-deps`, `--offline`, `--locked`, `-p` or `--package` with a name, `-j` with a number | `-D` with a lint |
+| `cargo fmt`, always with `--check` | `--all`, `--check`, `-p` or `--package` with a name | nothing, or exactly `--check` |
+| `cargo clippy` | `--workspace`, `--all-targets`, `--all-features`, `--no-default-features`, `--features` with a list, `--no-deps`, `--offline`, `--locked`, `-p` or `--package` with a name, `-j` with a number | nothing, or exactly `-D warnings` |
 
-Write each word of the command as its own text, so `-D`, `warnings` and not `-Dwarnings`. The lists are in `crates/molly-verify/src/runner.rs`. Any other option refuses the task, also one that would do no harm, because some look like a check and are none:
+Write each word of the command as its own text, so `"-D", "warnings"` and not `"-D warnings"`. The lists are in `crates/molly-verify/src/runner.rs`. Any other option refuses the task, also one that would do no harm, because some look like a check and are none:
 
 * `cargo fmt` without `--check`, `cargo fmt --check -- -- --check` and `cargo clippy --fix` write files. The tests after them would run on code that is not the candidate.
 * `--version`, `--help`, and `--bins` in a crate without a binary exit 0 and check nothing.
-* `--config` sets an option of Cargo or rustfmt from the task. `disable_all_formatting=true` makes every code pass. Put settings into the repository. The verifier takes them from the frozen base, and a candidate cannot change them. For the same reason `-A`, `-W` and `--cap-lints` are not accepted. Allow a lint in `Cargo.toml`, under `[lints]`.
+* `-D` with the name of any other lint is refused, because clippy only warns about a name it does not know. With a typo such as `-D warning` it exits 0 and denies nothing. Deny single lints in `Cargo.toml`, under `[lints]`.
+* `--config` sets an option of Cargo or rustfmt from the task. `disable_all_formatting=true` makes every code pass. Put settings into the repository. The verifier takes them from the frozen base, and a candidate cannot change them. For the same reason `-A`, `-W` and `--cap-lints` are not accepted. Allow a lint in `Cargo.toml` too.
 * `cargo +nightly` picks a toolchain. The gates use the toolchain that the tests use: the one in `rust-toolchain.toml`, which a candidate cannot change, or the one in `RUSTUP_TOOLCHAIN`.
 
 Keep these limits in mind:
 
 * A candidate can write `#![allow(clippy::all)]` or `#[rustfmt::skip]` into its own file, and then the gate exits 0. Look for both when you read the diff.
-* Without `-D warnings`, `cargo clippy` exits 0 when it has warnings, unless the repository denies them. Without `--workspace` it looks at the package in the root only.
+* Without `-D warnings`, `cargo clippy` exits 0 when it has warnings, unless the repository denies them. Without `--workspace` it looks at the package in the root only, and with `-p` and the name of a dependency at none of your files.
 * A gate sees the files as the commands before it left them, and a test can write files. Put the gates first.
 * rustfmt reads the settings in your home directory when the repository has none.
 * A gate whose tool is not installed gives `FAIL`, because `cargo` itself runs and exits with an error. The output in the verdict names the missing command.
