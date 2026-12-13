@@ -89,7 +89,13 @@ fn the_reason_decides_nothing() {
 /// The model can do without another file, and only the first authorized one is rewritten.
 #[test]
 fn another_file_that_is_not_shown_ends_nothing() {
-    for path in ["src/other.rs", "tests/arith.rs", "lib.rs", "src/lib.rs.txt"] {
+    for path in [
+        "src/other.rs",
+        "tests/arith.rs",
+        "lib.rs",
+        "src/lib.rs.txt",
+        "crates/a/src/lib.rs",
+    ] {
         let mut plan = plan(1, too_large(path));
         plan.inputs.task.authorized_files = vec!["src/lib.rs".to_owned(), path.to_owned()];
         assert_eq!(next(&plan, &[], None), Action::Warm, "{path}");
