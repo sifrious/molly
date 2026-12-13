@@ -87,8 +87,33 @@ fn the_diff_is_against_the_frozen_base() {
     assert!(diff.contains("+pub fn two() {}"), "{diff}");
     assert!(!diff.contains("pub fn one"), "{diff}");
 
+    assert!(!diff.contains("new file"), "{diff}");
+
     let unchanged = std::fs::read_to_string(workspace.trusted.join("src/lib.rs")).expect("file");
     assert_eq!(workspace.apply("src/lib.rs", &unchanged).expect("diff"), "");
+}
+
+/// Git says nothing about a file that its index does not have. The directory is missing too, and
+/// a line in `.gitignore` is no reason to leave the file out: the verifier looks at it as well.
+#[test]
+fn a_file_that_is_not_there_yet_is_a_new_file_in_every_diff() {
+    let dir = Dir::new("new-file");
+    for (epoch, file) in [
+        (1, "src/new.rs"),
+        (2, "src/deep/down/new.rs"),
+        (3, "src/made/new.rs"),
+    ] {
+        let workspace = workspace(&dir, epoch);
+        workspace.check_out().expect("checkout");
+        std::fs::write(workspace.candidate().join(".gitignore"), "made/\n").expect("write");
+        for code in ["pub fn one() {}", "pub fn two() {}"] {
+            let diff = workspace.apply(file, &format!("{code}\n")).expect("diff");
+            let body = format!("--- /dev/null\n+++ b/{file}\n@@ -0,0 +1 @@\n+{code}\n");
+            assert!(diff.contains("new file mode 100644\n"), "{file}: {diff}");
+            assert!(diff.ends_with(&body), "{file}: {diff}");
+            assert_eq!(diff.matches("diff --git").count(), 1, "{file}: {diff}");
+        }
+    }
 }
 
 #[test]
@@ -96,13 +121,10 @@ fn code_that_cannot_be_written_is_an_error() {
     let dir = Dir::new("unwritable");
     let workspace = workspace(&dir, 1);
     workspace.check_out().expect("checkout");
-    let error = workspace
-        .apply("no/such/dir.rs", "x")
-        .expect_err("no directory");
-    assert!(
-        error.to_string().starts_with("write candidate: "),
-        "{error}"
-    );
+    for file in ["src/lib.rs/new.rs", "src"] {
+        let error = workspace.apply(file, "x").expect_err(file).to_string();
+        assert!(error.starts_with("write candidate: "), "{file}: {error}");
+    }
 }
 
 #[test]
