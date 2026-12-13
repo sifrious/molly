@@ -143,35 +143,37 @@ fn decode(text: &str) -> Result<String, String> {
         };
         let entity = &after[..semi];
         rest = &after[semi + 1..];
-        match entity {
-            "amp" => out.push('&'),
-            "lt" => out.push('<'),
-            "gt" => out.push('>'),
-            "quot" => out.push('"'),
-            "apos" => out.push('\''),
-            s if s.starts_with('#') => {
-                let num = &s[1..];
-                let (radix, digits) = if let Some(hex) = num.strip_prefix('x') {
-                    (16, hex)
-                } else {
-                    (10, num)
-                };
-                if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-                    return Err(format!("unknown entity &{};", entity));
-                }
-                match u32::from_str_radix(digits, radix)
-                    .ok()
-                    .and_then(char::from_u32)
-                {
-                    Some(c) => out.push(c),
-                    None => return Err(format!("unknown entity &{};", entity)),
-                }
-            }
-            _ => return Err(format!("unknown entity &{};", entity)),
-        }
+        let c = match entity {
+            "amp" => '&',
+            "lt" => '<',
+            "gt" => '>',
+            "quot" => '"',
+            "apos" => '\'',
+            _ => match numbered(entity) {
+                Some(c) => c,
+                None => return Err(format!("unknown entity &{};", entity)),
+            },
+        };
+        out.push(c);
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// The character that a number stands for: `#65`, or `#x41` with a hexadecimal number.
+fn numbered(name: &str) -> Option<char> {
+    let num = name.strip_prefix('#')?;
+    let (radix, digits) = if let Some(hex) = num.strip_prefix('x') {
+        (16, hex)
+    } else {
+        (10, num)
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
+    }
+    u32::from_str_radix(digits, radix)
+        .ok()
+        .and_then(char::from_u32)
 }
 
 #[cfg(test)]
