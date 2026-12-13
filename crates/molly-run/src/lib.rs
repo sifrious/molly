@@ -203,14 +203,24 @@ fn path_problem(task: &Task) -> Option<String> {
             ));
         }
     }
-    if let Some(file) = task.authorized_files.iter().find(|file| {
-        Path::new(file)
-            .file_name()
-            .is_some_and(|name| workspace::left_out(name, false))
-    }) {
+    if let Some(file) = task.authorized_files.iter().find(|file| is_left_out(file)) {
         return Some(format!(
-            "authorized_files names {file}. A run works without the .env files of its repository, so it cannot change one."
+            "authorized_files names {file}. A run works without the .env files and the target directories of its repository, so it cannot change this one."
         ));
     }
     None
+}
+
+/// Whether the copy of the repository leaves out this file, or a directory that it is in.
+fn is_left_out(file: &str) -> bool {
+    let parts: Vec<_> = Path::new(file).iter().collect();
+    match parts.split_last() {
+        Some((name, directories)) => {
+            directories
+                .iter()
+                .any(|directory| workspace::left_out(*directory, true))
+                || workspace::left_out(*name, false)
+        }
+        None => false,
+    }
 }

@@ -170,11 +170,40 @@ fn an_authorized_file_that_decides_how_the_code_is_built_refuses_the_task() {
     }
 }
 
+/// The copy of the repository has no such file, so a run would take an old one for a new one.
+/// The name alone decides it: a directory named `target`, and a file named `.env`.
+#[test]
+fn an_authorized_file_that_the_copy_leaves_out_refuses_the_task() {
+    for path in [
+        "target/a.rs",
+        "src/target/aim.rs",
+        "src/target/deep/aim.rs",
+        ".env",
+        "config/.env",
+    ] {
+        let expected = format!(
+            "authorized_files names {path}. A run works without the .env files and the target directories of its repository, so it cannot change this one."
+        );
+        for value in [json!([path]), json!(["src/lib.rs", path])] {
+            assert_eq!(message("authorized_files", &value), Some(expected.clone()));
+        }
+        assert_eq!(message("protected", &json!([path])), None, "{path}");
+    }
+}
+
 #[test]
 fn a_task_with_paths_inside_the_repository_is_loaded() {
     let files = json!(["src/new/file.rs", "app/..rs", ".github/a.rs/b.rs"]);
     assert!(message("authorized_files", &files).is_some(), ".github");
-    let files = json!(["src/new/file.rs", "app/..rs"]);
+    let files = json!([
+        "src/new/file.rs",
+        "app/..rs",
+        "src/target",
+        "src/target.rs",
+        "src/targets/a.rs",
+        ".env/a.rs",
+        ".env.example",
+    ]);
     assert_eq!(message("authorized_files", &files), None);
     let patterns = json!(["tests/**", "src/a/tests.rs", "Cargo.toml", ".github/**"]);
     assert_eq!(message("protected", &patterns), None);
