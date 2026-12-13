@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Process as ProcessFacade;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Classification\ChoiceClassification;
 use Sifrious\Molly\Classification\ChoiceClassifier;
+use Sifrious\Molly\Conversations\Conversation;
+use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Tests\Support\FakeChoiceClassifier;
@@ -66,6 +68,12 @@ function skipWhenRootIgnoresPermissions(): void
     if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
         test()->markTestSkipped('Root ignores file permissions, so this check cannot fail. Run the suite as a normal user.');
     }
+}
+
+/** @return list<Conversation> every conversation Molly has saved, in the order of the file names */
+function savedConversations(): array
+{
+    return iterator_to_array(app(ConversationStore::class)->each(), false);
 }
 
 /**

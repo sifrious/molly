@@ -26,7 +26,7 @@ it('gives the saved conversations one at a time, in the order of their file name
     File::put($store->path('a-half'), '{"id": "a-half", "run_ids": ["run-1"');
     File::put($store->path('a-nothing'), '');
 
-    expect(iterator_to_array($store->each()))->toEqual([$store->find('a'), $store->find('b')]);
+    expect(savedConversations())->toEqual([$store->find('a'), $store->find('b')]);
 
     chmod($store->path('b'), 0);
     foreach ($store->each() as $conversation) {
@@ -37,34 +37,7 @@ it('gives the saved conversations one at a time, in the order of their file name
 });
 
 it('gives no conversation when none was saved', function (): void {
-    expect(iterator_to_array(app(ConversationStore::class)->each()))->toBe([]);
-});
-
-it('finds the conversation of a run by its name without reading another file', function (): void {
-    skipWhenRootIgnoresPermissions();
-    $store = app(ConversationStore::class);
-    savedConversation('run-1', 'run-1');
-    File::put($store->path('broken'), '{"id": "broken", "run_ids": ["run-1"');
-    savedConversation('unreadable', 'run-2');
-    chmod($store->path('unreadable'), 0);
-
-    expect($store->findForRun('run-1'))->toEqual($store->find('run-1'))->not->toBeNull();
-});
-
-it('searches for a conversation that has another ID than its run', function (): void {
-    savedConversation('run-1', 'run-1');
-    savedConversation('older', 'run-2');
-
-    $store = app(ConversationStore::class);
-    expect($store->findForRun('run-2')?->id)->toBe('older')
-        ->and($store->findForRun('run-3'))->toBeNull();
-});
-
-it('prefers the conversation that has the ID of its run', function (): void {
-    savedConversation('run-1', 'run-1', 'The whole conversation.', '2026-12-12T10:00:00+00:00');
-    savedConversation('older', 'run-1', 'What the first look saw.', '2026-12-12T11:00:00+00:00');
-
-    expect(app(ConversationStore::class)->findForRun('run-1')?->messages[0]['body'])->toBe('The whole conversation.');
+    expect(savedConversations())->toBe([]);
 });
 
 it('leaves one whole file when two processes save the same conversation at once', function (): void {

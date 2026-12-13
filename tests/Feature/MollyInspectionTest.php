@@ -56,7 +56,7 @@ function saveOnceTheRunIsRead(Run $run, array $report): void
 /** @return list<string> the messages of the only saved conversation */
 function messagesOfTheOnlyConversation(): array
 {
-    $saved = app(ConversationStore::class)->all();
+    $saved = savedConversations();
     expect($saved)->toHaveCount(1);
 
     return array_column($saved[0]->messages, 'body');
@@ -193,14 +193,14 @@ it('writes nothing to the database when someone looks at a run', function (Closu
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
         ->and($writes)->toBe([])
         ->and((array) DB::table('molly_runs')->sole())->toBe($stored)
-        ->and(app(ConversationStore::class)->all())->toHaveCount($status === 'running' ? 0 : 1);
+        ->and(savedConversations())->toHaveCount($status === 'running' ? 0 : 1);
 })->with('ways to look at a run')->with(['running', 'completed']);
 
 it('shows no conversation while a run works and the whole one once it has ended', function (Closure $look, string $status): void {
     $run = runWithoutConversation(['phase' => 'Writing the selected files'], $status);
 
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
-        ->and(app(ConversationStore::class)->all())->toBe([]);
+        ->and(savedConversations())->toBe([]);
     $shown = inspectFromTheCommandLine($run);
     expect($shown['conversation_id'])->toBeNull()
         ->and($shown['links']['conversation'])->toBeNull()
@@ -303,7 +303,7 @@ it('keeps the conversation as it is when the run changes after its end', functio
 
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
         ->and(File::get($path))->toBe($saved)
-        ->and(app(ConversationStore::class)->all())->toHaveCount(1);
+        ->and(savedConversations())->toHaveCount(1);
 })->with('ways to look at a run');
 
 it('saves the conversation again when a run that was given up on ends by itself', function (): void {
@@ -327,7 +327,7 @@ it('keeps the ID of a conversation from before conversations had the ID of their
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
         ->and(inspectFromTheCommandLine($run)['conversation_id'])->toBe($older->id)
         ->and(app(InspectTaskChain::class)->handle($run->task_id)['conversation_ids'])->toBe([$older->id])
-        ->and(app(ConversationStore::class)->all())->toHaveCount(1)
+        ->and(savedConversations())->toHaveCount(1)
         ->and(File::get(app(ConversationStore::class)->path($older->id)))->toBe($saved);
 })->with('ways to look at a run');
 
@@ -335,7 +335,7 @@ it('prints the ID of one conversation each time someone inspects a run', functio
     $run = runWithoutConversation(['summary' => 'Done.']);
 
     $first = inspectFromTheCommandLine($run);
-    $saved = app(ConversationStore::class)->all();
+    $saved = savedConversations();
 
     expect($saved)->toHaveCount(1)
         ->and($saved[0]->runIds)->toBe([$run->id])
@@ -343,7 +343,7 @@ it('prints the ID of one conversation each time someone inspects a run', functio
         ->and($first['links']['conversation'])->toBe('molly.conversation:'.$saved[0]->id)
         ->and($first['report'])->toBe(['summary' => 'Done.'])
         ->and(inspectFromTheCommandLine($run))->toBe($first)
-        ->and(app(ConversationStore::class)->all())->toEqual($saved);
+        ->and(savedConversations())->toEqual($saved);
 });
 
 it('never shows a conversation whose file is gone', function (): void {

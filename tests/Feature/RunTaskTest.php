@@ -135,7 +135,7 @@ it('leaves the stored report as it is when someone inspects the run while it wor
 
     $run = runMollyFixture();
 
-    $conversations = app(ConversationStore::class)->all();
+    $conversations = savedConversations();
     expect($stored[0]['status'])->toBe('running')
         ->and($stored[1])->toBe($stored[0])
         ->and($shown['loop']['phase'])->toBe('Writing the selected files with Ollama')
@@ -178,7 +178,7 @@ it('keeps the result of a run whose conversation cannot be saved', function () {
     expect($run->status)->toBe('completed')
         ->and($run->report['verification']['status'])->toBe('passed')
         ->and($run->report['conversation_error'])->toStartWith('CONVERSATION_STORE: ')
-        ->and(app(ConversationStore::class)->all())->toBe([]);
+        ->and(savedConversations())->toBe([]);
 
     // The next look saves what the run could not.
     Artisan::call('molly:inspect', ['--run' => $run->id]);

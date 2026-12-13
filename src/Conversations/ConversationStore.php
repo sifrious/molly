@@ -37,56 +37,9 @@ final class ConversationStore
         }
     }
 
-    /** @return list<Conversation> */
-    public function all(): array
-    {
-        $dir = $this->root();
-        if (! is_dir($dir)) {
-            return [];
-        }
-
-        $conversations = [];
-        foreach (glob($dir.'/*.json') ?: [] as $file) {
-            $decoded = $this->readFile($file);
-            if ($decoded !== null) {
-                $conversations[] = $decoded;
-            }
-        }
-
-        usort($conversations, fn (Conversation $a, Conversation $b): int => strcmp($b->updatedAt, $a->updatedAt));
-
-        return $conversations;
-    }
-
     public function find(string $id): ?Conversation
     {
         return $this->readFile($this->path($id));
-    }
-
-    public function findForRun(string $runId): ?Conversation
-    {
-        $conversation = $this->find($runId);
-        if ($conversation !== null) {
-            return $conversation;
-        }
-
-        // Conversations saved before they had the ID of their run have a random one.
-        foreach ($this->all() as $conversation) {
-            if (in_array($runId, $conversation->runIds, true)) {
-                return $conversation;
-            }
-        }
-
-        return null;
-    }
-
-    /** @return list<Conversation> */
-    public function forTask(string $taskId): array
-    {
-        return array_values(array_filter(
-            $this->all(),
-            fn (Conversation $conversation): bool => in_array($taskId, $conversation->taskIds, true),
-        ));
     }
 
     public function put(Conversation $conversation): Conversation
