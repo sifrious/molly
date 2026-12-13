@@ -525,47 +525,38 @@ fn answer(path: &str, sources: &Sources) -> Answer {
         body: text.to_owned(),
     };
 
-    if path == "/" || path == "/api/runs" {
-        let scrubbed = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
-        let runs = match &scrubbed {
-            Value::Array(runs) => runs.as_slice(),
-            _ => &[],
-        };
-        return if path == "/" {
-            ok(HTML, index_html(runs))
-        } else {
-            ok(JSON, scrubbed.to_string())
-        };
-    }
-
     if path == "/healthz" {
         return ok(TEXT, "ok\n".to_owned());
     }
 
-    if let Some(id) = path.strip_prefix("/api/runs/") {
-        return match run_view(sources, id.trim_end_matches('/')) {
-            Some(view) => ok(JSON, view.to_string()),
-            None => not_found("no such run\n"),
-        };
-    }
-    if let Some(id) = path.strip_prefix("/runs/") {
-        return match run_view(sources, id.trim_end_matches('/')) {
-            Some(view) => ok(HTML, run_html(&view)),
-            None => not_found("no such run\n"),
+    if path == "/" || path == "/api/runs" {
+        let scrubbed = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
+        return if path == "/api/runs" {
+            ok(JSON, scrubbed.to_string())
+        } else {
+            ok(HTML, index_html(scrubbed.as_array().map_or(&[], Vec::as_slice)))
         };
     }
 
-    not_found("not found\n")
+    let (id, json) = if let Some(id) = path.strip_prefix("/api/runs/") {
+        (id, true)
+    } else if let Some(id) = path.strip_prefix("/runs/") {
+        (id, false)
+    } else {
+        return not_found("not found\n");
+    };
+
+    match run_view(sources, id.trim_end_matches('/')) {
+        Some(view) if json => ok(JSON, view.to_string()),
+        Some(view) => ok(HTML, run_html(&view)),
+        None => not_found("no such run\n"),
+    }
 }
 
 /// The time from now to `end`, and `None` when it is over.
 fn left(end: Instant) -> Option<Duration> {
     let remaining = end.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        None
-    } else {
-        Some(remaining)
-    }
+    (!remaining.is_zero()).then_some(remaining)
 }
 
 /// Read until `request::parse` decides. The timeout is set before every read, so a byte
@@ -577,10 +568,7 @@ fn read_request(stream: &mut TcpStream, end: Instant) -> Option<Result<Request, 
         let timeout = left(end)?;
         let _ = stream.set_read_timeout(Some(timeout));
         let mut buf = [0u8; 4096];
-        let n = match stream.read(&mut buf) {
-            Ok(n) => n,
-            Err(_) => return None,
-        };
+        let n = stream.read(&mut buf).ok()?;
         if n == 0 {
             return None;
         }
@@ -597,10 +585,7 @@ fn write_until(stream: &mut TcpStream, mut bytes: &[u8], end: Instant) -> Option
     while !bytes.is_empty() {
         let timeout = left(end)?;
         let _ = stream.set_write_timeout(Some(timeout));
-        let n = match stream.write(&bytes[..bytes.len().min(PIECE)]) {
-            Ok(n) => n,
-            Err(_) => return None,
-        };
+        let n = stream.write(&bytes[..bytes.len().min(PIECE)]).ok()?;
         if n == 0 {
             return None;
         }
