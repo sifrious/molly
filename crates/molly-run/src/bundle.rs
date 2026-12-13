@@ -32,16 +32,25 @@ pub fn bundle(
 
     let mut files: Vec<(String, Content)> = vec![
         file("task.json", Content::Given(plan.inputs.task_file.clone())),
-        file("workflow.yaml", Content::Given(plan.inputs.workflow_file.clone())),
+        file(
+            "workflow.yaml",
+            Content::Given(plan.inputs.workflow_file.clone()),
+        ),
         file("pack.json", Content::Document(pack.clone())),
         file("model-requests.jsonl", Content::Lines(requests.clone())),
     ];
     if !conclusion.diff.is_empty() {
-        files.push(file("candidate.diff", Content::Given(conclusion.diff.as_bytes().to_vec())));
+        files.push(file(
+            "candidate.diff",
+            Content::Given(conclusion.diff.as_bytes().to_vec()),
+        ));
     }
     files.extend(verifications(entries));
     files.extend([
-        file("verdict.json", Content::Document(conclusion.verdict.clone())),
+        file(
+            "verdict.json",
+            Content::Document(conclusion.verdict.clone()),
+        ),
         file(
             "accounting.json",
             Content::Document(accounting(&requests, &summary, plan.epoch)),
