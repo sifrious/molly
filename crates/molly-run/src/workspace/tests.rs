@@ -164,3 +164,78 @@ fn removing_the_checkout_leaves_the_trusted_copy() {
     assert!(workspace.trusted.join("src/lib.rs").is_file());
     workspace.remove();
 }
+
+/// A repository with these files. Every file holds its own path.
+fn repository(dir: &Dir, name: &str, files: &[&str]) -> PathBuf {
+    let root = dir.0.join(name);
+    for file in files {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, file).expect("write");
+    }
+    root
+}
+
+/// The files in the base that `materialize` makes of a repository, and the id of its tree.
+fn frozen(dir: &Dir, repository: &Path) -> (Vec<String>, String) {
+    let name = repository.file_name().expect("name").to_string_lossy();
+    let copy = dir.0.join(format!("{name}-copy"));
+    materialize(repository, &copy).expect("base");
+    let files = git(&copy, &["ls-files"]).expect("files");
+    let tree = git(&copy, &["rev-parse", "HEAD^{tree}"]).expect("tree");
+    let ignored = git(&copy, &["status", "--porcelain", "--ignored"]).expect("status");
+    assert_eq!(ignored, "", "the copy has a file that is not in the base");
+    (files.lines().map(str::to_owned).collect(), tree)
+}
+
+const KEPT: [&str; 7] = [
+    ".env.example",
+    ".env.testing",
+    ".envrc",
+    "config/.env/notes",
+    "config/env",
+    "src/lib.rs",
+    "src/target",
+];
+
+#[test]
+fn the_copy_has_every_file_but_dotenv_files_and_build_output() {
+    let dir = Dir::new("left-out");
+    let (files, expected) = frozen(&dir, &repository(&dir, "plain", &KEPT));
+    assert_eq!(files, KEPT);
+
+    let more = [".env", "src/.env", "a/b/.env", "target/x", "src/b/target/x"];
+    let all = [&KEPT[..], &more[..]].concat();
+    let (files, tree) = frozen(&dir, &repository(&dir, "more", &all));
+    assert_eq!(files, KEPT);
+    assert_eq!(tree, expected);
+}
+
+/// Git does not commit an ignored file, but a copy of it would stay in the run directory.
+#[test]
+fn a_dotenv_file_that_git_ignores_is_not_copied() {
+    let dir = Dir::new("ignored");
+    let root = repository(&dir, "ignoring", &[".env", "lib.rs"]);
+    std::fs::write(root.join(".gitignore"), ".env\n").expect("write");
+    let (files, _) = frozen(&dir, &root);
+    assert_eq!(files, [".gitignore", "lib.rs"]);
+}
+
+#[test]
+fn a_link_stops_the_copy_unless_its_name_is_left_out() {
+    let dir = Dir::new("links");
+    let root = repository(&dir, "linked", &["lib.rs"]);
+    let link = |name: &str| std::os::unix::fs::symlink("lib.rs", root.join(name)).expect("link");
+    link(".env");
+    assert_eq!(frozen(&dir, &root).0, ["lib.rs"]);
+
+    link("target");
+    let error = materialize(&root, &dir.0.join("refused")).expect_err("a link");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "fixture contains a symlink: {}",
+            root.join("target").display()
+        )
+    );
+}

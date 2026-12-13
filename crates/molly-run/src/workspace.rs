@@ -1,5 +1,6 @@
 //! The copy of the repository that a run works on.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -122,6 +123,12 @@ pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
         .map_err(io("git rev-parse"))
 }
 
+/// Whether the copy leaves out an entry with this name: the directory of build output,
+/// or a file with the secrets of one machine. The name decides it, nothing is read.
+pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
+    name == if is_dir { "target" } else { ".env" }
+}
+
 fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
     std::fs::create_dir_all(to).map_err(io("mkdir"))?;
 
@@ -130,15 +137,17 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), RunError> {
         let kind = entry.file_type().map_err(io("read fixture"))?;
         let target = to.join(entry.file_name());
 
+        if left_out(&entry.file_name(), kind.is_dir()) {
+            continue;
+        }
+
         if kind.is_symlink() {
             return Err(RunError::Io(format!(
                 "fixture contains a symlink: {}",
                 entry.path().display()
             )));
         } else if kind.is_dir() {
-            if entry.file_name() != "target" {
-                copy_tree(&entry.path(), &target)?;
-            }
+            copy_tree(&entry.path(), &target)?;
         } else {
             std::fs::copy(entry.path(), &target).map_err(io("copy"))?;
         }
