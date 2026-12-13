@@ -17,7 +17,6 @@
 //! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
 //! `docs/rust/verifier-isolation.md`.
 
-#[cfg(test)]
 mod cases;
 mod command;
 mod finding;
@@ -26,7 +25,6 @@ mod packages;
 mod runner;
 mod scope;
 mod task;
-#[cfg(test)]
 mod xml;
 
 use std::path::{Path, PathBuf};
@@ -36,7 +34,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use command::{Scrubber, run_command};
-use finding::{Finding, classify, decide};
+use finding::{Expected, Finding, classify, decide};
 use scope::{numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope};
 
 pub use finding::{test_names, tests_not_confirmed};
@@ -289,7 +287,12 @@ fn run_commands(
         if command.kind == Kind::Gate {
             record["kind"] = json!("gate");
         }
-        findings.push(classify(command, &record, &stdout, expected));
+        findings.push(classify(
+            command,
+            &record,
+            &stdout,
+            &Expected::Names(expected),
+        ));
         run.commands.push(record);
     }
 

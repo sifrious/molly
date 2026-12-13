@@ -41,8 +41,26 @@ fn ended(exit: Option<i64>, stdout_tail: &str) -> Value {
     json!({"exit_code": exit, "timed_out": false, "escaped_group": false, "stdout_tail": stdout_tail})
 }
 
-fn expected() -> Vec<String> {
-    vec!["add_works".to_owned(), "sub_works".to_owned()]
+fn names() -> [String; 2] {
+    ["add_works".to_owned(), "sub_works".to_owned()]
+}
+
+/// The number of cases of each class.
+fn classes(numbers: &[(&str, usize)]) -> BTreeMap<String, usize> {
+    numbers
+        .iter()
+        .map(|(class, number)| ((*class).to_owned(), *number))
+        .collect()
+}
+
+/// The report of a run in which these classes had one case each, and all passed.
+fn passed(classes: &[&str]) -> Result<Vec<Case>, String> {
+    let case = |class: &&str| Case {
+        class: (*class).to_owned(),
+        name: "it works".to_owned(),
+        problem: None,
+    };
+    Ok(classes.iter().map(case).collect())
 }
 
 const BOTH_OK: &str =
@@ -52,7 +70,12 @@ const BOTH_OK: &str =
 fn a_command_that_never_ran_is_unavailable() {
     let record = json!({"exit_code": null, "timed_out": false, "error": "not found"});
     assert_eq!(
-        classify(&command("cargo test"), &record, b"", &expected()),
+        classify(
+            &command("cargo test"),
+            &record,
+            b"",
+            &Expected::Names(&names())
+        ),
         Finding::Unavailable("command_unavailable: cargo test (not found)".to_owned())
     );
 }
@@ -63,14 +86,19 @@ fn a_command_that_was_stopped_is_blocked() {
     record["timed_out"] = json!(true);
     record["escaped_group"] = json!(true);
     assert_eq!(
-        classify(&command("cargo test"), &record, b"", &expected()),
+        classify(
+            &command("cargo test"),
+            &record,
+            b"",
+            &Expected::Names(&names())
+        ),
         Finding::Blocked("timeout: cargo test".to_owned()),
         "the timeout is named first"
     );
     record["timed_out"] = json!(false);
     record["exit_code"] = json!(0);
     assert_eq!(
-        classify(&command("cargo test"), &record, BOTH_OK.as_bytes(), &expected()),
+        classify(&command("cargo test"), &record, BOTH_OK.as_bytes(), &Expected::Names(&names())),
         Finding::Blocked(
             "process_escaped_group: cargo test (output was still held open after the group was killed)"
                 .to_owned()
@@ -94,7 +122,12 @@ fn a_command_that_failed_is_blocked_and_names_the_failing_tests() {
         (ended(None, ""), "command_failed: cargo test (exit none)"),
     ] {
         assert_eq!(
-            classify(&command("cargo test"), &record, b"", &expected()),
+            classify(
+                &command("cargo test"),
+                &record,
+                b"",
+                &Expected::Names(&names())
+            ),
             Finding::Blocked(says.to_owned())
         );
     }
@@ -102,17 +135,17 @@ fn a_command_that_failed_is_blocked_and_names_the_failing_tests() {
 
 #[test]
 fn cargo_test_is_confirmed_only_by_every_protected_test() {
-    let run = |stdout: &str, expected: &[String]| {
+    let run = |stdout: &str, names: &[String]| {
         classify(
             &command("cargo test --offline"),
             &ended(Some(0), ""),
             stdout.as_bytes(),
-            expected,
+            &Expected::Names(names),
         )
     };
-    assert_eq!(run(BOTH_OK, &expected()), Finding::Confirmed);
+    assert_eq!(run(BOTH_OK, &names()), Finding::Confirmed);
     assert_eq!(
-        run("", &expected()),
+        run("", &names()),
         Finding::Blocked(
             "tests_not_confirmed: cargo test --offline exited 0 but did not report these protected tests as ok: add_works, sub_works"
                 .to_owned()
@@ -124,14 +157,81 @@ fn cargo_test_is_confirmed_only_by_every_protected_test() {
     );
 }
 
+/// The names decide, and not the word `cargo` in the command.
 #[test]
-fn another_command_that_exits_0_needs_a_review() {
-    for text in ["cargo fmt --check", "vendor/bin/pest"] {
+fn a_command_that_nobody_can_read_needs_a_review() {
+    for text in [
+        "cargo fmt --check",
+        "vendor/bin/pest --parallel",
+        "cargo test",
+    ] {
         assert_eq!(
-            classify(&command(text), &ended(Some(0), ""), b"", &expected()),
+            classify(
+                &command(text),
+                &ended(Some(0), ""),
+                BOTH_OK.as_bytes(),
+                &Expected::Unreadable
+            ),
             Finding::Review(format!(
-                "test_run_unconfirmed: {text} exited 0; only cargo test output is checked per test so far"
+                "test_run_unconfirmed: {text} exited 0; the verifier reads the result of each test only from cargo test, and from vendor/bin/pest and vendor/bin/phpunit with nothing but paths"
             ))
+        );
+    }
+}
+
+#[test]
+fn a_run_of_php_tests_is_confirmed_by_its_report() {
+    let run = |stdout: &str, numbers: &[(&str, usize)], report| {
+        classify(
+            &command("vendor/bin/pest tests"),
+            &ended(Some(0), ""),
+            stdout.as_bytes(),
+            &Expected::Cases(&classes(numbers), report),
+        )
+    };
+    assert_eq!(
+        run("", &[("A", 1), ("B", 1)], passed(&["B", "A"])),
+        Finding::Confirmed
+    );
+    assert_eq!(
+        run("", &[("A", 1), ("B", 1)], passed(&["A"])),
+        Finding::Blocked(
+            "test_classes_missing: vendor/bin/pest tests exited 0, and its report has no test of B"
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        run("", &[("A", 1)], Err("it is empty".to_owned())),
+        Finding::Blocked(
+            "report_unreadable: vendor/bin/pest tests exited 0, and its report cannot be read: it is empty"
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        run("\nERRORS!\n", &[("A", 1)], passed(&["A"])),
+        Finding::Blocked(
+            "output_says_failed: vendor/bin/pest tests exited 0, and its report has no failure, but its output says that a test failed"
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        run("", &[], passed(&["A"])),
+        Finding::Review("no_protected_tests_identified: vendor/bin/pest tests".to_owned())
+    );
+}
+
+/// A report about passed tests does not help a command that failed.
+#[test]
+fn a_run_of_php_tests_that_failed_is_blocked_before_its_report_is_read() {
+    for report in [passed(&["A"]), Err("it is empty".to_owned())] {
+        assert_eq!(
+            classify(
+                &command("vendor/bin/phpunit tests"),
+                &ended(Some(2), ""),
+                b"",
+                &Expected::Cases(&classes(&[("A", 1)]), report)
+            ),
+            Finding::Blocked("command_failed: vendor/bin/phpunit tests (exit 2)".to_owned())
         );
     }
 }
@@ -147,13 +247,18 @@ fn gate(text: &str) -> VerificationCommand {
 #[test]
 fn a_gate_that_exits_0_never_confirms_a_test() {
     for text in ["cargo fmt --check", "cargo clippy -p test", "cargo test"] {
-        for expected in [&expected()[..], &[]] {
+        for expected in [
+            Expected::Names(&names()),
+            Expected::Names(&[]),
+            Expected::Cases(&classes(&[("A", 1)]), passed(&["A"])),
+            Expected::Unreadable,
+        ] {
             assert_eq!(
                 classify(
                     &gate(text),
                     &ended(Some(0), BOTH_OK),
                     BOTH_OK.as_bytes(),
-                    expected
+                    &expected
                 ),
                 Finding::GatePassed,
                 "{text}"
@@ -177,10 +282,10 @@ fn a_gate_that_does_not_exit_0_says_the_same_as_a_test_command() {
         json!({"exit_code": null, "timed_out": false, "error": "not found"}),
     ] {
         let text = "cargo fmt --check";
-        let found = classify(&gate(text), &record, b"", &expected());
+        let found = classify(&gate(text), &record, b"", &Expected::Names(&names()));
         assert_eq!(
             found,
-            classify(&command(text), &record, b"", &expected()),
+            classify(&command(text), &record, b"", &Expected::Names(&names())),
             "{record}"
         );
         assert!(

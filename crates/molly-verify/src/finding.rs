@@ -1,7 +1,10 @@
 //! What the output of a verification command says about the candidate.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
+use crate::cases::Case;
 use crate::runner::is_cargo_test;
 use crate::{Kind, Outcome, VerificationCommand};
 
@@ -20,13 +23,22 @@ pub(crate) enum Finding {
     Review(String),
 }
 
-/// What the result of one command says about the candidate. `expected` are the names of
-/// the protected tests.
+/// The protected tests that a command has to confirm, and where it says what became of them.
+pub(crate) enum Expected<'a> {
+    /// Nobody can read what became of each test.
+    Unreadable,
+    /// The names of the tests. The output of `cargo test` says what became of each.
+    Names(&'a [String]),
+    /// The number of cases of each class, and the cases in the report of Pest or PHPUnit.
+    Cases(&'a BTreeMap<String, usize>, Result<Vec<Case>, String>),
+}
+
+/// What the result of one command says about the candidate.
 pub(crate) fn classify(
     command: &VerificationCommand,
     record: &Value,
     stdout: &[u8],
-    expected: &[String],
+    expected: &Expected<'_>,
 ) -> Finding {
     let name = command.cmd.join(" ");
 
@@ -68,8 +80,12 @@ fn confirm(
     command: &VerificationCommand,
     name: &str,
     stdout: &[u8],
-    expected: &[String],
+    expected: &Expected<'_>,
 ) -> Finding {
+    let expected = match expected {
+        Expected::Names(names) => *names,
+        Expected::Unreadable | Expected::Cases(..) => &[],
+    };
     // The command exited 0, which is not enough, because `std::process::exit(0)` in the
     // candidate also exits 0.
     if !is_cargo_test(&command.cmd) {
