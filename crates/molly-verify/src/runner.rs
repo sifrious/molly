@@ -35,9 +35,8 @@ pub fn verification_problems(verification: &[VerificationCommand]) -> Vec<String
         .iter()
         .filter(|command| command.kind == Kind::Gate)
         .filter_map(|command| {
-            gate_problem(&command.cmd).map(|problem| {
-                format!("gate_refused: {} ({problem})", command.cmd.join(" "))
-            })
+            gate_problem(&command.cmd)
+                .map(|problem| format!("gate_refused: {} ({problem})", command.cmd.join(" ")))
         })
         .collect()
 }
@@ -63,11 +62,16 @@ fn gate_problem(cmd: &[String]) -> Option<String> {
 fn refused_option(words: &[&str], accepted: &[&str]) -> Option<String> {
     let mut words = words.iter();
     while let Some(word) = words.next() {
-        let Some(option) = accepted.iter().find(|option| option.split(' ').next() == Some(*word)) else {
+        let Some(option) = accepted
+            .iter()
+            .find(|option| option.split(' ').next() == Some(*word))
+        else {
             return Some(format!("{word} is not one of {}", accepted.join(", ")));
         };
         if option.contains(' ') && !words.next().is_some_and(|value| is_value(value)) {
-            return Some(format!("{option} needs a value of letters, digits and _-:,/"));
+            return Some(format!(
+                "{option} needs a value of letters, digits and _-:,/"
+            ));
         }
     }
     None
