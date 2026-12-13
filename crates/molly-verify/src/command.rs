@@ -58,7 +58,8 @@ impl Scrubber {
         }
     }
 
-    fn clean(&self, bytes: &[u8]) -> String {
+    /// The text of these bytes without the directories and the secrets of this machine.
+    pub(crate) fn clean(&self, bytes: &[u8]) -> String {
         let mut text = String::from_utf8_lossy(&self.redactor.text(bytes)).into_owned();
         for (path, label) in &self.pairs {
             text = text.replace(path.as_str(), label);
