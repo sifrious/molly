@@ -131,12 +131,15 @@ fn a_run_makes_its_base_in_its_own_repository_whatever_the_environment_names() {
         for (name, value) in variables {
             run.env.push((name.to_owned(), value.display().to_string()));
         }
-        let (_, summary) = run.once();
+        let (code, summary) = run.once();
         assert_untouched(label, &repo, &before);
         let base = run.state().join("work/trusted-e1");
         assert!(base.join(".git").is_dir(), "{label}: {summary}");
         let commits = git(&base, &["log", "--format=%an %ce %s"]).expect("log");
         assert_eq!(commits, "molly molly@localhost fixture base\n", "{label}");
+        // The verifier reads the base and the protected files from there too.
+        let verdict = summary["verdict"].as_str();
+        assert_eq!((code, verdict), (0, Some("PASS")), "{label}");
         let _ = std::fs::remove_dir_all(&run.root);
     }
     let _ = std::fs::remove_dir_all(&first.root);

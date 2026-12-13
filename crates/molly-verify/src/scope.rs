@@ -2,7 +2,6 @@
 //! in the tree after it is applied.
 
 use std::path::{Component, Path};
-use std::process::Command;
 
 use crate::{Request, Task, git, git_bytes};
 
@@ -343,19 +342,14 @@ pub(crate) fn protected_changes(
         }
 
         checked += 1;
-        let base = Command::new("git")
-            .arg("-C")
-            .arg(request.repo)
-            .args(["show", &format!("{}:{path}", request.frozen_base)])
-            .output();
+        let base = git_bytes(request.repo, &["show", &format!("{}:{path}", request.frozen_base)]);
         let current = std::fs::symlink_metadata(workspace.join(path))
             .ok()
             .filter(|meta| meta.file_type().is_file())
             .and_then(|_| std::fs::read(workspace.join(path)).ok());
 
-        match (base, current) {
-            (Ok(base), Some(current)) if base.status.success() && base.stdout == current => {}
-            _ => blockers.push(format!("protected_changed: {path}")),
+        if !matches!((base, current), (Ok(base), Some(current)) if base == current) {
+            blockers.push(format!("protected_changed: {path}"));
         }
     }
 
