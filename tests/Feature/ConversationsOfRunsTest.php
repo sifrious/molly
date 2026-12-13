@@ -275,6 +275,30 @@ it('lists and saves the conversations of one task only', function (): void {
         ->and(app(ConversationStore::class)->find($unsaved->id))->toBeNull();
 });
 
+it('lists the same conversations for the name of a task as for its ID', function (string $name): void {
+    olderConversation('older', runOf($this->task));
+    $missing = runOf($this->task, 'failed');
+    olderConversation('other', runOf(Task::create(['nickname' => 'another', 'prompt' => 'Other', 'workspace' => base_path(), 'paths' => [], 'test_path' => 'tests/ExampleTest.php', 'status' => 'completed'])));
+
+    $listed = inspected(['--conversations' => true, '--task' => $name]);
+
+    expect(array_column($listed['conversations'], 'id'))->toEqualCanonicalizing(['older', $missing->id])
+        ->and($listed)->toBe(inspected(['--conversations' => true, '--task' => $this->task->id]));
+})->with(['many-runs', ' Many-Runs ']);
+
+it('lists nothing and saves nothing for a task that nobody knows', function (string $reference): void {
+    runOf($this->task);
+
+    expect(inspected(['--conversations' => true, '--task' => $reference]))->toBe(['status' => 'ok', 'path' => app(ConversationStore::class)->root(), 'conversations' => []])
+        ->and(File::isDirectory(app(ConversationStore::class)->root()))->toBeFalse();
+})->with(['no-such-task', '99999999-9999-4999-8999-999999999999']);
+
+it('lists the conversations of a task from another database by its ID', function (): void {
+    app(ConversationStore::class)->put(new Conversation('elsewhere', 'Run for elsewhere', [], ['99999999-9999-4999-8999-999999999999'], [], OLDER_TIME, OLDER_TIME));
+
+    expect(array_column(inspected(['--conversations' => true, '--task' => '99999999-9999-4999-8999-999999999999'])['conversations'], 'id'))->toBe(['elsewhere']);
+});
+
 it('saves nothing when the list is only asked for', function (): void {
     runOf($this->task);
 

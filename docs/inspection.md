@@ -9,7 +9,7 @@ php artisan molly:inspect --conversation=CONVERSATION_ID
 php artisan molly:inspect --conversations
 ```
 
-The first form shows the task, its runs, and the conversation of the latest run. `--run` starts from one run and includes its loop phase, timing, inputs, outputs, verification, receipts, and stop reason. `--conversation` prints the messages of one conversation. `--conversations` lists them all. Add `--json` for scripts.
+The first form shows the task, its runs, and the conversation of the latest run. `--run` starts from one run and includes its loop phase, timing, inputs, outputs, verification, receipts, and stop reason. `--conversation` prints the messages of one conversation. `--conversations` lists them all, and `--conversations --task=ready-check` those of one task. Add `--json` for scripts.
 
 ## Where things live
 
