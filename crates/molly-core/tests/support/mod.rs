@@ -4,6 +4,7 @@
 
 pub mod files;
 pub mod reworded;
+pub mod secrets;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
