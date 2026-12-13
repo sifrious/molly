@@ -130,18 +130,18 @@ it('leaves a seam task all its code attempts before and after its lock', functio
 
 it('uses the full lock boundary but excludes every saved seam check from both budgets', function (): void {
     $task = taskThatAuthorsItsTest();
-    failedRunOf($task);
+    $authoring = failedRunOf($task);
+    $authoring->forceFill(['created_at' => now()->subSeconds(2)])->save();
     $seam = fn (string $status): Run => $task->runs()->create([
         'prompt' => 'Verify a seam.', 'workspace' => $task->workspace, 'status' => $status,
         'report' => ['seam' => ['step_id' => 'implementation'], 'failure_fingerprint' => ['digest' => 'same', 'inputs' => []]],
     ]);
     $anchor = $seam('failed');
-    $anchor->forceFill(['created_at' => now()->addSecond()])->save();
+    $anchor->forceFill(['created_at' => now()->subSecond()])->save();
     // The lock anchor itself is a seam run. Filtering before locating it would charge authoring.
     lockAuthoredTest($task, '<?php // the test', 'missing_behavior');
     expect($task->fresh()->attemptsUsed())->toBe(0)
         ->and($task->fresh()->testLock()['runs_before'])->toBe(2);
-    $this->travel(2)->seconds();
     foreach (['queued', 'running', 'failed', 'stopped', 'completed'] as $status) {
         $seam($status);
     }

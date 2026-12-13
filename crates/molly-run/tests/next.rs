@@ -152,7 +152,10 @@ fn the_patches_and_the_repairs_are_the_limit() {
         let asked = names.iter().filter(|name| name.starts_with("ask")).count();
         let verified = names.iter().filter(|name| name.starts_with("verify")).count();
         assert_eq!(asked, attempts, "{patches} patches and {repairs} repairs");
-        assert_eq!(verified, attempts, "verification is part of an attempt, not another attempt");
+        assert_eq!(
+            verified, attempts,
+            "verification is part of an attempt, not another attempt"
+        );
         assert_eq!(end.attempts, attempts);
         assert_eq!(end.verdict, verdict("FAIL"), "nothing is added to it");
     }

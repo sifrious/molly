@@ -1,6 +1,6 @@
 # Tasks
 
-A task is a saved request: what should change, which Pest test proves it, and which files the agent may edit. A run is one attempt to complete that task. This page covers creating, starting, inspecting, retrying, and stopping tasks from Artisan.
+A task is a saved request: what should change, which Pest test proves it, and which files the agent may edit. A run records either a code-changing attempt or a seam verification request. This page covers creating, starting, inspecting, retrying, and stopping tasks from Artisan.
 
 ## Create a task
 

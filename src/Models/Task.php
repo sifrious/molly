@@ -193,12 +193,14 @@ class Task extends Model
      */
     private function budgetRuns(): Collection
     {
-        $runs = $this->runs()->get(['id', 'status', 'report']);
+        $runs = $this->runs()->get(['id', 'status', 'workspace', 'report']);
 
         return $runs
             ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
             ->reject(function (Run $run): bool {
-                $step = $run->report['seam']['step_id'] ?? null;
+                // Identity comes from the saved report, not read-time redaction.
+                $report = json_decode((string) $run->getRawOriginal('report'), true);
+                $step = $report['seam']['step_id'] ?? null;
 
                 return is_string($step) && $step !== '';
             });
