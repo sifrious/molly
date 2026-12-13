@@ -213,50 +213,14 @@ fn protected_files_that_git_cannot_list_stop_the_verification() {
     assert_eq!(calls(&repository), [""; 0]);
 }
 
-/// The blocker about a program that does not give a list.
-fn not_listed(label: &str, program: &str, timeout_s: u64) -> String {
-    let mut repository = repository(label, &["vendor/bin/pest tests"], program);
-    repository.task.verification[0].timeout_s = timeout_s;
-    let (counts, checks) = prepared(&repository);
-    assert_eq!(checks, [vendor_check()]);
-    let (check, blocker) = counts.expect_err("no list");
-    assert_eq!(check, "protected_tests");
-    blocker
-}
-
-#[test]
-fn a_program_that_does_not_list_its_tests_stops_the_verification() {
-    let needs = "To count the protected tests, vendor/bin/pest has to know --list-tests-xml and --all: PHPUnit 12.5 or later, or Pest 4 or later. The end of its output:";
-    let call = "vendor/bin/pest tests/ATest.php tests/Unit/BTest.php";
-
-    let old =
-        "#!/bin/sh\necho 'PHPUnit 11.5'\necho\necho \"Unknown option in $(pwd)\" >&2\nexit 2\n";
-    assert_eq!(
-        not_listed("php-old", old, 60),
-        format!(
-            "tests_not_listed: command_failed: {call} (exit 2). {needs}\nPHPUnit 11.5\nUnknown option in <verifier scratch>/base"
-        )
-    );
-    assert_eq!(
-        not_listed("php-silent", "#!/bin/sh\n", 60),
-        format!("tests_not_listed: its list cannot be used: it is empty. {needs}\n")
-    );
-    let cut = "#!/bin/sh\nwhile [ \"$1\" != --list-tests-xml ]; do shift; done\necho '<testSuite><tests>' > \"$2\"\n";
-    assert_eq!(
-        not_listed("php-cut", cut, 60),
-        format!("tests_not_listed: its list cannot be used: it ends inside of <tests>. {needs}\n")
-    );
-    assert_eq!(
-        not_listed("php-slow", "#!/bin/sh\nexec sleep 20\n", 0),
-        format!("tests_not_listed: timeout: {call}. {needs}\n")
-    );
-}
-
 #[test]
 fn a_program_that_is_not_installed_stops_the_verification() {
     let repository = repository("php-no-program", &["vendor/bin/pest tests"], LISTS);
     std::fs::remove_file(repository.path().join("vendor/bin/pest")).expect("remove pest");
-    let (_, blocker) = prepared(&repository).0.expect_err("no program");
+    let (counts, checks) = prepared(&repository);
+    let (check, blocker) = counts.expect_err("no program");
+    assert_eq!(check, "protected_tests");
+    assert_eq!(checks, [vendor_check()]);
     assert!(
         blocker.starts_with("tests_not_listed: command_unavailable: vendor/bin/pest "),
         "{blocker}"
@@ -278,17 +242,6 @@ fn each_program_gives_a_list_of_its_own() {
         blocker.contains("vendor/bin/phpunit has to know"),
         "{blocker}"
     );
-}
-
-/// The blocker stays short, also when the program prints a lot.
-#[test]
-fn only_the_end_of_a_long_output_is_in_the_blocker() {
-    let program =
-        "#!/bin/sh\ni=0\nwhile [ $i -lt 50 ]; do i=$((i+1)); echo \"line $i\"; done\nexit 1\n";
-    let blocker = not_listed("php-long", program, 60);
-    let lines: Vec<&str> = blocker.lines().skip(1).collect();
-    assert_eq!(lines.len(), 12, "{blocker}");
-    assert_eq!((lines[0], lines[11]), ("line 39", "line 50"));
 }
 
 #[test]

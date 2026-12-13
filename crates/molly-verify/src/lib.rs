@@ -23,6 +23,8 @@ mod command;
 #[cfg(test)]
 mod commands;
 mod finding;
+#[cfg(test)]
+mod listing;
 mod outcome;
 mod packages;
 #[cfg(test)]
