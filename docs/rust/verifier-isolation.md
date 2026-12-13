@@ -2,7 +2,7 @@
 
 > For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). The open work for real OS isolation is MME-7375.
 
-Every verdict says `isolation: limited`. On every OS, the verifier runs the task's commands (for example `cargo test --offline`) without an OS sandbox. A `PASS` means the checks below held and the protected tests ran and passed. It does not mean that the candidate code was contained.
+Every verdict says `isolation: limited`. On every OS, the verifier runs the task's commands (for example `cargo test --offline` or `vendor/bin/pest tests/Unit`) without an OS sandbox. A `PASS` means the checks below held and the protected tests ran and passed. It does not mean that the candidate code was contained.
 
 ## What the verifier enforces
 
@@ -10,13 +10,13 @@ Nothing runs until all of these hold:
 
 1. The diff is not empty, and its base equals the frozen base.
 2. The patch text has no symlink, gitlink, directory or unreadable mode line. Modes are parsed as octal, so `0120000` counts as a symlink. Binary patches are refused.
-3. `git apply --numstat -z` reports only authorized paths. "Authorized" excludes path escapes, protected paths and build-control files: `build.rs`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml` (also with a dot in front), anything under `.cargo/` or `.git*`, `.gitattributes`, `.gitmodules`, and other manifests. Build-control files are refused even when the task authorizes them. This reads git's view of the patch, so headerless or mixed-format sections are covered.
+3. `git apply --numstat -z` reports only authorized paths. "Authorized" excludes path escapes, protected paths and build-control files: `build.rs`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml` (also with a dot in front), anything under `.cargo/` or `.git*`, `.gitattributes`, `.gitmodules`, and other manifests. For PHP these are `composer.json`, `composer.lock`, `phpunit.xml` (also with `.dist`), `pint.json`, `tests/Pest.php` and everything in the `vendor/` at the root. Build-control files are refused even when the task authorizes them. This reads git's view of the patch, so headerless or mixed-format sections are covered.
 4. After applying, `git diff --cached --raw --no-renames -z` reports only authorized paths, each with mode 100644 or 100755. A walk of the whole tree finds no symlink and no other non-regular file, and no file that is neither in the base nor authorized. Ignored paths are included.
 5. Every protected file is byte-identical to the base.
 
 While commands run:
 
-* The environment is cleared. Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` pass through, plus `CARGO_TARGET_DIR` (a scratch directory), `CARGO_TERM_COLOR=never` and `CARGO_NET_OFFLINE=true`.
+* The environment is cleared. Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` pass through, plus `CARGO_TARGET_DIR` (a scratch directory), `CARGO_TERM_COLOR=never` and `CARGO_NET_OFFLINE=true`. A program from `vendor/bin/` gets an empty directory as its `HOME`.
 * The Git commands of the verifier itself get the environment without the variables that begin with `GIT_`, so a verification in a Git hook does not reach the repository of the hook. They read no settings from outside the repository and run no hook ([what stays](../operating/molly-first.md#2-export-a-clean-copy-of-the-repository)). They ignore replacements made with `git replace`, so the base is the commit that you name and not another one in its place. The verifier trusts the settings in the repository itself, in its `.git/config`. A filter that is defined there, and that `.gitattributes` names, is a program that Git starts outside the sandbox, and with `core.autocrlf = true` the verdict is `FAIL` with `protected_changed`. A run makes its own repository, so this matters only when you call `molly-core verify` on another one. Look at its `.git/config` first.
 * `molly-core verify` on a repository that another user owns gives `NOT_RUN`, with `workspace_unavailable` and Git's own message about dubious ownership. That message suggests a `safe.directory` setting. It has no effect here, because the verifier does not read your settings. Verify a copy that belongs to you.
 * Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`.
@@ -25,11 +25,60 @@ While commands run:
   * every `test result:` line is `ok`;
   * libtest reports each `#[test]` from the protected files at the frozen base exactly once, as `ok`.
 
-  Other runners get `REVIEW_REQUIRED` until their output is checked per test the same way.
+* A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every protected test as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
+* Any other test command that exits 0 gets `REVIEW_REQUIRED`, because nobody can read what became of each test.
 * A [gate](#gates) passes when it exits 0.
 * The whole output of a command goes through `molly-redaction`, using every secret-named variable in the verifier's environment. Local paths are then replaced: the workspace, the scratch directory, the temp directory and the home directory. Only then is the output cut to its last 4,000 bytes for `stdout_tail` and `stderr_tail`, so half of a secret cannot stay behind. `stdout_sha256` and `stderr_sha256` are the digests of what the command printed.
 
 The model endpoint must be `http://` on a loopback address. Redirects are not followed. The message about a refused endpoint names the flag, `--ollama`, and not the URL, because a URL can hold a password.
+
+## Tests with Pest and PHPUnit
+
+Give the program and the paths of the tests, and nothing else:
+
+```json
+{"cmd": ["vendor/bin/pest", "tests/Unit"], "timeout_s": 300}
+```
+
+The paths are inside the repository. With an option, or with another way to start the program (`php vendor/bin/pest`, `composer test`, `php artisan test`), a run that exits 0 gets `REVIEW_REQUIRED` with `test_run_unconfirmed`. An option can change which tests run and what the report says.
+
+The verifier prepares such a task before anything of the candidate runs:
+
+1. It copies the `vendor/` of the repository into the workspace. Links, `.env` files and `.git` entries stay out, and the check `vendor` in the verdict names each one. A repository without a `vendor/` ends in `NOT_RUN` with `vendor_unavailable`. Run `composer install` there.
+2. It checks out the frozen base a second time, in a directory that the candidate never touches. There it asks the program for the tests in the protected `.php` files, with `--list-tests-xml`. The check `protected_tests` has the answer: the number of tests in each class. Each row of a dataset counts as a test.
+
+Then it runs the commands of the task with `--log-junit`, and compares the report with these numbers. The first line of this table that is true decides:
+
+| Result of a command | Verdict |
+| --- | --- |
+| It exits with anything but 0, runs out of time or leaves a process behind. | `FAIL`, as for every command. When the report says which tests failed, the blocker names them |
+| The report is missing, empty or cut off, or has an element that the verifier does not know. | `FAIL` with `report_unreadable` |
+| A protected class has no test in the report. | `FAIL` with `test_classes_missing` |
+| A protected class has fewer tests than in the frozen base. | `FAIL` with `tests_missing` |
+| A test of a protected class failed, had an error, or was skipped. | `FAIL` with `tests_not_passed`, and the names of the tests |
+| The output says that a test failed, and the report does not. | `FAIL` with `output_says_failed` |
+| A protected class has more tests than in the frozen base. | `REVIEW_REQUIRED` with `more_tests_than_listed` |
+| None of these. | The command is confirmed |
+
+A blocker names ten tests at most, and says how many more there are.
+
+This needs PHPUnit 12.5 or later, or Pest 4 or later. An older version does not know the options for the list. The task then ends in `NOT_RUN` with `tests_not_listed`, and the blocker has the end of what the program printed.
+
+Keep these points in mind when you choose `protected`:
+
+* Protect files that have tests. Pest also takes a helper, a `tests/TestCase.php` or a file with datasets, and finds no test in it. PHPUnit stops at a file without a test class, and the task ends in `NOT_RUN`. With PHPUnit, leave such a file out of `protected` and out of `authorized_files`. Nobody can change it then either.
+* Do not protect a directory with PHP files that do something when they are loaded, such as `tests/Fixtures/**` with scripts. The program loads every protected file to find its tests.
+* When a task authorizes a file in `tests/`, protect every other file that the tests use: `tests/TestCase.php`, helpers and shared datasets.
+* Every PHP command of the task has to run all protected PHP tests, as every `cargo test` has to run all protected Rust tests. Two commands with one half each end in `FAIL` with `test_classes_missing`. Give all paths to one command.
+* A test that is skipped or marked as `todo` never passes. When a protected file has one in the frozen base already, every candidate ends in `FAIL` with `tests_not_passed`. Keep such a test in a file that you do not protect.
+* A dataset that comes from the code under test is not protected. The verifier sees that the number of rows changed, and not that a row has other values. Write the rows into the test file.
+* The program reports a class that is skipped as a whole in `setUpBeforeClass` with no test at all, so the verdict says `test_classes_missing`.
+
+And these when you install the packages:
+
+* `molly-core run` refuses a repository with a `.git` below its root, and a package that Composer installed from source has one. Install with `composer install --prefer-dist`.
+* Composer links a package from a `path` repository into `vendor/`, and a link is not copied. Install with `COMPOSER_MIRROR_PATH_REPOS=1`, so that Composer copies it.
+* Pest reads its plugins from `vendor/pest-plugins.json`. Composer writes this file when `pestphp/pest-plugin` is in `allow-plugins` of `composer.json`. Without it Pest does not know `--ci`, and the task ends in `NOT_RUN`.
 
 ## Gates
 
@@ -57,20 +106,23 @@ The verifier accepts these gates, and these options:
 | Gate | Options | After `--` |
 | --- | --- | --- |
 | `cargo fmt`, always with `--check` | `--all`, `--check`, `-p` or `--package` with a name | nothing, or exactly `--check` |
+| `vendor/bin/pint`, always with `--test` | `--test`, and paths inside the repository | nothing |
 | `cargo clippy` | `--workspace`, `--all-targets`, `--all-features`, `--no-default-features`, `--features` with a list, `--no-deps`, `--offline`, `--locked`, `-p` or `--package` with a name, `-j` with a number | nothing, or exactly `-D warnings` |
 
 Write each word of the command as its own text, so `"-D", "warnings"` and not `"-D warnings"`. The lists are in `crates/molly-verify/src/runner.rs`. Any other option refuses the task, also one that would do no harm, because some look like a check and are none:
 
-* `cargo fmt` without `--check`, `cargo fmt --check -- -- --check` and `cargo clippy --fix` write files. The tests after them would run on code that is not the candidate.
+* `cargo fmt` without `--check`, `cargo fmt --check -- -- --check`, `cargo clippy --fix` and `vendor/bin/pint` without `--test` write files. The tests after them would run on code that is not the candidate.
 * `--version`, `--help`, and `--bins` in a crate without a binary exit 0 and check nothing.
 * `-D` with the name of any other lint is refused, because clippy only warns about a name it does not know. With a typo such as `-D warning` it exits 0 and denies nothing. Deny single lints in `Cargo.toml`, under `[lints]`.
+* `vendor/bin/pint --preset empty` passes every code, and so does `--config` with a file that names this preset. Pint takes its rules from the `pint.json` of the frozen base.
 * `--config` sets an option of Cargo or rustfmt from the task. `disable_all_formatting=true` makes every code pass. Put settings into the repository. The verifier takes them from the frozen base, and a candidate cannot change them. For the same reason `-A`, `-W` and `--cap-lints` are not accepted. Allow a lint in `Cargo.toml` too.
 * `cargo +nightly` picks a toolchain. The gates use the toolchain that the tests use: the one in `rust-toolchain.toml`, which a candidate cannot change, or the one in `RUSTUP_TOOLCHAIN`.
 
 Keep these limits in mind:
 
-* A candidate can write `#![allow(clippy::all)]` or `#[rustfmt::skip]` into its own file, and then the gate exits 0. Look for both when you read the diff.
+* A candidate can write `#![allow(clippy::all)]`, `#[rustfmt::skip]` or, for Pint, `// @php-cs-fixer-ignore array_syntax` into its own file, and then the gate exits 0. Look for them when you read the diff.
 * Without `-D warnings`, `cargo clippy` exits 0 when it has warnings, unless the repository denies them. Without `--workspace` it looks at the package in the root only, and with `-p` and the name of a dependency at none of your files.
+* `vendor/bin/pint --test` exits 0 for a directory without PHP files and for a file that is no PHP. Name the PHP files that the task changes.
 * A gate sees the files as the commands before it left them, and a test can write files. Put the gates first.
 * rustfmt reads the settings in your home directory when the repository has none.
 * A gate whose tool is not installed gives `FAIL`, because `cargo` itself runs and exits with an error. The output in the verdict names the missing command.
@@ -83,6 +135,9 @@ The commands run as the invoking user. Code in an authorized file is compiled an
 * Use the network. `CARGO_NET_OFFLINE` only stops cargo itself.
 * Start processes that leave the process group, for example with `setsid` or a double fork, and outlive the timeout. The pipe check catches the ones that keep output open, but not ones that close it.
 * Forge libtest output from inside the test process, by writing fake `test … ok` lines to stdout and exiting 0. Per-test confirmation stops the plain `exit(0)` route. It cannot stop code that imitates the harness on purpose.
+* Forge the report of Pest or PHPUnit in the same way. The path of the report is in the arguments of the process, and the code under test can write to it and then replace the process with `pcntl_exec`.
+* Change how Pest and PHPUnit judge a test. The code under test runs in their process, so it can define a class of PHPUnit before PHPUnit loads its own, and then every assertion passes. Look for `eval`, and for a namespace that is not one of the project, when you read the diff.
+* Change the files in the workspace while a command runs, also `vendor/` and the tests. The list of the protected tests is safe from this, because it is made before. The commands after it see the changed files.
 * Read secrets that live outside the environment, in files the user can read, and print them. Redaction only knows environment values. `molly-core run` leaves the `.env` files out of its copy of the repository, but a command can still read the original by its path.
 
 Linux gets the same treatment. No seccomp, namespace or container isolation is applied there either. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
