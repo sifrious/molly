@@ -46,8 +46,8 @@ use std::path::{Path, PathBuf};
 
 use durable::LeaseError;
 use journal::JournalWriteError;
+use molly_verify::{VerificationCommand, verification_problems};
 use serde::Deserialize;
-use serde_json::Value;
 
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
@@ -69,7 +69,7 @@ pub struct Task {
     pub acceptance: Vec<String>,
     pub authorized_files: Vec<String>,
     pub protected: Vec<String>,
-    pub verification: Vec<Value>,
+    pub verification: Vec<VerificationCommand>,
 }
 
 /// Where the run gets things it does not own.
@@ -168,6 +168,15 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
         return Err(RunError::Task(
             "A task needs authorized_files and at least one verification command.".to_owned(),
         ));
+    }
+
+    let problems = verification_problems(&task.verification);
+    if !problems.is_empty() {
+        return Err(RunError::Task(format!(
+            "{}: {}",
+            path.display(),
+            problems.join("; ")
+        )));
     }
 
     if let Some(file) = task.authorized_files.iter().find(|file| {

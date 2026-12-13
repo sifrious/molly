@@ -1,0 +1,145 @@
+//! What `load_task` refuses. A task that the verifier would refuse is refused here already,
+//! before a model works on it for nothing.
+
+use std::path::{Path, PathBuf};
+
+use molly_run::{Options, RunError, load_task, run};
+use molly_verify::{Kind, scratch_dir, verification_problems};
+use serde_json::{Value, json};
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/m1")
+}
+
+/// A directory with the fixture task in it, changed to have this verification list.
+struct Written(PathBuf);
+
+impl Written {
+    fn new(label: &str, verification: &Value) -> Self {
+        let dir = scratch_dir(&format!("task-{label}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let text = std::fs::read(fixture().join("task.json")).expect("task.json");
+        let mut task: Value = serde_json::from_slice(&text).expect("json");
+        task["verification"] = verification.clone();
+        std::fs::write(dir.join("task.json"), task.to_string()).expect("write");
+        Self(dir)
+    }
+
+    fn path(&self) -> PathBuf {
+        self.0.join("task.json")
+    }
+
+    /// The message of the error, without the path of the file that begins it.
+    fn refused(&self) -> String {
+        let error = match load_task(&self.path()) {
+            Err(RunError::Task(message)) => message,
+            other => panic!("{other:?}"),
+        };
+        let path = format!("{}: ", self.path().display());
+        error.strip_prefix(&path).expect(&error).to_owned()
+    }
+}
+
+impl Drop for Written {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn test() -> Value {
+    json!({"cmd": ["cargo", "test", "--offline"], "timeout_s": 180})
+}
+
+fn gate(text: &str) -> Value {
+    let cmd: Vec<&str> = text.split(' ').collect();
+    json!({"cmd": cmd, "timeout_s": 180, "kind": "gate"})
+}
+
+#[test]
+fn a_task_with_tests_and_known_gates_is_loaded() {
+    let list = json!([
+        gate("cargo fmt --all --check"),
+        test(),
+        gate("cargo clippy -- -D warnings")
+    ]);
+    let (task, _) = load_task(&Written::new("gates", &list).path()).expect("task");
+    let kinds: Vec<Kind> = task.verification.iter().map(|entry| entry.kind).collect();
+    assert_eq!(kinds, [Kind::Gate, Kind::Test, Kind::Gate]);
+    assert_eq!(task.verification[1].cmd, ["cargo", "test", "--offline"]);
+    assert_eq!(task.verification[1].timeout_s, 180);
+}
+
+/// Its verdict is REVIEW_REQUIRED at best, which the verifier says and not the loader.
+#[test]
+fn a_task_with_only_gates_is_loaded() {
+    let list = json!([gate("cargo fmt --check")]);
+    assert!(load_task(&Written::new("only-gates", &list).path()).is_ok());
+}
+
+/// The text is the one of the verifier, so there is one rule.
+#[test]
+fn a_wrong_gate_refuses_the_task_with_every_reason() {
+    let gates = json!([gate("cargo fmt"), gate("cargo clippy --fix")]);
+    let problems = verification_problems(&serde_json::from_value::<Vec<_>>(gates).expect("list"));
+    assert_eq!(problems.len(), 2);
+    let list = json!([test(), gate("cargo fmt"), gate("cargo clippy --fix")]);
+    assert_eq!(Written::new("wrong", &list).refused(), problems.join("; "));
+}
+
+/// The verifier cannot read such an entry. Without this check that came out only after the
+/// model had worked.
+#[test]
+fn an_entry_that_is_no_command_refuses_the_task() {
+    for (entry, says) in [
+        (json!("cargo test"), "expected struct VerificationCommand"),
+        (json!({"timeout_s": 1}), "missing field `cmd`"),
+        (json!({"cmd": ["cargo"]}), "missing field `timeout_s`"),
+        (json!({"cmd": "cargo test", "timeout_s": 1}), "a sequence"),
+        (json!({"cmd": ["cargo"], "timeout_s": -1}), "expected u64"),
+        (
+            json!({"cmd": ["cargo"], "timeout_s": 1, "kind": "gates"}),
+            "unknown variant `gates`",
+        ),
+        (
+            json!({"cmd": ["cargo"], "timeout_s": 1, "type": "gate"}),
+            "unknown field `type`",
+        ),
+    ] {
+        let message = Written::new("entry", &json!([test(), entry])).refused();
+        assert!(message.contains(says), "{entry}: {message}");
+    }
+}
+
+/// Port 1 answers nobody, so a run that asked the model would end in `NOT_RUN` and leave a
+/// state directory.
+#[test]
+fn a_run_with_a_wrong_gate_ends_before_it_starts() {
+    let written = Written::new("run", &json!([test(), gate("cargo test")]));
+    let state_root = written.0.join("state");
+    let result = run(&Options {
+        task: written.path(),
+        workflow: fixture().join("workflow.yaml"),
+        evidence_root: written.0.join("evidence"),
+        verifier: PathBuf::from("no-verifier"),
+        ollama_url: "http://127.0.0.1:1".to_owned(),
+        state_root: state_root.clone(),
+        run_id: None,
+        lease_ttl_ms: 60_000,
+        tracker: None,
+    });
+    let error = result.expect_err("refused").to_string();
+    assert!(error.contains("gate_refused: cargo test ("), "{error}");
+    assert!(!state_root.exists());
+}
+
+#[test]
+fn the_tasks_of_the_fixtures_are_loaded() {
+    for name in ["task.json", "words-task.json", "locked-task.json"] {
+        let (task, _) = load_task(&fixture().join(name)).expect(name);
+        assert!(
+            task.verification
+                .iter()
+                .all(|entry| entry.kind == Kind::Test)
+        );
+    }
+}
