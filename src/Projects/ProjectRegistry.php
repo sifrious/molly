@@ -68,6 +68,12 @@ final class ProjectRegistry
         return $identity;
     }
 
+    /** The checkout ID that checkoutIdentity() saved for this path, or null. Nothing is created. */
+    public function savedCheckoutId(string $path): ?string
+    {
+        return $this->readIdentity($this->identityFile($this->normalizePath($path)))['checkout_id'] ?? null;
+    }
+
     public function readProject(string $path): ?MollyProject
     {
         $file = $this->projectFile($path);
