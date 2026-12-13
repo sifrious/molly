@@ -16,6 +16,7 @@ use crate::view;
 
 /// The files of the bundle by their path inside it, `bundle.sha256` last. `wall_ms` is how
 /// long this process worked on the run, and `at_ms` is when it concluded.
+/// Every file goes through `redactor` before its digest is made.
 #[must_use]
 pub fn bundle(
     plan: &Plan,
@@ -23,58 +24,99 @@ pub fn bundle(
     conclusion: &Conclusion,
     wall_ms: u64,
     at_ms: u64,
-    _redactor: &Redactor,
+    redactor: &Redactor,
 ) -> Vec<(String, Vec<u8>)> {
     let requests = attempts(plan, entries);
     let summary = summary(&requests, conclusion, wall_ms);
     let pack = pack(plan);
 
-    let mut files = vec![
-        file("task.json", plan.inputs.task_file.clone()),
-        file("workflow.yaml", plan.inputs.workflow_file.clone()),
-        file("pack.json", document(&pack)),
-        file("model-requests.jsonl", lines(&requests)),
+    let mut files: Vec<(String, Content)> = vec![
+        file("task.json", Content::Given(plan.inputs.task_file.clone())),
+        file("workflow.yaml", Content::Given(plan.inputs.workflow_file.clone())),
+        file("pack.json", Content::Document(pack.clone())),
+        file("model-requests.jsonl", Content::Lines(requests.clone())),
     ];
     if !conclusion.diff.is_empty() {
-        files.push(file("candidate.diff", conclusion.diff.as_bytes().to_vec()));
+        files.push(file("candidate.diff", Content::Given(conclusion.diff.as_bytes().to_vec())));
     }
     files.extend(verifications(entries));
     files.extend([
-        file("verdict.json", document(&conclusion.verdict)),
+        file("verdict.json", Content::Document(conclusion.verdict.clone())),
         file(
             "accounting.json",
-            document(&accounting(&requests, &summary, plan.epoch)),
+            Content::Document(accounting(&requests, &summary, plan.epoch)),
         ),
         file(
             "events.jsonl",
-            lines(&timeline(plan, entries, &pack, &summary, at_ms)),
+            Content::Lines(timeline(plan, entries, &pack, &summary, at_ms)),
         ),
         file(
             "run-state.json",
-            document(&view::run_state(&plan.run_id, entries)),
+            Content::Document(view::run_state(&plan.run_id, entries)),
         ),
     ]);
-    files.push(file("bundle.sha256", manifest(&files)));
+    let mut files: Vec<(String, Vec<u8>)> = files
+        .into_iter()
+        .map(|(path, content)| (path, content.bytes(redactor)))
+        .collect();
+    files.push(("bundle.sha256".to_string(), manifest(&files)));
     files
 }
 
-/// A file of the bundle: its path inside it, and its bytes.
-fn file(path: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
-    (path.to_string(), bytes)
+/// What a file holds before it is written. Only `Content::bytes` makes the bytes of a file,
+/// and it leaves the secrets out, so a file cannot get past the redactor.
+enum Content {
+    /// One JSON value for a person to read.
+    Document(Value),
+    /// JSON values, each on a line of its own.
+    Lines(Vec<Value>),
+    /// Bytes that were written somewhere else: the task, the workflow and the diffs.
+    Given(Vec<u8>),
+}
+
+impl Content {
+    fn bytes(&self, redactor: &Redactor) -> Vec<u8> {
+        match self {
+            Content::Document(value) => document(redactor, value),
+            Content::Lines(values) => lines(redactor, values),
+            Content::Given(bytes) => given(redactor, bytes),
+        }
+    }
+}
+
+/// A file of the bundle: its path inside it, and its content before it is written.
+fn file(path: &str, content: Content) -> (String, Content) {
+    (path.to_string(), content)
 }
 
 /// A JSON document as a person reads it, without a newline at the end.
-fn document(value: &Value) -> Vec<u8> {
-    serde_json::to_vec_pretty(value).unwrap_or_default()
+pub(crate) fn document(redactor: &Redactor, value: &Value) -> Vec<u8> {
+    serde_json::to_vec_pretty(&redactor.value(value)).unwrap_or_default()
 }
 
 /// Each value on a line of its own.
-fn lines(values: &[Value]) -> Vec<u8> {
+fn lines(redactor: &Redactor, values: &[Value]) -> Vec<u8> {
     let mut out = String::new();
     for value in values {
-        let _ = writeln!(out, "{value}");
+        let _ = writeln!(out, "{}", redactor.value(value));
     }
     out.into_bytes()
+}
+
+/// Bytes that were written somewhere else, cleaned of secrets.
+fn given(redactor: &Redactor, bytes: &[u8]) -> Vec<u8> {
+    let cleaned = redactor.text(bytes);
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(value) => {
+            let redacted = redactor.value(&value);
+            if cleaned == bytes && redacted == value {
+                bytes.to_vec()
+            } else {
+                document(redactor, &value)
+            }
+        }
+        Err(_) => cleaned,
+    }
 }
 
 /// What the model got to see, by path and digest, and what the limit left out.
@@ -97,16 +139,16 @@ fn pack(plan: &Plan) -> Value {
 }
 
 /// Every verified diff with its verdict.
-fn verifications(entries: &[Value]) -> Vec<(String, Vec<u8>)> {
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+fn verifications(entries: &[Value]) -> Vec<(String, Content)> {
+    let mut files: Vec<(String, Content)> = Vec::new();
     for (name, receipt) in view::receipts(entries) {
         if name.starts_with("verify-") {
             let attempt = receipt["attempt"].as_u64().unwrap_or(0);
             let diff_path = format!("verify/attempt-{attempt}/candidate.diff");
             let diff = receipt["diff"].as_str().unwrap_or("").as_bytes().to_vec();
-            files.push((diff_path, diff));
+            files.push((diff_path, Content::Given(diff)));
             let verdict_path = format!("verify/attempt-{attempt}/verdict.json");
-            files.push((verdict_path, document(&receipt["verdict"])));
+            files.push((verdict_path, Content::Document(receipt["verdict"].clone())));
         }
     }
     files
