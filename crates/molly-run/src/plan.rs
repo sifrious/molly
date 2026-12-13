@@ -24,6 +24,6 @@ pub struct Plan {
     pub base: String,
     /// The files that the model gets to see.
     pub pack: Vec<PackItem>,
-    /// The files that did not fit, for the evidence.
+    /// The files that the model does not get, each with the reason.
     pub dropped: Vec<Value>,
 }

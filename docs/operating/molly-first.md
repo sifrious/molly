@@ -13,7 +13,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Target repository | A plain directory without a `.git` entry. The loop copies it (skipping `target/` and files named `.env`, refusing symlinks), runs `git init`, and commits it as the frozen base. It refuses a clone and a linked worktree ([how to make a copy of one](#2-export-a-clean-copy-of-the-repository)). |
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
-| Edits | One file: the model returns the complete new contents of `authorized_files[0]`. No multi-file changes, no bounded edits yet (MME-9364). |
+| Edits | One file: the model returns the complete new contents of `authorized_files[0]`, which can be a file that does not exist yet. No multi-file changes, no bounded edits yet (MME-9364). |
 | Context | The authorized file, then the protected test files, then the other files below a `tests/` directory, at any depth, that mention a task symbol. A file goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). Any other command (Pest, PHPUnit, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
@@ -105,6 +105,8 @@ Write the paths in `authorized_files` and `protected` from the top of the reposi
 
 Earlier versions read such a file into the prompt and wrote the reply of the model over it.
 
+This check is about the files that Molly reads and writes for the model. A command in `verification` runs without an OS sandbox (MME-7375), so the code of the candidate can still write wherever your user can ([what the verifier does not stop](../rust/verifier-isolation.md#what-it-does-not-stop)).
+
 ### What the model sees
 
 The model gets the text of the task and the files of `pack.json`, in this order:
@@ -113,12 +115,23 @@ The model gets the text of the task and the files of `pack.json`, in this order:
 2. The protected test files: each `.rs` or `.php` file that an entry of `protected` matches, and that is below a `tests/` directory or is itself named `tests.rs`. They do not have to mention a task symbol.
 3. Every other file below a `tests/` directory, at any depth, that mentions a task symbol. Protected fixtures and snapshots belong here.
 
-Inside a group the files are sorted by path. A file goes in whole or not at all, and a smaller one after it can still fit. `pack.json` says for each file why it was chosen, and its `dropped` list has the ones that did not fit.
+Inside a group the files are sorted by path. A file goes in whole or not at all, and a smaller one after it can still fit. `pack.json` says for each file why it was chosen, and its `dropped` list has the ones that did not fit or are not valid text.
 
-A protected test file that does not fit does not stop the run. The prompt names it, so that the model knows about tests it does not see:
+The model rewrites the whole authorized file, so it has to see all of it. When it cannot, the run ends in `NOT_RUN` before the model is loaded, with exit code 3 and the reason in `verdict.json`:
 
 ```text
-These protected test files did not fit here, so you do not see them: `crates/molly-run/tests/workflow.rs`. They run on your code too.
+authorized_file_not_shown: crates/molly-run/src/lib.rs (over max_context_tokens: 12232 of 4096 tokens)
+authorized_file_not_shown: src/names.rs (not valid text)
+```
+
+For the first one, raise `max_context_tokens` in your copy of the workflow, or split the file. The shipped workflow has 4,096 tokens, and 68 of the 1,017 `.rs` and `.php` files of this repository are larger than that. Earlier versions asked the model all the same, and a run could end in `PASS` with a patch that removed everything the tests did not cover.
+
+An authorized file that does not exist yet is an empty file in the prompt. The patch creates it, with its directory.
+
+A protected test file that the model does not get does not stop the run. The prompt names it, so that the model knows about tests it does not see:
+
+```text
+These protected test files are not shown here: `crates/molly-run/tests/workflow.rs`. They run on your code too.
 ```
 
 Describe such a test in the task, or raise `max_context_tokens`. Earlier versions looked only in the top-level `tests/` directory, so a task for a workspace had to repeat its tests in the description. That is no longer needed.
