@@ -37,6 +37,10 @@ fn the_known_gates_are_accepted() {
         "cargo clippy -p molly-run --package molly-verify --no-deps -- -D warnings",
         "cargo clippy --all-features -- -D warnings",
         "cargo clippy --no-default-features --features a_b,dep/c -- -D warnings",
+        "vendor/bin/pint --test",
+        "vendor/bin/pint --test src/Calc.php",
+        "vendor/bin/pint --test src tests/Unit/a b.php",
+        "vendor/bin/pint src/Calc.php --test",
     ] {
         assert_eq!(refused(gate), Vec::<String>::new(), "{gate}");
     }
@@ -54,7 +58,19 @@ fn a_gate_that_writes_files_is_refused() {
             )]
         );
     }
+    for gate in ["vendor/bin/pint", "vendor/bin/pint src/Calc.php"] {
+        assert_eq!(
+            refused(gate),
+            [format!(
+                "gate_refused: {gate} (vendor/bin/pint without --test writes files)"
+            )]
+        );
+    }
     for gate in [
+        "vendor/bin/pint --repair",
+        "vendor/bin/pint --test --repair",
+        "vendor/bin/pint --test --output-to-file=src/Calc.php",
+        "vendor/bin/pint --test --cache-file src/Calc.php",
         "cargo fmt --check -- -- --check",
         "cargo fmt -- -- --check",
         "cargo fmt --check -- --emit files",
@@ -96,6 +112,20 @@ fn a_gate_that_checks_nothing_is_refused() {
         "cargo clippy -- -D nosuchlint",
         "cargo clippy -- -D clippy::nosuch",
         "cargo clippy -- -D /",
+        "vendor/bin/pint --test --version",
+        "vendor/bin/pint --test -V",
+        "vendor/bin/pint --test --help",
+        "vendor/bin/pint --test --dirty",
+        "vendor/bin/pint --test --diff=main",
+        "vendor/bin/pint --test --preset empty",
+        "vendor/bin/pint --test --preset=empty",
+        "vendor/bin/pint --test --config src/pint.json",
+        "vendor/bin/pint --test --no-config",
+        "vendor/bin/pint --test --silent",
+        "vendor/bin/pint --test ../other",
+        "vendor/bin/pint --test src/../../other",
+        "vendor/bin/pint --test /tmp",
+        "vendor/bin/pint --test ",
     ] {
         assert_eq!(refused(gate).len(), 1, "{gate}");
     }
@@ -124,13 +154,19 @@ fn any_other_command_is_no_gate() {
         "env cargo fmt --check",
         "sh -c cargo fmt --check",
         "true",
-        "vendor/bin/pint --test",
+        "pint --test",
+        "./vendor/bin/pint --test",
+        "/app/vendor/bin/pint --test",
+        "tools/vendor/bin/pint --test",
+        "php vendor/bin/pint --test",
+        "vendor/bin/../bin/pint --test",
         "vendor/bin/pest",
+        "vendor/bin/phpunit tests/Unit",
     ] {
         assert_eq!(
             refused(gate),
             [format!(
-                "gate_refused: {gate} (a gate begins with the words cargo fmt or cargo clippy)"
+                "gate_refused: {gate} (a gate begins with the words cargo fmt, cargo clippy or vendor/bin/pint)"
             )]
         );
     }
@@ -149,6 +185,22 @@ fn a_refused_word_is_named_with_the_words_that_are_accepted() {
         (
             "cargo clippy --fix",
             "--fix is not one of --workspace, --all-targets, --all-features, --no-default-features, --features <list>, --no-deps, --offline, --locked, -p <package>, --package <package>, -j <number>",
+        ),
+        (
+            "vendor/bin/pint --bail src",
+            "--bail is not one of --test, <path>",
+        ),
+        (
+            "vendor/bin/pint --test ../other",
+            "../other is not one of --test, <path>",
+        ),
+        (
+            "cargo fmt --check src/lib.rs",
+            "src/lib.rs is not one of --all, --check, -p <package>, --package <package>",
+        ),
+        (
+            "vendor/bin/pint --test -- src",
+            "nothing is accepted after --",
         ),
         (
             "cargo clippy --workspace -D warnings",
@@ -299,4 +351,142 @@ fn cargo_test_is_known_by_its_program_and_the_word_test() {
         assert!(!is_cargo_test(&words(text)), "{text}");
     }
     assert!(!is_cargo_test(&[]));
+}
+
+const PEST: TestRunner = TestRunner::Php(Php::Pest);
+const PHP_UNIT: TestRunner = TestRunner::Php(Php::PhpUnit);
+
+#[test]
+fn a_test_runner_is_known_by_its_program_with_nothing_but_paths() {
+    for (text, runner) in [
+        ("cargo test", TestRunner::Cargo),
+        (
+            "cargo test --offline -- --test-threads=1",
+            TestRunner::Cargo,
+        ),
+        ("/usr/local/bin/cargo +nightly test", TestRunner::Cargo),
+        ("vendor/bin/pest", PEST),
+        ("vendor/bin/pest tests/Unit/CalcTest.php", PEST),
+        ("vendor/bin/pest tests/Unit tests/Feature/A.php", PEST),
+        ("vendor/bin/phpunit", PHP_UNIT),
+        ("vendor/bin/phpunit tests/Unit/CalcTest.php", PHP_UNIT),
+    ] {
+        assert_eq!(test_runner(&words(text)), Some(runner), "{text}");
+    }
+}
+
+/// With each of these words the program can run other tests, or say something else about them.
+/// Nobody confirms such a run, so it needs a review as before.
+#[test]
+fn a_command_that_can_say_something_else_has_no_test_runner() {
+    for program in ["vendor/bin/pest", "vendor/bin/phpunit"] {
+        for word in [
+            "--log-junit",
+            "--log-junit=report.xml",
+            "--parallel",
+            "-p",
+            "--filter",
+            "--filter=adds",
+            "--group=fast",
+            "--exclude-group=slow",
+            "--testsuite=Unit",
+            "--configuration",
+            "-c",
+            "--no-configuration",
+            "--bootstrap",
+            "--list-tests",
+            "--colors=never",
+            "--ci",
+            "--all",
+            "--compact",
+            "--bail",
+            "--",
+            "-",
+            "",
+            "/tmp/OtherTest.php",
+            "../OtherTest.php",
+            "tests/../../OtherTest.php",
+            "./tests/Unit",
+            ".",
+        ] {
+            let cmd = [program, "tests/Unit/CalcTest.php", word].map(str::to_owned);
+            assert_eq!(test_runner(&cmd), None, "{cmd:?}");
+            let cmd = [program, word, "tests/Unit/CalcTest.php"].map(str::to_owned);
+            assert_eq!(test_runner(&cmd), None, "{cmd:?}");
+        }
+    }
+    for text in [
+        "pest",
+        "phpunit",
+        "./vendor/bin/pest",
+        "/app/vendor/bin/pest",
+        "vendor/pestphp/pest/bin/pest",
+        "vendor/bin/paratest",
+        "vendor/bin/pint --test",
+        "php vendor/bin/pest",
+        "php -d memory_limit=-1 vendor/bin/pest",
+        "composer test",
+        "composer exec pest",
+        "php artisan test",
+        "sh -c vendor/bin/pest",
+        "env vendor/bin/pest",
+        "vendor/bin/Pest",
+        "cargo fmt --check",
+        "cargo",
+        "",
+    ] {
+        assert_eq!(test_runner(&words(text)), None, "{text}");
+    }
+    assert_eq!(test_runner(&[]), None);
+}
+
+/// The folder has to be there for every program in it, also when nobody can confirm the run.
+#[test]
+fn a_program_from_vendor_needs_vendor() {
+    for text in [
+        "vendor/bin/pest",
+        "vendor/bin/pest --parallel",
+        "vendor/bin/phpunit tests",
+        "vendor/bin/pint --test",
+        "vendor/bin/phpstan",
+    ] {
+        assert!(needs_vendor(&words(text)), "{text}");
+    }
+    for text in [
+        "",
+        "cargo test",
+        "php vendor/bin/pest",
+        "composer test",
+        "/app/vendor/bin/pest",
+        "vendor/binary",
+        "tools/vendor/bin/pest",
+    ] {
+        assert!(!needs_vendor(&words(text)), "{text}");
+    }
+    assert!(!needs_vendor(&[]));
+}
+
+/// The list has every test of the files: `--all` leaves the groups of `phpunit.xml` out of
+/// account, and `--ci` does the same for `->only()`. The run gets neither, so a test that the
+/// project leaves out is missing in its report.
+#[test]
+fn the_list_is_asked_for_every_test() {
+    assert_eq!(
+        list_options(Php::Pest, "/tmp/a b/list.xml"),
+        [
+            "--all",
+            "--ci",
+            "--colors=never",
+            "--list-tests-xml",
+            "/tmp/a b/list.xml"
+        ]
+    );
+    assert_eq!(
+        list_options(Php::PhpUnit, "list.xml"),
+        ["--all", "--colors=never", "--list-tests-xml", "list.xml"]
+    );
+    assert_eq!(
+        report_options("/tmp/a b/report.xml"),
+        ["--colors=never", "--log-junit", "/tmp/a b/report.xml"]
+    );
 }

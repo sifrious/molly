@@ -90,6 +90,40 @@ fn is_value(word: &str) -> bool {
             .all(|letter| letter.is_ascii_alphanumeric() || "_-,/".contains(letter))
 }
 
+/// A program that runs tests, and whose result the verifier can read test by test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TestRunner {
+    Cargo,
+    Php(Php),
+}
+
+/// The test runners of PHP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Php {
+    Pest,
+    PhpUnit,
+}
+
+/// The test runner of a command, or `None` when nobody can read what became of each test.
+pub(crate) fn test_runner(_cmd: &[String]) -> Option<TestRunner> {
+    None
+}
+
+/// Whether a command runs a program from `vendor/`.
+pub(crate) fn needs_vendor(_cmd: &[String]) -> bool {
+    false
+}
+
+/// The options that make a program write the list of its tests to `file` and run none.
+pub(crate) fn list_options(_program: Php, _file: &str) -> Vec<String> {
+    Vec::new()
+}
+
+/// The options that make a program write a report about the tests to `file`.
+pub(crate) fn report_options(_file: &str) -> Vec<String> {
+    Vec::new()
+}
+
 /// Whether a command is `cargo test`, whose output says what became of each test.
 pub(crate) fn is_cargo_test(cmd: &[String]) -> bool {
     cmd.first()
