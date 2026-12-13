@@ -72,7 +72,7 @@ fn the_reason_decides_nothing() {
         (json!({"reason": "a new reason"}), "a new reason"),
         (
             json!({"reason": "a new reason", "tokens": 7}),
-            "a new reason: 7 of 4096 tokens",
+            "a new reason: 7 of 5 tokens",
         ),
         (
             json!({"reason": "over max_context_tokens"}),
@@ -82,7 +82,9 @@ fn the_reason_decides_nothing() {
         let mut entry = entry;
         entry["path"] = json!("src/lib.rs");
         let blocker = format!("authorized_file_not_shown: src/lib.rs ({reason})");
-        assert_eq!(next(&plan(1, entry), &[], None), not_run(&blocker));
+        let mut plan = plan(1, entry);
+        plan.inputs.workflow.retrieval.max_context_tokens = 5;
+        assert_eq!(next(&plan, &[], None), not_run(&blocker));
     }
 }
 
