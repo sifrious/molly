@@ -70,37 +70,33 @@ pub fn verification_problems(verification: &[VerificationCommand]) -> Vec<String
 /// Why a command is no gate, or `None` when it is one.
 fn gate_problem(cmd: &[String]) -> Option<String> {
     let words: Vec<&str> = cmd.iter().map(String::as_str).collect();
-    let gate = match GATES.iter().find(|gate| {
+    let Some((gate, options)) = GATES.iter().find_map(|gate| {
         let program: Vec<&str> = gate.program.split(' ').collect();
-        words.len() >= program.len()
-            && words
-                .iter()
-                .zip(program.iter())
-                .all(|(word, program_word)| *word == *program_word)
-    }) {
-        Some(gate) => gate,
-        None => {
-            return Some(
-                "a gate begins with the words cargo fmt, cargo clippy or vendor/bin/pint"
-                    .to_owned(),
-            );
-        }
+        words
+            .strip_prefix(program.as_slice())
+            .map(|options| (gate, options))
+    }) else {
+        return Some(
+            "a gate begins with the words cargo fmt, cargo clippy or vendor/bin/pint".to_owned(),
+        );
     };
-    let program: Vec<&str> = gate.program.split(' ').collect();
-    let options = &words[program.len()..];
+    option_problem(gate, options)
+}
+
+/// Why a gate with these options is refused, or `None` when it is accepted.
+fn option_problem(gate: &Gate, options: &[&str]) -> Option<String> {
     let mut parts = options.splitn(2, |word| *word == "--");
     let before = parts.next().unwrap_or_default();
     let after = parts.next().unwrap_or_default();
     refused_option(before, gate.options)
         .or_else(|| {
-            if after.is_empty() {
-                None
-            } else if gate.passed_on.is_empty() {
-                Some("nothing is accepted after --".to_owned())
-            } else {
-                (after != gate.passed_on)
-                    .then(|| format!("after -- only {} is accepted", gate.passed_on.join(" ")))
-            }
+            (!after.is_empty() && after != gate.passed_on).then(|| {
+                if gate.passed_on.is_empty() {
+                    "nothing is accepted after --".to_owned()
+                } else {
+                    format!("after -- only {} is accepted", gate.passed_on.join(" "))
+                }
+            })
         })
         .or_else(|| {
             let option = gate.only_checks_with?;
@@ -176,17 +172,12 @@ pub(crate) fn test_runner(cmd: &[String]) -> Option<TestRunner> {
     }
     let mut words = cmd.iter().map(String::as_str);
     let first = words.next()?;
-    let runner = match first {
+    let program = match first {
         "vendor/bin/pest" => Php::Pest,
         "vendor/bin/phpunit" => Php::PhpUnit,
         _ => return None,
     };
-    for word in words {
-        if !is_path(word) {
-            return None;
-        }
-    }
-    Some(TestRunner::Php(runner))
+    words.all(is_path).then_some(TestRunner::Php(program))
 }
 
 /// Whether a command runs a program from `vendor/`.
