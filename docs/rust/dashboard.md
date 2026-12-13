@@ -72,9 +72,10 @@ The folder `<evidence>/<run id>` has to be a real folder too. A linked one is sh
 
 ## Slow clients
 
-Eight threads answer the connections, and the system keeps all others waiting in the order in
-which they came. A client has five seconds to send its whole request, and then five seconds to
-take the whole answer. After that its connection is closed.
+Eight threads answer the connections. The system keeps others waiting in the order in which they
+came, on macOS up to 128 of them, and refuses any more. A client has five seconds to send its
+whole request, and then five seconds to take the whole answer. After that its connection is
+closed.
 
 So eight clients that send nothing stall the dashboard for five seconds. Eight clients that ask
 for a long page and do not take it stall it for five seconds after the page is made. Every
