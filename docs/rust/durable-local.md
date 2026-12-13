@@ -9,6 +9,7 @@ molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> \
 
 - The first call with a run id starts the run.
 - A call with the same id resumes it if a holder was killed. A call after the run concluded replays it: it prints the stored summary and changes nothing.
+- A run that was killed and goes on under a newer version may ask the model again from its first attempt, when that version sends another prompt for the same task. The verdict is then made from the new answers only.
 - Exit codes: 0 for PASS, 1 for FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another live process holds the run (`already_leased`), this process lost its lease (`lease_expired`, `foreign_lease`), or `lease.json` cannot be trusted (`lease_io_error`).
 - Without `--run-id`, the run id is derived from the task id and is always a new directory. A task id with a path separator, a NUL or a leading dot is refused; any other is lowercased and reduced to `a-z`, `0-9` and `-`.
 - A run id (given or derived) is 1 to 100 characters of `a-z`, `0-9` and `-`. The state and evidence directories are made directly under `--state` and `--evidence`, and a symlink is refused.

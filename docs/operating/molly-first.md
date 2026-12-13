@@ -14,7 +14,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
 | Edits | One file: the model returns the complete new contents of `authorized_files[0]`. No multi-file changes, no bounded edits yet (MME-9364). |
-| Context | Lexical: the authorized file, plus files under the repository's top-level `tests/` that mention a task symbol, within `retrieval.max_context_tokens`. Tests in nested crates (`crates/<name>/tests/`) are not picked up. |
+| Context | The authorized file, then the protected test files, then the other files below a `tests/` directory, at any depth, that mention a task symbol. A file goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). Any other command (Pest, PHPUnit, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
 | Refusals | A repository with a `.git` entry at any depth, a task that names a `.env` in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
@@ -27,7 +27,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 Use it when **all** of these hold:
 
 1. The target is Rust and its tests run with `cargo test`.
-2. The change fits in one source file that is not a build-control file, and that file plus the tests you show the model fits in the context budget (roughly 6,000 tokens, or 24 KB).
+2. The change fits in one source file that is not a build-control file, and that file plus the protected test files fits in the context budget (roughly 6,000 tokens, or 24 KB).
 3. The behavior can be stated as a test that fails today. You write that test first.
 4. No new dependency, feature flag or manifest change is needed.
 
@@ -74,7 +74,7 @@ Do not use `git archive` for this repository: `export-ignore` attributes drop `c
 {
   "id": "short-kebab-id",
   "title": "Refuse a zero retrieval budget",
-  "description": "State the behavior precisely, including the exact error text the test checks. If the test is not under the top-level tests/ directory, the model will not see it, so describe it here.",
+  "description": "State the behavior precisely, including the exact error text the test checks. The model sees the protected test files too, so do not copy them here.",
   "repo": "repo",
   "symbols": ["load_workflow"],
   "acceptance": ["cargo test passes for crates/molly-run/tests/workflow.rs", "protected tests are unchanged"],
@@ -94,6 +94,24 @@ To have the formatting and the lints checked in the same run, add gates in front
 A candidate that is right and not formatted then ends in `FAIL`, and the repair gets the difference that `cargo fmt` printed. When a test fails too, the repair gets the output of the tests, and the blockers name both commands. [Gates](../rust/verifier-isolation.md#gates) lists the options that a gate can have.
 
 Keep `protected` to the test files that the verification command actually runs. The verifier requires every `#[test]` in every protected file to be reported `ok`. Protecting a directory of fixture crates that the command does not run turns every correct patch into `FAIL` with `tests_not_confirmed`. Other files are already safe: anything outside `authorized_files` is refused.
+
+### What the model sees
+
+The model gets the text of the task and the files of `pack.json`, in this order:
+
+1. The authorized file.
+2. The protected test files: each `.rs` or `.php` file that an entry of `protected` matches, and that is below a `tests/` directory or is itself named `tests.rs`. They do not have to mention a task symbol.
+3. Every other file below a `tests/` directory, at any depth, that mentions a task symbol. Protected fixtures and snapshots belong here.
+
+Inside a group the files are sorted by path. A file goes in whole or not at all, and a smaller one after it can still fit. `pack.json` says for each file why it was chosen, and its `dropped` list has the ones that did not fit.
+
+A protected test file that does not fit does not stop the run. The prompt names it, so that the model knows about tests it does not see:
+
+```text
+These protected test files did not fit here, so you do not see them: `crates/molly-run/tests/workflow.rs`. They run on your code too.
+```
+
+Describe such a test in the task, or raise `max_context_tokens`. Earlier versions looked only in the top-level `tests/` directory, so a task for a workspace had to repeat its tests in the description. That is no longer needed.
 
 ### Workflow stage ids
 
