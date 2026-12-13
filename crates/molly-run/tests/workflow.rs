@@ -93,7 +93,48 @@ fn the_pack_holds_the_authorized_file_and_its_tests_with_reasons() {
 
     let paths: Vec<&str> = pack.iter().map(|item| item.path.as_str()).collect();
     assert_eq!(paths, ["src/lib.rs", "tests/arith.rs"]);
-    assert!(pack[1].reason.contains("`add`"));
+    assert_eq!(pack[1].reason, "protected test file");
+    assert!(dropped.is_empty());
+}
+
+/// The tests of a crate in a workspace are not in the `tests/` of the repository, and unit tests
+/// are in no `tests/` at all.
+#[test]
+fn the_pack_shows_the_protected_tests_of_a_workspace_first() {
+    let (mut task, _) = load_task(&fixture().join("task.json")).expect("task");
+    let root = molly_verify::scratch_dir("workspace-pack");
+    let (plain, repo) = (root.join("plain"), root.join("repo"));
+    for (path, content) in [
+        ("crates/calc/src/lib.rs", "pub fn add() {}"),
+        ("crates/calc/src/sum/tests.rs", "no symbol"),
+        ("crates/calc/tests/arith.rs", "no symbol"),
+        ("crates/calc/tests/other.rs", "add()"),
+        ("crates/calc/tests/unrelated.rs", "no symbol"),
+        ("tests/a.rs", "add()"),
+    ] {
+        let path = plain.join(path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, content).expect("write");
+    }
+    materialize(&plain, &repo).expect("repo");
+    task.authorized_files = vec!["crates/calc/src/lib.rs".to_owned()];
+    task.protected = ["crates/calc/src/sum/tests.rs", "crates/calc/tests/arith.rs"]
+        .map(str::to_owned)
+        .to_vec();
+    let (pack, dropped) = retrieve(&repo, &task, 4096);
+    let _ = std::fs::remove_dir_all(&root);
+
+    let paths: Vec<&str> = pack.iter().map(|item| item.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "crates/calc/src/lib.rs",
+            "crates/calc/src/sum/tests.rs",
+            "crates/calc/tests/arith.rs",
+            "crates/calc/tests/other.rs",
+            "tests/a.rs",
+        ]
+    );
     assert!(dropped.is_empty());
 }
 

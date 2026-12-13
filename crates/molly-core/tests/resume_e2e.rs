@@ -107,6 +107,11 @@ fn evidence(bundle: &Path) -> BTreeMap<String, String> {
                 }
                 kept
             }
+            // The recorded runs are older than the reason that a protected test file has now.
+            "pack.json" => text.replace(
+                "protected test that references `add`",
+                "protected test file",
+            ),
             _ if name.ends_with("verdict.json") => {
                 let mut verdict: Value = serde_json::from_str(&text).expect("json");
                 steady(&mut verdict);

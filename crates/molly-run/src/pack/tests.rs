@@ -5,7 +5,12 @@ fn task() -> Task {
         "id": "t", "title": "T", "description": "D", "repo": "repo",
         "symbols": ["parse", "render"], "acceptance": [],
         "authorized_files": ["src/lib.rs", "tests/both.rs"],
-        "protected": [], "verification": [],
+        "protected": [
+            "Cargo.toml", "src/contests.rs", "src/guard.rs", "src/parser/tests.rs",
+            "crates/a/tests/golden.tsv", "crates/a/tests/two.rs", "web/**", "tests/both.rs",
+            "tests/p.rs", "tests/q.rs",
+        ],
+        "verification": [],
     });
     serde_json::from_value(task).expect("task")
 }
@@ -21,14 +26,44 @@ fn paths(pack: &[PackItem]) -> Vec<&str> {
     pack.iter().map(|item| item.path.as_str()).collect()
 }
 
+/// What `git ls-files` prints is sorted by path, and each group keeps that order.
 #[test]
-fn only_authorized_files_and_tests_are_read() {
-    let listing =
-        "Cargo.toml\nsrc/lib.rs\nsrc/other.rs\ntests/a.rs\ntests/both.rs\nvendor/tests/b.rs\n";
+fn the_protected_tests_come_after_the_authorized_files_and_before_the_rest() {
+    let listing = "Cargo.toml\n\
+        contests/a.rs\n\
+        crates/a/tests/golden.tsv\n\
+        crates/a/tests/one.rs\n\
+        crates/a/tests/two.rs\n\
+        src/contests.rs\n\
+        src/guard.rs\n\
+        src/lib.rs\n\
+        src/other.rs\n\
+        src/other/tests.rs\n\
+        src/parser/tests.rs\n\
+        tests.rs\n\
+        tests/a.rs\n\
+        tests/both.rs\n\
+        tests/p.rs\n\
+        web/app.php\n\
+        web/tests/deep/b.php\n\
+        web/tests/style.css\n";
     assert_eq!(
         candidates(&task(), listing),
-        ["src/lib.rs", "tests/both.rs", "tests/a.rs"],
-        "the authorized files come first, and none is listed twice"
+        [
+            // the files that the patch may change, as the task lists them
+            "src/lib.rs",
+            "tests/both.rs",
+            // the protected test files
+            "crates/a/tests/two.rs",
+            "src/parser/tests.rs",
+            "tests/p.rs",
+            "web/tests/deep/b.php",
+            // everything else below a tests directory
+            "crates/a/tests/golden.tsv",
+            "crates/a/tests/one.rs",
+            "tests/a.rs",
+            "web/tests/style.css",
+        ]
     );
     assert_eq!(
         candidates(&task(), ""),
@@ -44,9 +79,12 @@ fn each_file_is_chosen_for_a_reason_or_left_out() {
         files(&[
             ("src/lib.rs", "pub fn nothing() {}"),
             ("tests/both.rs", "parse();"),
-            ("tests/a.rs", "render(); parse();"),
-            ("tests/b.rs", "render();"),
-            ("tests/c.rs", "unrelated"),
+            ("src/parser/tests.rs", "no symbol of the task"),
+            ("tests/p.rs", "parse();"),
+            ("crates/a/tests/golden.tsv", "render"),
+            ("crates/a/tests/one.rs", "render(); parse();"),
+            ("tests/a.rs", "unrelated"),
+            ("web/tests/style.css", "unrelated"),
         ]),
         1000,
     );
@@ -55,16 +93,25 @@ fn each_file_is_chosen_for_a_reason_or_left_out() {
         .map(|item| (item.path.as_str(), item.reason.as_str()))
         .collect();
     let authorized = "authorized file: the only file the patch may change";
+    let protected = "protected test file";
     assert_eq!(
         reasons,
         [
             ("src/lib.rs", authorized),
             ("tests/both.rs", authorized),
-            ("tests/a.rs", "protected test that references `parse`"),
-            ("tests/b.rs", "protected test that references `render`"),
+            ("src/parser/tests.rs", protected),
+            ("tests/p.rs", protected),
+            (
+                "crates/a/tests/golden.tsv",
+                "file below tests/ that mentions `render`"
+            ),
+            (
+                "crates/a/tests/one.rs",
+                "file below tests/ that mentions `parse`"
+            ),
         ]
     );
-    assert_eq!(pack[2].content, "render(); parse();");
+    assert_eq!(pack[5].content, "render(); parse();");
     assert!(dropped.is_empty(), "a file without a reason is not dropped");
 }
 
@@ -74,16 +121,21 @@ fn a_file_over_the_budget_is_dropped_and_a_smaller_one_still_fits() {
         &task(),
         files(&[
             ("src/lib.rs", "12345"),
-            ("tests/a.rs", "parse() and more"),
-            ("tests/b.rs", "parse"),
+            ("tests/p.rs", "more than two tokens"),
+            ("tests/q.rs", "1234"),
+            ("tests/a.rs", "parse"),
         ]),
         4,
     );
     // Four bytes are one token, and a part of a token counts as a whole one.
-    assert_eq!(paths(&pack), ["src/lib.rs", "tests/b.rs"]);
+    assert_eq!(paths(&pack), ["src/lib.rs", "tests/q.rs"]);
+    let over = "over max_context_tokens";
     assert_eq!(
         dropped,
-        [json!({"path": "tests/a.rs", "reason": "over max_context_tokens", "tokens": 4})]
+        [
+            json!({"path": "tests/p.rs", "reason": over, "tokens": 5}),
+            json!({"path": "tests/a.rs", "reason": over, "tokens": 2})
+        ]
     );
 }
 
@@ -94,4 +146,21 @@ fn the_budget_is_spent_to_the_last_token() {
     assert_eq!(paths(&pack), ["src/lib.rs", "tests/a.rs"]);
     assert!(dropped.is_empty());
     assert_eq!(paths(&choose(&task(), exact, 3).0), ["src/lib.rs"]);
+}
+
+/// Only these are named to the model. It can do without another file.
+#[test]
+fn the_protected_tests_that_did_not_fit_are_known() {
+    let dropped = [
+        json!({"path": "src/lib.rs", "reason": "over max_context_tokens", "tokens": 9}),
+        json!({"path": "tests/p.rs", "reason": "over max_context_tokens", "tokens": 9}),
+        json!({"path": "web/tests/deep/b.php", "reason": "over max_context_tokens", "tokens": 9}),
+        json!({"path": "crates/a/tests/golden.tsv", "reason": "over max_context_tokens", "tokens": 9}),
+        json!({"path": "tests/a.rs", "reason": "over max_context_tokens", "tokens": 9}),
+    ];
+    assert_eq!(
+        unseen_tests(&task(), &dropped),
+        ["tests/p.rs", "web/tests/deep/b.php"]
+    );
+    assert!(unseen_tests(&task(), &dropped[3..]).is_empty());
 }

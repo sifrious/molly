@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use molly_verify::git;
+use molly_verify::{git, matches};
 use serde_json::{Value, json};
 
 use crate::Task;
@@ -15,7 +15,8 @@ pub struct PackItem {
     pub content: String,
 }
 
-/// Lexical retrieval: authorized files, then tests that name a task symbol, within budget.
+/// Lexical retrieval within the budget: authorized files, then protected test files,
+/// then the other files below a `tests/` directory that name a task symbol.
 #[must_use]
 pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, Vec<Value>) {
     let listing = git(repo, &["ls-files"]).unwrap_or_default();
@@ -31,17 +32,53 @@ pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, 
     choose(task, files, max_tokens)
 }
 
-/// The paths worth reading, in order: authorized files first, then test files.
+/// The paths worth reading, in order: authorized files, protected test files,
+/// then every other file below a `tests/` directory.
 fn candidates(task: &Task, listing: &str) -> Vec<String> {
     let mut paths: Vec<String> = task.authorized_files.clone();
 
-    for line in listing.lines() {
-        if line.starts_with("tests/") && !task.authorized_files.iter().any(|known| known == line) {
-            paths.push(line.to_owned());
+    let (protected_tests, rest): (Vec<&str>, Vec<&str>) = listing
+        .lines()
+        .filter(|line| {
+            !task
+                .authorized_files
+                .iter()
+                .any(|known| known == *line)
+        })
+        .partition(|path| is_protected_test(task, *path));
+
+    for path in protected_tests {
+        paths.push(path.to_owned());
+    }
+
+    for path in rest {
+        if below_tests(path) {
+            paths.push(path.to_owned());
         }
     }
 
     paths
+}
+
+/// True when the path has a directory named `tests`.
+fn below_tests(path: &str) -> bool {
+    path.starts_with("tests/") || path.contains("/tests/")
+}
+
+/// A test file ends with `.rs` or `.php` and is below `tests/` or named `tests.rs`.
+/// A fixture or snapshot is no test file, because a large one would push out the tests.
+fn is_test_file(path: &str) -> bool {
+    (path.ends_with(".rs") || path.ends_with(".php"))
+        && (below_tests(path) || path.ends_with("/tests.rs") || path == "tests.rs")
+}
+
+/// A protected test file: a test file that a `task.protected` pattern matches.
+fn is_protected_test(task: &Task, path: &str) -> bool {
+    is_test_file(path)
+        && task
+            .protected
+            .iter()
+            .any(|pattern| matches(pattern, path))
 }
 
 /// Choose which files fit in the token budget and why each was chosen.
@@ -85,13 +122,26 @@ fn reason(task: &Task, path: &str, content: &str) -> Option<String> {
         return Some("authorized file: the only file the patch may change".to_owned());
     }
 
+    if is_protected_test(task, path) {
+        return Some("protected test file".to_owned());
+    }
+
     for symbol in task.symbols.iter() {
         if content.contains(symbol.as_str()) {
-            return Some(format!("protected test that references `{symbol}`"));
+            return Some(format!("file below tests/ that mentions `{symbol}`"));
         }
     }
 
     None
+}
+
+/// The protected test files among the files that did not fit.
+pub(crate) fn unseen_tests<'a>(task: &Task, dropped: &'a [Value]) -> Vec<&'a str> {
+    dropped
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .filter(|path| is_protected_test(task, path))
+        .collect()
 }
 
 #[cfg(test)]
