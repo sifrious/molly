@@ -229,14 +229,14 @@ fn write_setting(root: &Path, (variable, file, text): (&str, &str, &str)) -> (St
 }
 
 /// What a run comes to: its exit code, its verdict, its base and its patch.
-fn result(setting: Option<(String, String)>) -> (i32, String, String, String) {
+fn result(settings: Vec<(String, String)>) -> (i32, String, String, String) {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let mut run = Run::new("settings", &model.url);
     let date = "2026-12-12T12:00:00Z";
     for name in ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"] {
         run.env.push((name.to_owned(), date.to_owned()));
     }
-    run.env.extend(setting);
+    run.env.extend(settings);
     let (code, summary) = run.once();
     let base = run.state().join("work/trusted-e1");
     let base = git(&base, &["rev-parse", "HEAD"]).unwrap_or_default();
@@ -252,11 +252,11 @@ fn result(setting: Option<(String, String)>) -> (i32, String, String, String) {
 fn a_run_is_the_same_whatever_settings_a_person_has() {
     let root = molly_verify::scratch_dir("person");
     personal_files(&root);
-    let plain = result(None);
+    let plain = result(Vec::new());
     assert_eq!((plain.0, plain.1.as_str()), (0, "\"PASS\""));
     let mut wrong = Vec::new();
     for setting in SETTINGS {
-        let other = result(Some(write_setting(&root, setting)));
+        let other = result(vec![write_setting(&root, setting)]);
         let ran = std::fs::read_to_string(root.join("log")).unwrap_or_default();
         let _ = std::fs::remove_file(root.join("log"));
         if other != plain || !ran.is_empty() {
@@ -265,6 +265,28 @@ fn a_run_is_the_same_whatever_settings_a_person_has() {
     }
     let _ = std::fs::remove_dir_all(&root);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Git reads `~/.gitconfig` when `GIT_CONFIG_GLOBAL` is not there. So a run that only takes the
+/// variable of a person away gets the settings that this person keeps out.
+#[test]
+fn a_run_does_not_bring_back_the_settings_at_home() {
+    let home = molly_verify::scratch_dir("home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+    std::fs::write(home.join(".gitconfig"), "[diff]\nnoprefix = true\n").expect("settings");
+    let mut settings = vec![
+        ("HOME".to_owned(), home.display().to_string()),
+        ("GIT_CONFIG_GLOBAL".to_owned(), "/dev/null".to_owned()),
+    ];
+    // Cargo looks for its own files at home too.
+    let real = std::env::var("HOME").expect("HOME");
+    for (name, directory) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        let value = std::env::var(name).unwrap_or(format!("{real}/{directory}"));
+        settings.push((name.to_owned(), value));
+    }
+    let (code, verdict, ..) = result(settings);
+    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!((code, verdict.as_str()), (0, "\"PASS\""));
 }
 
 /// In a clone, `.git` is a directory. In a linked worktree it is a file that names the real
