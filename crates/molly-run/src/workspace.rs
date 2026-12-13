@@ -59,8 +59,11 @@ impl Workspace {
         }
         std::fs::write(candidate.join(file), code).map_err(io("write candidate"))?;
         // Without this, git diff leaves out a file that the index does not have.
-        git(&candidate, &["add", "--intent-to-add", "--force", "--", file])
-            .map_err(io("git add"))?;
+        git(
+            &candidate,
+            &["add", "--intent-to-add", "--force", "--", file],
+        )
+        .map_err(io("git add"))?;
         git(&candidate, &["diff", &self.base]).map_err(io("git diff"))
     }
 
@@ -246,4 +249,3 @@ fn call_verifier(
 
 #[cfg(test)]
 mod tests;
-
