@@ -16,9 +16,9 @@
 use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use molly_redaction::Redactor;
 use serde_json::Value;
@@ -512,7 +512,7 @@ impl Answer {
     }
 }
 
-/// What the client gets for its request: the status, the content type and the body.
+/// The page, the JSON or the 404 for one path.
 fn answer(path: &str, sources: &Sources) -> Answer {
     let ok = |kind: &'static str, body: String| Answer {
         status: "200 OK",
@@ -568,8 +568,9 @@ fn left(end: Instant) -> Option<Duration> {
     }
 }
 
-/// Read one request, byte by byte, until `request::parse` decides it is complete.
-/// `None` when the client stops, a read fails, or the deadline passes.
+/// Read until `request::parse` decides. The timeout is set before every read, so a byte
+/// that comes gives no more time.
+/// `None` when the client stops, a read fails, or the time is over.
 fn read_request(stream: &mut TcpStream, end: Instant) -> Option<Result<Request, Refusal>> {
     let mut bytes = Vec::new();
     loop {
@@ -631,10 +632,8 @@ fn handle(mut stream: TcpStream, sources: &Sources, deadline: Duration) {
     }
 }
 
-/// Give every connection to `answer`. Inside `std::thread::scope`, `THREADS` threads each
-/// run `for stream in listener.incoming().flatten()` and call `answer(stream)` inside
-/// `catch_unwind(AssertUnwindSafe(|| …))`. A panic then ends one connection and not one of
-/// the eight threads; its message still goes to stderr.
+/// Give every connection to `answer`, in a fixed number of threads that each accept in a
+/// loop. A panic ends one connection and not a thread; its message still goes to stderr.
 fn answer_all(listener: &TcpListener, answer: impl Fn(TcpStream) + Sync) {
     std::thread::scope(|scope| {
         for _ in 0..THREADS {
