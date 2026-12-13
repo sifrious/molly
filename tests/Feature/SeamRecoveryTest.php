@@ -204,6 +204,16 @@ it('runs a step again after its task ended the attempt without a result', functi
         ->and(seamProgress()->cursor)->toBe(1);
 });
 
+it('leaves an attempt that has ended as it is', function (string $status) {
+    $run = seamRequest('ended');
+    $run->update(['status' => $status]);
+    $ended = $run->fresh()->getAttributes();
+    $this->travel(1)->hour();
+
+    expect(app(ExecuteSeamStep::class)->handle($run->id)->getAttributes())->toBe($ended)
+        ->and($run->fresh()->getAttributes())->toBe($ended);
+})->with(['completed', 'failed', 'stopped']);
+
 it('finishes a cancellation after the task ended the attempt it waits for', function () {
     $run = seamRequest('ended');
     expect(app(CancelSeamRun::class)->handle($this->revision->id)['status'])->toBe('cancelling');

@@ -27,7 +27,7 @@ final class ExecuteSeamStep
         return $workspace->exclusively(function () use ($revision, $attempt, $workspace): Run {
             $revision->refresh();
             $attempt->refresh();
-            if (in_array($attempt->status, ['completed', 'failed', 'stopped'], true)) {
+            if ($attempt->hasEnded()) {
                 return $attempt;
             }
             $directory = Directory::molly($workspace->path, 'receipts/'.$attempt->id.'/'.($attempt->status === 'running' ? 'interrupted-'.bin2hex(random_bytes(8)) : 'seam'));
