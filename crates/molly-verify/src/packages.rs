@@ -25,34 +25,26 @@ pub(crate) fn copy_vendor(from: &Path, to: &Path) -> io::Result<Vec<PathBuf>> {
         ));
     }
     std::fs::create_dir_all(to)?;
-    let mut skipped: Vec<PathBuf> = Vec::new();
+    let mut left_out: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
         let kind = entry.file_type()?;
-        if name.eq_ignore_ascii_case(".git")
-            || (is_dotenv(&name) && kind.is_file())
-            || (!kind.is_dir() && !kind.is_file())
-        {
-            skipped.push(PathBuf::from(&name));
-            continue;
+        let is_git = name.eq_ignore_ascii_case(".git");
+        if is_git || (is_dotenv(&name) && kind.is_file()) || (!kind.is_dir() && !kind.is_file()) {
+            left_out.push(PathBuf::from(&name));
+        } else if kind.is_dir() {
+            left_out.extend(
+                copy_vendor(&entry.path(), &to.join(&name))?
+                    .into_iter()
+                    .map(|path| Path::new(&name).join(path)),
+            );
+        } else {
+            std::fs::copy(entry.path(), to.join(&name))?;
         }
-        if kind.is_dir() {
-            let sub_from = from.join(&name);
-            let sub_to = to.join(&name);
-            for path in copy_vendor(&sub_from, &sub_to)? {
-                let mut full = PathBuf::from(&name);
-                full.push(&path);
-                skipped.push(full);
-            }
-            continue;
-        }
-        let sub_from = from.join(&name);
-        let sub_to = to.join(&name);
-        std::fs::copy(&sub_from, &sub_to)?;
     }
-    skipped.sort();
-    Ok(skipped)
+    left_out.sort();
+    Ok(left_out)
 }
 
 #[cfg(test)]
