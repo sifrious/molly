@@ -50,6 +50,22 @@ fn candidate(trusted: &Path, base: &str, work: &Path, body: &str) -> Vec<u8> {
     diff.into_bytes()
 }
 
+/// What `verify` says about `candidate.diff` in `root`.
+fn verdict(root: &Path, trusted: &Path, base: &str) -> serde_json::Value {
+    let output = molly_core()
+        .args(["verify", "--repo"])
+        .arg(trusted)
+        .args(["--base", base, "--candidate-base", base, "--task"])
+        .arg(fixture().join("task.json"))
+        .arg("--diff")
+        .arg(root.join("candidate.diff"))
+        .arg("--out")
+        .arg(root.join("out"))
+        .output()
+        .expect("molly-core verify");
+    serde_json::from_slice(&output.stdout).expect("verdict")
+}
+
 #[test]
 fn the_child_environment_is_cleared_and_output_is_redacted() {
     let root = scratch_dir("verify-env");
@@ -167,20 +183,44 @@ fn no_hook_of_the_repository_runs_during_a_verification() {
         let path = trusted.join(hooks).display().to_string();
         git(&trusted, &["config", "core.hooksPath", &path]).expect("setting");
 
-        let output = molly_core()
-            .args(["verify", "--repo"])
-            .arg(&trusted)
-            .args(["--base", &base, "--candidate-base", &base, "--task"])
-            .arg(fixture().join("task.json"))
-            .arg("--diff")
-            .arg(root.join("candidate.diff"))
-            .arg("--out")
-            .arg(root.join("out"))
-            .output()
-            .expect("molly-core verify");
-        let verdict: serde_json::Value = serde_json::from_slice(&output.stdout).expect("verdict");
+        let verdict = verdict(&root, &trusted, &base);
         assert!(!ran.exists(), "{hooks}: the hook ran, {verdict}");
         assert_eq!(verdict["outcome"], "PASS", "{hooks}: {verdict}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `git replace` puts another object in the place of one. A base with a weaker test in it would
+/// let a wrong patch pass.
+#[test]
+fn a_replacement_in_the_repository_changes_no_verdict() {
+    for replaced in ["{}", "{}^{tree}", "{}:tests/arith.rs"] {
+        let root = scratch_dir("verify-replace");
+        let trusted = root.join("trusted");
+        let base = materialize(&fixture().join("calc"), &trusted).expect("fixture");
+        let patches = [("a * b", "FAIL"), ("a + b", "PASS")].map(|(body, outcome)| {
+            let diff = candidate(&trusted, &base, &root.join("cand"), body);
+            (diff, outcome)
+        });
+
+        let run = |step: &[&str]| git(&trusted, step).expect("git").trim().to_owned();
+        let test = trusted.join("tests/arith.rs");
+        let source = std::fs::read_to_string(&test).expect("arith.rs");
+        let weaker = source.replace("assert_eq!(add(", "let _ = (add(");
+        assert_ne!(source, weaker, "the fixture changed shape");
+        std::fs::write(&test, weaker).expect("write");
+        let person = ["-c", "user.name=x", "-c", "user.email=x@localhost"];
+        run(&[&person[..], &["commit", "-qam", "weaker"]].concat());
+        let weaker = run(&["rev-parse", "HEAD"]);
+        run(&["reset", "-q", "--hard", &base]);
+        let object = |commit: &str| run(&["rev-parse", &replaced.replace("{}", commit)]);
+        run(&["replace", &object(&base), &object(&weaker)]);
+
+        for (diff, outcome) in patches {
+            std::fs::write(root.join("candidate.diff"), diff).expect("diff");
+            let verdict = verdict(&root, &trusted, &base);
+            assert_eq!(verdict["outcome"], outcome, "{replaced}: {verdict}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

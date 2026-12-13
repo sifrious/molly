@@ -326,12 +326,14 @@ fn protected_test_names(request: &Request<'_>) -> Vec<String> {
 
 /// What keeps git from reading a file outside the repository: the settings of the person and of
 /// the computer, and their lists of ignored files and attributes.
-const OWN_SETTINGS_ONLY: [(&str, &str); 4] = [
+const OWN_SETTINGS_ONLY: [(&str, &str); 5] = [
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
     // Apple's git has a settings file of its own, and reads it whatever GIT_CONFIG_SYSTEM names.
     ("GIT_CONFIG_NOSYSTEM", "1"),
     ("GIT_ATTR_NOSYSTEM", "1"),
     ("XDG_CONFIG_HOME", "/dev/null"),
+    // `git replace` can put another commit, tree or file in the place of one of the base.
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
 ];
 
 /// Whether git gets this variable. The ones that begin with `GIT_` can lead a command away from
