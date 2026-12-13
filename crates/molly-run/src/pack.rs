@@ -39,12 +39,7 @@ fn candidates(task: &Task, listing: &str) -> Vec<String> {
 
     let (protected_tests, rest): (Vec<&str>, Vec<&str>) = listing
         .lines()
-        .filter(|line| {
-            !task
-                .authorized_files
-                .iter()
-                .any(|known| known == *line)
-        })
+        .filter(|line| !task.authorized_files.iter().any(|known| known == *line))
         .partition(|path| is_protected_test(task, *path));
 
     for path in protected_tests {
@@ -74,11 +69,7 @@ fn is_test_file(path: &str) -> bool {
 
 /// A protected test file: a test file that a `task.protected` pattern matches.
 fn is_protected_test(task: &Task, path: &str) -> bool {
-    is_test_file(path)
-        && task
-            .protected
-            .iter()
-            .any(|pattern| matches(pattern, path))
+    is_test_file(path) && task.protected.iter().any(|pattern| matches(pattern, path))
 }
 
 /// Choose which files fit in the token budget and why each was chosen.
