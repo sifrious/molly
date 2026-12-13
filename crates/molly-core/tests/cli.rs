@@ -64,3 +64,22 @@ fn missing_file_is_an_error_not_zero_counts() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
 }
+
+/// A value can be a URL with a password. The message names the flag, not what it was given.
+#[test]
+fn a_flag_with_an_equals_sign_is_named_without_its_value() {
+    let flag = "--ollama=http://somebody:swordfish@models.example";
+    for (args, message) in [
+        (vec!["run", flag, "--demo"], "--ollama needs a value."),
+        (vec!["run", flag, "next"], "Unexpected flag --ollama."),
+        (vec!["serve", "--adress", "1"], "Unexpected flag --adress."),
+        (vec!["serve", "--port"], "--port needs a value."),
+    ] {
+        let output = molly_core().args(&args).output().expect("molly-core");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert_eq!(stderr.lines().next(), Some(message));
+        assert!(!stderr.contains("swordfish"), "{stderr}");
+        assert!(!stderr.contains("somebody"), "{stderr}");
+    }
+}

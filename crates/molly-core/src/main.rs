@@ -98,17 +98,22 @@ fn line_count(args: &[&str]) -> Result<String, Failure> {
     Ok(molly_complexity::count_lines(&contents, profile).to_json())
 }
 
+/// the flag that was typed, without a value after `=`.
+fn name_of(arg: &str) -> &str {
+    arg.split('=').next().unwrap_or(arg)
+}
+
 /// Read `--name value` pairs. Every flag must be one of `allowed`, and none may repeat.
 fn flags<'a>(args: &[&'a str], allowed: &[&str]) -> Result<Vec<(&'a str, &'a str)>, Failure> {
     let mut pairs = Vec::new();
 
     for pair in args.chunks(2) {
         let [name, value] = pair else {
-            return Err(Failure::Usage(format!("{} needs a value.", pair[0])));
+            return Err(Failure::Usage(format!("{} needs a value.", name_of(pair[0]))));
         };
 
         if !allowed.contains(name) || pairs.iter().any(|(known, _)| known == name) {
-            return Err(Failure::Usage(format!("Unexpected flag {name}.")));
+            return Err(Failure::Usage(format!("Unexpected flag {}.", name_of(name))));
         }
 
         pairs.push((*name, *value));
@@ -339,12 +344,15 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         "state": summary.state,
     });
     let code = molly_verify::Outcome::parse(&summary.verdict).exit_code();
+    let sources = dashboard::Sources {
+        state: options.state_root.clone(),
+        evidence: options.evidence_root.clone(),
+    };
+    if let Some(line) = runs::changed_patch(&sources, &summary.run_id) {
+        eprintln!("{line}");
+    }
 
     if demo {
-        let sources = dashboard::Sources {
-            state: options.state_root.clone(),
-            evidence: options.evidence_root.clone(),
-        };
         let text = dashboard::run_view(&sources, &summary.run_id).map_or_else(
             || format!("Molly run {}  {}", summary.run_id, summary.verdict),
             |view| dashboard::run_text(&view),
@@ -389,6 +397,10 @@ fn show(id: &str, args: &[&str]) -> Result<(String, u8), Failure> {
     let sources = dashboard_sources(&pairs);
     let view = dashboard::run_view(&sources, id)
         .ok_or_else(|| Failure::Read(format!("No persisted run named {id:?}.")))?;
+
+    if let Some(line) = runs::changed_patch(&sources, id) {
+        eprintln!("{line}");
+    }
 
     Ok((
         if json {
