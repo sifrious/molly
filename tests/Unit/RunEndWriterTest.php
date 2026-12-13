@@ -8,6 +8,11 @@
 require_once __DIR__.'/../Support/SourceCode.php';
 
 it('ends a run in Run::end only', function (): void {
-    expect(mollyMethodsMatching('/\$(?:this|\w*[rR]un)->(?:update|fill|forceFill|updateQuietly)\([^;]*\'status\' =>/'))->toBe(['Models/Run.php' => ['end']])
+    // Every write of a status that does not start a run, and every write of columns from a variable that may hold
+    // one, whatever the model is called. TransitionTask writes the status of a task.
+    $write = '/(?:->|::)(?:update|updateQuietly|updateOrCreate|fill|forceFill|create|forceCreate|firstOrCreate|insert|upsert)\([^;]*\'status\' => (?!\'(?:queued|running)\')'
+        .'|->(?:update|updateQuietly|fill|forceFill)\(\$/';
+
+    expect(mollyMethodsMatching($write))->toBe(['Actions/TransitionTask.php' => ['write'], 'Models/Run.php' => ['end']])
         ->and(mollyMethodsMatching('/\'execution_target\'\] = [^;]*\'finished_at\' =>/'))->toBe(['Models/Run.php' => ['end']]);
 });

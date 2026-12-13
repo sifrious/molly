@@ -43,7 +43,7 @@ final class RecordSeamAttempt
         $this->events->handle($revision, $attempt, LifecycleEventType::CheckRecorded, ['state' => $result->state->value, 'policy' => $policy, 'artifacts' => $artifacts]);
         $this->events->handle($revision, $attempt, $result->state->value === 'PASS' ? LifecycleEventType::CommandCompleted : LifecycleEventType::CommandFailed,
             ['state' => $result->state->value, 'duration_ms' => $duration, 'error' => $data['error']]);
-        $attempt->update(['status' => $result->state->value === 'PASS' ? 'completed' : 'failed', 'report' => $report]);
+        $attempt->end($result->state->value === 'PASS' ? 'completed' : 'failed', $report);
     }
 
     public function verify(array $artifacts, string $workspace): void
