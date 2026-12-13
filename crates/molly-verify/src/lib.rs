@@ -32,14 +32,12 @@ use sha2::{Digest, Sha256};
 
 use command::{Scrubber, run_command};
 use finding::{Finding, classify, decide};
-use scope::{
-    matches, numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope,
-};
+use scope::{numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope};
 
 pub use finding::{test_names, tests_not_confirmed};
 pub use outcome::Outcome;
 pub use runner::verification_problems;
-pub use scope::{is_build_control, parse_mode};
+pub use scope::{is_build_control, matches, parse_mode};
 pub use task::{Kind, Task, VerificationCommand};
 
 /// What the verifier was asked to check.
