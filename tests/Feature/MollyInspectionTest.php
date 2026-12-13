@@ -99,7 +99,7 @@ it('inspects a task with run and conversation links both ways', function (): voi
         'effective_config' => ['schema_version' => 1, 'captured_at' => '2026-12-12T00:00:00+00:00', 'source' => ['globals_path' => '/settings.json'], 'config' => ['runtime' => ['agent' => 'ollama', 'model' => 'demo']]],
     ]);
 
-    $chain = app(InspectTaskChain::class)->handle($task->nickname, ensureConversations: true);
+    $chain = app(InspectTaskChain::class)->handle($task->nickname);
     expect($chain['task']['id'])->toBe($task->id)
         ->and($chain['latest_run_id'])->toBe($run->id)
         ->and($chain['conversation_ids'])->not->toBeEmpty()
@@ -107,7 +107,7 @@ it('inspects a task with run and conversation links both ways', function (): voi
         ->and($chain['effective_config'])->toBe($run->effective_config)
         ->and($chain['runs'][0]['effective_config'])->toBe($run->effective_config);
 
-    $runInspection = app(InspectRun::class)->handle($run->id, ensureConversation: false);
+    $runInspection = app(InspectRun::class)->handle($run->id);
     expect($runInspection['links']['task'])->toBe('molly.task:'.$task->id)
         ->and($runInspection['effective_config'])->toBe($run->effective_config)
         ->and($runInspection['loop'])->toMatchArray(['agent' => 'ollama', 'model' => 'demo'])
@@ -132,7 +132,7 @@ it('shows the agent and the model a run recorded before the ones its settings na
         'effective_config' => ['config' => ['runtime' => ['agent' => 'amp', 'model' => 'named-model']]],
     ]);
 
-    expect(app(InspectRun::class)->handle($run->id, ensureConversation: false)['loop'])->toMatchArray(['agent' => 'ollama', 'model' => 'used-model']);
+    expect(app(InspectRun::class)->handle($run->id)['loop'])->toMatchArray(['agent' => 'ollama', 'model' => 'used-model']);
 });
 
 it('saves a conversation when inspect or the conversation list is opened', function (): void {
@@ -151,11 +151,11 @@ it('saves a conversation when inspect or the conversation list is opened', funct
         'report' => ['summary' => 'Done.', 'verification' => ['status' => 'passed']],
     ]);
 
-    expect(app(ConversationStore::class)->findForRun($run->id))->toBeNull();
+    expect(app(ConversationStore::class)->find($run->id))->toBeNull();
 
     $exit = Artisan::call('molly:inspect', ['--conversations' => true, '--json' => true]);
     $listed = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
-    $saved = app(ConversationStore::class)->findForRun($run->id);
+    $saved = app(ConversationStore::class)->find($run->id);
 
     expect($exit)->toBe(0)
         ->and($saved)->not->toBeNull()
@@ -163,7 +163,7 @@ it('saves a conversation when inspect or the conversation list is opened', funct
         ->and($saved->runIds)->toContain($run->id)
         ->and(array_column($listed['conversations'], 'id'))->toContain($saved->id);
 
-    $again = app(InspectTaskChain::class)->handle($task->nickname, ensureConversations: false);
+    $again = app(InspectTaskChain::class)->handle($task->nickname);
     expect($again['conversation_ids'])->toBe([$saved->id]);
 });
 
@@ -174,7 +174,7 @@ it('keeps the report a run saves while its conversation is created', function (C
 
     expect(Artisan::call('molly:inspect', $look($run)))->toBe(0)
         ->and($run->fresh()->report)->toBe($newer)
-        ->and(app(ConversationStore::class)->findForRun($run->id))->not->toBeNull();
+        ->and(app(ConversationStore::class)->find($run->id))->not->toBeNull();
 })->with('ways to look at a run');
 
 it('writes nothing to the database when someone looks at a run', function (Closure $look, string $status): void {
@@ -221,7 +221,7 @@ it('keeps one whole conversation when a run ends while someone inspects it', fun
     $read['the run'] = $run->fresh();
 
     foreach ($order as $writer) {
-        app(EnsureRunConversation::class)->handle($read[$writer]);
+        app(EnsureRunConversation::class)->save($read[$writer]);
     }
 
     expect(messagesOfTheOnlyConversation())->toBe(['Show the run', 'Phase: Completing the run', 'Verification: passed'])
@@ -282,12 +282,12 @@ it('saves the conversation of a run whose worker died once the run is settled', 
 it('saves the same bytes for a run that has ended at any time', function (): void {
     $run = runWithoutConversation(['summary' => 'Done.']);
     $path = app(ConversationStore::class)->path($run->id);
-    app(EnsureRunConversation::class)->handle(Run::findOrFail($run->id));
+    app(EnsureRunConversation::class)->save(Run::findOrFail($run->id));
     $saved = File::get($path);
 
     $this->travel(1)->hour();
     File::delete($path);
-    app(EnsureRunConversation::class)->handle(Run::findOrFail($run->id));
+    app(EnsureRunConversation::class)->save(Run::findOrFail($run->id));
 
     expect(File::get($path))->toBe($saved);
 });
@@ -312,7 +312,7 @@ it('saves the conversation again when a run that was given up on ends by itself'
     expect(messagesOfTheOnlyConversation())->toContain('Error: RUN_ABANDONED: The lease expired.');
 
     $run->update(['report' => ['error' => 'TASK_LEASE_INVALID: The worker lost its claim.', 'verification' => ['status' => 'not_run']]]);
-    app(EnsureRunConversation::class)->handle($run->fresh());
+    app(EnsureRunConversation::class)->save($run->fresh());
 
     expect(inspectFromTheCommandLine($run)['conversation_id'])->toBe($run->id)
         ->and(messagesOfTheOnlyConversation())->toBe(['Show the run', 'Verification: not_run', 'Error: TASK_LEASE_INVALID: The worker lost its claim.']);
@@ -349,12 +349,8 @@ it('prints the ID of one conversation each time someone inspects a run', functio
 it('never shows a conversation whose file is gone', function (): void {
     $run = runWithoutConversation(['summary' => 'Done.', 'conversation_id' => 'gone']);
 
-    $shown = app(InspectRun::class)->handle($run->id, ensureConversation: false);
-    expect($shown['conversation_id'])->toBeNull()
-        ->and($shown['links']['conversation'])->toBeNull();
-
     $printed = inspectFromTheCommandLine($run);
-    $saved = app(ConversationStore::class)->findForRun($run->id);
+    $saved = app(ConversationStore::class)->find($run->id);
 
     expect($saved)->not->toBeNull()
         ->and($printed['conversation_id'])->toBe($saved->id)->not->toBe('gone')
@@ -392,7 +388,7 @@ it('keeps conversation messages ordered with provenance', function (): void {
         ],
     ]);
 
-    $conversation = (new EnsureRunConversation(app(ConversationStore::class)))->handle($run);
+    $conversation = (new EnsureRunConversation(app(ConversationStore::class)))->save($run);
     $roles = array_column($conversation->messages, 'role');
     expect($roles[0])->toBe('user')
         ->and($conversation->messages[0]['provenance']['kind'])->toBe('prompt')

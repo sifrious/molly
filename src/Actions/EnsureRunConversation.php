@@ -7,7 +7,7 @@ use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
 
 /**
- * Save the conversation of a run that has ended. A run that still works has none.
+ * Find or save the conversations of runs that have ended. A run that still works has none.
  *
  * Everything in the conversation follows from the saved run and its task, also its ID, so two
  * processes that save it at once write the same file.
@@ -18,7 +18,42 @@ final class EnsureRunConversation
 {
     public function __construct(private ConversationStore $store) {}
 
-    public function handle(Run $run): ?Conversation
+    /**
+     * The ID of the conversation of each run that has ended, by the ID of the run. A run without one gets it now.
+     * A run that still works has none and is left out.
+     *
+     * @param  iterable<Run>  $runs
+     * @return array<string, string>
+     */
+    public function handle(iterable $runs): array
+    {
+        $ids = [];
+        $missing = [];
+        foreach ($runs as $run) {
+            if (! $run->hasEnded()) {
+                continue;
+            }
+            $conversation = $this->store->find($run->id);
+            if ($conversation === null) {
+                $missing[$run->id] = $run;
+            } else {
+                $ids[$run->id] = $conversation->id;
+            }
+        }
+        if ($missing === []) {
+            return $ids;
+        }
+
+        $older = $this->latestByRun($this->store->each(), $missing);
+        foreach ($missing as $runId => $run) {
+            $ids[$runId] = $older[$runId] ?? $this->save($run)->id;
+        }
+
+        return $ids;
+    }
+
+    /** Save the conversation as the run has it now, also when there is a file already. */
+    public function save(Run $run): ?Conversation
     {
         if (! $run->hasEnded()) {
             return null;
@@ -26,6 +61,30 @@ final class EnsureRunConversation
         $run->loadMissing('task');
 
         return $this->store->put($this->conversationOf($run));
+    }
+
+    /**
+     * Conversations from before they had the ID of their run have a random one and name the run. When two name
+     * the same run, the one that was updated last wins, and the first one when the time is the same.
+     *
+     * @param  iterable<Conversation>  $conversations
+     * @param  array<string, Run>  $runs  by ID
+     * @return array<string, string> the ID of the conversation by the ID of the run
+     */
+    private function latestByRun(iterable $conversations, array $runs): array
+    {
+        $ids = [];
+        $updated = [];
+        foreach ($conversations as $conversation) {
+            foreach ($conversation->runIds as $runId) {
+                if (isset($runs[$runId]) && (! isset($ids[$runId]) || strcmp($conversation->updatedAt, $updated[$runId]) > 0)) {
+                    $ids[$runId] = $conversation->id;
+                    $updated[$runId] = $conversation->updatedAt;
+                }
+            }
+        }
+
+        return $ids;
     }
 
     private function conversationOf(Run $run): Conversation

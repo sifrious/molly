@@ -15,6 +15,7 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Conversations\Conversation;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Settings\RunSettings;
@@ -103,7 +104,7 @@ it('persists completion only after tests and the complete review pass', function
     $run = runMollyFixture();
 
     $saved = Run::findOrFail($run->id);
-    $conversation = app(ConversationStore::class)->findForRun($run->id);
+    $conversation = app(ConversationStore::class)->find($run->id);
     expect($run->status)->toBe('completed')
         ->and($saved->status)->toBe('completed')
         ->and($conversation?->id)->not->toBeEmpty()
@@ -144,6 +145,22 @@ it('leaves the stored report as it is when someone inspects the run while it wor
         ->and($conversations)->toHaveCount(1)
         ->and($conversations[0]->id)->toBe($run->id)
         ->and(array_column($conversations[0]->messages, 'body'))->toContain('Verification: passed');
+});
+
+it('saves the whole conversation when a run ends, also when there is a file already', function () {
+    measureMollyFixture();
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function (): array {
+        $id = Run::sole()->id;
+        app(ConversationStore::class)->put(new Conversation($id, 'What was known before the end', [], [], [$id], '2026-12-11T10:00:00+00:00', '2026-12-11T10:00:00+00:00'));
+
+        return mollyProposalFixture();
+    });
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $run = runMollyFixture();
+
+    expect(array_column(app(ConversationStore::class)->find($run->id)->messages, 'body'))->toContain('Verification: passed');
 });
 
 it('keeps the result of a run whose conversation cannot be saved', function () {

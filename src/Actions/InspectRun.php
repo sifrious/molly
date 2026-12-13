@@ -3,29 +3,22 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
-use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
 
 final class InspectRun
 {
-    public function __construct(
-        private ConversationStore $conversations,
-        private EnsureRunConversation $ensureConversation,
-    ) {}
+    public function __construct(private EnsureRunConversation $ensureConversation) {}
 
     /**
      * @return array<string, mixed>
      */
-    public function handle(string $id, bool $ensureConversation = true): array
+    public function handle(string $id): array
     {
         $run = Run::with('task')->find($id)
             ?? throw new RuntimeException('RUN_NOT_FOUND: No saved run has that ID.');
 
         $report = is_array($run->report) ? $run->report : [];
-        $conversation = $this->conversations->findForRun($run->id);
-        if ($conversation === null && $ensureConversation) {
-            $conversation = $this->ensureConversation->handle($run);
-        }
+        $conversationId = $this->ensureConversation->handle([$run])[$run->id] ?? null;
 
         $runtime = $run->effective_config['config']['runtime'] ?? [];
 
@@ -74,10 +67,10 @@ final class InspectRun
                 'components' => $report['components'] ?? null,
             ],
             'effective_config' => $run->effective_config,
-            'conversation_id' => $conversation?->id,
+            'conversation_id' => $conversationId,
             'links' => [
                 'task' => $run->task_id ? 'molly.task:'.$run->task_id : null,
-                'conversation' => ($conversation?->id ?? null) ? 'molly.conversation:'.$conversation->id : null,
+                'conversation' => $conversationId === null ? null : 'molly.conversation:'.$conversationId,
                 'self' => 'molly.run:'.$run->id,
             ],
             'report' => $report,

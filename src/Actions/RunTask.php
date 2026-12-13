@@ -308,7 +308,7 @@ class RunTask
     private function persistConversation(Run $run): void
     {
         try {
-            $this->ensureConversation->handle($run->fresh() ?? $run);
+            $this->ensureConversation->save($run->fresh() ?? $run);
         } catch (Throwable $exception) {
             $current = $run->fresh() ?? $run;
             $report = is_array($current->report) ? $current->report : [];

@@ -25,7 +25,7 @@ Some runs end without saving a conversation, such as a run whose process was kil
 
 Changes that Molly saves on a run after its end do not reach the conversation.
 
-Conversations from earlier versions have an ID of their own. They keep it, and Molly still finds them by their run. If you inspected a run while it worked and updated Molly before it ended, the run has two conversations. `molly:inspect` links to the complete one.
+Conversations from earlier versions have an ID of their own. They keep it, and Molly finds them by their run once the run has ended. If you inspected a run while it worked and updated Molly before it ended, the run has two conversations. `molly:inspect` links to the complete one.
 
 ## What a conversation holds
 

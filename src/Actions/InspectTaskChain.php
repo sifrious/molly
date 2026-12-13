@@ -3,7 +3,6 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
-use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Task;
 
 /**
@@ -12,7 +11,6 @@ use Sifrious\Molly\Models\Task;
 final class InspectTaskChain
 {
     public function __construct(
-        private ConversationStore $conversations,
         private EnsureRunConversation $ensureConversation,
         private ShowTask $show,
         private InspectTask $inspect,
@@ -21,7 +19,7 @@ final class InspectTaskChain
     /**
      * @return array<string, mixed>
      */
-    public function handle(string $reference, bool $ensureConversations = true): array
+    public function handle(string $reference): array
     {
         $task = $this->show->handle($reference)
             ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
@@ -29,17 +27,11 @@ final class InspectTaskChain
         $inspection = $this->inspect->handle($task);
         $runs = $task->runs->values();
         $latest = $runs->last();
-        $conversationIds = [];
+        $conversations = $this->ensureConversation->handle($runs);
 
-        $runSummaries = $runs->map(function ($run) use ($ensureConversations, &$conversationIds): array {
+        $runSummaries = $runs->map(function ($run) use ($conversations): array {
             $report = is_array($run->report) ? $run->report : [];
-            $conversation = $this->conversations->findForRun($run->id);
-            if ($conversation === null && $ensureConversations) {
-                $conversation = $this->ensureConversation->handle($run);
-            }
-            if ($conversation !== null) {
-                $conversationIds[] = $conversation->id;
-            }
+            $conversationId = $conversations[$run->id] ?? null;
 
             return [
                 'id' => $run->id,
@@ -47,16 +39,16 @@ final class InspectTaskChain
                 'created_at' => optional($run->created_at)?->toIso8601String(),
                 'phase' => $report['phase'] ?? null,
                 'summary' => $report['summary'] ?? null,
-                'conversation_id' => $conversation?->id,
+                'conversation_id' => $conversationId,
                 'effective_config' => $run->effective_config,
                 'links' => [
                     'self' => 'molly.run:'.$run->id,
-                    'conversation' => $conversation ? 'molly.conversation:'.$conversation->id : null,
+                    'conversation' => $conversationId === null ? null : 'molly.conversation:'.$conversationId,
                 ],
             ];
         })->all();
 
-        $conversationIds = array_values(array_unique($conversationIds));
+        $conversationIds = array_values(array_unique(array_filter(array_column($runSummaries, 'conversation_id'))));
         $latestReport = is_array($latest?->report) ? $latest->report : [];
 
         return [

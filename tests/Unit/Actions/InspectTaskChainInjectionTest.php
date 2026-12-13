@@ -5,9 +5,8 @@ use Sifrious\Molly\Actions\InspectRun;
 use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\InspectTaskChain;
 use Sifrious\Molly\Actions\ShowTask;
-use Sifrious\Molly\Conversations\ConversationStore;
 
-it('injects ConversationStore, EnsureRunConversation, ShowTask, and InspectTask into InspectTaskChain', function () {
+it('injects EnsureRunConversation, ShowTask, and InspectTask into InspectTaskChain', function () {
     $action = app(InspectTaskChain::class);
 
     expect($action)->toBeInstanceOf(InspectTaskChain::class);
@@ -15,7 +14,6 @@ it('injects ConversationStore, EnsureRunConversation, ShowTask, and InspectTask 
     $reflection = new ReflectionClass($action);
 
     foreach ([
-        'conversations' => ConversationStore::class,
         'ensureConversation' => EnsureRunConversation::class,
         'show' => ShowTask::class,
         'inspect' => InspectTask::class,
@@ -37,14 +35,13 @@ it('does not default-construct EnsureRunConversation on InspectTaskChain', funct
     }
 });
 
-it('injects ConversationStore and EnsureRunConversation into InspectRun', function () {
+it('injects EnsureRunConversation into InspectRun', function () {
     $action = app(InspectRun::class);
 
     expect($action)->toBeInstanceOf(InspectRun::class);
 
     $reflection = new ReflectionClass($action);
     foreach ([
-        'conversations' => ConversationStore::class,
         'ensureConversation' => EnsureRunConversation::class,
     ] as $property => $type) {
         $prop = $reflection->getProperty($property);
