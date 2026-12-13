@@ -70,8 +70,9 @@ pub(crate) fn path_blockers(paths: &[String], task: &Task) -> Vec<String> {
 }
 
 /// Files that change how code is built or checked out. Refused even when authorized,
-/// because they run code or redirect the build before any test does.
-/// The files that direct the test programs and the formatter of PHP are among them, and everything that Composer installs.
+/// because they run code or redirect the build before any test does. The files that direct
+/// the test programs and the formatter of PHP are among them, and everything that Composer
+/// installs.
 #[must_use]
 pub fn is_build_control(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
