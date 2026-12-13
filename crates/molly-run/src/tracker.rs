@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use molly_redaction::strtr_ignore_ascii_case;
+use molly_redaction::{Redactor, strtr_ignore_ascii_case};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
@@ -99,7 +99,7 @@ fn verdict_digest(verdict: &Value) -> String {
 
 /// Derive the updates from journal entries, in journal order.
 #[must_use]
-pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
+pub fn updates(run_id: &str, entries: &[Value], _redactor: &Redactor) -> Vec<Update> {
     let mut found = Vec::new();
     if let Some(first) = entries.iter().find(|entry| entry["phase"] == "intent") {
         found.push(Update {
@@ -172,8 +172,8 @@ pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
 
 /// Updates that do not yet have a `tracker` journal record.
 #[must_use]
-pub fn unposted(run_id: &str, entries: &[Value]) -> Vec<Update> {
-    updates(run_id, entries)
+pub fn unposted(run_id: &str, entries: &[Value], redactor: &Redactor) -> Vec<Update> {
+    updates(run_id, entries, redactor)
         .into_iter()
         .filter(|update| {
             !entries.iter().any(|entry| {
@@ -347,7 +347,7 @@ pub fn post(
     journal: &mut Journal,
     lease: &Lease,
 ) -> Result<(), JournalWriteError> {
-    let pending: Vec<Update> = unposted(run_id, journal.entries());
+    let pending: Vec<Update> = unposted(run_id, journal.entries(), &Redactor::of_process());
     if pending.is_empty() {
         return Ok(());
     }

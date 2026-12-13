@@ -5,6 +5,7 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
+use molly_redaction::{Redactor, WorkspaceEnv};
 use serde_json::Value;
 
 use crate::{Options, Workflow, load_workflow};
@@ -54,6 +55,11 @@ pub fn workflow(from: &str, to: &str) -> Workflow {
     let text = std::fs::read_to_string(fixture().join("workflow.yaml")).expect("workflow.yaml");
     assert!(text.contains(from), "{from}");
     load_workflow(text.replace(from, to).as_bytes()).expect("workflow")
+}
+
+/// A redactor that knows no variable. It finds a token by its shape.
+pub fn redactor() -> Redactor {
+    Redactor::new(&[], &WorkspaceEnv::Absent)
 }
 
 /// A model on a loopback address that gives one answer, and the body it was sent.

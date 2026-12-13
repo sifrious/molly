@@ -3,6 +3,7 @@ use crate::command::Command;
 use crate::durable::now_ms;
 use crate::entry;
 use crate::journal::Journal;
+use crate::testing;
 
 #[test]
 fn comment_ids_are_stable_uuid_shaped_and_differ_by_subject() {
@@ -81,7 +82,7 @@ fn case_variant_names_are_scrubbed_in_every_posted_field() {
         json!({"phase": "result", "command": "verify", "inputs": {"attempt": 1, "diff_sha256": "aa"}, "result": {"verdict": {"outcome": "PASS", "checks": [{"check": "commands", "detail": {"protected_tests_confirmed": ["zqtest_exact", "ZQTEST_upper", "azqtestb_embedded", "ZqBeta_exact", "zqbeta_lower", "ZQBETA_upper"]}}]}}}),
         json!({"phase": "result", "command": "conclude", "inputs": {}, "result": {"verdict": "PASS", "attempts": 1, "failed_attempts": 0, "prompt_tokens": 1, "completion_tokens": 1}}),
     ];
-    let found = updates("ZQ-run", &entries);
+    let found = updates("ZQ-run", &entries, &testing::redactor());
     assert_eq!(found.len(), 3);
     let bodies: Vec<String> = found
         .iter()
@@ -194,7 +195,7 @@ fn asked() -> Value {
 #[test]
 fn updates_are_deduped_by_subject() {
     let entries = vec![asked(), judged(1, "aa", "FAIL"), judged(1, "aa", "PASS")];
-    let found = updates("run-a", &entries);
+    let found = updates("run-a", &entries, &testing::redactor());
     assert_eq!(
         found
             .iter()
@@ -226,7 +227,7 @@ fn updates_come_from_journal_entries_in_order() {
         judged(1, "dd", "PASS"),
         entry::result(&Command::Conclude, &conclusion),
     ];
-    let found = updates("run-a", &entries);
+    let found = updates("run-a", &entries, &testing::redactor());
     assert_eq!(
         found.iter().map(|update| update.kind).collect::<Vec<_>>(),
         vec!["started", "verdict", "concluded"]
@@ -247,12 +248,12 @@ fn updates_come_from_journal_entries_in_order() {
 #[test]
 fn only_updates_without_a_tracker_entry_are_unposted() {
     let mut entries = vec![asked(), judged(1, "aa", "PASS")];
-    assert_eq!(unposted("run-a", &entries).len(), 2);
+    assert_eq!(unposted("run-a", &entries, &testing::redactor()).len(), 2);
     entries.push(json!({"phase": "tracker", "subject": "started", "comment_id": "c"}));
     entries.push(
         json!({"phase": "tracker", "subject": check(1, "aa").key("run-a"), "comment_id": "c"}),
     );
-    assert!(unposted("run-a", &entries).is_empty());
+    assert!(unposted("run-a", &entries, &testing::redactor()).is_empty());
 }
 
 const TOKEN: &str = "lin_api_SECRET";
