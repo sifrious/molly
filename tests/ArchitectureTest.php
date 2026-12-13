@@ -39,6 +39,8 @@ arch('models do not depend on actions')
     ->expect('Sifrious\Molly\Models')
     ->not->toUse('Sifrious\Molly\Actions');
 
+// The guide is a file that ships with Molly, and a plan has to read the same guide as the actions. With the questions
+// passed in, every place that asks a plan for its next step, or whether it is complete, would get longer.
 it('reads no configuration in a model, and asks the container only for the planning guide', function () {
     $asked = array_filter(mollySourceMatches('/\b(?:app|resolve|config)\([^)]*\)|\b(?:App|Config)::\w+/'), fn (string $file): bool => str_starts_with($file, 'Models/'), ARRAY_FILTER_USE_KEY);
 
