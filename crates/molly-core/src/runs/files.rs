@@ -1,15 +1,15 @@
 //! How the dashboard reads one file of a run: a regular file, up to a limit. A file that is
 //! there and gives nothing is named, with the reason.
 
+use serde_json::{Value, json};
 use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
-use serde_json::{Value, json};
 
 /// A journal has every reply and every diff of a run, and nothing limits a reply.
 pub const JOURNAL_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// Molly writes the other files small: the context of the model limits the largest one, the pack.
-pub const FILE_LIMIT: u64 = 1024 * 1024;
+const FILE_LIMIT: u64 = 1024 * 1024;
 
 /// Whether a file of this kind and size is read.
 fn allowed(regular: bool, bytes: u64, limit: u64) -> Result<()> {
@@ -35,9 +35,7 @@ pub fn check(path: &Path, limit: u64) -> Result<()> {
 fn read<T>(path: &Path, parse: impl FnOnce(&[u8]) -> Option<T>) -> Result<T> {
     check(path, FILE_LIMIT)?;
     let bytes = std::fs::read(path)?;
-    parse(&bytes).ok_or_else(|| {
-        Error::new(ErrorKind::InvalidData, "it cannot be parsed")
-    })
+    parse(&bytes).ok_or_else(|| Error::new(ErrorKind::InvalidData, "it cannot be parsed"))
 }
 
 /// What the list of unreadable files says about a file, or None when it is simply missing.
