@@ -184,7 +184,7 @@ fn a_missing_file_is_empty_and_one_that_cannot_be_read_is_no_text() {
     git(&dir.0, &["init", "-q"]).expect("init");
     git(&dir.0, &["add", "-A"]).expect("add");
 
-    let (pack, dropped) = retrieve(&dir.0, &task(), 1000);
+    let (pack, dropped) = retrieve(&dir.0, &dir.0, &task(), 1000);
     let seen: Vec<(&str, &str)> = pack
         .iter()
         .map(|item| (item.path.as_str(), item.content.as_str()))

@@ -17,8 +17,14 @@ pub struct PackItem {
 
 /// Lexical retrieval within the budget: authorized files, then protected test files,
 /// then the other files below a `tests/` directory that name a task symbol.
+/// `repo` is a checkout of the base, and `copy` has every file that was copied for it.
 #[must_use]
-pub fn retrieve(repo: &Path, task: &Task, max_tokens: usize) -> (Vec<PackItem>, Vec<Value>) {
+pub fn retrieve(
+    repo: &Path,
+    _copy: &Path,
+    task: &Task,
+    max_tokens: usize,
+) -> (Vec<PackItem>, Vec<Value>) {
     let listing = git(repo, &["ls-files"]).unwrap_or_default();
 
     let files: Vec<(String, Option<String>)> = candidates(task, &listing)

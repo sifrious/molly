@@ -97,6 +97,7 @@ pub(crate) fn prepare(
     workspace.check_out()?;
     let (pack, dropped) = retrieve(
         &workspace.candidate(),
+        &workspace.trusted,
         &inputs.task,
         inputs.workflow.retrieval.max_context_tokens,
     );
