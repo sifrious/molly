@@ -160,7 +160,9 @@ fn not_shown(plan: &Plan) -> Option<String> {
         let budget = plan.inputs.workflow.retrieval.max_context_tokens;
         size = format!(": {tokens} of {budget} tokens");
     }
-    Some(format!("authorized_file_not_shown: {file} ({reason}{size})"))
+    Some(format!(
+        "authorized_file_not_shown: {file} ({reason}{size})"
+    ))
 }
 
 fn not_run(blockers: &[&str], diff: String) -> Action {
