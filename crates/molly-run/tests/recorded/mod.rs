@@ -9,7 +9,7 @@ use molly_run::plan::{Inputs, Plan};
 use molly_run::{PackItem, load_task, load_workflow, view};
 use serde_json::Value;
 
-pub const RUNS: [&str; 11] = [
+pub const RUNS: [&str; 13] = [
     "passed",
     "repaired",
     "repaired-after-no-code",
@@ -20,6 +20,8 @@ pub const RUNS: [&str; 11] = [
     "unavailable-for-the-repair",
     "failed-warm-up",
     "lost-request",
+    "lost-request-and-failed-warm-up",
+    "lost-repair-on-a-new-base",
     "tracked",
 ];
 

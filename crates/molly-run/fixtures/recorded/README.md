@@ -14,11 +14,15 @@
 | `unavailable-for-the-repair` | The first patch fails and the model does not answer the repair request. |
 | `failed-warm-up` | The model cannot be loaded, so no request is sent. |
 | `lost-request` | The process is killed with `kill -9` during its first request. A second process sends the request again and passes. |
+| `lost-request-and-failed-warm-up` | The process is killed during its first request. The second process cannot load the model, so it counts the lost request and ends the run. |
+| `lost-repair-on-a-new-base` | The first patch is right, but a test needs a file that is missing. The process is killed during the repair request. Then the file is added and the frozen copy of the repository is deleted. The second process freezes it again, counts the lost request, and the first patch passes. |
 | `tracked` | The same as `repaired`, with a tracker. |
 
 - `<run>/journal.jsonl`: the journal, exactly as written.
 - `<run>/evidence/`: the evidence bundle, exactly as written. Runs that would add nothing new have none.
 
-The commits were made with `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` set to `2026-12-12T12:00:00Z`, so the base revision is always the same.
+The commits were made with `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` set to `2026-12-12T12:00:00Z`, so the same files always have the same base revision.
+
+The version that counts every lost request wrote the two runs `lost-request-and-failed-warm-up` and `lost-repair-on-a-new-base`. It also has a new note beside a lost request. In `lost-request`, that note was changed in `accounting.json` and `model-requests.jsonl`, with their two digests in `bundle.sha256`. Everything else in it is as it was written.
 
 Do not edit the files. Their digests are part of what the tests check.

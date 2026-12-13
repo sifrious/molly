@@ -374,13 +374,21 @@ fn name(action: &Action) -> String {
     }
 }
 
-/// The code of the last reply when nothing was verified since, with the diff it has.
+/// The code of the last reply when nothing was verified since that reply and since the base
+/// was frozen, with the diff it has.
 fn unverified(before: &[Value], after: &[Value]) -> Option<(String, String)> {
-    let last = before
+    let frozen = before
         .iter()
-        .rev()
-        .find(|entry| entry["phase"] == "result" || entry["phase"] == "base_frozen")?;
-    let code = extract_code(last["result"]["response"].as_str()?)?;
+        .rposition(|entry| entry["phase"] == "base_frozen")?;
+    let replied = before
+        .iter()
+        .rposition(|entry| entry["phase"] == "result" && entry["command"] == "model_request")?;
+    let since = &before[frozen.max(replied)..];
+    let verified = |entry: &Value| entry["phase"] == "result" && entry["command"] == "verify";
+    if since.iter().any(verified) {
+        return None;
+    }
+    let code = extract_code(before[replied]["result"]["response"].as_str()?)?;
     // A repair that changed nothing has no verify entry: its diff is the one before it.
     let diff = after
         .iter()
@@ -407,8 +415,8 @@ fn every_part_of_a_recorded_journal_leads_to_its_next_entry() {
         for (index, entry) in entries.iter().enumerate().skip(3) {
             let (before, after) = entries.split_at(index);
             let phase = entry["phase"].as_str().expect("phase");
-            // A process writes these around its actions.
-            if phase.starts_with("lease") || phase == "tracker" {
+            // A process writes these before or around its actions.
+            if phase.starts_with("lease") || phase == "base_frozen" || phase == "tracker" {
                 continue;
             }
             // The result of a command belongs to its intent: the prefix ends in an intent,
@@ -446,7 +454,7 @@ fn a_process_that_finds_an_open_intent_settles_or_repeats_it() {
                 "model_request" => format!("settle {} of {}", open["inputs"], open["epoch"]),
                 _ => action(open),
             };
-            if run == "failed-warm-up" {
+            if run.ends_with("failed-warm-up") && open["command"] == "conclude" {
                 // Its own warm-up failed, and that says nothing about a later process.
                 assert_eq!(next(&plan, &before, None), Action::Warm);
                 continue;
