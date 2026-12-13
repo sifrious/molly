@@ -2,6 +2,7 @@
 //! binary, a scripted fake Ollama and a fake Linear. Nothing here touches the network.
 #![allow(dead_code)]
 
+pub mod dashboard;
 pub mod files;
 pub mod reworded;
 pub mod secrets;
@@ -433,13 +434,18 @@ impl Run {
         self.lines("journal.jsonl")
     }
 
+    /// A command that reads runs, such as `show` or `serve`, for the directories of this run.
+    pub fn reader(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
+        command.args(args).arg("--state");
+        command.arg(self.root.join("state")).arg("--evidence");
+        command.arg(self.root.join("evidence"));
+        command
+    }
+
     /// What `molly-core show --json` does for this run.
     pub fn show(&self) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_molly-core"))
-            .args(["show", self.run_id, "--json", "--state"])
-            .arg(self.root.join("state"))
-            .arg("--evidence")
-            .arg(self.root.join("evidence"))
+        self.reader(&["show", self.run_id, "--json"])
             .output()
             .expect("molly-core show")
     }

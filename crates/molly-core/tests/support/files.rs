@@ -3,6 +3,10 @@
 use std::path::Path;
 use std::process::Command;
 
+use molly_run::entry::seal;
+use molly_verify::sha256_hex;
+use serde_json::Value;
+
 use super::{Run, fixtures};
 
 pub fn copy(from: &Path, to: &Path) {
@@ -25,4 +29,18 @@ pub fn change_the_base(run: &Run) {
     let path = run.task.with_file_name("calc/src/lib.rs");
     let source = std::fs::read_to_string(&path).expect("lib.rs");
     std::fs::write(&path, format!("//! Changed.\n{source}")).expect("lib.rs");
+}
+
+/// Give the run a journal with these entries, all from one process.
+pub fn write_journal(run: &Run, bodies: &[Value]) {
+    let mut text = String::new();
+    let mut previous = String::new();
+    for (seq, body) in bodies.iter().enumerate() {
+        let line = seal(body.clone(), seq, 1, 1000 + seq as u64, &previous).to_string();
+        previous = sha256_hex(line.as_bytes());
+        text.push_str(&line);
+        text.push('\n');
+    }
+    std::fs::create_dir_all(run.state()).expect("mkdir");
+    std::fs::write(run.state().join("journal.jsonl"), text).expect("journal");
 }
