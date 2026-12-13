@@ -17,16 +17,19 @@ final class ListConversations
      */
     public function handle(?string $reference = null, bool $ensure = false): array
     {
+        $all = $reference === null || $reference === '';
+        $task = $all ? null : Task::findByReference($reference);
         // The folder can also hold conversations of a task that this database does not have. Those are listed by its ID.
-        $taskId = $reference === null || $reference === '' ? null : Task::findByReference($reference)?->id ?? $reference;
+        $taskId = $task?->id ?? $reference;
 
         if ($ensure) {
-            $this->ensureMissing($taskId);
+            $runs = $all ? Task::query()->with('runs')->orderBy('id')->get()->flatMap->runs : $task?->runs;
+            $this->ensure->handle($runs ?? []);
         }
 
         $rows = [];
         foreach ($this->store->each() as $conversation) {
-            if ($taskId === null || in_array($taskId, $conversation->taskIds, true)) {
+            if ($all || in_array($taskId, $conversation->taskIds, true)) {
                 $rows[] = [
                     'id' => $conversation->id,
                     'title' => $conversation->title,
@@ -43,14 +46,5 @@ final class ListConversations
         usort($rows, fn (array $a, array $b): int => strcmp($b['updated_at'], $a['updated_at']));
 
         return ['path' => $this->store->root(), 'conversations' => $rows];
-    }
-
-    private function ensureMissing(?string $taskId): void
-    {
-        $tasks = Task::query()->with('runs')->orderBy('id')->get();
-        if ($taskId !== null) {
-            $tasks = $tasks->where('id', $taskId);
-        }
-        $this->ensure->handle($tasks->flatMap->runs);
     }
 }

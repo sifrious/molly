@@ -1,6 +1,8 @@
 <?php
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\EnsureRunConversation;
 use Sifrious\Molly\Actions\ListConversations;
@@ -293,10 +295,52 @@ it('lists nothing and saves nothing for a task that nobody knows', function (str
         ->and(File::isDirectory(app(ConversationStore::class)->root()))->toBeFalse();
 })->with(['no-such-task', '99999999-9999-4999-8999-999999999999']);
 
+it('loads only the runs of the task that is asked for', function (?string $reference, int $expected): void {
+    runOf($this->task);
+    runOf($this->task, 'running');
+    $other = Task::create(['nickname' => 'another', 'prompt' => 'Other', 'workspace' => base_path(), 'paths' => [], 'test_path' => 'tests/ExampleTest.php', 'status' => 'completed']);
+    foreach (range(1, 3) as $run) {
+        runOf($other);
+    }
+    $loaded = 0;
+    Run::retrieved(function () use (&$loaded): void {
+        $loaded++;
+    });
+
+    inspected(['--conversations' => true, '--task' => $reference === 'its ID' ? $this->task->id : $reference]);
+
+    expect($loaded)->toBe($expected);
+})->with([
+    'a name' => ['many-runs', 2],
+    'an ID' => ['its ID', 2],
+    'a name that no task has' => ['no-such-task', 0],
+    'no task' => [null, 5],
+]);
+
+it('never looks for a name among the IDs', function (): void {
+    // PostgreSQL refuses a text that is not a UUID there.
+    $asked = [];
+    DB::listen(function (QueryExecuted $query) use (&$asked): void {
+        if (in_array('no-such-task', $query->bindings, true)) {
+            $asked[] = $query->sql;
+        }
+    });
+
+    inspected(['--conversations' => true, '--task' => 'no-such-task']);
+
+    expect($asked)->toBe(['select * from "molly_tasks" where "nickname" = ? limit 1']);
+});
+
 it('lists the conversations of a task from another database by its ID', function (): void {
     app(ConversationStore::class)->put(new Conversation('elsewhere', 'Run for elsewhere', [], ['99999999-9999-4999-8999-999999999999'], [], OLDER_TIME, OLDER_TIME));
 
     expect(array_column(inspected(['--conversations' => true, '--task' => '99999999-9999-4999-8999-999999999999'])['conversations'], 'id'))->toBe(['elsewhere']);
+});
+
+it('lists the conversations of all tasks for an empty name', function (): void {
+    olderConversation('older', runOf($this->task));
+
+    expect(array_column(app(ListConversations::class)->handle('')['conversations'], 'id'))->toBe(['older']);
 });
 
 it('saves nothing when the list is only asked for', function (): void {
