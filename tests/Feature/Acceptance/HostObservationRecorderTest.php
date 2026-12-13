@@ -727,6 +727,20 @@ it('does not pair two readings that have the same time', function () {
         ->and($later['after'])->toBe($later['reads'][2]);
 });
 
+it('does not accept a pair whose two readings have the same time', function () {
+    $fixture = restartFixture();
+    $at = '2026-10-08T02:00:00Z';
+    writeRestartState($fixture['project'], [
+        'before' => restartReading($fixture['task'], 'plugin', 1111, $at),
+        'after' => restartReading($fixture['task'], 'cli', 5151, $at),
+    ]);
+    bindObservationHost(5151, $fixture['plugins'], observationLoad(5151));
+
+    $document = observeVerify($fixture['project'], VerificationMode::Permissionless);
+
+    expect(observationReason($document, 'M04.16'))->toBe('RESTART_PERSISTENCE_NOT_OBSERVED');
+});
+
 it('pairs the newest reading of the running process with the newest one before it', function (array $readings, ?array $expected) {
     $fixture = restartFixture();
     $reads = [];
@@ -756,8 +770,9 @@ it('pairs the newest reading of the running process with the newest one before i
     'another task' => [['plugin 1111 another-task', 'cli 5151'], null],
 ]);
 
-it('gives many readings in a row rising times from one clock', function () {
+it('gives many readings in a row rising times from one clock, in UTC', function () {
     $fixture = restartFixture();
+    date_default_timezone_set('America/New_York');
     $start = new DateTimeImmutable('2026-12-12T05:00:00.950000', new DateTimeZone('America/New_York'));
     $expected = [];
     foreach (range(0, 29) as $reading) {
