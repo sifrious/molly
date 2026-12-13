@@ -342,3 +342,18 @@ fn a_repair_is_told_what_went_wrong() {
     assert!(prompt.contains("Blockers: [\"FAIL because\"]"), "{prompt}");
     assert!(prompt.contains("+old"), "{prompt}");
 }
+
+/// The protected tests run on the code whether or not the model saw them.
+#[test]
+fn the_model_is_told_which_protected_tests_did_not_fit() {
+    let mut plan = plan(1, 0);
+    let Action::Ask { prompt: whole, .. } = next(&plan, &[], None) else {
+        panic!("no request");
+    };
+    plan.dropped = vec![json!({"path": "tests/big.rs", "reason": "too long", "tokens": 40_000})];
+    let Action::Ask { prompt, .. } = next(&plan, &[], None) else {
+        panic!("no request");
+    };
+    assert!(prompt.contains("`tests/big.rs`"), "{prompt}");
+    assert!(!whole.contains("tests/big.rs"), "{whole}");
+}
