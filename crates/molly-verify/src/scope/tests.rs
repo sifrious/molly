@@ -106,3 +106,55 @@ fn the_settings_of_rustfmt_and_clippy_are_refused_even_when_authorized() {
         assert!(!is_build_control(path), "{path}");
     }
 }
+
+/// These files say which packages are loaded, which tests PHPUnit and Pest run, and what Pint
+/// looks at. A candidate that writes one of them decides about its own verification.
+#[test]
+fn the_files_that_direct_the_php_tools_are_refused_even_when_authorized() {
+    for path in [
+        "composer.json",
+        "composer.lock",
+        "phpunit.xml",
+        "phpunit.xml.dist",
+        "phpunit.dist.xml",
+        "pint.json",
+        "tests/Pest.php",
+        "vendor/autoload.php",
+        "vendor/bin/pest",
+        "vendor/laravel/pint/src/Rule.php",
+        "packages/shop/composer.lock",
+        "packages/shop/phpunit.xml",
+        "packages/shop/pint.json",
+        "packages/shop/tests/Pest.php",
+        "Tests/pest.php",
+        "PHPUnit.xml",
+        "Vendor/autoload.php",
+    ] {
+        let task = Task {
+            id: "t".to_owned(),
+            authorized_files: vec![path.to_owned()],
+            protected: Vec::new(),
+            verification: Vec::new(),
+        };
+        assert_eq!(
+            path_blockers(&[path.to_owned()], &task),
+            [format!("build_control_path: {path}")]
+        );
+    }
+    for path in [
+        "resources/views/vendor/mail/button.blade.php",
+        "packages/shop/vendor/a.php",
+        "vendor",
+        "vendors/a.php",
+        "src/Pest.php",
+        "tests/Unit/Pest.php",
+        "tests/Pest.php.md",
+        "tests/Pest/CalcTest.php",
+        "tests/TestCase.php",
+        "src/composer.php",
+        "docs/phpunit.xml.md",
+        "src/pint.json.php",
+    ] {
+        assert!(!is_build_control(path), "{path}");
+    }
+}
