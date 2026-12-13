@@ -281,6 +281,14 @@ FONT = b'\x00\xff\r\nfont\r'
 class PageBuildTest(Workdir):
     """molly-gate-checks ui, with a small script in place of npm."""
 
+    @classmethod
+    def setUpClass(cls):
+        # Every push waits for these tests, so the repository is made once, and each test works in a copy.
+        cls.first = cls()
+        Workdir.setUp(cls.first)
+        cls.addClassCleanup(cls.first.doCleanups)
+        cls.first.make_repository()
+
     def setUp(self):
         super().setUp()
         self.tools = self.tmp / 'tools'
@@ -290,6 +298,9 @@ class PageBuildTest(Workdir):
         for name, text in {'npm': NPM, 'node': '#!/bin/sh\necho v22.0.0\n'}.items():
             (self.tools / name).write_text(text)
             (self.tools / name).chmod(0o755)
+        self.repo_dir = shutil.copytree(self.first.repo_dir, self.tmp / 'repo')
+
+    def make_repository(self):
         self.repo_dir = self.repo()
         self.git(self.repo_dir, 'checkout', '-q', 'main')
         self.commit(self.repo_dir, {'.gitignore': 'node_modules/\n', 'package.json': '{}', 'package-lock.json': self.lock(), **self.pages('one')})

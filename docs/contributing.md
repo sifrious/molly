@@ -22,7 +22,7 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 `.githooks/pre-push` runs the `pre-push` jobs in `lefthook.yml` before a push leaves your machine. Install [Lefthook](https://github.com/evilmartians/lefthook) once (`brew install lefthook`). The jobs run in this order and the first failure stops the push, with the job name and its output on screen:
 
 - `required tools`: `composer`, `python3`, `semgrep`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
-- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about 25 seconds, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first.
+- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about 20 seconds, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first.
 - `built page files`: builds the pages and compares them with `resources/dist` when the push changes a [page file](#built-page-files). It runs after `tests accompany production code`.
 - `cargo fmt`: `cargo fmt --all --check`
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
