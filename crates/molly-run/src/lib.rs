@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 
 use durable::LeaseError;
 use journal::JournalWriteError;
-use molly_verify::{VerificationCommand, verification_problems};
+use molly_verify::{escapes, is_build_control, VerificationCommand, verification_problems};
 use serde::Deserialize;
 
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
@@ -179,15 +179,42 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
         )));
     }
 
+    if let Some(problem) = path_problem(&task) {
+        return Err(RunError::Task(problem));
+    }
+
+    Ok((task, bytes))
+}
+
+/// Why a run cannot work with a path of this task, if there is such a path. The verifier asks the
+/// same about a patch, but a run reads and writes the authorized file before that.
+fn path_problem(task: &Task) -> Option<String> {
+    for path in task
+        .authorized_files
+        .iter()
+        .chain(task.protected.iter())
+    {
+        if escapes(path) {
+            return Some(format!(
+                "{path} is not inside the repository. A path in authorized_files or protected starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+            ));
+        }
+    }
+    for file in &task.authorized_files {
+        if is_build_control(file) {
+            return Some(format!(
+                "authorized_files names {file}. It decides how the code is built or checked out, so the verifier refuses every patch for it."
+            ));
+        }
+    }
     if let Some(file) = task.authorized_files.iter().find(|file| {
         Path::new(file)
             .file_name()
             .is_some_and(|name| workspace::left_out(name, false))
     }) {
-        return Err(RunError::Task(format!(
+        return Some(format!(
             "authorized_files names {file}. A run works without the .env files of its repository, so it cannot change one."
-        )));
+        ));
     }
-
-    Ok((task, bytes))
+    None
 }

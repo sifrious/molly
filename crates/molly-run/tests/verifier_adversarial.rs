@@ -4,7 +4,7 @@
 mod calc;
 
 use calc::{Repo, blockers, set_add, task};
-use molly_verify::{Outcome, Request, verify};
+use molly_verify::{Outcome, Request, git, verify};
 
 #[test]
 fn a_correct_fix_passes() {
@@ -216,6 +216,31 @@ fn a_missing_test_runner_is_not_run_not_fail() {
         "{}",
         blockers(&verdict)
     );
+}
+
+/// The base of a real repository can have a link, and the patch would write where it leads.
+#[test]
+fn a_new_file_below_a_link_is_refused_and_not_written() {
+    let mut repo = Repo::new("v-below-link");
+    let outside = repo.root.join("outside");
+    std::fs::create_dir_all(&outside).expect("mkdir");
+    std::os::unix::fs::symlink(&outside, repo.trusted.join("linked")).expect("symlink");
+    git(&repo.trusted, &["add", "linked"]).expect("add");
+    let who = ["-c", "user.name=x", "-c", "user.email=x@localhost"];
+    let commit = ["commit", "-q", "--no-gpg-sign", "-m", "link"];
+    git(&repo.trusted, &[&who[..], &commit[..]].concat()).expect("commit");
+    let base = git(&repo.trusted, &["rev-parse", "HEAD"]).expect("head");
+    repo.base = base.trim().to_owned();
+
+    let mut task = task();
+    task.authorized_files = vec!["linked/new.rs".to_owned()];
+    let diff = b"diff --git a/linked/new.rs b/linked/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/linked/new.rs\n@@ -0,0 +1 @@\n+pub fn new() {}\n";
+    let verdict = repo.verify_task(diff, &task);
+    let why = blockers(&verdict);
+    assert_eq!(verdict.outcome, Outcome::Fail, "{why}");
+    assert!(why.contains("beyond a symbolic link"), "{why}");
+    assert!(verdict.commands.is_empty());
+    assert!(!outside.join("new.rs").exists());
 }
 
 // Gage's QA on molly#171 (comment 7467357440): each attack below got PASS or hung before.

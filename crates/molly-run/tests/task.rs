@@ -11,16 +11,21 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/m1")
 }
 
-/// A directory with the fixture task in it, changed to have this verification list.
+/// A directory with the fixture task in it, changed in one place.
 struct Written(PathBuf);
 
 impl Written {
     fn new(label: &str, verification: &Value) -> Self {
+        Self::with(label, "verification", verification)
+    }
+
+    /// The fixture task with another value for this key.
+    fn with(label: &str, key: &str, value: &Value) -> Self {
         let dir = scratch_dir(&format!("task-{label}"));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let text = std::fs::read(fixture().join("task.json")).expect("task.json");
         let mut task: Value = serde_json::from_slice(&text).expect("json");
-        task["verification"] = verification.clone();
+        task[key] = value.clone();
         std::fs::write(dir.join("task.json"), task.to_string()).expect("write");
         Self(dir)
     }
@@ -108,6 +113,68 @@ fn an_entry_that_is_no_command_refuses_the_task() {
         let message = Written::new("entry", &json!([test(), entry])).refused();
         assert!(message.contains(says), "{entry}: {message}");
     }
+}
+
+/// What `load_task` says about the fixture task with this value.
+fn message(key: &str, value: &Value) -> Option<String> {
+    match load_task(&Written::with("paths", key, value).path()) {
+        Ok(_) => None,
+        Err(RunError::Task(message)) => Some(message),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
+/// The model sees the file that it rewrites, and a run writes the reply before it asks the
+/// verifier. A pattern of `protected` with such a path matches nothing and protects nothing.
+#[test]
+fn a_path_that_leaves_the_repository_refuses_the_task() {
+    for path in [
+        "/etc/hosts",
+        "../other/notes.rs",
+        "src/../../notes.rs",
+        "src/../src/lib.rs",
+        "./src/lib.rs",
+    ] {
+        let expected = format!(
+            "{path} is not inside the repository. A path in authorized_files or protected starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+        );
+        for (key, value) in [
+            ("authorized_files", json!([path])),
+            ("authorized_files", json!(["src/lib.rs", path])),
+            ("protected", json!(["tests/**", path])),
+        ] {
+            assert_eq!(
+                message(key, &value),
+                Some(expected.clone()),
+                "{key} {value}"
+            );
+        }
+    }
+}
+
+/// The verifier refuses every patch for these, also when the task names them. A `.git` that a
+/// run writes would lead Git to another repository.
+#[test]
+fn an_authorized_file_that_decides_how_the_code_is_built_refuses_the_task() {
+    for path in ["build.rs", "crates/a/Cargo.toml", ".git", ".GIT/config"] {
+        let expected = format!(
+            "authorized_files names {path}. It decides how the code is built or checked out, so the verifier refuses every patch for it."
+        );
+        for value in [json!([path]), json!(["src/lib.rs", path])] {
+            assert_eq!(message("authorized_files", &value), Some(expected.clone()));
+        }
+        assert_eq!(message("protected", &json!([path])), None, "{path}");
+    }
+}
+
+#[test]
+fn a_task_with_paths_inside_the_repository_is_loaded() {
+    let files = json!(["src/new/file.rs", "app/..rs", ".github/a.rs/b.rs"]);
+    assert!(message("authorized_files", &files).is_some(), ".github");
+    let files = json!(["src/new/file.rs", "app/..rs"]);
+    assert_eq!(message("authorized_files", &files), None);
+    let patterns = json!(["tests/**", "src/a/tests.rs", "Cargo.toml", ".github/**"]);
+    assert_eq!(message("protected", &patterns), None);
 }
 
 /// Port 1 answers nobody, so a run that asked the model would end in `NOT_RUN` and leave a

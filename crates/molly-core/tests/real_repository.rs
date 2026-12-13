@@ -318,3 +318,62 @@ fn a_run_refuses_the_repository_of_a_person_and_leaves_it_alone() {
         let _ = std::fs::remove_dir_all(&run.root);
     }
 }
+
+/// The model sees the file that it rewrites, and a run writes the reply before it asks the
+/// verifier. So a path out of the copy is refused before both. A `.git` with this reply in it
+/// would lead every later Git command of the run to the repository of the person.
+#[test]
+fn a_run_writes_to_no_file_that_is_not_in_its_copy() {
+    let root = molly_verify::scratch_dir("outside");
+    let repo = real(&root);
+    let before = files(&repo);
+    let reply = format!("```rust\ngitdir: {}\n```\n", repo.join(".git").display());
+    let reply: &'static str = Box::leak(reply.into_boxed_str());
+    let absolute = repo.join("notes.txt").display().to_string();
+    let up = format!("{}{absolute}", "../".repeat(40).trim_end_matches('/'));
+    let new = repo.join("deep/new.rs").display().to_string();
+    for file in [absolute.as_str(), &up, &new, ".git", ".GIT"] {
+        let model = fake_ollama(vec![Reply::Answer(reply)]);
+        let run = with_own_files(Run::new("outside", &model.url));
+        let task = std::fs::read_to_string(&run.task).expect("task.json");
+        let mut task: serde_json::Value = serde_json::from_str(&task).expect("json");
+        task["authorized_files"] = serde_json::json!([file]);
+        std::fs::write(&run.task, task.to_string()).expect("task.json");
+
+        let (code, output) = run.once();
+        assert_untouched(file, &repo, &before);
+        assert_eq!((model.warmups(), model.hits()), (0, 0), "{file}: {output}");
+        let message = output["stderr"].as_str().expect("stderr");
+        assert!(code != 0 && message.contains(file), "{file}: {message}");
+        assert!(!run.root.join("state").exists(), "{file}: nothing started");
+        let _ = std::fs::remove_dir_all(&run.root);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A link in the repository is the other way out: every part of this path is a plain name.
+#[test]
+fn a_run_does_not_write_through_a_link_in_the_repository() {
+    let root = molly_verify::scratch_dir("through-a-link");
+    let repo = real(&root);
+    let before = files(&repo);
+    for file in ["src/out/notes.txt", "src/out/new.rs"] {
+        let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+        let run = with_own_files(Run::new("link", &model.url));
+        let task = std::fs::read_to_string(&run.task).expect("task.json");
+        let task = task.replace("[\"src/lib.rs\"]", &format!("[\"{file}\"]"));
+        assert!(task.contains(file));
+        std::fs::write(&run.task, task).expect("task.json");
+        let link = run.task.with_file_name("calc/src/out");
+        std::os::unix::fs::symlink(&repo, &link).expect("link");
+
+        let (code, output) = run.once();
+        assert_untouched(file, &repo, &before);
+        assert_eq!((model.warmups(), model.hits()), (0, 0), "{file}: {output}");
+        let message = output["stderr"].as_str().expect("stderr");
+        let expected = format!("fixture contains a symlink: {}", link.display());
+        assert!(code == 1 && message.contains(&expected), "{message}");
+        let _ = std::fs::remove_dir_all(&run.root);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
