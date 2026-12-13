@@ -13,14 +13,19 @@ The first form shows the task, its runs, and the conversation of the latest run.
 
 ## Where things live
 
-Tasks, runs, and the events of their history are rows in your application database (`molly_tasks`, `molly_runs`, and `molly_lifecycle_events`). Conversations are JSON files under `~/.molly/conversations/`, or `$MOLLY_HOME/conversations/` if you set `MOLLY_HOME`. A finished run saves its conversation. Inspecting a task, a run, or the conversation list does the same for a run that does not have one yet, which is what Bloom's Tasks, Runs, and Conversations screens do:
+Tasks, runs, and the events of their history are rows in your application database (`molly_tasks`, `molly_runs`, and `molly_lifecycle_events`). Conversations are JSON files under `~/.molly/conversations/`, or `$MOLLY_HOME/conversations/` if you set `MOLLY_HOME`. A conversation has the ID of its run:
 
 ```bash
-php artisan molly:inspect ready-check
-php artisan molly:inspect --conversations
+php artisan molly:inspect --conversation=RUN_ID
 ```
 
-`--ensure-conversations` still does this. It is not required.
+A run saves its conversation when it ends; looking at a run never changes one. A run that still works has no conversation yet, and its `conversation_id` is `null`. `molly:inspect --run=RUN_ID` shows its prompt and its current phase.
+
+Some runs end without saving a conversation, such as a run whose process was killed before `molly:stop` or recovery settled it. Inspecting the run, its task, or the conversation list saves the missing conversation. Bloom's Tasks, Runs, and Conversations screens do the same. `--ensure-conversations` is still accepted and is not required.
+
+Changes that Molly saves on a run after its end do not reach the conversation.
+
+Conversations from earlier versions have an ID of their own. They keep it, and Molly still finds them by their run. If you inspected a run while it worked and updated Molly before it ended, the run has two conversations. `molly:inspect` links to the complete one.
 
 ## What a conversation holds
 

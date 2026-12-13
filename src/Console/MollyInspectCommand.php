@@ -33,7 +33,7 @@ class MollyInspectCommand extends Command
         ShowConversation $showConversation,
     ): int {
         try {
-            // Opening a task, run, or conversation list saves a conversation for every
+            // Opening a task, run, or conversation list saves a conversation for every ended
             // run that does not have one. --ensure-conversations remains for scripts.
             $ensure = true;
             $payload = null;
