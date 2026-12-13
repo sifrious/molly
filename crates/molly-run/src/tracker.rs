@@ -25,6 +25,7 @@ use molly_redaction::{Redactor, strtr_ignore_ascii_case};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
+use crate::bundle::document;
 use crate::command::Command;
 use crate::durable::Lease;
 use crate::journal::{Journal, JournalWriteError};
@@ -92,14 +93,10 @@ pub fn comment_id(run_id: &str, subject: &str) -> String {
     )
 }
 
-fn verdict_digest(verdict: &Value) -> String {
-    // The same bytes the evidence bundle writes for `verdict.json`.
-    sha256_hex(&serde_json::to_vec_pretty(verdict).unwrap_or_default())
-}
-
 /// Derive the updates from journal entries, in journal order.
+/// The bodies show no secret that `redactor` knows.
 #[must_use]
-pub fn updates(run_id: &str, entries: &[Value], _redactor: &Redactor) -> Vec<Update> {
+pub fn updates(run_id: &str, entries: &[Value], redactor: &Redactor) -> Vec<Update> {
     let mut found = Vec::new();
     if let Some(first) = entries.iter().find(|entry| entry["phase"] == "intent") {
         found.push(Update {
@@ -141,7 +138,7 @@ pub fn updates(run_id: &str, entries: &[Value], _redactor: &Redactor) -> Vec<Upd
                     kind: "verdict",
                     body: format!(
                         "Independent verdict for attempt {attempt}: **{outcome}**.\n\n- diff sha256: `{diff_sha256}`\n- verdict sha256: `{}`\n- evidence: `<evidence>/{run_id}/verify/attempt-{attempt}/verdict.json`\n- protected tests confirmed: {}",
-                        verdict_digest(&result["verdict"]),
+                        sha256_hex(&document(redactor, &result["verdict"])),
                         if confirmed.is_empty() { "none".to_owned() } else { confirmed },
                     ),
                 });
@@ -167,6 +164,9 @@ pub fn updates(run_id: &str, entries: &[Value], _redactor: &Redactor) -> Vec<Upd
 
     let mut seen = HashSet::new();
     found.retain(|update| seen.insert(update.subject.clone()));
+    for update in &mut found {
+        update.body = String::from_utf8_lossy(&redactor.text(update.body.as_bytes())).into_owned();
+    }
     found
 }
 
