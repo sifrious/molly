@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use molly_redaction::{EnvPair, Redactor, WorkspaceEnv};
+use molly_redaction::Redactor;
 use serde_json::{Value, json};
 
 use crate::{VerificationCommand, sha256_hex};
@@ -52,18 +52,9 @@ impl Scrubber {
         // Longest first, so a workspace path is not half-replaced by its temp prefix.
         pairs.sort_by_key(|pair| std::cmp::Reverse(pair.0.len()));
 
-        let environment: Vec<EnvPair> = std::env::vars_os()
-            .map(|(name, value)| {
-                (
-                    name.to_string_lossy().into_owned(),
-                    value.to_string_lossy().into_owned().into_bytes(),
-                )
-            })
-            .collect();
-
         Self {
             pairs,
-            redactor: Redactor::new(&environment, &WorkspaceEnv::Absent),
+            redactor: Redactor::of_process(),
         }
     }
 
@@ -203,13 +194,19 @@ pub(crate) fn run_command(
         "env": "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE",
         "stdout_sha256": sha256_hex(&stdout),
         "stderr_sha256": sha256_hex(&stderr),
-        "stdout_tail": scrub.clean(tail_bytes(&stdout)),
-        "stderr_tail": scrub.clean(tail_bytes(&stderr)),
+        "stdout_tail": tail(&scrub.clean(&stdout)),
+        "stderr_tail": tail(&scrub.clean(&stderr)),
     });
 
     (record, stdout)
 }
 
-fn tail_bytes(bytes: &[u8]) -> &[u8] {
-    &bytes[bytes.len().saturating_sub(4000)..]
+/// The end of an output, at most 4,000 bytes.
+/// The text has to be clean already: half of a secret that lies across the cut looks like nothing that anybody would replace.
+fn tail(text: &str) -> &str {
+    let mut start = text.len().saturating_sub(4000);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    &text[start..]
 }
