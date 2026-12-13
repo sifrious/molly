@@ -57,18 +57,26 @@ function taskToEnd(string $place): Task
     return app(CreateTask::class)->handle('Return Hello.', $workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
 }
 
-/** @param  (Closure(StartTask): mixed)|null  $whileTheModelAnswers */
-function runToItsEnd(Task $task, ?Closure $whileTheModelAnswers = null, string $tests = 'passed'): Run
+/** @param  (Closure(): mixed)|null  $whileTheModelAnswers */
+function replaceTheSteps(?Closure $whileTheModelAnswers = null, string $tests = 'passed'): void
 {
-    $start = null;
     test()->mock(MeasureComplexity::class)->shouldReceive('handle')->andReturn(['status' => 'ok', 'probes' => []]);
-    test()->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function (string $prompt, array $files) use (&$start, $whileTheModelAnswers): array {
-        $whileTheModelAnswers === null || $whileTheModelAnswers($start);
+    test()->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function (string $prompt, array $files) use ($whileTheModelAnswers): array {
+        $whileTheModelAnswers === null || $whileTheModelAnswers();
 
         return ['summary' => 'Return Hello.', 'files' => [['path' => array_key_first($files), 'content' => Arr::first($files).' // Changed.']]];
     });
     test()->mock(VerifyChanges::class)->shouldReceive('handle')->andReturn(['status' => $tests, 'tests' => 1, 'assertions' => 1, 'identified_required_test' => $tests === 'passed']);
     test()->mock(ReviewChanges::class)->makePartial()->shouldReceive('handle')->andReturn(['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding.']), 'findings' => []]);
+}
+
+/** @param  (Closure(StartTask): mixed)|null  $whileTheModelAnswers */
+function runToItsEnd(Task $task, ?Closure $whileTheModelAnswers = null, string $tests = 'passed'): Run
+{
+    $start = null;
+    replaceTheSteps(function () use (&$start, $whileTheModelAnswers): void {
+        $whileTheModelAnswers === null || $whileTheModelAnswers($start);
+    }, $tests);
     $start = app(StartTask::class);
 
     return $start->handle($task->id, target: Orb::exists() ? ExecutionTargetRequest::orb('big') : null);
@@ -128,13 +136,18 @@ it('ends a run as stopped when the stop came after its last step', function (str
     $saved = [];
     afterTheLastStep(fn () => app(StopTask::class)->handle($task->id));
     Run::updated(function (Run $run) use (&$saved): void {
-        $run->wasChanged('status') && $saved[] = $run->status;
+        if ($run->wasChanged('status')) {
+            $saved[] = $run->status;
+            test()->travel(5)->seconds();
+        }
     });
 
     $run = runToItsEnd($task);
 
     expect($saved)->toBe(['completed', 'stopped'])
         ->and([$run->status, $task->fresh()->status])->toBe(['stopped', 'stopped'])
+        ->and($run->ended_at->toIso8601String())->toBe('2026-12-13T10:00:00+00:00')
+        ->and($run->report['execution_target']['finished_at'] ?? '2026-12-13T10:00:00+00:00')->toBe('2026-12-13T10:00:00+00:00')
         ->and($run->report)->not->toHaveKey('error')
         ->and($run->report['stop_reason'])->toBe('The task received a stop request.')
         ->and($run->report['execution_target']['result'] ?? 'stopped')->toBe('stopped')
@@ -164,6 +177,7 @@ it('keeps the result of a worker whose task was recovered while it worked', func
     $recovery = null;
     $recover = function () use (&$recovery, $left): void {
         expect(app(LocalAgentBus::class)->recover(Task::sole(), 'lease_expired'))->toBeTrue()
+            ->and(Run::sole()->ended_at->toIso8601String())->toBe('2026-12-13T10:00:00+00:00')
             ->and(Run::sole()->report['execution_target'])->toMatchArray(['finished_at' => '2026-12-13T10:00:00+00:00', 'result' => 'failed']);
         $recovery = $left();
         test()->travel(30)->seconds();
@@ -174,7 +188,8 @@ it('keeps the result of a worker whose task was recovered while it worked', func
     expect($run->status)->toBe($status)
         ->and($run->report)->not->toHaveKey('recovery')
         ->and($run->report['error'] ?? null)->toBe($error)
-        ->and($run->report['execution_target'])->toMatchArray(['started_at' => '2026-12-13T10:00:00+00:00', 'finished_at' => '2026-12-13T10:00:30+00:00', 'result' => $status])
+        ->and($run->ended_at->toIso8601String())->toBe('2026-12-13T10:00:00+00:00')
+        ->and($run->report['execution_target'])->toMatchArray(['started_at' => '2026-12-13T10:00:00+00:00', 'finished_at' => '2026-12-13T10:00:00+00:00', 'result' => $status])
         ->and($run->report['execution_target']['diff']['status'])->toBe('captured')
         ->and($left())->toBe($recovery)
         ->and($recovery[0]['status'])->toBe('failed')
@@ -228,6 +243,7 @@ it('does not keep why the first save of a conversation failed when the second on
     onceTheEndIsRecorded(function () use (&$first): void {
         $first = Run::sole()->report['conversation_error'] ?? null;
         chmod(app(ConversationStore::class)->root(), 0700);
+        test()->travel(3)->seconds();
     });
 
     $run = runToItsEnd(taskToEnd('here'), function (): void {
@@ -238,23 +254,25 @@ it('does not keep why the first save of a conversation failed when the second on
     expect($first)->toStartWith('CONVERSATION_STORE: ')
         ->and($run->status)->toBe('completed')
         ->and($run->report)->not->toHaveKey('conversation_error')
+        ->and([$run->ended_at->toIso8601String(), $run->updated_at->toIso8601String()])->toBe(['2026-12-13T10:00:00+00:00', '2026-12-13T10:00:03+00:00'])
         ->and($run->report['verification']['status'])->toBe('passed')
         ->and(conversationOf($run))->toContain('Verification: passed');
 });
 
-it('saves when a run on an Orb ended whose worker is gone', function (Closure $end, string $status, string $finishedAt): void {
-    $task = taskToEnd('on an Orb');
+it('saves when a run ended whose worker is gone', function (string $place, Closure $end, string $status, string $finishedAt): void {
+    $task = taskToEnd($place);
     $task->update(['status' => 'running', 'attempt_number' => 1, 'worker_id' => 'other-host:41', 'lease_expires_at' => now()->addMinute()]);
-    $target = ['kind' => 'orb', 'target_id' => Orb::sole()->id, 'started_at' => now()->toIso8601String()];
-    $run = $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'running', 'report' => ['phase' => 'Writing the selected files', 'execution_target' => $target]]);
+    $target = $place === 'here' ? null : ['kind' => 'orb', 'target_id' => Orb::sole()->id, 'started_at' => now()->toIso8601String()];
+    $run = $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'running', 'report' => ['phase' => 'Writing the selected files', ...($target === null ? [] : ['execution_target' => $target])]]);
     $this->travel(5)->minutes();
 
     $end($task->fresh());
 
     expect([$run->refresh()->status, $task->fresh()->status])->toBe([$status, $status])
-        ->and($run->report['execution_target'])->toBe([...$target, 'finished_at' => $finishedAt, 'result' => $status])
+        ->and($run->ended_at->toIso8601String())->toBe($finishedAt)
+        ->and($run->report['execution_target'] ?? null)->toBe($target === null ? null : [...$target, 'finished_at' => $finishedAt, 'result' => $status])
         ->and($run->report['recovery']['recovered_at'] ?? $finishedAt)->toBe($finishedAt);
-})->with([
+})->with(['here', 'on an Orb'])->with([
     'recovered at the time that the caller gives' => [fn (Task $task) => app(LocalAgentBus::class)->recover($task, 'lease_expired', Carbon::parse('2026-12-13 10:03:00')), 'failed', '2026-12-13T10:03:00+00:00'],
     'stopped by a person' => [fn (Task $task) => app(StopTask::class)->handle($task->id), 'stopped', '2026-12-13T10:05:00+00:00'],
 ]);

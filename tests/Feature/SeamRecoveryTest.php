@@ -181,7 +181,7 @@ it('needs no repair when the worker dies after its attempt was saved', function 
     $run = seamRequest('dies-after-saving');
     Run::updated(function (Run $attempt): void {
         if ($attempt->status === 'completed') {
-            throw new LogicException('The worker was killed.');
+            DB::afterCommit(fn () => throw new LogicException('The worker was killed.'));
         }
     });
 

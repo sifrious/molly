@@ -1,8 +1,8 @@
 <?php
 
 /*
- * Run::end() is the only place that ends a run. It saves the finish time and the result of a run on an Orb
- * together with the status, so a second place would leave runs that look as if they still worked on their Orb.
+ * Run::end() is the only place that ends a run. It saves the moment together with the status, once, and the same
+ * moment and the result in the report of a run on an Orb. A second place would leave runs without an end.
  */
 
 require_once __DIR__.'/../Support/SourceCode.php';
@@ -14,7 +14,9 @@ it('ends a run in Run::end only', function (): void {
         .'|->(?:update|updateQuietly|fill|forceFill)\(\$/';
 
     expect(mollyMethodsMatching($write))->toBe(['Actions/TransitionTask.php' => ['write'], 'Models/Run.php' => ['end']])
-        ->and(mollyMethodsMatching('/\'execution_target\'\] = [^;]*\'finished_at\' =>/'))->toBe(['Models/Run.php' => ['end']]);
+        ->and(mollyMethodsMatching('/\'execution_target\'\] = [^;]*\'finished_at\' =>/'))->toBe(['Models/Run.php' => ['end']])
+        // The cast names the column too.
+        ->and(mollyMethodsMatching('/\'ended_at\' => (?!\'datetime\')|->ended_at = /'))->toBe(['Models/Run.php' => ['end']]);
 });
 
 it('says in one place that a run was interrupted', function (): void {

@@ -109,7 +109,7 @@ it('ends a run whose process was killed once, also when several people look at t
     $killed = killFixtureRun(fn (): bool => is_file($this->root.'/generation-calls'));
     $before = rowsWithoutATask()[0];
     $database = new PDO('sqlite:'.$this->root.'/database.sqlite');
-    $database->exec('create table ends (status text); create trigger ends after update on molly_runs begin insert into ends values (new.status); end;');
+    $database->exec("create table ends (status text); create trigger ends after update on molly_runs when new.status <> 'running' begin insert into ends values (new.status); end;");
 
     $looks = [];
     foreach (range(1, 3) as $pair) {

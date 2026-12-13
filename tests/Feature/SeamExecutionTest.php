@@ -174,7 +174,8 @@ it('ends the run of a step that passed as completed and of every other step as f
         $ended[] = [$run->report['step_result']['state'], $run->status, $lastEvent];
     }
 
-    expect($ended)->toBe($expected);
+    expect($ended)->toBe($expected)
+        ->and(Run::whereNull('ended_at')->count())->toBe(0);
 })->with([
     'before a person approved the test' => [404, ['interrupted' => 'harness', 'harness' => 'harness', 'pre' => 'pre', 'lock' => 'lock'], [
         ['NOT_RUN', 'failed', 'command.failed'],

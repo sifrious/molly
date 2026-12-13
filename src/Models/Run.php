@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Sifrious\Molly\Redaction\RedactedJson;
 use Sifrious\Molly\Redaction\RedactsPrompt;
 
@@ -29,21 +30,31 @@ class Run extends Model
     }
 
     /**
-     * Save how the run ended: its status, its report and, for a run on an Orb, when it ended and with which result.
+     * Save how the run ended: its status, its report and the moment it ended, which is now unless the caller
+     * gives another one.
      *
      * A run can be ended twice. When another process recovered the task of a worker that was still alive, the
-     * worker ends the run again, and that write stays: its report has the evidence of the attempt. What the
-     * recovery did stays in the events of the task.
+     * worker ends the run again, and its status and its report stay, because the report has the evidence of the
+     * attempt. What the recovery did stays in the events of the task. The moment stays the first one.
+     *
+     * The report of a run on an Orb shows the moment and the result too, in `execution_target`.
      *
      * @param  array<string, mixed>  $report
      */
     public function end(string $status, array $report, ?Carbon $at = null): void
     {
-        if (is_array($report['execution_target'] ?? null)) {
-            $report['execution_target'] = [...$report['execution_target'], 'finished_at' => ($at ?? now())->toIso8601String(), 'result' => $status];
-        }
+        DB::transaction(function () use ($status, $report, $at): void {
+            // Write before reading, as Task::changeSource() does, so the first of two processes sets the moment.
+            static::whereKey($this->id)->whereNull('ended_at')->update(['ended_at' => $at ?? now()]);
+            // Locked, because recover() read the run earlier in this transaction, and MySQL would answer from that read.
+            $this->ended_at = static::whereKey($this->id)->lockForUpdate()->value('ended_at');
 
-        $this->update(['status' => $status, 'report' => $report]);
+            if (is_array($report['execution_target'] ?? null)) {
+                $report['execution_target'] = [...$report['execution_target'], 'finished_at' => $this->ended_at->toIso8601String(), 'result' => $status];
+            }
+
+            $this->update(['status' => $status, 'report' => $report]);
+        });
     }
 
     /**
@@ -67,6 +78,6 @@ class Run extends Model
 
     protected function casts(): array
     {
-        return ['report' => RedactedJson::class, 'effective_config' => RedactedJson::class.':settings'];
+        return ['report' => RedactedJson::class, 'effective_config' => RedactedJson::class.':settings', 'ended_at' => 'datetime'];
     }
 }
