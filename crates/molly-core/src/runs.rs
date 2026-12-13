@@ -56,14 +56,13 @@ fn resolve_run_dir(root: &Path, id: &str) -> Option<PathBuf> {
     None
 }
 
-/// What the directory of a run holds.
+/// What the directory of a run holds. `task` is null when there is none, and `unreadable` names
+/// the files that are there and could not be read.
 struct Run {
     entries: Vec<Value>,
     timeline: Vec<Value>,
     workflow: Option<Workflow>,
-    /// The task, null when there is none.
     task: Value,
-    /// The status of a run whose record could not be read. It has no entries and no timeline.
     unread: Option<&'static str>,
     /// The files that are there and could not be read.
     unreadable: Vec<Value>,
@@ -108,49 +107,38 @@ fn read_record(
 ) -> Result<(Vec<Value>, Vec<Value>), (PathBuf, Error)> {
     for name in RECORD {
         let path = dir.join(name);
-        match files::check(&path, files::JOURNAL_LIMIT) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err((path, error)),
+        if let Err(error) = files::check(&path, files::JOURNAL_LIMIT)
+            && error.kind() != ErrorKind::NotFound
+        {
+            return Err((path, error));
         }
     }
     read_run(dir, id, workflow, pack).map_err(|error| (dir.join(RECORD[0]), error))
 }
 
-/// Load a run from its directory. Gives `None` when there is no record or nothing in it. A
-/// record that is there and cannot be read gives a run without entries, and is named in
-/// `unreadable`.
+/// The run in this directory. `None` when there is no record or nothing in it. A record that
+/// is there and cannot be read gives a run without entries, and is named in `unreadable`.
 fn load(dir: &Path, id: &str, pack: Option<&Value>) -> Option<Run> {
     let mut unreadable = Vec::new();
-    let workflow = files::take(
-        &dir.join("workflow.yaml"),
-        |bytes| load_workflow(bytes).ok(),
-        &mut unreadable,
-    );
-    let task =
-        files::take(&dir.join("task.json"), files::object, &mut unreadable).unwrap_or(Value::Null);
-    match read_record(dir, id, workflow.as_ref(), pack) {
-        Ok((entries, _)) if entries.is_empty() => None,
-        Ok((entries, timeline)) => Some(Run {
-            entries,
-            timeline,
-            workflow,
-            task,
-            unread: None,
-            unreadable,
-        }),
+    let parse = |bytes: &[u8]| load_workflow(bytes).ok();
+    let workflow = files::take(&dir.join("workflow.yaml"), parse, &mut unreadable);
+    let task = files::take(&dir.join("task.json"), files::object, &mut unreadable);
+    let (entries, timeline, unread) = match read_record(dir, id, workflow.as_ref(), pack) {
+        Ok((entries, _)) if entries.is_empty() => return None,
+        Ok((entries, timeline)) => (entries, timeline, None),
         Err((path, error)) => {
             unreadable.push(files::note(&path, &error)?);
-            Some(Run {
-                entries: Vec::new(),
-                timeline: Vec::new(),
-                workflow,
-                task,
-                unread: Some(unread_status(error.kind())),
-                unreadable,
-            })
+            (Vec::new(), Vec::new(), Some(unread_status(error.kind())))
         }
-    }
+    };
+    Some(Run {
+        entries,
+        timeline,
+        workflow,
+        task: task.unwrap_or_default(),
+        unread,
+        unreadable,
+    })
 }
 
 /// Every run under the state root, newest first.
@@ -233,8 +221,7 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
         .and_then(|dir| files::take(&dir.join("pack.json"), files::object, &mut unreadable));
     let evidence_files = evidence
         .as_ref()
-        .and_then(|dir| files::take(&dir.join("bundle.sha256"), files::manifest, &mut unreadable))
-        .unwrap_or_default();
+        .and_then(|dir| files::take(&dir.join("bundle.sha256"), files::manifest, &mut unreadable));
     let mut run = load(&dir, id, pack.as_ref())?;
     run.unreadable.extend(unreadable);
     let task = &run.task;
@@ -352,7 +339,7 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
             "patch_and_verdict": verifications,
         },
         "timeline": timeline,
-        "evidence": {"dir": format!("<evidence>/{id}"), "present": evidence.is_some(), "files": evidence_files},
+        "evidence": {"dir": format!("<evidence>/{id}"), "present": evidence.is_some(), "files": evidence_files.unwrap_or_default()},
         "unreadable": run.unreadable,
     });
 
