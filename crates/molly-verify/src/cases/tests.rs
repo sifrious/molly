@@ -300,6 +300,44 @@ fn a_case_that_did_not_pass_fails_the_command() {
     );
 }
 
+/// Thousands of tests can fail at once, and a person and a model read this text.
+#[test]
+fn ten_cases_are_named_and_the_others_counted() {
+    let skipped = |number: usize| -> Vec<Case> {
+        (0..number)
+            .map(|n| case("A", &format!("t{n}"), Some("skipped")))
+            .collect()
+    };
+    let says = |number: usize| match confirm_cases(
+        COMMAND,
+        "",
+        &Ok(skipped(number)),
+        &numbers(&[("A", number)]),
+    ) {
+        Finding::Blocked(text) => text,
+        other => panic!("{other:?}"),
+    };
+    let ten = says(10);
+    assert!(ten.ends_with(", A: t8 (skipped), A: t9 (skipped)"), "{ten}");
+    assert_eq!(says(11), format!("{ten} and 1 more"));
+    assert_eq!(says(250), format!("{ten} and 240 more"));
+}
+
+/// Also a test that is not protected can make a command fail. A skipped test cannot.
+#[test]
+fn the_cases_that_made_a_command_fail_are_named() {
+    let cases = [
+        case("A", "one", Some("failure")),
+        case("A", "two", Some("skipped")),
+        case("A", "three", None),
+        case("Other", "four", Some("error")),
+    ];
+    assert_eq!(failing(&cases), "A: one (failure), Other: four (error)");
+    assert_eq!(failing(&cases[1..3]), "");
+    let many: Vec<Case> = (0..12).map(|_| cases[0].clone()).collect();
+    assert!(failing(&many).ends_with("A: one (failure) and 2 more"));
+}
+
 /// A dataset can come from code that the candidate changed. Then more tests ran than anybody
 /// wrote down, and a person has to look.
 #[test]

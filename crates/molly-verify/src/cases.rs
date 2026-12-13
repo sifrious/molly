@@ -217,16 +217,41 @@ fn failure(
 
 /// The cases of an expected class that did not pass, as one text. Empty when there is none.
 fn not_passed(cases: &[Case], expected: &BTreeMap<String, usize>) -> String {
-    cases
-        .iter()
-        .filter(|case| expected.contains_key(&case.class))
-        .filter_map(|case| {
-            case.problem
-                .as_ref()
-                .map(|problem| format!("{}: {} ({})", case.class, case.name, problem))
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+    named(
+        cases
+            .iter()
+            .filter(|case| expected.contains_key(&case.class)),
+    )
+}
+
+/// Ten of these cases at most, each with what became of it, and how many more there are.
+fn named<'a>(cases: impl Iterator<Item = &'a Case>) -> String {
+    let mut texts: Vec<String> = Vec::new();
+    let mut more = 0;
+    for case in cases {
+        let Some(problem) = &case.problem else {
+            continue;
+        };
+        if texts.len() < 10 {
+            texts.push(format!("{}: {} ({problem})", case.class, case.name));
+        } else {
+            more += 1;
+        }
+    }
+    let mut text = texts.join(", ");
+    if more > 0 {
+        text.push_str(&format!(" and {more} more"));
+    }
+    text
+}
+
+/// The cases that failed or had an error, protected or not, as one text. Empty when there is none.
+pub(crate) fn failing(cases: &[Case]) -> String {
+    named(
+        cases
+            .iter()
+            .filter(|case| matches!(case.problem.as_deref(), Some("failure") | Some("error"))),
+    )
 }
 
 /// Whether the output says that a test failed.
