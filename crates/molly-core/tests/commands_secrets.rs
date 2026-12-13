@@ -137,3 +137,36 @@ fn no_comment_shows_a_secret_of_a_journal() {
     bodies.iter().for_each(|body| assert_clean(body));
     let _ = std::fs::remove_dir_all(&run.root);
 }
+
+/// A person copies a request with its header into a task. The word before the token stays.
+#[test]
+fn a_bearer_token_in_a_task_is_not_shown() {
+    let model = fake_ollama(vec![Reply::Hang]);
+    let run = secret_run(&model.url);
+    let bearer = format!(
+        "eyJ{}.{}.{}",
+        "a1".repeat(9),
+        "b2".repeat(9),
+        "c3".repeat(9)
+    );
+    let task = json!({
+        "title": format!("Call it with Bearer {bearer}"),
+        "description": format!("Authorization: Bearer {bearer}, and no more"),
+    });
+    std::fs::write(run.state().join("task.json"), task.to_string()).expect("task.json");
+    for command in ["show", "serve"] {
+        for text in forms(command, &run, &[]) {
+            assert!(
+                text.contains("Call it with Bearer [redacted:jwt]"),
+                "{text}"
+            );
+            assert_no_piece(&text, &bearer);
+        }
+    }
+    let view = run.view();
+    assert_eq!(
+        view["stages"]["task"]["description"],
+        "Authorization: Bearer [redacted:jwt], and no more"
+    );
+    let _ = std::fs::remove_dir_all(&run.root);
+}
