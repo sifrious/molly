@@ -23,7 +23,7 @@ Stop queue workers before you update Molly, and start them again after `php arti
 
 | Code | What to do |
 | --- | --- |
-| `migration_missing` | Run `php artisan migrate`. |
+| `migration_missing` | Run `php artisan migrate`. Without the newest column Molly cannot save the end of a run. A run then fails at its last step, and the next one can fail before it starts, with a database error that names the column, such as `no such column: ended_at`. |
 | `database_unavailable` | Fix the application's database connection. |
 | `database_unwritable` | Doctor inserted a row inside a transaction, and the database refused it. Free disk space, or make the database file and its directory writable. Doctor rolls the row back. |
 | `pest_missing` | Install Pest in the workspace. See [Compatibility](compatibility.md). |
