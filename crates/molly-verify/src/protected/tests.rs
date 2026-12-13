@@ -31,19 +31,17 @@ fn the_protected_files_are_those_of_the_frozen_base() {
     );
 
     let files = repository.request(|request| protected_files(request, ".php"));
-    assert_eq!(
-        files,
-        [
-            "src/Calc.php",
-            "tests/Unit/ATest.php",
-            "tests/Unit/BTest.php",
-            "tests/\u{c4}ndern Test.php"
-        ]
-    );
-    assert_eq!(
-        repository.request(|request| protected_files(request, ".rs")),
-        [""; 0]
-    );
+    let php = [
+        "src/Calc.php",
+        "tests/Unit/ATest.php",
+        "tests/Unit/BTest.php",
+        "tests/\u{c4}ndern Test.php",
+    ];
+    assert_eq!(files.expect("the files"), php);
+    let none = repository.request(|request| protected_files(request, ".rs"));
+    assert_eq!(none, Ok(Vec::new()));
+    let all = repository.request(|request| protected_files(request, ""));
+    assert_eq!(all.expect("the files").len(), php.len() + 2);
 }
 
 #[test]
@@ -57,20 +55,23 @@ fn the_test_functions_are_those_of_the_protected_rust_files() {
             ("tests/text.md", "#[test]\nfn no_code() {}\n"),
         ],
     );
-    repository.write(&[("tests/one.rs", "#[test]\nfn changed() {}\n")]);
+    repository.commit(&[("tests/one.rs", "#[test]\nfn committed_later() {}\n")]);
+    repository.write(&[("tests/two.rs", "#[test]\nfn not_committed() {}\n")]);
     protect(&mut repository, &["tests/**"]);
 
-    let names = repository.request(test_functions);
+    let names = repository.request(test_functions).expect("the names");
     assert_eq!(names, ["a", "b", "c"], "sorted, and each name once");
 }
 
+/// "No protected tests" would be another reason, and the wrong one.
 #[test]
-fn a_base_that_is_not_there_has_no_protected_files() {
+fn a_base_that_is_not_there_is_an_error() {
     let mut repository = Repository::new("protected-missing", &[("tests/one.rs", TWO)]);
     protect(&mut repository, &["tests/**"]);
     repository.base = "0123456789012345678901234567890123456789".to_owned();
     repository.request(|request| {
-        assert_eq!(protected_files(request, ".rs"), [""; 0]);
-        assert_eq!(test_functions(request), [""; 0]);
+        for result in [protected_files(request, ".rs"), test_functions(request)] {
+            assert_ne!(result.expect_err("no such base"), "");
+        }
     });
 }
