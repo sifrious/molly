@@ -49,7 +49,7 @@ fn dashboard(deadline: Duration) -> SocketAddr {
         state: PathBuf::from("/nonexistent-state"),
         evidence: PathBuf::from("/nonexistent-evidence"),
     };
-    answering(move |stream| handle(stream, &nowhere, deadline))
+    answering(move |stream| handle(stream, deadline, |path| answer(path, &nowhere)))
 }
 
 fn connect(address: SocketAddr) -> TcpStream {
@@ -224,6 +224,30 @@ fn a_client_that_does_not_take_its_answer_is_left_at_the_deadline() {
             assert!(waited >= deadline, "{waited:?}");
         });
     }
+}
+
+/// The time to take an answer begins when it is made, however long that took.
+#[test]
+fn a_page_that_takes_longer_than_the_deadline_is_sent_whole() {
+    let deadline = Duration::from_millis(200);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let mut client = connect(listener.local_addr().expect("address"));
+    // Sent before the connection is taken, so that no busy machine makes the request late.
+    client
+        .write_all(b"GET /long HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .expect("write");
+    let (stream, _) = listener.accept().expect("accept");
+    handle(stream, deadline, |path| {
+        std::thread::sleep(2 * deadline);
+        Answer {
+            status: "200 OK",
+            kind: TEXT,
+            body: format!("the page of {path}"),
+        }
+    });
+    let text = rest(client);
+    assert!(text.starts_with("HTTP/1.1 200 OK\r\n"), "{text:?}");
+    assert!(text.ends_with("\r\n\r\nthe page of /long"), "{text:?}");
 }
 
 #[test]

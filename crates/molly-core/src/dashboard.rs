@@ -629,13 +629,14 @@ fn write_until(stream: &mut TcpStream, mut bytes: &[u8], end: Instant) -> Option
     Some(())
 }
 
-/// Answer one HTTP request: read it, build the answer, then write header and body.
-fn handle(mut stream: TcpStream, sources: &Sources, deadline: Duration) {
+/// Answer one HTTP request: read it, let `answer` make the page for its path, then write the
+/// header and the body. The time to take them begins when the page is made.
+fn handle(mut stream: TcpStream, deadline: Duration, answer: impl FnOnce(&str) -> Answer) {
     let Some(result) = read_request(&mut stream, Instant::now() + deadline) else {
         return;
     };
     let (reply, head_only) = match result {
-        Ok(request) => (answer(&request.path, sources), request.head_only),
+        Ok(request) => (answer(&request.path), request.head_only),
         Err(refusal) => (
             Answer {
                 status: refusal.status,
@@ -678,7 +679,9 @@ pub fn serve(address: SocketAddr, sources: &Sources) -> std::io::Result<()> {
     let _ = writeln!(stdout, "Serving Molly runs read-only at http://{bound}/");
     let _ = stdout.flush();
 
-    answer_all(&listener, |stream| handle(stream, sources, DEADLINE));
+    answer_all(&listener, |stream| {
+        handle(stream, DEADLINE, |path| answer(path, sources));
+    });
 
     Ok(())
 }
