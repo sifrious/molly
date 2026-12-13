@@ -29,16 +29,24 @@ fn a_file_that_the_model_cannot_see_ends_the_run_before_it_is_asked() {
     let more = "\n/// Nothing tests this one.\npub fn other() {}\n";
     let large = more.repeat(400);
     let tokens = |before: &str| (before.len() + large.len()).div_ceil(4);
-    for (label, added, reason) in [
-        ("large", large.as_bytes(), None),
-        ("no-text", &b"\n// caf\xe9\n"[..], Some("not valid text")),
+    let ignored = Some("left out by .gitignore");
+    for (label, file, added, reason) in [
+        ("large", "src/lib.rs", large.as_bytes(), None),
+        (
+            "no-text",
+            "src/lib.rs",
+            b"\n// caf\xe9\n",
+            Some("not valid text"),
+        ),
+        ("ignored", ".gitignore", b"/src/lib.rs\n", ignored),
+        ("ignored-deep", "src/.gitignore", b"*.rs\n", ignored),
     ] {
         let model = fake_ollama(vec![Reply::Answer(FIXED)]);
         let mut expected = String::new();
         let run = run_with("unseen", &model, |repo, _| {
-            let path = repo.join("src/lib.rs");
-            let before = std::fs::read_to_string(&path).expect("lib.rs");
-            std::fs::write(&path, [before.as_bytes(), added].concat()).expect("lib.rs");
+            let path = repo.join(file);
+            let before = std::fs::read_to_string(&path).unwrap_or_default();
+            std::fs::write(&path, [before.as_bytes(), added].concat()).expect(file);
             let tokens = tokens(&before);
             let over = format!("over max_context_tokens: {tokens} of 4096 tokens");
             let reason = reason.map_or(over, str::to_owned);

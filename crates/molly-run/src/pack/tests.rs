@@ -16,10 +16,10 @@ fn task() -> Task {
     serde_json::from_value(task).expect("task")
 }
 
-fn files(files: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
+fn files(files: &[(&str, &str)]) -> Vec<(String, Result<String, &'static str>)> {
     files
         .iter()
-        .map(|(path, content)| ((*path).to_owned(), Some((*content).to_owned())))
+        .map(|(path, content)| ((*path).to_owned(), Ok((*content).to_owned())))
         .collect()
 }
 
@@ -151,18 +151,22 @@ fn the_budget_is_spent_to_the_last_token() {
 
 /// An empty file in the prompt would tell the model that there is nothing in it.
 #[test]
-fn a_file_that_is_no_text_is_dropped_for_that_reason() {
+fn a_file_without_content_is_dropped_for_the_reason_that_it_has() {
     let mut files = files(&[("tests/both.rs", "12345"), ("tests/q.rs", "1234")]);
-    for path in ["src/lib.rs", "tests/p.rs", "tests/a.rs"] {
-        files.insert(0, (path.to_owned(), None));
+    for (path, reason) in [
+        ("src/lib.rs", "one reason"),
+        ("tests/p.rs", "another reason"),
+        ("tests/a.rs", "one reason"),
+    ] {
+        files.insert(0, (path.to_owned(), Err(reason)));
     }
     let (pack, dropped) = choose(&task(), files, 3);
     assert_eq!(paths(&pack), ["tests/both.rs", "tests/q.rs"]);
     assert_eq!(
         dropped,
         [
-            json!({"path": "tests/p.rs", "reason": "not valid text"}),
-            json!({"path": "src/lib.rs", "reason": "not valid text"}),
+            json!({"path": "tests/p.rs", "reason": "another reason"}),
+            json!({"path": "src/lib.rs", "reason": "one reason"}),
         ],
         "tests/a.rs has no symbol that could be found, so it has no reason to be there"
     );
@@ -192,6 +196,36 @@ fn a_missing_file_is_empty_and_one_that_cannot_be_read_is_no_text() {
     assert_eq!(seen, [("src/lib.rs", ""), ("tests/q.rs", "// caf\u{e9}")]);
     let no_text = |path: &str| json!({"path": path, "reason": "not valid text"});
     assert_eq!(dropped, [no_text("tests/both.rs"), no_text("tests/p.rs")]);
+}
+
+/// The copy of the repository has a file that `.gitignore` names, and the base has not. A patch
+/// would call it new, and the model would write it without having seen it.
+#[test]
+fn a_file_that_only_the_copy_has_is_dropped_and_one_that_is_nowhere_is_empty() {
+    let dir = Dir::new("pack-copy");
+    let (checkout, copy) = (dir.0.join("checkout"), dir.0.join("copy"));
+    for (root, path) in [
+        (&copy, "src/lib.rs"),
+        (&copy, "tests/q.rs"),
+        (&checkout, "tests/q.rs"),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, "// here").expect("write");
+    }
+    git(&checkout, &["init", "-q"]).expect("init");
+    git(&checkout, &["add", "-A"]).expect("add");
+
+    let (pack, dropped) = retrieve(&checkout, &copy, &task(), 1000);
+    let seen: Vec<(&str, &str)> = pack
+        .iter()
+        .map(|item| (item.path.as_str(), item.content.as_str()))
+        .collect();
+    assert_eq!(seen, [("tests/both.rs", ""), ("tests/q.rs", "// here")]);
+    assert_eq!(
+        dropped,
+        [json!({"path": "src/lib.rs", "reason": "left out by .gitignore"})]
+    );
 }
 
 /// Only these are named to the model. It can do without another file.

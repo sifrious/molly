@@ -21,28 +21,34 @@ pub struct PackItem {
 #[must_use]
 pub fn retrieve(
     repo: &Path,
-    _copy: &Path,
+    copy: &Path,
     task: &Task,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
     let listing = git(repo, &["ls-files"]).unwrap_or_default();
 
-    let files: Vec<(String, Option<String>)> = candidates(task, &listing)
+    let files: Vec<(String, Result<String, &'static str>)> = candidates(task, &listing)
         .iter()
-        .map(|path| {
-            let content = std::fs::read_to_string(repo.join(path));
-            match content {
-                Ok(content) => (path.clone(), Some(content)),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    // The model can create an authorized file, so it starts with an empty one.
-                    (path.clone(), Some(String::new()))
-                }
-                Err(_) => (path.clone(), None),
-            }
-        })
+        .map(|path| (path.clone(), content(repo, copy, path)))
         .collect();
 
     choose(task, files, max_tokens)
+}
+
+/// The text of a file in the checkout, or the reason why the model does not get it.
+fn content(repo: &Path, copy: &Path, path: &str) -> Result<String, &'static str> {
+    match std::fs::read_to_string(repo.join(path)) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if copy.join(path).exists() {
+                Err("left out by .gitignore")
+            } else {
+                // The model can create an authorized file, so it starts with an empty one.
+                Ok(String::new())
+            }
+        }
+        Err(_) => Err("not valid text"),
+    }
 }
 
 /// The paths worth reading, in order: authorized files, protected test files,
@@ -86,10 +92,10 @@ fn is_protected_test(task: &Task, path: &str) -> bool {
 }
 
 /// Choose which files fit in the token budget and why each was chosen.
-/// A file without content is not valid text.
+/// A file without content is dropped for the reason that stands in its place.
 pub(crate) fn choose(
     task: &Task,
-    files: Vec<(String, Option<String>)>,
+    files: Vec<(String, Result<String, &'static str>)>,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
     let mut pack = Vec::new();
@@ -101,9 +107,12 @@ pub(crate) fn choose(
             continue;
         };
 
-        let Some(content) = content else {
-            dropped.push(json!({"path": path, "reason": "not valid text"}));
-            continue;
+        let content = match content {
+            Ok(content) => content,
+            Err(reason) => {
+                dropped.push(json!({"path": path, "reason": reason}));
+                continue;
+            }
         };
 
         // Rough budget: four bytes per token.
