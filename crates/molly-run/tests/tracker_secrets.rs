@@ -74,12 +74,15 @@ fn a_comment_shows_no_secret() {
 
 #[test]
 fn a_comment_about_a_verdict_without_a_confirmed_test_says_none() {
-    let entries = journal(|verdict| verdict["checks"] = json!([]));
-    let body = &verdicts(&entries)[0].body;
-    assert!(
-        body.ends_with("- protected tests confirmed: none"),
-        "{body}"
-    );
+    let none = json!({"check": "commands", "detail": {"protected_tests_confirmed": []}});
+    for checks in [json!([]), json!([none])] {
+        let entries = journal(|verdict| verdict["checks"] = checks);
+        let body = &verdicts(&entries)[0].body;
+        assert!(
+            body.ends_with("- protected tests confirmed: none"),
+            "{body}"
+        );
+    }
 }
 
 /// The subject says what is posted already. A secret that only one process knows must not
