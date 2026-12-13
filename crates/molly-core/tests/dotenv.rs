@@ -92,11 +92,12 @@ fn a_check_that_prints_a_dotenv_file_finds_none() {
     }
 }
 
-/// The line comes when the repository is copied. The next process finds the copy.
+/// The line comes when the repository is copied. The next process finds the copy. Build
+/// output is left out too, but that is no news.
 #[test]
 fn the_files_that_were_left_out_are_said_once() {
     let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
-    let files = ["tests/.env", ".env", "a/b/.env"];
+    let files = ["tests/.env", ".env", "a/b/.env", "target/.env"];
     let run = run_with("said-once", &model, &files, |_| {});
     let mut first = run.command();
     first.stdout(Stdio::null()).stderr(Stdio::piped());
