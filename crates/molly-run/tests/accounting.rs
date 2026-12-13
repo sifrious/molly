@@ -6,10 +6,15 @@ mod recorded;
 use molly_run::accounting::{accounting, attempts, summary};
 use molly_run::command::Command;
 use molly_run::entry;
+use molly_run::next::Conclusion;
 use serde_json::{Value, json};
 
 fn requests(run: &str) -> Vec<Value> {
-    attempts(&recorded::last_plan(run), &recorded::journal(run))
+    attempts(
+        &recorded::last_plan(run),
+        &recorded::journal(run),
+        &recorded::conclusion(run),
+    )
 }
 
 fn recorded_requests(run: &str) -> Vec<Value> {
@@ -127,7 +132,7 @@ fn a_verdict_without_an_outcome_stays_empty() {
             entry["result"]["verdict"] = json!({});
         }
     }
-    let requests = attempts(&recorded::last_plan("repaired"), &entries);
+    let requests = attempts(&recorded::last_plan("repaired"), &entries, &ended("PASS"));
     assert_eq!(requests[0]["outcome"], "patch_proposed");
     assert_eq!(requests[0]["verdict"], Value::Null);
 }
@@ -155,14 +160,25 @@ fn verified(diff: &str, outcome: &str) -> Value {
     entry::result(&command, &result)
 }
 
-/// What became of each request, for a journal with these entries.
+fn ended(outcome: &str) -> Conclusion {
+    Conclusion {
+        verdict: json!({"outcome": outcome}),
+        diff: String::new(),
+    }
+}
+
+/// What became of each request, for a run with these entries that ended in `FAIL`.
 fn outcomes(bodies: Vec<Value>) -> Vec<Value> {
+    outcomes_of(bodies, "FAIL")
+}
+
+fn outcomes_of(bodies: Vec<Value>, outcome: &str) -> Vec<Value> {
     let entries: Vec<Value> = bodies
         .into_iter()
         .enumerate()
         .map(|(seq, body)| entry::seal(body, seq, 1, 1000, ""))
         .collect();
-    attempts(&recorded::last_plan("passed"), &entries)
+    attempts(&recorded::last_plan("passed"), &entries, &ended(outcome))
         .iter()
         .map(|request| {
             json!([

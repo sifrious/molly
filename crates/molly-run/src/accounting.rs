@@ -11,7 +11,7 @@ use crate::view;
 
 /// Every model request of a concluded run in the order it was sent, with its outcome.
 #[must_use]
-pub fn attempts(plan: &Plan, entries: &[Value]) -> Vec<Value> {
+pub fn attempts(plan: &Plan, entries: &[Value], _conclusion: &Conclusion) -> Vec<Value> {
     let model = plan.inputs.workflow.model();
     let mut out = Vec::new();
     for (index, entry) in entries.iter().enumerate() {

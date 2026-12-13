@@ -100,8 +100,8 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
                 ) {
                     write(&evidence.join(path), &bytes)?;
                 }
-                let summary_value =
-                    summary(&attempts(&plan, journal.entries()), &conclusion, wall_ms);
+                let requests = attempts(&plan, journal.entries(), &conclusion);
+                let summary_value = summary(&requests, &conclusion, wall_ms);
                 journal.append(entry::result(&Command::Conclude, &summary_value))?;
                 post(options, &plan, &mut journal, &lease)?;
             }

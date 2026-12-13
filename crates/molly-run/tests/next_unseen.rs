@@ -148,7 +148,7 @@ fn a_lost_request_is_settled_before_the_run_ends() {
     let Action::Conclude(conclusion) = action else {
         unreachable!()
     };
-    let requests = accounting::attempts(&plan, &entries);
+    let requests = accounting::attempts(&plan, &entries, &conclusion);
     let summary = accounting::summary(&requests, &conclusion, 1);
     assert_eq!(summary["model_requests"], 1, "{summary}");
 }

@@ -55,7 +55,7 @@ struct End {
 }
 
 fn end(plan: &Plan, entries: &[Value], conclusion: Conclusion) -> End {
-    let requests = accounting::attempts(plan, entries);
+    let requests = accounting::attempts(plan, entries, &conclusion);
     let summary = accounting::summary(&requests, &conclusion, 1);
     let attempts = summary["attempts"].as_u64().expect("attempts");
     End {

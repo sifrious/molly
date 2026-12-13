@@ -45,7 +45,7 @@ fn contents(
 ) -> Vec<(String, Content)> {
     use Content::{Document, Given, Lines};
 
-    let requests = attempts(plan, entries);
+    let requests = attempts(plan, entries, conclusion);
     let summary = summary(&requests, conclusion, wall_ms);
     let pack = pack(plan);
     let accounting = accounting(&requests, &summary, plan.epoch);

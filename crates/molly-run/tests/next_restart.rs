@@ -373,8 +373,12 @@ fn every_request_that_was_sent_is_counted_once() {
             let label = format!("{shown:?}, {outcomes:?}, dead after {first} and {second}");
             let sent =
                 |entry: &&Value| entry["phase"] == "intent" && entry["command"] == "model_request";
+            let conclusion = Conclusion {
+                verdict: json!({"outcome": outcomes[2]}),
+                diff: String::new(),
+            };
             assert_eq!(
-                attempts(&shows("x", 3), &entries).len(),
+                attempts(&shows("x", 3), &entries, &conclusion).len(),
                 entries.iter().filter(sent).count(),
                 "{label}"
             );
