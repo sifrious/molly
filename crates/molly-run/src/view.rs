@@ -162,46 +162,6 @@ pub fn unanswered(entries: &[Value], epoch: u64) -> Option<(Command, u64)> {
     })
 }
 
-/// The epochs before `epoch` that sent `command` and never settled it, in
-/// journal order.
-#[must_use]
-pub fn lost_epochs(entries: &[Value], command: &Command, epoch: u64) -> Vec<u64> {
-    let answered = entries
-        .iter()
-        .rposition(|entry| {
-            entry["phase"].as_str() == Some("result")
-                && Command::parse(entry).as_ref() == Some(command)
-        })
-        .unwrap_or(0);
-    let mut lost = Vec::new();
-    for entry in phase(&entries[answered..], "intent") {
-        let Some(intent) = Command::parse(entry) else {
-            continue;
-        };
-        if intent != *command {
-            continue;
-        }
-        let attempt_epoch = match entry["epoch"].as_u64() {
-            Some(attempt_epoch) => attempt_epoch,
-            None => continue,
-        };
-        if attempt_epoch >= epoch {
-            continue;
-        }
-        if lost.contains(&attempt_epoch) {
-            continue;
-        }
-        let settled = phase(entries, "interrupted").any(|other| {
-            Command::parse(other).as_ref() == Some(command)
-                && other["lost_epoch"].as_u64() == Some(attempt_epoch)
-        });
-        if !settled {
-            lost.push(attempt_epoch);
-        }
-    }
-    lost
-}
-
 /// The verification of `attempt` is the last one that comes after the last reply to that
 /// attempt, because one that comes before it is about older code.
 #[must_use]
