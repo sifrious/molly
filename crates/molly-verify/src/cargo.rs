@@ -3,10 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::command::{Output, Scrubber, run_command};
+use crate::listed::listed;
 use crate::manifests::Manifests;
-use crate::ran::Program;
+use crate::ran::{Program, programs};
 use crate::runner::is_cargo_test;
 use crate::{Request, VerificationCommand};
 
@@ -85,11 +87,57 @@ pub(crate) fn run_cargo_test(
     request: &Request<'_>,
     workspace: &Path,
     command: &VerificationCommand,
-    _roots: &Roots,
+    roots: &Roots,
     scrub: &Scrubber,
 ) -> (Output, Result<Vec<Program>, String>) {
-    let output = run_command(workspace, request.scratch, command, &[], scrub);
-    (output, Ok(Vec::new()))
+    let started = Instant::now();
+    let run = |cmd: &VerificationCommand| run_command(workspace, request.scratch, cmd, &[], scrub);
+    if command.cmd.iter().any(|word| word == "--doc") {
+        return (
+            run(command),
+            Err("Cargo does not list doc tests".to_owned()),
+        );
+    }
+    let mut first_cmd = command.clone();
+    if let Some(index) = first_cmd.cmd.iter().position(|word| word == "test") {
+        first_cmd.cmd.insert(index + 1, "--no-run".to_owned());
+    }
+    let first_output = run(&first_cmd);
+    if first_output.record.get("exit_code") != Some(&serde_json::json!(0))
+        || first_output.record.get("escaped_group") == Some(&serde_json::json!(true))
+    {
+        let mut output = first_output;
+        output.record["cmd"] = serde_json::json!(command.cmd);
+        return (output, Err("it has no list of test programs".to_owned()));
+    }
+    let stderr = String::from_utf8_lossy(&first_output.stderr);
+    let list_result = match roots.get(&manifest(&command.cmd)) {
+        Some(Ok(root)) => listed(&stderr, workspace, root),
+        Some(Err(reason)) => Err(reason.clone()),
+        None => Err(format!(
+            "no workspace root for the manifest of {:?}",
+            command.cmd
+        )),
+    };
+    let mut second = command.clone();
+    second.timeout_s = command
+        .timeout_s
+        .saturating_sub(started.elapsed().as_secs() + 1);
+    let mut output = run(&second);
+    output.record["duration_ms"] = serde_json::json!(started.elapsed().as_millis());
+    let programs_result = list_result.and_then(|listed| listed_programs(&output, &listed));
+    (output, programs_result)
+}
+
+fn listed_programs(output: &Output, listed: &[Vec<String>]) -> Result<Vec<Program>, String> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let documents = stderr
+        .lines()
+        .filter(|line| line.trim_start().starts_with("Doc-tests "))
+        .count();
+    programs(&stdout, listed, documents)
+        .ok_or_else(|| "the parts of the output do not fit the test programs".to_owned())
 }
 
 #[cfg(test)]
