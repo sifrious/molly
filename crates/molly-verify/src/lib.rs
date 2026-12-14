@@ -2,8 +2,9 @@
 //!
 //! The verifier decides whether a candidate change succeeded. It is a separate authority
 //! from the task loop: it gets frozen inputs (the task, the base revision and the
-//! candidate diff), builds its own workspace at the base revision, and never trusts
-//! anything the implementing side says about the result. It calls no model.
+//! candidate diff), copies the base revision into a repository of its own, builds its
+//! workspace there, and never trusts anything the implementing side says about the result.
+//! It calls no model.
 //!
 //! Checks run in order and the first failure decides the verdict: a non-empty diff, the
 //! frozen base, no mode and no binary content in the patch text that a plain file does not
