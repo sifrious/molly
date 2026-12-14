@@ -5,7 +5,7 @@ The codename in these tests is a made-up word, as in test_gate_checks.py.
 import os
 import subprocess
 
-from test_gate_checks import FAKE, PushCase, clean_env, run
+from test_gate_checks import FAKE, PushCase, RealPushCase, clean_env, run
 
 GONE = '0' * 40
 
@@ -135,3 +135,39 @@ class PushedCommitsAreTestedTest(TestedCase):
                 result = self.ask(text)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn('origin/main', result.stderr)
+
+
+class RealPushTest(RealPushCase):
+    """Git starts the hook, the hook starts Lefthook, and Lefthook gives the refs to both jobs that read them."""
+
+    JOBS = ('pushed commits are tested', 'private codenames')
+
+    def assert_stopped(self, *refs, why):
+        result, there = self.push(*refs)
+        said = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, said)
+        self.assertIn(why, said)
+        self.assertNotIn(FAKE, said)
+        self.assertEqual(there, ['main', FAKE])
+
+    def assert_arrives(self, *refs, there):
+        result, names = self.push(*refs)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(names, there)
+
+    def test_only_what_is_checked_out_or_already_in_main_arrives(self):
+        for branch in ('feature', 'topic'):
+            self.git(self.repo_dir, 'checkout', '-q', '-B', branch, 'main')
+            self.commit(self.repo_dir, {f'{branch}.md': 'new\n'})
+        self.git(self.repo_dir, 'tag', 'v1', 'main~1')
+        wrong = f"refs/heads/feature leads to {self.id_of(self.repo_dir, 'feature')[:12]}, and {self.id_of(self.repo_dir, 'topic')[:12]} is checked out."
+        self.assert_stopped('feature', why=wrong)
+        self.assert_stopped('--all', why=wrong)
+        self.assert_stopped('topic~0:refs/heads/x', 'feature:refs/heads/feature', ':main', why=wrong)
+        self.assert_arrives('HEAD:refs/heads/topic', 'v1', f':{FAKE}', there=['main', 'topic', 'v1'])
+        self.git(self.repo_dir, 'checkout', '-q', 'feature')
+        self.assert_arrives('feature', there=['feature', 'main', 'topic', 'v1'])
+
+    def test_each_job_gets_the_refs_of_the_push(self):
+        self.git(self.repo_dir, 'tag', '-a', '-m', f'Port {FAKE}', 'v1')
+        self.assert_stopped('v1', why='tag message contains private codename #1 ')

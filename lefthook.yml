@@ -13,8 +13,9 @@
 #
 # Lefthook skips a job that sees "no matching push files", and then the hook
 # passes with nothing run. .githooks/pre-push therefore calls `lefthook run
-# pre-push --force`. By hand, run `lefthook run pre-push --force </dev/null`: the job
-# `private codenames` reads the pushed refs there, and would wait for the keyboard.
+# pre-push --force`. By hand, run `lefthook run pre-push --force </dev/null`: the jobs
+# `pushed commits are tested` and `private codenames` read the pushed refs there, and would
+# wait for the keyboard.
 
 pre-commit:
   jobs:
@@ -52,6 +53,13 @@ pre-push:
           [ -x "$tool" ] || { echo "pre-push: $tool is missing. Run composer install." >&2; missing=1; }
         done
         exit "$missing"
+
+    # MME-9769. The jobs below read the files in this folder. This one stops a push that brings
+    # something else: a commit that is not checked out, or one that does not have these files.
+    # Git gives the hook the refs of the push on standard input.
+    - name: pushed commits are tested
+      use_stdin: true
+      run: python3 bin/molly-gate-checks tested
 
     # MME-9630. Cheap checks first, so a bad commit message or a codename stops the
     # push before cargo runs. They compare origin/main..HEAD, so fetch first. A missing

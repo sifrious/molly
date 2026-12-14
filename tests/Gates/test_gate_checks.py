@@ -518,8 +518,10 @@ class PushedRefsTest(PushCase):
                 self.assertNotIn('none found', result.stdout)
 
 
-class PushTest(PushCase):
-    """A real push into a bare repository, through the hook and the Lefthook job of this repository."""
+class RealPushCase(PushCase):
+    """A real push into a bare repository, through the hook and these Lefthook jobs of this repository."""
+
+    JOBS = ()
 
     def setUp(self):
         super().setUp()
@@ -534,7 +536,7 @@ class PushTest(PushCase):
         hook = self.tmp / 'hooks/pre-push'
         hook.parent.mkdir()
         self.git(self.repo_dir, 'config', 'core.hooksPath', str(hook.parent))
-        hook.write_text('#!/bin/sh\nexec .githooks/pre-push "$@" --job "private codenames"\n')
+        hook.write_text('#!/bin/sh\nexec .githooks/pre-push "$@" ' + ' '.join(f'--job "{job}"' for job in self.JOBS) + '\n')
         hook.chmod(0o755)
 
     def push(self, *refs):
@@ -542,6 +544,10 @@ class PushTest(PushCase):
         result = subprocess.run(['git', 'push', 'origin', *refs], capture_output=True, text=True, cwd=self.repo_dir, env=clean_env(MOLLY_SCRUB_MAP=str(self.list)))
         there = subprocess.run(['git', 'for-each-ref', '--format=%(refname:short)'], capture_output=True, text=True, cwd=self.remote, env=clean_env()).stdout.split()
         return result, there
+
+
+class PushTest(RealPushCase):
+    JOBS = ('private codenames',)
 
     def test_a_branch_that_is_not_checked_out_is_refused_and_a_plain_one_arrives(self):
         self.git(self.repo_dir, 'checkout', '-q', '-b', 'feature')
