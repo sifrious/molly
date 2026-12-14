@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 use crate::command::Command;
+use crate::reply::Reply;
 use molly_verify::Outcome;
 
 /// The journal entries of one phase, in the order they were written.
@@ -188,6 +189,91 @@ pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
                 )
         })
         .map(receipt_of)
+}
+
+/// The results of earlier processes that the process of `epoch` went on from, in the order of the
+/// journal. Its first command says how far they had brought the run, and everything from there on
+/// is new. A result no longer counts when a later one is about the same or an earlier place.
+#[must_use]
+pub fn reused(entries: &[Value], epoch: u64) -> Vec<&Value> {
+    let first = entries
+        .iter()
+        .find(|entry| {
+            entry["epoch"].as_u64() == Some(epoch)
+                && matches!(
+                    entry["phase"].as_str(),
+                    Some("warmup") | Some("intent")
+                )
+        })
+        .and_then(place);
+
+    let Some(first) = first else {
+        return Vec::new();
+    };
+
+    let results: Vec<&Value> = entries
+        .iter()
+        .filter(|entry| {
+            entry["phase"].as_str() == Some("result")
+                && matches!(
+                    entry["epoch"].as_u64(),
+                    Some(entry_epoch) if entry_epoch < epoch
+                )
+        })
+        .collect();
+
+    if first == CONCLUSION {
+        let ended_for_another_reason = conclusion(entries)
+            .map(|summary| summary["verdict"].as_str() == Some("NOT_RUN"))
+            .unwrap_or(false);
+        let last_does_not_stop = results
+            .last()
+            .map(|last| !stops_the_run(last))
+            .unwrap_or(true);
+        if ended_for_another_reason && last_does_not_stop {
+            return Vec::new();
+        }
+    }
+
+    results
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(index, result)| {
+            let Some(result_place) = place(result) else {
+                return false;
+            };
+            result_place < first
+                && results[index + 1..]
+                    .iter()
+                    .copied()
+                    .all(|later| {
+                        place(later).map_or(false, |later_place| later_place > result_place)
+                    })
+        })
+        .map(|(_, result)| result)
+        .collect()
+}
+
+type Place = (usize, bool);
+const CONCLUSION: Place = (usize::MAX, true);
+
+fn place(entry: &Value) -> Option<Place> {
+    let command = Command::parse(entry)?;
+    match command {
+        Command::ModelRequest { attempt, .. } => Some((attempt, false)),
+        Command::Verify { attempt, .. } => Some((attempt, true)),
+        Command::Conclude => Some(CONCLUSION),
+    }
+}
+
+fn stops_the_run(result: &Value) -> bool {
+    let result = &result["result"];
+    if matches!(&result["verdict"], Value::Object(_)) {
+        result["verdict"]["outcome"].as_str() == Some("NOT_RUN")
+    } else {
+        !matches!(Reply::of(result), Reply::Code(_))
+    }
 }
 
 /// The first `warmup` entry of `epoch`, if any.
