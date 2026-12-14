@@ -136,10 +136,7 @@ fn worth_a_word(missing: &[String]) -> Vec<PathBuf> {
         .iter()
         .filter(|path| {
             let path = Path::new(path);
-            path.starts_with("vendor")
-                || path
-                    .file_name()
-                    .is_some_and(|name| left_out(name, false))
+            path.starts_with("vendor") || path.file_name().is_some_and(|name| left_out(name, false))
         })
         .map(PathBuf::from)
         .collect()
@@ -157,7 +154,11 @@ fn commit_without(missing: &[String], source: &Base) -> Result<String, RunError>
         git(directory, &args).map_err(io("git update-index"))?;
     }
     let tree = git(directory, &["write-tree"]).map_err(io("git write-tree"))?;
-    let args: Vec<&str> = [&MOLLY[..], &["commit-tree", "-m", "fixture base", tree.trim_end()]].concat();
+    let args: Vec<&str> = [
+        &MOLLY[..],
+        &["commit-tree", "-m", "fixture base", tree.trim_end()],
+    ]
+    .concat();
     let base = git(directory, &args).map_err(io("git commit-tree"))?;
     Ok(base.trim_end().to_owned())
 }
@@ -167,23 +168,19 @@ fn commit_without(missing: &[String], source: &Base) -> Result<String, RunError>
 /// The files on the disk have to be those of the commit, or the verifier takes them for changes
 /// of the candidate. Only the disk knows that: two names can be one file there.
 fn check_out(source: &Path, commit: &str, trusted: &Path) -> Result<(), RunError> {
-    Base::copy(source, commit, trusted.join(".git"))
-        .map_err(|error| RunError::Io(error))?;
-    git(&trusted.join(".git"), &["config", "core.bare", "false"])
-        .map_err(io("git config"))?;
-    git(trusted, &["checkout", "-q", "-b", "base", commit])
-        .map_err(io("git checkout"))?;
+    let repository = trusted.join(".git");
+    Base::copy(source, commit, repository.clone()).map_err(RunError::Io)?;
+    git(&repository, &["config", "core.bare", "false"]).map_err(io("git config"))?;
+    git(trusted, &["checkout", "-q", "-b", "base", commit]).map_err(io("git checkout"))?;
     // Git does not read a file whose time it knows. After this it knows none, and reads them all.
     git(trusted, &["read-tree", commit]).map_err(io("git read-tree"))?;
-    let diff = git(trusted, &["diff", "--name-only", "-z"]).map_err(io("git diff"))?;
-    for path in diff.split_terminator('\0') {
-        if !path.is_empty() {
-            return Err(RunError::Io(format!(
-                "{path} is not on this disk as the commit has it, so every patch would seem to change it. Leave out revision, and give the task a copy of the repository."
-            )));
-        }
+    let changed = git(trusted, &["diff", "--name-only", "-z"]).map_err(io("git diff"))?;
+    match changed.split_terminator('\0').next() {
+        None => Ok(()),
+        Some(path) => Err(RunError::Io(format!(
+            "{path} is not on this disk as the commit has it, so every patch would seem to change it. Leave out revision, and give the task a copy of the repository."
+        ))),
     }
-    Ok(())
 }
 
 /// A directory in the temp directory that only its owner can read, because a commit can have
@@ -193,7 +190,10 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Result<Self, RunError> {
         let path = scratch_dir("revision");
-        std::fs::DirBuilder::new().mode(0o700).create(&path).map_err(io("scratch directory"))?;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(io("scratch directory"))?;
         Ok(Scratch(path))
     }
 }
