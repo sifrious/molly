@@ -139,13 +139,18 @@ fn a_path_that_leaves_the_repository_refuses_the_task() {
         "./src/lib.rs",
     ] {
         let expected = format!(
-            "{path} is not inside the repository. A path in authorized_files, protected or required_tests starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+            "{path} is not inside the repository. A path in authorized_files, protected, required_tests or references starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
         );
         for (key, value) in [
             ("authorized_files", json!([path])),
             ("authorized_files", json!(["src/lib.rs", path])),
             ("protected", json!(["tests/**", path])),
             ("required_tests", json!(["tests/arith.rs", path])),
+            ("references", json!([{"path": path}])),
+            (
+                "references",
+                json!([{"path": "tests/a.rs"}, {"path": path, "lines": "1-2"}]),
+            ),
         ] {
             assert_eq!(
                 message(key, &value),

@@ -50,6 +50,7 @@ use journal::JournalWriteError;
 use molly_verify::{
     VerificationCommand, escapes, is_build_control, uncovered, verification_problems,
 };
+use reference::Reference;
 use serde::Deserialize;
 
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
@@ -76,6 +77,9 @@ pub struct Task {
     /// The protected files whose tests have to run. `None` stands for all of them.
     #[serde(default)]
     pub required_tests: Option<Vec<String>>,
+    /// What the model has to look at besides the files that it gets anyway.
+    #[serde(default)]
+    pub references: Vec<Reference>,
     pub verification: Vec<VerificationCommand>,
 }
 
@@ -186,7 +190,7 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
         )));
     }
 
-    if let Some(problem) = path_problem(&task) {
+    if let Some(problem) = path_problem(&task).or_else(|| reference_problem(&task)) {
         return Err(RunError::Task(problem));
     }
 
@@ -201,10 +205,11 @@ fn path_problem(task: &Task) -> Option<String> {
         .iter()
         .chain(task.protected.iter())
         .chain(task.required_tests.iter().flatten())
+        .chain(task.references.iter().map(|reference| &reference.path))
     {
         if escapes(path) {
             return Some(format!(
-                "{path} is not inside the repository. A path in authorized_files, protected or required_tests starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+                "{path} is not inside the repository. A path in authorized_files, protected, required_tests or references starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
             ));
         }
     }
@@ -228,6 +233,41 @@ fn path_problem(task: &Task) -> Option<String> {
         return Some(format!(
             "authorized_files names {file}. A run works without the .env files and the target directories of its repository, so it cannot change this one."
         ));
+    }
+    None
+}
+
+/// Why a reference of this task is useless, if one is: the run does not have the file, or the model sees these lines anyway.
+fn reference_problem(task: &Task) -> Option<String> {
+    for (index, reference) in task.references.iter().enumerate() {
+        if is_left_out(&reference.path) {
+            return Some(format!(
+                "references names {}. A run works without the .env files and the target directories of its repository, so the model cannot see this one.",
+                reference.path
+            ));
+        }
+        if task
+            .authorized_files
+            .iter()
+            .any(|authorized| authorized == &reference.path)
+        {
+            return Some(format!(
+                "references names {reference}, but the model gets {} whole, because authorized_files names it. Take this entry out.",
+                reference.path
+            ));
+        }
+        for (other_index, other) in task.references.iter().enumerate() {
+            if other_index == index {
+                continue;
+            }
+            if other.path == reference.path
+                && (other.lines.is_none() || reference.lines == other.lines)
+            {
+                return Some(format!(
+                    "references names {reference}, but another entry of references shows these lines already. Take this entry out."
+                ));
+            }
+        }
     }
     None
 }
