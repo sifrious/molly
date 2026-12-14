@@ -1,7 +1,7 @@
 //! The commands of a task: what they need, how each one ran, and what that says about the
 //! candidate.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use crate::command::{Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify, decide};
 use crate::php::{Counts, prepare, read_report};
-use crate::protected::{Functions, base_files, test_functions};
-use crate::required::{not_run, required, runs};
+use crate::protected::{Functions, Sources, base_files, test_functions};
+use crate::ran::{Program, Ran, chosen, doubt, ran};
+use crate::required::{has_to_run, not_run, required, runs};
 use crate::runner::{TestRunner, report_options, test_runner};
 use crate::{Kind, Outcome, Request, Run, Task, Verdict};
 
@@ -120,6 +121,26 @@ fn run_commands(
 fn names(functions: &Functions) -> Vec<String> {
     let names: BTreeSet<&String> = functions.values().flatten().collect();
     names.into_iter().cloned().collect()
+}
+
+/// What became of the tests in each Rust file, in the programs of one command. A file without a
+/// test that anybody can see is not in the answer.
+fn became(
+    task: &Task,
+    sources: &Sources,
+    programs: &[Program],
+    cmd: &[String],
+) -> BTreeMap<String, Ran> {
+    let words = chosen(cmd);
+    let mut answer = BTreeMap::new();
+    for (file, source) in sources {
+        let has_to_run = has_to_run(&task.protected, task.required_tests.as_deref(), file);
+        let r = ran(file, programs, words.as_deref());
+        if let Some(d) = doubt(r, source, has_to_run) {
+            answer.insert(file.clone(), d);
+        }
+    }
+    answer
 }
 
 /// What the commands of a PASS confirmed: the files, and the tests in them. A Rust test has its
