@@ -28,29 +28,62 @@ fn is_code(path: &str) -> bool {
 /// The entries of `required_tests` that no entry of `protected` covers. Their tests could
 /// change, so a task with one is refused.
 #[must_use]
-pub fn uncovered<'a>(_protected: &[String], _required_tests: &'a [String]) -> Vec<&'a str> {
-    Vec::new()
+pub fn uncovered<'a>(protected: &[String], required_tests: &'a [String]) -> Vec<&'a str> {
+    required_tests
+        .iter()
+        .filter_map(|entry| {
+            (!protected.iter().any(|pattern| matches(pattern, entry))).then_some(entry.as_str())
+        })
+        .collect()
 }
 
 /// Whether this is a file whose tests have to run. With `required_tests` it is every `.rs` and
 /// `.php` file that an entry selects, without it every protected test file.
 #[must_use]
-pub fn has_to_run(_protected: &[String], _required_tests: Option<&[String]>, _path: &str) -> bool {
-    false
+pub fn has_to_run(protected: &[String], required_tests: Option<&[String]>, path: &str) -> bool {
+    match required_tests {
+        Some(entries) => is_code(path) && entries.iter().any(|entry| matches(entry, path)),
+        None => is_test_file(path) && protected.iter().any(|pattern| matches(pattern, path)),
+    }
 }
 
 /// What the task asks for, in a base with these files. Without `required_tests` the tests in
 /// every protected file count.
 #[must_use]
 pub fn required(
-    _protected: &[String],
-    _required_tests: Option<&[String]>,
-    _base: &[String],
+    protected: &[String],
+    required_tests: Option<&[String]>,
+    base: &[String],
 ) -> Required {
-    Required {
-        files: Vec::new(),
-        blockers: Vec::new(),
+    let entries: &[String] = required_tests.unwrap_or_default();
+    let select: &[String] = required_tests.unwrap_or(protected);
+    let files: Vec<String> = base
+        .iter()
+        .filter(|path| is_code(path) && select.iter().any(|entry| matches(entry, path)))
+        .cloned()
+        .collect();
+    let mut blockers: Vec<String> = Vec::new();
+    for entry in uncovered(protected, entries) {
+        blockers.push(format!("required_test_not_protected: {entry}"));
     }
+    for entry in entries {
+        if protected.iter().any(|pattern| matches(pattern, entry)) {
+            if !base.iter().any(|path| matches(entry, path)) {
+                blockers.push(format!("required_test_missing: {entry} (not in the frozen base)"));
+            } else if !files.iter().any(|file| matches(entry, file)) {
+                blockers.push(format!("required_test_missing: {entry} (no .rs or .php file)"));
+            }
+        }
+    }
+    for path in protected {
+        if is_test_file(path) && !base.iter().any(|base_path| base_path == path) {
+            let blocker = format!("required_test_missing: {path} (not in the frozen base)");
+            if !blockers.contains(&blocker) {
+                blockers.push(blocker);
+            }
+        }
+    }
+    Required { files, blockers }
 }
 
 #[cfg(test)]
