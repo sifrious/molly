@@ -1,13 +1,20 @@
 //! How the verifier and the loop start Git.
 
+use std::fmt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use std::os::unix::process::CommandExt;
 
 /// What keeps git from reading a file outside the repository: the settings of the person and of
 /// the computer, and their lists of ignored files and attributes. The last one keeps it from
 /// reading another object than the one that a name stands for.
 const OWN_SETTINGS_ONLY: [(&str, &str); 5] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    // A Git before 2.32 does not know GIT_CONFIG_GLOBAL, but every Git looks for its file here.
+    ("HOME", "/dev/null"),
     // Apple's git has a settings file of its own, and reads it whatever GIT_CONFIG_SYSTEM names.
     ("GIT_CONFIG_NOSYSTEM", "1"),
     ("GIT_ATTR_NOSYSTEM", "1"),
@@ -23,29 +30,58 @@ fn git_may_see(variable: &str) -> bool {
     !variable.starts_with("GIT_") || variable.ends_with("_DATE")
 }
 
-/// Run git in `dir` as [`git_bytes`] does, and return stdout as text, or stderr as the error.
+/// How long one command of Git may take. A checkout of 60,000 files takes 15 seconds, so this
+/// only ends a command that would never end.
+const LIMIT: Duration = Duration::from_secs(300);
+
+/// Why Git gave no result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitError {
+    /// Git ended with an error, and this is what it wrote.
+    Refused(String),
+    /// Git did not start, or it was stopped because it took too long.
+    NoAnswer(String),
+}
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GitError::Refused(text) | GitError::NoAnswer(text) => f.write_str(text),
+        }
+    }
+}
+
+impl From<GitError> for String {
+    fn from(error: GitError) -> String {
+        error.to_string()
+    }
+}
+
+/// Run git in `dir` as [`git_bytes`] does, and return stdout as text, or the error.
 ///
 /// # Errors
 ///
-/// Returns git's stderr when git exits non-zero or cannot start.
-pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+/// Returns [`GitError::Refused`] with git's stderr when git exits non-zero, and
+/// [`GitError::NoAnswer`] when git cannot start or is stopped for taking too long.
+pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
     git_bytes(dir, args).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Run git in `dir`, with the settings of the repository alone and without hooks, whatever the
-/// environment names, and return raw stdout, or stderr as the error.
+/// environment names, and return raw stdout, or the error.
 ///
 /// # Errors
 ///
-/// Returns git's stderr when git exits non-zero or cannot start.
-pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+/// Returns [`GitError::Refused`] with git's stderr when git exits non-zero, and
+/// [`GitError::NoAnswer`] when git cannot start or is stopped for taking too long.
+pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if !git_may_see(&name.to_string_lossy()) {
             command.env_remove(&name);
         }
     }
-    let output = command
+    command
         .envs(OWN_SETTINGS_ONLY)
         // A hook of the repository itself is in no settings file. It would run outside the sandbox.
         .args(["-c", "core.hooksPath=/dev/null"])
@@ -55,14 +91,38 @@ pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .args(["-c", "core.quotepath=off"])
         .arg("-C")
         .arg(dir)
-        .args(args)
-        .output()
-        .map_err(|error| error.to_string())?;
+        .args(args);
+    output_within(command, LIMIT)
+}
 
-    if output.status.success() {
-        Ok(output.stdout)
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+/// Give the stdout of a command that ends with exit code 0 before `limit` is over.
+fn output_within(mut command: Command, limit: Duration) -> Result<Vec<u8>, GitError> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = command
+        .spawn()
+        .map_err(|error| GitError::NoAnswer(error.to_string()))?;
+    let id = child.id();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = sender.send(child.wait_with_output());
+    });
+    match receiver.recv_timeout(limit) {
+        Ok(Ok(output)) if output.status.success() => Ok(output.stdout),
+        Ok(Ok(output)) => Err(GitError::Refused(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        )),
+        Ok(Err(error)) => Err(GitError::NoAnswer(error.to_string())),
+        Err(_) => {
+            crate::command::kill_group(id);
+            Err(GitError::NoAnswer(format!(
+                "Git took longer than {} seconds and was stopped",
+                limit.as_secs()
+            )))
+        }
     }
 }
 
