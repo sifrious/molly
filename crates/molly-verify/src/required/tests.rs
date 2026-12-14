@@ -1,4 +1,5 @@
 use super::*;
+use crate::{Kind, VerificationCommand};
 
 /// The files of the base in these tests.
 const BASE: [&str; 11] = [
@@ -221,5 +222,152 @@ fn an_entry_that_is_not_protected_is_a_blocker() {
     assert_eq!(
         blockers(&["tests/**"], Some(&["src/no.rs"])),
         ["required_test_not_protected: src/no.rs"]
+    );
+}
+
+/// A task with these commands, all of which passed.
+fn task(protected: &[&str], required_tests: Option<&[&str]>, commands: &[&str]) -> Task {
+    let command = |words: &&str| VerificationCommand {
+        cmd: list(&words.split(' ').collect::<Vec<_>>()),
+        timeout_s: 60,
+        kind: Kind::Test,
+    };
+    Task {
+        id: "t".to_owned(),
+        authorized_files: Vec::new(),
+        protected: list(protected),
+        required_tests: required_tests.map(list),
+        verification: commands.iter().map(command).collect(),
+    }
+}
+
+/// What `not_run` says about the task and the base above, in which each of these files has a
+/// Rust test.
+fn left(task: &Task, with_a_test: &[&str]) -> Vec<String> {
+    let base = [&BASE[..], &["tests/common.rs"]].concat();
+    let entries = task.required_tests.as_deref();
+    let files = required(&task.protected, entries, &list(&base)).files;
+    let tests = |file: &&str| ((*file).to_owned(), list(&["a"]));
+    not_run(task, &files, &with_a_test.iter().map(tests).collect())
+}
+
+const PEST: &str = "vendor/bin/pest tests";
+const RUST: [&str; 2] = ["tests/arith.rs", "src/guard.rs"];
+
+#[test]
+fn a_command_runs_the_tests_of_its_language() {
+    for (command, rust, php) in [
+        ("cargo test --offline", true, false),
+        (PEST, false, true),
+        ("vendor/bin/phpunit tests", false, true),
+        ("cargo clippy", false, false),
+        ("vendor/bin/pint --test", false, false),
+        ("composer test", false, false),
+    ] {
+        let task = task(&[], None, &["vendor/bin/other", command]);
+        assert_eq!(
+            (runs(&task, ".rs"), runs(&task, ".php")),
+            (rust, php),
+            "{command}"
+        );
+        assert!(!runs(&task, ".json"), "{command}");
+    }
+    assert!(!runs(&task(&[], None, &[]), ".rs"));
+}
+
+#[test]
+fn nothing_is_left_when_a_command_runs_each_language() {
+    for required_tests in [None, Some(&["tests/arith.rs", "tests/Unit/**"][..])] {
+        let both = task(&["tests/**"], required_tests, &["cargo test", PEST]);
+        assert_eq!(left(&both, &RUST), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_test_file_whose_language_no_command_runs_is_named() {
+    let php = "required_tests_not_run: tests/Feature/ATest.php, tests/TestCase.php, tests/Unit/BTest.php (no command runs the PHP tests)";
+    let only_cargo = task(&["tests/**"], None, &["cargo test"]);
+    assert_eq!(left(&only_cargo, &RUST), [php]);
+
+    let rust =
+        "required_tests_not_run: tests/arith.rs, tests/common.rs (no command runs the Rust tests)";
+    let only_pest = task(&["tests/**"], None, &[PEST]);
+    assert_eq!(left(&only_pest, &RUST), [rust]);
+
+    let neither = task(&["tests/**"], None, &["composer test"]);
+    assert_eq!(left(&neither, &RUST), [rust, php]);
+}
+
+/// A protected file that is no test file says nothing about what has to run. One that the list
+/// names does.
+#[test]
+fn another_protected_file_matters_only_when_the_list_names_it() {
+    let protected = ["src/**", "tests/Unit/**"];
+    let mut only_pest = task(&["src/guard.rs", "tests/Unit/**"], None, &[PEST]);
+    assert_eq!(left(&only_pest, &RUST), Vec::<String>::new());
+
+    only_pest = task(
+        &protected,
+        Some(&["src/guard.rs", "tests/Unit/**"]),
+        &[PEST],
+    );
+    assert_eq!(
+        left(&only_pest, &RUST),
+        ["required_tests_not_run: src/guard.rs (no command runs the Rust tests)"]
+    );
+    only_pest = task(&protected, Some(&["tests/Unit/BTest.php"]), &[PEST]);
+    assert_eq!(left(&only_pest, &RUST), Vec::<String>::new());
+}
+
+#[test]
+fn ten_files_are_named_and_the_others_counted() {
+    let files: Vec<String> = (10..22).map(|file| format!("tests/T{file}.php")).collect();
+    let only_cargo = task(&["tests/**"], None, &["cargo test"]);
+    let blockers = not_run(&only_cargo, &files, &Functions::new());
+    let [blocker] = &blockers[..] else {
+        panic!("{blockers:?}")
+    };
+    assert!(
+        blocker
+            .ends_with("tests/T18.php, tests/T19.php and 2 more (no command runs the PHP tests)"),
+        "{blocker}"
+    );
+}
+
+/// Molly knows the Rust tests that have `#[test]`. Where the list asks for a file without one,
+/// nobody looked whether its tests ran.
+#[test]
+fn an_entry_without_a_rust_test_is_named() {
+    let no_test =
+        |entry: &str| format!("required_tests_not_run: {entry} (no #[test] function in it)");
+    let check = |entries: &[&str]| {
+        let commands = ["cargo test", PEST];
+        left(
+            &task(&["tests/**", "src/**"], Some(entries), &commands),
+            &RUST,
+        )
+    };
+    assert_eq!(check(&["tests/common.rs"]), [no_test("tests/common.rs")]);
+    assert_eq!(
+        check(&["src/parser/**", "tests/arith.rs", "tests/common.rs"]),
+        [no_test("src/parser/**"), no_test("tests/common.rs")]
+    );
+    // One file of the directory has a test, so another one can be a helper.
+    assert_eq!(check(&["src/**"]), Vec::<String>::new());
+    // The PHP program says itself which tests a file has.
+    assert_eq!(check(&["tests/**"]), Vec::<String>::new());
+    assert_eq!(check(&["tests/Unit/**"]), Vec::<String>::new());
+}
+
+/// Without the list nobody asked for this file, and without a command one reason is enough.
+#[test]
+fn a_file_without_a_test_is_named_only_for_the_list_and_a_command() {
+    let common = ["tests/common.rs"];
+    let without_list = task(&common, None, &["cargo test"]);
+    assert_eq!(left(&without_list, &[]), Vec::<String>::new());
+    let without_command = task(&common, Some(&common), &[PEST]);
+    assert_eq!(
+        left(&without_command, &[]),
+        ["required_tests_not_run: tests/common.rs (no command runs the Rust tests)"]
     );
 }

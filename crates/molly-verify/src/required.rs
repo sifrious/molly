@@ -1,6 +1,10 @@
 //! Which tests of a task have to run. The task and the files of the frozen base say it, and
 //! nothing else does.
 
+use crate::Task;
+use crate::cases::first_ten;
+use crate::protected::Functions;
+use crate::runner::{TestRunner, test_runner};
 use crate::scope::matches;
 
 /// What a task asks for, worked out from the files of its frozen base.
@@ -69,9 +73,13 @@ pub fn required(
     for entry in entries {
         if protected.iter().any(|pattern| matches(pattern, entry)) {
             if !base.iter().any(|path| matches(entry, path)) {
-                blockers.push(format!("required_test_missing: {entry} (not in the frozen base)"));
+                blockers.push(format!(
+                    "required_test_missing: {entry} (not in the frozen base)"
+                ));
             } else if !files.iter().any(|file| matches(entry, file)) {
-                blockers.push(format!("required_test_missing: {entry} (no .rs or .php file)"));
+                blockers.push(format!(
+                    "required_test_missing: {entry} (no .rs or .php file)"
+                ));
             }
         }
     }
@@ -84,6 +92,18 @@ pub fn required(
         }
     }
     Required { files, blockers }
+}
+
+/// Whether a command of the task runs the tests in files with this ending and says what became
+/// of each.
+pub(crate) fn runs(_task: &Task, _ending: &str) -> bool {
+    false
+}
+
+/// The tests that have to run and that nothing ran, as blockers, for a task whose commands all
+/// passed. `files` are those of [`required`], and `functions` has the Rust tests in them.
+pub(crate) fn not_run(_task: &Task, _files: &[String], _functions: &Functions) -> Vec<String> {
+    Vec::new()
 }
 
 #[cfg(test)]
