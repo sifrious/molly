@@ -5,15 +5,15 @@ use crate::testing::Repository;
 const FILES: [&str; 2] = ["tests/ATest.php", "tests/Unit/BTest.php"];
 
 /// A program that answers `--list-tests-xml <file> <paths>` like Pest and PHPUnit. The class of
-/// a test is the path of its file, and the file says how many cases it has. `call` in the
-/// working directory says how the program was called.
+/// a test is `P\` and the path of its file, and the file says how many cases it has. `call` in
+/// the working directory says how the program was called.
 const LISTS: &str = r#"#!/bin/sh
 echo "$*" > call
 while [ "$1" != --list-tests-xml ]; do shift; done
 out=$2; shift 2
 echo '<testSuite><tests>' > "$out"
 for file in "$@"; do
-  echo "<testClass name=\"$file\">" >> "$out"
+  printf '<testClass name="P\\%s">\n' "$file" >> "$out"
   for case in $(cat "$file"); do echo "<testMethod name=\"$case\"/>" >> "$out"; done
   echo "</testClass>" >> "$out"
 done
@@ -45,14 +45,25 @@ fn cases(
 #[test]
 fn a_program_lists_the_cases_of_the_files_and_not_of_its_command() {
     let repository = repository("listing-right");
-    let expected = BTreeMap::from([(FILES[0].to_owned(), 2), (FILES[1].to_owned(), 1)]);
-    for (word, program, options) in [
-        ("vendor/bin/pest", Php::Pest, "--all --ci --colors=never"),
-        ("vendor/bin/phpunit", Php::PhpUnit, "--all --colors=never"),
+    for (word, program, options, mark) in [
+        (
+            "vendor/bin/pest",
+            Php::Pest,
+            "--all --ci --colors=never",
+            "",
+        ),
+        (
+            "vendor/bin/phpunit",
+            Php::PhpUnit,
+            "--all --colors=never",
+            "P\\",
+        ),
     ] {
         repository.program(word, LISTS);
         let listed = cases(&repository, program, &[word, "src", "other"], 60);
-        assert_eq!(listed, Ok(expected.clone()));
+        let class = |file: &str| format!("{mark}{file}");
+        let expected = BTreeMap::from([(class(FILES[0]), 2), (class(FILES[1]), 1)]);
+        assert_eq!(listed, Ok(expected), "only Pest puts a mark before a class");
         let call = std::fs::read_to_string(repository.path().join("call")).expect("a call");
         let file = repository
             .scratch()
