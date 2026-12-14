@@ -1,22 +1,25 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::testing::{Repository, write};
+use crate::testing::{PHP, Repository, write};
 
 /// A program that answers `--list-tests-xml <file> <paths>` like Pest and PHPUnit. The class
 /// of a test is the path of its file, and the file says how many cases it has. `vendor/log`
 /// in the repository gets a line for every call.
-const LISTS: &str = r#"#!/bin/sh
-echo "$(basename "$0") $*" >> "$LOG"
-while [ "$1" != --list-tests-xml ]; do shift; done
-out=$2; shift 2
-echo '<?xml version="1.0"?><testSuite><tests>' > "$out"
-for file in "$@"; do
-  echo "<testClass name=\"$file\">" >> "$out"
-  for case in $(cat "$file"); do echo "<testMethod name=\"$case\"/>" >> "$out"; done
-  echo "</testClass>" >> "$out"
-done
-echo '</tests></testSuite>' >> "$out"
+const LISTS: &str = r#"#!/usr/bin/env php
+<?php
+$call = [basename($argv[0]), ...array_slice($argv, 1)];
+file_put_contents('$LOG', implode(' ', $call)."\n", FILE_APPEND);
+$at = array_search('--list-tests-xml', $argv);
+$list = "<?xml version=\"1.0\"?><testSuite><tests>\n";
+foreach (array_slice($argv, $at + 2) as $file) {
+    $list .= "<testClass name=\"$file\">\n";
+    foreach (explode(' ', file_get_contents($file)) as $case) {
+        $list .= "<testMethod name=\"$case\"/>\n";
+    }
+    $list .= "</testClass>\n";
+}
+file_put_contents($argv[$at + 1], "$list</tests></testSuite>\n");
 "#;
 
 /// A repository with two protected test files. `vendor/` is not in Git, as in most projects.
@@ -264,7 +267,7 @@ fn a_program_that_is_not_installed_stops_the_verification() {
 fn each_program_gives_a_list_of_its_own() {
     let commands = ["vendor/bin/pest tests", "vendor/bin/phpunit tests"];
     let repository = repository("php-own-list", &commands, LISTS);
-    repository.program("vendor/bin/phpunit", "#!/bin/sh\n");
+    repository.program("vendor/bin/phpunit", PHP);
     let (_, blocker) = prepared(&repository).0.expect_err("one list is missing");
     assert!(
         blocker.starts_with("tests_not_listed: its list cannot be used: it is empty."),

@@ -2,29 +2,28 @@
 
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::{Kind, Request, Task, VerificationCommand, git, scratch_dir};
+
+/// How a program in PHP begins.
+pub(crate) const PHP: &str = "#!/usr/bin/env php\n<?php\n";
 
 /// Pest and PHPUnit in small. A test file has a line for each case: a class and a name. The
 /// code under test is `src/code.sh`. Its function `outcome` says what becomes of a case. As
 /// `pest` it leaves out everything up to the first `P\` of a class in its report, like Pest.
-pub(crate) const PROGRAM: &str = r#"#!/bin/sh
+/// A run goes to a shell, because the code under test is written for one.
+pub(crate) const PROGRAM: &str = r#"#!/usr/bin/env php
+<?php
+$run = <<<'SH'
 while [ $# -gt 0 ]; do
   case "$1" in
-    --list-tests-xml|--log-junit) mode=$1; out=$2; shift 2;;
+    --log-junit) out=$2; shift 2;;
     --*) shift;;
     *) break;;
   esac
 done
 cases() { find "$@" -name '*.php' | sort | xargs cat; }
-if [ "$mode" = --list-tests-xml ]; then
-  echo '<testSuite><tests>' > "$out"
-  cases "$@" | while read -r class name; do
-    echo "<testClass name=\"$class\"><testMethod name=\"$name\"/></testClass>" >> "$out"
-  done
-  echo '</tests></testSuite>' >> "$out"
-  exit 0
-fi
 . ./src/code.sh
 echo '<testsuites>' > "$out"
 cases "$@" | while read -r class name; do
@@ -34,6 +33,21 @@ cases "$@" | while read -r class name; do
 done
 echo '</testsuites>' >> "$out"
 ! grep -q '<failure/>' "$out"
+SH;
+$at = array_search('--list-tests-xml', $argv);
+if ($at === false) {
+    pcntl_exec('/bin/sh', ['-c', $run, ...$argv]);
+}
+$files = array_slice($argv, $at + 2);
+sort($files);
+$list = "<testSuite><tests>\n";
+foreach ($files as $file) {
+    foreach (file($file, FILE_IGNORE_NEW_LINES) as $case) {
+        [$class, $name] = explode(' ', $case, 2);
+        $list .= "<testClass name=\"$class\"><testMethod name=\"$name\"/></testClass>\n";
+    }
+}
+file_put_contents($argv[$at + 1], "$list</tests></testSuite>\n");
 "#;
 
 /// A repository with one commit, next to an empty scratch directory. Both are removed at the
@@ -79,8 +93,15 @@ impl Repository {
         }
     }
 
-    /// Write a program into the working tree.
+    /// Write a program into the working tree. One in PHP needs `php` in the `PATH`.
     pub(crate) fn program(&self, path: &str, text: &str) {
+        if text.starts_with(PHP) {
+            let php = Command::new("php").arg("--version").output();
+            assert!(
+                php.is_ok_and(|output| output.status.success()),
+                "these tests run PHP programs: put php into the PATH"
+            );
+        }
         self.write(&[(path, text)]);
         let mode = std::fs::Permissions::from_mode(0o755);
         std::fs::set_permissions(self.path().join(path), mode).expect("set the mode");

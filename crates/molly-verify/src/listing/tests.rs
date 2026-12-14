@@ -1,23 +1,25 @@
 use super::*;
 use crate::Kind;
-use crate::testing::Repository;
+use crate::testing::{PHP, Repository};
 
 const FILES: [&str; 2] = ["tests/ATest.php", "tests/Unit/BTest.php"];
 
 /// A program that answers `--list-tests-xml <file> <paths>` like Pest and PHPUnit. The class of
 /// a test is `P\` and the path of its file, and the file says how many cases it has. `call` in
 /// the working directory says how the program was called.
-const LISTS: &str = r#"#!/bin/sh
-echo "$*" > call
-while [ "$1" != --list-tests-xml ]; do shift; done
-out=$2; shift 2
-echo '<testSuite><tests>' > "$out"
-for file in "$@"; do
-  printf '<testClass name="P\\%s">\n' "$file" >> "$out"
-  for case in $(cat "$file"); do echo "<testMethod name=\"$case\"/>" >> "$out"; done
-  echo "</testClass>" >> "$out"
-done
-echo '</tests></testSuite>' >> "$out"
+const LISTS: &str = r#"#!/usr/bin/env php
+<?php
+file_put_contents('call', implode(' ', array_slice($argv, 1)));
+$at = array_search('--list-tests-xml', $argv);
+$list = "<testSuite><tests>\n";
+foreach (array_slice($argv, $at + 2) as $file) {
+    $list .= "<testClass name=\"P\\$file\">\n";
+    foreach (explode(' ', file_get_contents($file)) as $case) {
+        $list .= "<testMethod name=\"$case\"/>\n";
+    }
+    $list .= "</testClass>\n";
+}
+file_put_contents($argv[$at + 1], "$list</tests></testSuite>\n");
 "#;
 
 fn repository(label: &str) -> Repository {
@@ -80,10 +82,10 @@ fn a_program_lists_the_cases_of_the_files_and_not_of_its_command() {
     }
 }
 
-/// The blocker about a program that does not give a list.
+/// The blocker about a program with this code, which does not give a list.
 fn blocker(label: &str, program: &str, timeout_s: u64) -> String {
     let repository = repository(label);
-    repository.program("vendor/bin/pest", program);
+    repository.program("vendor/bin/pest", &format!("{PHP}{program}"));
     cases(&repository, Php::Pest, &["vendor/bin/pest"], timeout_s).expect_err("no list")
 }
 
@@ -93,7 +95,7 @@ const NEEDS: &str = "To count the protected tests, vendor/bin/pest has to know -
 fn a_program_that_fails_is_named_with_the_end_of_its_output() {
     let call = "vendor/bin/pest tests/ATest.php tests/Unit/BTest.php";
     let old =
-        "#!/bin/sh\necho 'PHPUnit 11.5'\necho\necho \"Unknown option in $(pwd)\" >&2\nexit 2\n";
+        r#"echo "PHPUnit 11.5\n\n"; fwrite(STDERR, "Unknown option in ".getcwd()."\n"); exit(2);"#;
     assert_eq!(
         blocker("listing-old", old, 60),
         format!(
@@ -101,7 +103,7 @@ fn a_program_that_fails_is_named_with_the_end_of_its_output() {
         )
     );
     assert_eq!(
-        blocker("listing-slow", "#!/bin/sh\nexec sleep 20\n", 0),
+        blocker("listing-slow", "sleep(20);", 0),
         format!("tests_not_listed: timeout: {call}. {NEEDS}\n")
     );
 }
@@ -109,10 +111,10 @@ fn a_program_that_fails_is_named_with_the_end_of_its_output() {
 #[test]
 fn a_program_that_exits_0_without_a_whole_list_is_named_too() {
     assert_eq!(
-        blocker("listing-silent", "#!/bin/sh\n", 60),
+        blocker("listing-silent", "", 60),
         format!("tests_not_listed: its list cannot be used: it is empty. {NEEDS}\n")
     );
-    let cut = "#!/bin/sh\nwhile [ \"$1\" != --list-tests-xml ]; do shift; done\necho '<testSuite><tests>' > \"$2\"\n";
+    let cut = "file_put_contents($argv[array_search('--list-tests-xml', $argv) + 1], '<testSuite><tests>');";
     assert_eq!(
         blocker("listing-cut", cut, 60),
         format!("tests_not_listed: its list cannot be used: it ends inside of <tests>. {NEEDS}\n")
@@ -138,8 +140,7 @@ fn a_program_that_is_not_there_is_named_too() {
 /// The blocker stays short, also when the program prints a lot.
 #[test]
 fn only_the_end_of_a_long_output_is_in_the_blocker() {
-    let program =
-        "#!/bin/sh\ni=0\nwhile [ $i -lt 50 ]; do i=$((i+1)); echo \"line $i\"; done\nexit 1\n";
+    let program = r#"for ($i = 1; $i <= 50; $i++) { echo "line $i\n"; } exit(1);"#;
     let blocker = blocker("listing-long", program, 60);
     let lines: Vec<&str> = blocker.lines().skip(1).collect();
     assert_eq!(lines.len(), 12, "{blocker}");
