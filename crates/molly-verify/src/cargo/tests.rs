@@ -102,7 +102,7 @@ fn cargo_is_asked_once_for_each_manifest() {
             "bin/other test",
             "bin/cargo test --offline -p a",
             "bin/cargo test -m a/Cargo.toml",
-            "bin/cargo fmt --check",
+            "bin/cargo fmt --manifest-path b/Cargo.toml --check",
             "bin/cargo test -m a/Cargo.toml -- x",
         ],
     );
@@ -205,6 +205,20 @@ fn a_command_without_an_exit_code_is_run_once() {
     assert_eq!(fake.asked(), [QUESTION, "test --no-run"]);
     assert!(programs.is_err());
     assert!(output.record["exit_code"].is_null());
+}
+
+/// The process that stays could change the test programs before they run.
+#[test]
+fn a_command_that_leaves_a_process_behind_is_run_once() {
+    let fake = Fake::new("cargo-left", &["bin/cargo test"]);
+    let leave = "perl -e 'if ($left = fork) { setpgrp $left, $left } else { sleep 10 }'\n";
+    fake.says("list", &format!("{LIST}{leave}"));
+    let (output, programs) = fake.run();
+
+    assert_eq!(fake.asked(), [QUESTION, "test --no-run"]);
+    assert!(programs.is_err());
+    assert_eq!(output.record["exit_code"], 0);
+    assert_eq!(output.record["escaped_group"], true);
 }
 
 #[test]
