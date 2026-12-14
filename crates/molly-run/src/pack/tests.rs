@@ -79,6 +79,49 @@ fn the_protected_tests_come_after_the_authorized_files_and_before_the_rest() {
     );
 }
 
+/// A task can protect more tests than it runs. Those that have to run come first, and the others
+/// have to name a symbol of the task like every other file.
+#[test]
+fn the_tests_that_have_to_run_come_before_the_other_protected_ones() {
+    let mut task = task();
+    let base = names(&[
+        "src/guard.rs",
+        "tests/a.rs",
+        "tests/p.rs",
+        "tests/q.rs",
+        "web/a.php",
+        "web/tests/b.php",
+        "web/tests/style.css",
+    ]);
+    task.required_tests = Some(names(&["src/guard.rs", "tests/q.rs", "web/**"]));
+    assert_eq!(
+        candidates(&task, &base)[2..],
+        [
+            // each test file that an entry selects, wherever it is
+            "src/guard.rs",
+            "tests/q.rs",
+            "web/a.php",
+            "web/tests/b.php",
+            // the rest, with a protected test that does not have to run
+            "tests/a.rs",
+            "tests/p.rs",
+            "web/tests/style.css",
+        ]
+    );
+    task.required_tests = Some(Vec::new());
+    assert_eq!(
+        candidates(&task, &base)[2..],
+        [
+            "tests/a.rs",
+            "tests/p.rs",
+            "tests/q.rs",
+            "web/tests/b.php",
+            "web/tests/style.css",
+        ],
+        "an empty list selects nothing, and no list selects the protected tests"
+    );
+}
+
 #[test]
 fn each_file_is_chosen_for_a_reason_or_left_out() {
     let (pack, dropped) = choose(
