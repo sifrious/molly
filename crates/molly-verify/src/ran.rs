@@ -58,5 +58,45 @@ fn left_out(line: &str, number: usize, ignored: usize) -> Option<usize> {
     num_str.parse::<usize>().ok()
 }
 
+/// What each program did that printed a first line, in their order, without its source files.
+fn blocks(stdout: &str) -> Vec<Program> {
+    let mut programs: Vec<Program> = Vec::new();
+    let mut current: Option<Program> = None;
+    let mut number: usize = 0;
+    for line in stdout.lines() {
+        if let Some(n) = number_of_tests(line) {
+            if let Some(prog) = current.take() {
+                programs.push(prog);
+            }
+            current = Some(Program::default());
+            number = n;
+            continue;
+        }
+        let mut prog = match current.take() {
+            None => continue,
+            Some(p) => p,
+        };
+        if let Some((name, result)) = report(line) {
+            if result == "ok" {
+                prog.passed.push(name.to_owned());
+            } else if result.starts_with("ignored") {
+                prog.ignored.push(name.to_owned());
+            }
+            current = Some(prog);
+            continue;
+        }
+        if let Some(left) = left_out(line, number, prog.ignored.len()) {
+            prog.left_out = Some(left);
+            programs.push(prog);
+            continue;
+        }
+        current = Some(prog);
+    }
+    if let Some(prog) = current {
+        programs.push(prog);
+    }
+    programs
+}
+
 #[cfg(test)]
 mod tests;

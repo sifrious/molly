@@ -97,3 +97,81 @@ fn a_last_line_with_other_numbers_says_nothing() {
         assert_eq!(left_out(&line, number, ignored), None, "{line}");
     }
 }
+
+/// What a program prints whose tests had these results.
+fn printed(tests: &[(&str, &str)], left_out: usize) -> String {
+    let plural = if tests.len() == 1 { "" } else { "s" };
+    let mut text = format!("\nrunning {} test{plural}\n", tests.len());
+    for (name, result) in tests {
+        text.push_str(&format!("test {name} ... {result}\n"));
+    }
+    let ignored = tests.iter().filter(|(_, result)| *result != "ok").count();
+    format!(
+        "{text}\n{}\n\n",
+        last(tests.len() - ignored, ignored, left_out)
+    )
+}
+
+/// A program that did this, whose source files nobody has named yet.
+fn program(passed: &[&str], ignored: &[&str], left_out: Option<usize>) -> Program {
+    Program {
+        sources: Vec::new(),
+        passed: list(passed),
+        ignored: list(ignored),
+        left_out,
+    }
+}
+
+#[test]
+fn each_program_has_a_part_of_the_output() {
+    assert_eq!(blocks(""), []);
+    assert_eq!(blocks("test adds ... ok\n"), [], "no program began");
+    let stdout = [
+        printed(
+            &[
+                ("a", "ok"),
+                ("b", "ignored, slow"),
+                ("c - should panic", "ok"),
+            ],
+            0,
+        ),
+        printed(&[], 12),
+        printed(&[("m::a", "ok")], 3),
+    ]
+    .concat();
+    assert_eq!(
+        blocks(&stdout),
+        [
+            program(&["a", "c"], &["b"], Some(0)),
+            program(&[], &[], Some(12)),
+            program(&["m::a"], &[], Some(3)),
+        ]
+    );
+}
+
+/// The candidate called `std::process::exit(0)`, or the lines are not those of a test program.
+#[test]
+fn a_part_without_its_last_line_has_no_number() {
+    let cut = "running 2 tests\ntest a ... ok\n";
+    assert_eq!(blocks(cut), [program(&["a"], &[], None)]);
+    let next = format!("{cut}{}", printed(&[("b", "ok")], 0));
+    assert_eq!(
+        blocks(&next),
+        [program(&["a"], &[], None), program(&["b"], &[], Some(0))]
+    );
+    let fewer = format!("{cut}{}\n", last(1, 0, 0));
+    assert_eq!(blocks(&fewer), [program(&["a"], &[], None)]);
+    let quiet = format!("running 2 tests\n..\n{}\n", last(2, 0, 0));
+    assert_eq!(blocks(&quiet), [program(&[], &[], Some(0))], "no names");
+}
+
+/// A test can print too, with `--nocapture`. Its line has another beginning or another end then.
+#[test]
+fn other_lines_in_a_part_do_no_harm() {
+    let stdout = format!(
+        "running 2 tests\nhello\ntest a ... said so\nok\ntest b ... ok\n\n{}\ntest late ... ok\n{}\n",
+        last(2, 0, 4),
+        last(9, 0, 0)
+    );
+    assert_eq!(blocks(&stdout), [program(&["b"], &[], Some(4))]);
+}
