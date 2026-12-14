@@ -274,12 +274,18 @@ pub fn lease_id(run_id: &str, epoch: u64) -> String {
 #[must_use]
 pub fn lease(run_id: &str, entry: &Value) -> Value {
     let epoch = entry["epoch"].as_u64().unwrap_or(0);
-    serde_json::json!({
+    let mut lease = serde_json::json!({
         "lease_id": lease_id(run_id, epoch),
         "epoch": epoch,
         "holder": entry["holder"],
-        "ttl_ms": entry["ttl_ms"],
-    })
+    });
+    // Older journals were written before the program was recorded, so they lack
+    // `program_sha256`.
+    if let Some(program) = entry.get("program_sha256") {
+        lease["program_sha256"] = program.clone();
+    }
+    lease["ttl_ms"] = entry["ttl_ms"].clone();
+    lease
 }
 
 /// A run has one attempt; a restart takes over the same one.

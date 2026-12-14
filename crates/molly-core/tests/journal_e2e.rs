@@ -79,6 +79,16 @@ fn kill_9_during_a_request_replays_the_journal_and_settles_the_lost_request() {
     );
     assert_chain(&run);
     let journal = run.journal();
+    // Each process says which program it is, and the evidence says it too.
+    let program = std::fs::read(env!("CARGO_BIN_EXE_molly-core")).expect("molly-core");
+    let program = sha256(&program);
+    for lease in [&journal[0], &journal[5]] {
+        assert_eq!(lease["program_sha256"], program.as_str(), "{lease}");
+    }
+    let evidence = run.root.join("evidence").join(run.run_id);
+    let events = std::fs::read_to_string(evidence.join("events.jsonl")).expect("events.jsonl");
+    let named = format!(r#""program_sha256":"{program}""#);
+    assert_eq!(events.matches(&named).count(), 2, "{events}");
     assert_eq!(journal[7]["lost_epoch"], 1);
     for entry in [&journal[7], &journal[8]] {
         assert_eq!(

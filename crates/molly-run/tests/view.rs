@@ -245,6 +245,21 @@ fn a_lease_is_named_after_the_run_and_the_epoch() {
     );
 }
 
+/// Journals from before the program was recorded have no digest of it.
+#[test]
+fn a_lease_names_the_program_when_the_entry_has_it() {
+    assert_eq!(
+        view::lease("run-a", &recovered()).get("program_sha256"),
+        None
+    );
+    let mut entry = recovered();
+    entry["program_sha256"] = json!("cccc");
+    let expected = json!({"lease_id": "lease:run-a:2", "epoch": 2, "holder": {"pid": 8, "node": "local"}, "program_sha256": "cccc", "ttl_ms": 30000});
+    assert_eq!(view::lease("run-a", &entry), expected);
+    let entries = journal(&[acquired(), entry]);
+    assert_eq!(view::run_state("run-a", &entries)["lease"], expected);
+}
+
 #[test]
 fn the_run_state_names_the_last_lease_and_the_base() {
     let entries = journal(&[
