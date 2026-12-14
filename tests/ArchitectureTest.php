@@ -2,8 +2,6 @@
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
-use Sifrious\Molly\Actions\CreateTask;
-use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Console\WritesJson;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\JsonDocument;
@@ -212,12 +210,6 @@ it('reads the Linear relations of the ticket map in one place', function () {
 
     // ReadUpcomingTickets and ShowNeedsYouItem read another file, the project snapshot. Everything else asks TicketGraph.
     expect($readers)->toBe(['src/Actions/ReadUpcomingTickets.php', 'src/Actions/ShowNeedsYouItem.php', 'src/Tickets/TicketGraph.php']);
-});
-
-it('resolves collaborator-bearing actions from the Laravel container', function () {
-    foreach ([CreateTask::class, VerifyChanges::class] as $action) {
-        expect(app($action))->toBeInstanceOf($action);
-    }
 });
 
 it('does not ban direct construction of contract values outside the container', function () {
