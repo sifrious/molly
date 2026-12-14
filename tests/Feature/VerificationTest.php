@@ -236,6 +236,21 @@ it('gives each Pest run a directory of its own below the evidence directory', fu
         ->and([$first['status'], $second['status']])->toBe(['passed', 'passed']);
 });
 
+it('does not read a JUnit report that is a link', function (): void {
+    $this->workspace = mollyVerificationWorkspace();
+    $elsewhere = $this->workspace.'/elsewhere.xml';
+    file_put_contents($elsewhere, '<testsuite tests="1" file="tests"><testcase assertions="1" file="tests"/></testsuite>');
+    Process::fake(function (PendingProcess $process) use ($elsewhere) {
+        symlink($elsewhere, $process->command[array_search('--log-junit', $process->command, true) + 1]);
+
+        return Process::result();
+    });
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
+
+    expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'junit_invalid', 'tests' => 0]);
+});
+
 it('lets the sandboxed Pest process write only to its own directory', function (): void {
     $this->workspace = mollyVerificationWorkspace();
     $evidence = $this->workspace.'/evidence';
