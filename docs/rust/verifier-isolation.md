@@ -183,6 +183,8 @@ The commands run as the invoking user. Code in an authorized file is compiled an
 * Change the files in the workspace while a command runs, also `vendor/` and the tests. The list of the protected tests is safe from this, because it is made before. The commands after it see the changed files.
 * Read secrets that live outside the environment, in files the user can read, and print them. Redaction only knows environment values. `molly-core run` leaves the `.env` files out of its copy of the repository, but a command can still read the original by its path.
 
+One more way to a wrong `PASS` does not need the candidate. `vendor/` is not part of the frozen commit, so the verifier takes it from the repository that you give it, and its code runs with the tests. Nothing compares it with `composer.lock`. Give the verifier a repository whose `vendor/` comes from your own `composer install`.
+
 Linux gets the same treatment. No seccomp, namespace or container isolation is applied there either. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
 
 ## Until there is a sandbox
