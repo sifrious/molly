@@ -16,7 +16,7 @@ pub fn is_dotenv(name: &OsStr) -> bool {
 /// # Errors
 ///
 /// Returns the error of the disk, also when `from` is not there or is no directory.
-pub(crate) fn copy_vendor(from: &Path, to: &Path) -> io::Result<Vec<PathBuf>> {
+pub fn copy_vendor(from: &Path, to: &Path) -> io::Result<Vec<PathBuf>> {
     let metadata = std::fs::symlink_metadata(from)?;
     if !metadata.is_dir() {
         return Err(io::Error::new(

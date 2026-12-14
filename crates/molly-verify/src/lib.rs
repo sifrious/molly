@@ -60,7 +60,7 @@ use scope::{
 pub use base::Base;
 pub use git::{git, git_bytes};
 pub use outcome::Outcome;
-pub use packages::is_dotenv;
+pub use packages::{copy_vendor, is_dotenv};
 pub use protected::base_files;
 pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::{needs_vendor, verification_problems};
