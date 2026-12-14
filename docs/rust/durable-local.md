@@ -48,9 +48,10 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
 
 ## Idempotency and accounting
 
-- A model request is not sent again on resume when the last reply to its attempt answers it (`model.receipt_reused`). A process can have another prompt for the same attempt, for example because it had to freeze the base again and found other files. It sends its own request then, and that reply is the one that counts.
+- A model request is not sent again on resume when the last reply to its attempt answers it (`model.receipt_reused`). A process can have another prompt for the same attempt, for example because it had to freeze the base again and found other files. It sends its own request then, and that reply is the one that counts. The journal says which program each process was ([`program_sha256`](command-journal.md#entries)).
 - A request that was sent but has no result was lost in the crash. The next process records it once as `interrupted`, before it asks for anything or ends the run, and asks again only if the run still needs the answer. It does not need it when the model cannot be loaded, or when the first patch passes on a base that was frozen again. Its tokens are unknown, because Ollama may have finished generating after the holder died. `accounting.json` counts it under `interrupted_requests` and `model_requests`.
 - A verdict is reused only for the reply and the base that it is about. It has to come after the last reply to its attempt and after the last `base_frozen` entry in the journal. Otherwise the code is verified again, which is safe.
+- A reply with code that nobody verified counts as `no_progress` with `FAIL` when the repair returned the patch that had just failed. When the run ended before it looked at the code, or asked for the attempt again, the reply counts as `patch_proposed` with `NOT_RUN`.
 - The evidence bundle is written from the journal when the run finalizes, and the conclusion is journaled after it. Redoing finalization after a crash writes the same files.
 
 ## Proof
@@ -85,7 +86,7 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - heartbeat renewal (held for twice its TTL, checked throughout) and release;
   - corrupt lease files;
   - the token staying out of the holder's name.
-- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `view_lost.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`, `next_recorded.rs`) and old run directories (`legacy.rs`).
+- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `view_lost.rs`, `view_reused.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`, `next_recorded.rs`) and old run directories (`legacy.rs`).
 - `docs/rust/evidence/durable/` holds a real local-model run that was killed with `kill -9` mid-request and restarted.
 
 ## Not covered yet

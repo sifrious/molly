@@ -19,7 +19,7 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 
 | `phase` | Written when | Holds |
 | --- | --- | --- |
-| `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
+| `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
 | `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
 | `base_frozen` | The repository was copied and committed. | `base` |
 | `warmup` | The model was loaded before the first attempt. | `request_ms`, and `error` when it failed |
@@ -28,6 +28,8 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `interrupted` | A request was sent by a process that was killed before the reply. | `command`, `inputs`, `lost_epoch` |
 | `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
 | `torn_tail_discarded` | A crash cut off the last line and the next process dropped it. | `bytes` |
+
+`program_sha256` is the digest of the `molly-core` file that the process runs. When it differs between two processes, the second one may have sent another prompt for the same task, and then it asked the model again. It is `null` when the file was gone, and a journal from an earlier version does not have it.
 
 A reply and a diff are in the journal as they were, with a secret in them if there was one. What Molly makes from the journal shows no secrets: see [secrets in a run](../operating/molly-first.md#secrets-in-a-run).
 
@@ -67,6 +69,7 @@ Two processes can send different prompts for one attempt. The order of the entri
 * The status is `preparing` until there is a `base_frozen` entry, then `running`. The `conclude` result ends it: `succeeded` for `PASS`, `needs_input` for `REVIEW_REQUIRED` and `failed` for `FAIL` or `NOT_RUN`. `molly_verify::Outcome` holds this mapping and the one to exit codes.
 * A receipt is the `result` entry of one exact command. Its name, such as `model-001`, follows from the command.
 * The timeline in `molly-core show` and in the bundle's `events.jsonl` is the list of entries under the event names that were there before.
+* `model.receipt_reused` and `verification.reused` name the results that a process went on from. Its first command says which ones: a process that begins with the verification of attempt 2 used the reply and the verdict of attempt 1, and the reply of attempt 2. A process that asks for attempt 1 again used none.
 
 ## Recovery
 
