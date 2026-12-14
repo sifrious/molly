@@ -475,7 +475,7 @@ it('accepts a skip whose reason the manifest declared', function () {
         $record = collect(json_decode(file_get_contents($fixture['evidence'].'/index.json'), true)['records'])->firstWhere('subcase', 'M10.3');
 
         expect($result['exit'])->toBe(0, $result['output'])
-            ->and($record['counts'])->toBe(['discovered' => 20, 'passed' => 9, 'failed' => 0, 'skipped' => 11])
+            ->and($record['counts'])->toBe(['discovered' => 22, 'passed' => 10, 'failed' => 0, 'skipped' => 12])
             ->and(gateRejections($result['report']))->toBe([]);
     } finally {
         gateRemoveTree($fixture['root']);

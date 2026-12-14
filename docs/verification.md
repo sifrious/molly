@@ -72,6 +72,7 @@ Any of these keeps the run from completing:
 | `test_timeout` | Pest ran longer than `molly.test_timeout` (120 seconds by default). |
 | `junit_missing` or `junit_invalid` | Molly cannot trust the report Pest produced. |
 | `false_green` | The report passed but did not name the required file. |
+| `evidence_mismatch` | The report passed, but Pest printed a failed test. |
 
 Run the whole suite yourself before committing:
 
