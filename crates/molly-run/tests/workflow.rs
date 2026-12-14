@@ -1,6 +1,6 @@
 //! The Milestone 1 workflow loader and lexical retrieval.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use molly_run::{WorkflowError, load_task, load_workflow, materialize, retrieve};
 
