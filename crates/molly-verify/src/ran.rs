@@ -266,16 +266,11 @@ pub(crate) fn doubt(ran: Ran, source: &str, has_to_run: bool) -> Option<Ran> {
         Ran::Not(tests) if tests.is_empty() => Some(Ran::Not(names)),
         Ran::Not(tests) => Some(Ran::Not(tests)),
         Ran::Nowhere if !names.is_empty() => Some(Ran::Not(names)),
-        Ran::Nowhere if has_to_run && calls_a_macro(source) => {
-            Some(Ran::Unknown("it is in no test program".to_owned()))
-        }
+        Ran::Nowhere if has_sign => Some(Ran::Unknown("it is in no test program".to_owned())),
         Ran::Nowhere => None,
         Ran::Unknown(reason) if has_sign => Some(Ran::Unknown(reason)),
         Ran::Unknown(_) => None,
-        Ran::Passed(tests) if tests.is_empty() && has_sign => Some(Ran::Unknown(
-            "no test ran under the name of its module".to_owned(),
-        )),
-        Ran::Passed(tests) if tests.is_empty() => None,
+        Ran::Passed(tests) if tests.is_empty() && !has_sign => None,
         Ran::Passed(tests) => {
             let parts: Vec<&str> = tests.iter().flat_map(|test| test.split("::")).collect();
             let not_ran: Vec<String> = names
@@ -283,7 +278,7 @@ pub(crate) fn doubt(ran: Ran, source: &str, has_to_run: bool) -> Option<Ran> {
                 .filter(|name| !parts.contains(&name.as_str()))
                 .cloned()
                 .collect();
-            if !names.is_empty() && not_ran.len() == names.len() {
+            if has_sign && (tests.is_empty() || !names.is_empty()) && not_ran.len() == names.len() {
                 Some(Ran::Unknown(
                     "no test ran under the name of its module".to_owned(),
                 ))
