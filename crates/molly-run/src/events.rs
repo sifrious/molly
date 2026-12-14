@@ -23,6 +23,7 @@ pub fn timeline(
     let mut begun_epoch = 0;
     let mut timeline = Timeline {
         run_id,
+        entries,
         workflow,
         pack,
         lines: Vec::new(),
@@ -49,6 +50,7 @@ pub fn timeline(
 /// The events so far, and what they need beside the entries.
 struct Timeline<'a> {
     run_id: &'a str,
+    entries: &'a [Value],
     workflow: Option<&'a Workflow>,
     pack: Option<&'a Value>,
     lines: Vec<Value>,
@@ -266,10 +268,8 @@ impl Timeline<'_> {
             self.add(entry, "base.reused", json!({ "base": base }));
         }
         self.prepared(entry);
-        for result_entry in earlier
-            .iter()
-            .filter(|e| e["phase"].as_str() == Some("result"))
-        {
+        let epoch = entry["epoch"].as_i64().unwrap_or(0) as u64;
+        for result_entry in view::reused(self.entries, epoch) {
             self.reused(entry, result_entry);
         }
     }
@@ -328,7 +328,13 @@ impl Timeline<'_> {
     }
 
     /// Add repair.no_progress when an earlier repair was never verified.
+    /// Only a run that ends in FAIL looked at that repair.
     fn no_progress(&mut self, entry: &Value, earlier: &[Value]) {
+        if let Some(conclusion) = view::conclusion(self.entries) {
+            if conclusion["verdict"].as_str() != Some("FAIL") {
+                return;
+            }
+        }
         let Some((attempt, diff_sha256)) = unchanged_repair(earlier) else {
             return;
         };

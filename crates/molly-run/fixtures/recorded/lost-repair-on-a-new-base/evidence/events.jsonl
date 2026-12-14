@@ -16,10 +16,8 @@
 {"seq":15,"epoch":2,"at_ms":1797131109367,"event":"workspace.acquired","data":{"candidate":"candidate-e2","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
 {"seq":16,"epoch":2,"at_ms":1797131109367,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":17,"epoch":2,"at_ms":1797131109367,"event":"model.receipt_reused","data":{"attempt":1,"key":"484085adf2edfa593f8a8a7d03c55a129f47d49fdbee29bc12358c5a0fae9623"}}
-{"seq":18,"epoch":2,"at_ms":1797131109367,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"fb28e368fd98b9a52d1a10c1500e9d1a9216b9b044f7f1655b84eb24b913be18"}}
-{"seq":19,"epoch":2,"at_ms":1797131109367,"event":"verification.reused","data":{"attempt":1}}
-{"seq":20,"epoch":2,"at_ms":1797131109367,"event":"model.request_interrupted","data":{"attempt":2,"key":"d6c686c61cdf712d65f0542da42d216b094e29abae6e314d09308a3f227b269a","epoch":1}}
-{"seq":21,"epoch":2,"at_ms":1797131109388,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"fb28e368fd98b9a52d1a10c1500e9d1a9216b9b044f7f1655b84eb24b913be18"}}
-{"seq":22,"epoch":2,"at_ms":1797131109388,"event":"verification.started","data":{"attempt":1}}
-{"seq":23,"epoch":2,"at_ms":1797131110278,"event":"verification.verdict","data":{"attempt":1,"outcome":"PASS","blockers":[]}}
-{"seq":24,"epoch":2,"at_ms":1797131110289,"event":"run.concluded","data":{"outcome":"PASS","attempts":2,"failed_attempts":1,"prompt_tokens":100,"completion_tokens":10,"wall_ms":1065,"epoch":2,"finalized":true}}
+{"seq":18,"epoch":2,"at_ms":1797131109367,"event":"model.request_interrupted","data":{"attempt":2,"key":"d6c686c61cdf712d65f0542da42d216b094e29abae6e314d09308a3f227b269a","epoch":1}}
+{"seq":19,"epoch":2,"at_ms":1797131109388,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"fb28e368fd98b9a52d1a10c1500e9d1a9216b9b044f7f1655b84eb24b913be18"}}
+{"seq":20,"epoch":2,"at_ms":1797131109388,"event":"verification.started","data":{"attempt":1}}
+{"seq":21,"epoch":2,"at_ms":1797131110278,"event":"verification.verdict","data":{"attempt":1,"outcome":"PASS","blockers":[]}}
+{"seq":22,"epoch":2,"at_ms":1797131110289,"event":"run.concluded","data":{"outcome":"PASS","attempts":2,"failed_attempts":1,"prompt_tokens":100,"completion_tokens":10,"wall_ms":1065,"epoch":2,"finalized":true}}

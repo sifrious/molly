@@ -25,4 +25,6 @@ The commits were made with `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` set to `20
 
 The version that counts every lost request wrote the two runs `lost-request-and-failed-warm-up` and `lost-repair-on-a-new-base`. It also has a new note beside a lost request. In `lost-request`, that note was changed in `accounting.json` and `model-requests.jsonl`, with their two digests in `bundle.sha256`. Everything else in it is as it was written.
 
+In `lost-repair-on-a-new-base`, two lines were taken out of `events.jsonl`, and the numbers after them and the digest in `bundle.sha256` were changed. They said that the second process reused the first verdict. It did not: that verdict was about the old base, and the process verified the patch again.
+
 Do not edit the files. Their digests are part of what the tests check.
