@@ -156,10 +156,19 @@ fn a_path_that_leaves_the_repository_refuses_the_task() {
 }
 
 /// The verifier refuses every patch for these, also when the task names them. A `.git` that a
-/// run writes would lead Git to another repository.
+/// run writes would lead Git to another repository. A file in the `vendor/` at the root gets
+/// this answer too, and not that the copy leaves it out: nobody has looked at the disk yet.
 #[test]
 fn an_authorized_file_that_decides_how_the_code_is_built_refuses_the_task() {
-    for path in ["build.rs", "crates/a/Cargo.toml", ".git", ".GIT/config"] {
+    for path in [
+        "build.rs",
+        "crates/a/Cargo.toml",
+        ".git",
+        ".GIT/config",
+        "vendor/acme/linked/Tool.php",
+        "Vendor/acme/target/Tool.php",
+        "vendor/acme/.env",
+    ] {
         let expected = format!(
             "authorized_files names {path}. It decides how the code is built or checked out, so the verifier refuses every patch for it."
         );

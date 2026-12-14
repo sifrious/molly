@@ -244,6 +244,35 @@ fn the_copy_has_every_file_but_dotenv_files_and_build_output() {
     assert_eq!(tree, expected);
 }
 
+/// The copy has the `target` directories in the `vendor/` at the root, and the check of a task
+/// takes every `target` for left out. It does not matter, because no task can name a file there.
+#[test]
+fn a_task_names_only_files_that_the_copy_has() {
+    let dir = Dir::new("named");
+    let (mut task, _) = crate::load_task(&testing::fixture().join("task.json")).expect("task");
+    for (number, (file, is_copied, is_accepted)) in [
+        ("src/Calc.php", true, true),
+        ("src/target", true, true),
+        (".env/a.php", true, true),
+        ("a/vendor/b.php", true, true),
+        ("a/vendor/target/b.php", false, false),
+        ("src/target/a.php", false, false),
+        ("src/.env", false, false),
+        ("vendor/a/b.php", true, false),
+        ("vendor/a/target/b.php", true, false),
+        ("vendor/a/.env", false, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = repository(&dir, &number.to_string(), &["lib.rs", file]);
+        let files = frozen(&dir, &root).0;
+        assert_eq!(files.contains(&file.to_owned()), is_copied, "{file}");
+        task.authorized_files = vec![file.to_owned()];
+        assert_eq!(crate::path_problem(&task).is_none(), is_accepted, "{file}");
+    }
+}
+
 /// Git does not commit an ignored file, but a copy of it would stay in the run directory.
 #[test]
 fn a_dotenv_file_that_git_ignores_is_not_copied() {
