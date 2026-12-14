@@ -141,6 +141,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         pack,
         dropped,
         missing_tests: required.blockers,
+        vendor_from_folder: false,
     })
 }
 

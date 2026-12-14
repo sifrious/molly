@@ -28,4 +28,7 @@ pub struct Plan {
     pub dropped: Vec<Value>,
     /// Why nobody can run the tests that the task asks for, as blockers.
     pub missing_tests: Vec<String>,
+    /// Whether `vendor/` came from the folder of the repository, and not from the commit that the
+    /// task names. Each process works it out again.
+    pub vendor_from_folder: bool,
 }
