@@ -179,5 +179,46 @@ fn tests_in(file: &str, names: &[String], sources: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// What became of the tests in `file`, for a command that chooses its tests by `words`. When
+/// more than one program has the file, the answer is the one that says most.
+pub(crate) fn ran(file: &str, programs: &[Program], words: Option<&[String]>) -> Ran {
+    programs
+        .iter()
+        .filter(|program| program.sources.iter().any(|source| source == file))
+        .map(|program| ran_in(file, program, words))
+        .max_by_key(|answer| match answer {
+            Ran::Not(_) => 5,
+            Ran::Passed(tests) if !tests.is_empty() => 4,
+            Ran::Unknown(_) => 3,
+            Ran::Passed(_) => 2,
+            Ran::Nowhere => 1,
+        })
+        .unwrap_or(Ran::Nowhere)
+}
+
+/// What became of the tests in `file` in a program that has it.
+fn ran_in(file: &str, program: &Program, words: Option<&[String]>) -> Ran {
+    let Some(left_out) = program.left_out else {
+        return Ran::Not(tests_in(file, &program.ignored, &program.sources));
+    };
+    let not = tests_in(file, &program.ignored, &program.sources);
+    if !not.is_empty() {
+        return Ran::Not(not);
+    }
+    if left_out > 0 {
+        let Some(root) = program.sources.first() else {
+            return Ran::Nowhere;
+        };
+        let module = module(file, root);
+        let all_chosen = words.is_some_and(|words| {
+            !module.is_empty() && words.iter().any(|word| module.contains(word))
+        });
+        if !all_chosen {
+            return Ran::Unknown(format!("tests left out in its program: {left_out}"));
+        }
+    }
+    Ran::Passed(tests_in(file, &program.passed, &program.sources))
+}
+
 #[cfg(test)]
 mod tests;
