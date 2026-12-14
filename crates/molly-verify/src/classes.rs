@@ -48,44 +48,35 @@ pub(crate) fn compare(
     files: &[String],
     program: Php,
 ) -> Result<Found, String> {
-    let file_set: BTreeSet<&str> = files.iter().map(|file| file.as_str()).collect();
-    let mut found_files = BTreeSet::new();
-    let mut left_out = BTreeSet::new();
+    let mut found = Found::default();
     let mut known = BTreeSet::new();
-
-    for class in loaded {
-        if !file_set.contains(class.file.as_str()) {
-            continue;
-        }
-        if listed.contains_key(class.class.as_str()) {
-            found_files.insert(class.file.clone());
-            known.insert(class.class.as_str());
+    for class in loaded.iter().filter(|class| files.contains(&class.file)) {
+        if listed.contains_key(&class.class) {
+            found.files.insert(class.file.clone());
+            known.insert(&class.class);
         } else if class.tests {
-            left_out.insert(format!("{} in {}", class.class, class.file));
+            found
+                .left_out
+                .insert(format!("{} in {}", class.class, class.file));
         }
     }
 
-    let unknown: Vec<String> = listed
-        .keys()
-        .filter(|class| !known.contains(class.as_str()))
-        .map(|class| class.clone())
-        .collect();
-
-    if !unknown.is_empty() {
-        let program_name = match program {
-            Php::Pest => "Pest",
-            Php::PhpUnit => "PHPUnit",
-        };
-        return Err(format!(
-            "it does not say which file {} is in. Molly does not know this version of {program_name}",
-            first_ten(unknown.into_iter()),
-        ));
+    let unknown = first_ten(
+        listed
+            .keys()
+            .filter(|class| !known.contains(class))
+            .cloned(),
+    );
+    if unknown.is_empty() {
+        return Ok(found);
     }
-
-    Ok(Found {
-        files: found_files,
-        left_out,
-    })
+    let name = match program {
+        Php::Pest => "Pest",
+        Php::PhpUnit => "PHPUnit",
+    };
+    Err(format!(
+        "it does not say which file {unknown} is in. Molly does not know this version of {name}"
+    ))
 }
 
 /// The number of cases of each class in the list, with the names that the report has.
@@ -93,18 +84,13 @@ pub(crate) fn report_numbers(
     listed: &BTreeMap<String, usize>,
     program: Php,
 ) -> BTreeMap<String, usize> {
-    let strip_pest = matches!(program, Php::Pest);
     let mut report = BTreeMap::new();
     for (class, number) in listed {
-        let name = if strip_pest {
-            match class.split_once("P\\") {
-                Some((_, after)) => after.to_owned(),
-                None => class.clone(),
-            }
-        } else {
-            class.clone()
+        let name = match (program, class.split_once("P\\")) {
+            (Php::Pest, Some((_, after))) => after,
+            _ => class,
         };
-        *report.entry(name).or_insert(0) += number;
+        *report.entry(name.to_owned()).or_insert(0) += number;
     }
     report
 }
