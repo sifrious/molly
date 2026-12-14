@@ -25,6 +25,7 @@ mod base;
 mod cargo;
 mod cases;
 mod checkout;
+mod classes;
 mod command;
 mod commands;
 mod finding;
