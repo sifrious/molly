@@ -1,7 +1,7 @@
 //! How the verifier and the loop start Git.
 
 use std::fmt;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -38,7 +38,7 @@ const LIMIT: Duration = Duration::from_secs(300);
 pub enum GitError {
     /// Git ended with an error, and this is what it wrote.
     Refused(String),
-    /// Git did not start, or it was stopped because it took too long.
+    /// Git did not start, or it was stopped before it could end.
     NoAnswer(String),
 }
 
@@ -111,9 +111,17 @@ fn output_within(mut command: Command, limit: Duration) -> Result<Vec<u8>, GitEr
     });
     match receiver.recv_timeout(limit) {
         Ok(Ok(output)) if output.status.success() => Ok(output.stdout),
-        Ok(Ok(output)) => Err(GitError::Refused(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        )),
+        Ok(Ok(output)) => {
+            if let Some(signal) = output.status.signal() {
+                Err(GitError::NoAnswer(format!(
+                    "Git was stopped by signal {signal}"
+                )))
+            } else {
+                Err(GitError::Refused(
+                    String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                ))
+            }
+        }
         Ok(Err(error)) => Err(GitError::NoAnswer(error.to_string())),
         Err(_) => {
             crate::command::kill_group(id);

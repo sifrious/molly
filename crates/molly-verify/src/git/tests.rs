@@ -181,6 +181,14 @@ fn an_error_that_git_gives_is_another_one_than_no_git() {
     );
 }
 
+/// The computer can end any process when its memory is full. Git said nothing then.
+#[test]
+fn a_command_that_a_signal_ended_gave_no_answer() {
+    let error = output_within(shell("echo no >&2; kill -9 $$"), LIMIT).expect_err("a signal");
+    let message = "Git was stopped by signal 9".to_owned();
+    assert_eq!(error, GitError::NoAnswer(message));
+}
+
 /// A pipe holds 64 KB. Git waits when nobody reads the rest.
 #[test]
 fn the_whole_output_is_read_and_git_cannot_ask_for_anything() {
