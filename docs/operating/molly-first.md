@@ -131,6 +131,14 @@ The last one is a file that your copy has and that its `.gitignore` names. Git d
 
 An authorized file that does not exist yet is an empty file in the prompt. The patch creates it, with its directory. `.gitignore` does not matter for a new file.
 
+A file that your repository has and the copy of the run does not is no new file. The run stops with exit code 1 before it asks the model:
+
+```text
+authorized_files names src/Target/aim.rs. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it.
+```
+
+You can get this on a Mac when the directory is `src/target`: the disk takes both names for the same file. A real directory named `Target` is copied like any other. The run asks this when it freezes the base. A file that you add later changes nothing.
+
 A protected test file that the model does not get does not stop the run. The prompt names it, so that the model knows about tests it does not see:
 
 ```text
