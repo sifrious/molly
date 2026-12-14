@@ -371,4 +371,5 @@ it('reads Pest failure lines and leaves ordinary output alone', function (string
     'a failed class header' => ["\n   FAIL  Tests\\ExampleTest\n  ⨯ it works\n", true],
     'a failed test detail' => ["  ────\n   FAILED  Tests\\ExampleTest > it works\n", true],
     'a failing summary' => ["\n  Tests:    1 failed, 2 passed (3 assertions)\n", true],
+    'a line too long for the pattern' => ['  Tests: '.str_repeat('1 ', 1_000_000)."\n   FAIL  Tests\\ExampleTest\n", true],
 ]);

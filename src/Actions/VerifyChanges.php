@@ -68,10 +68,11 @@ class VerifyChanges
      * code, so that code can replace the file and exit 0. A failed test still
      * prints its FAIL and FAILED lines first. Code that also rewrites its
      * output is not caught here.
+     * Output that the pattern cannot read counts as a failure.
      */
     private function outputReportsFailure(string $stdout): bool
     {
-        return preg_match('/^\s+(?:FAIL|FAILED)\s+\S|^\s+Tests:\s.*\b\d+ (?:failed|errors?)\b/m', $stdout) === 1;
+        return preg_match('/^\s+(?:FAIL|FAILED)\s+\S|^\s+Tests:\s.*\b\d+ (?:failed|errors?)\b/m', $stdout) !== 0;
     }
 
     /**
