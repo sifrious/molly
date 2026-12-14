@@ -17,7 +17,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Context | The authorized file, then the protected test files, then the other files below a `tests/` directory, at any depth, that mention a task symbol. A file goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). Any other command (Pest, PHPUnit, Pint) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | A repository with a `.git` entry at any depth, a path in `authorized_files` or `protected` that is not inside the repository, a task that names a `.env` or a build-control file in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Refusals | A repository with a `.git` entry at any depth, a path in `authorized_files` or `protected` that is not inside the repository, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
 | Not yet | PHP or Laravel targets, per-test confirmation of Pest and PHPUnit, Pint as a gate, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
@@ -122,11 +122,14 @@ The model rewrites the whole authorized file, so it has to see all of it. When i
 ```text
 authorized_file_not_shown: crates/molly-run/src/lib.rs (over max_context_tokens: 12232 of 4096 tokens)
 authorized_file_not_shown: src/names.rs (not valid text)
+authorized_file_not_shown: src/parser.rs (left out by .gitignore)
 ```
 
 For the first one, raise `max_context_tokens` in your copy of the workflow, or split the file. The shipped workflow has 4,096 tokens, and 68 of the 1,017 `.rs` and `.php` files of this repository are larger than that. Earlier versions asked the model all the same, and a run could end in `PASS` with a patch that removed everything the tests did not cover.
 
-An authorized file that does not exist yet is an empty file in the prompt. The patch creates it, with its directory.
+The last one is a file that your copy has and that its `.gitignore` names. Git does not commit it, so it is not in the frozen base. Remove the line from `.gitignore` in your copy.
+
+An authorized file that does not exist yet is an empty file in the prompt. The patch creates it, with its directory. `.gitignore` does not matter for a new file.
 
 A protected test file that the model does not get does not stop the run. The prompt names it, so that the model knows about tests it does not see:
 
@@ -190,7 +193,7 @@ Code directly, and say which reason applies on the ticket, when:
 | Reason | Gap that ends it |
 | --- | --- |
 | The target is PHP or Laravel, or the tests run with Pest or PHPUnit. | Pest/PHPUnit per-test confirmation in the verifier, and the PHP target path in the loop (MME-9517, MME-9523). |
-| The change needs more than one file, a new file, or a large file. | Bounded and multi-file edits (MME-9364). |
+| The change needs more than one file, or a large file. | Bounded and multi-file edits (MME-9364). |
 | The change touches `Cargo.toml`, `Cargo.lock`, `build.rs` or another manifest. | None planned. Build-control files stay human-authored. |
 | The work is UI, browser, rendering or visual. | Browser and visual evidence in the verifier. |
 | It needs cancellation, rollback or a long-running process. | MME-9526 and the cancellation acceptance on MME-9517. |
