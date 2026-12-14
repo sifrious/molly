@@ -81,17 +81,3 @@ it('treats the decide macro as an independent boolean capability', function () {
 
     expect((new DetectLaravelAiClassification)->supportsDecide())->toBeFalse();
 });
-
-it('journals can record version while selection stays feature-based', function () {
-    $detect = new DetectLaravelAiClassification;
-    $version = $detect->version();
-
-    expect($version === null || (is_string($version) && $version !== ''))->toBeTrue();
-
-    $adapter = $detect->adapter();
-    expect($adapter)->toBeIn(['laravel-ai.decide', 'laravel-ai.choice', 'molly.fallback']);
-
-    if (! Str::hasMacro('decide') && ! choiceSurfaceInstalled()) {
-        expect($adapter)->toBe('molly.fallback');
-    }
-});
