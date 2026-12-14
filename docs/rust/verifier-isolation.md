@@ -23,14 +23,52 @@ While commands run:
 * A `cargo test` command passes only when three things hold:
   * it exits 0;
   * every `test result:` line is `ok`;
-  * libtest reports each `#[test]` from the protected files at the frozen base exactly once, as `ok`.
+  * libtest reports each `#[test]` that [has to run](#which-tests-have-to-run) exactly once, as `ok`.
 
-* A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every protected test as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
+* A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every test that has to run as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
 * Any other test command that exits 0 gets `REVIEW_REQUIRED`, because nobody can read what became of each test.
 * A [gate](#gates) passes when it exits 0.
 * The whole output of a command goes through `molly-redaction`, using every secret-named variable in the verifier's environment. Local paths are then replaced: the workspace, the scratch directory, the temp directory and the home directory. Only then is the output cut to its last 4,000 bytes for `stdout_tail` and `stderr_tail`, so half of a secret cannot stay behind. `stdout_sha256` and `stderr_sha256` are the digests of what the command printed.
 
 The model endpoint must be `http://` on a loopback address. Redirects are not followed. The message about a refused endpoint names the flag, `--ollama`, and not the URL, because a URL can hold a password.
+
+## Which tests have to run
+
+The tests come from the files at the frozen base, and never from the candidate. A task says which files these are:
+
+* With `required_tests`: every `.rs` and `.php` file that one of its entries selects.
+* Without it: every `.rs` and `.php` file that an entry of `protected` selects.
+
+Every test command has to confirm all of these tests in its language. Two commands with one half each end in `FAIL`.
+
+| The task and the base | Verdict |
+| --- | --- |
+| An entry of `required_tests` names a file that the base does not have, or a directory without a `.rs` or `.php` file. | `NOT_RUN` with `required_test_missing` |
+| `protected` names a test file that the base does not have. | `NOT_RUN` with `required_test_missing` |
+| No entry of `protected` covers an entry of `required_tests`. | `NOT_RUN` with `required_test_not_protected` |
+| `"required_tests": []` | At most `REVIEW_REQUIRED`, with `no_protected_tests_identified`. An empty list requires no test, and that is not the same as no list |
+| The commands passed, and none of them runs the tests of a language that a required test file has. | `REVIEW_REQUIRED` with `required_tests_not_run` |
+| The commands passed, and an entry of `required_tests` selects only Rust files without a `#[test]`. | `REVIEW_REQUIRED` with `required_tests_not_run`. The verifier does not know other attributes, such as `#[tokio::test]` |
+
+`molly-core run` asks the first three before the model is asked, and refuses the third one when it reads the task.
+
+Without `required_tests`, a missing file and a language that no command runs matter only for a test file: a `.rs` or `.php` file that is below a `tests/` directory or named `tests.rs`. A `Cargo.lock` that does not exist can be protected, so that nobody adds one. The path decides this, and not the text. So a helper such as `tests/TestCase.php` counts as a test file. With a PHP command in the task it does no harm. With `"protected": ["tests/**"]` and only `cargo test`, the verdict is `REVIEW_REQUIRED`:
+
+```text
+required_tests_not_run: tests/TestCase.php (no command runs the PHP tests)
+```
+
+Name the Rust tests in `required_tests` then, for example `["tests/arith.rs"]`.
+
+A `PASS` names what it confirmed, in the check `commands`:
+
+```json
+{"commands": 1, "files": ["tests/arith.rs"], "protected_tests_confirmed": ["add_returns_the_sum"]}
+```
+
+`files` has every `.rs` file with a confirmed test, and every `.php` file that the program was asked about. A Rust test in the list has its name, and a PHP class its name and the number of its tests.
+
+Without `required_tests`, nobody says that a protected `.rs` file has no `#[test]`. Compare `files` with what you expect.
 
 ## Tests with Pest and PHPUnit
 
@@ -45,7 +83,7 @@ The paths are inside the repository. With an option, or with another way to star
 The verifier prepares such a task before anything of the candidate runs:
 
 1. It copies the `vendor/` of the repository into the workspace. Links, `.env` files and `.git` entries stay out, and the check `vendor` in the verdict names each one. A repository without a `vendor/` ends in `NOT_RUN` with `vendor_unavailable`. Run `composer install` there.
-2. It checks out the frozen base a second time, in a directory that the candidate never touches. There it asks the program for the tests in the protected `.php` files, with `--list-tests-xml`. The check `protected_tests` has the answer: the number of tests in each class. Each row of a dataset counts as a test.
+2. It checks out the frozen base a second time, in a directory that the candidate never touches. There it asks the program for the tests in the `.php` files that [have to run](#which-tests-have-to-run), with `--list-tests-xml`. The check `protected_tests` has the answer: the number of tests in each class. Each row of a dataset counts as a test.
 
 Then it runs the commands of the task with `--log-junit`, and compares the report with these numbers. The first line of this table that is true decides:
 
@@ -53,24 +91,25 @@ Then it runs the commands of the task with `--log-junit`, and compares the repor
 | --- | --- |
 | It exits with anything but 0, runs out of time or leaves a process behind. | `FAIL`, as for every command. When the report says which tests failed, the blocker names them |
 | The report is missing, empty or cut off, or has an element that the verifier does not know. | `FAIL` with `report_unreadable` |
-| A protected class has no test in the report. | `FAIL` with `test_classes_missing` |
-| A protected class has fewer tests than in the frozen base. | `FAIL` with `tests_missing` |
-| A test of a protected class failed, had an error, or was skipped. | `FAIL` with `tests_not_passed`, and the names of the tests |
+| A class of these files has no test in the report. | `FAIL` with `test_classes_missing` |
+| Such a class has fewer tests than in the frozen base. | `FAIL` with `tests_missing` |
+| A test of such a class failed, had an error, or was skipped. | `FAIL` with `tests_not_passed`, and the names of the tests |
 | The output says that a test failed, and the report does not. | `FAIL` with `output_says_failed` |
-| A protected class has more tests than in the frozen base. | `REVIEW_REQUIRED` with `more_tests_than_listed` |
+| Such a class has more tests than in the frozen base. | `REVIEW_REQUIRED` with `more_tests_than_listed` |
 | None of these. | The command is confirmed |
 
 A blocker names ten tests at most, and says how many more there are.
 
 This needs PHPUnit 12.5 or later, or Pest 4 or later. An older version does not know the options for the list. The task then ends in `NOT_RUN` with `tests_not_listed`, and the blocker has the end of what the program printed.
 
-Keep these points in mind when you choose `protected`:
+Keep these points in mind when you choose the tests that have to run:
 
-* Protect files that have tests. Pest also takes a helper, a `tests/TestCase.php` or a file with datasets, and finds no test in it. PHPUnit stops at a file without a test class, and the task ends in `NOT_RUN`. With PHPUnit, leave such a file out of `protected` and out of `authorized_files`. Nobody can change it then either.
-* Do not protect a directory with PHP files that do something when they are loaded, such as `tests/Fixtures/**` with scripts. The program loads every protected file to find its tests.
+* Choose files that have tests. Pest also takes a helper, a `tests/TestCase.php` or a file with datasets, and finds no test in it. PHPUnit stops at a file without a test class, and the task ends in `NOT_RUN`. With PHPUnit, protect such a file and name the others in `required_tests`.
+* The program loads every one of these files to find its tests. So do not choose PHP files that do something when they are loaded, such as scripts in `tests/Fixtures`. Protect them, and leave them out of `required_tests`.
 * When a task authorizes a file in `tests/`, protect every other file that the tests use: `tests/TestCase.php`, helpers and shared datasets.
-* Every PHP command of the task has to run all protected PHP tests, as every `cargo test` has to run all protected Rust tests. Two commands with one half each end in `FAIL` with `test_classes_missing`. Give all paths to one command.
-* A test that is skipped or marked as `todo` never passes. When a protected file has one in the frozen base already, every candidate ends in `FAIL` with `tests_not_passed`. Keep such a test in a file that you do not protect.
+* Put one test class into a file. From a file with two, PHPUnit runs the class that has the name of the file, and Pest the last one. Neither mentions the other class, so the verifier does not know about it. Pest also says nothing about a file in which it finds no test. `protected_tests_confirmed` has the names of the classes that ran, so compare them with what you expect.
+* Two PHP commands with one half of the tests each end in `FAIL` with `test_classes_missing`. Give all paths to one command.
+* A test that is skipped or marked as `todo` never passes. When a file has one in the frozen base already, every candidate ends in `FAIL` with `tests_not_passed`. Leave such a file out of `required_tests`.
 * A dataset that comes from the code under test is not protected. The verifier sees that the number of rows changed, and not that a row has other values. Write the rows into the test file.
 * The program reports a class that is skipped as a whole in `setUpBeforeClass` with no test at all, so the verdict says `test_classes_missing`.
 

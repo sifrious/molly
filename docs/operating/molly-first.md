@@ -9,15 +9,15 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Area | Today |
 | --- | --- |
 | Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
-| Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
+| Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
 | Target repository | A plain directory without a `.git` entry. The loop copies it, runs `git init`, and commits it as the frozen base. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. It refuses a clone and a linked worktree ([how to make a copy of one](#2-export-a-clean-copy-of-the-repository)). |
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
 | Edits | One file: the model returns the complete new contents of `authorized_files[0]`, which can be a file that does not exist yet. Its name says which language the prompt asks for: Rust for `.rs`, PHP for `.php`, and none for any other. No multi-file changes, no bounded edits yet (MME-9364). |
-| Context | The authorized file, then the protected test files, then the other files below a `tests/` directory, at any depth, that mention a task symbol. A file goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
+| Context | The authorized file, then the tests that have to run, then the other files below a `tests/` directory, at any depth, that mention a task symbol. A file goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
-| Verifier runners | `cargo test` is confirmed per test: every `#[test]` in a protected file must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). `vendor/bin/pest` and `vendor/bin/phpunit` with paths are confirmed by class: the report must have every test that the protected files have in the frozen base, and each must have passed ([tests with Pest and PHPUnit](../rust/verifier-isolation.md#tests-with-pest-and-phpunit)). `vendor/bin/pint --test` can be a gate. Any other command (`composer test`, `php artisan test`, Pest with an option) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | A repository with a `.git` entry at any depth, a path in `authorized_files` or `protected` that is not inside the repository, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Verifier runners | `cargo test` is confirmed per test: every `#[test]` that has to run must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). `vendor/bin/pest` and `vendor/bin/phpunit` with paths are confirmed by class: the report must have every test that the PHP files have in the frozen base, and each must have passed ([tests with Pest and PHPUnit](../rust/verifier-isolation.md#tests-with-pest-and-phpunit)). `vendor/bin/pint --test` can be a gate. Any other command (`composer test`, `php artisan test`, Pest with an option) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
+| Refusals | A repository with a `.git` entry at any depth, a path in `authorized_files`, `protected` or `required_tests` that is not inside the repository, an entry of `required_tests` that `protected` does not cover or that selects a test below a `target` directory, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
 | Not yet | PHP tests that start in another way than `vendor/bin/pest` or `vendor/bin/phpunit`, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
@@ -27,7 +27,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 Use it when **all** of these hold:
 
 1. The tests run with `cargo test`, or with `vendor/bin/pest` or `vendor/bin/phpunit` and the paths of test files.
-2. The change fits in one source file that is not a build-control file, and that file plus the protected test files fits in the context budget (roughly 6,000 tokens, or 24 KB).
+2. The change fits in one source file that is not a build-control file, and that file plus the tests that have to run fits in the context budget (roughly 6,000 tokens, or 24 KB).
 3. The behavior can be stated as a test that fails today. You write that test first.
 4. No new dependency, feature flag or manifest change is needed.
 
@@ -108,12 +108,10 @@ A task for a PHP file names the test file in its command, and can have Pint as a
 ]
 ```
 
-Keep `protected` to the test files that the verification command actually runs. The verifier requires every test in every protected file to be reported as passed. Protecting a directory of fixture crates that the command does not run turns every correct patch into `FAIL` with `tests_not_confirmed`. Other files are already safe: anything outside `authorized_files` is refused.
-
-Write the paths in `authorized_files` and `protected` from the top of the repository, like `src/lib.rs`. A task is refused before anything starts when a path is absolute, has `..` in it or starts with `./`:
+Write the paths in `authorized_files`, `protected` and `required_tests` from the top of the repository, like `src/lib.rs`. A task is refused before anything starts when a path is absolute, has `..` in it or starts with `./`:
 
 ```text
-../other/notes.rs is not inside the repository. A path in authorized_files or protected starts at the top of the repository, like src/lib.rs, without ./ or ../ in it.
+../other/notes.rs is not inside the repository. A path in authorized_files, protected or required_tests starts at the top of the repository, like src/lib.rs, without ./ or ../ in it.
 ```
 
 Earlier versions read such a file into the prompt and wrote the reply of the model over it.
@@ -122,12 +120,47 @@ Write a name as it is on the disk. It can hold a space, a quote or a letter such
 
 This check is about the files that Molly reads and writes for the model. A command in `verification` runs without an OS sandbox (MME-7375), so the code of the candidate can still write wherever your user can ([what the verifier does not stop](../rust/verifier-isolation.md#what-it-does-not-stop)).
 
+### Which tests have to run
+
+`protected` says which files stay as they are. Without more, every test in these files also has to run and pass. A task can protect more than it runs, for example a directory of fixture crates. Name the files whose tests have to run in `required_tests` then:
+
+```json
+"protected": ["crates/molly-run/tests/**", "crates/molly-run/fixtures/**", "Cargo.toml", "Cargo.lock"],
+"required_tests": ["crates/molly-run/tests/workflow.rs"],
+"verification": [{"cmd": ["cargo", "test", "--offline", "-p", "molly-run", "--test", "workflow"], "timeout_s": 900}]
+```
+
+Without `required_tests`, this task ends in `FAIL` with `tests_not_confirmed` for every correct patch, because the command does not run the tests of the fixture crates.
+
+An entry is a path, or `dir/**` for everything below a directory, the same as in `protected`. It names files and not single tests. An entry of `protected` has to cover each one, and a directory is covered only by itself or by one above it. A task with another entry is refused before anything starts, with exit code 1:
+
+```text
+required_tests names src/lib.rs, and no entry of protected covers it. A test that has to run must be protected, so that no patch can change it.
+```
+
+A test has to be in the frozen base. When the task names a file that is not there, the run ends in `NOT_RUN` before the model is loaded, with exit code 3. This also holds for a test file that only `protected` names:
+
+```text
+required_test_missing: tests/Unit/XTest.php (not in the frozen base)
+```
+
+`dir/**` selects the files of the base and nothing more. Two kinds of tests are not among them:
+
+* A test that a `.gitignore` names is no part of the repository. Nobody says that it is missing. Name it by its path, and the run ends in `NOT_RUN`.
+* A test below a directory named `target` is not in the copy that a run works on. With `required_tests` the run says so, and stops with exit code 1. The command in step 2 leaves out these directories too, and then the run cannot know about the test.
+
+```text
+required_tests selects tests/target/aim.rs. The repository has this file, but the copy that a run works on does not, because it leaves out the target directories. So nothing would run its tests. Name the test files one by one, or give the run a repository without this build output.
+```
+
+So read `files` in the verdict of a `PASS`. It names every Rust file whose tests passed, and every PHP file that had to run. A test that you miss there did not run. [The verifier](../rust/verifier-isolation.md#which-tests-have-to-run) has the other cases, such as a test that no command of the task runs.
+
 ### What the model sees
 
 The model gets the text of the task and the files of `pack.json`, in this order:
 
 1. The authorized file.
-2. The protected test files: each `.rs` or `.php` file that an entry of `protected` matches, and that is below a `tests/` directory or is itself named `tests.rs`. They do not have to mention a task symbol.
+2. The tests that have to run: each `.rs` or `.php` file that an entry of `required_tests` selects. Without this list it is each one that an entry of `protected` selects, and that is below a `tests/` directory or is itself named `tests.rs`. They do not have to mention a task symbol.
 3. Every other file below a `tests/` directory, at any depth, that mentions a task symbol. Protected fixtures and snapshots belong here.
 
 Inside a group the files are sorted by path. A file goes in whole or not at all, and a smaller one after it can still fit. `pack.json` says for each file why it was chosen, and its `dropped` list has the ones that did not fit or are not valid text.
@@ -154,7 +187,7 @@ authorized_files names src/Target/aim.rs. The repository has this file, but the 
 
 You can get this on a Mac when the directory is `src/target`: the disk takes both names for the same file. A real directory named `Target` is copied like any other. The run asks this when it freezes the base. A file that you add later changes nothing.
 
-A protected test file that the model does not get does not stop the run. The prompt names it, so that the model knows about tests it does not see:
+A test that has to run and that the model does not get does not stop the run. The prompt names it, so that the model knows about tests it does not see:
 
 ```text
 These protected test files are not shown here: `crates/molly-run/tests/workflow.rs`. They run on your code too.
