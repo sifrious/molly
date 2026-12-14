@@ -2,6 +2,7 @@
 //! binary, a scripted fake Ollama and a fake Linear. Nothing here touches the network.
 #![allow(dead_code)]
 
+pub mod commits;
 pub mod dashboard;
 pub mod files;
 pub mod reworded;
