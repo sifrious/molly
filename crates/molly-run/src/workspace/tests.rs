@@ -528,7 +528,7 @@ fn a_test_that_the_copy_has_is_not_left_out() {
 #[test]
 fn a_directory_that_cannot_be_read_is_an_error() {
     let dir = Dir::new("left-out-locked");
-    let root = repository(&dir, "locked", &["tests/target/a.rs"]);
+    let root = repository(&dir, "locked", &["lib.rs", "tests/target/a.rs"]);
     let copy = copied(&dir, &root);
     let locked = root.join("tests/target");
     let mode = |mode| std::fs::Permissions::from_mode(mode);
