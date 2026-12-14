@@ -322,4 +322,3 @@ pub fn scratch_dir(label: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests;
-
