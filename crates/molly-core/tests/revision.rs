@@ -117,6 +117,33 @@ fn a_run_works_on_the_commit_and_leaves_the_repository_alone() {
     let _ = std::fs::remove_dir_all(&run.root);
 }
 
+/// A check can need the `.env`, so a person hears about it. Nobody expects build output in a copy.
+#[test]
+fn a_run_says_once_that_it_leaves_out_the_dotenv_file_of_the_commit() {
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let (run, repo, _) = of_a_commit("commit-dotenv", &model);
+    for file in [".env", "target/debug/output"] {
+        let path = repo.join(file);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(path, "").expect(file);
+        git(&repo, &["add", file]).expect("add");
+    }
+    let person = "-c user.name=p -c user.email=p@localhost commit -q -m more";
+    git(&repo, &person.split(' ').collect::<Vec<_>>()).expect("commit");
+    let id = ask(&repo, &["rev-parse", "HEAD"]);
+    edit_task(&run, |task| task["revision"] = json!(id));
+
+    let output = run.command().output().expect("molly-core runs");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "repo.warn: left out .env. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence, and without the links in its vendor/. A check that needs one of them fails.\n"
+    );
+    let base = run.state().join("work/trusted-e1");
+    assert!(!base.join(".env").exists() && !base.join("target").exists());
+    let _ = std::fs::remove_dir_all(&run.root);
+}
+
 /// The first of them are wrong in the task file, so nothing starts. Only the repository can say
 /// what is wrong with the others.
 #[test]
