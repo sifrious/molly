@@ -533,8 +533,25 @@ fn a_directory_that_cannot_be_read_is_an_error() {
     let locked = root.join("tests/target");
     let mode = |mode| std::fs::Permissions::from_mode(mode);
     std::fs::set_permissions(&locked, mode(0o000)).expect("lock");
-    let found = test_left_out(&root, &copy, &["tests/**".to_owned()]);
+    let entries = ["tests/**".to_owned()];
+    let found = test_left_out(&root, &copy, &entries);
+    std::fs::write(copy.join(".gitignore"), "target/\n").expect("write");
+    let ignored = test_left_out(&root, &copy, &entries);
     std::fs::set_permissions(&locked, mode(0o755)).expect("unlock");
     let error = found.expect_err("no list").to_string();
     assert!(error.starts_with("read fixture: "), "{error}");
+    let ignored = ignored.expect("nobody opens a directory that Git ignores");
+    assert_eq!(ignored, None);
+}
+
+/// `.gitignore` can name one file. The next one is still found.
+#[test]
+fn a_test_that_git_ignores_by_its_name_is_passed_over() {
+    let dir = Dir::new("left-out-name");
+    let files = ["lib.rs", "tests/target/a.rs", "tests/target/z.rs"];
+    let root = repository(&dir, "name", &files);
+    std::fs::write(root.join(".gitignore"), "a.rs\n").expect("write");
+    let found = test_left_out(&root, &copied(&dir, &root), &["tests/**".to_owned()]);
+    let found = found.expect("the directories can be read");
+    assert_eq!(found.as_deref(), Some("tests/target/z.rs"));
 }

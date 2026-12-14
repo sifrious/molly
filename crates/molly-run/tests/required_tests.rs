@@ -11,8 +11,8 @@ use serde_json::json;
 /// The test of a crate that the project only keeps as data. No command of the task runs it.
 const DEMO: &str = "#[test]\nfn the_demo_works() {}\n";
 
-/// The crate of the fixture with two more files: a crate among its test data, and a test that is
-/// still marked as ignored.
+/// The crate of the fixture with more files: a crate among its test data, a test that is still
+/// marked as ignored, and one that always passes.
 fn project(label: &str) -> Repo {
     let root = scratch_dir(label);
     let plain = root.join("plain");
@@ -24,6 +24,10 @@ fn project(label: &str) -> Repo {
         (
             "tests/later.rs",
             "#[test]\n#[ignore]\nfn adds_more() {}\n".to_owned(),
+        ),
+        (
+            "tests/zero.rs",
+            "#[test]\nfn zero_is_zero() {}\n".to_owned(),
         ),
         (
             "fixtures/demo/Cargo.toml",
@@ -122,5 +126,24 @@ fn a_required_test_that_is_ignored_is_not_confirmed() {
     assert_eq!(
         blockers(&verdict),
         "tests_not_confirmed: cargo test --offline exited 0 but did not report these protected tests as ok: adds_more"
+    );
+}
+
+/// What one command confirms, the other one has to confirm too.
+#[test]
+fn every_command_has_to_run_all_required_tests() {
+    let repo = project("required-commands");
+    let mut task = task(Some(&["tests/arith.rs", "tests/zero.rs"]));
+    let diff = repo.candidate(|work| set_add(work, "a + b"));
+    assert_eq!(repo.verify_task(&diff, &task).outcome, Outcome::Pass);
+
+    let mut half = task.verification[0].clone();
+    half.cmd.extend(["--test", "arith"].map(str::to_owned));
+    task.verification.push(half);
+    let verdict = repo.verify_task(&diff, &task);
+    assert_eq!(verdict.outcome, Outcome::Fail);
+    assert_eq!(
+        blockers(&verdict),
+        "tests_not_confirmed: cargo test --offline --test arith exited 0 but did not report these protected tests as ok: zero_is_zero"
     );
 }

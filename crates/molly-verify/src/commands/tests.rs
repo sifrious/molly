@@ -372,9 +372,12 @@ fn a_task_that_requires_no_test_needs_a_review() {
     );
 }
 
+/// A later commit of the repository has this test. Only the frozen base counts.
 #[test]
 fn a_required_test_that_the_base_does_not_have_stops_the_verification() {
     let mut repository = repository("commands-missing", &[PEST]);
+    let later = repository.commit(&[("tests/No.php", "C one\n")]);
+    assert_ne!(later, repository.base);
     repository.task.required_tests = Some(list(&["tests/ATest.php", "tests/No.php"]));
     let verdict = verdict(&repository, RIGHT);
     let blocker = "required_test_missing: tests/No.php (not in the frozen base)";
