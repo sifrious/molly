@@ -359,6 +359,37 @@ class PushedCommitsTest(PushCase):
         self.assertEqual(self.check(repo).returncode, 0)
 
 
+class FailureTest(PushCase):
+    """A check that cannot run says why, without a name of the list."""
+
+    def assert_fails(self, result, *expected):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn(FAKE, (result.stdout + result.stderr).lower())
+        self.assertNotIn('none found', result.stdout)
+        for text in expected:
+            self.assertIn(text, result.stderr)
+
+    def test_a_name_in_a_failure_is_withheld_and_the_other_lines_stay(self):
+        repo = self.repo()
+        for command in ('codename', 'refs', 'tests', 'ui'):
+            for value, expected in ((f'main..{FAKE.title()}', '\nUse '), (f'main-{FAKE}', 'withheld'), ('main..nowhere', 'nowhere')):
+                with self.subTest(command=command, value=value):
+                    result = run([command, '--range', value], cwd=repo, MOLLY_SCRUB_MAP=str(self.list))
+                    self.assert_fails(result, expected)
+
+    def test_a_list_that_cannot_be_read_fails_the_check_of_names_only(self):
+        repo = self.repo()
+        self.commit(repo, {'src/Thing.php': '<?php\n'})
+        for text, reason in (('{', 'cannot read codename list'), ('1', 'must be a JSON object or array'), (None, 'codename list not found')):
+            with self.subTest(text=text):
+                self.list.unlink() if text is None else self.list.write_text(text)
+                self.assert_fails(self.check(repo), reason, str(self.list))
+                result = run(['tests', '--range', 'main..HEAD'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('src/Thing.php:1:', result.stdout)
+                self.assert_fails(run(['tests', '--range', 'main..nowhere'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list)), 'nowhere')
+
+
 class NoLeakTest(Workdir):
     """The word list must never reach stdout or stderr, in a name, a message or a line, run
     directly or through the lefthook job. A path that holds a codename is withheld."""

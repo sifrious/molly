@@ -72,8 +72,14 @@ def git(*args, text=True, stdin=None):
     return result.stdout
 
 
+# The text can hold the name of a ref or of a file, so each line is withheld
+# before it is printed. The first line keeps the 'molly-gate-checks: ' prefix;
+# the rest of the message stays as it was.
 def fail(message):
-    print(f'molly-gate-checks: {message}', file=sys.stderr)
+    lines = str(message).split('\n')
+    print(f'molly-gate-checks: {hide_path()(lines[0])}', file=sys.stderr)
+    for line in lines[1:]:
+        print(hide_path()(line), file=sys.stderr)
     sys.exit(2)
 
 
@@ -131,23 +137,22 @@ def command_refs(args):
     return 0
 
 
-def load_codenames(strict=True):
+def load_codenames():
+    """The patterns of the list. A ValueError says why there are none."""
     override = os.environ.get('MOLLY_SCRUB_MAP')
     path = Path(override).expanduser() if override else Path.home() / '.config/molly/linear-scrub.json'
     if not path.is_file():
-        if not strict:
-            return []
-        fail(f'codename list not found at {path}. Create it, or set MOLLY_SCRUB_MAP to a file that holds {{}} on purpose. The check does not pass without a list.')
+        raise ValueError(f'codename list not found at {path}. Create it, or set MOLLY_SCRUB_MAP to a file that holds {{}} on purpose. The check does not pass without a list.')
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as error:
-        fail(f'cannot read codename list {path}: {error}')
+        raise ValueError(f'cannot read codename list {path}: {error}')
     if isinstance(data, dict):
         words = list(data.keys())
     elif isinstance(data, list):
         words = [w for w in data if isinstance(w, str)]
     else:
-        fail(f'codename list {path} must be a JSON object or array')
+        raise ValueError(f'codename list {path} must be a JSON object or array')
     words = [w.strip() for w in words if isinstance(w, str) and w.strip()]
     return [re.compile(re.escape(w), re.IGNORECASE | re.ASCII) for w in words]
 
@@ -159,8 +164,8 @@ def redactor():
     by a placeholder with the entry number, in the same way the matched word is never printed.
     """
     try:
-        patterns = load_codenames(strict=False)
-    except SystemExit:
+        patterns = load_codenames()
+    except ValueError:
         patterns = []
 
     def hide(path):
@@ -270,7 +275,10 @@ def published(base, head):
 
 
 def command_codename(args):
-    patterns = load_codenames()
+    try:
+        patterns = load_codenames()
+    except ValueError as error:
+        fail(error)
 
     if args.message_file:
         texts = [(args.message_file, 'commit message', Path(args.message_file).read_text(errors='replace'))]
