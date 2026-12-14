@@ -147,6 +147,13 @@ fn a_patch_that_hides_what_it_touches_is_refused_with_the_path() {
         let why = blockers(&verdict);
         assert_eq!(verdict.outcome, Outcome::Fail, "{name}: {why}");
         assert!(verdict.blockers.iter().any(|b| b == blocker), "{name}: {why}");
+        // Git names only the new file of a move. The old one shows when the patch is applied.
+        let step = match patch.contains(" b/src/moved.rs\n") {
+            true => "write_scope_tree",
+            false => "write_scope_numstat",
+        };
+        let last = verdict.checks.last().expect("a check");
+        assert_eq!(last["check"], step, "{name}: {last}");
         assert!(verdict.commands.is_empty(), "{name}");
     }
 }
