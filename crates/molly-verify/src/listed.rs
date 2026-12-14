@@ -20,10 +20,14 @@ fn executables(stderr: &str) -> Vec<(&str, &str)> {
 }
 
 /// The source files in a list of the compiler. Each one has a line of its own with a colon at the
-/// end. The paths begin at `root`, and those in the answer at the root of the repository.
+/// end. A line with `#` at its beginning is a comment. The paths begin at `root`, and those in the
+/// answer at the root of the repository.
 fn sources(list: &str, root: &Path) -> Vec<String> {
     list.lines()
         .filter_map(|line| {
+            if line.starts_with('#') {
+                return None;
+            }
             let file = line.strip_suffix(':')?;
             let file = file.replace("\\ ", " ");
             Some(plain(&root.join(file)))

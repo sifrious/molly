@@ -39,7 +39,7 @@ fn list_of(files: &[&str]) -> String {
     for file in &files {
         text.push_str(&format!("{file}:\n"));
     }
-    format!("{text}\n# env-dep:CARGO_PKG_NAME=calc\n# env-dep:NO_SUCH\n")
+    format!("{text}\n# env-dep:CARGO_PKG_NAME=calc\n# env-dep:NO_SUCH\n# env-dep:NOTE=a:\n")
 }
 
 #[test]
