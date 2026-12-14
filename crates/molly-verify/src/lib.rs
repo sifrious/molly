@@ -48,7 +48,9 @@ use outcome::Stop;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use scope::{does_not_apply, numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope};
+use scope::{
+    does_not_apply, numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope,
+};
 
 pub use finding::{test_names, tests_not_confirmed};
 pub use git::{git, git_bytes};
@@ -123,7 +125,11 @@ impl Run {
 
     /// There is no workspace to verify anything in.
     fn unavailable(self, error: &str) -> Verdict {
-        self.finish(Outcome::NotRun, "fresh_workspace", vec![format!("workspace_unavailable: {error}")])
+        self.finish(
+            Outcome::NotRun,
+            "fresh_workspace",
+            vec![format!("workspace_unavailable: {error}")],
+        )
     }
 
     fn finish(mut self, outcome: Outcome, name: &str, blockers: Vec<String>) -> Verdict {
@@ -195,7 +201,8 @@ fn check_text(request: &Request<'_>, run: &mut Run) -> Result<(), Ended> {
     Ok(())
 }
 
-/// Copy the frozen base into a repository of the verifier, check it out there, and verify the candidate in that checkout. Only `vendor/` still comes from the given repository.
+/// Copy the frozen base into a repository of the verifier, check it out there, and verify the
+/// candidate in that checkout. Only `vendor/` still comes from the given repository.
 fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
     if let Err((check, stop)) = check_text(request, &mut run) {
         return run.finish(stop.outcome, check, stop.blockers);
