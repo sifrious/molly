@@ -22,7 +22,8 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 `.githooks/pre-push` runs the `pre-push` jobs in `lefthook.yml` before a push leaves your machine. Install [Lefthook](https://github.com/evilmartians/lefthook) once (`brew install lefthook`). The jobs run in this order and the first failure stops the push, with the job name and its output on screen:
 
 - `required tools`: `composer`, `python3`, `semgrep`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
-- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take less than a minute, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first. `private codenames` also reads the refs that you push.
+- `pushed commits are tested`: the jobs below read the files in the folder that you push from. This job stops a push that brings something else. See [what the push jobs test](#what-the-push-jobs-test).
+- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about a minute, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first. `private codenames` also reads the refs that you push.
 - `built page files`: builds the pages and compares them with `resources/dist` when the push changes a [page file](#built-page-files). It runs after `tests accompany production code`.
 - `cargo fmt`: `cargo fmt --all --check`
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
@@ -36,11 +37,37 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 
 The `cargo test` and Pest jobs unset `GIT_DIR` and the other variables git exports to a hook. Some tests build a throwaway repository and commit in it, and with `GIT_DIR` set those commands land in the repository you are pushing from.
 
-Every job runs on every push. There are no file globs, because the PHP parity tests read the Rust crates, and Lefthook passes a job it skips for "no matching push files". The hook therefore calls `lefthook run pre-push --force`. Run `lefthook run pre-push --force </dev/null` to try the gates without pushing. `private codenames` reads the pushed refs from standard input, and without `</dev/null` it waits for your keyboard. Add `--job "cargo fmt"` to run one job. A full run takes several minutes, almost all of it in `cargo test` and Pest. `PATH` must include `cargo`; on a Mac with Homebrew's `rustup`, that is `/opt/homebrew/opt/rustup/bin`.
+Every job runs on every push. There are no file globs, because the PHP parity tests read the Rust crates, and Lefthook passes a job it skips for "no matching push files". The hook therefore calls `lefthook run pre-push --force`. Run `lefthook run pre-push --force </dev/null` to try the gates without pushing. `pushed commits are tested` and `private codenames` read the pushed refs from standard input, and without `</dev/null` they wait for your keyboard. Add `--job "cargo fmt"` to run one job. A full run takes several minutes, almost all of it in `cargo test` and Pest. `PATH` must include `cargo`; on a Mac with Homebrew's `rustup`, that is `/opt/homebrew/opt/rustup/bin`.
+
+Git connects to the remote before it runs the jobs, so the connection is idle for minutes, and GitHub can close it. Then every job passes and the push still does not arrive: the output has `Connection to github.com closed by remote host.` and no line with `->` at its end, and the branch on GitHub is the old one. Push again with a connection that stays awake:
+
+```bash
+GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=15" git push origin HEAD
+```
 
 `lefthook install` refuses while `core.hooksPath` is set, and `composer install` sets it. Leave `core.hooksPath` as it is: git then runs `.githooks/pre-commit` and `.githooks/pre-push`, and the second calls Lefthook. If you would rather let Lefthook own the hooks, run `lefthook install --reset-hooks-path`. The `pre-commit` job in `lefthook.yml` runs the same `.githooks/pre-commit`, so the commit checks stay. Do not do this in a clone that shares its Git directory with other worktrees, because `core.hooksPath` is shared.
 
 `git push --no-verify` skips the hook. That is a choice for a person, not for an agent. A push that skipped the gates is still not landed until the tip, the human check, and the push to `main` have happened.
+
+### What the push jobs test
+
+The jobs read the files in the folder that you push from. `git push origin feature` sends `feature` whatever branch is checked out, so the job `pushed commits are tested` compares the two before the other checks run. It stops the push when one of these is true:
+
+- A pushed branch or tag leads to a commit that is not checked out and not in `origin/main`. Check that commit out and push from there. A worktree is enough, and a new one needs `composer install` first.
+- You changed a file and did not commit it. Commit it, or push from a clean worktree.
+- Git does not know a file, and the file is in a folder that has files of the commit, such as `crates/` or `docs/`. A source file that you forgot to add makes every test pass here, and the pushed commit does not have it. Commit it. If it is not meant for the repository, name it in `.gitignore` or in `.git/info/exclude`.
+
+```text
+refs/heads/feature leads to 1a2b3c4d5e6f, and 9f8e7d6c5b4a is checked out.
+Changed and not committed: src/Molly.php
+Git does not know: crates/molly-core/src/new.rs
+```
+
+The job names at most ten of each and counts the others. A file at the top of the repository or in a folder of its own, such as `notes.txt`, is named and stops nothing.
+
+The two points about files count when the push brings a commit that `origin/main` does not have, and when you run the jobs by hand. So you can delete a branch, or push a tag on an old commit, from any folder.
+
+Because of the first point, `origin/main..HEAD` has every commit that a push brings. The checks that take a range, such as `commit messages`, read exactly that. The job looks once, at the start: it does not see a file that you change while the tests run.
 
 ### Review-comment checks
 
@@ -82,6 +109,7 @@ python3 bin/molly-gate-checks refs --range origin/main..HEAD
 python3 bin/molly-gate-checks codename --range origin/main..HEAD
 python3 bin/molly-gate-checks tests --range origin/main..HEAD
 python3 bin/molly-gate-checks ui --range origin/main..HEAD
+python3 bin/molly-gate-checks tested </dev/null
 python3 -m unittest discover -s tests/Gates -p 'test_*.py'
 ```
 
