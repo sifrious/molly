@@ -23,8 +23,9 @@ const TALK: &str = "I fixed it, trust me.";
 /// What differs between two runs with the same replies: the process, times, cargo's output
 /// with its times, and the digests that follow from them. A repair prompt holds cargo's
 /// output, so its digest is one of those.
-const VARIES: [&str; 12] = [
+const VARIES: [&str; 13] = [
     "pid",
+    "program_sha256",
     "at_ms",
     "request_ms",
     "wall_ms",
@@ -41,7 +42,8 @@ const VARIES: [&str; 12] = [
 fn steady(value: &mut Value) {
     if let Some(object) = value.as_object_mut() {
         for name in VARIES {
-            object.remove(name);
+            // `remove` would move the last field into the gap.
+            object.shift_remove(name);
         }
         object.values_mut().for_each(steady);
     } else if let Some(list) = value.as_array_mut() {

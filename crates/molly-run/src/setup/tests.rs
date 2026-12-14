@@ -242,11 +242,13 @@ fn a_file_that_appears_after_the_base_was_frozen_stops_no_run() {
 }
 
 #[test]
-fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
+fn a_lease_is_recorded_with_the_program_and_the_holder_it_was_taken_from() {
     let dir = Dir::new("setup-lease");
     let process = Process::new(&dir);
     let holder = json!({"pid": std::process::id(), "node": "local"});
-    let acquired = json!({"phase": "lease_acquired", "holder": holder, "ttl_ms": 60_000});
+    let program = std::env::current_exe().expect("this program");
+    let program = sha256_hex(&std::fs::read(program).expect("program"));
+    let acquired = json!({"phase": "lease_acquired", "holder": holder, "program_sha256": program, "ttl_ms": 60_000});
     assert_eq!(leased(&process.lease, &Previous::None), acquired);
     assert_eq!(
         leased(&process.lease, &Previous::Released { epoch: 1 }),
@@ -260,7 +262,7 @@ fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
     assert_eq!(
         leased(&process.lease, &expired).to_string(),
         format!(
-            r#"{{"phase":"lease_recovered","holder":{holder},"ttl_ms":60000,"previous_holder":{{"pid":7,"node":"local"}},"expired_at_ms":99}}"#
+            r#"{{"phase":"lease_recovered","holder":{holder},"program_sha256":"{program}","ttl_ms":60000,"previous_holder":{{"pid":7,"node":"local"}},"expired_at_ms":99}}"#
         )
     );
 }

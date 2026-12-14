@@ -160,7 +160,8 @@ fn an_edited_conclusion_is_caught() {
     assert_eq!(run.view()["status"], "journal_corrupt");
 }
 
-/// What kind of value sits where: field names and types, without the values.
+/// What kind of value sits where: field names and types, without the values. An earlier version
+/// did not say which program held the lease, and that is the one field that came later.
 fn shape(value: &Value) -> Value {
     match value {
         Value::Null => json!("null"),
@@ -174,8 +175,9 @@ fn shape(value: &Value) -> Value {
             json!(kinds)
         }
         Value::Object(map) => {
-            let sorted: BTreeMap<&String, Value> =
+            let mut sorted: BTreeMap<&String, Value> =
                 map.iter().map(|(key, item)| (key, shape(item))).collect();
+            sorted.remove(&"program_sha256".to_owned());
             json!(sorted)
         }
     }

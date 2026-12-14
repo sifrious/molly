@@ -51,6 +51,14 @@ pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
     })
 }
 
+/// The digest of this program. It tells two versions apart that worked on one run. Null when the
+/// file is gone, because a run does not need it.
+fn program_sha256() -> Option<String> {
+    let Ok(path) = std::env::current_exe() else { return None };
+    let Ok(bytes) = std::fs::read(path) else { return None };
+    Some(sha256_hex(&bytes))
+}
+
 /// The journal entry of a process that took the lease, with the one it took it from.
 pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
     let ttl_ms = lease.ttl_ms;
@@ -62,6 +70,7 @@ pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
         } => json!({
             "phase": "lease_recovered",
             "holder": durable::holder(),
+            "program_sha256": program_sha256(),
             "ttl_ms": ttl_ms,
             "previous_holder": previous_holder,
             "expired_at_ms": expired_at_ms,
@@ -69,6 +78,7 @@ pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
         _ => json!({
             "phase": "lease_acquired",
             "holder": durable::holder(),
+            "program_sha256": program_sha256(),
             "ttl_ms": ttl_ms,
         }),
     }
