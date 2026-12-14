@@ -3,6 +3,7 @@
 
 use std::path::{Component, Path};
 
+use crate::protected::base_files;
 use crate::{Request, Task, git, git_bytes};
 
 /// The lines of a diff that ask for more than text in plain files: another mode, and binary
@@ -224,21 +225,9 @@ pub(crate) fn tree_scope(
     }
     blockers.extend(path_blockers(&changed, request.task));
 
-    let base_files: Vec<String> = git(
-        request.repo,
-        &["ls-tree", "-r", "-z", "--name-only", request.frozen_base],
-    )
-    .map_err(|error| vec![format!("ls_tree: {error}")])?
-    .split_terminator('\0')
-    .map(str::to_owned)
-    .collect();
-    walk(
-        workspace,
-        workspace,
-        &base_files,
-        request.task,
-        &mut blockers,
-    );
+    let files = base_files(request.repo, request.frozen_base)
+        .map_err(|error| vec![format!("ls_tree: {error}")])?;
+    walk(workspace, workspace, &files, request.task, &mut blockers);
 
     blockers.dedup();
     if blockers.is_empty() {
