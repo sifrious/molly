@@ -42,10 +42,13 @@ mod xml;
 
 use std::path::{Path, PathBuf};
 
+use base::Base;
+use checkout::Checkout;
+use outcome::Stop;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use scope::{numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope};
+use scope::{does_not_apply, numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope};
 
 pub use finding::{test_names, tests_not_confirmed};
 pub use git::{git, git_bytes};
@@ -60,7 +63,7 @@ pub use task::{Kind, Task, VerificationCommand};
 /// What the verifier was asked to check.
 #[derive(Debug, Clone)]
 pub struct Request<'a> {
-    /// The trusted repository holding the base revision.
+    /// The repository that has the base revision and `vendor/`. The verifier writes nothing there.
     pub repo: &'a Path,
     /// The base revision frozen when the task started.
     pub frozen_base: &'a str,
@@ -118,6 +121,11 @@ impl Run {
             .push(json!({"check": name, "result": "pass", "detail": detail}));
     }
 
+    /// There is no workspace to verify anything in.
+    fn unavailable(self, error: &str) -> Verdict {
+        self.finish(Outcome::NotRun, "fresh_workspace", vec![format!("workspace_unavailable: {error}")])
+    }
+
     fn finish(mut self, outcome: Outcome, name: &str, blockers: Vec<String>) -> Verdict {
         if outcome != Outcome::Pass {
             self.checks
@@ -156,57 +164,77 @@ pub fn verify(request: &Request<'_>) -> Verdict {
     verify_candidate(request, run)
 }
 
-/// Check the diff and the frozen base, and verify the candidate in a workspace of its own.
-fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
+/// Why a verification ends before a command runs: the name of the check, and its verdict.
+type Ended = (&'static str, Stop);
+
+/// What the candidate says about itself: a diff with something in it, made from the frozen base,
+/// without a mode or binary content that a plain file does not have.
+fn check_text(request: &Request<'_>, run: &mut Run) -> Result<(), Ended> {
     if request.diff.iter().all(u8::is_ascii_whitespace) {
-        return run.finish(
-            Outcome::Fail,
-            "non_empty_diff",
-            vec!["empty_diff".to_owned()],
-        );
+        return Err(("non_empty_diff", Stop::fail(vec!["empty_diff".to_owned()])));
     }
     run.pass("non_empty_diff", json!(request.diff.len()));
 
     if request.frozen_base != request.candidate_base {
-        return run.finish(
-            Outcome::Fail,
+        return Err((
             "frozen_base",
-            vec![format!(
+            Stop::fail(vec![format!(
                 "stale_base: candidate made against {}, task frozen at {}",
                 request.candidate_base, request.frozen_base
-            )],
-        );
+            )]),
+        ));
     }
     run.pass("frozen_base", json!(request.frozen_base));
 
     let blockers = refused_lines(request.diff);
     if !blockers.is_empty() {
-        return run.finish(Outcome::Fail, "write_scope", blockers);
+        return Err(("write_scope", Stop::fail(blockers)));
     }
     run.pass("write_scope", Value::Null);
 
-    let workspace = match crate::checkout::Checkout::new(request, "workspace") {
+    Ok(())
+}
+
+/// Copy the frozen base into a repository of the verifier, check it out there, and verify the candidate in that checkout. Only `vendor/` still comes from the given repository.
+fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
+    if let Err((check, stop)) = check_text(request, &mut run) {
+        return run.finish(stop.outcome, check, stop.blockers);
+    }
+
+    let base = match Base::copy(
+        request.repo,
+        request.frozen_base,
+        request.scratch.join("repository"),
+    ) {
+        Ok(base) => base,
+        Err(error) => return run.unavailable(&error),
+    };
+
+    let own = Request {
+        repo: &base.repository,
+        frozen_base: &base.commit,
+        ..*request
+    };
+
+    let workspace = match Checkout::new(&own, "workspace") {
         Ok(workspace) => workspace,
-        Err(error) => {
-            return run.finish(
-                Outcome::NotRun,
-                "fresh_workspace",
-                vec![format!("workspace_unavailable: {error}")],
-            );
-        }
+        Err(error) => return run.unavailable(&error),
     };
     run.pass("fresh_workspace", json!("<verifier scratch>/workspace"));
 
-    verify_in(request, workspace.path(), run)
-}
-
-fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
-    let patch = request.scratch.join("candidate.diff");
-
-    if let Err(error) = std::fs::write(&patch, request.diff) {
-        return run.finish(Outcome::NotRun, "apply", vec![format!("io: {error}")]);
+    if let Err((check, stop)) = apply(&own, workspace.path(), &mut run) {
+        return run.finish(stop.outcome, check, stop.blockers);
     }
 
+    let vendor = request.repo.join("vendor");
+    commands::verify_commands(&own, &vendor, workspace.path(), run)
+}
+
+/// Apply the candidate in the workspace, when it stays in its scope before and after that.
+fn apply(request: &Request<'_>, workspace: &Path, run: &mut Run) -> Result<(), Ended> {
+    let patch = request.scratch.join("candidate.diff");
+    std::fs::write(&patch, request.diff)
+        .map_err(|error| ("apply", Stop::not_run("io", error.to_string())))?;
     let patch = patch.to_string_lossy().into_owned();
 
     // Which paths Git finds in the patch. It comes first, so that a path that leaves the
@@ -215,42 +243,33 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
         Ok(paths) => {
             let blockers = path_blockers(&paths, request.task);
             if !blockers.is_empty() {
-                return run.finish(Outcome::Fail, "write_scope_numstat", blockers);
+                return Err(("write_scope_numstat", Stop::fail(blockers)));
             }
             run.pass("write_scope_numstat", json!(paths));
         }
-        Err(stop) => return run.finish(stop.outcome, "write_scope_numstat", stop.blockers),
+        Err(stop) => return Err(("write_scope_numstat", stop)),
     }
 
-    if let Err(error) = git(workspace, &["apply", "--check", &patch]) {
-        return run.finish(
-            Outcome::Fail,
-            "apply",
-            vec![format!("does_not_apply: {error}")],
-        );
-    }
+    git(workspace, &["apply", "--check", &patch])
+        .map_err(|error| ("apply", does_not_apply(error)))?;
 
-    if let Err(error) = git(workspace, &["apply", &patch]) {
-        return run.finish(
-            Outcome::Fail,
-            "apply",
-            vec![format!("does_not_apply: {error}")],
-        );
-    }
+    // Git has just said that the patch applies. What can go wrong now is writing the files.
+    git(workspace, &["apply", &patch])
+        .map_err(|error| ("apply", Stop::not_run("git_apply", error)))?;
     run.pass("apply", Value::Null);
 
     // The tree after applying is what will run, so it decides the scope. Nothing has run yet.
     match tree_scope(request, workspace) {
         Ok(changed) => run.pass("write_scope_tree", json!(changed)),
-        Err(stop) => return run.finish(stop.outcome, "write_scope_tree", stop.blockers),
+        Err(stop) => return Err(("write_scope_tree", stop)),
     }
 
     match protected_changes(request, workspace) {
         Ok(checked) => run.pass("protected_integrity", json!(checked)),
-        Err(stop) => return run.finish(stop.outcome, "protected_integrity", stop.blockers),
+        Err(stop) => return Err(("protected_integrity", stop)),
     }
 
-    commands::verify_commands(request, &request.repo.join("vendor"), workspace, run)
+    Ok(())
 }
 
 /// A fresh directory under the system temp dir, unique to this process and label.

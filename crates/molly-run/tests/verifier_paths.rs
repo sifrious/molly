@@ -323,9 +323,29 @@ fn a_mode_that_git_reads_as_a_link_is_refused_however_it_is_written() {
         "../tests/arith.rs",
     );
     assert_eq!(refused(&repo, "index", &index).0, "write_scope");
-    // It is no mode line for Git and none for the verifier. What Git says about it is its own.
-    let tab = "new file mode\t120000";
-    refused(&repo, tab, &entry("src/x.rs", "src/x.rs", tab, "../tests"));
+    // This is no mode line, and Git 2.54 dies from it. So it has said nothing about the patch.
+    let tab = entry("src/x.rs", "src/x.rs", "new file mode\t120000", "../tests");
+    let verdict = repo.verify_task(tab.as_bytes(), &link_task());
+    assert_eq!(verdict.outcome, Outcome::NotRun);
+    assert!(verdict.commands.is_empty());
+}
+
+/// `git apply --check` accepts this patch, and writing fails as it does on a full disk. Nobody can
+/// tell the two apart, so the verdict does not blame the patch.
+#[test]
+fn a_patch_that_git_accepts_and_cannot_write_gets_no_verdict() {
+    let repo = with("p-unwritten", |trusted| {
+        std::fs::create_dir(trusted.join("docs")).expect("mkdir");
+        std::fs::write(trusted.join("docs/a.md"), "text\n").expect("write");
+    });
+    let mut task = task();
+    task.authorized_files.push("docs".to_owned());
+    let verdict = repo.verify_task(new_file("docs").as_bytes(), &task);
+    let why = blockers(&verdict);
+    assert_eq!(verdict.outcome, Outcome::NotRun, "{why}");
+    assert!(why.starts_with("git_apply: "), "{why}");
+    assert_eq!(verdict.checks.last().expect("a check")["check"], "apply");
+    assert!(verdict.commands.is_empty());
 }
 
 /// The text of these patches has no mode, so Git or the tree after applying has to show the link.

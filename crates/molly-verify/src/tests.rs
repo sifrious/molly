@@ -4,6 +4,7 @@ use crate::outcome::Stop;
 use crate::scope::protected_changes;
 use crate::{Request, Task, git, scratch_dir};
 
+mod given;
 mod php;
 
 /// A patch of a protected file is refused for its path before, so no patch gets this far. It is
