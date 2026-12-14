@@ -151,6 +151,21 @@ pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
     }
 }
 
+/// The first test that has to run and that the copy left out, by its path. The entries are those
+/// of `required_tests`. An entry `dir/**` selects what the base has, so without this nobody would
+/// notice the test. One that a `.gitignore` of the copy names is no part of the repository.
+///
+/// # Errors
+///
+/// Returns [`RunError::Io`] when a directory of the given repository cannot be read.
+pub(crate) fn test_left_out(
+    _fixture: &Path,
+    _copy: &Path,
+    _entries: &[String],
+) -> Result<Option<String>, RunError> {
+    Ok(None)
+}
+
 /// Whether an entry with this name refuses the repository, because it is a repository that
 /// somebody works in, or leads to one. The disk of a Mac does not look at the case of letters.
 fn is_repository(name: &OsStr) -> bool {

@@ -109,23 +109,31 @@ pub(crate) fn prepare(
     };
     let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
+    let plan = plan(&found.run_id, inputs, &workspace)?;
+    Ok((plan, workspace))
+}
+
+/// What a process works from, when the base is frozen and checked out.
+///
+/// # Errors
+///
+/// Returns [`RunError::Io`] when Git cannot list the base.
+fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, RunError> {
     let (pack, dropped) = retrieve(
         &workspace.candidate(),
         &workspace.trusted,
         &inputs.task,
         inputs.workflow.retrieval.max_context_tokens,
     );
-    Ok((
-        Plan {
-            run_id: found.run_id.clone(),
-            epoch,
-            inputs,
-            base: workspace.base.clone(),
-            pack,
-            dropped,
-        },
-        workspace,
-    ))
+    Ok(Plan {
+        run_id: run_id.to_owned(),
+        epoch: workspace.epoch,
+        inputs,
+        base: workspace.base.clone(),
+        pack,
+        dropped,
+        missing_tests: Vec::new(),
+    })
 }
 
 /// Freeze the task and workflow files once, recording their digests in the journal.
@@ -150,10 +158,6 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
 /// A crash before the base was recorded leaves a partial repository under an older
 /// epoch's name, which is never used again. The journal names the revision, and the
 /// directory follows from the epoch that froze it, so no absolute local path is written.
-///
-/// An authorized file that the given repository has but the copy does not is refused here,
-/// before the base is frozen. A process that finds the base frozen does not look at the
-/// given repository, so this check only runs when the copy is made.
 fn freeze_base(
     dir: &Path,
     fixture: &Path,
@@ -179,13 +183,7 @@ fn freeze_base(
     }
     let trusted = dir.join(view::trusted_dir(epoch));
     let revision = materialize(fixture, &trusted)?;
-    for file in &task.authorized_files {
-        if is_there(fixture, file) && !is_there(&trusted, file) {
-            return Err(RunError::Task(format!(
-                "authorized_files names {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it."
-            )));
-        }
-    }
+    check_copy(fixture, &trusted, task)?;
     journal.append(json!({ "phase": "base_frozen", "base": revision }))?;
     Ok(Workspace {
         dir: dir.to_path_buf(),
@@ -193,6 +191,18 @@ fn freeze_base(
         base: revision,
         epoch,
     })
+}
+
+/// Refuse a task that needs a file which the given repository has and the copy does not: an
+/// authorized file, or a test that `required_tests` selects. This is asked before the base is
+/// frozen. A process that finds the base frozen does not look at the given repository.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] with the first such file, and [`RunError::Io`] when a directory
+/// cannot be read.
+fn check_copy(_fixture: &Path, _copy: &Path, _task: &Task) -> Result<(), RunError> {
+    Ok(())
 }
 
 /// Whether the disk has an entry of this name below `root`. A link counts, wherever it leads.

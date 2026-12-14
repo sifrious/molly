@@ -26,4 +26,6 @@ pub struct Plan {
     pub pack: Vec<PackItem>,
     /// The files that the model does not get, each with the reason.
     pub dropped: Vec<Value>,
+    /// Why nobody can run the tests that the task asks for, as blockers.
+    pub missing_tests: Vec<String>,
 }

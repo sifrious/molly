@@ -68,7 +68,11 @@ pub struct Task {
     pub symbols: Vec<String>,
     pub acceptance: Vec<String>,
     pub authorized_files: Vec<String>,
+    /// The files that stay as they are: paths, and `dir/**` for everything below a directory.
     pub protected: Vec<String>,
+    /// The protected files whose tests have to run. `None` stands for all of them.
+    #[serde(default)]
+    pub required_tests: Option<Vec<String>>,
     pub verification: Vec<VerificationCommand>,
 }
 

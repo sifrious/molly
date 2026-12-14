@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use molly_run::{Options, RunError, load_task, run};
+use molly_run::{Options, RunError, Summary, load_task, run};
 use molly_verify::{Kind, scratch_dir, verification_problems};
 use serde_json::{Value, json};
 
@@ -139,12 +139,13 @@ fn a_path_that_leaves_the_repository_refuses_the_task() {
         "./src/lib.rs",
     ] {
         let expected = format!(
-            "{path} is not inside the repository. A path in authorized_files or protected starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+            "{path} is not inside the repository. A path in authorized_files, protected or required_tests starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
         );
         for (key, value) in [
             ("authorized_files", json!([path])),
             ("authorized_files", json!(["src/lib.rs", path])),
             ("protected", json!(["tests/**", path])),
+            ("required_tests", json!(["tests/arith.rs", path])),
         ] {
             assert_eq!(
                 message(key, &value),
@@ -200,6 +201,39 @@ fn an_authorized_file_that_the_copy_leaves_out_refuses_the_task() {
     }
 }
 
+/// A task without the list is as old as every task before it. An empty list is another thing:
+/// it requires no test.
+#[test]
+fn a_task_can_say_which_of_its_protected_tests_have_to_run() {
+    let required = |label: &str, value: &Value| {
+        let written = Written::with(label, "required_tests", value);
+        load_task(&written.path()).expect("task").0.required_tests
+    };
+    let some = json!(["tests/arith.rs", "tests/**", "tests/Unit/**", "Cargo.toml"]);
+    let given = ["tests/arith.rs", "tests/**", "tests/Unit/**", "Cargo.toml"];
+    assert_eq!(
+        required("required", &some),
+        Some(given.map(str::to_owned).to_vec())
+    );
+    assert_eq!(required("required-none", &json!([])), Some(Vec::new()));
+
+    let (task, _) = load_task(&fixture().join("task.json")).expect("task");
+    assert_eq!(task.required_tests, None);
+}
+
+/// Such a test could be changed by a patch, and then it says nothing.
+#[test]
+fn a_required_test_that_is_not_protected_refuses_the_task() {
+    for entry in ["src/lib.rs", "src/**", "testsuite/a.rs", "**", ""] {
+        let expected = format!(
+            "required_tests names {entry}, and no entry of protected covers it. A test that has to run must be protected, so that no patch can change it."
+        );
+        for value in [json!([entry]), json!(["tests/arith.rs", entry])] {
+            assert_eq!(message("required_tests", &value), Some(expected.clone()));
+        }
+    }
+}
+
 #[test]
 fn a_task_with_paths_inside_the_repository_is_loaded() {
     let files = json!(["src/new/file.rs", "app/..rs", ".github/a.rs/b.rs"]);
@@ -218,24 +252,29 @@ fn a_task_with_paths_inside_the_repository_is_loaded() {
     assert_eq!(message("protected", &patterns), None);
 }
 
-/// Port 1 answers nobody, so a run that asked the model would end in `NOT_RUN` and leave a
-/// state directory.
-#[test]
-fn a_run_with_a_wrong_gate_ends_before_it_starts() {
-    let written = Written::new("run", &json!([test(), gate("cargo test")]));
-    let state_root = written.0.join("state");
-    let result = run(&Options {
+/// Start a run of the task. Port 1 answers nobody, so a run that asked the model would end in
+/// `NOT_RUN` and leave a state directory.
+fn started(written: &Written, state_root: &Path) -> Result<Summary, RunError> {
+    run(&Options {
         task: written.path(),
         workflow: fixture().join("workflow.yaml"),
         evidence_root: written.0.join("evidence"),
         verifier: PathBuf::from("no-verifier"),
         ollama_url: "http://127.0.0.1:1".to_owned(),
-        state_root: state_root.clone(),
+        state_root: state_root.to_path_buf(),
         run_id: None,
         lease_ttl_ms: 60_000,
         tracker: None,
-    });
-    let error = result.expect_err("refused").to_string();
+    })
+}
+
+#[test]
+fn a_run_with_a_wrong_gate_ends_before_it_starts() {
+    let written = Written::new("run", &json!([test(), gate("cargo test")]));
+    let state_root = written.0.join("state");
+    let error = started(&written, &state_root)
+        .expect_err("refused")
+        .to_string();
     assert!(error.contains("gate_refused: cargo test ("), "{error}");
     assert!(!state_root.exists());
 }
@@ -250,4 +289,18 @@ fn the_tasks_of_the_fixtures_are_loaded() {
                 .all(|entry| entry.kind == Kind::Test)
         );
     }
+}
+
+#[test]
+fn a_run_with_a_required_test_that_is_not_protected_ends_before_it_starts() {
+    let written = Written::with("run-required", "required_tests", &json!(["src/lib.rs"]));
+    let state_root = written.0.join("state");
+    let error = started(&written, &state_root).expect_err("refused");
+    assert!(
+        error
+            .to_string()
+            .starts_with("required_tests names src/lib.rs, "),
+        "{error}"
+    );
+    assert!(!state_root.exists());
 }

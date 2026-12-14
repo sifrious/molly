@@ -152,3 +152,27 @@ fn a_lost_request_is_settled_before_the_run_ends() {
     let summary = accounting::summary(&requests, &conclusion, 1);
     assert_eq!(summary["model_requests"], 1, "{summary}");
 }
+
+const MISSING: &str = "required_test_missing: tests/later.rs (not in the frozen base)";
+
+/// No patch can pass a test that is not there, so the model is not asked.
+#[test]
+fn a_test_that_is_missing_ends_the_run_before_the_model_is_loaded() {
+    let mut missing = recorded::plan("passed", 1);
+    assert_eq!(next(&missing, &[], None), Action::Warm);
+    missing.missing_tests = vec![MISSING.to_owned()];
+    assert_eq!(next(&missing, &[], None), not_run(MISSING));
+
+    // Every reason is said at once, so that a person does not find them one by one.
+    let mut both = plan(1, too_large("src/lib.rs"));
+    both.missing_tests = vec![MISSING.to_owned(), "another reason".to_owned()];
+    let blockers = json!([MISSING, "another reason", TOO_LARGE]);
+    let Action::Conclude(conclusion) = next(&both, &[], None) else {
+        panic!("the run goes on")
+    };
+    assert_eq!(
+        conclusion.verdict,
+        json!({"outcome": "NOT_RUN", "blockers": blockers})
+    );
+    assert_eq!(conclusion.diff, "");
+}

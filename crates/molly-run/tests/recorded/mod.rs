@@ -94,6 +94,7 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
             item("tests/arith.rs", "protected test that references `add`"),
         ],
         dropped: Vec::new(),
+        missing_tests: Vec::new(),
     }
 }
 

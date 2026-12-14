@@ -198,11 +198,17 @@ fn repository(dir: &Dir, name: &str, files: &[&str]) -> PathBuf {
     root
 }
 
-/// The files in the base that `materialize` makes of a repository, and the id of its tree.
-fn frozen(dir: &Dir, repository: &Path) -> (Vec<String>, String) {
+/// The copy that `materialize` makes of a repository.
+fn copied(dir: &Dir, repository: &Path) -> PathBuf {
     let name = repository.file_name().expect("name").to_string_lossy();
     let copy = dir.0.join(format!("{name}-copy"));
     materialize(repository, &copy).expect("base");
+    copy
+}
+
+/// The files in the base that `materialize` makes of a repository, and the id of its tree.
+fn frozen(dir: &Dir, repository: &Path) -> (Vec<String>, String) {
+    let copy = copied(dir, repository);
     let files = git(&copy, &["ls-files"]).expect("files");
     let tree = git(&copy, &["rev-parse", "HEAD^{tree}"]).expect("tree");
     let ignored = git(&copy, &["status", "--porcelain", "--ignored"]).expect("status");
@@ -413,4 +419,122 @@ fn a_git_entry_of_any_kind_refuses_the_repository() {
             )
         );
     }
+}
+
+/// What `test_left_out` says about a repository with these files and the copy of it.
+fn left_out_test(dir: &Dir, name: &str, files: &[&str], entries: &[&str]) -> Option<String> {
+    let root = repository(dir, name, files);
+    for file in files.iter().filter(|file| file.ends_with(".gitignore")) {
+        std::fs::write(root.join(file), "target/\n").expect("write");
+    }
+    let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
+    test_left_out(&root, &copied(dir, &root), &entries).expect("the directories can be read")
+}
+
+#[test]
+fn a_test_below_a_target_directory_that_an_entry_selects_is_found() {
+    let dir = Dir::new("left-out-tests");
+    let files = [
+        "lib.rs",
+        "tests/a.rs",
+        "tests/target/deep/z.php",
+        "tests/target/y.rs",
+        "tests/x/target/b.rs",
+    ];
+    for (name, entries, expected) in [
+        (
+            "all",
+            &["lib.rs", "tests/**"][..],
+            Some("tests/target/deep/z.php"),
+        ),
+        ("below", &["tests/x/**"], Some("tests/x/target/b.rs")),
+        (
+            "inside",
+            &["tests/target/deep/**"],
+            Some("tests/target/deep/z.php"),
+        ),
+        (
+            "second",
+            &["tests/no/**", "tests/x/**"],
+            Some("tests/x/target/b.rs"),
+        ),
+        // A path is in the base or it is not. Nobody has to look for it.
+        ("exact", &["tests/a.rs", "tests/target/y.rs"], None),
+        ("missing", &["tests/no/**"], None),
+        ("nothing", &[], None),
+    ] {
+        let found = left_out_test(&dir, name, &files, entries);
+        assert_eq!(found.as_deref(), expected, "{name}");
+    }
+}
+
+/// Only a file that can have a test is worth a refusal.
+#[test]
+fn another_file_below_a_target_directory_is_no_test() {
+    let dir = Dir::new("left-out-others");
+    let files = [
+        "tests/.env",
+        "tests/a.rs",
+        "tests/target/a.json",
+        "tests/target/b.rs.txt",
+    ];
+    assert_eq!(left_out_test(&dir, "others", &files, &["tests/**"]), None);
+}
+
+/// Build output of a repository that says so. The copy has the `.gitignore` too.
+#[test]
+fn a_test_that_git_ignores_is_no_part_of_the_repository() {
+    let dir = Dir::new("left-out-ignored");
+    let files = [
+        "tests/a.rs",
+        "tests/target/debug/build/out.rs",
+        "tests/target/z.rs",
+    ];
+    for (name, ignore) in [("top", ".gitignore"), ("nested", "tests/.gitignore")] {
+        let files = [&files[..], &[ignore]].concat();
+        assert_eq!(
+            left_out_test(&dir, name, &files, &["tests/**"]),
+            None,
+            "{name}"
+        );
+        let inside = ["tests/target/debug/**"];
+        let name = format!("{name}-inside");
+        assert_eq!(left_out_test(&dir, &name, &files, &inside), None, "{name}");
+    }
+    // This one is about another directory.
+    let files = [&files[..], &["src/.gitignore"]].concat();
+    assert_eq!(
+        left_out_test(&dir, "other", &files, &["tests/**"]).as_deref(),
+        Some("tests/target/debug/build/out.rs")
+    );
+}
+
+/// The copy has the files that Git ignores for another reason, and Git never commits them. They
+/// are no part of the repository either, and the copy did not leave them out.
+#[test]
+fn a_test_that_the_copy_has_is_not_left_out() {
+    let dir = Dir::new("left-out-kept");
+    let root = repository(
+        &dir,
+        "kept",
+        &["tests/a.rs", "tests/later.rs", ".gitignore"],
+    );
+    std::fs::write(root.join(".gitignore"), "later.rs\n").expect("write");
+    let found = test_left_out(&root, &copied(&dir, &root), &["tests/**".to_owned()]);
+    assert_eq!(found.expect("read"), None);
+}
+
+/// Nobody could say then that all tests are there.
+#[test]
+fn a_directory_that_cannot_be_read_is_an_error() {
+    let dir = Dir::new("left-out-locked");
+    let root = repository(&dir, "locked", &["tests/target/a.rs"]);
+    let copy = copied(&dir, &root);
+    let locked = root.join("tests/target");
+    let mode = |mode| std::fs::Permissions::from_mode(mode);
+    std::fs::set_permissions(&locked, mode(0o000)).expect("lock");
+    let found = test_left_out(&root, &copy, &["tests/**".to_owned()]);
+    std::fs::set_permissions(&locked, mode(0o755)).expect("unlock");
+    let error = found.expect_err("no list").to_string();
+    assert!(error.starts_with("read fixture: "), "{error}");
 }
