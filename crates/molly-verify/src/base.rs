@@ -17,25 +17,22 @@ impl Base {
     /// repository at `from`. Or say why that cannot be done.
     pub(crate) fn copy(from: &Path, revision: &str, to: PathBuf) -> Result<Self, String> {
         let unreadable = |error| format!("the base {revision} cannot be read: {error}");
-
         // Only the name. To look at the commit, Git could fetch it and start a program for that.
-        let name = git(from, &["rev-parse", "--verify", "--end-of-options", revision])
-            .map_err(&unreadable)?;
-
-        let directory = git(from, &["rev-parse", "--absolute-git-dir"])
-            .map_err(&unreadable)?;
-        let directory = match directory.strip_suffix('\n') {
-            Some(directory) => directory.to_owned(),
-            None => directory,
-        };
-
-        let format = git(from, &["rev-parse", "--show-object-format"])
-            .map_err(&unreadable)?;
+        let name = git(
+            from,
+            &["rev-parse", "--verify", "--end-of-options", revision],
+        )
+        .map_err(unreadable)?;
+        let directory = git(from, &["rev-parse", "--absolute-git-dir"]).map_err(unreadable)?;
+        let directory = directory.strip_suffix('\n').unwrap_or(&directory);
+        let format = git(from, &["rev-parse", "--show-object-format"]).map_err(unreadable)?;
         let object_format = format!("--object-format={}", format.trim());
 
         std::fs::create_dir_all(&to).map_err(|error| error.to_string())?;
-        git(&to, &["init", "-q", "--bare", "--template=", &object_format])?;
-
+        git(
+            &to,
+            &["init", "-q", "--bare", "--template=", &object_format],
+        )?;
         git(
             &to,
             &[
@@ -44,17 +41,15 @@ impl Base {
                 "--depth=1",
                 "--no-tags",
                 "--no-auto-maintenance",
-                &directory,
+                directory,
                 name.trim(),
             ],
         )
-        .map_err(&unreadable)?;
-
+        .map_err(unreadable)?;
         let commit = git(&to, &["rev-parse", "--verify", "FETCH_HEAD^{commit}"])
-            .map_err(&unreadable)?
+            .map_err(unreadable)?
             .trim()
             .to_owned();
-
         Ok(Self {
             repository: to,
             commit,
