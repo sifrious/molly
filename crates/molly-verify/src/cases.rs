@@ -225,29 +225,23 @@ fn not_passed(cases: &[Case], expected: &BTreeMap<String, usize>) -> String {
 }
 
 /// The first ten of these texts, and how many more there are. A blocker stays readable this way.
-pub(crate) fn first_ten(_texts: impl Iterator<Item = String>) -> String {
-    String::new()
-}
-
-/// Ten of these cases at most, each with what became of it, and how many more there are.
-fn named<'a>(cases: impl Iterator<Item = &'a Case>) -> String {
-    let mut texts: Vec<String> = Vec::new();
-    let mut more = 0;
-    for case in cases {
-        let Some(problem) = &case.problem else {
-            continue;
-        };
-        if texts.len() < 10 {
-            texts.push(format!("{}: {} ({problem})", case.class, case.name));
-        } else {
-            more += 1;
-        }
-    }
-    let mut text = texts.join(", ");
+pub(crate) fn first_ten(mut texts: impl Iterator<Item = String>) -> String {
+    let first: Vec<String> = texts.by_ref().take(10).collect();
+    let more = texts.count();
+    let mut text = first.join(", ");
     if more > 0 {
         text.push_str(&format!(" and {more} more"));
     }
     text
+}
+
+/// Ten of these cases at most, each with what became of it, and how many more there are.
+fn named<'a>(cases: impl Iterator<Item = &'a Case>) -> String {
+    first_ten(cases.filter_map(|case| {
+        case.problem
+            .as_ref()
+            .map(|problem| format!("{}: {} ({problem})", case.class, case.name))
+    }))
 }
 
 /// The cases that failed or had an error, protected or not, as one text. Empty when there is none.
