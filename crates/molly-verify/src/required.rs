@@ -18,8 +18,7 @@ pub struct Required {
 
 /// A test file ends with `.rs` or `.php` and is below `tests/` or named `tests.rs`.
 /// A fixture or snapshot is no test file.
-#[must_use]
-pub fn is_test_file(path: &str) -> bool {
+fn is_test_file(path: &str) -> bool {
     let below_tests = path.starts_with("tests/") || path.contains("/tests/");
     is_code(path) && (below_tests || path.ends_with("/tests.rs") || path == "tests.rs")
 }

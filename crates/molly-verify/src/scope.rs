@@ -285,8 +285,7 @@ pub fn escapes(path: &str) -> bool {
 }
 
 /// `dir/**` matches anything under `dir/`; anything else matches exactly.
-#[must_use]
-pub fn matches(pattern: &str, path: &str) -> bool {
+pub(crate) fn matches(pattern: &str, path: &str) -> bool {
     match pattern.strip_suffix("/**") {
         Some(dir) => path.starts_with(&format!("{dir}/")),
         None => pattern == path,

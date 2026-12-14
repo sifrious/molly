@@ -50,9 +50,9 @@ pub use finding::{test_names, tests_not_confirmed};
 pub use outcome::Outcome;
 pub use packages::is_dotenv;
 pub use protected::base_files;
-pub use required::{Required, has_to_run, is_test_file, required, uncovered};
+pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::verification_problems;
-pub use scope::{escapes, is_build_control, matches, parse_mode};
+pub use scope::{escapes, is_build_control, parse_mode};
 pub use task::{Kind, Task, VerificationCommand};
 
 /// What the verifier was asked to check.
