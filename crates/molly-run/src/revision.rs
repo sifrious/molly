@@ -172,15 +172,20 @@ fn check_out(source: &Path, commit: &str, trusted: &Path) -> Result<(), RunError
     Base::copy(source, commit, repository.clone()).map_err(RunError::Io)?;
     git(&repository, &["config", "core.bare", "false"]).map_err(io("git config"))?;
     git(trusted, &["checkout", "-q", "-b", "base", commit]).map_err(io("git checkout"))?;
-    // Git does not read a file whose time it knows. After this it knows none, and reads them all.
-    git(trusted, &["read-tree", commit]).map_err(io("git read-tree"))?;
-    let changed = git(trusted, &["diff", "--name-only", "-z"]).map_err(io("git diff"))?;
-    match changed.split_terminator('\0').next() {
+    match changed_file(trusted, commit)? {
         None => Ok(()),
         Some(path) => Err(RunError::Io(format!(
             "{path} is not on this disk as the commit has it, so every patch would seem to change it. Leave out revision, and give the task a copy of the repository."
         ))),
     }
+}
+
+/// The first file in the checkout `trusted` that is not what `commit` has.
+fn changed_file(trusted: &Path, commit: &str) -> Result<Option<String>, RunError> {
+    // Git does not read a file whose time it knows. After this it knows none, and reads them all.
+    git(trusted, &["read-tree", commit]).map_err(io("git read-tree"))?;
+    let changed = git(trusted, &["diff", "--name-only", "-z"]).map_err(io("git diff"))?;
+    Ok(changed.split_terminator('\0').next().map(str::to_owned))
 }
 
 /// A directory in the temp directory that only its owner can read, because a commit can have

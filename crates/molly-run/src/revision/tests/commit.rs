@@ -286,6 +286,31 @@ fn a_commit_that_this_disk_cannot_hold_is_refused() {
     assert_eq!(refused(&dir, &repo, &id), expected("src/Lib.rs"));
 }
 
+/// Git believes the times in its index when the index is newer than the files by a second, as after
+/// a checkout that takes long. A checkout in a test is quick, so the time is set here.
+#[test]
+fn a_file_is_compared_also_after_a_checkout_that_takes_long() {
+    let dir = Dir::new("revision-slow");
+    let (repo, _) = repository(&dir, "real", &[("a.txt", "a\r\nb\r\n"), ("b.rs", "")]);
+    write(&repo, &[(".gitattributes", "*.txt text\n")]);
+    ask(&repo, &["add", ".gitattributes"]);
+    ask(&repo, &["commit", "-q", "-m", "attributes"]);
+    ask(&repo, &["reset", "-q", "--hard"]);
+    let index = std::fs::File::options()
+        .write(true)
+        .open(repo.join(".git/index"));
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+    index
+        .expect("the index")
+        .set_modified(later)
+        .expect("a time");
+
+    let diff = git(&repo, &["diff", "--name-only"]).expect("diff");
+    assert_eq!(diff, "", "Git alone does not see it");
+    let changed = changed_file(&repo, "HEAD").expect("an answer");
+    assert_eq!(changed.as_deref(), Some("a.txt"));
+}
+
 #[test]
 fn a_link_in_the_commit_is_refused_with_its_path() {
     let dir = Dir::new("revision-link");
