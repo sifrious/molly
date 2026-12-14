@@ -334,6 +334,12 @@ fn a_link_that_the_base_has_is_no_way_to_another_file() {
     let repo = with("p-base-link", |trusted| {
         std::os::unix::fs::symlink("../..", trusted.join("src/up")).expect("symlink");
     });
+    // The patch did not make the link, so a right patch is not wrong because of it.
+    let right = repo.verify(&repo.candidate(|work| set_add(work, "a + b")));
+    assert_eq!(right.outcome, Outcome::NotRun);
+    assert_eq!(right.blockers, ["symlink_in_base: src/up"]);
+    assert!(right.commands.is_empty());
+
     let (step, why) = refused(&repo, "through the link", &new_file("src/up/out.rs"));
     assert_eq!(step, "apply");
     assert!(why.contains("beyond a symbolic link"), "{why}");
