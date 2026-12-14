@@ -1,12 +1,13 @@
 //! The frozen base that comes from a commit of a real repository. A task names the commit by its
 //! full id, so its file says exactly what a run works on.
 
-use std::path::Path;
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::{Path, PathBuf};
 
-use molly_verify::needs_vendor;
+use molly_verify::{Base, git, git_bytes, needs_vendor, scratch_dir};
 
-use crate::workspace::left_out;
-use crate::{Task, is_left_out};
+use crate::workspace::{MOLLY, left_out, left_out_line};
+use crate::{RunError, Task, io, is_left_out};
 
 /// Why a run cannot work with the `revision` of this task, if it cannot.
 pub(crate) fn problem(task: &Task) -> Option<String> {
@@ -75,6 +76,131 @@ fn stays_out(path: &str, is_link: bool) -> bool {
         is_link || within.file_name().is_some_and(|name| left_out(name, false))
     } else {
         is_left_out(path)
+    }
+}
+
+/// Freeze the commit `revision` of the repository `repo` in the new repository `trusted`, without
+/// the files that a copy leaves out. Gives the id of the base, and those files. Says on stderr
+/// which of them a check could need. Writes nothing into `repo`.
+///
+/// The files do not go through the disk on the way. With `git add` there, a file with the line
+/// ends of Windows could get other bytes, and one that Git ignores would be missing.
+///
+/// # Errors
+///
+/// Returns [`RunError::Io`] when `repo` does not have this commit, when no run can work with it,
+/// and when Git or the disk fails.
+pub(crate) fn materialize(
+    repo: &Path,
+    revision: &str,
+    trusted: &Path,
+) -> Result<(String, Vec<String>), RunError> {
+    let scratch = Scratch::new()?;
+    let repo_error = |error: String| RunError::Io(format!("repo {}: {error}", repo.display()));
+    let source = copy_commit(repo, revision, scratch.0.join("repository")).map_err(repo_error)?;
+    let listing = git_bytes(&source.repository, &["ls-tree", "-r", "-z", revision])
+        .map_err(io("git ls-tree"))?;
+    let listing = String::from_utf8(listing).map_err(io("a path in the commit"))?;
+    let missing = paths_left_out(&listing).map_err(repo_error)?;
+    if let Some(line) = left_out_line(worth_a_word(&missing)) {
+        eprintln!("{line}");
+    }
+    let base = commit_without(&missing, &source)?;
+    check_out(&source.repository, &base, trusted)?;
+    Ok((base, missing))
+}
+
+/// Copy exactly the commit with this id into the bare repository `to`. `Base::copy` takes any name
+/// of a commit and any directory of a repository, so both are asked here.
+fn copy_commit(repo: &Path, id: &str, to: PathBuf) -> Result<Base, String> {
+    let below = git(repo, &["rev-parse", "--show-prefix"])?;
+    let below = below.trim_end();
+    if !below.is_empty() {
+        return Err(format!(
+            "this is the directory {below} of a repository. With a revision a run works on the whole commit, so name the top of the repository."
+        ));
+    }
+    let base = Base::copy(repo, id, to)?;
+    if base.commit != id {
+        return Err(format!(
+            "revision {id} is the id of a tag. Give the id of its commit, {}.",
+            base.commit
+        ));
+    }
+    Ok(base)
+}
+
+/// The files in `missing` that a check could need. Nobody expects build output in a copy.
+fn worth_a_word(missing: &[String]) -> Vec<PathBuf> {
+    missing
+        .iter()
+        .filter(|path| {
+            let path = Path::new(path);
+            path.starts_with("vendor")
+                || path
+                    .file_name()
+                    .is_some_and(|name| left_out(name, false))
+        })
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Commit the files of the commit in `source` without the `missing` ones, and without a parent.
+/// When none is missing, the new commit has the same tree.
+fn commit_without(missing: &[String], source: &Base) -> Result<String, RunError> {
+    let directory = &source.repository;
+    git(directory, &["read-tree", &source.commit]).map_err(io("git read-tree"))?;
+    for chunk in missing.chunks(500) {
+        // A command line has room for 1 MB on a Mac, and a path there has at most 1024 bytes.
+        let mut args = vec!["--work-tree=.", "update-index", "--force-remove", "--"];
+        args.extend(chunk.iter().map(String::as_str));
+        git(directory, &args).map_err(io("git update-index"))?;
+    }
+    let tree = git(directory, &["write-tree"]).map_err(io("git write-tree"))?;
+    let args: Vec<&str> = [&MOLLY[..], &["commit-tree", "-m", "fixture base", tree.trim_end()]].concat();
+    let base = git(directory, &args).map_err(io("git commit-tree"))?;
+    Ok(base.trim_end().to_owned())
+}
+
+/// Make the repository `trusted` with this one commit of `source`, and check it out.
+///
+/// The files on the disk have to be those of the commit, or the verifier takes them for changes
+/// of the candidate. Only the disk knows that: two names can be one file there.
+fn check_out(source: &Path, commit: &str, trusted: &Path) -> Result<(), RunError> {
+    Base::copy(source, commit, trusted.join(".git"))
+        .map_err(|error| RunError::Io(error))?;
+    git(&trusted.join(".git"), &["config", "core.bare", "false"])
+        .map_err(io("git config"))?;
+    git(trusted, &["checkout", "-q", "-b", "base", commit])
+        .map_err(io("git checkout"))?;
+    // Git does not read a file whose time it knows. After this it knows none, and reads them all.
+    git(trusted, &["read-tree", commit]).map_err(io("git read-tree"))?;
+    let diff = git(trusted, &["diff", "--name-only", "-z"]).map_err(io("git diff"))?;
+    for path in diff.split_terminator('\0') {
+        if !path.is_empty() {
+            return Err(RunError::Io(format!(
+                "{path} is not on this disk as the commit has it, so every patch would seem to change it. Leave out revision, and give the task a copy of the repository."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// A directory in the temp directory that only its owner can read, because a commit can have
+/// secrets in it that the run must not have. It goes away with this value.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self, RunError> {
+        let path = scratch_dir("revision");
+        std::fs::DirBuilder::new().mode(0o700).create(&path).map_err(io("scratch directory"))?;
+        Ok(Scratch(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

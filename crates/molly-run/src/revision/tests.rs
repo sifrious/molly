@@ -4,6 +4,9 @@ use serde_json::json;
 
 use super::*;
 
+mod commit;
+mod source;
+
 const ID: &str = "0123456789abcdef0123456789abcdef01234567";
 
 /// Why a task with this revision and this command is refused.
