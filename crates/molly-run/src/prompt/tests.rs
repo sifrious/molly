@@ -95,6 +95,7 @@ fn a_prompt_names_the_language_of_the_file() {
         ("docs/a.md", "a repository", "```"),
         ("src/rs", "a repository", "```"),
         ("src/a.rs.txt", "a repository", "```"),
+        ("src/a.php.txt", "a repository", "```"),
     ] {
         let expected = WHOLE
             .replace("a small Rust crate", project)
