@@ -7,15 +7,23 @@ use crate::git;
 /// A bare repository with one commit: the frozen base. Git copies it there and computes the name
 /// of every object from its bytes on the way. So no setting, hook or index of the repository that
 /// the base comes from has a say in a verdict, and nothing is written into that repository.
-pub(crate) struct Base {
+pub struct Base {
     pub repository: PathBuf,
     pub commit: String,
 }
 
 impl Base {
     /// Make the bare repository `to`, and copy the commit into it that `revision` names in the
-    /// repository at `from`. Or say why that cannot be done.
-    pub(crate) fn copy(from: &Path, revision: &str, to: PathBuf) -> Result<Self, String> {
+    /// repository at `from`.
+    ///
+    /// `revision` can be any name that Git knows there, and `from` any directory of the
+    /// repository. A caller that needs the id of a commit, or the top of the repository, asks
+    /// for that itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns what Git said, or the disk, when the commit cannot be copied.
+    pub fn copy(from: &Path, revision: &str, to: PathBuf) -> Result<Self, String> {
         let unreadable = |error| format!("the base {revision} cannot be read: {error}");
         // Only the name. To look at the commit, Git could fetch it and start a program for that.
         let name = git(

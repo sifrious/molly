@@ -33,6 +33,7 @@ mod prompt;
 pub mod reference;
 mod replay;
 pub mod reply;
+mod revision;
 mod run;
 pub mod runid;
 mod setup;
@@ -67,8 +68,12 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub description: String,
-    /// The fixture repository, relative to the task file.
+    /// The repository, relative to the task file: a directory without a `.git` entry, or with a
+    /// `revision` the Git repository that has this commit.
     pub repo: String,
+    /// The full id of the commit to work on. `None` stands for the files in the directory.
+    #[serde(default)]
+    pub revision: Option<String>,
     pub symbols: Vec<String>,
     pub acceptance: Vec<String>,
     pub authorized_files: Vec<String>,
@@ -190,7 +195,10 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
         )));
     }
 
-    if let Some(problem) = path_problem(&task).or_else(|| reference_problem(&task)) {
+    let problem = path_problem(&task)
+        .or_else(|| reference_problem(&task))
+        .or_else(|| revision::problem(&task));
+    if let Some(problem) = problem {
         return Err(RunError::Task(problem));
     }
 
@@ -273,7 +281,7 @@ fn reference_problem(task: &Task) -> Option<String> {
 }
 
 /// Whether the copy of the repository leaves out this file, or a directory that it is in.
-fn is_left_out(file: &str) -> bool {
+pub(crate) fn is_left_out(file: &str) -> bool {
     let parts: Vec<_> = Path::new(file).iter().collect();
     match parts.split_last() {
         Some((name, directories)) => {

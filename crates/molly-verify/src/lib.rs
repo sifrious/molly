@@ -43,7 +43,6 @@ mod xml;
 
 use std::path::{Path, PathBuf};
 
-use base::Base;
 use checkout::Checkout;
 use outcome::Stop;
 use serde_json::{Value, json};
@@ -53,13 +52,14 @@ use scope::{
     does_not_apply, numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope,
 };
 
+pub use base::Base;
 pub use finding::{test_names, tests_not_confirmed};
 pub use git::{git, git_bytes};
 pub use outcome::Outcome;
 pub use packages::is_dotenv;
 pub use protected::base_files;
 pub use required::{Required, has_to_run, required, uncovered};
-pub use runner::verification_problems;
+pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
 pub use task::{Kind, Task, VerificationCommand};
 

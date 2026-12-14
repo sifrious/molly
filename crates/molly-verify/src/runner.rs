@@ -178,7 +178,8 @@ pub(crate) fn test_runner(cmd: &[String]) -> Option<TestRunner> {
 }
 
 /// Whether a command runs a program from `vendor/`.
-pub(crate) fn needs_vendor(cmd: &[String]) -> bool {
+#[must_use]
+pub fn needs_vendor(cmd: &[String]) -> bool {
     cmd.first()
         .is_some_and(|program| program.starts_with("vendor/bin/"))
 }
