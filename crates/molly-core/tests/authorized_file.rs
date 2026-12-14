@@ -5,7 +5,7 @@ mod support;
 use molly_verify::git;
 use serde_json::{Value, json};
 use support::files::with_own_files;
-use support::{FIXED, FakeOllama, Reply, Run, fake_ollama};
+use support::{FIXED, FakeOllama, Reply, Run, fake_ollama, kill_9, wait_until};
 
 /// A run of its own copy of the fixture. `change` gets the directory of the repository and the
 /// task.
@@ -118,5 +118,91 @@ fn a_run_creates_a_file_and_its_directory() {
     git(&repo, &["apply", "../../new.diff"]).expect("the patch applies");
     let code = std::fs::read_to_string(repo.join("src/shapes/square.rs")).expect("square.rs");
     assert!(code.contains("side * side"), "{code}");
+    let _ = std::fs::remove_dir_all(&run.root);
+}
+
+/// Put a file with the function of the task, and one that nothing tests, at `path`. `src/lib.rs`
+/// takes the functions from there.
+fn move_the_code(repo: &std::path::Path, path: &str) {
+    let file = repo.join("src").join(path);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+    let code = std::fs::read_to_string(repo.join("src/lib.rs")).expect("lib.rs");
+    let code = code.replace("//! ", "// ");
+    std::fs::write(file, format!("{code}\npub fn untested() {{}}\n")).expect("code");
+    use_the_code(repo, path);
+}
+
+fn use_the_code(repo: &std::path::Path, path: &str) {
+    let source = format!("#[path = \"{path}\"]\nmod aim;\npub use aim::{{add, sub}};\n");
+    std::fs::write(repo.join("src/lib.rs"), source).expect("lib.rs");
+}
+
+/// The disk of a Mac does not look at the case of letters, so there `src/Target/aim.rs` is
+/// `src/target/aim.rs`. The copy of a run does not have it, and the model would write a new one.
+#[test]
+fn a_file_that_the_copy_leaves_out_is_refused_in_any_letters() {
+    for (there, named) in [("src/target/aim.rs", "src/Target/aim.rs"), (".env", ".ENV")] {
+        let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+        let mut same = false;
+        let run = run_with("letters", &model, |repo, task| {
+            move_the_code(repo, "target/aim.rs");
+            std::fs::write(repo.join(".env"), "APP_NAME=calc\n").expect(".env");
+            assert!(repo.join(there).exists());
+            same = repo.join(named).exists();
+            task["authorized_files"] = json!([named]);
+        });
+        // On a disk that looks at the case, this is the name of a file that is not there.
+        if same {
+            let output = run.command().output().expect("molly-core run");
+            let error = String::from_utf8_lossy(&output.stderr);
+            let expected = format!(
+                "authorized_files names {named}. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it.\n"
+            );
+            assert_eq!(output.status.code(), Some(1), "{error}");
+            assert!(error.ends_with(&expected), "{error}");
+            assert_eq!((model.warmups(), model.hits()), (0, 0), "{named}");
+            assert!(!run.root.join("evidence/letters").exists(), "{named}");
+        }
+        let _ = std::fs::remove_dir_all(&run.root);
+    }
+}
+
+/// The copy has a directory that is named like this, so the model sees the file.
+#[test]
+fn a_file_in_a_directory_named_target_with_a_capital_letter_is_a_file_like_any_other() {
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let run = run_with("capital", &model, |repo, task| {
+        move_the_code(repo, "Target/aim.rs");
+        task["authorized_files"] = json!(["src/Target/aim.rs"]);
+    });
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    let patch = std::fs::read_to_string(run.root.join("evidence/capital/candidate.diff"));
+    let patch = patch.expect("candidate.diff");
+    assert!(patch.contains("--- a/src/Target/aim.rs\n"), "{patch}");
+    assert!(patch.contains("-pub fn untested() {}\n"), "{patch}");
+    let _ = std::fs::remove_dir_all(&run.root);
+}
+
+/// The base is frozen, so a file that somebody adds to the given repository changes nothing.
+#[test]
+fn a_run_goes_on_when_the_new_file_is_there_in_the_meantime() {
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
+    let run = run_with("meantime", &model, |repo, task| {
+        use_the_code(repo, "aim.rs");
+        task["authorized_files"] = json!(["src/aim.rs"]);
+    });
+    let mut child = run.spawn();
+    wait_until("the first request", || model.hits() >= 1);
+    kill_9(&mut child);
+    run.expire_lease();
+    let repo = run.task.with_file_name("calc");
+    std::fs::write(repo.join("src/aim.rs"), "// Somebody was faster.\n").expect("aim.rs");
+
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    let patch = std::fs::read_to_string(run.root.join("evidence/meantime/candidate.diff"));
+    let patch = patch.expect("candidate.diff");
+    assert!(patch.contains("new file mode 100644\n"), "{patch}");
     let _ = std::fs::remove_dir_all(&run.root);
 }

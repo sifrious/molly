@@ -160,6 +160,81 @@ fn a_base_that_is_no_repository_of_its_own_is_refused_before_git_runs() {
     }
 }
 
+/// A process of a run whose repository is below `dir`, with one file more than the first time.
+fn with_own_repository(dir: &Dir, more: &str) -> Process {
+    for file in ["task.json", "calc/Cargo.toml", "calc/src/lib.rs", more] {
+        let to = dir.0.join(file);
+        std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
+        let text = std::fs::read(testing::fixture().join(file)).unwrap_or_default();
+        std::fs::write(to, text).expect("write");
+    }
+    let mut process = Process::new(dir);
+    process.options.task = dir.0.join("task.json");
+    process
+}
+
+/// `load_task` refuses these names before. Here it is the repository that says that the file is
+/// there, so this holds for every name that the disk takes for the same one.
+#[test]
+fn an_authorized_file_that_only_the_given_repository_has_is_refused() {
+    let dir = Dir::new("setup-not-copied");
+    for epoch in 1..3 {
+        let mut process = with_own_repository(&dir, "calc/src/target/aim.rs");
+        let mut inputs = read_inputs(&process.options).expect("inputs");
+        inputs.task.authorized_files = ["src/new.rs", "src/lib.rs", "src/target/aim.rs"]
+            .map(str::to_owned)
+            .to_vec();
+        let error = prepare(
+            &process.options,
+            &process.found,
+            inputs,
+            epoch,
+            &mut process.journal,
+        )
+        .map(|_| ())
+        .expect_err("refused")
+        .to_string();
+        assert_eq!(
+            error,
+            "authorized_files names src/target/aim.rs. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it."
+        );
+        assert_eq!(process.phases(), ["started"], "no base is frozen");
+        let candidate = format!("work/candidate-e{epoch}");
+        assert!(!process.found.dir.join(candidate).exists());
+        process.lease.release().expect("release");
+    }
+}
+
+/// The base says which files there are. What happens to the given repository after it was frozen
+/// is nothing that a run knows.
+#[test]
+fn a_file_that_appears_after_the_base_was_frozen_stops_no_run() {
+    let dir = Dir::new("setup-appears");
+    let authorized = |process: &mut Process| {
+        let mut inputs = read_inputs(&process.options).expect("inputs");
+        inputs.task.authorized_files = vec!["src/new.rs".to_owned()];
+        let epoch = process.lease.epoch;
+        prepare(
+            &process.options,
+            &process.found,
+            inputs,
+            epoch,
+            &mut process.journal,
+        )
+        .expect("prepared")
+        .0
+    };
+    let mut first = with_own_repository(&dir, "calc/src/lib.rs");
+    let base = authorized(&mut first).base;
+    first.lease.release().expect("release");
+
+    let mut second = with_own_repository(&dir, "calc/src/new.rs");
+    let plan = authorized(&mut second);
+    assert_eq!((plan.base, plan.epoch), (base, 2));
+    assert_eq!(second.phases(), ["started", "base_frozen"]);
+    assert!(plan.dropped.is_empty(), "it is still a new file");
+}
+
 #[test]
 fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
     let dir = Dir::new("setup-lease");

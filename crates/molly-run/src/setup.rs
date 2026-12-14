@@ -10,7 +10,7 @@ use crate::found::Found;
 use crate::journal::Journal;
 use crate::plan::{Inputs, Plan};
 use crate::workspace::{Workspace, materialize};
-use crate::{Options, RunError, WorkflowError, io, load_task, load_workflow, retrieve, view};
+use crate::{Options, RunError, Task, WorkflowError, io, load_task, load_workflow, retrieve, view};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
 /// would mean another place there.
@@ -93,7 +93,7 @@ pub(crate) fn prepare(
         Some(dir) => dir.join(&inputs.task.repo),
         None => Path::new(".").join(&inputs.task.repo),
     };
-    let workspace = freeze_base(&found.dir, &fixture, epoch, journal)?;
+    let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
     let (pack, dropped) = retrieve(
         &workspace.candidate(),
@@ -136,9 +136,14 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
 /// A crash before the base was recorded leaves a partial repository under an older
 /// epoch's name, which is never used again. The journal names the revision, and the
 /// directory follows from the epoch that froze it, so no absolute local path is written.
+///
+/// An authorized file that the given repository has but the copy does not is refused here,
+/// before the base is frozen. A process that finds the base frozen does not look at the
+/// given repository, so this check only runs when the copy is made.
 fn freeze_base(
     dir: &Path,
     fixture: &Path,
+    task: &Task,
     epoch: u64,
     journal: &mut Journal,
 ) -> Result<Workspace, RunError> {
@@ -160,6 +165,13 @@ fn freeze_base(
     }
     let trusted = dir.join(view::trusted_dir(epoch));
     let revision = materialize(fixture, &trusted)?;
+    for file in &task.authorized_files {
+        if is_there(fixture, file) && !is_there(&trusted, file) {
+            return Err(RunError::Task(format!(
+                "authorized_files names {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it."
+            )));
+        }
+    }
     journal.append(json!({ "phase": "base_frozen", "base": revision }))?;
     Ok(Workspace {
         dir: dir.to_path_buf(),
@@ -167,6 +179,11 @@ fn freeze_base(
         base: revision,
         epoch,
     })
+}
+
+/// Whether the disk has an entry of this name below `root`. A link counts, wherever it leads.
+fn is_there(root: &Path, file: &str) -> bool {
+    std::fs::symlink_metadata(root.join(file)).is_ok()
 }
 
 /// Whether this copy is a repository of its own. A `.git` that is a file or a link leads to
