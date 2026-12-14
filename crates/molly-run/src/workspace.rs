@@ -159,11 +159,70 @@ pub(crate) fn left_out(name: &OsStr, is_dir: bool) -> bool {
 ///
 /// Returns [`RunError::Io`] when a directory of the given repository cannot be read.
 pub(crate) fn test_left_out(
-    _fixture: &Path,
-    _copy: &Path,
-    _entries: &[String],
+    fixture: &Path,
+    copy: &Path,
+    entries: &[String],
 ) -> Result<Option<String>, RunError> {
+    for entry in entries {
+        let Some(directory) = entry.strip_suffix("/**") else {
+            continue;
+        };
+        if fixture.join(directory).is_dir() {
+            if let Some(found) = first_left_out(fixture, copy, Path::new(directory), entries)? {
+                return Ok(Some(found));
+            }
+        }
+    }
     Ok(None)
+}
+
+/// The first test below `inside` that the copy left out. The names of each directory come in
+/// their order.
+fn first_left_out(
+    fixture: &Path,
+    copy: &Path,
+    inside: &Path,
+    entries: &[String],
+) -> Result<Option<String>, RunError> {
+    let mut found: Vec<std::fs::DirEntry> = std::fs::read_dir(fixture.join(inside))
+        .map_err(io("read fixture"))?
+        .map(|result| result.map_err(io("read fixture")))
+        .collect::<Result<Vec<_>, _>>()?;
+    found.sort_by_key(|entry| entry.file_name());
+    for entry in found {
+        let kind = entry.file_type().map_err(io("read fixture"))?;
+        if kind.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name();
+        let path = inside.join(&name);
+        let absent = !copy.join(&path).exists();
+        if kind.is_dir() {
+            if absent && is_ignored(copy, &path, true) {
+                continue;
+            }
+            if let Some(result) = first_left_out(fixture, copy, &path, entries)? {
+                return Ok(Some(result));
+            }
+            continue;
+        }
+        if absent
+            && molly_verify::has_to_run(&[], Some(entries), path.to_str().unwrap_or(""))
+            && !is_ignored(copy, &path, false)
+        {
+            return Ok(Some(path.to_string_lossy().to_string()));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether a `.gitignore` of the copy names this path. The path does not have to exist there.
+fn is_ignored(copy: &Path, path: &Path, is_dir: bool) -> bool {
+    let mut text = path.to_string_lossy().into_owned();
+    if is_dir {
+        text.push('/');
+    }
+    git(copy, &["check-ignore", "-q", "--no-index", "--", &text]).is_ok()
 }
 
 /// Whether an entry with this name refuses the repository, because it is a repository that
