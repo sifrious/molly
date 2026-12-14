@@ -6,12 +6,12 @@
 //! anything the implementing side says about the result. It calls no model.
 //!
 //! Checks run in order and the first failure decides the verdict: a non-empty diff, the
-//! frozen base, the write scope read from the patch text, a clean apply, the write scope
-//! again from what `git apply --numstat -z` reports and from the tree after applying
-//! (authorized regular files only, no protected or build-control path, no symlink,
-//! gitlink or other non-regular file, no path escape, no binary patch), protected-file
-//! integrity against the base, and then the project's own test commands. A test command
-//! passes only when it exits 0 *and* every protected test is reported as run and `ok`.
+//! frozen base, no mode and no binary content in the patch text that a plain file does not
+//! have, the write scope from what `git apply --numstat -z` reports, a clean apply, the write
+//! scope again from the tree after applying (authorized regular files only, no protected or
+//! build-control path, no symlink, gitlink or other non-regular file, no path escape),
+//! protected-file integrity against the base, and then the project's own test commands. A test
+//! command passes only when it exits 0 *and* every protected test is reported as run and `ok`.
 //! For `cargo test` the output says so. For Pest and PHPUnit it is the report that the
 //! verifier asks them for, compared with the number of tests that they find in the frozen
 //! base.
@@ -43,7 +43,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use scope::{numstat_paths, path_blockers, protected_changes, scope_violations, tree_scope};
+use scope::{numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope};
 
 pub use finding::{test_names, tests_not_confirmed};
 pub use outcome::Outcome;
@@ -174,11 +174,11 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
     }
     run.pass("frozen_base", json!(request.frozen_base));
 
-    let touched = match scope_violations(request.diff, request.task) {
-        Ok(touched) => touched,
-        Err(blockers) => return run.finish(Outcome::Fail, "write_scope", blockers),
-    };
-    run.pass("write_scope", json!(touched));
+    let blockers = refused_lines(request.diff);
+    if !blockers.is_empty() {
+        return run.finish(Outcome::Fail, "write_scope", blockers);
+    }
+    run.pass("write_scope", Value::Null);
 
     let workspace = match crate::checkout::Checkout::new(request, "workspace") {
         Ok(workspace) => workspace,
@@ -204,15 +204,8 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
 
     let patch = patch.to_string_lossy().into_owned();
 
-    if let Err(error) = git(workspace, &["apply", "--check", &patch]) {
-        return run.finish(
-            Outcome::Fail,
-            "apply",
-            vec![format!("does_not_apply: {error}")],
-        );
-    }
-
-    // What git itself will touch, read from git rather than from the patch headers.
+    // Which paths Git finds in the patch. It comes first, so that a path that leaves the
+    // repository is named, and the text of the patch is no source, because it can name others.
     match numstat_paths(workspace, &patch) {
         Ok(paths) => {
             let blockers = path_blockers(&paths, request.task);
@@ -222,6 +215,14 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
             run.pass("write_scope_numstat", json!(paths));
         }
         Err(blockers) => return run.finish(Outcome::Fail, "write_scope_numstat", blockers),
+    }
+
+    if let Err(error) = git(workspace, &["apply", "--check", &patch]) {
+        return run.finish(
+            Outcome::Fail,
+            "apply",
+            vec![format!("does_not_apply: {error}")],
+        );
     }
 
     if let Err(error) = git(workspace, &["apply", &patch]) {

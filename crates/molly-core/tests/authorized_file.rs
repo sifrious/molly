@@ -206,3 +206,32 @@ fn a_run_goes_on_when_the_new_file_is_there_in_the_meantime() {
     assert!(patch.contains("new file mode 100644\n"), "{patch}");
     let _ = std::fs::remove_dir_all(&run.root);
 }
+
+/// Names with a space, with a letter that is one character or two, and one that Git writes in
+/// quotes. The task, the disk, the patch and the verifier mean the same file.
+#[test]
+fn a_run_changes_a_file_whatever_its_name_is() {
+    for (run_id, name) in [
+        ("space", "a b.rs"),
+        ("one-character", "gr\u{fc}n.rs"),
+        ("two-characters", "mu\u{308}de.rs"),
+        ("quote", "a\"b.rs"),
+    ] {
+        let file = format!("src/{name}");
+        let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+        let run = run_with(run_id, &model, |repo, task| {
+            let lib = repo.join("src/lib.rs");
+            std::fs::rename(&lib, repo.join(&file)).expect("rename");
+            let uses = format!("#[path = {name:?}]\nmod sums;\npub use sums::{{add, sub}};\n");
+            std::fs::write(&lib, uses).expect("lib.rs");
+            task["authorized_files"] = json!([file]);
+        });
+        let (code, summary) = run.once();
+        let verdict = run.root.join("evidence").join(run_id).join("verdict.json");
+        let verdict = std::fs::read_to_string(verdict).expect("verdict.json");
+        assert_eq!(code, 0, "{name}: {verdict}");
+        assert_eq!(summary["verdict"], "PASS", "{name}");
+        assert_eq!(model.hits(), 1, "{name}");
+        let _ = std::fs::remove_dir_all(&run.root);
+    }
+}

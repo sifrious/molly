@@ -25,9 +25,7 @@
     {
       "check": "write_scope",
       "result": "pass",
-      "detail": [
-        "src/lib.rs"
-      ]
+      "detail": null
     },
     {
       "check": "fresh_workspace",
