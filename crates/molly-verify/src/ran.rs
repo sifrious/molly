@@ -27,3 +27,36 @@ pub(crate) enum Ran {
     /// Nobody can say it, with the reason.
     Unknown(String),
 }
+
+/// The number in the first line of a test program: `running 3 tests`.
+fn number_of_tests(line: &str) -> Option<usize> {
+    let rest = line.strip_prefix("running ")?;
+    let (number, word) = rest.split_once(' ')?;
+    if word != "test" && word != "tests" {
+        return None;
+    }
+    number.parse::<usize>().ok()
+}
+
+/// The name and the result in `test name ... ok`.
+fn report(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("test ")?;
+    let (name, result) = rest.rsplit_once(" ... ")?;
+    let name = name.strip_suffix(" - should panic").unwrap_or(name);
+    Some((name, result))
+}
+
+/// The number of tests that were left out, from the last line of a program that had to run
+/// `number` tests. `None` when not all of them passed or were among the `ignored` ones.
+fn left_out(line: &str, number: usize, ignored: usize) -> Option<usize> {
+    let passed = number.checked_sub(ignored)?;
+    let prefix =
+        format!("test result: ok. {passed} passed; 0 failed; {ignored} ignored; 0 measured; ");
+    let rest = line.strip_prefix(prefix.as_str())?;
+    let (num_str, after) = rest.split_once(' ')?;
+    let _ = after.strip_prefix("filtered out")?;
+    num_str.parse::<usize>().ok()
+}
+
+#[cfg(test)]
+mod tests;
