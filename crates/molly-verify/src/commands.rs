@@ -58,10 +58,8 @@ pub(crate) fn verify_commands(request: &Request<'_>, workspace: &Path, mut run: 
 /// The files whose tests have to run, with the Rust tests in them, or why the task cannot be
 /// verified.
 fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Functions), Vec<String>> {
-    let base = match base_files(request.repo, request.frozen_base) {
-        Ok(base) => base,
-        Err(error) => return Err(vec![format!("tests_not_listed: {error}")]),
-    };
+    let not_listed = |error: String| vec![format!("tests_not_listed: {error}")];
+    let base = base_files(request.repo, request.frozen_base).map_err(not_listed)?;
     let required = required(
         &request.task.protected,
         request.task.required_tests.as_deref(),
@@ -70,10 +68,7 @@ fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Functions), Vec<S
     if !required.blockers.is_empty() {
         return Err(required.blockers);
     }
-    let functions = match test_functions(request, &required.files) {
-        Ok(functions) => functions,
-        Err(error) => return Err(vec![format!("tests_not_listed: {error}")]),
-    };
+    let functions = test_functions(request, &required.files).map_err(not_listed)?;
     Ok((required.files, functions))
 }
 
@@ -125,21 +120,13 @@ fn names(functions: &Functions) -> Vec<String> {
 /// name, a PHP class its name and its number of cases.
 fn confirmed(task: &Task, tests: &Tests) -> Value {
     let mut files = BTreeSet::new();
-    if runs(task, ".rs") {
-        for key in tests.functions.keys() {
-            files.insert(key);
-        }
-    }
-    if !tests.counts.is_empty() {
-        for file in &tests.files {
-            if file.ends_with(".php") {
-                files.insert(file);
-            }
-        }
-    }
     let mut confirmed = BTreeSet::new();
     if runs(task, ".rs") {
+        files.extend(tests.functions.keys());
         confirmed.extend(names(&tests.functions));
+    }
+    if !tests.counts.is_empty() {
+        files.extend(tests.files.iter().filter(|file| file.ends_with(".php")));
     }
     for numbers in tests.counts.values() {
         for (class, number) in numbers {
