@@ -1,8 +1,9 @@
 //! The repository that the verifier is given. It has the frozen base and `vendor/`, and nothing
 //! else of it has a say.
 
+use crate::checkout::Checkout;
 use crate::testing::{PROGRAM, Repository, files, write};
-use crate::{Outcome, Request, Verdict, git, verify};
+use crate::{Outcome, Request, Run, Verdict, apply, git, verify};
 
 /// A repository with a protected test that needs other code in `src/code.sh`.
 fn repository(label: &str) -> Repository {
@@ -84,4 +85,34 @@ fn a_base_can_have_the_name_of_a_branch() {
 
     assert_eq!(verdict.outcome, Outcome::Pass, "{:?}", verdict.blockers);
     assert_eq!(verdict.checks[1]["detail"], "main");
+}
+
+/// The copy of the base has every object, so only a Git that fails in between leads here. The
+/// patch is right and in its scope, and still no command may run.
+#[test]
+fn a_patch_goes_no_further_when_nobody_can_compare_a_protected_file() {
+    let repository = repository("given-compare");
+    let diff = repository.diff(&[("src/code.sh", "outcome() { :; }\n")]);
+    repository.request(|request| {
+        let request = Request {
+            diff: diff.as_bytes(),
+            ..request.clone()
+        };
+        let workspace = Checkout::new(&request, "workspace").expect("a workspace");
+        let mut run = Run {
+            checks: Vec::new(),
+            commands: Vec::new(),
+            uncertainty: Vec::new(),
+        };
+        // An object without a byte in it. Git would write one that is missing again.
+        let object = repository.object("tests/ATest.php").1;
+        std::fs::remove_file(&object).expect("the object");
+        write(&object, "");
+
+        let (check, stop) = apply(&request, workspace.path(), &mut run).expect_err("no answer");
+
+        assert_eq!(check, "protected_integrity");
+        assert_eq!(stop.outcome, Outcome::NotRun);
+        assert!(stop.blockers[0].starts_with("show: "), "{stop:?}");
+    });
 }
