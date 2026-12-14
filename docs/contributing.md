@@ -22,7 +22,7 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 `.githooks/pre-push` runs the `pre-push` jobs in `lefthook.yml` before a push leaves your machine. Install [Lefthook](https://github.com/evilmartians/lefthook) once (`brew install lefthook`). The jobs run in this order and the first failure stops the push, with the job name and its output on screen:
 
 - `required tools`: `composer`, `python3`, `semgrep`, `cargo` with `rustfmt` and `clippy`, `vendor/bin/pint` and `vendor/bin/pest` must exist. A missing one fails the push and names the fix. Nothing passes because a tool is absent.
-- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take about 20 seconds, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first.
+- `semgrep rules`, `commit messages`, `private codenames`, `tests accompany production code` and `gate check tests`: the [review-comment checks](#review-comment-checks). They take less than a minute, most of it in the tests of the checks, and run before cargo, so a bad commit message stops the push early. They compare `origin/main..HEAD`, so fetch first. `private codenames` also reads the refs that you push.
 - `built page files`: builds the pages and compares them with `resources/dist` when the push changes a [page file](#built-page-files). It runs after `tests accompany production code`.
 - `cargo fmt`: `cargo fmt --all --check`
 - `cargo clippy`: `cargo clippy --workspace --all-targets -- -D warnings`
@@ -36,7 +36,7 @@ The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes
 
 The `cargo test` and Pest jobs unset `GIT_DIR` and the other variables git exports to a hook. Some tests build a throwaway repository and commit in it, and with `GIT_DIR` set those commands land in the repository you are pushing from.
 
-Every job runs on every push. There are no file globs, because the PHP parity tests read the Rust crates, and Lefthook passes a job it skips for "no matching push files". The hook therefore calls `lefthook run pre-push --force`. Run the same command to try the gates without pushing. Add `--job "cargo fmt"` to run one job. A full run takes several minutes, almost all of it in `cargo test` and Pest. `PATH` must include `cargo`; on a Mac with Homebrew's `rustup`, that is `/opt/homebrew/opt/rustup/bin`.
+Every job runs on every push. There are no file globs, because the PHP parity tests read the Rust crates, and Lefthook passes a job it skips for "no matching push files". The hook therefore calls `lefthook run pre-push --force`. Run `lefthook run pre-push --force </dev/null` to try the gates without pushing. `private codenames` reads the pushed refs from standard input, and without `</dev/null` it waits for your keyboard. Add `--job "cargo fmt"` to run one job. A full run takes several minutes, almost all of it in `cargo test` and Pest. `PATH` must include `cargo`; on a Mac with Homebrew's `rustup`, that is `/opt/homebrew/opt/rustup/bin`.
 
 `lefthook install` refuses while `core.hooksPath` is set, and `composer install` sets it. Leave `core.hooksPath` as it is: git then runs `.githooks/pre-commit` and `.githooks/pre-push`, and the second calls Lefthook. If you would rather let Lefthook own the hooks, run `lefthook install --reset-hooks-path`. The `pre-commit` job in `lefthook.yml` runs the same `.githooks/pre-commit`, so the commit checks stay. Do not do this in a clone that shares its Git directory with other worktrees, because `core.hooksPath` is shared.
 
@@ -48,16 +48,25 @@ These come from review comments that repeated across pull requests ([MME-9630](h
 
 | Rule | Where | What it does |
 | --- | --- | --- |
-| 1. Private codename | `commit-msg` hook and the `private codenames` push job | Fails when a codename appears in a commit message, or in the name or the contents of a file that a commit of the push adds or changes, ignoring ASCII case. |
+| 1. Private codename | `commit-msg` hook and the `private codenames` push job | The hook reads the commit message. The push job reads what the push publishes: every line of a commit, such as its author and its message, the name and the contents of each file that a commit adds or changes, every line of a tag, and the name of each pushed branch or tag. Both fail when a codename appears there, ignoring ASCII case. |
 | 2. `Closes` instead of `Refs` | `commit-msg` hook and the `commit messages` push job | Fails on `Closes`, `Fixes` or `Resolves` in any tense followed by `MME-1234`, `#1234`, `owner/repo#1234` or a Linear issue URL, and on one of those words alone on a line (`Closed`, `Fixes:`). Write `Refs MME-1234`. |
 | 4. Production code without a test | `tests accompany production code` push job | Prints `REVIEW REQUIRED` when `crates/*/src` or `src/` changed and no test did. It never fails the push and it never stays silent. |
 | 5. Linear search inside a loop over the same collection | `semgrep rules` push job | Advisory Semgrep rule for Rust and PHP, in `.semgrep/`. |
 
 Rules 3 and 6 are not implemented: no review comment was found to base them on.
 
-**The codename list is not in this repository.** Rule 1 reads the Linear scrub map: `$MOLLY_SCRUB_MAP`, else `~/.config/molly/linear-scrub.json`, the same file the tracker reads. The check prints which entry matched by number and never prints the word. A file path that holds a codename is withheld too: the finding names the entry number in place of the path. Tests in `tests/Gates` check this for a file name, a nested path, file content and a commit message, run directly and through the Lefthook job. Other tools in the push (Pint, Semgrep, cargo) print the paths they report, so a file whose name holds a codename can still show up in their output. A missing list fails the check, because passing without one would hide a leak. If you have no list, point `MOLLY_SCRUB_MAP` at a file that contains `{}`: that is a choice to skip the check, and the output says it checked zero names.
+**The codename list is not in this repository.** Rule 1 reads the Linear scrub map: `$MOLLY_SCRUB_MAP`, else `~/.config/molly/linear-scrub.json`, the same file the tracker reads. The check prints which entry matched by number and never prints the word. A file path or the name of a ref that holds a codename is withheld too: the finding names the entry number in its place. The same goes for a line of an error message. Tests in `tests/Gates` check this for a file name, a nested path, file content and a commit message, run directly and through the Lefthook job. Other tools in the push (Pint, Semgrep, cargo) print the paths they report, so a file whose name holds a codename can still show up in their output. A missing list fails the check, because passing without one would hide a leak. If you have no list, point `MOLLY_SCRUB_MAP` at a file that contains `{}`: that is a choice to skip the check, and the output says it checked zero names.
 
-A push publishes every version of a file that its commits hold. So the push job reads each version of each file that a commit adds or changes, the whole file and not only the changed lines. A finding names the commit. Rewrite that commit, because a later one that removes the name does not take it out of the push. The check reads bytes as text, so it does not see a name inside of a compressed file or of a file in UTF-16. It does not read the author of a commit or the message of a tag yet (MME-9766).
+A push publishes every version of a file that its commits hold. So the push job reads each version of each file that a commit adds or changes, the whole file and not only the changed lines. A finding names the commit. Rewrite that commit, because a later one that removes the name does not take it out of the push. The check reads bytes as text, so it does not see a name inside of a compressed file or of a file in UTF-16.
+
+The push job reads what you push, whatever branch is checked out, because Git gives the refs of the push to the hook. It reads a tag also when the commit behind it is public already. Deleting a branch publishes nothing, so you can delete one whose name holds a codename. A ref that leads to a file or a folder, and not to a commit, stops the push. A push with `--no-verify` is not read.
+
+To check a tag or another branch before you push it, give the check the line that Git would give:
+
+```bash
+id=$(git rev-parse v1.0)
+echo "v1.0 $id refs/tags/v1.0 $id" | python3 bin/molly-gate-checks codename --range origin/main..HEAD --pushed
+```
 
 **Rule 2 is a message check, not a Semgrep rule.** It cannot tell whether a slice is partial, so it refuses every closing keyword. For the final slice of a ticket, a person sets `MOLLY_FINAL_SLICE=MME-1234` for that commit or push, which allows that ticket only. Check a pull request body before you submit it:
 
