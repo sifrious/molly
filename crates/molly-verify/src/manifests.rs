@@ -56,8 +56,9 @@ impl Package {
 }
 
 impl Manifests {
-    /// The places of the code that runs while Cargo compiles: the file of a build script, the directory of
-    /// a procedural macro, the directory of what a build script uses, and what these use.
+    /// The places of the code that runs while Cargo compiles: the file of a build script, the
+    /// directory of a procedural macro, the directory of what a build script uses, and what these
+    /// use.
     fn early(&self) -> BTreeSet<PathBuf> {
         let mut set = BTreeSet::new();
         for package in &self.packages {
