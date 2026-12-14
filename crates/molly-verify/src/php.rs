@@ -26,7 +26,7 @@ pub(crate) type Refusal = (&'static str, String);
 /// a program from `vendor/`. Has to run before any command of the task.
 pub(crate) fn prepare(
     request: &Request<'_>,
-    _files: &[String],
+    files: &[String],
     workspace: &Path,
     scrub: &Scrubber,
     run: &mut Run,
@@ -47,7 +47,11 @@ pub(crate) fn prepare(
     if runs.is_empty() {
         return Ok(Counts::new());
     }
-    let files: Vec<String> = Vec::new();
+    let files: Vec<String> = files
+        .iter()
+        .filter(|file| file.ends_with(".php"))
+        .cloned()
+        .collect();
     if files.is_empty() {
         return Ok(Counts::new());
     }
