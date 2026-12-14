@@ -61,7 +61,7 @@ impl From<GitError> for String {
 /// # Errors
 ///
 /// Returns [`GitError::Refused`] with git's stderr when git exits non-zero, and
-/// [`GitError::NoAnswer`] when git cannot start or is stopped for taking too long.
+/// [`GitError::NoAnswer`] when git cannot start or is stopped before it can end.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
     git_bytes(dir, args).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -72,7 +72,7 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
 /// # Errors
 ///
 /// Returns [`GitError::Refused`] with git's stderr when git exits non-zero, and
-/// [`GitError::NoAnswer`] when git cannot start or is stopped for taking too long.
+/// [`GitError::NoAnswer`] when git cannot start or is stopped before it can end.
 pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
