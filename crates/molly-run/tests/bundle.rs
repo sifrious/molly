@@ -130,3 +130,33 @@ fn the_lines_of_a_reference_are_named_and_their_text_is_not_there() {
     );
     assert!(pack["items"][0].get("lines").is_none());
 }
+
+/// `frozen_base` is a commit that only the run has, so this is how a reader finds the real one.
+#[test]
+fn a_verdict_about_a_commit_names_the_commit() {
+    let run = "repaired";
+    let mut plan = recorded::last_plan(run);
+    let id = "0123456789012345678901234567890123456789";
+    plan.inputs.task.revision = Some(id.to_owned());
+    let (entries, conclusion) = (recorded::journal(run), recorded::conclusion(run));
+    let with = bundle(&plan, &entries, &conclusion, 1, 2, &redactor());
+    plan.inputs.task.revision = None;
+    let without = bundle(&plan, &entries, &conclusion, 1, 2, &redactor());
+
+    let named: Vec<&str> = with
+        .iter()
+        .filter(|file| !without.contains(file))
+        .map(|(path, _)| path.as_str())
+        .collect();
+    assert_eq!(named, ["verdict.json", "bundle.sha256"], "no other file");
+    let verdict = |files: &[(String, Vec<u8>)]| -> Value {
+        let (_, bytes) = files
+            .iter()
+            .find(|(path, _)| path == "verdict.json")
+            .expect("verdict.json");
+        serde_json::from_slice(bytes).expect("json")
+    };
+    let mut expected = verdict(&without);
+    expected["source_revision"] = json!(id);
+    assert_eq!(verdict(&with), expected);
+}

@@ -66,12 +66,24 @@ fn contents(
     }
     files.extend(verifications(entries));
     files.extend([
-        file("verdict.json", Document(conclusion.verdict.clone())),
+        file("verdict.json", Document(verdict(plan, conclusion))),
         file("accounting.json", Document(accounting)),
         file("events.jsonl", Lines(events)),
         file("run-state.json", Document(state)),
     ]);
     files
+}
+
+/// The verdict about the candidate, and the commit of the real repository that it was made for, if
+/// the task names one. `frozen_base` is a commit that only the run has.
+fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
+    let mut value = conclusion.verdict.clone();
+    if let Some(revision) = &plan.inputs.task.revision {
+        if let Some(object) = value.as_object_mut() {
+            object.insert("source_revision".to_string(), json!(revision));
+        }
+    }
+    value
 }
 
 /// What a file holds before it is written. Only `Content::bytes` makes the bytes of a file,
