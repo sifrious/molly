@@ -220,5 +220,38 @@ fn ran_in(file: &str, program: &Program, words: Option<&[String]>) -> Ran {
     Ran::Passed(tests_in(file, &program.passed, &program.sources))
 }
 
+/// The options of `cargo test` that take the next word.
+const WITH_A_WORD: &str = "-p --package --exclude --bin --example --test --bench -F --features -j --jobs --profile --target --target-dir -m --manifest-path --message-format --color --config --lockfile-path -Z -C";
+
+/// The options of a test program that choose no test.
+const CHOOSE_NOTHING: &str = "--nocapture --no-capture --show-output --test-threads";
+
+/// The words by which a command chooses its tests: a test runs when one of them is in its name.
+/// `None` when an option after `--` can choose too, such as `--skip`.
+pub(crate) fn chosen(cmd: &[String]) -> Option<Vec<String>> {
+    let mut words = cmd.iter().skip_while(|w| w.as_str() != "test").skip(1);
+    let mut chosen = Vec::new();
+    let mut after = false;
+    while let Some(word) = words.next() {
+        let word = word.as_str();
+        let option = word.split_once('=').map_or(word, |(o, _)| o);
+        if word == "--" {
+            after = true;
+        } else if !after && word.starts_with('-') && WITH_A_WORD.split(' ').any(|o| o == word) {
+            let _ = words.next();
+        } else if !after && !word.starts_with('-') {
+            chosen.push(word.to_owned());
+        } else if after && word.starts_with('-') && !CHOOSE_NOTHING.split(' ').any(|o| o == option)
+        {
+            return None;
+        } else if after && option == "--test-threads" && !word.contains('=') {
+            let _ = words.next();
+        } else if after && !word.starts_with('-') {
+            chosen.push(word.to_owned());
+        }
+    }
+    Some(chosen)
+}
+
 #[cfg(test)]
 mod tests;
