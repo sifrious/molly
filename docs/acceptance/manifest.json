@@ -28,6 +28,7 @@
       "tests": [
         "tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file",
         "tests/Feature/SandboxIsolationTest.php: runs Pest inside the sandbox and still produces JUnit evidence",
+        "tests/Feature/SandboxIsolationTest.php: keeps Pest away from the results of the other checks",
         "tests/Feature/SandboxIsolationTest.php: does not inherit removed credentials or default network access"
       ],
       "when": {
@@ -2673,6 +2674,16 @@
       "change": "laravel-ai-pre-v1-fallback and sqlite-competing-workers-php84 now apply to M10.1 and M11.4 as well as M10.3. landlock-linux-only now applies to M11.4 as well as M10.3.",
       "reason": "M10.1 counts the tests.yml lanes, which run the same package suite as M10.3. Every lane skips the two fallback tests, and the PHP 8.3 lanes skip the four two-worker tests. The lanes run on ubuntu-24.04, where the Landlock tests run, so landlock-linux-only does not apply to M10.1. The RC10 M11.4 control ran the whole suite on macOS (neg-4b), which skips the three Landlock tests and the two fallback tests. The RC10 M10.1 record noted that these keys were declared for M10.3 only.",
       "invalidates": "none; no expected result changes, and neither M10.1 nor M11.4 has a passing record (both are FAIL at RC10)"
+    },
+    {
+      "date": "2026-12-14",
+      "subcases": [
+        "M10.3",
+        "M11.4"
+      ],
+      "change": "landlock-linux-only lists a fourth SandboxIsolationTest test: keeps Pest away from the results of the other checks.",
+      "reason": "MME-7376 added the test. Like the other three it needs Landlock, so it skips on macOS and must run and pass on Linux.",
+      "invalidates": "none; no expected result changes"
     }
   ]
 }

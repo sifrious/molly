@@ -203,6 +203,68 @@ it('reports an evidence directory that cannot be created', function (): void {
     Process::assertNothingRan();
 });
 
+it('reports an evidence directory in which Pest cannot get a directory', function (): void {
+    $this->workspace = mollyVerificationWorkspace();
+    mkdir($this->workspace.'/evidence', 0500);
+    Process::fake();
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
+
+    expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'evidence_directory_unwritable']);
+    Process::assertNothingRan();
+});
+
+it('gives each Pest run a directory of its own below the evidence directory', function (): void {
+    $this->workspace = mollyVerificationWorkspace();
+    $evidence = $this->workspace.'/evidence';
+    $seen = [];
+    Process::fake(function (PendingProcess $process) use (&$seen) {
+        $junit = $process->command[array_search('--log-junit', $process->command, true) + 1];
+        $seen[] = ['mode' => fileperms(dirname($junit)) & 0777, 'files' => array_diff(scandir(dirname($junit)), ['.', '..'])];
+        file_put_contents($junit, '<testsuite tests="1" file="tests"><testcase assertions="1" file="tests"/></testsuite>');
+
+        return Process::result();
+    });
+
+    $first = app(VerifyChanges::class)->handle($this->workspace, 'tests', $evidence, runSettings());
+    $second = app(VerifyChanges::class)->handle($this->workspace, 'tests', $evidence.'/', runSettings());
+
+    expect($first['junit'])->toMatch('{^'.preg_quote($evidence).'/pest-[0-9a-f]{24}/junit\.xml$}')->toBeFile()
+        ->and($second['junit'])->toMatch('{^'.preg_quote($evidence).'/pest-[0-9a-f]{24}/junit\.xml$}')->toBeFile()
+        ->and($second['junit'])->not->toBe($first['junit'])
+        ->and($seen)->toBe(array_fill(0, 2, ['mode' => 0700, 'files' => []]))
+        ->and([$first['status'], $second['status']])->toBe(['passed', 'passed']);
+});
+
+it('lets the sandboxed Pest process write only to its own directory', function (): void {
+    $this->workspace = mollyVerificationWorkspace();
+    $evidence = $this->workspace.'/evidence';
+    $sandbox = new Sandbox;
+    (fn () => $this->available = true)->call($sandbox);
+    app()->instance(Sandbox::class, $sandbox);
+    config(['molly.sandbox.allow_unsafe' => false]);
+    $policy = null;
+    Process::fake(function (PendingProcess $process) use (&$policy) {
+        $policy = json_decode(file_get_contents(end($process->command)), true);
+        $policy['file'] = end($process->command);
+        file_put_contents($policy['command'][array_search('--log-junit', $policy['command'], true) + 1], '<testsuite tests="1" file="tests"><testcase assertions="1" file="tests"/></testsuite>');
+
+        return Process::result();
+    });
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $evidence, runSettings());
+    $own = dirname($result['junit']);
+
+    expect($result['status'])->toBe('passed', $result['output'])
+        ->and(dirname($own))->toBe($evidence)
+        ->and($policy['writable'])->toBe([$own])
+        ->and($policy['evidence'])->toBe($own)
+        ->and($policy['tmp'])->toBe($own.'/sandbox-tmp')
+        ->and(dirname($policy['file']))->toBe($own)
+        ->and($policy['file'])->not->toBeFile()
+        ->and(array_values(array_diff(scandir($evidence), ['.', '..'])))->toBe([basename($own)]);
+});
+
 it('keeps inherited variables that are not on the list out of the Pest process', function (): void {
     $this->workspace = mollyVerificationWorkspace(realPest: true);
     $inherited = ['GH_PAT' => 'ghp_parent', 'DATABASE_URL' => 'mysql://root:parent@db/prod', 'STRIPE_SK' => 'sk_parent', 'NPM_AUTH' => 'parent'];

@@ -21,7 +21,8 @@ class VerifyChanges
      */
     public function handle(string $workspace, string $testPath, string $evidenceDirectory, RunSettings $settings): array
     {
-        $junit = rtrim($evidenceDirectory, '/').'/pest-'.bin2hex(random_bytes(12)).'.xml';
+        $pestDirectory = rtrim($evidenceDirectory, '/').'/pest-'.bin2hex(random_bytes(12));
+        $junit = $pestDirectory.'/junit.xml';
         $command = [PHP_BINARY, $workspace.'/vendor/bin/pest', '--colors=never', '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky', '--fail-on-warning', '--log-junit', $junit, $testPath];
         $report = ['status' => 'failed', 'tests' => 0, 'assertions' => 0, 'failures' => 0, 'errors' => 0, 'skipped' => 0, 'output' => '', 'command' => $command, 'junit' => $junit];
 
@@ -29,12 +30,12 @@ class VerifyChanges
             return [...$report, 'reason' => 'pest_missing'];
         }
 
-        if (! is_dir($evidenceDirectory) && ! @mkdir($evidenceDirectory, 0755, true) && ! is_dir($evidenceDirectory)) {
+        if (! @mkdir($pestDirectory, 0700, true)) {
             return [...$report, 'reason' => 'evidence_directory_unwritable'];
         }
 
         $started = hrtime(true);
-        $execution = $this->executePestProcess($workspace, $command, $evidenceDirectory, $settings->testTimeoutSeconds);
+        $execution = $this->executePestProcess($workspace, $command, $pestDirectory, $settings->testTimeoutSeconds);
         $report = [...$report, 'exit_code' => $execution['exit_code'] ?? null,
             'stdout' => $execution['stdout'] ?? '', 'stderr' => $execution['stderr'] ?? '',
             'duration_ms' => (hrtime(true) - $started) / 1_000_000];
@@ -77,7 +78,7 @@ class VerifyChanges
      * @param  list<string>  $command
      * @return array{output: string, successful: bool, reason?: string}
      */
-    private function executePestProcess(string $workspace, array $command, string $evidenceDirectory, mixed $testTimeoutSeconds): array
+    private function executePestProcess(string $workspace, array $command, string $pestDirectory, mixed $testTimeoutSeconds): array
     {
         try {
             $timeout = max(1, min(3600, (int) $testTimeoutSeconds));
@@ -85,9 +86,9 @@ class VerifyChanges
             if ($this->sandbox->available() && ! $this->sandbox->allowUnsafe()) {
                 $sandboxed = $this->sandbox->run(
                     $workspace,
-                    [$evidenceDirectory],
+                    [$pestDirectory],
                     $command,
-                    $evidenceDirectory,
+                    $pestDirectory,
                     $timeout,
                     $env,
                 );

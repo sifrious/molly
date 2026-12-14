@@ -168,7 +168,7 @@ Parallel checks need `posix_setsid` and `posix_kill`. If doctor reports `paralle
 
 ## The sandbox
 
-On Linux, the writer and the Pest process run inside a Landlock sandbox with private user and network namespaces. The sandbox can read the workspace, its `vendor` directory, and the project that owns that directory, and it can write only the selected files, the run's evidence directory, and a private temp directory. Doctor reports the sandbox as one check. macOS cannot provide it; [Getting started](getting-started.md#macos-and-the-sandbox) explains the override.
+On Linux, the writer and the Pest process run inside a Landlock sandbox with private user and network namespaces. Both can read the workspace, its `vendor` directory, and the project that owns that directory. The writer can change only the selected files and the run's evidence directory. Pest can write only to a new directory of its own in there, `pest-<random>`, which holds its JUnit report and its temporary files. The code under test can't change what the other checks of the run recorded. Doctor reports the sandbox as one check. macOS cannot provide it; [Getting started](getting-started.md#macos-and-the-sandbox) explains the override.
 
 ## Next
 

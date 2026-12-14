@@ -89,6 +89,53 @@ PHP);
         ->and($result['junit'])->toBeFile();
 });
 
+it('keeps Pest away from the results of the other checks', function () {
+    symlink(dirname(__DIR__, 2).'/vendor', $this->root.'/workspace/vendor');
+    File::put($this->root.'/workspace/phpunit.xml', <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="vendor/autoload.php">
+    <testsuites>
+        <testsuite name="Workspace">
+            <directory>tests</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>
+XML);
+    // Molly keeps the evidence in storage/, which lies in the workspace when a task changes the application itself.
+    $evidence = $this->root.'/workspace/storage/molly/run';
+    File::ensureDirectoryExists($evidence.'/false-green');
+    File::put($evidence.'/review-input.json', '{"branch_id":"review"}');
+    File::put($evidence.'/review.json', '{"status":"failed"}');
+    File::put($this->root.'/workspace/tests/GreetingTest.php', <<<'PHP'
+<?php
+it('tries to write what Molly reads', function () {
+    $junit = $_SERVER['argv'][array_search('--log-junit', $_SERVER['argv'], true) + 1];
+    $evidence = dirname($junit, 2);
+    $tried = [
+        'own directory' => @file_put_contents(dirname($junit).'/probe', 'x'),
+        'result' => @file_put_contents($evidence.'/review.json', '{"status":"passed"}'),
+        'input' => @file_put_contents($evidence.'/review-input.json', '{}'),
+        'new file' => @file_put_contents($evidence.'/security.json', '{"status":"passed"}'),
+        'other check' => @file_put_contents($evidence.'/false-green/x', 'x'),
+        'removal' => @unlink($evidence.'/review.json'),
+        'exchange' => @rename(dirname($junit), $evidence.'/moved'),
+        'source' => @file_put_contents(dirname(__DIR__).'/app/Greeting.php', 'x'),
+        'test' => @file_put_contents(__FILE__, 'x'),
+    ];
+    expect(is_dir($evidence))->toBeTrue()
+        ->and(array_keys(array_filter($tried, fn ($result) => $result !== false)))->toBe(['own directory']);
+});
+PHP);
+
+    $result = app(VerifyChanges::class)->handle($this->root.'/workspace', 'tests/GreetingTest.php', $evidence, runSettings());
+
+    expect($result['status'])->toBe('passed', $result['output'])
+        ->and(File::get($evidence.'/review.json'))->toBe('{"status":"failed"}')
+        ->and(File::get($evidence.'/review-input.json'))->toBe('{"branch_id":"review"}')
+        ->and(File::exists($evidence.'/security.json'))->toBeFalse()
+        ->and(File::files($evidence.'/false-green'))->toBe([]);
+});
+
 it('does not inherit removed credentials or default network access', function () {
     $script = $this->root.'/workspace/probe.php';
     File::put($script, <<<'PHP'
