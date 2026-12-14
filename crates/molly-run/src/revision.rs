@@ -3,16 +3,14 @@
 
 use std::path::Path;
 
-use crate::Task;
-use crate::is_left_out;
-use crate::workspace::left_out;
 use molly_verify::needs_vendor;
+
+use crate::workspace::left_out;
+use crate::{Task, is_left_out};
 
 /// Why a run cannot work with the `revision` of this task, if it cannot.
 pub(crate) fn problem(task: &Task) -> Option<String> {
-    let Some(revision) = &task.revision else {
-        return None;
-    };
+    let revision = task.revision.as_ref()?;
     if !is_full_id(revision) {
         return Some(format!(
             "revision is {revision}. Give the full id of a commit, 40 or 64 characters of 0-9 and a-f, because a name can mean another commit tomorrow. This prints the id: git rev-parse '{revision}^{{commit}}'"
@@ -31,12 +29,12 @@ pub(crate) fn problem(task: &Task) -> Option<String> {
 
 /// Whether `text` is the full id of a commit: 40 or 64 lowercase hex bytes.
 fn is_full_id(text: &str) -> bool {
-    matches!(text.len(), 40 | 64)
-        && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The sentence that both refusals end with.
-const LEFT_OUT_REVISION: &str = "Leave out revision, and give the task a copy of the repository without it.";
+const WITHOUT_REVISION: &str =
+    "Leave out revision, and give the task a copy of the repository without it.";
 
 /// The paths of a commit that the copy of a run leaves out. `listing` is what
 /// `git ls-tree -r -z` says about the commit. The rules are the ones for a directory.
@@ -56,11 +54,11 @@ fn paths_left_out(listing: &str) -> Result<Vec<String>, String> {
             out.push(path.to_owned());
         } else if is_link {
             return Err(format!(
-                "{path} is a link in this commit, and a run works without links. {LEFT_OUT_REVISION}"
+                "{path} is a link in this commit, and a run works without links. {WITHOUT_REVISION}"
             ));
         } else if is_submodule {
             return Err(format!(
-                "{path} is a submodule in this commit, and its files are in another repository. {LEFT_OUT_REVISION}"
+                "{path} is a submodule in this commit, and its files are in another repository. {WITHOUT_REVISION}"
             ));
         }
     }
@@ -69,14 +67,12 @@ fn paths_left_out(listing: &str) -> Result<Vec<String>, String> {
 
 /// Whether the copy of a directory leaves `path` out. `is_link` says whether the entry is a link.
 fn stays_out(path: &str, is_link: bool) -> bool {
-    let inside_vendor = Path::new(path)
+    let within = Path::new(path);
+    if within
         .parent()
-        .map_or(false, |parent| parent.starts_with("vendor"));
-    if inside_vendor {
-        is_link
-            || Path::new(path)
-                .file_name()
-                .map_or(false, |name| left_out(name, false))
+        .is_some_and(|parent| parent.starts_with("vendor"))
+    {
+        is_link || within.file_name().is_some_and(|name| left_out(name, false))
     } else {
         is_left_out(path)
     }
