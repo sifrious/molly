@@ -98,5 +98,53 @@ fn blocks(stdout: &str) -> Vec<Program> {
     programs
 }
 
+/// Whether a name in this part has a space, or with `want` as `false`, whether one has none. Only the
+/// name of a doc test has a space.
+fn part_names_have_space(part: &Program, want: bool) -> bool {
+    part.passed
+        .iter()
+        .chain(part.ignored.iter())
+        .any(|name| name.contains(' ') == want)
+}
+
+/// What the `listed` programs did, each with its source files. After them come the doc tests of
+/// `documents` crates. `None` when nobody can say which part of the output belongs to which
+/// program.
+pub(crate) fn programs(
+    stdout: &str,
+    listed: &[Vec<String>],
+    documents: usize,
+) -> Option<Vec<Program>> {
+    let parts = blocks(stdout);
+    let n_programs = listed.len();
+    if parts.len() < n_programs + documents {
+        return None;
+    }
+    if documents == 0 && parts.len() != n_programs {
+        return None;
+    }
+    if parts
+        .iter()
+        .take(n_programs)
+        .any(|part| part_names_have_space(part, true))
+    {
+        return None;
+    }
+    if parts
+        .iter()
+        .skip(n_programs)
+        .any(|part| part_names_have_space(part, false))
+    {
+        return None;
+    }
+    let mut result = Vec::new();
+    for (sources, part) in listed.iter().zip(parts.iter().take(n_programs)) {
+        let mut p = part.clone();
+        p.sources = sources.clone();
+        result.push(p);
+    }
+    Some(result)
+}
+
 #[cfg(test)]
 mod tests;

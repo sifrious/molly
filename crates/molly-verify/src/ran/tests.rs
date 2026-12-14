@@ -175,3 +175,72 @@ fn other_lines_in_a_part_do_no_harm() {
     );
     assert_eq!(blocks(&stdout), [program(&["b"], &[], Some(4))]);
 }
+
+/// The source files of two programs.
+fn two() -> [Vec<String>; 2] {
+    [list(&["src/lib.rs", "src/a.rs"]), list(&["tests/t.rs"])]
+}
+
+#[test]
+fn the_parts_belong_to_the_listed_programs_in_their_order() {
+    let stdout = [printed(&[("a::x", "ok")], 0), printed(&[("y", "ok")], 1)].concat();
+    let [first, second] = two();
+    let mut expected = vec![
+        program(&["a::x"], &[], Some(0)),
+        program(&["y"], &[], Some(1)),
+    ];
+    expected[0].sources = first;
+    expected[1].sources = second;
+    assert_eq!(programs(&stdout, &two(), 0), Some(expected));
+    assert_eq!(programs("", &[], 0), Some(Vec::new()));
+}
+
+/// A program with a harness of its own prints no part, and a test can print one that looks real.
+#[test]
+fn another_number_of_parts_cannot_be_told_apart() {
+    let one = printed(&[("x", "ok")], 0);
+    assert_eq!(programs("", &two(), 0), None);
+    assert_eq!(programs(&one, &two(), 0), None);
+    assert_eq!(programs(&one.repeat(3), &two(), 0), None);
+}
+
+/// In edition 2024 Cargo can print two parts about the doc tests of one crate.
+#[test]
+fn the_doc_tests_come_after_the_programs() {
+    let tests = printed(&[("x", "ok")], 0).repeat(2);
+    let documents = printed(&[("src/lib.rs - add (line 4)", "ok")], 0);
+    let none = printed(&[], 0);
+    for (after, crates) in [
+        (none.clone(), 1),
+        (documents.clone(), 1),
+        (documents.repeat(2), 1),
+        (documents.repeat(3), 2),
+        (format!("{none}{documents}"), 2),
+    ] {
+        let programs = programs(&format!("{tests}{after}"), &two(), crates);
+        let programs = programs.unwrap_or_else(|| panic!("{after}"));
+        assert_eq!(programs.len(), 2);
+        assert_eq!(programs[1].sources, ["tests/t.rs"]);
+        assert_eq!(programs[1].passed, ["x"]);
+    }
+}
+
+/// One of the two programs printed nothing, so the parts after it are not where they seem to be.
+#[test]
+fn a_part_about_doc_tests_in_the_place_of_a_program_is_seen() {
+    let test = printed(&[("x", "ok")], 0);
+    let documents = printed(&[("src/lib.rs - add (line 4)", "ok")], 0);
+    let none = printed(&[], 0);
+    for (stdout, crates) in [
+        (format!("{test}{documents}"), 1),
+        (format!("{test}{none}"), 1),
+        (format!("{test}{documents}{documents}"), 1),
+        (format!("{test}{documents}{none}"), 2),
+        (format!("{test}{test}"), 1),
+        (format!("{test}{test}{test}"), 1),
+        (format!("{test}{test}{documents}"), 2),
+        (format!("{test}{test}{documents}{test}"), 1),
+    ] {
+        assert_eq!(programs(&stdout, &two(), crates), None, "{stdout}");
+    }
+}
