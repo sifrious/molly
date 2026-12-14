@@ -137,6 +137,92 @@ class PushedCommitsAreTestedTest(TestedCase):
                 self.assertIn('origin/main', result.stderr)
 
 
+class FolderIsWhatIsPushedTest(TestedCase):
+    """The push jobs read the files of the folder, so these have to be the ones of the commit."""
+
+    def write(self, files):
+        for name, text in files.items():
+            path = self.repo_dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    def pushes(self):
+        return self.line('topic', 'refs/heads/topic')
+
+    def test_a_change_that_is_not_committed_is_refused_in_every_form(self):
+        self.commit(self.repo_dir, {f'docs/{name}.md': f'{name} has this text\n' for name in ('changed', 'deleted', 'moved', 'staged')})
+        self.write({'docs/changed.md': 'secret text\n', 'docs/staged.md': 'secret text\n', 'docs/added.md': 'secret text\n'})
+        (self.repo_dir / 'docs/deleted.md').unlink()
+        self.git(self.repo_dir, 'mv', 'docs/moved.md', 'docs/there.md')
+        self.git(self.repo_dir, 'add', 'docs/staged.md', 'docs/added.md')
+        names = ('docs/added.md', 'docs/changed.md', 'docs/deleted.md', 'docs/moved.md', 'docs/staged.md', 'docs/there.md')
+        for text in (self.pushes(), '', self.deletion() + self.pushes(), self.line('main', 'refs/heads/copy') + self.pushes()):
+            with self.subTest(text=text):
+                result = self.assert_refused(text, *(f'Changed and not committed: {name}' for name in names))
+                self.assertIn('Commit them, or push from a clean worktree.', result.stdout)
+                self.assertNotIn('secret', result.stdout + result.stderr)
+
+    def test_a_file_that_git_does_not_know_is_refused_in_a_folder_of_the_commit_only(self):
+        self.write({'docs/new.md': 'secret text\n', 'src/New/Deep/One.php': '<?php\n', 'src/New/Two.php': '<?php\n', 'docs/run.log': 'x\n', 'notes.txt': 'secret text\n', 'scratch/docs/a.md': 'x\n', 'docs.md': 'x\n'})
+        aside = [f'Git does not know {name}. It is in no folder of the commit, so it stops nothing.' for name in ('docs.md', 'notes.txt', 'scratch/')]
+        result = self.assert_refused(self.pushes(), *aside, 'Git does not know: docs/new.md', 'Git does not know: src/New/')
+        self.assertIn('.gitignore or .git/info/exclude', result.stdout)
+        self.assertNotIn('secret', result.stdout + result.stderr)
+        (self.repo_dir / '.git/info/exclude').write_text('new.md\nsrc/New/\n')
+        self.assert_passes(self.pushes(), *aside)
+
+    def test_a_push_that_brings_no_new_commit_can_go_from_any_folder(self):
+        self.write({'README.md': 'changed\n', 'docs/new.md': 'x\n'})
+        self.git(self.repo_dir, 'tag', '-a', '-m', 'Plain', 'v1', 'main~1')
+        for text in (self.deletion(), self.line('v1', 'refs/tags/v1'), self.deletion() + self.line('main', 'refs/heads/copy')):
+            with self.subTest(text=text):
+                self.assertNotIn('docs/new.md', self.assert_passes(text).stdout)
+
+    def test_ten_files_are_named_and_the_others_are_counted(self):
+        names = [f'docs/{n:02}.md' for n in range(12)]
+        self.commit(self.repo_dir, dict.fromkeys(names, 'one\n'))
+        self.write(dict.fromkeys(names, 'two\n'))
+        self.write(dict.fromkeys((f'src/{n:02}.php' for n in range(11)), 'x\n'))
+        self.write(dict.fromkeys((f'{n:02}.txt' for n in range(11)), 'x\n'))
+        self.assert_refused(
+            self.pushes(),
+            *(f'Git does not know {n:02}.txt. It is in no folder of the commit, so it stops nothing.' for n in range(10)), 'and 1 more',
+            *(f'Changed and not committed: {name}' for name in names[:10]), 'and 2 more',
+            *(f'Git does not know: src/{n:02}.php' for n in range(10)), 'and 1 more',
+        )
+
+    def test_each_name_is_one_line_and_holds_no_codename(self):
+        self.write({f'docs/{name}': 'x\n' for name in ('a\nb.md', 'grün.md', 'two words.md', f'{FAKE.title()}.md')})
+        self.write({f'{FAKE}.txt': 'x\n'})
+        withheld = '<path withheld: contains codename #1 of the list>'
+        self.assert_refused(
+            self.pushes(),
+            f'Git does not know {withheld}. It is in no folder of the commit, so it stops nothing.',
+            f'Git does not know: {withheld}',
+            'Git does not know: docs/a\\nb.md',
+            'Git does not know: docs/grün.md',
+            'Git does not know: docs/two words.md',
+        )
+
+    def test_settings_hide_nothing_and_the_check_writes_nothing(self):
+        for name, value in (('status.showUntrackedFiles', 'no'), ('status.relativePaths', 'true'), ('status.branch', 'true'), ('core.quotePath', 'true')):
+            self.git(self.repo_dir, 'config', name, value)
+        os.utime(self.repo_dir / 'README.md', (1, 1))
+        index = (self.repo_dir / '.git/index').read_bytes()
+        self.assert_passes(self.pushes())
+        self.assertEqual((self.repo_dir / '.git/index').read_bytes(), index)
+        self.write({'docs/new.md': 'x\n', 'README.md': 'changed\n'})
+        self.assert_refused(self.pushes(), 'Changed and not committed: README.md', 'Git does not know: docs/new.md', cwd=self.repo_dir / 'docs')
+
+    def test_a_wrong_ref_and_a_changed_file_are_both_named(self):
+        self.write({'README.md': 'changed\n'})
+        self.assert_refused(
+            self.line('feature', 'refs/heads/feature'),
+            f"refs/heads/feature leads to {self.short('feature')}, and {self.short('topic')} is checked out.",
+            'Changed and not committed: README.md',
+        )
+
+
 class RealPushTest(RealPushCase):
     """Git starts the hook, the hook starts Lefthook, and Lefthook gives the refs to both jobs that read them."""
 
@@ -167,6 +253,19 @@ class RealPushTest(RealPushCase):
         self.assert_arrives('HEAD:refs/heads/topic', 'v1', f':{FAKE}', there=['main', 'topic', 'v1'])
         self.git(self.repo_dir, 'checkout', '-q', 'feature')
         self.assert_arrives('feature', there=['feature', 'main', 'topic', 'v1'])
+
+    def test_a_folder_that_is_not_the_commit_stops_a_new_commit_only(self):
+        self.git(self.repo_dir, 'tag', 'v1', 'main~1')
+        self.commit(self.repo_dir, {'README.md': 'two\n'})
+        (self.repo_dir / 'README.md').write_text('three\n')
+        (self.repo_dir / 'bin/new').write_text('x\n')
+        (self.repo_dir / 'notes.txt').write_text('x\n')
+        self.assert_stopped('main', why='Changed and not committed: README.md')
+        self.assert_stopped('main', f':{FAKE}', why='Git does not know: bin/new')
+        self.assert_arrives('v1', f':{FAKE}', there=['main', 'v1'])
+        self.git(self.repo_dir, 'checkout', '-q', 'README.md')
+        (self.repo_dir / 'bin/new').unlink()
+        self.assert_arrives('main:next', there=['main', 'next', 'v1'])
 
     def test_each_job_gets_the_refs_of_the_push(self):
         self.git(self.repo_dir, 'tag', '-a', '-m', f'Port {FAKE}', 'v1')

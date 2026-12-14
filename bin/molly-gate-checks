@@ -32,7 +32,10 @@ ui        Fails when resources/dist is not what npm run build makes from the pag
 tested    Fails when the push brings a commit that the push jobs do not test, because they test the
           files in this folder. Standard input has the refs of the push, as Git gives them to
           the pre-push hook. Each one has to lead to the commit that is checked out, or to one
-          that origin/main has.
+          that origin/main has. When the push brings a commit that origin/main does not have, or
+          when there is no ref, as in a run by hand, the folder has to be what the commit is: a
+          change that is not committed fails the check, and so does a file that Git does not
+          know in a folder that has files of the commit.
 
 Every finding prints file:line, the rule id and the review comment that motivated it.
 Nothing here uses the network.
@@ -269,6 +272,30 @@ def untested(commits, head, new):
     return [(name, commit) for name, commit in commits.items() if commit != head and commit in new]
 
 
+def publishes(text, commits, new):
+    """Whether the folder matters: the push brings a commit that main does not have, or Git gave no
+    ref at all, as in a run by hand."""
+    return not text or any(commit in new for commit in commits.values())
+
+
+def not_in_the_commit(status, folders):
+    """What `git status` says, as three lists of paths: changes that are not committed, files that Git
+    does not know in a folder of the commit, and the other files that Git does not know."""
+    changed = []
+    unknown = []
+    aside = []
+    for entry in status.split('\0')[:-1]:
+        signs = entry[:2]
+        path = entry[3:]
+        if signs != '??':
+            changed.append(path)
+        elif path.split('/')[0] in folders:
+            unknown.append(path)
+        else:
+            aside.append(path)
+    return changed, unknown, aside
+
+
 def printed(name):
     """A name on one line, or what stands for it when it holds a codename."""
     shown = hide_path()(name)
@@ -280,6 +307,23 @@ def print_ten(lines):
         print(line)
     if len(lines) > 10:
         print(f'and {len(lines) - 10} more')
+
+
+def check_folder():
+    """Print what is in this folder and not in the commit. Return whether that stops the push."""
+    # No setting hides a file, a moved file has two entries with one path each, and nothing is written.
+    status = git('--no-optional-locks', 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', text=False)
+    folders = git('ls-tree', '-d', '-z', '--name-only', '--full-tree', 'HEAD', text=False)
+    status = status.decode(errors='replace')
+    folders = folders.decode(errors='replace').split('\0')
+    changed, unknown, aside = not_in_the_commit(status, folders)
+    print_ten([f'Git does not know {printed(path)}. It is in no folder of the commit, so it stops nothing.' for path in aside])
+    print_ten([f'Changed and not committed: {printed(path)}' for path in changed])
+    print_ten([f'Git does not know: {printed(path)}' for path in unknown])
+    if not changed and not unknown:
+        return False
+    print('molly-gate-checks tested: the push jobs read these files, and the push does not bring them as they are here. Commit them, or push from a clean worktree. A file that Git does not know and that is not meant for the repository can stand in .gitignore or .git/info/exclude.')
+    return True
 
 
 def command_tested(args):
@@ -296,6 +340,8 @@ def command_tested(args):
     print_ten([f'{printed(name)} leads to {commit[:12]}, and {head[:12]} is checked out.' for name, commit in wrong])
     if wrong:
         print('molly-gate-checks tested: the push jobs test the files in this folder, so nothing would test what these refs bring. Check out the commit of the ref, a worktree is enough, and push from there.')
+    stopped = publishes(text, commits, new) and check_folder()
+    if wrong or stopped:
         return 1
     print(f'molly-gate-checks tested: the push jobs test {head[:12]}, and no pushed ref brings another commit.')
     return 0
