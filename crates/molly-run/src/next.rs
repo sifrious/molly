@@ -7,7 +7,7 @@
 use crate::command::Command;
 use crate::feedback;
 use crate::plan::Plan;
-use crate::prompt::{NO_CODE_BLOCK, prompt};
+use crate::prompt::{new_contents, no_code_block, prompt};
 use crate::reply::Reply;
 use crate::view;
 use molly_verify::sha256_hex;
@@ -111,12 +111,15 @@ fn after(
     match Reply::of(&receipt) {
         Reply::Unavailable => ControlFlow::Break(not_run(&["local_model_unavailable"], past.diff)),
         Reply::NoCode => ControlFlow::Continue(Past {
-            feedback: Some(NO_CODE_BLOCK.to_string()),
+            feedback: Some(no_code_block(&plan.inputs.task)),
             ..past
         }),
         Reply::Code(code) => match view::verified(view::since_base(entries), attempt) {
             Some(verified) => past.judged(&verified),
-            None => ControlFlow::Break(past.unverified(attempt, code, diff)),
+            None => {
+                let code = new_contents(&plan.inputs.task, &plan.pack, code);
+                ControlFlow::Break(past.unverified(attempt, code, diff))
+            }
         },
     }
 }

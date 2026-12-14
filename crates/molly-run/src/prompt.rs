@@ -9,7 +9,9 @@ use crate::pack::unseen_tests;
 use crate::{PackItem, Task};
 
 /// The feedback a repair gets when the reply held no code to verify.
-pub(crate) const NO_CODE_BLOCK: &str = "Your reply had no ```rust code block.";
+pub(crate) fn no_code_block(_task: &Task) -> String {
+    "Your reply had no ```rust code block.".to_owned()
+}
 
 pub(crate) fn prompt(
     task: &Task,
@@ -92,6 +94,11 @@ pub fn extract_code(reply: &str) -> Option<String> {
     }
 
     None
+}
+
+/// The new contents of the file that the model was asked for.
+pub(crate) fn new_contents(_task: &Task, _pack: &[PackItem], code: String) -> String {
+    code
 }
 
 #[cfg(test)]
