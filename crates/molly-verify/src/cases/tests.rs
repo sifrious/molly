@@ -338,6 +338,17 @@ fn the_cases_that_made_a_command_fail_are_named() {
     assert!(failing(&many).ends_with("A: one (failure) and 2 more"));
 }
 
+#[test]
+fn a_long_list_of_names_is_cut() {
+    let files = |number: usize| first_ten((1..=number).map(|file| format!("{file}.rs")));
+    let ten = "1.rs, 2.rs, 3.rs, 4.rs, 5.rs, 6.rs, 7.rs, 8.rs, 9.rs, 10.rs";
+    assert_eq!(files(0), "");
+    assert_eq!(files(1), "1.rs");
+    assert_eq!(files(10), ten);
+    assert_eq!(files(11), format!("{ten} and 1 more"));
+    assert_eq!(files(300), format!("{ten} and 290 more"));
+}
+
 /// A dataset can come from code that the candidate changed. Then more tests ran than anybody
 /// wrote down, and a person has to look.
 #[test]
