@@ -51,6 +51,7 @@ pub(crate) fn verify_commands(request: &Request<'_>, workspace: &Path, mut run: 
     run.finish(outcome, "commands", blockers)
 }
 
+/// What each command says about the candidate, in the order of the task.
 fn run_commands(
     request: &Request<'_>,
     workspace: &Path,
@@ -87,6 +88,7 @@ fn run_commands(
     findings
 }
 
+/// The confirmed tests: the Rust tests by name, the PHP classes with their number of cases.
 fn confirmed(task: &Task, tests: &Tests) -> Vec<String> {
     let mut confirmed = BTreeSet::new();
     if task

@@ -84,10 +84,7 @@ fn count(
     let base = Checkout::new(request, "base")
         .map_err(|error| ("protected_tests", format!("workspace_unavailable: {error}")))?;
     bring_vendor(request, base.path())?;
-    for (word, php, command) in runs {
-        let word = *word;
-        let php = *php;
-        let command = *command;
+    for &(word, php, command) in runs {
         if counts.contains_key(word) {
             continue;
         }
