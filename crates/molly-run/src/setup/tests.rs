@@ -180,6 +180,12 @@ fn an_authorized_file_that_only_the_given_repository_has_is_refused() {
     let dir = Dir::new("setup-not-copied");
     for epoch in 1..3 {
         let mut process = with_own_repository(&dir, "calc/src/target/aim.rs");
+        if epoch == 2 {
+            // A link is there too, also one that leads nowhere.
+            let file = dir.0.join("calc/src/target/aim.rs");
+            std::fs::remove_file(&file).expect("remove");
+            std::os::unix::fs::symlink("nowhere.rs", &file).expect("link");
+        }
         let mut inputs = read_inputs(&process.options).expect("inputs");
         inputs.task.authorized_files = ["src/new.rs", "src/lib.rs", "src/target/aim.rs"]
             .map(str::to_owned)
