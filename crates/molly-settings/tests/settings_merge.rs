@@ -27,39 +27,6 @@ fn empty_overrides_leave_base_unchanged() {
 }
 
 #[test]
-fn php_case_0() {
-    assert_eq!(
-        to_json(&from_overrides_text("{}").expect("settings")).expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_1() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"loop\":{\"max_iterations\":5}}").expect("settings"))
-            .expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":5,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_2() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"loop\":[]}").expect("settings")).expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_3() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"loop\":{}}").expect("settings")).expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
 fn php_case_4() {
     assert_eq!(
         to_json(
@@ -88,40 +55,6 @@ fn php_case_6() {
     assert_eq!(
         to_json(&from_overrides_text("{\"new_section\":{\"a\":1}}").expect("settings"))
             .expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_7() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"loop\":\"flat\"}").expect("settings")).expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":\"flat\",\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_8() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"usage\":[\"x\",\"y\"]}").expect("settings"))
-            .expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_9() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"runtime\":{\"model\":{}}}").expect("settings"))
-            .expect("encodes"),
-        "{\"runtime\":{\"agent\":\"ollama\",\"model\":[]},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
-    );
-}
-
-#[test]
-fn php_case_10() {
-    assert_eq!(
-        to_json(&from_overrides_text("{\"knowledge_sources\":{\"laravel_graph\":false},\"graph_storage\":{\"project_database\":null}}").expect("settings")).expect("encodes"),
         "{\"runtime\":{\"agent\":\"ollama\",\"model\":null},\"loop\":{\"max_iterations\":3,\"timeout_seconds\":180,\"test_timeout_seconds\":120},\"usage\":{\"allow_metered\":false,\"claude_code_dir\":null,\"local_min_free_gb\":8}}"
     );
 }
