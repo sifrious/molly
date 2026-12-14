@@ -97,6 +97,39 @@ fn the_tests_of_each_file_are_those_at_the_frozen_base() {
     assert_eq!(found, Ok(expected), "in the order of the file");
 }
 
+/// Which files count is the question of the caller. Here only their text is read.
+#[test]
+fn the_text_of_each_rust_file_is_the_one_at_the_frozen_base() {
+    let helper = "fn helper() {}\n";
+    let repository = Repository::new(
+        "protected-sources",
+        &[
+            ("tests/one.rs", TWO),
+            ("tests/two.rs", "#[test]\nfn c() {}\n"),
+            ("tests/none.rs", helper),
+            ("src/lib.rs", "#[test]\nfn not_asked_for() {}\n"),
+            ("tests/text.php", "#[test]\nfn no_rust() {}\n"),
+        ],
+    );
+    repository.commit(&[("tests/one.rs", "#[test]\nfn committed_later() {}\n")]);
+    repository.write(&[("tests/two.rs", "#[test]\nfn not_committed() {}\n")]);
+    let files = names(&[
+        "tests/none.rs",
+        "tests/one.rs",
+        "tests/text.php",
+        "tests/two.rs",
+    ]);
+
+    let found = repository.request(|request| rust_sources(request, &files));
+
+    let expected = Sources::from([
+        ("tests/none.rs".to_owned(), helper.to_owned()),
+        ("tests/one.rs".to_owned(), TWO.to_owned()),
+        ("tests/two.rs".to_owned(), "#[test]\nfn c() {}\n".to_owned()),
+    ]);
+    assert_eq!(found, Ok(expected));
+}
+
 /// "No protected tests" would be another reason, and the wrong one.
 #[test]
 fn a_base_that_is_not_there_is_an_error() {
@@ -108,8 +141,8 @@ fn a_base_that_is_not_there_is_an_error() {
     let files = names(&["tests/one.rs"]);
     repository.request(|request| {
         assert_ne!(protected_files(request).expect_err("no such base"), "");
-        let functions = test_functions(request, &files);
-        assert_ne!(functions.expect_err("no such base"), "");
+        let sources = rust_sources(request, &files);
+        assert_ne!(sources.expect_err("no such base"), "");
     });
 }
 
@@ -126,6 +159,6 @@ fn a_protected_file_that_git_cannot_read_is_an_error() {
     let object = format!(".git/objects/{directory}/{file}");
     std::fs::remove_file(repository.path().join(object)).expect("remove the object");
 
-    let found = repository.request(|request| test_functions(request, &names(&files)));
+    let found = repository.request(|request| rust_sources(request, &names(&files)));
     assert_ne!(found.expect_err("no content"), "");
 }
