@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use molly_verify::{git, matches};
+use molly_verify::{git, is_test_file, matches};
 use serde_json::{Value, json};
 
 use crate::Task;
@@ -77,13 +77,6 @@ fn candidates(task: &Task, listing: &str) -> Vec<String> {
 /// True when the path has a directory named `tests`.
 fn below_tests(path: &str) -> bool {
     path.starts_with("tests/") || path.contains("/tests/")
-}
-
-/// A test file ends with `.rs` or `.php` and is below `tests/` or named `tests.rs`.
-/// A fixture or snapshot is no test file, because a large one would push out the tests.
-fn is_test_file(path: &str) -> bool {
-    (path.ends_with(".rs") || path.ends_with(".php"))
-        && (below_tests(path) || path.ends_with("/tests.rs") || path == "tests.rs")
 }
 
 /// A protected test file: a test file that a `task.protected` pattern matches.
