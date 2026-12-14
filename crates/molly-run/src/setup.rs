@@ -54,8 +54,12 @@ pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
 /// The digest of this program. It tells two versions apart that worked on one run. Null when the
 /// file is gone, because a run does not need it.
 fn program_sha256() -> Option<String> {
-    let Ok(path) = std::env::current_exe() else { return None };
-    let Ok(bytes) = std::fs::read(path) else { return None };
+    let Ok(path) = std::env::current_exe() else {
+        return None;
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return None;
+    };
     Some(sha256_hex(&bytes))
 }
 
