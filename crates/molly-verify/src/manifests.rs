@@ -30,6 +30,8 @@ struct Dependency {
 #[derive(Debug, Deserialize)]
 struct Target {
     kind: Vec<String>,
+    /// The file in which its code begins.
+    src_path: PathBuf,
 }
 
 impl Package {
@@ -54,18 +56,17 @@ impl Package {
 }
 
 impl Manifests {
-    /// The directories of the packages whose code runs while Cargo compiles: a procedural macro,
-    /// what a `build.rs` uses, and what these use.
+    /// The places of the code that runs while Cargo compiles: the file of a build script, the directory of
+    /// a procedural macro, the directory of what a build script uses, and what these use.
     fn early(&self) -> BTreeSet<PathBuf> {
         let mut set = BTreeSet::new();
         for package in &self.packages {
-            if package
-                .targets
-                .iter()
-                .any(|target| target.kind.iter().any(|kind| kind == "proc-macro"))
-            {
-                if let Some(dir) = package.directory() {
-                    set.insert(dir);
+            for target in &package.targets {
+                if target.kind.iter().any(|kind| kind == "proc-macro") {
+                    set.extend(package.directory());
+                }
+                if target.kind.iter().any(|kind| kind == "custom-build") {
+                    set.insert(target.src_path.clone());
                 }
             }
             for path in package.uses(Some("build")) {

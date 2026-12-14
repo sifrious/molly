@@ -1,8 +1,8 @@
 use super::*;
 use serde_json::{Value, json};
 
-/// A package in `/repo/<name>` with this kind of target. `uses` has the kind and the place of each
-/// dependency.
+/// A package in `/repo/<name>` with this kind of target, whose code begins in `code.rs`. `uses` has
+/// the kind and the place of each dependency.
 fn package(name: &str, kind: &str, uses: &[(Option<&str>, &str)]) -> Value {
     let dependencies: Vec<Value> = uses
         .iter()
@@ -12,7 +12,10 @@ fn package(name: &str, kind: &str, uses: &[(Option<&str>, &str)]) -> Value {
         "name": name,
         "manifest_path": format!("/repo/{name}/Cargo.toml"),
         "dependencies": dependencies,
-        "targets": [{"kind": ["test"]}, {"kind": [kind]}],
+        "targets": [
+            {"kind": ["test"], "src_path": format!("/repo/{name}/tests/a.rs")},
+            {"kind": [kind], "src_path": format!("/repo/{name}/code.rs")},
+        ],
     })
 }
 
@@ -40,7 +43,6 @@ fn the_code_of_most_packages_runs_after_cargo_compiled_it() {
         ),
         package("help", "lib", &[]),
         package("cases", "bin", &[]),
-        package("own", "custom-build", &[]),
     ];
     assert_eq!(early(&packages), Vec::<String>::new());
 }
@@ -60,9 +62,10 @@ fn a_procedural_macro_runs_early_with_what_it_uses() {
     assert_eq!(early(&packages), ["/repo/deep", "/repo/help", "/repo/mac"]);
 }
 
-/// `build.rs` itself cannot be changed. What it uses can.
+/// A build script can have another name than `build.rs`. Only its own file is early, not the package
+/// around it.
 #[test]
-fn what_a_build_script_uses_runs_early() {
+fn a_build_script_runs_early_with_what_it_uses() {
     let packages = [
         package(
             "app",
@@ -73,7 +76,10 @@ fn what_a_build_script_uses_runs_early() {
         package("other", "lib", &[]),
         package("deep", "lib", &[(None, "/repo/make")]),
     ];
-    assert_eq!(early(&packages), ["/repo/deep", "/repo/make"]);
+    assert_eq!(
+        early(&packages),
+        ["/repo/app/code.rs", "/repo/deep", "/repo/make"]
+    );
 }
 
 /// A dependency from a registry has no path.
@@ -96,6 +102,7 @@ fn an_answer_without_one_of_the_parts_cannot_be_read() {
         "/packages/0/dependencies",
         "/packages/0/targets",
         "/packages/0/targets/0/kind",
+        "/packages/0/targets/0/src_path",
     ] {
         let mut answer = whole.clone();
         *answer.pointer_mut(part).expect("a part") = Value::Null;
@@ -106,11 +113,12 @@ fn an_answer_without_one_of_the_parts_cannot_be_read() {
     }
 }
 
-/// The answer about a repository in `/repo` with the packages `app` and `mac`.
+/// The answer about a repository in `/repo` with the packages `app`, `mac` and `own`.
 fn root(workspace: &str, files: &[&str]) -> Result<PathBuf, String> {
     let mut manifests = manifests(&[
         package("app", "lib", &[]),
         package("mac", "proc-macro", &[]),
+        package("own", "custom-build", &[]),
     ]);
     manifests.workspace_root = PathBuf::from(workspace);
     let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
@@ -119,7 +127,12 @@ fn root(workspace: &str, files: &[&str]) -> Result<PathBuf, String> {
 
 #[test]
 fn the_workspace_of_cargo_has_a_place_in_the_repository() {
-    let files = ["app/src/lib.rs", "machine/src/lib.rs", "src/mac/lib.rs"];
+    let files = [
+        "app/src/lib.rs",
+        "machine/src/lib.rs",
+        "src/mac/lib.rs",
+        "own/src/lib.rs",
+    ];
     assert_eq!(root("/repo", &files), Ok(PathBuf::new()));
     assert_eq!(root("/repo/rust/calc", &[]), Ok(PathBuf::from("rust/calc")));
     let outside = "the workspace of Cargo is not in the repository";
@@ -130,7 +143,7 @@ fn the_workspace_of_cargo_has_a_place_in_the_repository() {
 
 #[test]
 fn a_task_that_may_change_early_code_has_no_list_that_counts() {
-    for file in ["mac/src/lib.rs", "mac/templates/a.txt"] {
+    for file in ["mac/src/lib.rs", "mac/templates/a.txt", "own/code.rs"] {
         let says =
             format!("{file} runs while Cargo compiles, so it can change the list of test programs");
         assert_eq!(root("/repo", &["app/src/lib.rs", file]), Err(says));
