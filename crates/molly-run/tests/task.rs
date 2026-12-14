@@ -115,9 +115,12 @@ fn an_entry_that_is_no_command_refuses_the_task() {
     }
 }
 
-/// What `load_task` says about the fixture task with this value.
+/// What `load_task` says about the fixture task with this value. Several tests ask this at the
+/// same moment, so the directory has the name of the test.
 fn message(key: &str, value: &Value) -> Option<String> {
-    match load_task(&Written::with("paths", key, value).path()) {
+    let test = std::thread::current();
+    let label = test.name().unwrap_or("paths");
+    match load_task(&Written::with(label, key, value).path()) {
         Ok(_) => None,
         Err(RunError::Task(message)) => Some(message),
         Err(other) => panic!("{other:?}"),
