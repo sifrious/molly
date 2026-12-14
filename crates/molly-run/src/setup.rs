@@ -1,7 +1,7 @@
 //! What a process works from: the inputs as the caller gave them, the base that the first
 //! process froze, and the files that the model gets to see.
 
-use molly_verify::sha256_hex;
+use molly_verify::{base_files, required, sha256_hex};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
 use crate::plan::{Inputs, Plan};
-use crate::workspace::{Workspace, materialize};
+use crate::workspace::{Workspace, materialize, test_left_out};
 use crate::{Options, RunError, Task, WorkflowError, io, load_task, load_workflow, retrieve, view};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
@@ -119,10 +119,16 @@ pub(crate) fn prepare(
 ///
 /// Returns [`RunError::Io`] when Git cannot list the base.
 fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, RunError> {
+    let base = base_files(&workspace.trusted, &workspace.base).map_err(io("list the base"))?;
+    let required = required(
+        &inputs.task.protected,
+        inputs.task.required_tests.as_deref(),
+        &base,
+    );
     let (pack, dropped) = retrieve(
         &workspace.candidate(),
         &workspace.trusted,
-        &[],
+        &base,
         &inputs.task,
         inputs.workflow.retrieval.max_context_tokens,
     );
@@ -133,7 +139,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         base: workspace.base.clone(),
         pack,
         dropped,
-        missing_tests: Vec::new(),
+        missing_tests: required.blockers,
     })
 }
 
@@ -202,7 +208,21 @@ fn freeze_base(
 ///
 /// Returns [`RunError::Task`] with the first such file, and [`RunError::Io`] when a directory
 /// cannot be read.
-fn check_copy(_fixture: &Path, _copy: &Path, _task: &Task) -> Result<(), RunError> {
+fn check_copy(fixture: &Path, copy: &Path, task: &Task) -> Result<(), RunError> {
+    for file in &task.authorized_files {
+        if is_there(fixture, file) && !is_there(copy, file) {
+            return Err(RunError::Task(format!(
+                "authorized_files names {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it."
+            )));
+        }
+    }
+    if let Some(entries) = &task.required_tests {
+        if let Some(file) = test_left_out(fixture, copy, entries)? {
+            return Err(RunError::Task(format!(
+                "required_tests selects {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the target directories. So nothing would run its tests. Name the test files one by one, or give the run a repository without this build output."
+            )));
+        }
+    }
     Ok(())
 }
 
