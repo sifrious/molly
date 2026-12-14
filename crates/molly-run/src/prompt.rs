@@ -111,14 +111,14 @@ pub fn extract_code(reply: &str) -> Option<String> {
 }
 
 /// The new contents of the file that the model was asked for. The prompt puts an empty line
-/// and the mark behind each file that it shows, and a model can copy both to the end of its
-/// code. A file that itself ends with the mark keeps it.
+/// and `</file>` behind each file that it shows, and a model can copy both to the end of its
+/// code. A file that itself ends with that line keeps it.
 pub(crate) fn new_contents(task: &Task, pack: &[PackItem], code: String) -> String {
     let target = &task.authorized_files[0];
     let file_ends_with_mark = pack
         .iter()
         .find(|item| item.path == *target)
-        .map_or(false, |item| item.content.lines().last() == Some("</file>"));
+        .is_some_and(|item| item.content.lines().last() == Some("</file>"));
     if file_ends_with_mark {
         return code;
     }
