@@ -71,14 +71,13 @@ pub fn required(
         .iter()
         .map(|entry| format!("required_test_not_protected: {entry}"))
         .collect();
+    let missing = |name: &str| format!("required_test_missing: {name} (not in the frozen base)");
     for entry in entries {
         if not_protected.contains(&entry.as_str()) {
             continue;
         }
         if !base.iter().any(|path| matches(entry, path)) {
-            blockers.push(format!(
-                "required_test_missing: {entry} (not in the frozen base)"
-            ));
+            blockers.push(missing(entry));
         } else if !files.iter().any(|file| matches(entry, file)) {
             blockers.push(format!(
                 "required_test_missing: {entry} (no .rs or .php file)"
@@ -87,7 +86,7 @@ pub fn required(
     }
     for path in protected {
         if is_test_file(path) && !base.iter().any(|base_path| base_path == path) {
-            let blocker = format!("required_test_missing: {path} (not in the frozen base)");
+            let blocker = missing(path);
             if !blockers.contains(&blocker) {
                 blockers.push(blocker);
             }
