@@ -5,6 +5,7 @@
     molly-gate-checks codename [--message-file FILE | --range A..B [--pushed]]
     molly-gate-checks tests    [--range A..B]
     molly-gate-checks ui       [--range A..B]
+    molly-gate-checks tested
 
 refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or Resolves
           before a MME ticket id. Write "Refs MME-1234". A final slice may be allowed by
@@ -28,6 +29,10 @@ ui        Fails when resources/dist is not what npm run build makes from the pag
           when a page file changed in the range. It fails when node_modules is missing, when
           node_modules is not what package-lock.json of that commit asks for, and when the
           build fails.
+tested    Fails when the push brings a commit that the push jobs do not test, because they test the
+          files in this folder. Standard input has the refs of the push, as Git gives them to
+          the pre-push hook. Each one has to lead to the commit that is checked out, or to one
+          that origin/main has.
 
 Every finding prints file:line, the rule id and the review comment that motivated it.
 Nothing here uses the network.
@@ -46,7 +51,7 @@ from pathlib import Path
 # A check leaves nothing behind in the repository, so Python must not store the module that it reads.
 sys.dont_write_bytecode = True
 
-from molly_gate_reads import added_lines, fail, git, hide_path, line_hits, load_codenames, published, pushed_refs, report, split_range
+from molly_gate_reads import added_lines, fail, git, hide_path, line_hits, load_codenames, published, pushed_refs, report, require_commits, split_range
 
 
 # A closing keyword (GitHub's list, every tense) followed by a reference: MME-1234, #1234,
@@ -259,6 +264,43 @@ def command_ui(args):
     return 0
 
 
+def untested(commits, head, new):
+    """The pushed refs, as (name, commit), whose commit is neither checked out nor in main."""
+    return [(name, commit) for name, commit in commits.items() if commit != head and commit in new]
+
+
+def printed(name):
+    """A name on one line, or what stands for it when it holds a codename."""
+    shown = hide_path()(name)
+    return ''.join(char if char.isprintable() else repr(char)[1:-1] for char in shown)
+
+
+def print_ten(lines):
+    for line in lines[:10]:
+        print(line)
+    if len(lines) > 10:
+        print(f'and {len(lines) - 10} more')
+
+
+def command_tested(args):
+    text = sys.stdin.buffer.read().decode(errors='replace')
+    try:
+        refs = pushed_refs(text)
+    except ValueError as error:
+        fail(error)
+
+    commits = dict(zip(refs, require_commits(refs.values())))
+    head = git('rev-parse', 'HEAD').strip()
+    new = set(git('rev-list', 'HEAD', *commits.values(), '^origin/main').split())
+    wrong = untested(commits, head, new)
+    print_ten([f'{printed(name)} leads to {commit[:12]}, and {head[:12]} is checked out.' for name, commit in wrong])
+    if wrong:
+        print('molly-gate-checks tested: the push jobs test the files in this folder, so nothing would test what these refs bring. Check out the commit of the ref, a worktree is enough, and push from there.')
+        return 1
+    print(f'molly-gate-checks tested: the push jobs test {head[:12]}, and no pushed ref brings another commit.')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -274,8 +316,9 @@ def main():
     tests.add_argument('--range')
     ui = sub.add_parser('ui')
     ui.add_argument('--range')
+    sub.add_parser('tested')
     args = parser.parse_args()
-    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests, 'ui': command_ui}[args.command](args)
+    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests, 'ui': command_ui, 'tested': command_tested}[args.command](args)
 
 
 if __name__ == '__main__':
