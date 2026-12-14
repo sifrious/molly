@@ -30,6 +30,7 @@ pub mod next;
 mod pack;
 pub mod plan;
 mod prompt;
+pub mod reference;
 mod replay;
 pub mod reply;
 mod run;
