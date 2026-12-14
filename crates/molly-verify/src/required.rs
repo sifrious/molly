@@ -1,9 +1,10 @@
 //! Which tests of a task have to run. The task and the files of the frozen base say it, and
 //! nothing else does.
 
+use std::collections::BTreeMap;
+
 use crate::Task;
 use crate::cases::first_ten;
-use crate::protected::Functions;
 use crate::runner::{TestRunner, test_runner};
 use crate::scope::matches;
 
@@ -107,8 +108,12 @@ pub(crate) fn runs(task: &Task, ending: &str) -> bool {
 }
 
 /// The tests that have to run and that nothing ran, as blockers, for a task whose commands all
-/// passed. `files` are those of [`required`], and `functions` has the Rust tests in them.
-pub(crate) fn not_run(task: &Task, files: &[String], functions: &Functions) -> Vec<String> {
+/// passed. `files` are those of [`required`], and `passed` has the Rust files with a test that ran.
+pub(crate) fn not_run(
+    task: &Task,
+    files: &[String],
+    passed: &BTreeMap<String, Vec<String>>,
+) -> Vec<String> {
     let mut blockers: Vec<String> = Vec::new();
     for (ending, language) in [(".rs", "Rust"), (".php", "PHP")] {
         if runs(task, ending) {
@@ -132,10 +137,10 @@ pub(crate) fn not_run(task: &Task, files: &[String], functions: &Functions) -> V
             if files
                 .iter()
                 .filter(|file| matches(entry, file))
-                .all(|file| file.ends_with(".rs") && !functions.contains_key(file))
+                .all(|file| file.ends_with(".rs") && !passed.contains_key(file))
             {
                 blockers.push(format!(
-                    "required_tests_not_run: {entry} (no #[test] function in it)"
+                    "required_tests_not_run: {entry} (no command reported a test in it)"
                 ));
             }
         }

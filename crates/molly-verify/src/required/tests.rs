@@ -241,8 +241,8 @@ fn task(protected: &[&str], required_tests: Option<&[&str]>, commands: &[&str]) 
     }
 }
 
-/// What `not_run` says about the task and the base above, in which each of these files has a
-/// Rust test.
+/// What `not_run` says about the task and the base above, when a Rust test in each of these files
+/// ran.
 fn left(task: &Task, with_a_test: &[&str]) -> Vec<String> {
     let base = [&BASE[..], &["tests/common.rs"]].concat();
     let entries = task.required_tests.as_deref();
@@ -323,7 +323,7 @@ fn another_protected_file_matters_only_when_the_list_names_it() {
 fn ten_files_are_named_and_the_others_counted() {
     let files: Vec<String> = (10..22).map(|file| format!("tests/T{file}.php")).collect();
     let only_cargo = task(&["tests/**"], None, &["cargo test"]);
-    let blockers = not_run(&only_cargo, &files, &Functions::new());
+    let blockers = not_run(&only_cargo, &files, &BTreeMap::new());
     let [blocker] = &blockers[..] else {
         panic!("{blockers:?}")
     };
@@ -334,12 +334,11 @@ fn ten_files_are_named_and_the_others_counted() {
     );
 }
 
-/// Molly knows the Rust tests that have `#[test]`. Where the list asks for a file without one,
-/// nobody looked whether its tests ran.
+/// The list asks for a file, and no command said anything about a test in it.
 #[test]
-fn an_entry_without_a_rust_test_is_named() {
+fn an_entry_without_a_rust_test_that_ran_is_named() {
     let no_test =
-        |entry: &str| format!("required_tests_not_run: {entry} (no #[test] function in it)");
+        |entry: &str| format!("required_tests_not_run: {entry} (no command reported a test in it)");
     let check = |entries: &[&str]| {
         let commands = ["cargo test", PEST];
         left(
