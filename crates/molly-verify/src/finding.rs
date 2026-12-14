@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::cases::{Case, confirm_cases};
+use crate::ran::Ran;
 use crate::{Kind, Outcome, VerificationCommand};
 
 /// What one command's result says about the candidate.
@@ -28,6 +29,8 @@ pub(crate) enum Expected<'a> {
     Unreadable,
     /// The names of the tests. The output of `cargo test` says what became of each.
     Names(&'a [String]),
+    /// What became of the tests in each Rust file that has any, or why nobody knows it.
+    Files(Result<BTreeMap<String, Ran>, String>),
     /// The number of cases of each class, and the cases in the report of Pest or PHPUnit.
     Cases(&'a BTreeMap<String, usize>, Result<Vec<Case>, String>),
 }
@@ -85,6 +88,8 @@ fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
     let nothing_expected = match expected {
         Expected::Unreadable => false,
         Expected::Names(names) => names.is_empty(),
+        Expected::Files(Ok(files)) => files.is_empty(),
+        Expected::Files(Err(_)) => false,
         Expected::Cases(numbers, _) => numbers.is_empty(),
     };
     if nothing_expected {
@@ -106,8 +111,49 @@ fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
                 ))
             }
         }
+        Expected::Files(Err(reason)) => Finding::Review(format!(
+            "tests_unknown: {name} exited 0, and nobody knows which tests ran: {reason}"
+        )),
+        Expected::Files(Ok(files)) => confirm_files(name, files),
         Expected::Cases(numbers, report) => confirm_cases(name, &stdout, report, numbers),
     }
+}
+
+/// What the tests in these files say about the candidate. One that did not run is worse than one
+/// that nobody knows about.
+fn confirm_files(name: &str, files: &BTreeMap<String, Ran>) -> Finding {
+    let mut not_confirmed: Vec<String> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
+    for (file, ran) in files {
+        match ran {
+            Ran::Not(names) => {
+                for test_name in names {
+                    not_confirmed.push(test_name.clone());
+                }
+                if names.is_empty() {
+                    not_confirmed.push(file.clone());
+                }
+            }
+            Ran::Nowhere => not_confirmed.push(file.clone()),
+            Ran::Unknown(reason) => unknown.push(format!("{file} ({reason})")),
+            Ran::Passed(_) => {}
+        }
+    }
+    not_confirmed.sort();
+    not_confirmed.dedup();
+    if !not_confirmed.is_empty() {
+        return Finding::Blocked(format!(
+            "tests_not_confirmed: {name} exited 0 but did not report these protected tests as ok: {}",
+            not_confirmed.join(", ")
+        ));
+    }
+    if !unknown.is_empty() {
+        return Finding::Review(format!(
+            "tests_unknown: {name} exited 0, and nobody knows whether all protected tests ran: {}",
+            unknown.join(", ")
+        ));
+    }
+    Finding::Confirmed
 }
 
 /// The outcome of all commands with its blockers: the worst kind of finding decides. A PASS

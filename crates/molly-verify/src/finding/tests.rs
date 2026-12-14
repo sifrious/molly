@@ -41,8 +41,24 @@ fn ended(exit: Option<i64>, stdout_tail: &str) -> Value {
     json!({"exit_code": exit, "timed_out": false, "escaped_group": false, "stdout_tail": stdout_tail})
 }
 
-fn names() -> [String; 2] {
-    ["add_works".to_owned(), "sub_works".to_owned()]
+/// A file whose tests passed.
+fn all_passed() -> Expected<'static> {
+    Expected::Files(Ok(files(&[("tests/a.rs", passed_tests())])))
+}
+
+fn passed_tests() -> Ran {
+    Ran::Passed(names(&["add_works", "sub_works"]))
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+fn files(files: &[(&str, Ran)]) -> BTreeMap<String, Ran> {
+    files
+        .iter()
+        .map(|(file, ran)| ((*file).to_owned(), ran.clone()))
+        .collect()
 }
 
 /// The number of cases of each class.
@@ -70,12 +86,7 @@ const BOTH_OK: &str =
 fn a_command_that_never_ran_is_unavailable() {
     let record = json!({"exit_code": null, "timed_out": false, "error": "not found"});
     assert_eq!(
-        classify(
-            &command("cargo test"),
-            &record,
-            b"",
-            &Expected::Names(&names())
-        ),
+        classify(&command("cargo test"), &record, b"", &all_passed()),
         Finding::Unavailable("command_unavailable: cargo test (not found)".to_owned())
     );
 }
@@ -86,19 +97,14 @@ fn a_command_that_was_stopped_is_blocked() {
     record["timed_out"] = json!(true);
     record["escaped_group"] = json!(true);
     assert_eq!(
-        classify(
-            &command("cargo test"),
-            &record,
-            b"",
-            &Expected::Names(&names())
-        ),
+        classify(&command("cargo test"), &record, b"", &all_passed()),
         Finding::Blocked("timeout: cargo test".to_owned()),
         "the timeout is named first"
     );
     record["timed_out"] = json!(false);
     record["exit_code"] = json!(0);
     assert_eq!(
-        classify(&command("cargo test"), &record, BOTH_OK.as_bytes(), &Expected::Names(&names())),
+        classify(&command("cargo test"), &record, BOTH_OK.as_bytes(), &all_passed()),
         Finding::Blocked(
             "process_escaped_group: cargo test (output was still held open after the group was killed)"
                 .to_owned()
@@ -122,42 +128,83 @@ fn a_command_that_failed_is_blocked_and_names_the_failing_tests() {
         (ended(None, ""), "command_failed: cargo test (exit none)"),
     ] {
         assert_eq!(
-            classify(
-                &command("cargo test"),
-                &record,
-                b"",
-                &Expected::Names(&names())
-            ),
+            classify(&command("cargo test"), &record, b"", &all_passed()),
             Finding::Blocked(says.to_owned())
         );
     }
 }
 
+/// What `cargo test --offline` says when it exits 0 and these are the results of its tests.
+fn cargo_test(expected: Result<BTreeMap<String, Ran>, String>) -> Finding {
+    classify(
+        &command("cargo test --offline"),
+        &ended(Some(0), ""),
+        BOTH_OK.as_bytes(),
+        &Expected::Files(expected),
+    )
+}
+
 #[test]
-fn cargo_test_is_confirmed_only_by_every_protected_test() {
-    let run = |stdout: &str, names: &[String]| {
-        classify(
-            &command("cargo test --offline"),
-            &ended(Some(0), ""),
-            stdout.as_bytes(),
-            &Expected::Names(names),
-        )
-    };
-    assert_eq!(run(BOTH_OK, &names()), Finding::Confirmed);
+fn cargo_test_is_confirmed_when_the_tests_of_every_file_passed() {
+    let confirmed = files(&[("src/b.rs", passed_tests()), ("tests/a.rs", passed_tests())]);
+    assert_eq!(cargo_test(Ok(confirmed)), Finding::Confirmed);
     assert_eq!(
-        run("", &names()),
-        Finding::Blocked(
-            "tests_not_confirmed: cargo test --offline exited 0 but did not report these protected tests as ok: add_works, sub_works"
+        cargo_test(Ok(BTreeMap::new())),
+        Finding::Review("no_protected_tests_identified: cargo test --offline".to_owned())
+    );
+    assert_eq!(
+        cargo_test(Err("Cargo named no test program".to_owned())),
+        Finding::Review(
+            "tests_unknown: cargo test --offline exited 0, and nobody knows which tests ran: Cargo named no test program"
                 .to_owned()
         )
     );
+}
+
+/// Each name once and in the order of the alphabet. A file without a known name stands for its
+/// tests.
+#[test]
+fn tests_that_did_not_pass_are_named() {
+    let found = files(&[
+        ("src/a.rs", Ran::Not(names(&["sub_works", "m::late"]))),
+        ("src/b.rs", passed_tests()),
+        ("src/c.rs", Ran::Not(Vec::new())),
+        ("src/d.rs", Ran::Nowhere),
+        ("src/e.rs", Ran::Unknown("why".to_owned())),
+        ("tests/f.rs", Ran::Not(names(&["add_works", "sub_works"]))),
+    ]);
     assert_eq!(
-        run(BOTH_OK, &[]),
-        Finding::Review("no_protected_tests_identified: cargo test --offline".to_owned())
+        cargo_test(Ok(found)),
+        Finding::Blocked(
+            "tests_not_confirmed: cargo test --offline exited 0 but did not report these protected tests as ok: add_works, m::late, src/c.rs, src/d.rs, sub_works"
+                .to_owned()
+        )
     );
 }
 
-/// The names decide, and not the word `cargo` in the command.
+#[test]
+fn tests_that_nobody_knows_about_need_a_review() {
+    let found = files(&[
+        (
+            "src/a.rs",
+            Ran::Unknown("it is in no test program".to_owned()),
+        ),
+        ("src/b.rs", passed_tests()),
+        (
+            "tests/c.rs",
+            Ran::Unknown("no test program has x".to_owned()),
+        ),
+    ]);
+    assert_eq!(
+        cargo_test(Ok(found)),
+        Finding::Review(
+            "tests_unknown: cargo test --offline exited 0, and nobody knows whether all protected tests ran: src/a.rs (it is in no test program), tests/c.rs (no test program has x)"
+                .to_owned()
+        )
+    );
+}
+
+/// The caller decides who reads the output, and not the word `cargo` in the command.
 #[test]
 fn a_command_that_nobody_can_read_needs_a_review() {
     for text in [
@@ -265,8 +312,9 @@ fn gate(text: &str) -> VerificationCommand {
 fn a_gate_that_exits_0_never_confirms_a_test() {
     for text in ["cargo fmt --check", "cargo clippy -p test", "cargo test"] {
         for expected in [
-            Expected::Names(&names()),
-            Expected::Names(&[]),
+            all_passed(),
+            Expected::Files(Ok(BTreeMap::new())),
+            Expected::Files(Err("why".to_owned())),
             Expected::Cases(&classes(&[("A", 1)]), passed(&["A"])),
             Expected::Unreadable,
         ] {
@@ -299,10 +347,10 @@ fn a_gate_that_does_not_exit_0_says_the_same_as_a_test_command() {
         json!({"exit_code": null, "timed_out": false, "error": "not found"}),
     ] {
         let text = "cargo fmt --check";
-        let found = classify(&gate(text), &record, b"", &Expected::Names(&names()));
+        let found = classify(&gate(text), &record, b"", &all_passed());
         assert_eq!(
             found,
-            classify(&command(text), &record, b"", &Expected::Names(&names())),
+            classify(&command(text), &record, b"", &all_passed()),
             "{record}"
         );
         assert!(
