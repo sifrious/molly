@@ -46,7 +46,9 @@ use std::path::{Path, PathBuf};
 
 use durable::LeaseError;
 use journal::JournalWriteError;
-use molly_verify::{VerificationCommand, escapes, is_build_control, verification_problems};
+use molly_verify::{
+    VerificationCommand, escapes, is_build_control, uncovered, verification_problems,
+};
 use serde::Deserialize;
 
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
@@ -193,12 +195,26 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
 /// Why a run cannot work with a path of this task, if there is such a path. The verifier asks the
 /// same about a patch, but a run reads and writes the authorized file before that.
 fn path_problem(task: &Task) -> Option<String> {
-    for path in task.authorized_files.iter().chain(task.protected.iter()) {
+    for path in task
+        .authorized_files
+        .iter()
+        .chain(task.protected.iter())
+        .chain(task.required_tests.iter().flatten())
+    {
         if escapes(path) {
             return Some(format!(
-                "{path} is not inside the repository. A path in authorized_files or protected starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+                "{path} is not inside the repository. A path in authorized_files, protected or required_tests starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
             ));
         }
+    }
+    let required_tests = task.required_tests.as_deref().unwrap_or_default();
+    if let Some(entry) = uncovered(&task.protected, required_tests)
+        .into_iter()
+        .next()
+    {
+        return Some(format!(
+            "required_tests names {entry}, and no entry of protected covers it. A test that has to run must be protected, so that no patch can change it."
+        ));
     }
     for file in &task.authorized_files {
         if is_build_control(file) {
