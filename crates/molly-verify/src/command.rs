@@ -68,6 +68,15 @@ impl Scrubber {
     }
 }
 
+/// What a command gave.
+pub(crate) struct Output {
+    /// What the verdict says about it, with the end of its output.
+    pub record: Value,
+    /// The whole output, as it was printed.
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
 /// Kill every process in the group led by `pid`.
 pub(crate) fn kill_group(pid: u32) {
     let _ = Command::new("kill")
@@ -110,19 +119,22 @@ fn process(workspace: &Path, scratch: &Path, program: &str, home: Option<&Path>)
 }
 
 /// Run a command in `workspace`, with `added` between the program and the words of the task.
-/// What it needs besides the workspace is in `scratch`. Gives the record and the whole stdout.
+/// What it needs besides the workspace is in `scratch`.
 pub(crate) fn run_command(
     workspace: &Path,
     scratch: &Path,
     command: &VerificationCommand,
     added: &[String],
     scrub: &Scrubber,
-) -> (Value, Vec<u8>) {
+) -> Output {
+    let empty = |error: &str| Output {
+        record: json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": error}),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+
     let Some((program, args)) = command.cmd.split_first() else {
-        return (
-            json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": "empty command"}),
-            Vec::new(),
-        );
+        return empty("empty command");
     };
 
     let is_vendor = crate::runner::needs_vendor(&command.cmd);
@@ -134,12 +146,7 @@ pub(crate) fn run_command(
 
     let mut child = match builder.spawn() {
         Ok(child) => child,
-        Err(error) => {
-            return (
-                json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": error.to_string()}),
-                Vec::new(),
-            );
-        }
+        Err(error) => return empty(&error.to_string()),
     };
     let pid = child.id();
 
@@ -229,7 +236,11 @@ pub(crate) fn run_command(
         );
     }
 
-    (record, stdout)
+    Output {
+        record,
+        stdout,
+        stderr,
+    }
 }
 
 /// The end of an output, at most 4,000 bytes. The text has to be clean already: half of a

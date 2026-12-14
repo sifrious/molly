@@ -32,7 +32,7 @@ pub(crate) fn list_cases(
         timeout_s: command.timeout_s,
         kind: Kind::Test,
     };
-    let (record, _) = run_command(base, scratch, &run_cmd, &opts, scrub);
+    let record = run_command(base, scratch, &run_cmd, &opts, scrub).record;
 
     let reason = match classify(&run_cmd, &record, b"", &Expected::Unreadable) {
         Finding::Unavailable(why) | Finding::Blocked(why) => why,

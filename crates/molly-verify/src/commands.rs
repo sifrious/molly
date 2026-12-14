@@ -96,9 +96,9 @@ fn run_commands(
         } else {
             Vec::new()
         };
-        let (mut record, stdout) = run_command(workspace, request.scratch, command, &added, scrub);
+        let mut output = run_command(workspace, request.scratch, command, &added, scrub);
         if command.kind == Kind::Gate {
-            record["kind"] = json!("gate");
+            output.record["kind"] = json!("gate");
         }
         let expected = match runner {
             None => Expected::Unreadable,
@@ -110,8 +110,8 @@ fn run_commands(
                 }
             }
         };
-        findings.push(classify(command, &record, &stdout, &expected));
-        run.commands.push(record);
+        findings.push(classify(command, &output.record, &output.stdout, &expected));
+        run.commands.push(output.record);
     }
     findings
 }

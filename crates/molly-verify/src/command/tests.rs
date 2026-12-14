@@ -32,8 +32,11 @@ impl Place {
             kind: Kind::Test,
         };
         let scrub = Scrubber::new(&self.0, &self.workspace());
-        let (record, stdout) = run_command(&self.workspace(), &self.0, &command, added, &scrub);
-        (record, String::from_utf8(stdout).expect("a text"))
+        let output = run_command(&self.workspace(), &self.0, &command, added, &scrub);
+        (
+            output.record,
+            String::from_utf8(output.stdout).expect("a text"),
+        )
     }
 }
 
@@ -107,4 +110,31 @@ fn a_command_that_cannot_start_says_why() {
 
     let (record, _) = place.run(&[], &[]);
     assert_eq!(record["error"], "empty command");
+}
+
+/// The verdict keeps the end of both. What a program printed about its tests can be longer.
+#[test]
+fn the_whole_output_is_given_besides_its_end() {
+    let place = Place::new("command-output", "bin/tool");
+    let program =
+        "#!/bin/sh\necho first\nyes line | head -2000\necho first >&2\nyes word | head -2000 >&2\n";
+    std::fs::write(place.workspace().join("bin/tool"), program).expect("write the program");
+    let command = VerificationCommand {
+        cmd: vec!["bin/tool".to_owned()],
+        timeout_s: 60,
+        kind: Kind::Test,
+    };
+    let scrub = Scrubber::new(&place.0, &place.workspace());
+    let output = run_command(&place.workspace(), &place.0, &command, &[], &scrub);
+
+    assert_eq!(
+        output.stdout,
+        format!("first\n{}", "line\n".repeat(2000)).into_bytes()
+    );
+    assert_eq!(
+        output.stderr,
+        format!("first\n{}", "word\n".repeat(2000)).into_bytes()
+    );
+    assert_eq!(output.record["stdout_tail"], "line\n".repeat(800));
+    assert_eq!(output.record["stderr_tail"], "word\n".repeat(800));
 }
