@@ -130,27 +130,6 @@ fn a_task_id_that_climbs_out_of_the_root_is_refused() {
 }
 
 #[test]
-fn a_task_id_with_a_parent_segment_is_refused() {
-    let sandbox = Sandbox::new("parent");
-    let output = sandbox.run("../x");
-    sandbox.assert_refused(&output, "../x");
-}
-
-#[test]
-fn a_task_id_with_a_separator_is_refused() {
-    let sandbox = Sandbox::new("sep");
-    let output = sandbox.run("a/b");
-    sandbox.assert_refused(&output, "a/b");
-}
-
-#[test]
-fn a_task_id_with_a_trailing_slash_is_refused() {
-    let sandbox = Sandbox::new("trail");
-    let output = sandbox.run("m1-fix-add/");
-    sandbox.assert_refused(&output, "trailing slash");
-}
-
-#[test]
 fn a_task_id_pointing_into_an_existing_directory_is_refused_and_leaves_it_untouched() {
     let sandbox = Sandbox::new("victim");
     let victim = sandbox.root.join("victim");

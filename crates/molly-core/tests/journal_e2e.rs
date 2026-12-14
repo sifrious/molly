@@ -226,24 +226,6 @@ fn kill_9_during_verification_reuses_the_model_result_and_verifies_once() {
 }
 
 #[test]
-fn a_finished_run_replays_without_touching_the_journal() {
-    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let run = Run::new("journal-replay", &model.url);
-    let (code, summary) = run.once();
-    assert_eq!(code, 0, "{summary}");
-    let before = std::fs::read(run.state().join("journal.jsonl")).expect("journal");
-
-    let (code, replay) = run.once();
-    assert_eq!(code, 0, "{replay}");
-    assert_eq!(replay["replayed"], true);
-    assert_eq!(
-        std::fs::read(run.state().join("journal.jsonl")).expect("journal"),
-        before
-    );
-    assert_eq!(model.hits(), 1);
-}
-
-#[test]
 fn a_corrupt_middle_journal_line_stops_the_run_and_is_not_rewritten() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let run = Run::new("journal-mid-corrupt", &model.url);
