@@ -55,6 +55,36 @@ fn the_base_is_the_commit_that_the_task_names() {
     assert_eq!(workspace.trusted, process.found.dir.join("work/trusted-e1"));
 }
 
+/// The disk of the person has other lines, and a file that the commit does not have.
+#[test]
+fn a_reference_shows_the_lines_of_the_commit() {
+    let dir = Dir::new("setup-commit-reference");
+    let mut process = of_a_commit(&dir, "calc/.env", None);
+    let repo = dir.0.join("calc");
+    std::fs::write(repo.join("Cargo.toml"), "not\ncommitted\n").expect("write");
+    std::fs::write(repo.join("src/new.rs"), "new").expect("write");
+    let text = std::fs::read(&process.options.task).expect("task.json");
+    let mut task: Value = serde_json::from_slice(&text).expect("json");
+    let mut name = |references: Value| {
+        task["references"] = references;
+        std::fs::write(dir.0.join("commit.json"), task.to_string()).expect("write");
+    };
+    name(json!([{"path": "Cargo.toml", "lines": "1-2"}, {"path": "src/new.rs"}]));
+    let (plan, _) = prepared(&mut process).expect("prepared");
+
+    let committed = std::fs::read_to_string(testing::fixture().join("calc/Cargo.toml"));
+    let committed = committed.expect("Cargo.toml");
+    let lines: Vec<&str> = committed.split_inclusive('\n').take(2).collect();
+    assert_eq!(plan.pack[1].content, lines.concat());
+    let missing = json!({"path": "src/new.rs", "reason": "not in the frozen base"});
+    assert_eq!(plan.dropped, [missing]);
+
+    name(json!([{"path": ".env"}]));
+    let error = read_inputs(&process.options).expect_err("the commit has this file");
+    let error = error.to_string();
+    assert!(error.starts_with("references names .env. "), "{error}");
+}
+
 #[test]
 fn a_later_process_does_not_need_the_repository() {
     let dir = Dir::new("setup-commit-later");
