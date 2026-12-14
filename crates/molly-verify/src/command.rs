@@ -69,7 +69,7 @@ impl Scrubber {
 }
 
 /// Kill every process in the group led by `pid`.
-fn kill_group(pid: u32) {
+pub(crate) fn kill_group(pid: u32) {
     let _ = Command::new("kill")
         .arg("-KILL")
         .arg(format!("-{pid}"))
