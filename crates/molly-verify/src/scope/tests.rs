@@ -189,3 +189,78 @@ fn protected_files_that_git_cannot_list_are_not_unchanged() {
     assert_eq!(blockers.len(), 1);
     assert!(blockers[0].starts_with("ls_tree: "), "{blockers:?}");
 }
+
+/// Names that Git writes in quotes, and one with a space. In the second name the letter with the
+/// dots is two characters, as a commit from another computer can have it.
+const NAMES: [&str; 5] = [
+    "docs/gr\u{fc}n.md",
+    "docs/mu\u{308}de.md",
+    "docs/a b.md",
+    "docs/a\"b.md",
+    "docs/a\nb.md",
+];
+
+#[test]
+fn a_file_of_the_base_is_in_scope_whatever_its_name() {
+    let mut repository = Repository::new("names", &[("a.php", "a")]);
+    repository.base = repository.commit(&NAMES.map(|name| (name, "as it was")));
+    repository.task.authorized_files = vec!["a.php".to_owned()];
+    repository.request(|request| {
+        let workspace = Checkout::new(request, "workspace").expect("a workspace");
+        write(&workspace.path().join("a.php"), "b");
+        assert_eq!(
+            tree_scope(request, workspace.path()),
+            Ok(vec!["a.php".to_owned()])
+        );
+    });
+}
+
+#[test]
+fn a_file_that_the_base_does_not_have_is_refused_whatever_its_name() {
+    for name in NAMES {
+        let repository = Repository::new("stray", &[("a.php", "a")]);
+        repository.request(|request| {
+            let workspace = Checkout::new(request, "workspace").expect("a workspace");
+            write(&workspace.path().join(name), "new");
+            assert_eq!(
+                tree_scope(request, workspace.path()),
+                Err(vec![format!("unauthorized_path: {name}")])
+            );
+        });
+    }
+}
+
+/// Which paths a patch touches is nothing that this text can say. Git says it.
+#[test]
+fn the_text_of_a_patch_is_refused_for_a_mode_or_for_binary_content_alone() {
+    let plain =
+        "diff --git a/../a b.rs b/tests/c.rs\nold mode 100644\nnew mode 100755\nrename to d.rs\n";
+    assert!(refused_lines(plain.as_bytes()).is_empty());
+    assert!(refused_lines(b"hello").is_empty());
+
+    let refused = [
+        "index 1234567..89abcde 120000",
+        "GIT binary patch",
+        "Binary files a/x and b/x differ",
+        "Binary files a/y and b/y differ",
+        "new file mode 160000",
+    ];
+    assert_eq!(
+        refused_lines(format!("{plain}{}\n", refused.join("\n")).as_bytes()),
+        [
+            "mode_refused: symlink 120000 (index 1234567..89abcde 120000)",
+            "binary_patch",
+            "mode_refused: gitlink 160000 (new file mode 160000)",
+        ]
+    );
+}
+
+#[test]
+fn a_text_that_git_finds_no_patch_in_does_not_apply() {
+    let repository = Repository::new("no-patch", &[("a.php", "a")]);
+    let patch = repository.scratch().join("patch");
+    write(&patch, "hello\n");
+    let why = numstat_paths(&repository.path(), &patch.to_string_lossy()).expect_err("no patch");
+    assert_eq!(why.len(), 1);
+    assert!(why[0].starts_with("does_not_apply: error: "), "{why:?}");
+}

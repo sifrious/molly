@@ -9,7 +9,7 @@ use crate::{Request, Task, git, git_bytes};
 pub(crate) fn scope_violations(diff: &[u8], task: &Task) -> Result<Vec<String>, Vec<String>> {
     let text = String::from_utf8_lossy(diff);
     let mut touched: Vec<String> = Vec::new();
-    let mut blockers = Vec::new();
+    let mut blockers = refused_lines(diff);
 
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("diff --git ") {
@@ -23,10 +23,6 @@ pub(crate) fn scope_violations(diff: &[u8], task: &Task) -> Result<Vec<String>, 
                     touched.push(path.to_owned());
                 }
             }
-        } else if let Some(mode) = refused_mode_line(line) {
-            blockers.push(format!("mode_refused: {mode} ({line})"));
-        } else if line.starts_with("GIT binary patch") || line.starts_with("Binary files") {
-            blockers.push("binary_patch".to_owned());
         } else if let Some(path) = line
             .strip_prefix("rename to ")
             .or_else(|| line.strip_prefix("copy to "))
@@ -47,6 +43,24 @@ pub(crate) fn scope_violations(diff: &[u8], task: &Task) -> Result<Vec<String>, 
     } else {
         Err(blockers)
     }
+}
+
+/// The lines of a diff that ask for more than text in plain files: another mode, and binary
+/// content. Which paths it touches is a question for Git, see [`numstat_paths`].
+pub(crate) fn refused_lines(diff: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(diff);
+    let mut blockers = Vec::new();
+
+    for line in text.lines() {
+        if let Some(mode) = refused_mode_line(line) {
+            blockers.push(format!("mode_refused: {mode} ({line})"));
+        } else if line.starts_with("GIT binary patch") || line.starts_with("Binary files") {
+            blockers.push("binary_patch".to_owned());
+        }
+    }
+
+    blockers.dedup();
+    blockers
 }
 
 /// Why each path may not be written, if it may not.
@@ -161,7 +175,7 @@ pub fn parse_mode(value: &str) -> Option<u32> {
 /// Paths `git apply --numstat -z` says the patch touches. Binary changes are refused.
 pub(crate) fn numstat_paths(workspace: &Path, patch: &str) -> Result<Vec<String>, Vec<String>> {
     let output = git_bytes(workspace, &["apply", "--numstat", "-z", patch])
-        .map_err(|error| vec![format!("numstat: {error}")])?;
+        .map_err(|error| vec![format!("does_not_apply: {error}")])?;
     let mut paths = Vec::new();
     let mut blockers = Vec::new();
     let mut fields = output.split(|byte| *byte == 0).peekable();
@@ -252,10 +266,10 @@ pub(crate) fn tree_scope(
 
     let base_files: Vec<String> = git(
         request.repo,
-        &["ls-tree", "-r", "--name-only", request.frozen_base],
+        &["ls-tree", "-r", "-z", "--name-only", request.frozen_base],
     )
     .map_err(|error| vec![format!("ls_tree: {error}")])?
-    .lines()
+    .split_terminator('\0')
     .map(str::to_owned)
     .collect();
     walk(
