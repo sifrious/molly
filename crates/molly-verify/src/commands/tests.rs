@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use super::*;
@@ -8,7 +10,17 @@ use crate::testing::{PROGRAM, Repository, write};
 /// Every case passes.
 const RIGHT: &str = "outcome() { :; }\n";
 
+/// Every case of the class B is skipped, and the others pass.
+const B_SKIPPED: &str = "outcome() { [ \"$1\" != B ] || echo skipped; }\n";
+
 const PEST: &str = "vendor/bin/pest tests";
+
+/// A Rust test that is protected and in no test file.
+const GUARD: &str = "#[test]\nfn a_rust_test() {}\n";
+
+fn list(entries: &[&str]) -> Vec<String> {
+    entries.iter().map(|entry| (*entry).to_owned()).collect()
+}
 
 fn repository(label: &str, commands: &[&str]) -> Repository {
     let mut repository = Repository::new(
@@ -18,10 +30,10 @@ fn repository(label: &str, commands: &[&str]) -> Repository {
             ("src/code.sh", "outcome() { echo failure; }\n"),
             ("tests/ATest.php", "A one\nA two\n"),
             ("tests/BTest.php", "B one\n"),
-            ("tests/one.rs", "#[test]\nfn a_rust_test() {}\n"),
+            ("src/guard.rs", GUARD),
         ],
     );
-    repository.task.protected = vec!["tests/**".to_owned()];
+    repository.task.protected = list(&["tests/**", "src/guard.rs"]);
     for command in commands {
         repository.command(command);
         let gate = command.contains("--test ");
@@ -76,7 +88,11 @@ fn a_candidate_that_passes_every_protected_php_test_is_a_pass() {
         (verdict.outcome, verdict.blockers.len()),
         (Outcome::Pass, 0)
     );
-    let confirmed = json!({"commands": 1, "protected_tests_confirmed": ["A (2)", "B (1)"]});
+    let confirmed = json!({
+        "commands": 1,
+        "files": ["tests/ATest.php", "tests/BTest.php"],
+        "protected_tests_confirmed": ["A (2)", "B (1)"],
+    });
     assert_eq!(
         check(&verdict, "commands").expect("a check")["detail"],
         confirmed
@@ -103,7 +119,11 @@ fn a_class_that_two_programs_run_is_named_once() {
     let commands = [PEST, "vendor/bin/phpunit tests"];
     let verdict = verdict(&repository("commands-both", &commands), RIGHT);
 
-    let confirmed = json!({"commands": 2, "protected_tests_confirmed": ["A (2)", "B (1)"]});
+    let confirmed = json!({
+        "commands": 2,
+        "files": ["tests/ATest.php", "tests/BTest.php"],
+        "protected_tests_confirmed": ["A (2)", "B (1)"],
+    });
     assert_eq!(
         check(&verdict, "commands").expect("a check")["detail"],
         confirmed
@@ -241,7 +261,7 @@ fn protected_tests_that_git_cannot_list_stop_the_verification() {
 #[test]
 fn a_run_without_a_protected_php_test_needs_a_review() {
     let mut repository = repository("commands-unprotected", &[PEST]);
-    repository.task.protected = vec!["tests/one.rs".to_owned()];
+    repository.task.protected = list(&["src/guard.rs"]);
     assert_eq!(
         blocker(&repository, RIGHT),
         (
@@ -278,4 +298,123 @@ fn every_command_runs_also_after_one_that_failed() {
         names,
         ["vendor/bin/other", "bin/missing", "vendor/bin/pest"]
     );
+}
+
+/// `cargo test` confirms the Rust tests. A file is named only when one of its tests ran.
+#[test]
+fn the_files_of_the_confirmed_tests_are_named() {
+    let mut repository = repository("commands-files", &["cargo test", PEST]);
+    let mut tests = Tests {
+        files: list(&["src/none.rs", "tests/ATest.php", "tests/z.rs"]),
+        functions: BTreeMap::from([
+            ("tests/z.rs".to_owned(), list(&["b", "a"])),
+            ("src/guard.rs".to_owned(), list(&["a"])),
+        ]),
+        counts: Counts::from([(
+            "vendor/bin/pest".to_owned(),
+            BTreeMap::from([("A".to_owned(), 2)]),
+        )]),
+    };
+    assert_eq!(
+        confirmed(&repository.task, &tests),
+        json!({
+            "commands": 2,
+            "files": ["src/guard.rs", "tests/ATest.php", "tests/z.rs"],
+            "protected_tests_confirmed": ["A (2)", "a", "b"],
+        })
+    );
+    repository.task.verification.pop();
+    tests.counts.clear();
+    assert_eq!(
+        confirmed(&repository.task, &tests),
+        json!({
+            "commands": 1,
+            "files": ["src/guard.rs", "tests/z.rs"],
+            "protected_tests_confirmed": ["a", "b"],
+        })
+    );
+}
+
+/// The task protects both files and needs the tests of one.
+#[test]
+fn only_the_required_tests_have_to_pass() {
+    let mut repository = repository("commands-required", &[PEST]);
+    let (outcome, says) = blocker(&repository, B_SKIPPED);
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(says.starts_with("tests_not_passed: "), "{says}");
+
+    repository.task.required_tests = Some(list(&["tests/ATest.php"]));
+    let verdict = verdict(&repository, B_SKIPPED);
+    assert_eq!(
+        (verdict.outcome, verdict.blockers),
+        (Outcome::Pass, Vec::new())
+    );
+    let last = verdict.checks.last().expect("a check");
+    let confirmed = json!({
+        "commands": 1,
+        "files": ["tests/ATest.php"],
+        "protected_tests_confirmed": ["A (2)"],
+    });
+    assert_eq!(last["detail"], confirmed);
+}
+
+/// An empty list requires nothing, so nothing is confirmed.
+#[test]
+fn a_task_that_requires_no_test_needs_a_review() {
+    let mut repository = repository("commands-empty", &[PEST]);
+    repository.task.required_tests = Some(Vec::new());
+    assert_eq!(
+        blocker(&repository, RIGHT),
+        (
+            Outcome::ReviewRequired,
+            "no_protected_tests_identified: vendor/bin/pest tests".to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_required_test_that_the_base_does_not_have_stops_the_verification() {
+    let mut repository = repository("commands-missing", &[PEST]);
+    repository.task.required_tests = Some(list(&["tests/ATest.php", "tests/No.php"]));
+    let verdict = verdict(&repository, RIGHT);
+    let blocker = "required_test_missing: tests/No.php (not in the frozen base)";
+    assert_eq!(verdict.outcome, Outcome::NotRun);
+    assert_eq!(verdict.blockers, [blocker]);
+    assert_eq!(verdict.commands, Vec::<Value>::new());
+    assert_eq!(verdict.checks.len(), 1, "nothing was copied for it");
+    assert!(check(&verdict, "protected_tests").is_some());
+}
+
+/// Pest passes, and nobody has run the Rust test.
+#[test]
+fn a_protected_test_that_no_command_runs_needs_a_review() {
+    let mut repository = repository("commands-other-language", &[PEST]);
+    repository.base = repository.commit(&[("tests/one.rs", GUARD)]);
+    let not_run = "required_tests_not_run: tests/one.rs (no command runs the Rust tests)";
+    assert_eq!(
+        blocker(&repository, RIGHT),
+        (Outcome::ReviewRequired, not_run.to_owned())
+    );
+    assert!(
+        check(&verdict(&repository, RIGHT), "commands")
+            .is_some_and(|check| check["result"] == "REVIEW_REQUIRED")
+    );
+
+    // A candidate that is wrong is still wrong, and that is the one reason.
+    let (outcome, says) = blocker(&repository, B_SKIPPED);
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(says.starts_with("tests_not_passed: "), "{says}");
+
+    repository.task.required_tests = Some(list(&["tests/ATest.php"]));
+    assert_eq!(verdict(&repository, RIGHT).outcome, Outcome::Pass);
+}
+
+/// This program could have run it, so nobody says that no command did.
+#[test]
+fn a_command_that_nobody_can_read_is_the_only_reason_for_the_review() {
+    let mut repository = repository("commands-unread", &[PEST, "vendor/bin/other"]);
+    repository.base = repository.commit(&[("tests/one.rs", GUARD)]);
+    let (outcome, says) = blocker(&repository, RIGHT);
+    assert_eq!(outcome, Outcome::ReviewRequired);
+    assert!(says.starts_with("test_run_unconfirmed: "), "{says}");
 }
