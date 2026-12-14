@@ -99,6 +99,16 @@ impl Workspace {
     }
 }
 
+/// Who makes the commits of a run. Nothing here comes from the person who starts it.
+pub(crate) const MOLLY: [&str; 6] = [
+    "-c",
+    "user.name=molly",
+    "-c",
+    "user.email=molly@localhost",
+    "-c",
+    "commit.gpgsign=false",
+];
+
 /// Copy the fixture into a new repository and commit it. Returns the base revision. Says on
 /// stderr which files the copy left out. Copies nothing when it refuses the fixture.
 ///
@@ -118,18 +128,7 @@ pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
     let steps: [&[&str]; 3] = [
         &["init", "-q", "-b", "base"],
         &["add", "-A"],
-        &[
-            "-c",
-            "user.name=molly",
-            "-c",
-            "user.email=molly@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "fixture base",
-        ],
+        &[&MOLLY[..], &["commit", "-q", "-m", "fixture base"]].concat(),
     ];
 
     for step in steps {
@@ -232,7 +231,7 @@ fn is_repository(name: &OsStr) -> bool {
 }
 
 /// The line about the files that the copy left out, if there are any.
-fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
+pub(crate) fn left_out_line(mut files: Vec<PathBuf>) -> Option<String> {
     files.sort();
     if files.is_empty() {
         return None;
@@ -260,7 +259,7 @@ fn list(dir: &Path, inside: &Path) -> Result<Vec<PathBuf>, RunError> {
 
         if is_repository(&name) {
             return Err(RunError::Io(format!(
-                "repo has a .git entry: {}. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git.",
+                "repo has a .git entry: {}. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git. If repo is a repository of yours, you can also name a commit of it in revision. The run then works on that commit, without what is not committed yet.",
                 entry.path().display()
             )));
         }

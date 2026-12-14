@@ -414,7 +414,7 @@ fn a_git_entry_of_any_kind_refuses_the_repository() {
         assert_eq!(
             refused(&dir, &root),
             format!(
-                "repo has a .git entry: {}. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git.",
+                "repo has a .git entry: {}. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git. If repo is a repository of yours, you can also name a commit of it in revision. The run then works on that commit, without what is not committed yet.",
                 named.display()
             )
         );
