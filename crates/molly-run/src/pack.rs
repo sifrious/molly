@@ -30,16 +30,14 @@ pub fn retrieve(
     task: &Task,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
-    let files: Vec<(Reference, Result<String, String>)> = candidates(task, base)
+    let files = candidates(task, base)
         .into_iter()
         .map(|file| {
-            let text = if task.references.contains(&file)
-                && !base.iter().any(|known| known == &file.path)
-            {
+            let text = if task.references.contains(&file) && !base.contains(&file.path) {
                 Err("not in the frozen base".to_owned())
             } else {
                 content(repo, copy, &file.path)
-                    .map_err(|error| error.to_owned())
+                    .map_err(str::to_owned)
                     .and_then(|text| file.excerpt(text))
             };
             (file, text)
@@ -65,52 +63,26 @@ fn content(repo: &Path, copy: &Path, path: &str) -> Result<String, &'static str>
     }
 }
 
-/// The paths worth reading, in order: authorized files, then the references of the task as it
-/// lists them, then the protected test files of the base, then every other file below a
-/// `tests/` directory. A file of the base is left out when the same entry, the whole file, is in
-/// the list already, so a whole test that is a reference comes once at the place of the reference
-/// and a test of which only some lines are a reference still comes as a whole test too.
+/// What is worth reading, in order: authorized files, the references of the task, protected test
+/// files, then every other file below a `tests/` directory. The model gets a whole file once. A
+/// test of which only some lines are a reference still comes as a whole file too.
 fn candidates(task: &Task, base: &[String]) -> Vec<Reference> {
-    let mut paths: Vec<Reference> = task
-        .authorized_files
+    let whole = |path: &String| Reference {
+        path: path.clone(),
+        lines: None,
+    };
+    let mut files: Vec<Reference> = task.authorized_files.iter().map(whole).collect();
+    files.extend(task.references.iter().cloned());
+
+    let (protected_tests, rest): (Vec<Reference>, Vec<Reference>) = base
         .iter()
-        .map(|path| Reference {
-            path: path.clone(),
-            lines: None,
-        })
-        .collect();
+        .map(whole)
+        .filter(|file| !files.contains(file))
+        .partition(|file| is_protected_test(task, &file.path));
 
-    for reference in task.references.iter() {
-        paths.push(reference.clone());
-    }
-
-    let (protected_tests, rest): (Vec<&str>, Vec<&str>) = base
-        .iter()
-        .map(String::as_str)
-        .filter(|line| {
-            !paths
-                .iter()
-                .any(|known| known.path == *line && known.lines.is_none())
-        })
-        .partition(|path| is_protected_test(task, path));
-
-    for path in protected_tests {
-        paths.push(Reference {
-            path: path.to_owned(),
-            lines: None,
-        });
-    }
-
-    for path in rest {
-        if below_tests(path) {
-            paths.push(Reference {
-                path: path.to_owned(),
-                lines: None,
-            });
-        }
-    }
-
-    paths
+    files.extend(protected_tests);
+    files.extend(rest.into_iter().filter(|file| below_tests(&file.path)));
+    files
 }
 
 /// True when the path has a directory named `tests`.
@@ -167,37 +139,30 @@ pub(crate) fn choose(
     (pack, dropped)
 }
 
-/// What `dropped` says about a file that is missing or too large.
+/// What `dropped` says about a file that the model does not get.
 fn left_out(file: &Reference, reason: &str) -> Value {
-    let mut entry = serde_json::Map::new();
-    entry.insert("path".to_owned(), Value::String(file.path.clone()));
+    let mut entry = json!({"path": file.path});
     if let Some(lines) = file.lines {
-        entry.insert("lines".to_owned(), Value::String(lines.to_string()));
+        entry["lines"] = json!(lines.to_string());
     }
-    entry.insert("reason".to_owned(), Value::String(reason.to_owned()));
-    Value::Object(entry)
+    entry["reason"] = json!(reason);
+    entry
 }
 
 /// What `dropped` says about a file that does not fit. A run without one of its references cannot
 /// go on, so that entry also says how much was used before it.
 fn too_large(task: &Task, file: &Reference, tokens: usize, used: usize) -> Value {
     let mut entry = left_out(file, "over max_context_tokens");
-    if let Value::Object(map) = &mut entry {
-        map.insert("tokens".to_owned(), Value::from(tokens));
-        if task.references.contains(file) {
-            map.insert("used".to_owned(), Value::from(used));
-        }
+    entry["tokens"] = json!(tokens);
+    if task.references.contains(file) {
+        entry["used"] = json!(used);
     }
     entry
 }
 
 /// Why a file belongs in the pack, if at all.
 fn reason(task: &Task, file: &Reference, content: &str) -> Option<String> {
-    if task
-        .authorized_files
-        .iter()
-        .any(|known| known == &file.path)
-    {
+    if task.authorized_files.contains(&file.path) {
         return Some("authorized file: the only file the patch may change".to_owned());
     }
 
