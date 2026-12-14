@@ -158,6 +158,7 @@ fn hopeless(plan: &Plan) -> Vec<String> {
     if let Some(shown) = not_shown(plan) {
         blockers.push(shown);
     }
+    blockers.extend(references_not_shown(plan));
     blockers
 }
 
@@ -168,15 +169,44 @@ fn not_shown(plan: &Plan) -> Option<String> {
         .dropped
         .iter()
         .find(|entry| entry["path"].as_str() == Some(file.as_str()))?;
-    let reason = entry["reason"].as_str().unwrap_or("");
+    let reason = why(plan, entry);
+    Some(format!("authorized_file_not_shown: {file} ({reason})"))
+}
+
+/// Why the model does not get a file. With a size, the number is what the budget has to be so that
+/// the model gets it.
+fn why(plan: &Plan, entry: &Value) -> String {
+    let reason = entry["reason"].as_str().unwrap_or_default();
     let mut size = String::new();
     if let Some(tokens) = entry["tokens"].as_u64() {
+        let used = entry["used"].as_u64().unwrap_or_default();
         let budget = plan.inputs.workflow.retrieval.max_context_tokens;
-        size = format!(": {tokens} of {budget} tokens");
+        let total = used + tokens;
+        size = format!(": {total} of {budget} tokens");
     }
-    Some(format!(
-        "authorized_file_not_shown: {file} ({reason}{size})"
-    ))
+    format!("{reason}{size}")
+}
+
+/// The blockers for the references of the task that the model does not see: the base cannot give
+/// the text, or the text does not fit.
+fn references_not_shown(plan: &Plan) -> Vec<String> {
+    let mut blockers = Vec::new();
+    for reference in &plan.inputs.task.references {
+        let lines = reference.lines.map(|lines| lines.to_string());
+        let entry = plan.dropped.iter().find(|entry| {
+            entry["path"].as_str() == Some(reference.path.as_str())
+                && entry["lines"].as_str() == lines.as_deref()
+        });
+        let Some(entry) = entry else { continue };
+        let reason = why(plan, entry);
+        let blocker = if entry["tokens"].as_u64().is_some() {
+            format!("reference_not_shown: {reference} ({reason})")
+        } else {
+            format!("reference_missing: {reference} ({reason})")
+        };
+        blockers.push(blocker);
+    }
+    blockers
 }
 
 fn not_run(blockers: &[&str], diff: String) -> Action {

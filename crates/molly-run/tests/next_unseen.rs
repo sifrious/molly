@@ -176,3 +176,56 @@ fn a_test_that_is_missing_ends_the_run_before_the_model_is_loaded() {
     );
     assert_eq!(conclusion.diff, "");
 }
+
+/// The plan of the task with these three references, and what `dropped` says.
+fn with_references(dropped: &[Value]) -> Plan {
+    let mut plan = recorded::plan("passed", 1);
+    let references = json!([
+        {"path": "src/run.rs", "lines": "10-42"},
+        {"path": "src/a.rs"},
+        {"path": "tests/arith.rs", "lines": "1-2"},
+    ]);
+    plan.inputs.task.references = serde_json::from_value(references).expect("references");
+    plan.dropped = dropped.to_vec();
+    plan
+}
+
+/// The second file alone is smaller than the budget. The number is what the budget has to be.
+#[test]
+fn a_reference_that_is_not_shown_ends_the_run_before_the_model_is_loaded() {
+    let short = json!({"path": "src/run.rs", "lines": "10-42", "reason": "the file has 30 lines"});
+    let over = "over max_context_tokens";
+    let large = json!({"path": "src/a.rs", "reason": over, "tokens": 500, "used": 3800});
+    let range = json!({"path": "tests/arith.rs", "lines": "1-2", "reason": over, "tokens": 400, "used": 3800});
+    let short_says = "reference_missing: src/run.rs:10-42 (the file has 30 lines)";
+    let large_says = "reference_not_shown: src/a.rs (over max_context_tokens: 4300 of 4096 tokens)";
+    let range_says =
+        "reference_not_shown: tests/arith.rs:1-2 (over max_context_tokens: 4200 of 4096 tokens)";
+    for (entry, says) in [
+        (&short, short_says),
+        (&large, large_says),
+        (&range, range_says),
+    ] {
+        let plan = with_references(std::slice::from_ref(entry));
+        assert_eq!(next(&plan, &[], None), not_run(says));
+    }
+
+    let mut plan = with_references(&[too_large("src/lib.rs"), short, large, range]);
+    plan.missing_tests = vec![MISSING.to_owned()];
+    let Action::Conclude(conclusion) = next(&plan, &[], None) else {
+        panic!("the run goes on")
+    };
+    assert_eq!(
+        conclusion.verdict["blockers"],
+        json!([MISSING, TOO_LARGE, short_says, large_says, range_says])
+    );
+}
+
+/// The whole file is a test that is left out, as without the reference to some of its lines.
+#[test]
+fn a_file_that_is_not_shown_whole_is_no_reference_to_its_lines() {
+    for path in ["tests/arith.rs", "src/run.rs", "src/b.rs"] {
+        let plan = with_references(&[too_large(path)]);
+        assert_eq!(next(&plan, &[], None), Action::Warm, "{path}");
+    }
+}
