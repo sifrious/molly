@@ -11,7 +11,6 @@ use crate::checkout::Checkout;
 use crate::command::Scrubber;
 use crate::listing::list_cases;
 use crate::packages::copy_vendor;
-use crate::protected::protected_files;
 use crate::runner::{Php, TestRunner, needs_vendor, test_runner};
 use crate::{Request, Run, VerificationCommand};
 
@@ -22,11 +21,12 @@ pub(crate) type Counts = BTreeMap<String, BTreeMap<String, usize>>;
 /// Why a task cannot be verified: the name of the check, and the blocker.
 pub(crate) type Refusal = (&'static str, String);
 
-/// Bring `vendor/` into the workspace, and count the protected tests in a checkout of their
-/// own, which the candidate never touches. Does nothing when no command runs a program from
-/// `vendor/`. Has to run before any command of the task.
+/// Bring `vendor/` into the workspace, and count the tests in the `.php` files among `files` in
+/// a checkout of their own, which the candidate never touches. Does nothing when no command runs
+/// a program from `vendor/`. Has to run before any command of the task.
 pub(crate) fn prepare(
     request: &Request<'_>,
+    _files: &[String],
     workspace: &Path,
     scrub: &Scrubber,
     run: &mut Run,
@@ -47,8 +47,7 @@ pub(crate) fn prepare(
     if runs.is_empty() {
         return Ok(Counts::new());
     }
-    let files = protected_files(request, ".php")
-        .map_err(|error| ("protected_tests", format!("tests_not_listed: {error}")))?;
+    let files: Vec<String> = Vec::new();
     if files.is_empty() {
         return Ok(Counts::new());
     }

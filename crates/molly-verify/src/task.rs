@@ -28,6 +28,10 @@ pub struct VerificationCommand {
 pub struct Task {
     pub id: String,
     pub authorized_files: Vec<String>,
+    /// The files that a candidate must not change.
     pub protected: Vec<String>,
+    /// The protected files whose tests have to run. `None` stands for all of them.
+    #[serde(default)]
+    pub required_tests: Option<Vec<String>>,
     pub verification: Vec<VerificationCommand>,
 }

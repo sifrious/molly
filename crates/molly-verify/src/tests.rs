@@ -121,6 +121,7 @@ fn a_protected_file_that_is_not_as_it_was_at_the_base_is_named() {
         protected: ["changed", "gone", "kept", "link"]
             .map(str::to_owned)
             .to_vec(),
+        required_tests: None,
         verification: Vec::new(),
     };
     let request = Request {

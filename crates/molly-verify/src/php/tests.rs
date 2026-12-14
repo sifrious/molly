@@ -31,7 +31,6 @@ fn repository(label: &str, commands: &[&str], program: &str) -> Repository {
             ("tests/data.json", "{}"),
         ],
     );
-    repository.task.protected = vec!["tests/**".to_owned()];
     for command in commands {
         repository.command(command);
     }
@@ -44,9 +43,17 @@ fn repository(label: &str, commands: &[&str], program: &str) -> Repository {
     repository
 }
 
-/// What `prepare` gives, with the checks that it wrote into the verdict. The workspace is a
-/// checkout in which the candidate has changed the tests and added one.
+/// What `prepare` gives for all tests of the repository.
 fn prepared(repository: &Repository) -> (Result<Counts, Refusal>, Vec<Value>) {
+    let files = ["tests/ATest.php", "tests/Unit/BTest.php", "tests/arith.rs"];
+    prepared_for(repository, &files)
+}
+
+/// What `prepare` gives for the tests in these files, with the checks that it wrote into the
+/// verdict. The workspace is a checkout in which the candidate has changed the tests and added
+/// one.
+fn prepared_for(repository: &Repository, files: &[&str]) -> (Result<Counts, Refusal>, Vec<Value>) {
+    let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
     repository.request(|request| {
         let workspace = request.scratch.join("workspace");
         write(&workspace.join("tests/ATest.php"), "one two three four");
@@ -57,7 +64,7 @@ fn prepared(repository: &Repository) -> (Result<Counts, Refusal>, Vec<Value>) {
             uncertainty: Vec::new(),
         };
         let scrub = Scrubber::new(request.scratch, &workspace);
-        let counts = prepare(request, &workspace, &scrub, &mut run);
+        let counts = prepare(request, &files, &workspace, &scrub, &mut run);
         assert!(run.commands.is_empty(), "it is no command of the task");
         assert!(!request.scratch.join("base").exists(), "it is removed");
         (counts, run.checks)
@@ -171,15 +178,32 @@ fn a_gate_gets_the_packages_and_counts_nothing() {
 
 /// Without a path, Pest and PHPUnit would list every test of the repository.
 #[test]
-fn a_task_without_a_protected_php_file_counts_nothing() {
-    let mut repository = repository("php-unprotected", &["vendor/bin/pest tests"], LISTS);
-    repository.task.protected = vec!["tests/data.json".to_owned()];
+fn a_task_without_a_php_file_to_run_counts_nothing() {
+    let repository = repository("php-unprotected", &["vendor/bin/pest tests"], LISTS);
+    for files in [&[][..], &["tests/arith.rs"]] {
+        let (counts, checks) = prepared_for(&repository, files);
 
-    let (counts, checks) = prepared(&repository);
+        assert_eq!(counts, Ok(Counts::new()), "{files:?}");
+        assert_eq!(checks, [vendor_check()], "{files:?}");
+        assert_eq!(calls(&repository), [""; 0], "{files:?}");
+        std::fs::remove_dir_all(repository.scratch()).expect("remove the scratch directory");
+    }
+}
 
-    assert_eq!(counts, Ok(Counts::new()));
-    assert_eq!(checks, [vendor_check()]);
-    assert_eq!(calls(&repository), [""; 0]);
+/// The task can protect more tests than it wants to run.
+#[test]
+fn only_the_tests_in_the_given_files_are_counted() {
+    let repository = repository("php-one", &["vendor/bin/pest tests"], LISTS);
+
+    let (counts, _) = prepared_for(&repository, &["tests/Unit/BTest.php", "tests/arith.rs"]);
+
+    let cases = BTreeMap::from([("tests/Unit/BTest.php".to_owned(), 1)]);
+    let expected = Counts::from([("vendor/bin/pest".to_owned(), cases)]);
+    assert_eq!(counts, Ok(expected));
+    let [call] = &calls(&repository)[..] else {
+        panic!("one program is asked once")
+    };
+    assert!(call.ends_with(" tests/Unit/BTest.php"), "{call}");
 }
 
 #[test]
@@ -200,16 +224,17 @@ fn a_repository_without_vendor_is_told_to_install_it() {
 }
 
 #[test]
-fn protected_files_that_git_cannot_list_stop_the_verification() {
+fn a_base_that_git_cannot_check_out_stops_the_verification() {
     let mut repository = repository("php-no-base", &["vendor/bin/pest tests"], LISTS);
     repository.base = "0123456789012345678901234567890123456789".to_owned();
 
-    let (counts, _) = prepared(&repository);
+    let (counts, checks) = prepared(&repository);
 
     let (check, blocker) = counts.expect_err("no such base");
     assert_eq!(check, "protected_tests");
-    assert!(blocker.starts_with("tests_not_listed: "), "{blocker}");
-    assert_ne!(blocker, "tests_not_listed: ");
+    assert!(blocker.starts_with("workspace_unavailable: "), "{blocker}");
+    assert_ne!(blocker, "workspace_unavailable: ");
+    assert_eq!(checks, [vendor_check()]);
     assert_eq!(calls(&repository), [""; 0]);
 }
 

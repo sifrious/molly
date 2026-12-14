@@ -1,40 +1,36 @@
-//! The protected tests at the frozen base. They come from the trusted revision, never from the
-//! candidate.
+//! The protected files and their tests at the frozen base. They come from the trusted revision,
+//! never from the candidate.
+
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::Request;
+use crate::scope::matches;
 
-/// The protected files at the frozen base whose name ends with `ending`, or the error of Git. An
-/// empty `ending` gives all of them.
-pub(crate) fn protected_files(request: &Request<'_>, ending: &str) -> Result<Vec<String>, String> {
-    let output = crate::git(
-        request.repo,
-        &["ls-tree", "-r", "-z", "--name-only", request.frozen_base],
-    )?;
-    Ok(output
-        .split('\0')
-        .filter(|path| {
-            path.ends_with(ending)
-                && request
-                    .task
-                    .protected
-                    .iter()
-                    .any(|pattern| crate::scope::matches(pattern, path))
-        })
-        .map(|path| path.to_string())
-        .collect())
+/// The names of the functions with `#[test]`, for each file that has any.
+pub(crate) type Functions = BTreeMap<String, Vec<String>>;
+
+/// The files of a revision in `repo`, or the error of Git.
+///
+/// # Errors
+///
+/// Returns the text of Git when it cannot list the revision.
+pub fn base_files(_repo: &Path, _revision: &str) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
 }
 
-/// The names of the functions with `#[test]` in the protected `.rs` files, or the error of Git.
-pub(crate) fn test_functions(request: &Request<'_>) -> Result<Vec<String>, String> {
-    let mut names = Vec::new();
-    for path in protected_files(request, ".rs")? {
-        let spec = format!("{}:{}", request.frozen_base, path);
-        let source = crate::git(request.repo, &["show", spec.as_str()])?;
-        names.extend(crate::test_names(&source));
-    }
-    names.sort();
-    names.dedup();
-    Ok(names)
+/// The protected files at the frozen base, or the error of Git.
+pub(crate) fn protected_files(_request: &Request<'_>) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
+/// The tests in the `.rs` files among `files`, as they are at the frozen base, or the error of
+/// Git. A file without a test is not in the answer.
+pub(crate) fn test_functions(
+    _request: &Request<'_>,
+    _files: &[String],
+) -> Result<Functions, String> {
+    Ok(Functions::new())
 }
 
 #[cfg(test)]

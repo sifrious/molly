@@ -97,6 +97,7 @@ fn the_settings_of_rustfmt_and_clippy_are_refused_even_when_authorized() {
             id: "t".to_owned(),
             authorized_files: vec![path.to_owned()],
             protected: Vec::new(),
+            required_tests: None,
             verification: Vec::new(),
         };
         assert_eq!(
@@ -136,6 +137,7 @@ fn the_files_that_direct_the_php_tools_are_refused_even_when_authorized() {
             id: "t".to_owned(),
             authorized_files: vec![path.to_owned()],
             protected: Vec::new(),
+            required_tests: None,
             verification: Vec::new(),
         };
         assert_eq!(

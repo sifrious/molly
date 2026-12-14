@@ -128,6 +128,7 @@ impl Project {
                 id: "t".to_owned(),
                 authorized_files: text(&[CALC]),
                 protected: text(protected),
+                required_tests: None,
                 verification: commands
                     .iter()
                     .map(|(words, kind)| VerificationCommand {

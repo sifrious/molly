@@ -309,7 +309,7 @@ pub(crate) fn protected_changes(
     request: &Request<'_>,
     workspace: &Path,
 ) -> Result<usize, Vec<String>> {
-    let files = crate::protected::protected_files(request, "")
+    let files = crate::protected::protected_files(request)
         .map_err(|error| vec![format!("ls_tree: {error}")])?;
     let mut blockers = Vec::new();
 

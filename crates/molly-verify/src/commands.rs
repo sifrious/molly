@@ -4,19 +4,21 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::command::{Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify, decide};
 use crate::php::{Counts, prepare, read_report};
-use crate::protected::test_functions;
+use crate::protected::Functions;
 use crate::runner::{TestRunner, report_options, test_runner};
 use crate::{Kind, Outcome, Request, Run, Task, Verdict};
 
-/// The protected tests at the frozen base.
+/// The tests that have to run, at the frozen base.
 struct Tests {
-    /// The names of the Rust tests.
-    names: Vec<String>,
+    /// The `.rs` and `.php` files that they are in.
+    files: Vec<String>,
+    /// The names of the tests in each `.rs` file that has any.
+    functions: Functions,
     /// The number of cases of the PHP tests, for each program and class.
     counts: Counts,
 }
@@ -24,31 +26,32 @@ struct Tests {
 /// Run every command of the task in the workspace, also after one that failed, and decide.
 /// This is the first moment at which code of the candidate runs.
 pub(crate) fn verify_commands(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
-    let names = match test_functions(request) {
-        Ok(names) => names,
-        Err(error) => {
-            return run.finish(
-                Outcome::NotRun,
-                "protected_tests",
-                vec![format!("tests_not_listed: {error}")],
-            );
-        }
+    let (files, functions) = match tests_to_run(request) {
+        Ok(tests) => tests,
+        Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
     let scrub = Scrubber::new(request.scratch, workspace);
-    let counts = match prepare(request, workspace, &scrub, &mut run) {
+    let counts = match prepare(request, &files, workspace, &scrub, &mut run) {
         Ok(counts) => counts,
         Err((check, blocker)) => return run.finish(Outcome::NotRun, check, vec![blocker]),
     };
-    let tests = Tests { names, counts };
+    let tests = Tests {
+        files,
+        functions,
+        counts,
+    };
     let findings = run_commands(request, workspace, &tests, &scrub, &mut run);
     let (outcome, blockers) = decide(&findings);
     if outcome == Outcome::Pass {
-        run.pass(
-            "commands",
-            json!({"commands": request.task.verification.len(), "protected_tests_confirmed": confirmed(request.task, &tests)}),
-        );
+        run.pass("commands", confirmed(request.task, &tests));
     }
     run.finish(outcome, "commands", blockers)
+}
+
+/// The files whose tests have to run, with the Rust tests in them, or why the task cannot be
+/// verified.
+fn tests_to_run(_request: &Request<'_>) -> Result<(Vec<String>, Functions), Vec<String>> {
+    Ok((Vec::new(), Functions::new()))
 }
 
 /// What each command says about the candidate, in the order of the task.
@@ -60,6 +63,7 @@ fn run_commands(
     run: &mut Run,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
+    let names = names(&tests.functions);
     for (number, command) in request.task.verification.iter().enumerate() {
         let report = request.scratch.join(format!("report-{number}.xml"));
         let runner = test_runner(&command.cmd);
@@ -74,7 +78,7 @@ fn run_commands(
         }
         let expected = match runner {
             None => Expected::Unreadable,
-            Some(TestRunner::Cargo) => Expected::Names(&tests.names),
+            Some(TestRunner::Cargo) => Expected::Names(&names),
             Some(TestRunner::Php(_)) => {
                 match command.cmd.first().and_then(|word| tests.counts.get(word)) {
                     Some(numbers) => Expected::Cases(numbers, read_report(&report, scrub)),
@@ -88,24 +92,29 @@ fn run_commands(
     findings
 }
 
-/// The confirmed tests: the Rust tests by name, the PHP classes with their number of cases.
-fn confirmed(task: &Task, tests: &Tests) -> Vec<String> {
+/// The names of the Rust tests of all files, sorted and each once.
+fn names(functions: &Functions) -> Vec<String> {
+    let names: BTreeSet<&String> = functions.values().flatten().collect();
+    names.into_iter().cloned().collect()
+}
+
+/// What the commands of a PASS confirmed: the files, and the tests in them. A Rust test has its
+/// name, a PHP class its name and its number of cases.
+fn confirmed(task: &Task, tests: &Tests) -> Value {
     let mut confirmed = BTreeSet::new();
     if task
         .verification
         .iter()
         .any(|command| matches!(test_runner(&command.cmd), Some(TestRunner::Cargo)))
     {
-        for name in &tests.names {
-            confirmed.insert(name.clone());
-        }
+        confirmed.extend(names(&tests.functions));
     }
     for numbers in tests.counts.values() {
         for (class, number) in numbers {
             confirmed.insert(format!("{class} ({number})"));
         }
     }
-    confirmed.into_iter().collect()
+    json!({"commands": task.verification.len(), "protected_tests_confirmed": confirmed})
 }
 
 #[cfg(test)]

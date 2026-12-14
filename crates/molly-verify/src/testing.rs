@@ -53,6 +53,7 @@ impl Repository {
                 id: "t".to_owned(),
                 authorized_files: Vec::new(),
                 protected: Vec::new(),
+                required_tests: None,
                 verification: Vec::new(),
             },
         };

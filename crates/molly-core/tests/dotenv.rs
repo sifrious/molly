@@ -172,6 +172,7 @@ fn a_patch_that_makes_a_protected_dotenv_file_is_refused() {
         id: "t".to_owned(),
         authorized_files: vec![".env".to_owned()],
         protected: vec![".env".to_owned()],
+        required_tests: None,
         verification: Vec::new(),
     };
     let verdict = verify(&Request {
