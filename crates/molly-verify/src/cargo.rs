@@ -129,6 +129,7 @@ pub(crate) fn run_cargo_test(
     (output, programs_result)
 }
 
+/// What the listed programs did in this run. Cargo names the doc tests of each crate with `Doc-tests`.
 fn listed_programs(output: &Output, listed: &[Vec<String>]) -> Result<Vec<Program>, String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
