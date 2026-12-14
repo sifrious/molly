@@ -11,6 +11,13 @@ fn task() -> Task {
     serde_json::from_value(task).expect("task")
 }
 
+/// The task for another file.
+fn task_for(file: &str) -> Task {
+    let mut task = task();
+    task.authorized_files[0] = file.to_owned();
+    task
+}
+
 fn pack() -> Vec<PackItem> {
     [
         ("src/lib.rs", "pub fn parse() {}"),
@@ -76,4 +83,137 @@ fn the_protected_tests_that_are_not_shown_are_named_in_one_line() {
         repair.contains(&format!("</file>\n{line}{failure}")),
         "{repair}"
     );
+}
+
+/// The name of the file says which language the model is asked for.
+#[test]
+fn a_prompt_names_the_language_of_the_file() {
+    for (file, project, block) in [
+        ("src/lib.rs", "a small Rust crate", "```rust"),
+        ("src/Calc.php", "a PHP project", "```php"),
+        ("resources/a.blade.php", "a PHP project", "```php"),
+        ("docs/a.md", "a repository", "```"),
+        ("src/rs", "a repository", "```"),
+        ("src/a.rs.txt", "a repository", "```"),
+    ] {
+        let expected = WHOLE
+            .replace("a small Rust crate", project)
+            .replace("```rust", block)
+            .replace("src/lib.rs", file);
+        let mut pack = pack();
+        pack[0].path = file.to_owned();
+        let task = task_for(file);
+        assert_eq!(prompt(&task, &pack, &[], None), expected);
+        assert_eq!(
+            no_code_block(&task),
+            format!("Your reply had no {block} code block."),
+            "{file}"
+        );
+    }
+}
+
+/// Only the file that the model writes counts, not the ones that it is shown.
+#[test]
+fn the_other_files_of_a_task_do_not_name_the_language() {
+    let mut task = task_for("src/Calc.php");
+    task.authorized_files.push("src/lib.rs".to_owned());
+    let text = prompt(&task, &pack(), &[], None);
+    assert!(
+        text.starts_with("You are fixing a bug in a PHP project.\n"),
+        "{text}"
+    );
+    assert!(text.contains(" in a single ```php code block "), "{text}");
+}
+
+/// The ends of three replies from 13 December 2026. The code was right, and the compiler refused
+/// the last line.
+const RECORDED: [&str; 3] = [
+    "            directories.iter().any(|directory| workspace::left_out(directory, true))
+                || workspace::left_out(name, false)
+        }
+        None => false,
+    }
+}
+",
+    "            directories
+                .iter()
+                .copied()
+                .any(|directory| workspace::left_out(directory, true))
+                || workspace::left_out(*name, false)
+        }
+        None => false,
+    }
+}
+",
+    "            directories
+                .iter()
+                .any(|directory| workspace::left_out(*directory, true))
+                || workspace::left_out(*name, false)
+        }
+        None => false,
+    }
+}
+",
+];
+
+/// What is written to the authorized file for a reply with this code.
+fn written(code: &str) -> String {
+    let code = extract_code(&format!("```rust\n{code}```")).expect("code");
+    new_contents(&task(), &pack(), code)
+}
+
+/// The prompt puts an empty line and the mark behind each file.
+#[test]
+fn the_mark_that_the_prompt_puts_behind_a_file_is_no_code() {
+    for code in RECORDED {
+        assert_eq!(written(&format!("{code}\n</file>\n")), code);
+        assert_eq!(written(&format!("{code}</file>\n")), code);
+        assert_eq!(written(code), code);
+    }
+    let shown = prompt(&task(), &pack(), &[], None);
+    let (_, after) = shown
+        .split_once("<file path=\"src/lib.rs\">\n")
+        .expect("the file");
+    let (with_mark, _) = after.split_once("\n<file").expect("the next file");
+    assert_eq!(written(with_mark), "pub fn parse() {}\n");
+}
+
+/// Everything else is the model's own, also when it is wrong.
+#[test]
+fn nothing_but_the_mark_is_taken_off() {
+    for code in [
+        "fn a() {}\n\n",
+        "fn a() {}\n// </file>\n",
+        "fn a() {}\n </file>\n",
+        "fn a() {}</file>\n",
+        "fn a() {}\n</file>\nfn b() {}\n",
+        "fn a() {}\n</file>\n\n",
+        "</files>\n",
+        "<file path=\"src/lib.rs\">\nfn a() {}\n",
+    ] {
+        assert_eq!(written(code), code);
+    }
+    // One mark and one empty line at most.
+    assert_eq!(written("a\n\n\n</file>\n"), "a\n\n");
+    assert_eq!(written("a\n</file>\n</file>\n"), "a\n</file>\n");
+}
+
+/// A file can end with this line itself.
+#[test]
+fn a_file_that_ends_with_the_mark_keeps_it() {
+    let code = "<file>\n</file>\n";
+    for content in ["<file>\n</file>\n", "<file>\n</file>"] {
+        let mut pack = pack();
+        pack[0].content = content.to_owned();
+        assert_eq!(new_contents(&task(), &pack, code.to_owned()), code);
+    }
+    // Another file does not count, and neither does the line in the middle of this one.
+    let mut pack = pack();
+    pack[0].content = "</file>\nfn a() {}\n".to_owned();
+    pack[1].content = code.to_owned();
+    let without = "<file>\n";
+    assert_eq!(new_contents(&task(), &pack, code.to_owned()), without);
+    // A new file is not in the pack.
+    pack.remove(0);
+    assert_eq!(new_contents(&task(), &pack, code.to_owned()), without);
 }

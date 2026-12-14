@@ -8,9 +8,22 @@ use serde_json::Value;
 use crate::pack::unseen_tests;
 use crate::{PackItem, Task};
 
+/// What the prompt calls the repository, and the word behind the three backticks.
+fn language(task: &Task) -> (&'static str, &'static str) {
+    let target = &task.authorized_files[0];
+    if target.ends_with(".rs") {
+        ("a small Rust crate", "rust")
+    } else if target.ends_with(".php") {
+        ("a PHP project", "php")
+    } else {
+        ("a repository", "")
+    }
+}
+
 /// The feedback a repair gets when the reply held no code to verify.
-pub(crate) fn no_code_block(_task: &Task) -> String {
-    "Your reply had no ```rust code block.".to_owned()
+pub(crate) fn no_code_block(task: &Task) -> String {
+    let (_, block) = language(task);
+    format!("Your reply had no ```{block} code block.")
 }
 
 pub(crate) fn prompt(
@@ -19,9 +32,10 @@ pub(crate) fn prompt(
     dropped: &[Value],
     failure: Option<&str>,
 ) -> String {
+    let (project, block) = language(task);
     let target = &task.authorized_files[0];
     let mut text = format!(
-        "You are fixing a bug in a small Rust crate.\n\nTask: {}\n{}\n\nAcceptance:\n",
+        "You are fixing a bug in {project}.\n\nTask: {}\n{}\n\nAcceptance:\n",
         task.title, task.description
     );
 
@@ -44,7 +58,7 @@ pub(crate) fn prompt(
 
     let _ = write!(
         text,
-        "\nReply with the complete new contents of `{target}` in a single ```rust code block and nothing else. Do not change any other file.\n"
+        "\nReply with the complete new contents of `{target}` in a single ```{block} code block and nothing else. Do not change any other file.\n"
     );
 
     text
@@ -96,8 +110,24 @@ pub fn extract_code(reply: &str) -> Option<String> {
     None
 }
 
-/// The new contents of the file that the model was asked for.
-pub(crate) fn new_contents(_task: &Task, _pack: &[PackItem], code: String) -> String {
+/// The new contents of the file that the model was asked for. The prompt puts an empty line
+/// and the mark behind each file that it shows, and a model can copy both to the end of its
+/// code. A file that itself ends with the mark keeps it.
+pub(crate) fn new_contents(task: &Task, pack: &[PackItem], code: String) -> String {
+    let target = &task.authorized_files[0];
+    let file_ends_with_mark = pack
+        .iter()
+        .find(|item| item.path == *target)
+        .map_or(false, |item| item.content.lines().last() == Some("</file>"));
+    if file_ends_with_mark {
+        return code;
+    }
+    if let Some(rest) = code.strip_suffix("\n</file>\n") {
+        if rest.ends_with('\n') {
+            return rest.to_owned();
+        }
+        return format!("{rest}\n");
+    }
     code
 }
 
