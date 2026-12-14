@@ -6,13 +6,23 @@ use std::path::Path;
 use crate::Kind;
 use crate::VerificationCommand;
 use crate::cases::listed;
+use crate::classes::Found;
 use crate::command::{Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify};
 use crate::runner::{Php, list_options};
 use serde_json::Value;
 
-/// The number of cases of each class in `files`, as the program of `command` lists them in the
-/// checkout `base`. Or the blocker that says why there is no such list.
+/// What a program says about the tests in some files of the frozen base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Listing {
+    /// The number of cases of each class, with the names that the report of the program has.
+    pub numbers: BTreeMap<String, usize>,
+    /// What became of the test classes in the files, or why nobody knows.
+    pub found: Result<Found, String>,
+}
+
+/// What the program of `command` says about `files` in the checkout `base`. Or the blocker that
+/// says why there is no list.
 pub(crate) fn list_cases(
     base: &Path,
     scratch: &Path,
@@ -20,7 +30,7 @@ pub(crate) fn list_cases(
     program: Php,
     files: &[String],
     scrub: &Scrubber,
-) -> Result<BTreeMap<String, usize>, String> {
+) -> Result<Listing, String> {
     let word = command.cmd.first().map(|s| s.as_str()).unwrap_or("");
     let list_file = scratch.join(format!("{}.xml", word.replace('/', "-")));
     let opts = list_options(program, list_file.to_str().unwrap_or(""));
@@ -39,7 +49,12 @@ pub(crate) fn list_cases(
         _ => {
             let list = std::fs::read(&list_file).unwrap_or_default();
             match listed(&list, program) {
-                Ok(map) => return Ok(map),
+                Ok(numbers) => {
+                    return Ok(Listing {
+                        numbers,
+                        found: Err(String::new()),
+                    });
+                }
                 Err(error) => format!("its list cannot be used: {error}"),
             }
         }

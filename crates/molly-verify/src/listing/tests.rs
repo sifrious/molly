@@ -26,7 +26,7 @@ fn repository(label: &str) -> Repository {
     Repository::new(label, &[(FILES[0], "one two"), (FILES[1], "one")])
 }
 
-/// What `list_cases` gives for a command that runs `program`.
+/// The numbers that `list_cases` gives for a command that runs `program`.
 fn cases(
     repository: &Repository,
     program: Php,
@@ -41,7 +41,7 @@ fn cases(
     let (base, scratch) = (repository.path(), repository.scratch());
     let scrub = Scrubber::new(&scratch, &base);
     let files = FILES.map(str::to_owned);
-    list_cases(&base, &scratch, &command, program, &files, &scrub)
+    list_cases(&base, &scratch, &command, program, &files, &scrub).map(|listing| listing.numbers)
 }
 
 #[test]

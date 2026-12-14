@@ -93,9 +93,9 @@ fn count(
         if counts.contains_key(word) {
             continue;
         }
-        let cases = list_cases(base.path(), request.scratch, command, php, files, scrub)
+        let listing = list_cases(base.path(), request.scratch, command, php, files, scrub)
             .map_err(|error| ("protected_tests", error))?;
-        counts.insert(word.to_owned(), cases);
+        counts.insert(word.to_owned(), listing.numbers);
     }
     Ok(counts)
 }
