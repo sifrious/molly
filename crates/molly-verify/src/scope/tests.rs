@@ -1,3 +1,6 @@
+use std::fs::Permissions;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
+
 use super::*;
 use crate::checkout::Checkout;
 use crate::testing::{Repository, write};
@@ -180,17 +183,108 @@ fn a_protected_file_with_an_umlaut_in_its_name_is_compared_too() {
     });
 }
 
+/// A commit that no repository has.
+const NOWHERE: &str = "0123456789012345678901234567890123456789";
+
+/// The check stopped because Git gave `step` no answer, and it says so about nothing else.
+fn not_run<T: std::fmt::Debug>(result: Result<T, Stop>, step: &str) {
+    let stop = result.expect_err(step);
+    assert_eq!(stop.outcome, crate::Outcome::NotRun, "{stop:?}");
+    assert_eq!(stop.blockers.len(), 1, "{stop:?}");
+    let error = stop.blockers[0].strip_prefix(step).expect("the step");
+    assert!(error.len() > ": ".len(), "{stop:?}");
+}
+
+/// Nothing here is the fault of a candidate.
 #[test]
-fn protected_files_that_git_cannot_list_are_not_unchanged() {
-    let mut repository = Repository::new("no-base", &[("tests/a.php", "a")]);
+fn a_tree_that_git_says_nothing_about_gives_no_verdict() {
+    let repository = Repository::new("no-answer", &[("a.php", "a")]);
+    repository.request(|request| {
+        not_run(tree_scope(request, request.scratch), "git_add");
+
+        let workspace = Checkout::new(request, "workspace").expect("a workspace");
+        let other = Request {
+            frozen_base: NOWHERE,
+            ..request.clone()
+        };
+        not_run(tree_scope(&other, workspace.path()), "diff_raw");
+        let other = Request {
+            repo: request.scratch,
+            ..request.clone()
+        };
+        not_run(tree_scope(&other, workspace.path()), "ls_tree");
+
+        let closed = workspace.path().join("closed");
+        std::fs::create_dir(&closed).expect("a directory");
+        let mode = |mode| std::fs::set_permissions(&closed, Permissions::from_mode(mode));
+        mode(0o000).expect("nobody reads it");
+        let result = tree_scope(request, workspace.path());
+        mode(0o755).expect("it can be deleted");
+        assert_eq!(result, Err(Stop::not_run("tree_unreadable", "closed")));
+    });
+}
+
+#[test]
+fn protected_files_that_git_does_not_show_are_neither_changed_nor_unchanged() {
+    let files = [("tests/a.php", "a"), ("tests/b.php", "b")];
+    let mut repository = Repository::new("no-show", &files);
     repository.task.protected = vec!["tests/**".to_owned()];
-    repository.base = "0123456789012345678901234567890123456789".to_owned();
-    let blockers = repository
-        .request(|request| protected_changes(request, request.scratch))
-        .expect_err("no such base")
-        .blockers;
-    assert_eq!(blockers.len(), 1);
-    assert!(blockers[0].starts_with("ls_tree: "), "{blockers:?}");
+    repository.request(|request| {
+        let other = Request {
+            frozen_base: NOWHERE,
+            ..request.clone()
+        };
+        not_run(protected_changes(&other, request.scratch), "ls_tree");
+
+        let workspace = Checkout::new(request, "workspace").expect("a workspace");
+        let name = git(request.repo, &["rev-parse", "HEAD:tests/a.php"]).expect("a name");
+        let (directory, file) = name.trim().split_at(2);
+        let objects = request.repo.join(".git/objects");
+        std::fs::remove_file(objects.join(directory).join(file)).expect("the object");
+        not_run(protected_changes(request, workspace.path()), "show");
+
+        // What was found decides, and the rest of the answer stays away.
+        write(&workspace.path().join("tests/b.php"), "altered");
+        assert_eq!(
+            protected_changes(request, workspace.path()),
+            Err(Stop::fail(vec!["protected_changed: tests/b.php".into()]))
+        );
+    });
+}
+
+/// The candidate did not make it, so there is nothing to repair. The verifier does not follow a
+/// link, so it has no other answer either.
+#[test]
+fn a_link_of_the_base_gives_no_verdict_and_a_link_of_the_candidate_is_refused() {
+    let mut repository = Repository::new("links", &[("a.php", "a")]);
+    symlink("..", repository.path().join("up")).expect("a link");
+    repository.base = repository.commit(&[]);
+    let allowed = ["a.php", "up", "new"];
+    repository.task.authorized_files = allowed.map(str::to_owned).to_vec();
+
+    repository.request(|request| {
+        let workspace = Checkout::new(request, "workspace").expect("a workspace");
+        let at = |name: &str| workspace.path().join(name);
+        let scope = || tree_scope(request, workspace.path());
+        write(&at("a.php"), "b");
+        assert_eq!(scope(), Err(Stop::not_run("symlink_in_base", "up")));
+
+        symlink("..", at("new")).expect("a link");
+        let refused = |path: &str| {
+            let mode = format!("mode_refused: symlink 120000 {path}");
+            Err(Stop::fail(vec![mode, format!("symlink: {path}")]))
+        };
+        assert_eq!(scope(), refused("new"));
+        std::fs::remove_file(at("new")).expect("remove");
+
+        std::fs::remove_file(at("up")).expect("remove");
+        symlink("/etc", at("up")).expect("a link");
+        assert_eq!(scope(), refused("up"));
+
+        // The task may write this path, so the candidate may take the link away.
+        std::fs::remove_file(at("up")).expect("remove");
+        assert_eq!(scope(), Ok(vec!["a.php".to_owned(), "up".to_owned()]));
+    });
 }
 
 /// Names that Git writes in quotes, and one with a space. In the second name the letter with the
@@ -268,5 +362,30 @@ fn a_text_that_git_finds_no_patch_in_does_not_apply() {
     assert!(
         why.blockers[0].starts_with("does_not_apply: error: "),
         "{why:?}"
+    );
+}
+
+/// Git can be gone between two commands. Then nobody has looked at the patch.
+#[test]
+fn a_patch_does_not_apply_only_when_git_says_so() {
+    let no = GitError::Refused("error: patch failed: a.php:1".to_owned());
+    let why = vec!["does_not_apply: error: patch failed: a.php:1".to_owned()];
+    assert_eq!(does_not_apply(no), Stop::fail(why));
+    let gone = GitError::NoAnswer("No such file or directory".to_owned());
+    let why = Stop::not_run("git_apply", "No such file or directory");
+    assert_eq!(does_not_apply(gone), why);
+}
+
+/// The old name is in the tree that [`tree_scope`] looks at, not here.
+#[test]
+fn git_names_the_new_path_of_a_move_and_every_other_path() {
+    let repository = Repository::new("moves", &[("a.php", "a\n"), ("b.php", "b\n")]);
+    let patch = repository.scratch().join("patch");
+    let moved = "diff --git a/a.php b/d e.php\nsimilarity index 100%\nrename from a.php\nrename to d e.php\n";
+    let written = "diff --git a/b.php b/b.php\n--- a/b.php\n+++ b/b.php\n@@ -1 +1 @@\n-b\n+c\n";
+    write(&patch, &format!("{moved}{written}"));
+    assert_eq!(
+        numstat_paths(&repository.path(), &patch.to_string_lossy()),
+        Ok(vec!["d e.php".to_owned(), "b.php".to_owned()])
     );
 }

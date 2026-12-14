@@ -4,7 +4,7 @@
 use std::path::{Component, Path};
 
 use crate::git::GitError;
-use crate::outcome::Stop;
+use crate::outcome::{Outcome, Stop};
 use crate::protected::base_files;
 use crate::{Request, Task, git, git_bytes};
 
@@ -137,62 +137,62 @@ pub fn parse_mode(value: &str) -> Option<u32> {
 
 /// Why a patch gets no further when `git apply` ends with this error.
 pub(crate) fn does_not_apply(error: GitError) -> Stop {
-    Stop::fail(vec![format!("does_not_apply: {error}")])
+    match error {
+        GitError::Refused(text) => Stop::fail(vec![format!("does_not_apply: {text}")]),
+        GitError::NoAnswer(text) => Stop::not_run("git_apply", text),
+    }
 }
 
-/// Paths `git apply --numstat -z` says the patch touches. Binary changes are refused.
+/// The answer of a check. What the candidate must not do comes first, and then what nobody could
+/// find out.
+fn conclude<T>(value: T, refused: Vec<String>, unknown: Vec<String>) -> Result<T, Stop> {
+    if !refused.is_empty() {
+        Err(Stop::fail(refused))
+    } else if !unknown.is_empty() {
+        Err(Stop {
+            outcome: Outcome::NotRun,
+            blockers: unknown,
+        })
+    } else {
+        Ok(value)
+    }
+}
+
+/// Paths `git apply --numstat -z` says the patch touches. Of a move it names the new one alone.
+/// Binary changes are refused.
 pub(crate) fn numstat_paths(workspace: &Path, patch: &str) -> Result<Vec<String>, Stop> {
     let output =
         git_bytes(workspace, &["apply", "--numstat", "-z", patch]).map_err(does_not_apply)?;
     let mut paths = Vec::new();
-    let mut blockers = Vec::new();
-    let mut fields = output.split(|byte| *byte == 0).peekable();
+    let mut refused = Vec::new();
 
-    while let Some(record) = fields.next() {
-        if record.is_empty() {
-            continue;
-        }
-        let text = String::from_utf8_lossy(record).into_owned();
-        let mut parts = text.splitn(3, '\t');
+    for record in String::from_utf8_lossy(&output).split_terminator('\0') {
+        let mut parts = record.splitn(3, '\t');
         let added = parts.next().unwrap_or_default();
         let _deleted = parts.next();
         let path = parts.next().unwrap_or_default();
 
         if added == "-" {
-            blockers.push("binary_patch".to_owned());
+            refused.push("binary_patch".to_owned());
         }
 
-        if path.is_empty() {
-            // A rename or copy: the old and new paths follow as their own fields.
-            for _ in 0..2 {
-                if let Some(next) = fields.next() {
-                    paths.push(String::from_utf8_lossy(next).into_owned());
-                }
-            }
-        } else {
-            paths.push(path.to_owned());
-        }
+        paths.push(path.to_owned());
     }
 
     if paths.is_empty() {
-        blockers.push("no_paths_in_diff".to_owned());
+        refused.push("no_paths_in_diff".to_owned());
     }
 
-    if blockers.is_empty() {
-        Ok(paths)
-    } else {
-        Err(Stop::fail(blockers))
-    }
+    conclude(paths, refused, Vec::new())
 }
 
 /// The scope of the tree as it will run: every changed path and mode from git, and a walk
 /// that refuses symlinks, other non-regular files and files git does not report (ignored
 /// paths included).
 pub(crate) fn tree_scope(request: &Request<'_>, workspace: &Path) -> Result<Vec<String>, Stop> {
-    let mut blockers = Vec::new();
     git(workspace, &["add", "-A", "--force"])
-        .map_err(|error| Stop::fail(vec![format!("git_add: {error}")]))?;
-    let raw = git_bytes(
+        .map_err(|error| Stop::not_run("git_add", error))?;
+    let raw = git(
         workspace,
         &[
             "diff",
@@ -203,77 +203,103 @@ pub(crate) fn tree_scope(request: &Request<'_>, workspace: &Path) -> Result<Vec<
             request.frozen_base,
         ],
     )
-    .map_err(|error| Stop::fail(vec![format!("diff_raw: {error}")]))?;
+    .map_err(|error| Stop::not_run("diff_raw", error))?;
 
-    let mut changed = Vec::new();
-    let mut fields = raw.split(|byte| *byte == 0);
-    while let Some(meta) = fields.next() {
-        if meta.is_empty() {
-            continue;
-        }
-        let meta = String::from_utf8_lossy(meta).into_owned();
-        let Some(path) = fields.next() else { break };
-        let path = String::from_utf8_lossy(path).into_owned();
-        let new_mode = meta
-            .trim_start_matches(':')
-            .split(' ')
-            .nth(1)
-            .unwrap_or_default()
-            .to_owned();
+    let base_files = base_files(request.repo, request.frozen_base)
+        .map_err(|error| Stop::not_run("ls_tree", error))?;
 
-        match parse_mode(&new_mode) {
-            Some(0o100_644 | 0o100_755 | 0) => {}
-            Some(mode) => blockers.push(format!("mode_refused: {} {path}", describe_mode(mode))),
-            None => blockers.push(format!("mode_refused: {new_mode} {path}")),
-        }
-        changed.push(path);
-    }
-    blockers.extend(path_blockers(&changed, request.task));
+    let mut entries = Vec::new();
+    walk(workspace, workspace, &mut entries);
 
-    let files = base_files(request.repo, request.frozen_base)
-        .map_err(|error| Stop::fail(vec![format!("ls_tree: {error}")]))?;
-    walk(workspace, workspace, &files, request.task, &mut blockers);
-
-    blockers.dedup();
-    if blockers.is_empty() {
-        Ok(changed)
-    } else {
-        Err(Stop::fail(blockers))
-    }
+    judge_tree(request.task, &raw, &base_files, &entries)
 }
 
-fn walk(root: &Path, dir: &Path, base_files: &[String], task: &Task, blockers: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        blockers.push("tree_unreadable".to_owned());
+/// What there is in the workspace under a path.
+enum Entry {
+    File,
+    Link,
+    Other,
+    Unreadable,
+}
+
+/// The changed paths, when the tree has nothing in it that the candidate must not make. `raw` is
+/// what `git diff --raw -z` says: two fields for each path, the modes and the name.
+fn judge_tree(
+    task: &Task,
+    raw: &str,
+    base_files: &[String],
+    entries: &[(String, Entry)],
+) -> Result<Vec<String>, Stop> {
+    let mut changed = Vec::new();
+    let mut refused = Vec::new();
+    let mut unknown = Vec::new();
+
+    let mut fields = raw.split_terminator('\0');
+    while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
+        let new_mode = meta.trim_start_matches(':').split(' ').nth(1).unwrap_or_default();
+        match parse_mode(new_mode) {
+            Some(0o100_644 | 0o100_755 | 0) => {}
+            Some(mode) => refused.push(format!("mode_refused: {} {path}", describe_mode(mode))),
+            None => refused.push(format!("mode_refused: {new_mode} {path}")),
+        }
+        changed.push(path.to_owned());
+    }
+    refused.extend(path_blockers(&changed, task));
+
+    for (path, entry) in entries {
+        let in_base = base_files.contains(path);
+        match entry {
+            Entry::File if in_base || task.authorized_files.contains(path) => {}
+            Entry::File => refused.push(format!("unauthorized_path: {path}")),
+            Entry::Link if in_base && !changed.contains(path) => {
+                unknown.push(format!("symlink_in_base: {path}"));
+            }
+            Entry::Link => refused.push(format!("symlink: {path}")),
+            Entry::Other => refused.push(format!("non_regular_file: {path}")),
+            Entry::Unreadable => unknown.push(format!("tree_unreadable: {path}")),
+        }
+    }
+    refused.dedup();
+    conclude(changed, refused, unknown)
+}
+
+/// Every entry below `dir` that is no directory, with its path from `root`, and without the
+/// `.git` of the workspace.
+fn walk(root: &Path, dir: &Path, entries: &mut Vec<(String, Entry)>) {
+    let name = |path: &Path| {
+        path.strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .into_owned()
+    };
+
+    let Ok(listing) = std::fs::read_dir(dir) else {
+        entries.push((name(dir), Entry::Unreadable));
         return;
     };
 
-    for entry in entries.flatten() {
+    for entry in listing.flatten() {
         let path = entry.path();
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .into_owned();
+        let relative = name(&path);
 
-        if dir == root && relative == ".git" {
+        if path == root.join(".git") {
             continue;
         }
 
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            blockers.push(format!("tree_unreadable: {relative}"));
+            entries.push((relative, Entry::Unreadable));
             continue;
         };
         let kind = meta.file_type();
 
         if kind.is_symlink() {
-            blockers.push(format!("symlink: {relative}"));
+            entries.push((relative, Entry::Link));
         } else if kind.is_dir() {
-            walk(root, &path, base_files, task, blockers);
-        } else if !kind.is_file() {
-            blockers.push(format!("non_regular_file: {relative}"));
-        } else if !base_files.contains(&relative) && !task.authorized_files.contains(&relative) {
-            blockers.push(format!("unauthorized_path: {relative}"));
+            walk(root, &path, entries);
+        } else if kind.is_file() {
+            entries.push((relative, Entry::File));
+        } else {
+            entries.push((relative, Entry::Other));
         }
     }
 }
@@ -300,29 +326,29 @@ pub(crate) fn matches(pattern: &str, path: &str) -> bool {
 /// Every protected file at the base must be byte-identical after the diff is applied.
 pub(crate) fn protected_changes(request: &Request<'_>, workspace: &Path) -> Result<usize, Stop> {
     let files = crate::protected::protected_files(request)
-        .map_err(|error| Stop::fail(vec![format!("ls_tree: {error}")]))?;
-    let mut blockers = Vec::new();
+        .map_err(|error| Stop::not_run("ls_tree", error))?;
+    let mut refused = Vec::new();
+    let mut unknown = Vec::new();
 
     for path in &files {
-        let base = git_bytes(
+        match git_bytes(
             request.repo,
             &["show", &format!("{}:{path}", request.frozen_base)],
-        );
-        let current = std::fs::symlink_metadata(workspace.join(path))
-            .ok()
-            .filter(|meta| meta.file_type().is_file())
-            .and_then(|_| std::fs::read(workspace.join(path)).ok());
-
-        if !matches!((base, current), (Ok(base), Some(current)) if base == current) {
-            blockers.push(format!("protected_changed: {path}"));
+        ) {
+            Ok(base) => {
+                let current = std::fs::symlink_metadata(workspace.join(path))
+                    .ok()
+                    .filter(|meta| meta.file_type().is_file())
+                    .and_then(|_| std::fs::read(workspace.join(path)).ok());
+                if current != Some(base) {
+                    refused.push(format!("protected_changed: {path}"));
+                }
+            }
+            Err(error) => unknown.push(format!("show: {error}")),
         }
     }
 
-    if blockers.is_empty() {
-        Ok(files.len())
-    } else {
-        Err(Stop::fail(blockers))
-    }
+    conclude(files.len(), refused, unknown)
 }
 
 #[cfg(test)]
