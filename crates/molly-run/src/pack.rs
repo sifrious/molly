@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use molly_verify::{is_test_file, matches};
+use molly_verify::has_to_run;
 use serde_json::{Value, json};
 
 use crate::Task;
@@ -80,9 +80,9 @@ fn below_tests(path: &str) -> bool {
     path.starts_with("tests/") || path.contains("/tests/")
 }
 
-/// A protected test file: a test file that a `task.protected` pattern matches.
+/// A protected file whose tests have to run. The model sees these tests before all others.
 fn is_protected_test(task: &Task, path: &str) -> bool {
-    is_test_file(path) && task.protected.iter().any(|pattern| matches(pattern, path))
+    has_to_run(&task.protected, task.required_tests.as_deref(), path)
 }
 
 /// Choose which files fit in the token budget and why each was chosen.
