@@ -202,6 +202,8 @@ fn another_number_of_parts_cannot_be_told_apart() {
     assert_eq!(programs("", &two(), 0), None);
     assert_eq!(programs(&one, &two(), 0), None);
     assert_eq!(programs(&one.repeat(3), &two(), 0), None);
+    let none = printed(&[], 0);
+    assert_eq!(programs(&format!("{one}{one}{none}"), &two(), 0), None);
 }
 
 /// In edition 2024 Cargo can print two parts about the doc tests of one crate.
@@ -231,7 +233,13 @@ fn a_part_about_doc_tests_in_the_place_of_a_program_is_seen() {
     let test = printed(&[("x", "ok")], 0);
     let documents = printed(&[("src/lib.rs - add (line 4)", "ok")], 0);
     let none = printed(&[], 0);
+    let (ignored, left) = (
+        printed(&[("x", "ignored")], 0),
+        printed(&[("src/lib.rs - add (line 4)", "ignored")], 0),
+    );
     for (stdout, crates) in [
+        (format!("{test}{left}{documents}"), 1),
+        (format!("{test}{test}{ignored}"), 1),
         (format!("{test}{documents}"), 1),
         (format!("{test}{none}"), 1),
         (format!("{test}{documents}{documents}"), 1),
@@ -356,6 +364,11 @@ fn a_word_in_the_module_path_chooses_every_test_of_the_file() {
         "the root has no path"
     );
     assert_eq!(
+        said("src/lib.rs", &[""]),
+        unknown,
+        "an empty word leaves no test out"
+    );
+    assert_eq!(
         ran("src/a.rs", &programs, None),
         unknown,
         "nobody knows how the command chooses"
@@ -425,6 +438,7 @@ fn the_words_that_choose_tests_are_no_options_and_no_values() {
         ("cargo test --no-fail-fast --release adds", &["adds"]),
         ("cargo test -- --test-threads=2", &[]),
         ("cargo test adds -- --test-threads 2", &["adds"]),
+        ("cargo test -- --test-threads=2 adds", &["adds"]),
         (
             "cargo test -- --nocapture --no-capture --show-output adds",
             &["adds"],
