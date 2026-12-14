@@ -20,6 +20,7 @@ pub(crate) type Roots = BTreeMap<Vec<String>, Result<PathBuf, String>>;
 ///
 /// `-C` sends Cargo to another directory. `cargo metadata` refuses the option at the end of the
 /// question, so nobody knows the workspace then.
+///
 /// A short option with more in the same word goes to Cargo as it stands.
 fn manifest(cmd: &[String]) -> Vec<String> {
     let mut result = Vec::new();
@@ -133,7 +134,8 @@ pub(crate) fn run_cargo_test(
     (output, programs_result)
 }
 
-/// What the listed programs did in this run. Cargo names the doc tests of each crate with `Doc-tests`.
+/// What the listed programs did in this run. Cargo names the doc tests of each crate with
+/// `Doc-tests`.
 fn listed_programs(output: &Output, listed: &[Vec<String>]) -> Result<Vec<Program>, String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
