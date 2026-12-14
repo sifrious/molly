@@ -64,6 +64,12 @@ class Workdir(unittest.TestCase):
         self.git(repo, 'add', '.')
         self.git(repo, 'commit', '-q', '-m', message)
 
+    def install(self, repo, *more):
+        """Copy the check and the list of the push jobs from this repository into another one."""
+        for name in ('bin/molly-gate-checks', 'bin/molly_gate_reads.py', 'lefthook.yml', *more):
+            (repo / name).parent.mkdir(exist_ok=True)
+            shutil.copy(ROOT / name, repo / name)
+
 
 class RefsTest(Workdir):
     def test_refs_passes(self):
@@ -519,9 +525,7 @@ class PushTest(PushCase):
         super().setUp()
         self.repo_dir = self.repo()
         self.git(self.repo_dir, 'checkout', '-q', 'main')
-        for name in ('bin/molly-gate-checks', 'lefthook.yml', '.githooks/pre-push'):
-            (self.repo_dir / name).parent.mkdir(exist_ok=True)
-            shutil.copy(ROOT / name, self.repo_dir / name)
+        self.install(self.repo_dir, '.githooks/pre-push')
         self.commit(self.repo_dir, {})
         self.remote = self.tmp / 'remote.git'
         self.git(self.repo_dir, 'init', '-q', '--bare', str(self.remote))
@@ -574,9 +578,7 @@ class NoLeakTest(Workdir):
         super().setUp()
         self.repo_dir = self.repo()
         self.git(self.repo_dir, 'update-ref', 'refs/remotes/origin/main', 'main')
-        (self.repo_dir / 'bin').mkdir()
-        shutil.copy(SCRIPT, self.repo_dir / 'bin' / 'molly-gate-checks')
-        shutil.copy(ROOT / 'lefthook.yml', self.repo_dir / 'lefthook.yml')
+        self.install(self.repo_dir)
 
     def outputs(self):
         """Both ways of running the codename check, as (label, completed process)."""
@@ -869,9 +871,7 @@ class PageBuildTest(Workdir):
 
     def test_the_push_job_refuses_a_stale_build(self):
         self.git(self.repo_dir, 'update-ref', 'refs/remotes/origin/main', 'main')
-        (self.repo_dir / 'bin').mkdir()
-        shutil.copy(SCRIPT, self.repo_dir / 'bin/molly-gate-checks')
-        shutil.copy(ROOT / 'lefthook.yml', self.repo_dir / 'lefthook.yml')
+        self.install(self.repo_dir)
         self.commit(self.repo_dir, self.pages('two'))
         job = ['lefthook', 'run', 'pre-push', '--force', '--no-auto-install', '--job', 'built page files']
         result = subprocess.run(job, capture_output=True, text=True, cwd=self.repo_dir, env=self.env())
