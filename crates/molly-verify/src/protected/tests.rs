@@ -75,3 +75,25 @@ fn a_base_that_is_not_there_is_an_error() {
         }
     });
 }
+
+/// Without the error the tests of this file would be missing from the list, and nobody would
+/// notice that they did not run.
+#[test]
+fn a_protected_file_that_git_cannot_read_is_an_error() {
+    let mut repository = Repository::new(
+        "protected-unreadable",
+        &[
+            ("tests/one.rs", TWO),
+            ("tests/two.rs", "#[test]\nfn c() {}\n"),
+        ],
+    );
+    protect(&mut repository, &["tests/**"]);
+    let name = crate::git(&repository.path(), &["rev-parse", "HEAD:tests/two.rs"]);
+    let name = name.expect("the name of the object");
+    let (directory, file) = name.trim().split_at(2);
+    let object = format!(".git/objects/{directory}/{file}");
+    std::fs::remove_file(repository.path().join(object)).expect("remove the object");
+
+    let error = repository.request(test_functions).expect_err("no content");
+    assert_ne!(error, "");
+}
