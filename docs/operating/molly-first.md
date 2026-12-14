@@ -9,8 +9,8 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Area | Today |
 | --- | --- |
 | Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
-| Task format | JSON: `id`, `title`, `description`, `repo` (a directory relative to the task file), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)) and `references` ([code that the model has to look at](#code-that-the-model-has-to-look-at)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
-| Target repository | A plain directory without a `.git` entry. The loop copies it, runs `git init`, and commits it as the frozen base. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. It refuses a clone and a linked worktree ([how to make a copy of one](#2-export-a-clean-copy-of-the-repository)). |
+| Task format | JSON: `id`, `title`, `description`, `repo` (a directory, relative to the task file), optionally `revision` ([a commit of that repository](#a-commit-of-your-repository)), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)) and `references` ([code that the model has to look at](#code-that-the-model-has-to-look-at)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
+| Target repository | A commit of a Git repository on this computer, or a plain directory without a `.git` entry ([how to choose](#2-say-what-the-run-works-on)). The loop makes a repository of its own with these files as one commit, the frozen base, and only reads yours. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. Without a `revision` it refuses a clone and a linked worktree. |
 | Git | 2.29 or later. With an older one every verdict is `NOT_RUN`, with `workspace_unavailable` ([why](../rust/verifier-isolation.md)). |
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
@@ -18,10 +18,10 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Context | The authorized file, then the `references` of the task, then the tests that have to run, then the other files below a `tests/` directory, at any depth, that mention a task symbol. Each of these goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed per test: every `#[test]` that has to run must be reported `ok` exactly once. `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). `vendor/bin/pest` and `vendor/bin/phpunit` with paths are confirmed by class: the report must have every test that the PHP files have in the frozen base, and each must have passed ([tests with Pest and PHPUnit](../rust/verifier-isolation.md#tests-with-pest-and-phpunit)). `vendor/bin/pint --test` can be a gate. Any other command (`composer test`, `php artisan test`, Pest with an option) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | A repository with a `.git` entry at any depth, a path in `authorized_files`, `protected`, `required_tests` or `references` that is not inside the repository, an entry of `references` with a wrong range or that shows the model what it sees anyway, an entry of `required_tests` that `protected` does not cover or that selects a test below a `target` directory, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, a `.env` or a file below a `target` directory in `references`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Refusals | A `revision` that is no full id of a commit, or one in a task that runs a program from `vendor/bin/`, a commit that the repository does not have or that has a link or a submodule, a directory with a `.git` entry at any depth, a path in `authorized_files`, `protected`, `required_tests` or `references` that is not inside the repository, an entry of `references` with a wrong range or that shows the model what it sees anyway, an entry of `required_tests` that `protected` does not cover or that selects a test below a `target` directory, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, a `.env` or a file below a `target` directory in `references`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
-| Not yet | PHP tests that start in another way than `vendor/bin/pest` or `vendor/bin/phpunit`, cancellation and rollback, real-repository intake, graph retrieval, OS sandboxing (MME-7375). |
+| Not yet | PHP tests that start in another way than `vendor/bin/pest` or `vendor/bin/phpunit`, cancellation and rollback, graph retrieval, OS sandboxing (MME-7375). |
 
 ## When to use the loop
 
@@ -40,7 +40,40 @@ Typical fits: a validation rule, a refusal, a parser edge case, a bug with a fai
 
 Add the test to the crate's test file in a fresh worktree of `origin/main`. Run it and confirm it fails for the right reason. That test is the contract. The model never sees a passing version of it, and the verifier refuses any change to it.
 
-### 2. Export a clean copy of the repository
+### 2. Say what the run works on
+
+Name a commit of your repository. When that does not work, for example for a task with PHP commands, export a clean copy.
+
+#### A commit of your repository
+
+Put the path of the repository in `repo`, and the full id of a commit in `revision`:
+
+```json
+"repo": "/path/to/molly",
+"revision": "55d21f85b55303fe9669c8dc57f9ca03cca7f839"
+```
+
+`git rev-parse HEAD` prints the id. The test from step 1 has to be in that commit, so commit it on a branch of your own first. The run does not see what you have not committed.
+
+The run only reads your repository. It copies that one commit, and works in a repository of its own. A clone, a bare repository and a linked worktree will do, and so will a commit that no branch has any more. `repo` has to be the top of the repository. It is always a path, so an address such as `https://…` is not there. Once the base is frozen, a run does not look at your repository any more, also when another process continues it.
+
+The base has every file as the commit has it, also one that `.gitignore` names. Only the `.env` files, the directories named `target` and the links in the `vendor/` at the root are missing, as in a copy of a directory. When nothing is left out, the base has the same tree as your commit. `verdict.json` names your commit in `source_revision`. `frozen_base` is the commit of the run.
+
+A task is refused before anything starts, with exit code 1, when `revision` is a branch, a tag or a short id:
+
+```text
+revision is main. Give the full id of a commit, 40 or 64 characters of 0-9 and a-f, because a name can mean another commit tomorrow. This prints the id: git rev-parse 'main^{commit}'
+```
+
+These are refused before the model is asked, with exit code 1 too. Give the task a clean copy then:
+
+* A task that runs a program from `vendor/bin/`. A commit does not have the packages that Composer installs.
+* A commit with a link or a submodule. The message has the path.
+* A commit with a file that your disk cannot hold as it is. On a Mac these are two names that differ only in the case of letters. A file with Windows line ends that `.gitattributes` calls `text` is another case. The message has the path.
+
+On the way, the whole commit is in a directory `molly-revision-…` in the temp directory, with any `.env` that somebody committed. Only you can read it, and it goes away when the base is frozen. If you kill a run in that moment, remove the directory yourself.
+
+#### A clean copy
 
 The loop copies its `repo` directory into a new Git repository and commits there, so give it a directory without a `.git` entry.
 
@@ -54,10 +87,14 @@ A task with PHP commands needs the packages, so copy `vendor/` too: leave out `-
 `molly-core` looks at every name before it copies the first file. When it finds an entry named `.git`, as a directory, a file or a link, at any depth and in any case of letters, it copies nothing and the run ends with exit code 1:
 
 ```text
-repo has a .git entry: /pilot/task/repo/.git. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git.
+repo has a .git entry: /pilot/task/repo/.git. A run commits in its copy of the repository, so the copy must not lead to a real one. Give the task a copy without it, for example made with rsync -a --exclude .git. If repo is a repository of yours, you can also name a commit of it in revision. The run then works on that commit, without what is not committed yet.
 ```
 
-In a linked worktree, `.git` is a file that leads to the real repository. Earlier versions copied it, and the run then made its commits on the branch of the worktree. They also took a normal clone, and worked in a copy of its whole history. If a task of yours names a clone, run the command above and name the copy.
+In a linked worktree, `.git` is a file that leads to the real repository. Earlier versions copied it, and the run then made its commits on the branch of the worktree. They also took a normal clone, and worked in a copy of its whole history. If a task of yours names a clone, add a `revision`, or run the command above and name the copy.
+
+Do not use `git archive` for this repository: `export-ignore` attributes drop `crates/`, `docs/` and the Cargo files.
+
+#### What holds for both
 
 You can start a run from a Git hook. Git tells a hook which repository it works on in variables such as `GIT_DIR` and `GIT_INDEX_FILE`. `molly-core` starts Git without the variables that begin with `GIT_`, so a run does not touch the repository of the hook. Only `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` stay.
 
@@ -70,8 +107,6 @@ repo.warn: left out .env, tests/.env. A run works without the .env files of its 
 ```
 
 If a check needs settings, put made-up values in a file with another name, such as `.env.testing`.
-
-Do not use `git archive` for this repository: `export-ignore` attributes drop `crates/`, `docs/` and the Cargo files.
 
 ### 3. Write the task
 
@@ -223,7 +258,7 @@ authorized_file_not_shown: src/parser.rs (left out by .gitignore)
 
 For the first one, raise `max_context_tokens` in your copy of the workflow, or split the file. The shipped workflow has 4,096 tokens, and 68 of the 1,017 `.rs` and `.php` files of this repository are larger than that. Earlier versions asked the model all the same, and a run could end in `PASS` with a patch that removed everything the tests did not cover.
 
-The last one is a file that your copy has and that its `.gitignore` names. Git does not commit it, so it is not in the frozen base. Remove the line from `.gitignore` in your copy.
+The last one is a file that your copy has and that its `.gitignore` names. Git does not commit it, so it is not in the frozen base. Remove the line from `.gitignore` in your copy. A task with a `revision` does not have this problem, because every file of the commit is in the base.
 
 An authorized file that does not exist yet is an empty file in the prompt. The patch creates it, with its directory. `.gitignore` does not matter for a new file.
 
@@ -284,6 +319,7 @@ Keep these limits in mind:
 
 For every run, `PASS` or not:
 
+* the commit that the run worked on, `source_revision` in `verdict.json`, or where the clean copy came from;
 * run id, verdict, attempts and failed attempts, model, prompt and completion tokens, wall time;
 * the evidence path relative to the repository, and the `bundle.sha256` result;
 * the verdict's blockers, if any, and what you changed in the task before running again;
