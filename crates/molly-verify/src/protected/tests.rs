@@ -16,9 +16,9 @@ fn names(files: &[&str]) -> Vec<String> {
 #[test]
 fn every_name_of_the_base_is_given_as_it_is() {
     let files = [
+        "a\ttab.rs",
         "a \"quote\".rs",
         "a space.rs",
-        "a\ttab.rs",
         "deep/er/f.rs",
         "two\nlines.rs",
         "\u{fc}mlaut.rs",
