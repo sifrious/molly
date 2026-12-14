@@ -67,20 +67,22 @@ pub fn required(
         .cloned()
         .collect();
     let mut blockers: Vec<String> = Vec::new();
-    for entry in uncovered(protected, entries) {
+    let not_protected = uncovered(protected, entries);
+    for entry in &not_protected {
         blockers.push(format!("required_test_not_protected: {entry}"));
     }
     for entry in entries {
-        if protected.iter().any(|pattern| matches(pattern, entry)) {
-            if !base.iter().any(|path| matches(entry, path)) {
-                blockers.push(format!(
-                    "required_test_missing: {entry} (not in the frozen base)"
-                ));
-            } else if !files.iter().any(|file| matches(entry, file)) {
-                blockers.push(format!(
-                    "required_test_missing: {entry} (no .rs or .php file)"
-                ));
-            }
+        if not_protected.contains(&entry.as_str()) {
+            continue;
+        }
+        if !base.iter().any(|path| matches(entry, path)) {
+            blockers.push(format!(
+                "required_test_missing: {entry} (not in the frozen base)"
+            ));
+        } else if !files.iter().any(|file| matches(entry, file)) {
+            blockers.push(format!(
+                "required_test_missing: {entry} (no .rs or .php file)"
+            ));
         }
     }
     for path in protected {
@@ -96,14 +98,61 @@ pub fn required(
 
 /// Whether a command of the task runs the tests in files with this ending and says what became
 /// of each.
-pub(crate) fn runs(_task: &Task, _ending: &str) -> bool {
-    false
+pub(crate) fn runs(task: &Task, ending: &str) -> bool {
+    match ending {
+        ".rs" => task
+            .verification
+            .iter()
+            .any(|command| matches!(test_runner(&command.cmd), Some(TestRunner::Cargo))),
+        ".php" => task
+            .verification
+            .iter()
+            .any(|command| matches!(test_runner(&command.cmd), Some(TestRunner::Php(_)))),
+        _ => false,
+    }
 }
 
 /// The tests that have to run and that nothing ran, as blockers, for a task whose commands all
 /// passed. `files` are those of [`required`], and `functions` has the Rust tests in them.
-pub(crate) fn not_run(_task: &Task, _files: &[String], _functions: &Functions) -> Vec<String> {
-    Vec::new()
+pub(crate) fn not_run(task: &Task, files: &[String], functions: &Functions) -> Vec<String> {
+    let mut blockers: Vec<String> = Vec::new();
+    for ending in [".rs", ".php"] {
+        if runs(task, ending) {
+            continue;
+        }
+        let language = if ending == ".rs" { "Rust" } else { "PHP" };
+        let named: Vec<String> = files
+            .iter()
+            .filter(|file| file.ends_with(ending))
+            .filter(|file| has_to_run(&task.protected, task.required_tests.as_deref(), file))
+            .cloned()
+            .collect();
+        if !named.is_empty() {
+            let names = first_ten(named.into_iter());
+            blockers.push(format!(
+                "required_tests_not_run: {names} (no command runs the {language} tests)"
+            ));
+        }
+    }
+    if runs(task, ".rs") {
+        if let Some(entries) = task.required_tests.as_deref() {
+            for entry in entries {
+                let matched: Vec<String> = files
+                    .iter()
+                    .filter(|file| matches(entry, file))
+                    .cloned()
+                    .collect();
+                if matched.iter().all(|file| file.ends_with(".rs"))
+                    && matched.iter().all(|file| !functions.contains_key(file))
+                {
+                    blockers.push(format!(
+                        "required_tests_not_run: {entry} (no #[test] function in it)"
+                    ));
+                }
+            }
+        }
+    }
+    blockers
 }
 
 #[cfg(test)]
