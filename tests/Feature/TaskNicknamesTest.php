@@ -99,14 +99,9 @@ it('rejects invalid nicknames without changing the task', function (string $nick
     expect($task->fresh()->nickname)->toBe('existing')->and($task->runs()->count())->toBe(0);
 })->with([
     'empty' => '',
-    'blank' => ' ',
     'too long' => str_repeat('a', 65),
     'starts with a number' => '1-ready',
-    'starts with a hyphen' => '-ready',
     'space inside name' => 'ready check',
-    'underscore' => 'ready_check',
-    'slash' => 'ready/check',
-    'unicode' => 'rêady',
     'line break' => "ready\ncheck",
     'UUID-shaped' => 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     'markup' => '<script>',

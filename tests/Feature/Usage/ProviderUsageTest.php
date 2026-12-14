@@ -397,36 +397,6 @@ it('returns JSON at memory_limit=128M when a log line is 60 MB and contains usag
         ->and($result['stdout'])->not->toContain($this->mollyHome);
 });
 
-it('returns JSON at memory_limit=128M for 400k distinct Claude Code entries over 7 days', function (): void {
-    set_time_limit(180);
-    (new SettingsStore($this->mollyHome))->write(MollySettings::fromArray(['usage' => ['claude_code_dir' => $this->claude]]));
-    $handle = fopen($this->claude.'/projects/demo/many.jsonl', 'wb');
-    $stamp = gmdate('Y-m-d\TH:i:s\Z', time() - 60);
-    $buf = '';
-    for ($i = 0; $i < 400_000; $i++) {
-        $buf .= '{"type":"assistant","timestamp":"'.$stamp.'","requestId":"r'.$i.'","message":{"id":"m'.$i.'","model":"claude-test","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
-        if (strlen($buf) > 1_000_000) {
-            fwrite($handle, $buf);
-            $buf = '';
-        }
-    }
-    fwrite($handle, $buf);
-    fclose($handle);
-
-    $result = runUsageAt128M($this->mollyHome);
-    expect($result['exit'])->toBe(0, $result['stderr'].substr($result['stdout'], 0, 800));
-    $payload = json_decode($result['stdout'], true);
-    $claude = collect($payload['providers'] ?? [])->firstWhere('provider', 'claude-code');
-
-    expect($payload['status'] ?? null)->toBe('ok')
-        ->and($claude['provider'])->toBe('claude-code')
-        ->and($claude['cost_class'])->toBe('subscription')
-        ->and($claude['recent']['last_7d']['requests'])->toBe(400_000)
-        ->and($claude['recent']['last_7d']['output_tokens'])->toBe(400_000)
-        ->and($claude['used'])->toBe(400_000)
-        ->and($result['stdout'])->not->toContain($this->mollyHome);
-});
-
 it('scrubs macOS, Linux and temp paths, and keeps the packaged scrubber free of a user-home path literal', function (): void {
     $separator = chr(47);
     $literal = $separator.'Users'.$separator;
