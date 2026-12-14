@@ -137,13 +137,17 @@ fn pack(plan: &Plan) -> Value {
         .iter()
         .map(|item| {
             let content = item.content.as_bytes();
-            json!({
+            let mut entry = json!({
                 "path": item.path,
                 "reason": item.reason,
                 "revision": plan.base,
                 "sha256": sha256_hex(content),
                 "bytes": content.len(),
-            })
+            });
+            if let Some(lines) = item.lines {
+                entry["lines"] = json!(lines.to_string());
+            }
+            entry
         })
         .collect();
     json!({"strategy": "lexical", "items": items, "dropped": plan.dropped})

@@ -5,6 +5,7 @@ mod recorded;
 use std::collections::BTreeMap;
 
 use molly_redaction::{Redactor, WorkspaceEnv};
+use molly_run::PackItem;
 use molly_run::bundle::bundle;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
@@ -91,4 +92,41 @@ fn a_file_that_did_not_fit_the_pack_is_named_in_it() {
 fn a_run_without_a_verified_diff_has_no_candidate() {
     let names: Vec<String> = files("no-code").into_iter().map(|(path, _)| path).collect();
     assert!(!names.iter().any(|name| name.contains("candidate.diff")));
+}
+
+/// The digest is the one of the lines, so a person can compare it: `sed -n 2,3p` gives them.
+#[test]
+fn the_lines_of_a_reference_are_named_and_their_text_is_not_there() {
+    let mut plan = recorded::last_plan("no-code");
+    let content = "fn only_in_the_reference() {}\n";
+    plan.pack.push(PackItem {
+        path: "src/run.rs".to_owned(),
+        lines: serde_json::from_value(json!("2-3")).expect("lines"),
+        reason: "reference: the task names it".to_owned(),
+        content: content.to_owned(),
+    });
+    let conclusion = recorded::conclusion("no-code");
+    let entries = recorded::journal("no-code");
+    let files = bundle(&plan, &entries, &conclusion, 1, 2, &redactor());
+    for (path, bytes) in &files {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains("only_in_the_reference"), "{path}");
+    }
+    let (_, pack) = files
+        .iter()
+        .find(|(path, _)| path == "pack.json")
+        .expect("pack.json");
+    let pack: Value = serde_json::from_slice(pack).expect("json");
+    assert_eq!(
+        pack["items"][2],
+        json!({
+            "path": "src/run.rs",
+            "reason": "reference: the task names it",
+            "revision": plan.base,
+            "sha256": sha256_hex(content.as_bytes()),
+            "bytes": content.len(),
+            "lines": "2-3",
+        })
+    );
+    assert!(pack["items"][0].get("lines").is_none());
 }
