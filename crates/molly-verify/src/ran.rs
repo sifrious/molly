@@ -63,20 +63,18 @@ fn left_out(line: &str, number: usize, ignored: usize) -> Option<usize> {
 /// What each program did that printed a first line, in their order, without its source files.
 fn blocks(stdout: &str) -> Vec<Program> {
     let mut programs: Vec<Program> = Vec::new();
-    let mut current: Option<Program> = None;
-    let mut number: usize = 0;
+    let mut number: Option<usize> = None;
     for line in stdout.lines() {
         if let Some(n) = number_of_tests(line) {
-            if let Some(prog) = current.take() {
-                programs.push(prog);
-            }
-            current = Some(Program::default());
-            number = n;
+            programs.push(Program::default());
+            number = Some(n);
             continue;
         }
-        let mut prog = match current.take() {
-            None => continue,
-            Some(p) => p,
+        let Some(n) = number else {
+            continue;
+        };
+        let Some(prog) = programs.last_mut() else {
+            continue;
         };
         if let Some((name, result)) = report(line) {
             if result == "ok" {
@@ -84,29 +82,19 @@ fn blocks(stdout: &str) -> Vec<Program> {
             } else if result.starts_with("ignored") {
                 prog.ignored.push(name.to_owned());
             }
-            current = Some(prog);
             continue;
         }
-        if let Some(left) = left_out(line, number, prog.ignored.len()) {
+        if let Some(left) = left_out(line, n, prog.ignored.len()) {
             prog.left_out = Some(left);
-            programs.push(prog);
-            continue;
+            number = None;
         }
-        current = Some(prog);
-    }
-    if let Some(prog) = current {
-        programs.push(prog);
     }
     programs
 }
 
-/// Whether a name in this part has a space, or with `want` as `false`, whether one has none. Only the
-/// name of a doc test has a space.
-fn part_names_have_space(part: &Program, want: bool) -> bool {
-    part.passed
-        .iter()
-        .chain(part.ignored.iter())
-        .any(|name| name.contains(' ') == want)
+/// All names of a part, first the passed ones and then the ignored ones.
+fn part_names(part: &Program) -> impl Iterator<Item = &String> {
+    part.passed.iter().chain(part.ignored.iter())
 }
 
 /// What the `listed` programs did, each with its source files. After them come the doc tests of
@@ -128,14 +116,14 @@ pub(crate) fn programs(
     if parts
         .iter()
         .take(n_programs)
-        .any(|part| part_names_have_space(part, true))
+        .any(|part| part_names(part).any(|name| name.contains(' ')))
     {
         return None;
     }
     if parts
         .iter()
         .skip(n_programs)
-        .any(|part| part_names_have_space(part, false))
+        .any(|part| part_names(part).any(|name| !name.contains(' ')))
     {
         return None;
     }
@@ -200,10 +188,10 @@ pub(crate) fn ran(file: &str, programs: &[Program], words: Option<&[String]>) ->
 
 /// What became of the tests in `file` in a program that has it.
 fn ran_in(file: &str, program: &Program, words: Option<&[String]>) -> Ran {
-    let Some(left_out) = program.left_out else {
-        return Ran::Not(tests_in(file, &program.ignored, &program.sources));
-    };
     let not = tests_in(file, &program.ignored, &program.sources);
+    let Some(left_out) = program.left_out else {
+        return Ran::Not(not);
+    };
     if !not.is_empty() {
         return Ran::Not(not);
     }
@@ -278,7 +266,7 @@ pub(crate) fn doubt(ran: Ran, source: &str, has_to_run: bool) -> Option<Ran> {
                 .filter(|name| !parts.contains(&name.as_str()))
                 .cloned()
                 .collect();
-            if has_sign && (tests.is_empty() || !names.is_empty()) && not_ran.len() == names.len() {
+            if (tests.is_empty() || !names.is_empty()) && not_ran.len() == names.len() {
                 Some(Ran::Unknown(
                     "no test ran under the name of its module".to_owned(),
                 ))
