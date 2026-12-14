@@ -244,3 +244,48 @@ fn a_part_about_doc_tests_in_the_place_of_a_program_is_seen() {
         assert_eq!(programs(&stdout, &two(), crates), None, "{stdout}");
     }
 }
+
+#[test]
+fn the_names_of_the_tests_in_a_file_begin_with_its_module() {
+    for (file, root, name) in [
+        ("src/lib.rs", "src/lib.rs", ""),
+        ("src/a.rs", "src/lib.rs", "a::"),
+        ("src/a/tests.rs", "src/lib.rs", "a::tests::"),
+        ("src/a/mod.rs", "src/main.rs", "a::"),
+        ("crates/x/src/a/b.rs", "crates/x/src/lib.rs", "a::b::"),
+        ("tests/t.rs", "tests/t.rs", ""),
+        ("tests/common/mod.rs", "tests/t.rs", "common::"),
+        ("tests/suite/one.rs", "tests/suite/main.rs", "one::"),
+        ("src/bin/help.rs", "src/bin/tool.rs", "help::"),
+        ("help.rs", "main.rs", "help::"),
+        ("tests2/x.rs", "tests/t.rs", "tests2::x::"),
+        ("shared/x.rs", "src/lib.rs", "shared::x::"),
+        ("src/\u{fc}ber uns.rs", "src/lib.rs", "\u{fc}ber uns::"),
+    ] {
+        assert_eq!(module(file, root), name, "{file} in {root}");
+    }
+}
+
+#[test]
+fn a_test_is_in_the_file_with_the_longest_module_path() {
+    let sources = list(&["src/lib.rs", "src/a.rs", "src/a/tests.rs", "src/ab.rs"]);
+    let names = list(&[
+        "root",
+        "inner::one",
+        "a::two",
+        "a::tests::three",
+        "a::more::four",
+        "ab::five",
+        "abc::six",
+    ]);
+    for (file, tests) in [
+        ("src/lib.rs", &["root", "inner::one", "abc::six"][..]),
+        ("src/a.rs", &["a::two", "a::more::four"]),
+        ("src/a/tests.rs", &["a::tests::three"]),
+        ("src/ab.rs", &["ab::five"]),
+        ("src/c.rs", &[]),
+    ] {
+        assert_eq!(tests_in(file, &names, &sources), tests, "{file}");
+    }
+    assert_eq!(tests_in("src/a.rs", &names, &[]), Vec::<String>::new());
+}

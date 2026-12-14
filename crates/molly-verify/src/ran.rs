@@ -146,5 +146,38 @@ pub(crate) fn programs(
     Some(result)
 }
 
+/// How the names of the tests in `file` begin, in a program with this root: `a::b::`.
+fn module(file: &str, root: &str) -> String {
+    if file == root {
+        return String::new();
+    }
+    let below = root
+        .rsplit_once('/')
+        .and_then(|(dir, _)| file.strip_prefix(&format!("{dir}/")))
+        .unwrap_or(file);
+    let without_rs = below.strip_suffix(".rs").unwrap_or(below);
+    let without_mod = without_rs.strip_suffix("/mod").unwrap_or(without_rs);
+    format!("{}::", without_mod.replace('/', "::"))
+}
+
+/// The tests in `file` among `names`. A test is in the file with the longest module path that its
+/// name begins with. The first of the `sources` is the root of the program.
+fn tests_in(file: &str, names: &[String], sources: &[String]) -> Vec<String> {
+    let Some(root) = sources.first() else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .filter(|name| {
+            sources
+                .iter()
+                .filter(|source| name.starts_with(&module(source, root)))
+                .max_by_key(|source| module(source, root).len())
+                .is_some_and(|best| best == file)
+        })
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;
