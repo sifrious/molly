@@ -218,6 +218,26 @@ fn code_that_was_replaced_before_it_was_verified_counts_as_not_run() {
     );
 }
 
+/// Only a run that ends in `FAIL` looked at the code and found the same patch again. Any other
+/// one ended before that, for example because the model does not see the file any more.
+#[test]
+fn code_that_no_process_looked_at_counts_as_not_run() {
+    let unchanged = json!(["x", "no_progress", "FAIL"]);
+    assert_eq!(outcomes_of(vec![replied("x")], "FAIL"), [unchanged]);
+    for outcome in ["NOT_RUN", "PASS", "REVIEW_REQUIRED"] {
+        assert_eq!(
+            outcomes_of(vec![replied("x")], outcome),
+            [json!(["x", "patch_proposed", "NOT_RUN"])],
+            "{outcome}"
+        );
+        assert_eq!(
+            outcomes_of(vec![replied("x"), verified("+ x", "FAIL")], outcome),
+            [json!(["x", "patch_proposed", "FAIL"])],
+            "{outcome}, a verdict stays what it was"
+        );
+    }
+}
+
 #[test]
 fn a_lost_request_is_counted_once_when_its_attempt_has_two_replies() {
     let lost = entry::interrupted(&request("x"), 1);
