@@ -20,6 +20,7 @@ pub(crate) type Roots = BTreeMap<Vec<String>, Result<PathBuf, String>>;
 ///
 /// `-C` sends Cargo to another directory. `cargo metadata` refuses the option at the end of the
 /// question, so nobody knows the workspace then.
+/// A short option with more in the same word goes to Cargo as it stands.
 fn manifest(cmd: &[String]) -> Vec<String> {
     let mut result = Vec::new();
     let mut index = 0;
@@ -35,7 +36,10 @@ fn manifest(cmd: &[String]) -> Vec<String> {
             }
             return result;
         }
-        if word.starts_with("--manifest-path=") {
+        if word.starts_with("--manifest-path=")
+            || (word.len() > 2
+                && (word.starts_with("-m") || word.starts_with("-C") || word.starts_with("-r")))
+        {
             result.push(word.clone());
             return result;
         }

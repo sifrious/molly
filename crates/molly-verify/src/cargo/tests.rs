@@ -83,6 +83,12 @@ fn a_command_can_name_a_manifest() {
         ),
         ("cargo test -p b -m a/Cargo.toml", &["-m", "a/Cargo.toml"]),
         ("cargo -Z unstable-options -C a test", &["-C", "a"]),
+        ("cargo test -ma/Cargo.toml -p b", &["-ma/Cargo.toml"]),
+        ("cargo test -m=a/Cargo.toml", &["-m=a/Cargo.toml"]),
+        ("cargo -Z unstable-options -Ca test", &["-Ca"]),
+        ("cargo test -rm a/Cargo.toml", &["-rm"]),
+        ("cargo test -r --release -p mine", &[]),
+        ("cargo test -- -ma/Cargo.toml", &[]),
         ("cargo test -- --manifest-path a/Cargo.toml", &[]),
         ("cargo test -- -m", &[]),
     ] {
