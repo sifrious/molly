@@ -1,49 +1,9 @@
-//! What a candidate may write: the paths and modes in the patch, in what git reports, and
-//! in the tree after it is applied.
+//! What a candidate may write: the modes in the text of the patch, the paths that Git finds in
+//! it, and the paths and modes in the tree after it is applied.
 
 use std::path::{Component, Path};
 
 use crate::{Request, Task, git, git_bytes};
-
-/// Paths the diff touches, or the reasons it breaks the write scope.
-pub(crate) fn scope_violations(diff: &[u8], task: &Task) -> Result<Vec<String>, Vec<String>> {
-    let text = String::from_utf8_lossy(diff);
-    let mut touched: Vec<String> = Vec::new();
-    let mut blockers = refused_lines(diff);
-
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("diff --git ") {
-            for path in rest.split(' ') {
-                let path = path
-                    .strip_prefix("a/")
-                    .or_else(|| path.strip_prefix("b/"))
-                    .unwrap_or(path);
-
-                if !touched.iter().any(|known| known == path) {
-                    touched.push(path.to_owned());
-                }
-            }
-        } else if let Some(path) = line
-            .strip_prefix("rename to ")
-            .or_else(|| line.strip_prefix("copy to "))
-        {
-            touched.push(path.to_owned());
-        }
-    }
-
-    if touched.is_empty() {
-        blockers.push("no_paths_in_diff".to_owned());
-    }
-
-    blockers.extend(path_blockers(&touched, task));
-    blockers.dedup();
-
-    if blockers.is_empty() {
-        Ok(touched)
-    } else {
-        Err(blockers)
-    }
-}
 
 /// The lines of a diff that ask for more than text in plain files: another mode, and binary
 /// content. Which paths it touches is a question for Git, see [`numstat_paths`].
