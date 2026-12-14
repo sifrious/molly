@@ -22,6 +22,7 @@
 //! `docs/rust/verifier-isolation.md`.
 
 mod base;
+mod cargo;
 mod cases;
 mod checkout;
 mod command;
