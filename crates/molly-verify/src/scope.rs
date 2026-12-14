@@ -190,8 +190,7 @@ pub(crate) fn numstat_paths(workspace: &Path, patch: &str) -> Result<Vec<String>
 /// that refuses symlinks, other non-regular files and files git does not report (ignored
 /// paths included).
 pub(crate) fn tree_scope(request: &Request<'_>, workspace: &Path) -> Result<Vec<String>, Stop> {
-    git(workspace, &["add", "-A", "--force"])
-        .map_err(|error| Stop::not_run("git_add", error))?;
+    git(workspace, &["add", "-A", "--force"]).map_err(|error| Stop::not_run("git_add", error))?;
     let raw = git(
         workspace,
         &[
@@ -236,7 +235,7 @@ fn judge_tree(
 
     let mut fields = raw.split_terminator('\0');
     while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
-        let new_mode = meta.trim_start_matches(':').split(' ').nth(1).unwrap_or_default();
+        let new_mode = meta.split(' ').nth(1).unwrap_or_default();
         match parse_mode(new_mode) {
             Some(0o100_644 | 0o100_755 | 0) => {}
             Some(mode) => refused.push(format!("mode_refused: {} {path}", describe_mode(mode))),
