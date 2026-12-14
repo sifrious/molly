@@ -68,6 +68,28 @@ fn git_reads_no_settings_from_outside_the_repository() {
     assert!(attributes.is_err(), "{attributes:?}");
 }
 
+/// A computer can store a letter with dots as one character or as two. Git takes the name that is
+/// on the disk, whatever `git init` wrote into the settings on a Mac, and shows its letters.
+#[test]
+fn git_takes_a_name_as_it_is_on_the_disk() {
+    let scratch = scratch_dir("as-it-is");
+    std::fs::create_dir_all(&scratch).expect("mkdir");
+    git(&scratch, &["init", "-q"]).expect("git init");
+    let setting = ["config", "core.precomposeunicode", "true"];
+    git(&scratch, &setting).expect("git config");
+    for name in ["gr\u{fc}n", "mu\u{308}de"] {
+        std::fs::write(scratch.join(name), "text\n").expect("write");
+        git(&scratch, &["add", "--", name]).expect("git add");
+    }
+    git(&scratch, &["add", "-A"]).expect("git add");
+    let names = git(&scratch, &["ls-files"]).expect("the names");
+    let patch = git(&scratch, &["diff", "--cached"]).expect("the patch");
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert_eq!(names, "gr\u{fc}n\nmu\u{308}de\n");
+    assert!(patch.contains("\n+++ b/gr\u{fc}n\n"), "{patch}");
+    assert!(patch.contains("\n+++ b/mu\u{308}de\n"), "{patch}");
+}
+
 /// A patch of a protected file is refused for its path before, so no patch gets this far. It is
 /// the last look at these files before a command runs.
 #[test]

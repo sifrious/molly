@@ -293,6 +293,10 @@ pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .envs(OWN_SETTINGS_ONLY)
         // A hook of the repository itself is in no settings file. It would run outside the sandbox.
         .args(["-c", "core.hooksPath=/dev/null"])
+        // A name is what it is on the disk. On a Mac, Git makes one character of a letter that is
+        // two there, and everywhere it writes letters such as `ü` as numbers.
+        .args(["-c", "core.precomposeunicode=false"])
+        .args(["-c", "core.quotepath=off"])
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -318,3 +322,4 @@ pub fn scratch_dir(label: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+
