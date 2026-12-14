@@ -110,6 +110,22 @@ fn a_class_that_two_programs_run_is_named_once() {
     );
 }
 
+/// Pest has another name for this class than PHPUnit, in its list and in its report.
+#[test]
+fn each_program_is_judged_by_its_own_list() {
+    let commands = [PEST, "vendor/bin/phpunit tests"];
+    let mut repository = repository("commands-lists", &commands);
+    repository.base = repository.commit(&[("tests/HTTP/ATest.php", "Tests\\HTTP\\ATest one\n")]);
+
+    let verdict = verdict(&repository, RIGHT);
+
+    assert_eq!(verdict.blockers, Vec::<String>::new());
+    assert_eq!(
+        check(&verdict, "commands").expect("a check")["detail"]["protected_tests_confirmed"],
+        json!(["A (2)", "ATest (1)", "B (1)", "Tests\\HTTP\\ATest (1)"])
+    );
+}
+
 #[test]
 fn the_report_of_a_run_decides_and_not_its_exit_code() {
     let repository = repository("commands-report", &[PEST]);

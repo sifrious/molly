@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use crate::{Kind, Request, Task, VerificationCommand, git, scratch_dir};
 
 /// Pest and PHPUnit in small. A test file has a line for each case: a class and a name. The
-/// code under test is `src/code.sh`. Its function `outcome` says what becomes of a case.
+/// code under test is `src/code.sh`. Its function `outcome` says what becomes of a case. As
+/// `pest` it leaves out everything up to the first `P\` of a class in its report, like Pest.
 pub(crate) const PROGRAM: &str = r#"#!/bin/sh
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -28,6 +29,7 @@ fi
 echo '<testsuites>' > "$out"
 cases "$@" | while read -r class name; do
   result=$(outcome "$class" "$name")
+  case "$0" in */pest) class=${class#*P\\};; esac
   echo "<testcase class=\"$class\" name=\"$name\">${result:+<$result/>}</testcase>" >> "$out"
 done
 echo '</testsuites>' >> "$out"
