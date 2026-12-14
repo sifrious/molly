@@ -68,9 +68,13 @@ pub(crate) fn prompt(
 fn files(task: &Task, pack: &[PackItem], dropped: &[Value]) -> String {
     let mut text = String::new();
     for item in pack {
+        let range = match item.lines {
+            Some(lines) => format!(" lines=\"{lines}\""),
+            None => String::new(),
+        };
         let _ = write!(
             text,
-            "\n<file path=\"{}\">\n{}\n</file>\n",
+            "\n<file path=\"{}\"{range}>\n{}\n</file>\n",
             item.path, item.content
         );
     }
