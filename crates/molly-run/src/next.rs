@@ -68,8 +68,10 @@ pub fn next(plan: &Plan, entries: &[Value], diff: Option<&str>) -> Action {
             lost_epoch,
         };
     }
-    if let Some(blocker) = not_shown(plan) {
-        return not_run(&[&blocker], String::new());
+    let reasons = hopeless(plan);
+    if !reasons.is_empty() {
+        let blockers: Vec<&str> = reasons.iter().map(String::as_str).collect();
+        return not_run(&blockers, String::new());
     }
     if let Some(warmup) = &warmup {
         if warmup.get("error").and_then(Value::as_str).is_some() {
@@ -143,11 +145,20 @@ fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, Str
 /// A process loads the model before it sends the first request of the run, and not for
 /// anything else.
 fn warms_up(plan: &Plan, entries: &[Value]) -> bool {
-    if !plan.inputs.workflow.warms_up() || not_shown(plan).is_some() {
+    if !plan.inputs.workflow.warms_up() || !hopeless(plan).is_empty() {
         return false;
     }
     let (command, _) = request(plan, 1, None);
     view::reply(entries, &command).is_none()
+}
+
+/// Why no patch can pass, whatever the model writes. Empty when the model can be asked.
+fn hopeless(plan: &Plan) -> Vec<String> {
+    let mut blockers = plan.missing_tests.clone();
+    if let Some(shown) = not_shown(plan) {
+        blockers.push(shown);
+    }
+    blockers
 }
 
 /// The blocker of a run whose model does not see the file that it has to rewrite.
