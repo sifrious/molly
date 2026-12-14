@@ -109,6 +109,14 @@ impl Repository {
         revision.trim().to_owned()
     }
 
+    /// The name of the object of a file at `HEAD`, and the path of the file that holds it.
+    pub(crate) fn object(&self, file: &str) -> (String, PathBuf) {
+        let name = git(&self.path(), &["rev-parse", &format!("HEAD:{file}")]).expect("a name");
+        let (directory, rest) = name.trim().split_at(2);
+        let objects = self.path().join(".git/objects");
+        (name.trim().to_owned(), objects.join(directory).join(rest))
+    }
+
     /// Add a test command to the task.
     pub(crate) fn command(&mut self, words: &str) {
         self.task.verification.push(VerificationCommand {

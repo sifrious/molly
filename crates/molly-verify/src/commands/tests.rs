@@ -264,6 +264,24 @@ fn protected_tests_that_git_cannot_list_stop_the_verification() {
     assert!(check(&verdict, "protected_tests").is_some());
 }
 
+/// Git lists the file and cannot show it. Nobody knows which tests it has, so no command runs.
+#[test]
+fn a_protected_file_that_git_cannot_show_stops_the_verification() {
+    let repository = repository("commands-no-object", &["cargo --version"]);
+    std::fs::remove_file(repository.object("src/guard.rs").1).expect("the object");
+
+    let verdict = repository
+        .request(|request| verify_commands(request, request.scratch, request.scratch, run()));
+
+    assert_eq!(verdict.outcome, Outcome::NotRun);
+    let blocker = &verdict.blockers[0];
+    assert!(
+        blocker.starts_with("tests_not_listed: fatal: "),
+        "{blocker}"
+    );
+    assert!(verdict.commands.is_empty());
+}
+
 #[test]
 fn a_run_without_a_protected_php_test_needs_a_review() {
     let mut repository = repository("commands-unprotected", &[PEST]);

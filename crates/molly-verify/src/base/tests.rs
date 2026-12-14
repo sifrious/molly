@@ -46,6 +46,11 @@ fn the_copy_has_the_frozen_commit_and_nothing_else() {
         ask(&base.repository, &["rev-parse", "--is-bare-repository"]),
         "true"
     );
+
+    // The given repository can be one without a working tree too, and one without its history.
+    let to = repository.scratch().join("again");
+    let again = Base::copy(&base.repository, &frozen, to).expect("a copy of the copy");
+    assert_eq!(ask(&again.repository, &content), "frozen");
 }
 
 /// The settings of the repository can start programs and change what Git writes into a file.
@@ -162,15 +167,6 @@ fn what_names_no_commit_is_an_error() {
     assert!(Base::copy(&no_repository, "HEAD", no_repository.join("copy")).is_err());
 }
 
-/// The name of the object of a file of the frozen base, and the path of that object.
-fn object(repository: &Repository, file: &str) -> (String, PathBuf) {
-    let name = ask(&repository.path(), &["rev-parse", &format!("HEAD:{file}")]);
-    let (directory, rest) = name.split_at(2);
-    let path = format!(".git/objects/{directory}/{rest}");
-    let path = repository.path().join(path);
-    (name, path)
-}
-
 /// The file of an object can have the bytes of another one. A checkout does not compute the name
 /// again, so a candidate could meet other tests than the ones of the base.
 #[test]
@@ -180,8 +176,8 @@ fn an_object_whose_bytes_do_not_have_its_name_is_an_error() {
         ("b.rs", "assert!(true);\n"),
     ];
     let repository = Repository::new("base-forged", &files);
-    let (name, right) = object(&repository, "tests/a.rs");
-    let (_, other) = object(&repository, "b.rs");
+    let (name, right) = repository.object("tests/a.rs");
+    let (_, other) = repository.object("b.rs");
     std::fs::remove_file(&right).expect("remove the object");
     std::fs::copy(other, &right).expect("the bytes of the other object");
 
@@ -194,7 +190,7 @@ fn an_object_whose_bytes_do_not_have_its_name_is_an_error() {
 #[test]
 fn a_missing_object_is_an_error_and_starts_no_program() {
     let repository = Repository::new("base-missing", &[("a.txt", "one"), ("b.txt", "two")]);
-    std::fs::remove_file(object(&repository, "b.txt").1).expect("remove the object");
+    std::fs::remove_file(repository.object("b.txt").1).expect("remove the object");
     let started = repository.scratch().join("started");
     let program = format!("ext::touch {}", started.to_string_lossy());
     for (name, value) in [

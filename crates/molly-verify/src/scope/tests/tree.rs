@@ -5,7 +5,6 @@ use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::process::Command;
 
 use crate::checkout::Checkout;
-use crate::git;
 use crate::outcome::Stop;
 use crate::scope::{numstat_paths, protected_changes, tree_scope};
 use crate::testing::{Repository, write};
@@ -82,10 +81,7 @@ fn protected_files_that_git_does_not_show_are_neither_changed_nor_unchanged() {
         not_run(protected_changes(&other, request.scratch), "ls_tree");
 
         let workspace = Checkout::new(request, "workspace").expect("a workspace");
-        let name = git(request.repo, &["rev-parse", "HEAD:tests/a.php"]).expect("a name");
-        let (directory, file) = name.trim().split_at(2);
-        let objects = request.repo.join(".git/objects");
-        std::fs::remove_file(objects.join(directory).join(file)).expect("the object");
+        std::fs::remove_file(repository.object("tests/a.php").1).expect("the object");
         not_run(protected_changes(request, workspace.path()), "show");
 
         // What was found decides, and the rest of the answer stays away.
