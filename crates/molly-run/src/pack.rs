@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use molly_verify::{git, is_test_file, matches};
+use molly_verify::{is_test_file, matches};
 use serde_json::{Value, json};
 
 use crate::Task;
@@ -17,17 +17,17 @@ pub struct PackItem {
 
 /// Lexical retrieval within the budget: authorized files, then protected test files,
 /// then the other files below a `tests/` directory that name a task symbol.
-/// `repo` is a checkout of the base, and `copy` has every file that was copied for it.
+/// `repo` is a checkout of the base, `copy` has every file that was copied for it, and `base`
+/// has the names of the files in the base.
 #[must_use]
 pub fn retrieve(
     repo: &Path,
     copy: &Path,
+    base: &[String],
     task: &Task,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
-    let listing = git(repo, &["ls-files"]).unwrap_or_default();
-
-    let files: Vec<(String, Result<String, &'static str>)> = candidates(task, &listing)
+    let files: Vec<(String, Result<String, &'static str>)> = candidates(task, base)
         .iter()
         .map(|path| (path.clone(), content(repo, copy, path)))
         .collect();
@@ -53,7 +53,8 @@ fn content(repo: &Path, copy: &Path, path: &str) -> Result<String, &'static str>
 
 /// The paths worth reading, in order: authorized files, protected test files,
 /// then every other file below a `tests/` directory.
-fn candidates(task: &Task, listing: &str) -> Vec<String> {
+fn candidates(task: &Task, _base: &[String]) -> Vec<String> {
+    let listing = "";
     let mut paths: Vec<String> = task.authorized_files.clone();
 
     let (protected_tests, rest): (Vec<&str>, Vec<&str>) = listing

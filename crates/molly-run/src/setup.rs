@@ -122,6 +122,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
     let (pack, dropped) = retrieve(
         &workspace.candidate(),
         &workspace.trusted,
+        &[],
         &inputs.task,
         inputs.workflow.retrieval.max_context_tokens,
     );

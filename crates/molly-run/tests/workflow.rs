@@ -83,12 +83,17 @@ fn unknown_keys_and_stage_types_are_refused() {
     ));
 }
 
+/// The files in the base of a repository that `materialize` made.
+fn files(repo: &Path) -> Vec<String> {
+    molly_verify::base_files(repo, "HEAD").expect("the files of the base")
+}
+
 #[test]
 fn the_pack_holds_the_authorized_file_and_its_tests_with_reasons() {
     let (task, _) = load_task(&fixture().join("task.json")).expect("task");
     let repo = molly_verify::scratch_dir("pack");
     materialize(&fixture().join("calc"), &repo).expect("repo");
-    let (pack, dropped) = retrieve(&repo, &repo, &task, 4096);
+    let (pack, dropped) = retrieve(&repo, &repo, &files(&repo), &task, 4096);
     let _ = std::fs::remove_dir_all(&repo);
 
     let paths: Vec<&str> = pack.iter().map(|item| item.path.as_str()).collect();
@@ -121,7 +126,7 @@ fn the_pack_shows_the_protected_tests_of_a_workspace_first() {
     task.protected = ["crates/calc/src/sum/tests.rs", "crates/calc/tests/arith.rs"]
         .map(str::to_owned)
         .to_vec();
-    let (pack, dropped) = retrieve(&repo, &repo, &task, 4096);
+    let (pack, dropped) = retrieve(&repo, &repo, &files(&repo), &task, 4096);
     let _ = std::fs::remove_dir_all(&root);
 
     let paths: Vec<&str> = pack.iter().map(|item| item.path.as_str()).collect();
@@ -143,7 +148,7 @@ fn the_pack_respects_its_token_budget() {
     let (task, _) = load_task(&fixture().join("task.json")).expect("task");
     let repo = molly_verify::scratch_dir("budget");
     materialize(&fixture().join("calc"), &repo).expect("repo");
-    let (pack, dropped) = retrieve(&repo, &repo, &task, 10);
+    let (pack, dropped) = retrieve(&repo, &repo, &files(&repo), &task, 10);
     let _ = std::fs::remove_dir_all(&repo);
 
     assert!(pack.is_empty());

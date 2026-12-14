@@ -23,33 +23,39 @@ fn files(files: &[(&str, &str)]) -> Vec<(String, Result<String, &'static str>)> 
         .collect()
 }
 
+fn names(files: &[&str]) -> Vec<String> {
+    files.iter().map(|file| (*file).to_owned()).collect()
+}
+
 fn paths(pack: &[PackItem]) -> Vec<&str> {
     pack.iter().map(|item| item.path.as_str()).collect()
 }
 
-/// What `git ls-files` prints is sorted by path, and each group keeps that order.
+/// The names in the base are sorted by path, and each group keeps that order.
 #[test]
 fn the_protected_tests_come_after_the_authorized_files_and_before_the_rest() {
-    let listing = "Cargo.toml\n\
-        contests/a.rs\n\
-        crates/a/tests/golden.tsv\n\
-        crates/a/tests/one.rs\n\
-        crates/a/tests/two.rs\n\
-        src/contests.rs\n\
-        src/guard.rs\n\
-        src/lib.rs\n\
-        src/other.rs\n\
-        src/other/tests.rs\n\
-        src/parser/tests.rs\n\
-        tests.rs\n\
-        tests/a.rs\n\
-        tests/both.rs\n\
-        tests/p.rs\n\
-        web/app.php\n\
-        web/tests/deep/b.php\n\
-        web/tests/style.css\n";
+    let base = names(&[
+        "Cargo.toml",
+        "contests/a.rs",
+        "crates/a/tests/golden.tsv",
+        "crates/a/tests/one.rs",
+        "crates/a/tests/two.rs",
+        "src/contests.rs",
+        "src/guard.rs",
+        "src/lib.rs",
+        "src/other.rs",
+        "src/other/tests.rs",
+        "src/parser/tests.rs",
+        "tests.rs",
+        "tests/a.rs",
+        "tests/both.rs",
+        "tests/p.rs",
+        "web/app.php",
+        "web/tests/deep/b.php",
+        "web/tests/style.css",
+    ]);
     assert_eq!(
-        candidates(&task(), listing),
+        candidates(&task(), &base),
         [
             // the files that the patch may change, as the task lists them
             "src/lib.rs",
@@ -67,9 +73,9 @@ fn the_protected_tests_come_after_the_authorized_files_and_before_the_rest() {
         ]
     );
     assert_eq!(
-        candidates(&task(), ""),
+        candidates(&task(), &[]),
         ["src/lib.rs", "tests/both.rs"],
-        "an authorized file is read even when git does not list it"
+        "an authorized file is read even when the base does not have it"
     );
 }
 
@@ -185,10 +191,9 @@ fn a_missing_file_is_empty_and_one_that_cannot_be_read_is_no_text() {
         std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
         std::fs::write(path, bytes).expect("write");
     }
-    git(&dir.0, &["init", "-q"]).expect("init");
-    git(&dir.0, &["add", "-A"]).expect("add");
 
-    let (pack, dropped) = retrieve(&dir.0, &dir.0, &task(), 1000);
+    let base = names(&["tests/both.rs/a", "tests/p.rs", "tests/q.rs"]);
+    let (pack, dropped) = retrieve(&dir.0, &dir.0, &base, &task(), 1000);
     let seen: Vec<(&str, &str)> = pack
         .iter()
         .map(|item| (item.path.as_str(), item.content.as_str()))
@@ -213,10 +218,9 @@ fn a_file_that_only_the_copy_has_is_dropped_and_one_that_is_nowhere_is_empty() {
         std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
         std::fs::write(path, "// here").expect("write");
     }
-    git(&checkout, &["init", "-q"]).expect("init");
-    git(&checkout, &["add", "-A"]).expect("add");
 
-    let (pack, dropped) = retrieve(&checkout, &copy, &task(), 1000);
+    let base = names(&["tests/q.rs"]);
+    let (pack, dropped) = retrieve(&checkout, &copy, &base, &task(), 1000);
     let seen: Vec<(&str, &str)> = pack
         .iter()
         .map(|item| (item.path.as_str(), item.content.as_str()))
@@ -226,6 +230,22 @@ fn a_file_that_only_the_copy_has_is_dropped_and_one_that_is_nowhere_is_empty() {
         dropped,
         [json!({"path": "src/lib.rs", "reason": "left out by .gitignore"})]
     );
+}
+
+/// A name can have more than one line, and the caller gives every name as it is.
+#[test]
+fn a_test_with_an_unusual_name_is_chosen() {
+    let mut task = task();
+    task.protected = names(&["tests/**"]);
+    let base = names(&[
+        "tests/a \"quote\".rs",
+        "tests/a space.rs",
+        "tests/two\nlines.rs",
+        "tests/u\u{308}mlaut.rs",
+        "tests/\u{fc}mlaut.rs",
+    ]);
+    let chosen = candidates(&task, &base);
+    assert_eq!(chosen[2..], base);
 }
 
 /// Only these are named to the model. It can do without another file.
