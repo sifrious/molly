@@ -151,6 +151,28 @@ fn a_patch_that_hides_what_it_touches_is_refused_with_the_path() {
     }
 }
 
+/// The text of a patch says that it makes a link or holds bytes. Nothing is checked out for it.
+#[test]
+fn a_patch_for_a_link_or_for_bytes_is_refused_before_there_is_a_workspace() {
+    let repo = Repo::new("p-modes");
+    let link = new_file("src/lib.rs").replace("100644", "120000");
+    let bytes =
+        "diff --git a/src/lib.rs b/src/lib.rs\nGIT binary patch\nliteral 0\nHcmV?d00001\n\n";
+    for (patch, blocker) in [
+        (
+            link.as_str(),
+            "mode_refused: symlink 120000 (new file mode 120000)",
+        ),
+        (bytes, "binary_patch"),
+    ] {
+        let verdict = repo.verify(patch.as_bytes());
+        assert_eq!(verdict.outcome, Outcome::Fail);
+        assert_eq!(verdict.blockers, [blocker]);
+        let last = verdict.checks.last().expect("a check");
+        assert_eq!(last["check"], "write_scope", "{last}");
+    }
+}
+
 /// A patch that makes one new file.
 fn new_file(path: &str) -> String {
     format!(
