@@ -166,6 +166,141 @@ class CodenameTest(Workdir):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class PushedFilesTest(Workdir):
+    """A push publishes every version of every file in its commits, whatever a diff shows of it."""
+
+    def check(self, repo, **env):
+        result = run(['codename', '--range', 'main..HEAD'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list), **env)
+        self.assertNotIn(FAKE, (result.stdout + result.stderr).lower())
+        return result
+
+    def assert_found(self, repo, *places):
+        result = self.check(repo)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        found = [line.partition(': [molly-codename-leak] ')[0] for line in result.stdout.splitlines() if '[molly-codename-leak]' in line]
+        self.assertEqual(found, list(places), result.stdout)
+        return result
+
+    def test_a_file_is_read_whatever_its_name_is(self):
+        repo = self.repo()
+        # On a Mac, Git would store a letter that is two characters as one.
+        self.git(repo, 'config', 'core.precomposeunicode', 'false')
+        for name in ('plain.md', 'a b.md', 'gr\u00fcn.md', 'mu\u0308de.md', 'a"b.md', 'a\\b.md', 'a\tb.md', '+b.md'):
+            with self.subTest(name=name):
+                self.commit(repo, {name: f'one\n{FAKE}\n'})
+                self.assert_found(repo, f'{name}:2')
+                self.git(repo, 'reset', '-q', '--hard', 'main')
+
+    def test_a_name_that_is_not_text_is_no_way_past_the_check(self):
+        repo = self.repo()
+        self.commit(repo, {'a.md': f'{FAKE}\n'})
+        blob = subprocess.run(['git', 'rev-parse', 'HEAD:a.md'], cwd=repo, capture_output=True, env=clean_env()).stdout.strip()
+        # A Mac has no such file, but Git can have its name.
+        self.git(repo, 'update-index', '--add', '--cacheinfo', b'100644,' + blob + b',\xff.md')
+        self.git(repo, 'commit', '-q', '-m', 'A name in an old encoding')
+        self.assert_found(repo, 'a.md:1', '\ufffd.md:1')
+
+    def test_every_line_is_read_whatever_stands_before_it(self):
+        repo = self.repo()
+        for before in ('++ b/other.md', '+++ b/other.md', '@@ -1 +900 @@', 'diff --git a/x b/x', 'one\ftwo', 'one\rtwo', 'one\u2028two', 'one\u0085two', 'one\0two'):
+            with self.subTest(before=before):
+                self.commit(repo, {'a.md': f'{before}\n{before} {FAKE}\nlast {FAKE.upper()}'})
+                self.assert_found(repo, 'a.md:2', 'a.md:3')
+                self.git(repo, 'reset', '-q', '--hard', 'main')
+
+    def test_git_settings_and_attributes_hide_nothing(self):
+        repo = self.repo()
+        self.commit(repo, {'a.md': f'{FAKE}\n', '.gitattributes': '*.md -diff\n'})
+        for setting in ('diff.noprefix', 'diff.mnemonicPrefix', 'diff.suppressBlankEmpty'):
+            self.git(repo, 'config', setting, 'true')
+            self.assert_found(repo, 'a.md:1')
+
+    def test_a_replacement_in_this_clone_hides_nothing(self):
+        repo = self.repo()
+        self.commit(repo, {'a.md': f'{FAKE}\n'})
+        self.commit(repo, {'a.md': 'plain\n'})
+        self.git(repo, 'replace', 'HEAD~1:a.md', 'HEAD:a.md')
+        self.assert_found(repo, 'a.md:1')
+
+    def test_a_line_that_a_later_commit_removes_is_found_with_the_commit(self):
+        repo = self.repo()
+        self.commit(repo, {'a.md': f'one\n{FAKE}\n', 'b.md': 'plain\n'})
+        leak = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=repo, capture_output=True, text=True, env=clean_env()).stdout
+        self.commit(repo, {'a.md': 'one\n'})
+        self.commit(repo, {'a.md': f'one\n{FAKE}\n'}, 'The same once more')
+        result = self.assert_found(repo, 'a.md:2')
+        self.assertIn(f'commit {leak[:12]} ', result.stdout)
+        (repo / 'a.md').unlink()
+        self.commit(repo, {})
+        self.assert_found(repo, 'a.md:2')
+
+    def test_a_merge_is_read_where_it_is_not_as_one_of_its_parents(self):
+        repo = self.repo()
+        self.commit(repo, {'a.md': 'ours\n'})
+        self.git(repo, 'checkout', '-q', '-b', 'side', 'main')
+        self.commit(repo, {'b.md': 'theirs\n'})
+        self.git(repo, 'merge', '-q', '--no-commit', '--no-ff', 'topic')
+        self.assertEqual(self.check(repo).returncode, 0)
+        self.commit(repo, {'a.md': f'ours\n{FAKE}\n'}, 'Merge')
+        self.assert_found(repo, 'a.md:2')
+
+    def test_a_merge_brings_no_file_that_a_parent_has(self):
+        repo = self.repo()
+        self.commit(repo, {'new.md': 'plain\n'})
+        self.git(repo, 'checkout', '-q', 'main')
+        self.commit(repo, {'old.md': f'{FAKE}\n'})
+        self.git(repo, 'checkout', '-q', 'topic')
+        self.git(repo, 'merge', '-q', '--no-ff', '-m', 'Merge', 'main')
+        self.assertEqual(self.check(repo).returncode, 0)
+
+    def test_a_commit_without_a_parent_is_read(self):
+        repo = self.repo()
+        self.git(repo, 'checkout', '-q', '--orphan', 'again')
+        self.commit(repo, {'README.md': f'{FAKE}\n'})
+        self.assert_found(repo, 'README.md:1')
+
+    def test_a_submodule_has_a_name_and_no_content(self):
+        repo = self.repo()
+        for name, code in (('library', 0), (FAKE, 1)):
+            with self.subTest(code=code):
+                self.git(repo, 'update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},{name}')
+                self.git(repo, 'commit', '-q', '-m', 'Add a submodule')
+                result = self.check(repo)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+
+    def test_a_moved_file_is_found_by_its_new_name_and_a_link_by_its_target(self):
+        repo = self.repo()
+        self.git(repo, 'mv', 'README.md', f'{FAKE}.md')
+        os.symlink(f'../{FAKE}', repo / 'link')
+        self.commit(repo, {})
+        result = self.check(repo)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('file name', result.stdout)
+        self.assertIn('link:1: ', result.stdout)
+
+    def test_what_the_push_does_not_bring_is_not_read(self):
+        repo = self.repo()
+        self.git(repo, 'checkout', '-q', 'main')
+        self.commit(repo, {'old.md': f'{FAKE}\n', f'{FAKE}.md': 'plain\n'}, f'Port {FAKE}')
+        self.git(repo, 'checkout', '-q', '-B', 'topic')
+        self.git(repo, 'rm', '-q', f'{FAKE}.md')
+        self.commit(repo, {'new.md': 'plain\n'}, 'Remove a file')
+        self.assertEqual(self.check(repo).returncode, 0)
+        self.commit(repo, {'old.md': f'{FAKE}\nmore\n'}, 'Change a file')
+        self.assert_found(repo, 'old.md:1')
+
+    def test_the_check_fails_when_git_cannot_read_the_range(self):
+        repo = self.repo()
+        self.commit(repo, {'a.md': 'plain\n'})
+        result = run(['codename', '--range', 'nowhere..HEAD'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list))
+        self.assertEqual(result.returncode, 2)
+        blob = subprocess.run(['git', 'rev-parse', 'HEAD:a.md'], cwd=repo, capture_output=True, text=True, env=clean_env()).stdout.strip()
+        (repo / '.git' / 'objects' / blob[:2] / blob[2:]).unlink()
+        result = self.check(repo)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertNotIn('none found', result.stdout)
+
+
 class NoLeakTest(Workdir):
     """The word list must never reach stdout or stderr, in a name, a message or a line, run
     directly or through the lefthook job. A path that holds a codename is withheld."""
@@ -252,6 +387,13 @@ class TestPresenceTest(Workdir):
         repo = self.repo()
         self.commit(repo, {'crates/molly-core/src/lib.rs': 'pub fn a() {}\n#[cfg(test)]\nmod tests {}\n'})
         self.assertNotIn('REVIEW REQUIRED', run(['tests', '--range', 'main..HEAD'], cwd=repo).stdout)
+
+    def test_a_name_with_dots_and_a_diff_without_prefixes_change_nothing(self):
+        repo = self.repo()
+        self.git(repo, 'config', 'diff.noprefix', 'true')
+        self.commit(repo, {'crates/molly-core/src/gr\u00fcn.rs': 'pub fn a() {}\n#[cfg(test)]\nmod tests {}\n'})
+        result = run(['tests', '--range', 'main..HEAD'], cwd=repo)
+        self.assertIn('1 production file(s) changed with 0 test file(s) and 1 inline test module(s)', result.stdout)
 
     def test_no_production_change_still_prints_a_line(self):
         repo = self.repo()

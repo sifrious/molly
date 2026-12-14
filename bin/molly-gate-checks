@@ -9,8 +9,10 @@
 refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or Resolves
           before a MME ticket id. Write "Refs MME-1234". A final slice may be allowed by
           a person with MOLLY_FINAL_SLICE=MME-1234, which allows that ticket only.
-codename  Rule 1. Fails when a private codename appears, ASCII case-insensitively, in a
-          commit message, an added line, or a changed file name. The word list is the
+codename  Rule 1. Fails when a private codename appears, ASCII case-insensitively, in what the
+          commits of the range bring: their messages, and the names and whole contents of the
+          files that each of them adds or changes. It reads the files and no diff, because a
+          diff leaves out files and lines, and settings change it. The word list is the
           Linear scrub map: $MOLLY_SCRUB_MAP, else ~/.config/molly/linear-scrub.json. It
           lives outside this public repository and is never printed. A missing list
           fails the check. To run without a list, point MOLLY_SCRUB_MAP at a file that
@@ -59,9 +61,11 @@ PAGE_FILE = re.compile(r'^(resources/(js|css|fonts|dist)/.+|vite\.config\.js|pac
 BUILT = 'resources/dist'
 
 
-def git(*args, text=True):
+def git(*args, text=True, stdin=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k in ('GIT_SSH_COMMAND',)}
-    result = subprocess.run(['git', *args], capture_output=True, text=text, env=env)
+    # A push sends the object itself and not its replacement in refs/replace.
+    env['GIT_NO_REPLACE_OBJECTS'] = '1'
+    result = subprocess.run(['git', *args], capture_output=True, text=text, env=env, input=stdin)
     if result.returncode != 0:
         fail(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
@@ -172,9 +176,55 @@ def first_hit(patterns, text):
     return None
 
 
+def line_hits(patterns, text):
+    """Every line of a text that holds an entry of the list, as (line number, entry number)."""
+    hits = {}
+    for index, pattern in enumerate(patterns, start=1):
+        for match in pattern.finditer(text):
+            line = text.count('\n', 0, match.start()) + 1
+            hits.setdefault(line, index)
+    return sorted(hits.items())
+
+
+def files_of(commit):
+    """Yield (path, object id) for every file that a commit adds or changes. A merge has only the
+    files that are not as in one of its parents. A submodule has a path here and no object."""
+    fields = git('diff-tree', '--root', '-r', '-c', '-z', '--raw', '--no-renames', '--no-commit-id', commit, text=False).split(b'\0')
+    for entry, path in zip(fields[::2], fields[1::2]):
+        # One colon for each parent, then a mode and an id for each parent and for the commit.
+        values = entry.decode().lstrip(':').split(' ')
+        parents = len(values) // 2 - 1
+        mode, name = values[parents], values[2 * parents + 1]
+        if mode != '000000':
+            yield path.decode(errors='replace'), None if mode == '160000' else name
+
+
+def contents(ids):
+    """The text of objects as Git stores them, by object id."""
+    ids = list(dict.fromkeys(ids))
+    stdin = ''.join(f'{oid}\n' for oid in ids).encode()
+    output = git('cat-file', '--batch', text=False, stdin=stdin)
+    texts = {}
+    index = 0
+    while index < len(output):
+        newline = output.index(b'\n', index)
+        header = output[index:newline].decode().split()
+        index = newline + 1
+        if len(header) != 3:
+            fail(f"git cannot read an object of the range: {' '.join(header)}")
+        oid, _type, size = header
+        size = int(size)
+        data = output[index:index + size]
+        index += size
+        if index < len(output) and output[index:index + 1] == b'\n':
+            index += 1
+        texts[oid] = data.decode(errors='replace')
+    return texts
+
+
 def added_lines(base, head):
     """Yield (path, line number, text) for every added line of base...head."""
-    diff = git('diff', '--no-color', '--unified=0', '--no-ext-diff', f'{base}...{head}')
+    diff = git('-c', 'core.quotepath=off', 'diff', '--no-color', '--unified=0', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}')
     path = None
     number = 0
     for line in diff.splitlines():
@@ -192,23 +242,29 @@ def command_codename(args):
     patterns = load_codenames()
     findings = []
 
-    def check(label, number, text, what):
-        index = first_hit(patterns, text)
-        if index is not None:
+    def check(label, text, what):
+        for number, index in line_hits(patterns, text):
             findings.append((label, number, f'{what} contains private codename #{index} of the list (not printed). Use the public name.'))
 
     if args.message_file:
-        for number, line in enumerate(Path(args.message_file).read_text(errors='replace').splitlines(), start=1):
-            check(args.message_file, number, line, 'commit message')
+        check(args.message_file, Path(args.message_file).read_text(errors='replace'), 'commit message')
     elif args.range:
         base, head = split_range(args.range)
-        for sha in git('rev-list', f'{base}..{head}').split():
-            for number, line in enumerate(git('show', '-s', '--format=%B', sha).splitlines(), start=1):
-                check(f'commit {sha[:12]}', number, line, 'commit message')
-        for name in git('diff', '--name-only', f'{base}...{head}').splitlines():
-            check(name, 0, name, 'file name')
-        for path, number, text in added_lines(base, head):
-            check(path, number, text, 'added line')
+        commits = git('rev-list', '--reverse', f'{base}..{head}').split()
+        names = {}
+        files = {}
+        for commit in commits:
+            for path, blob in files_of(commit):
+                names.setdefault(path, commit)
+                if blob is not None:
+                    files.setdefault((path, blob), commit)
+        texts = contents([*commits, *(blob for _, blob in files)])
+        for commit in commits:
+            check(f'commit {commit[:12]}', texts[commit].partition('\n\n')[2], 'commit message')
+        for path, commit in names.items():
+            check(path, path, f'file name in commit {commit[:12]}')
+        for (path, blob), commit in files.items():
+            check(path, texts[blob], f'line in commit {commit[:12]}')
     else:
         fail('codename needs --message-file or --range')
 
@@ -223,7 +279,7 @@ def command_codename(args):
 
 def command_tests(args):
     base, head = split_range(args.range or 'origin/main..HEAD')
-    names = git('diff', '--name-only', '--no-renames', f'{base}...{head}').splitlines()
+    names = git('diff', '--name-only', '-z', '--no-renames', f'{base}...{head}').split('\0')
     production = [n for n in names if PRODUCTION.match(n)]
     if not production:
         print('molly-gate-checks tests: no production code under crates/*/src or src/ changed. Nothing to review here.')
