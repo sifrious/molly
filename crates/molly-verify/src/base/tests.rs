@@ -147,6 +147,18 @@ fn a_repository_with_the_longer_names_is_copied_too() {
     assert_eq!(ask(&base.repository, &content), "two");
 }
 
+/// Git ends its answer with a line break, and the name of a directory can end with one too.
+#[test]
+fn a_repository_whose_name_ends_with_white_space_is_copied_too() {
+    let repository = Repository::new("base-space", &[("a.txt", "one")]);
+    let to = |name: &str| repository.scratch().join(name);
+    let bare = Base::copy(&repository.path(), "HEAD", to("bare \n")).expect("a bare repository");
+
+    let base = Base::copy(&bare.repository, &bare.commit, to("again")).expect("a copy");
+
+    assert_eq!(base.commit, repository.base);
+}
+
 #[test]
 fn what_names_no_commit_is_an_error() {
     let repository = Repository::new("base-none", &[("a.txt", "one")]);
