@@ -6,14 +6,14 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::command::{Scrubber, run_command};
+use crate::command::{Output, Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify, decide};
 use crate::php::{Counts, prepare, read_report};
 use crate::protected::{Functions, Sources, base_files, test_functions};
 use crate::ran::{Program, Ran, chosen, doubt, ran};
 use crate::required::{has_to_run, not_run, required, runs};
 use crate::runner::{TestRunner, report_options, test_runner};
-use crate::{Kind, Outcome, Request, Run, Task, Verdict};
+use crate::{Kind, Outcome, Request, Run, Task, Verdict, VerificationCommand};
 
 /// The tests that have to run, at the frozen base.
 struct Tests {
@@ -90,31 +90,47 @@ fn run_commands(
     let mut findings = Vec::new();
     let names = names(&tests.functions);
     for (number, command) in request.task.verification.iter().enumerate() {
-        let report = request.scratch.join(format!("report-{number}.xml"));
-        let runner = test_runner(&command.cmd);
-        let added = if matches!(runner, Some(TestRunner::Php(_))) {
-            report_options(&report.to_string_lossy())
-        } else {
-            Vec::new()
-        };
-        let mut output = run_command(workspace, request.scratch, command, &added, scrub);
+        let (mut output, expected) =
+            run_one(request, workspace, tests, &names, scrub, number, command);
         if command.kind == Kind::Gate {
             output.record["kind"] = json!("gate");
         }
-        let expected = match runner {
-            None => Expected::Unreadable,
-            Some(TestRunner::Cargo) => Expected::Names(&names),
-            Some(TestRunner::Php(_)) => {
-                match command.cmd.first().and_then(|word| tests.counts.get(word)) {
-                    Some(numbers) => Expected::Cases(numbers, read_report(&report, scrub)),
-                    None => Expected::Names(&[]),
-                }
-            }
-        };
         findings.push(classify(command, &output.record, &output.stdout, &expected));
         run.commands.push(output.record);
     }
     findings
+}
+
+/// Run one command of the task, with what its tests have to say.
+fn run_one<'a>(
+    request: &Request<'_>,
+    workspace: &Path,
+    tests: &'a Tests,
+    names: &'a [String],
+    scrub: &Scrubber,
+    number: usize,
+    command: &VerificationCommand,
+) -> (Output, Expected<'a>) {
+    match test_runner(&command.cmd) {
+        None => {
+            let output = run_command(workspace, request.scratch, command, &[], scrub);
+            (output, Expected::Unreadable)
+        }
+        Some(TestRunner::Cargo) => {
+            let output = run_command(workspace, request.scratch, command, &[], scrub);
+            (output, Expected::Names(names))
+        }
+        Some(TestRunner::Php(_)) => {
+            let report = request.scratch.join(format!("report-{number}.xml"));
+            let added = report_options(&report.to_string_lossy());
+            let output = run_command(workspace, request.scratch, command, &added, scrub);
+            let expected = match command.cmd.first().and_then(|word| tests.counts.get(word)) {
+                Some(numbers) => Expected::Cases(numbers, read_report(&report, scrub)),
+                None => Expected::Names(&[]),
+            };
+            (output, expected)
+        }
+    }
 }
 
 /// The names of the Rust tests of all files, sorted and each once.
