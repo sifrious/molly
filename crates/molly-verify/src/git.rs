@@ -1,13 +1,12 @@
 //! How the verifier and the loop start Git.
 
 use std::fmt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-
-use std::os::unix::process::CommandExt;
 
 /// What keeps git from reading a file outside the repository: the settings of the person and of
 /// the computer, and their lists of ignored files and attributes. The last one keeps it from
@@ -102,7 +101,7 @@ fn output_within(mut command: Command, limit: Duration) -> Result<Vec<u8>, GitEr
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let mut child = command
+    let child = command
         .spawn()
         .map_err(|error| GitError::NoAnswer(error.to_string()))?;
     let id = child.id();
