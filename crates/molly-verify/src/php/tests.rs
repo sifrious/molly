@@ -64,7 +64,14 @@ fn prepared_for(repository: &Repository, files: &[&str]) -> (Result<Counts, Refu
             uncertainty: Vec::new(),
         };
         let scrub = Scrubber::new(request.scratch, &workspace);
-        let counts = prepare(request, &files, &workspace, &scrub, &mut run);
+        let counts = prepare(
+            request,
+            &request.repo.join("vendor"),
+            &files,
+            &workspace,
+            &scrub,
+            &mut run,
+        );
         assert!(run.commands.is_empty(), "it is no command of the task");
         assert!(!request.scratch.join("base").exists(), "it is removed");
         (counts, run.checks)

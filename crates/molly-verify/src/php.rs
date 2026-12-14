@@ -26,6 +26,7 @@ pub(crate) type Refusal = (&'static str, String);
 /// a program from `vendor/`. Has to run before any command of the task.
 pub(crate) fn prepare(
     request: &Request<'_>,
+    vendor: &Path,
     files: &[String],
     workspace: &Path,
     scrub: &Scrubber,
@@ -41,7 +42,7 @@ pub(crate) fn prepare(
     }
     std::fs::create_dir_all(request.scratch.join("home"))
         .map_err(|error| ("vendor", format!("io: {error}")))?;
-    let left_out = bring_vendor(request, workspace)?;
+    let left_out = bring_vendor(vendor, workspace)?;
     run.pass("vendor", json!({"left_out": left_out}));
     let runs = php_runs(request);
     if runs.is_empty() {
@@ -55,7 +56,7 @@ pub(crate) fn prepare(
     if files.is_empty() {
         return Ok(Counts::new());
     }
-    let counts = count(request, &runs, &files, scrub)?;
+    let counts = count(request, vendor, &runs, &files, scrub)?;
     run.pass("protected_tests", json!(&counts));
     Ok(counts)
 }
@@ -79,6 +80,7 @@ fn php_runs<'a>(request: &Request<'a>) -> Vec<(&'a str, Php, &'a VerificationCom
 /// Count the protected tests in the frozen base, once for each program that the task uses.
 fn count(
     request: &Request<'_>,
+    vendor: &Path,
     runs: &[(&str, Php, &VerificationCommand)],
     files: &[String],
     scrub: &Scrubber,
@@ -86,7 +88,7 @@ fn count(
     let mut counts = Counts::new();
     let base = Checkout::new(request, "base")
         .map_err(|error| ("protected_tests", format!("workspace_unavailable: {error}")))?;
-    bring_vendor(request, base.path())?;
+    bring_vendor(vendor, base.path())?;
     for &(word, php, command) in runs {
         if counts.contains_key(word) {
             continue;
@@ -99,8 +101,8 @@ fn count(
 }
 
 /// Copy the repository's `vendor/` into a checkout, reporting which files were left out.
-fn bring_vendor(request: &Request<'_>, checkout: &Path) -> Result<Vec<PathBuf>, Refusal> {
-    copy_vendor(&request.repo.join("vendor"), &checkout.join("vendor")).map_err(|error| {
+fn bring_vendor(vendor: &Path, checkout: &Path) -> Result<Vec<PathBuf>, Refusal> {
+    copy_vendor(vendor, &checkout.join("vendor")).map_err(|error| {
         (
             "vendor",
             format!(

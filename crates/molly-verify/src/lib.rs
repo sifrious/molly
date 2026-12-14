@@ -250,7 +250,7 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
         Err(stop) => return run.finish(stop.outcome, "protected_integrity", stop.blockers),
     }
 
-    commands::verify_commands(request, workspace, run)
+    commands::verify_commands(request, &request.repo.join("vendor"), workspace, run)
 }
 
 /// A fresh directory under the system temp dir, unique to this process and label.

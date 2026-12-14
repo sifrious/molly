@@ -26,13 +26,19 @@ struct Tests {
 
 /// Run every command of the task in the workspace, also after one that failed, and decide.
 /// This is the first moment at which code of the candidate runs.
-pub(crate) fn verify_commands(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
+/// The packages of PHP come from `vendor`.
+pub(crate) fn verify_commands(
+    request: &Request<'_>,
+    vendor: &Path,
+    workspace: &Path,
+    mut run: Run,
+) -> Verdict {
     let (files, functions) = match tests_to_run(request) {
         Ok(tests) => tests,
         Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
     let scrub = Scrubber::new(request.scratch, workspace);
-    let counts = match prepare(request, &files, workspace, &scrub, &mut run) {
+    let counts = match prepare(request, vendor, &files, workspace, &scrub, &mut run) {
         Ok(counts) => counts,
         Err((check, blocker)) => return run.finish(Outcome::NotRun, check, vec![blocker]),
     };
