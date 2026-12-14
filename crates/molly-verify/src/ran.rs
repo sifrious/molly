@@ -1,6 +1,8 @@
 //! What the test programs of one `cargo test` ran. A protected file cannot change, so a program
 //! that has the file in it and left none of its tests out ran all of them.
 
+use crate::hints::{calls_a_macro, has_a_condition, test_names};
+
 /// What one test program did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Program {
@@ -251,6 +253,50 @@ pub(crate) fn chosen(cmd: &[String]) -> Option<Vec<String>> {
         }
     }
     Some(chosen)
+}
+
+/// What became of the tests in a file, after a look at its source. `None` when it has no test that
+/// anybody can see. A macro counts as a test in a file that `has_to_run`.
+///
+/// The source can only take something away: the answer is `Passed` only when `ran` is.
+pub(crate) fn doubt(ran: Ran, source: &str, has_to_run: bool) -> Option<Ran> {
+    let names = test_names(source);
+    let has_sign = !names.is_empty() || (has_to_run && calls_a_macro(source));
+    match ran {
+        Ran::Not(tests) if tests.is_empty() => Some(Ran::Not(names)),
+        Ran::Not(tests) => Some(Ran::Not(tests)),
+        Ran::Nowhere if !names.is_empty() => Some(Ran::Not(names)),
+        Ran::Nowhere if has_to_run && calls_a_macro(source) => {
+            Some(Ran::Unknown("it is in no test program".to_owned()))
+        }
+        Ran::Nowhere => None,
+        Ran::Unknown(reason) if has_sign => Some(Ran::Unknown(reason)),
+        Ran::Unknown(_) => None,
+        Ran::Passed(tests) if tests.is_empty() && has_sign => Some(Ran::Unknown(
+            "no test ran under the name of its module".to_owned(),
+        )),
+        Ran::Passed(tests) if tests.is_empty() => None,
+        Ran::Passed(tests) => {
+            let parts: Vec<&str> = tests.iter().flat_map(|test| test.split("::")).collect();
+            let not_ran: Vec<String> = names
+                .iter()
+                .filter(|name| !parts.contains(&name.as_str()))
+                .cloned()
+                .collect();
+            if !names.is_empty() && not_ran.len() == names.len() {
+                Some(Ran::Unknown(
+                    "no test ran under the name of its module".to_owned(),
+                ))
+            } else if !not_ran.is_empty() && has_a_condition(source) {
+                Some(Ran::Unknown(format!(
+                    "no test program has {}",
+                    not_ran.join(", ")
+                )))
+            } else {
+                Some(Ran::Passed(tests))
+            }
+        }
+    }
 }
 
 #[cfg(test)]
