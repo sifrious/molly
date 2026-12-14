@@ -25,6 +25,7 @@ fn pack() -> Vec<PackItem> {
     ]
     .map(|(path, content)| PackItem {
         path: path.to_owned(),
+        lines: None,
         reason: "not for the model".to_owned(),
         content: content.to_owned(),
     })

@@ -16,10 +16,20 @@ fn task() -> Task {
     serde_json::from_value(task).expect("task")
 }
 
-fn files(files: &[(&str, &str)]) -> Vec<(String, Result<String, &'static str>)> {
+/// A file with its text, or with the reason why there is none.
+type Read = (Reference, Result<String, String>);
+
+fn whole(path: &str) -> Reference {
+    Reference {
+        path: path.to_owned(),
+        lines: None,
+    }
+}
+
+fn files(files: &[(&str, &str)]) -> Vec<Read> {
     files
         .iter()
-        .map(|(path, content)| ((*path).to_owned(), Ok((*content).to_owned())))
+        .map(|(path, content)| (whole(path), Ok((*content).to_owned())))
         .collect()
 }
 
@@ -29,6 +39,12 @@ fn names(files: &[&str]) -> Vec<String> {
 
 fn paths(pack: &[PackItem]) -> Vec<&str> {
     pack.iter().map(|item| item.path.as_str()).collect()
+}
+
+/// The names of the files that are worth reading, with the lines of a reference.
+fn listed(task: &Task, base: &[String]) -> Vec<String> {
+    let files = candidates(task, base);
+    files.iter().map(ToString::to_string).collect()
 }
 
 /// The names in the base are sorted by path, and each group keeps that order.
@@ -55,7 +71,7 @@ fn the_protected_tests_come_after_the_authorized_files_and_before_the_rest() {
         "web/tests/style.css",
     ]);
     assert_eq!(
-        candidates(&task(), &base),
+        listed(&task(), &base),
         [
             // the files that the patch may change, as the task lists them
             "src/lib.rs",
@@ -73,7 +89,7 @@ fn the_protected_tests_come_after_the_authorized_files_and_before_the_rest() {
         ]
     );
     assert_eq!(
-        candidates(&task(), &[]),
+        listed(&task(), &[]),
         ["src/lib.rs", "tests/both.rs"],
         "an authorized file is read even when the base does not have it"
     );
@@ -95,7 +111,7 @@ fn the_tests_that_have_to_run_come_before_the_other_protected_ones() {
     ]);
     task.required_tests = Some(names(&["src/guard.rs", "tests/q.rs", "web/**"]));
     assert_eq!(
-        candidates(&task, &base)[2..],
+        listed(&task, &base)[2..],
         [
             // each test file that an entry selects, wherever it is
             "src/guard.rs",
@@ -110,7 +126,7 @@ fn the_tests_that_have_to_run_come_before_the_other_protected_ones() {
     );
     task.required_tests = Some(Vec::new());
     assert_eq!(
-        candidates(&task, &base)[2..],
+        listed(&task, &base)[2..],
         [
             "tests/a.rs",
             "tests/p.rs",
@@ -207,7 +223,7 @@ fn a_file_without_content_is_dropped_for_the_reason_that_it_has() {
         ("tests/p.rs", "another reason"),
         ("tests/a.rs", "one reason"),
     ] {
-        files.insert(0, (path.to_owned(), Err(reason)));
+        files.insert(0, (whole(path), Err(reason.to_owned())));
     }
     let (pack, dropped) = choose(&task(), files, 3);
     assert_eq!(paths(&pack), ["tests/both.rs", "tests/q.rs"]);
@@ -287,7 +303,7 @@ fn a_test_with_an_unusual_name_is_chosen() {
         "tests/u\u{308}mlaut.rs",
         "tests/\u{fc}mlaut.rs",
     ]);
-    let chosen = candidates(&task, &base);
+    let chosen = listed(&task, &base);
     assert_eq!(chosen[2..], base);
 }
 
@@ -307,3 +323,5 @@ fn the_protected_tests_that_did_not_fit_are_known() {
     );
     assert!(unseen_tests(&task(), &dropped[3..]).is_empty());
 }
+
+mod references;

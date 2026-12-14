@@ -77,6 +77,7 @@ pub fn inputs(from: &str, to: &str) -> Inputs {
 pub fn plan(run: &str, epoch: u64) -> Plan {
     let item = |path: &str, reason: &str| PackItem {
         path: path.to_owned(),
+        lines: None,
         reason: reason.to_owned(),
         content: std::fs::read_to_string(fixtures().join("m1/calc").join(path)).expect("file"),
     };
