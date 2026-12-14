@@ -126,7 +126,11 @@ fn gates_that_exit_0_take_no_pass_away() {
     assert_eq!(check["check"], "commands");
     assert_eq!(
         check["detail"],
-        json!({"commands": 3, "protected_tests_confirmed": ["add_returns_the_sum", "sub_returns_the_difference"]})
+        json!({
+            "commands": 3,
+            "files": ["tests/arith.rs"],
+            "protected_tests_confirmed": ["add_returns_the_sum", "sub_returns_the_difference"],
+        })
     );
 }
 

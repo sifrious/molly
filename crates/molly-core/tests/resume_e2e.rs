@@ -45,6 +45,10 @@ fn steady(value: &mut Value) {
             // `remove` would move the last field into the gap.
             object.shift_remove(name);
         }
+        // The recorded runs are older than the list of files in a PASS.
+        if object.contains_key("protected_tests_confirmed") {
+            object.shift_remove("files");
+        }
         object.values_mut().for_each(steady);
     } else if let Some(list) = value.as_array_mut() {
         list.iter_mut().for_each(steady);
