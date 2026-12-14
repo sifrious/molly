@@ -53,12 +53,12 @@ fn content(repo: &Path, copy: &Path, path: &str) -> Result<String, &'static str>
 
 /// The paths worth reading, in order: authorized files, protected test files,
 /// then every other file below a `tests/` directory.
-fn candidates(task: &Task, _base: &[String]) -> Vec<String> {
-    let listing = "";
+fn candidates(task: &Task, base: &[String]) -> Vec<String> {
     let mut paths: Vec<String> = task.authorized_files.clone();
 
-    let (protected_tests, rest): (Vec<&str>, Vec<&str>) = listing
-        .lines()
+    let (protected_tests, rest): (Vec<&str>, Vec<&str>) = base
+        .iter()
+        .map(String::as_str)
         .filter(|line| !task.authorized_files.iter().any(|known| known == *line))
         .partition(|path| is_protected_test(task, path));
 
