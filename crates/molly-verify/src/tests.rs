@@ -1,5 +1,6 @@
 //! What the verifier reads of the protected files.
 
+use crate::outcome::Stop;
 use crate::scope::protected_changes;
 use crate::{Request, Task, git, scratch_dir};
 
@@ -56,9 +57,11 @@ fn a_protected_file_that_is_not_as_it_was_at_the_base_is_named() {
     std::os::unix::fs::symlink(repo.join("link"), workspace.join("link")).expect("link");
     assert_eq!(
         protected_changes(&request, &workspace),
-        Err(["changed", "gone", "link"]
-            .map(|name| format!("protected_changed: {name}"))
-            .to_vec())
+        Err(Stop::fail(
+            ["changed", "gone", "link"]
+                .map(|name| format!("protected_changed: {name}"))
+                .to_vec()
+        ))
     );
     let _ = std::fs::remove_dir_all(&scratch);
 }

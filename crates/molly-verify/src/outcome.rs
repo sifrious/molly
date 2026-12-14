@@ -53,3 +53,28 @@ impl Outcome {
         }
     }
 }
+
+/// Why a verification ends before a command runs: the verdict, and what it says.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Stop {
+    pub outcome: Outcome,
+    pub blockers: Vec<String>,
+}
+
+impl Stop {
+    /// The candidate breaks a rule.
+    pub(crate) fn fail(blockers: Vec<String>) -> Self {
+        Self {
+            outcome: Outcome::Fail,
+            blockers,
+        }
+    }
+
+    /// Git gave no answer to `step`, and that says nothing about the candidate.
+    pub(crate) fn not_run(step: &str, error: impl std::fmt::Display) -> Self {
+        Self {
+            outcome: Outcome::NotRun,
+            blockers: vec![format!("{step}: {error}")],
+        }
+    }
+}

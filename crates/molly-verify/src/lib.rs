@@ -219,7 +219,7 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
             }
             run.pass("write_scope_numstat", json!(paths));
         }
-        Err(blockers) => return run.finish(Outcome::Fail, "write_scope_numstat", blockers),
+        Err(stop) => return run.finish(stop.outcome, "write_scope_numstat", stop.blockers),
     }
 
     if let Err(error) = git(workspace, &["apply", "--check", &patch]) {
@@ -242,12 +242,12 @@ fn verify_in(request: &Request<'_>, workspace: &Path, mut run: Run) -> Verdict {
     // The tree after applying is what will run, so it decides the scope. Nothing has run yet.
     match tree_scope(request, workspace) {
         Ok(changed) => run.pass("write_scope_tree", json!(changed)),
-        Err(blockers) => return run.finish(Outcome::Fail, "write_scope_tree", blockers),
+        Err(stop) => return run.finish(stop.outcome, "write_scope_tree", stop.blockers),
     }
 
     match protected_changes(request, workspace) {
         Ok(checked) => run.pass("protected_integrity", json!(checked)),
-        Err(blockers) => return run.finish(Outcome::Fail, "protected_integrity", blockers),
+        Err(stop) => return run.finish(stop.outcome, "protected_integrity", stop.blockers),
     }
 
     commands::verify_commands(request, workspace, run)

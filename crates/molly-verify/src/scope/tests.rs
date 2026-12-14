@@ -175,7 +175,7 @@ fn a_protected_file_with_an_umlaut_in_its_name_is_compared_too() {
         write(&workspace.path().join(file), "altered");
         assert_eq!(
             protected_changes(request, workspace.path()),
-            Err(vec![format!("protected_changed: {file}")])
+            Err(Stop::fail(vec![format!("protected_changed: {file}")]))
         );
     });
 }
@@ -187,7 +187,8 @@ fn protected_files_that_git_cannot_list_are_not_unchanged() {
     repository.base = "0123456789012345678901234567890123456789".to_owned();
     let blockers = repository
         .request(|request| protected_changes(request, request.scratch))
-        .expect_err("no such base");
+        .expect_err("no such base")
+        .blockers;
     assert_eq!(blockers.len(), 1);
     assert!(blockers[0].starts_with("ls_tree: "), "{blockers:?}");
 }
@@ -226,7 +227,7 @@ fn a_file_that_the_base_does_not_have_is_refused_whatever_its_name() {
             write(&workspace.path().join(name), "new");
             assert_eq!(
                 tree_scope(request, workspace.path()),
-                Err(vec![format!("unauthorized_path: {name}")])
+                Err(Stop::fail(vec![format!("unauthorized_path: {name}")]))
             );
         });
     }
@@ -263,6 +264,9 @@ fn a_text_that_git_finds_no_patch_in_does_not_apply() {
     let patch = repository.scratch().join("patch");
     write(&patch, "hello\n");
     let why = numstat_paths(&repository.path(), &patch.to_string_lossy()).expect_err("no patch");
-    assert_eq!(why.len(), 1);
-    assert!(why[0].starts_with("does_not_apply: error: "), "{why:?}");
+    assert_eq!(why.blockers.len(), 1);
+    assert!(
+        why.blockers[0].starts_with("does_not_apply: error: "),
+        "{why:?}"
+    );
 }

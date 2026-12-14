@@ -3,6 +3,8 @@
 
 use std::path::{Component, Path};
 
+use crate::git::GitError;
+use crate::outcome::Stop;
 use crate::protected::base_files;
 use crate::{Request, Task, git, git_bytes};
 
@@ -133,10 +135,15 @@ pub fn parse_mode(value: &str) -> Option<u32> {
     u32::from_str_radix(value, 8).ok()
 }
 
+/// Why a patch gets no further when `git apply` ends with this error.
+pub(crate) fn does_not_apply(error: GitError) -> Stop {
+    Stop::fail(vec![format!("does_not_apply: {error}")])
+}
+
 /// Paths `git apply --numstat -z` says the patch touches. Binary changes are refused.
-pub(crate) fn numstat_paths(workspace: &Path, patch: &str) -> Result<Vec<String>, Vec<String>> {
-    let output = git_bytes(workspace, &["apply", "--numstat", "-z", patch])
-        .map_err(|error| vec![format!("does_not_apply: {error}")])?;
+pub(crate) fn numstat_paths(workspace: &Path, patch: &str) -> Result<Vec<String>, Stop> {
+    let output =
+        git_bytes(workspace, &["apply", "--numstat", "-z", patch]).map_err(does_not_apply)?;
     let mut paths = Vec::new();
     let mut blockers = Vec::new();
     let mut fields = output.split(|byte| *byte == 0).peekable();
@@ -174,19 +181,17 @@ pub(crate) fn numstat_paths(workspace: &Path, patch: &str) -> Result<Vec<String>
     if blockers.is_empty() {
         Ok(paths)
     } else {
-        Err(blockers)
+        Err(Stop::fail(blockers))
     }
 }
 
 /// The scope of the tree as it will run: every changed path and mode from git, and a walk
 /// that refuses symlinks, other non-regular files and files git does not report (ignored
 /// paths included).
-pub(crate) fn tree_scope(
-    request: &Request<'_>,
-    workspace: &Path,
-) -> Result<Vec<String>, Vec<String>> {
+pub(crate) fn tree_scope(request: &Request<'_>, workspace: &Path) -> Result<Vec<String>, Stop> {
     let mut blockers = Vec::new();
-    git(workspace, &["add", "-A", "--force"]).map_err(|error| vec![format!("git_add: {error}")])?;
+    git(workspace, &["add", "-A", "--force"])
+        .map_err(|error| Stop::fail(vec![format!("git_add: {error}")]))?;
     let raw = git_bytes(
         workspace,
         &[
@@ -198,7 +203,7 @@ pub(crate) fn tree_scope(
             request.frozen_base,
         ],
     )
-    .map_err(|error| vec![format!("diff_raw: {error}")])?;
+    .map_err(|error| Stop::fail(vec![format!("diff_raw: {error}")]))?;
 
     let mut changed = Vec::new();
     let mut fields = raw.split(|byte| *byte == 0);
@@ -226,14 +231,14 @@ pub(crate) fn tree_scope(
     blockers.extend(path_blockers(&changed, request.task));
 
     let files = base_files(request.repo, request.frozen_base)
-        .map_err(|error| vec![format!("ls_tree: {error}")])?;
+        .map_err(|error| Stop::fail(vec![format!("ls_tree: {error}")]))?;
     walk(workspace, workspace, &files, request.task, &mut blockers);
 
     blockers.dedup();
     if blockers.is_empty() {
         Ok(changed)
     } else {
-        Err(blockers)
+        Err(Stop::fail(blockers))
     }
 }
 
@@ -293,12 +298,9 @@ pub(crate) fn matches(pattern: &str, path: &str) -> bool {
 }
 
 /// Every protected file at the base must be byte-identical after the diff is applied.
-pub(crate) fn protected_changes(
-    request: &Request<'_>,
-    workspace: &Path,
-) -> Result<usize, Vec<String>> {
+pub(crate) fn protected_changes(request: &Request<'_>, workspace: &Path) -> Result<usize, Stop> {
     let files = crate::protected::protected_files(request)
-        .map_err(|error| vec![format!("ls_tree: {error}")])?;
+        .map_err(|error| Stop::fail(vec![format!("ls_tree: {error}")]))?;
     let mut blockers = Vec::new();
 
     for path in &files {
@@ -319,7 +321,7 @@ pub(crate) fn protected_changes(
     if blockers.is_empty() {
         Ok(files.len())
     } else {
-        Err(blockers)
+        Err(Stop::fail(blockers))
     }
 }
 
