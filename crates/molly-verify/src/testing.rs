@@ -1,6 +1,6 @@
 //! A small repository for the tests in this crate.
 
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use crate::{Kind, Request, Task, VerificationCommand, git, scratch_dir};
@@ -140,4 +140,21 @@ impl Drop for Repository {
 pub(crate) fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("create a directory");
     std::fs::write(path, text).expect("write a file");
+}
+
+/// Each file below a directory with its size, the time of its last change and its content.
+pub(crate) fn files(directory: &Path) -> Vec<(PathBuf, u64, i64, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(directory).expect("a directory") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            let meta = std::fs::metadata(&path).expect("a file");
+            let bytes = std::fs::read(&path).expect("the bytes");
+            found.push((path, meta.len(), meta.mtime_nsec(), bytes));
+        }
+    }
+    found.sort();
+    found
 }

@@ -1,10 +1,8 @@
 //! What the copy of the frozen base has, and what keeps it from being made.
 
-use std::os::unix::fs::MetadataExt as _;
-
 use super::*;
 use crate::git;
-use crate::testing::{Repository, write};
+use crate::testing::{Repository, files, write};
 
 /// The frozen base of the repository, copied into its scratch directory.
 fn copy(repository: &Repository, revision: &str) -> Result<Base, String> {
@@ -24,23 +22,6 @@ fn ask(directory: &Path, question: &[&str]) -> String {
         .expect("an answer")
         .trim()
         .to_owned()
-}
-
-/// Each file below a directory with its size, the time of its last change and its content.
-fn files(directory: &Path) -> Vec<(PathBuf, u64, i64, Vec<u8>)> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(directory).expect("a directory") {
-        let path = entry.expect("an entry").path();
-        if path.is_dir() {
-            found.extend(files(&path));
-        } else {
-            let meta = std::fs::metadata(&path).expect("a file");
-            let bytes = std::fs::read(&path).expect("the bytes");
-            found.push((path, meta.len(), meta.mtime_nsec(), bytes));
-        }
-    }
-    found.sort();
-    found
 }
 
 #[test]
