@@ -218,8 +218,8 @@ fn is_left_out(file: &str) -> bool {
         Some((name, directories)) => {
             directories
                 .iter()
-                .any(|directory| workspace::left_out(*directory, true))
-                || workspace::left_out(*name, false)
+                .any(|directory| workspace::left_out(directory, true))
+                || workspace::left_out(name, false)
         }
         None => false,
     }
