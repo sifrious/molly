@@ -50,5 +50,32 @@ fn plain(path: &Path) -> String {
         .join("/")
 }
 
+/// The source files of each program that `cargo test --no-run` named, or why nobody knows them.
+/// `root` is the place of Cargo's workspace in the repository.
+pub(crate) fn listed(
+    stderr: &str,
+    workspace: &Path,
+    root: &Path,
+) -> Result<Vec<Vec<String>>, String> {
+    let programs = executables(stderr);
+    if programs.is_empty() {
+        return Err("Cargo named no test program".to_owned());
+    }
+    let mut found = Vec::new();
+    for (name, path) in programs {
+        let list = workspace.join(path).with_extension("d");
+        let text = std::fs::read_to_string(&list)
+            .map_err(|error| format!("the source files of {name} are not known: {error}"))?;
+        let files = sources(&text, root);
+        if files.is_empty() {
+            return Err(format!(
+                "the source files of {name} are not known: the list of the compiler names none"
+            ));
+        }
+        found.push(files);
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests;

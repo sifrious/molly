@@ -1,4 +1,5 @@
 use super::*;
+use crate::testing::write;
 
 /// What `cargo test --no-run` prints about these programs.
 fn printed(programs: &[(&str, &str)]) -> String {
@@ -71,5 +72,83 @@ fn the_paths_begin_at_the_workspace_of_cargo() {
     assert_eq!(
         sources(&list, Path::new("rust/calc")),
         ["rust/calc/src/lib.rs", "rust/shared/x.rs"]
+    );
+}
+
+/// A directory for the lists of the compiler. Removed at the end of a test.
+struct Place(std::path::PathBuf);
+
+impl Place {
+    fn new(label: &str, lists: &[(&str, &str)]) -> Self {
+        let place = Self(crate::scratch_dir(label));
+        std::fs::create_dir_all(&place.0).expect("create a directory");
+        for (name, text) in lists {
+            write(&place.0.join(name), text);
+        }
+        place
+    }
+
+    fn listed(&self, programs: &[(&str, &str)]) -> Result<Vec<Vec<String>>, String> {
+        listed(&printed(programs), &self.0, Path::new(""))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn the_source_files_of_each_program_are_read_in_the_order_of_cargo() {
+    let lib = list_of(&["src/lib.rs", "src/tests.rs"]);
+    let odd = list_of(&["tests/a b.rs"]);
+    let place = Place::new(
+        "listed",
+        &[("target/lib-1.d", &lib), ("tar get/\u{fc}-2.d", &odd)],
+    );
+    let absolute = place.0.join("tar get/\u{fc}-2");
+    let absolute = absolute.to_string_lossy();
+    assert_eq!(
+        place.listed(&[
+            ("tests/a b.rs", &absolute),
+            ("unittests src/lib.rs", "target/lib-1")
+        ]),
+        Ok(vec![
+            vec!["tests/a b.rs".to_owned()],
+            vec!["src/lib.rs".to_owned(), "src/tests.rs".to_owned()]
+        ])
+    );
+}
+
+/// Each text that is missing or that says something else is an error with words.
+#[test]
+fn a_program_whose_source_files_nobody_knows_is_an_error() {
+    let lists = [
+        ("lib-1.d", list_of(&["src/lib.rs"])),
+        ("empty-2.d", String::new()),
+        ("other-3.d", "other-3: src/lib.rs\n".to_owned()),
+    ];
+    let lists: Vec<(&str, &str)> = lists.iter().map(|(name, text)| (*name, &**text)).collect();
+    let place = Place::new("listed-unknown", &lists);
+    let lib = ("unittests src/lib.rs", "lib-1");
+    assert!(place.listed(&[lib]).is_ok());
+
+    let none = "the source files of tests/a.rs are not known: the list of the compiler names none";
+    for path in ["empty-2", "other-3"] {
+        assert_eq!(
+            place.listed(&[lib, ("tests/a.rs", path)]),
+            Err(none.to_owned())
+        );
+    }
+    let missing = place.listed(&[("tests/a.rs", "no-4"), lib]);
+    let missing = missing.expect_err("no such list");
+    assert!(
+        missing.starts_with("the source files of tests/a.rs are not known: No such file"),
+        "{missing}"
+    );
+    assert_eq!(
+        place.listed(&[]),
+        Err("Cargo named no test program".to_owned())
     );
 }
