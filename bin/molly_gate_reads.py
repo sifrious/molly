@@ -190,12 +190,16 @@ def pushed_refs(text):
 
 
 def require_commits(ids):
-    """Stop at an id that leads to no commit: a file, a folder, or nothing that Git has."""
+    """The commit that each id leads to. Stop at an id that leads to none: a file, a folder, or nothing that Git has."""
+    commits = []
     stdin = ''.join(f'{oid}^{{}}\n' for oid in ids)
-    output = git('cat-file', '--batch-check=%(objecttype)', stdin=stdin)
+    output = git('cat-file', '--batch-check=%(objecttype) %(objectname)', stdin=stdin)
     for oid, line in zip(ids, output.splitlines()):
-        if line != 'commit':
+        kind, _, commit = line.partition(' ')
+        if kind != 'commit':
             fail(f'{oid[:12]} is not a commit or a tag of a commit, so this check cannot read what it publishes. Push a commit, or a tag of a commit.')
+        commits.append(commit)
+    return commits
 
 
 def published(base, head, refs):
