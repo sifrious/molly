@@ -163,9 +163,11 @@ class FolderIsWhatIsPushedTest(TestedCase):
                 self.assertNotIn('secret', result.stdout + result.stderr)
 
     def test_a_file_that_git_does_not_know_is_refused_in_a_folder_of_the_commit_only(self):
-        self.write({'docs/new.md': 'secret text\n', 'src/New/Deep/One.php': '<?php\n', 'src/New/Two.php': '<?php\n', 'docs/run.log': 'x\n', 'notes.txt': 'secret text\n', 'scratch/docs/a.md': 'x\n', 'docs.md': 'x\n'})
+        # The folder lang/ is new in the commit that goes, so origin/main does not have it.
+        self.commit(self.repo_dir, {'lang/de.md': 'x\n'})
+        self.write({'lang/new.md': 'x\n', 'docs/new.md': 'secret text\n', 'src/New/Deep/One.php': '<?php\n', 'src/New/Two.php': '<?php\n', 'docs/run.log': 'x\n', 'notes.txt': 'secret text\n', 'scratch/docs/a.md': 'x\n', 'docs.md': 'x\n'})
         aside = [f'Git does not know {name}. It is in no folder of the commit, so it stops nothing.' for name in ('docs.md', 'notes.txt', 'scratch/')]
-        result = self.assert_refused(self.pushes(), *aside, 'Git does not know: docs/new.md', 'Git does not know: src/New/')
+        result = self.assert_refused(self.pushes(), *aside, 'Git does not know: docs/new.md', 'Git does not know: lang/new.md', 'Git does not know: src/New/')
         self.assertIn('.gitignore or .git/info/exclude', result.stdout)
         self.assertNotIn('secret', result.stdout + result.stderr)
         (self.repo_dir / '.git/info/exclude').write_text('new.md\nsrc/New/\n')
@@ -203,6 +205,14 @@ class FolderIsWhatIsPushedTest(TestedCase):
             'Git does not know: docs/grün.md',
             'Git does not know: docs/two words.md',
         )
+
+    def test_a_name_that_is_not_utf8_is_refused_and_not_an_error(self):
+        # The disk of a Mac does not take such a name, so the file and its folder are in the commit only.
+        blob = self.id_of(self.repo_dir, 'HEAD:README.md')
+        self.git(self.repo_dir, 'update-index', '--add', '--cacheinfo', f"100644,{blob},{os.fsdecode(b'lang-' + bytes([0xff]))}/a.md")
+        self.git(self.repo_dir, 'commit', '-q', '-m', 'Add a name')
+        result = self.assert_refused(self.pushes(), 'Changed and not committed: lang-\ufffd/a.md')
+        self.assertEqual(result.stderr, '')
 
     def test_settings_hide_nothing_and_the_check_writes_nothing(self):
         for name, value in (('status.showUntrackedFiles', 'no'), ('status.relativePaths', 'true'), ('status.branch', 'true'), ('core.quotePath', 'true')):
