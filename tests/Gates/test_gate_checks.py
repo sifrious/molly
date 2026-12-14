@@ -512,6 +512,60 @@ class PushedRefsTest(PushCase):
                 self.assertNotIn('none found', result.stdout)
 
 
+class PushTest(PushCase):
+    """A real push into a bare repository, through the hook and the Lefthook job of this repository."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo_dir = self.repo()
+        self.git(self.repo_dir, 'checkout', '-q', 'main')
+        for name in ('bin/molly-gate-checks', 'lefthook.yml', '.githooks/pre-push'):
+            (self.repo_dir / name).parent.mkdir(exist_ok=True)
+            shutil.copy(ROOT / name, self.repo_dir / name)
+        self.commit(self.repo_dir, {})
+        self.remote = self.tmp / 'remote.git'
+        self.git(self.repo_dir, 'init', '-q', '--bare', str(self.remote))
+        self.git(self.repo_dir, 'remote', 'add', 'origin', str(self.remote))
+        self.git(self.repo_dir, 'push', '-q', 'origin', 'main', f'main:{FAKE}')
+        hook = self.tmp / 'hooks/pre-push'
+        hook.parent.mkdir()
+        self.git(self.repo_dir, 'config', 'core.hooksPath', str(hook.parent))
+        hook.write_text('#!/bin/sh\nexec .githooks/pre-push "$@" --job "private codenames"\n')
+        hook.chmod(0o755)
+
+    def push(self, *refs):
+        """Push, and return what was said and the names of the refs that the remote has."""
+        result = subprocess.run(['git', 'push', 'origin', *refs], capture_output=True, text=True, cwd=self.repo_dir, env=clean_env(MOLLY_SCRUB_MAP=str(self.list)))
+        there = subprocess.run(['git', 'for-each-ref', '--format=%(refname:short)'], capture_output=True, text=True, cwd=self.remote, env=clean_env()).stdout.split()
+        return result, there
+
+    def test_a_branch_that_is_not_checked_out_is_refused_and_a_plain_one_arrives(self):
+        self.git(self.repo_dir, 'checkout', '-q', '-b', 'feature')
+        self.commit(self.repo_dir, {'a.md': 'plain\n'}, 'Plain')
+        self.git(self.repo_dir, 'branch', 'plain')
+        self.commit(self.repo_dir, {'a.md': f'{FAKE}\n'})
+        self.git(self.repo_dir, 'checkout', '-q', 'main')
+        result, there = self.push('plain', 'feature')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('a.md:1: [molly-codename-leak]', result.stdout + result.stderr)
+        self.assertNotIn(FAKE, result.stdout + result.stderr)
+        self.assertEqual(there, ['main', FAKE])
+        result, there = self.push('plain')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('none found', result.stdout + result.stderr)
+        self.assertEqual(there, ['main', 'plain', FAKE])
+
+    def test_a_tag_is_refused_and_a_branch_with_the_word_in_its_name_can_go(self):
+        self.git(self.repo_dir, 'tag', '-a', '-m', f'Port {FAKE}', 'v1')
+        result, there = self.push('v1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('tag message contains private codename #1 ', result.stdout + result.stderr)
+        self.assertEqual(there, ['main', FAKE])
+        result, there = self.push(f':{FAKE}')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(there, ['main'])
+
+
 class NoLeakTest(Workdir):
     """The word list must never reach stdout or stderr, in a name, a message or a line, run
     directly or through the lefthook job. A path that holds a codename is withheld."""
@@ -530,7 +584,7 @@ class NoLeakTest(Workdir):
         direct = subprocess.run(['python3', 'bin/molly-gate-checks', 'codename', '--range', 'origin/main..HEAD'], capture_output=True, text=True, cwd=self.repo_dir, env=clean_env(**env))
         lefthook = shutil.which('lefthook')
         self.assertIsNotNone(lefthook, 'lefthook is not on PATH. brew install lefthook')
-        job = subprocess.run([lefthook, 'run', 'pre-push', '--force', '--no-auto-install', '--job', 'private codenames'], capture_output=True, text=True, cwd=self.repo_dir, env=clean_env(**env))
+        job = subprocess.run([lefthook, 'run', 'pre-push', '--force', '--no-auto-install', '--job', 'private codenames'], stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=self.repo_dir, env=clean_env(**env))
         return [('direct', direct), ('lefthook job', job)]
 
     def assert_no_word(self, expect_withheld=False):

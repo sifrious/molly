@@ -13,7 +13,8 @@
 #
 # Lefthook skips a job that sees "no matching push files", and then the hook
 # passes with nothing run. .githooks/pre-push therefore calls `lefthook run
-# pre-push --force`. Run it that way by hand too.
+# pre-push --force`. By hand, run `lefthook run pre-push --force </dev/null`: the job
+# `private codenames` reads the pushed refs there, and would wait for the keyboard.
 
 pre-commit:
   jobs:
@@ -63,8 +64,11 @@ pre-push:
 
     # The word list is the Linear scrub map, outside this public repository:
     # $MOLLY_SCRUB_MAP or ~/.config/molly/linear-scrub.json. A missing list fails.
+    # Git gives the hook the refs of the push on standard input. With --pushed the job reads
+    # what they lead to, also when another branch is checked out, and their names (MME-9766).
     - name: private codenames
-      run: python3 bin/molly-gate-checks codename --range origin/main..HEAD
+      use_stdin: true
+      run: python3 bin/molly-gate-checks codename --range origin/main..HEAD --pushed
 
     # Advisory: prints REVIEW REQUIRED when production code changed with no test change.
     # It never fails the push, and it is never silent.
