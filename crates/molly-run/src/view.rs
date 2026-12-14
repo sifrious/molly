@@ -196,68 +196,47 @@ pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
 /// is new. A result no longer counts when a later one is about the same or an earlier place.
 #[must_use]
 pub fn reused(entries: &[Value], epoch: u64) -> Vec<&Value> {
-    let first = entries
-        .iter()
-        .find(|entry| {
-            entry["epoch"].as_u64() == Some(epoch)
-                && matches!(
-                    entry["phase"].as_str(),
-                    Some("warmup") | Some("intent")
-                )
-        })
-        .and_then(place);
-
-    let Some(first) = first else {
+    let first = entries.iter().find(|entry| {
+        entry["epoch"].as_u64() == Some(epoch)
+            && matches!(entry["phase"].as_str(), Some("warmup" | "intent"))
+    });
+    // A warm-up has no place: a process loads the model only before the first request of the run.
+    let Some(first) = first.and_then(place) else {
         return Vec::new();
     };
-
-    let results: Vec<&Value> = entries
-        .iter()
-        .filter(|entry| {
-            entry["phase"].as_str() == Some("result")
-                && matches!(
-                    entry["epoch"].as_u64(),
-                    Some(entry_epoch) if entry_epoch < epoch
-                )
-        })
+    let results: Vec<&Value> = phase(entries, "result")
+        .filter(|entry| entry["epoch"].as_u64() < Some(epoch))
         .collect();
 
     if first == CONCLUSION {
-        let ended_for_another_reason = conclusion(entries)
-            .map(|summary| summary["verdict"].as_str() == Some("NOT_RUN"))
-            .unwrap_or(false);
-        let last_does_not_stop = results
-            .last()
-            .map(|last| !stops_the_run(last))
-            .unwrap_or(true);
-        if ended_for_another_reason && last_does_not_stop {
+        let not_run = conclusion(entries).is_some_and(|end| end["verdict"] == "NOT_RUN");
+        let last_stops = results.last().is_some_and(|last| stops_the_run(last));
+        if not_run && !last_stops {
             return Vec::new();
         }
     }
 
-    results
-        .iter()
-        .copied()
-        .enumerate()
-        .filter(|(index, result)| {
-            let Some(result_place) = place(result) else {
-                return false;
-            };
-            result_place < first
+    let counts = |index: usize| {
+        place(results[index]).is_some_and(|own| {
+            own < first
                 && results[index + 1..]
                     .iter()
-                    .copied()
-                    .all(|later| {
-                        place(later).map_or(false, |later_place| later_place > result_place)
-                    })
+                    .all(|later| place(later) > Some(own))
         })
-        .map(|(_, result)| result)
+    };
+    (0..results.len())
+        .filter(|index| counts(*index))
+        .map(|index| results[index])
         .collect()
 }
 
+/// Where in a run a command is: its attempt, and in that the verification after the request.
 type Place = (usize, bool);
+
+/// The conclusion comes after every attempt.
 const CONCLUSION: Place = (usize::MAX, true);
 
+/// The place of an entry that is about a command.
 fn place(entry: &Value) -> Option<Place> {
     let command = Command::parse(entry)?;
     match command {
@@ -267,9 +246,11 @@ fn place(entry: &Value) -> Option<Place> {
     }
 }
 
+/// Whether a run can end in `NOT_RUN` because of this result: a reply without code, or a
+/// verification that did not run.
 fn stops_the_run(result: &Value) -> bool {
     let result = &result["result"];
-    if matches!(&result["verdict"], Value::Object(_)) {
+    if result["verdict"].is_object() {
         result["verdict"]["outcome"].as_str() == Some("NOT_RUN")
     } else {
         !matches!(Reply::of(result), Reply::Code(_))
