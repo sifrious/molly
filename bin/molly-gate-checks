@@ -10,9 +10,10 @@ refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or R
           before a MME ticket id. Write "Refs MME-1234". A final slice may be allowed by
           a person with MOLLY_FINAL_SLICE=MME-1234, which allows that ticket only.
 codename  Rule 1. Fails when a private codename appears, ASCII case-insensitively, in what the
-          commits of the range bring: their messages, and the names and whole contents of the
-          files that each of them adds or changes. It reads the files and no diff, because a
-          diff leaves out files and lines, and settings change it. The word list is the
+          commits of the range bring: each header of a commit, such as its author or a
+          signature, its message, and the names and whole contents of the files that it adds
+          or changes. It reads the files and no diff, because a diff leaves out files and
+          lines, and settings change it. The word list is the
           Linear scrub map: $MOLLY_SCRUB_MAP, else ~/.config/molly/linear-scrub.json. It
           lives outside this public repository and is never printed. A missing list
           fails the check. To run without a list, point MOLLY_SCRUB_MAP at a file that
@@ -186,6 +187,16 @@ def line_hits(patterns, text):
     return sorted(hits.items())
 
 
+def parts_of(kind, oid, text):
+    """Yield (what it is, text) for each header of a commit or tag object, and for its message."""
+    headers, _, message = text.partition('\n\n')
+    for header in re.split(r'\n(?! )', headers):
+        # A line that begins with a space belongs to the header before it.
+        name = header.split(' ', 1)[0]
+        yield f'{name} of {kind} {oid[:12]}', header
+    yield f'{kind} message', message
+
+
 def files_of(commit):
     """Yield (path, object id) for every file that a commit adds or changes. A merge has only the
     files that are not as in one of its parents. A submodule has a path here and no object."""
@@ -238,40 +249,43 @@ def added_lines(base, head):
             number += 1
 
 
+def published(base, head):
+    """Yield (label, what it is, text) for every text that the commits of a range bring."""
+    commits = git('rev-list', '--reverse', f'{base}..{head}').split()
+    names = {}
+    files = {}
+    for commit in commits:
+        for path, blob in files_of(commit):
+            names.setdefault(path, commit)
+            if blob is not None:
+                files.setdefault((path, blob), commit)
+    texts = contents([*commits, *(blob for _, blob in files)])
+    for commit in commits:
+        for what, text in parts_of('commit', commit, texts[commit]):
+            yield f'commit {commit[:12]}', what, text
+    for path, commit in names.items():
+        yield path, f'file name in commit {commit[:12]}', path
+    for (path, blob), commit in files.items():
+        yield path, f'line in commit {commit[:12]}', texts[blob]
+
+
 def command_codename(args):
     patterns = load_codenames()
-    findings = []
-
-    def check(label, text, what):
-        for number, index in line_hits(patterns, text):
-            findings.append((label, number, f'{what} contains private codename #{index} of the list (not printed). Use the public name.'))
 
     if args.message_file:
-        check(args.message_file, Path(args.message_file).read_text(errors='replace'), 'commit message')
+        texts = [(args.message_file, 'commit message', Path(args.message_file).read_text(errors='replace'))]
     elif args.range:
-        base, head = split_range(args.range)
-        commits = git('rev-list', '--reverse', f'{base}..{head}').split()
-        names = {}
-        files = {}
-        for commit in commits:
-            for path, blob in files_of(commit):
-                names.setdefault(path, commit)
-                if blob is not None:
-                    files.setdefault((path, blob), commit)
-        texts = contents([*commits, *(blob for _, blob in files)])
-        for commit in commits:
-            check(f'commit {commit[:12]}', texts[commit].partition('\n\n')[2], 'commit message')
-        for path, commit in names.items():
-            check(path, path, f'file name in commit {commit[:12]}')
-        for (path, blob), commit in files.items():
-            check(path, texts[blob], f'line in commit {commit[:12]}')
+        texts = published(*split_range(args.range))
     else:
         fail('codename needs --message-file or --range')
 
-    for label, number, text in findings:
-        report(label, number, 'molly-codename-leak', text)
-    if findings:
-        print(f'molly-gate-checks codename: {len(findings)} finding(s). This repository is public.', file=sys.stderr)
+    count = 0
+    for label, what, text in texts:
+        for number, index in line_hits(patterns, text):
+            count += 1
+            report(label, number, 'molly-codename-leak', f'{hide_path()(what)} contains private codename #{index} of the list (not printed). Use the public name.')
+    if count:
+        print(f'molly-gate-checks codename: {count} finding(s). This repository is public.', file=sys.stderr)
         return 1
     print(f'molly-gate-checks codename: checked {len(patterns)} codename(s) case-insensitively; none found.')
     return 0

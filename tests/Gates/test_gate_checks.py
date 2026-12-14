@@ -166,8 +166,8 @@ class CodenameTest(Workdir):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-class PushedFilesTest(Workdir):
-    """A push publishes every version of every file in its commits, whatever a diff shows of it."""
+class PushCase(Workdir):
+    """Runs the check over main..HEAD. No test may see the word in what it prints."""
 
     def check(self, repo, **env):
         result = run(['codename', '--range', 'main..HEAD'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list), **env)
@@ -175,11 +175,20 @@ class PushedFilesTest(Workdir):
         return result
 
     def assert_found(self, repo, *places):
-        result = self.check(repo)
+        return self.assert_places(self.check(repo), *places)
+
+    def assert_places(self, result, *places):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         found = [line.partition(': [molly-codename-leak] ')[0] for line in result.stdout.splitlines() if '[molly-codename-leak]' in line]
         self.assertEqual(found, list(places), result.stdout)
         return result
+
+    def id_of(self, repo, name):
+        return subprocess.run(['git', 'rev-parse', '--verify', name], cwd=repo, check=True, capture_output=True, text=True, env=clean_env()).stdout.strip()
+
+
+class PushedFilesTest(PushCase):
+    """A push publishes every version of every file in its commits, whatever a diff shows of it."""
 
     def test_a_file_is_read_whatever_its_name_is(self):
         repo = self.repo()
@@ -299,6 +308,55 @@ class PushedFilesTest(Workdir):
         result = self.check(repo)
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertNotIn('none found', result.stdout)
+
+
+class PushedCommitsTest(PushCase):
+    """A push publishes every line of a commit, and not only the message."""
+
+    WHO = 'Test <test@example.com> 1700000000 +0000'
+
+    def add_commit(self, repo, *headers, message='Plain\n'):
+        """Put a commit with these headers on the branch. It changes no file. Return its short id."""
+        lines = [f"tree {self.id_of(repo, 'HEAD^{tree}')}", f"parent {self.id_of(repo, 'HEAD')}", *headers]
+        text = '\n'.join(lines) + f'\n\n{message}'
+        made = subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'], cwd=repo, check=True, capture_output=True, text=True, input=text, env=clean_env())
+        self.git(repo, 'reset', '-q', '--hard', made.stdout.strip())
+        return made.stdout.strip()[:12]
+
+    def test_every_header_is_read_and_named(self):
+        repo = self.repo()
+        author, committer = f'author {self.WHO}', f'committer {self.WHO}'
+        signature = 'gpgsig -----BEGIN\n \n'
+        for name, line, headers in (
+            ('author', 1, [author.replace('Test', FAKE.title()), committer]),
+            ('author', 1, [author.replace('example', FAKE), committer]),
+            ('committer', 1, [author, committer.replace('Test', FAKE.upper())]),
+            ('committer', 1, [author, committer.replace('example', FAKE)]),
+            ('x-source', 1, [author, committer, f'x-source {FAKE}']),
+            ('gpgsig', 4, [author, committer, f'{signature} one\n two {FAKE}\n -----END', 'x-source plain']),
+        ):
+            with self.subTest(headers=headers):
+                commit = self.add_commit(repo, *headers)
+                result = self.assert_found(repo, f'commit {commit}:{line}')
+                self.assertIn(f'{name} of commit {commit} contains private codename #1 ', result.stdout)
+                self.git(repo, 'reset', '-q', '--hard', 'main')
+
+    def test_the_name_of_a_header_is_read_and_withheld(self):
+        repo = self.repo()
+        commit = self.add_commit(repo, f'author {self.WHO}', f'committer {self.WHO}', f'x-{FAKE} plain')
+        self.assertIn('withheld', self.assert_found(repo, f'commit {commit}:1').stdout)
+
+    def test_each_part_is_a_finding_and_the_message_keeps_its_lines(self):
+        repo = self.repo()
+        commit = self.add_commit(repo, f'author {FAKE} <test@example.com> 1700000000 +0000', f'committer {self.WHO}', message=f'Subject\n\nSee {FAKE}\n\nauthor {FAKE}\n')
+        result = self.assert_found(repo, f'commit {commit}:1', f'commit {commit}:3', f'commit {commit}:5')
+        self.assertEqual(result.stdout.count(f'author of commit {commit} contains '), 1)
+        self.assertEqual(result.stdout.count('] commit message contains '), 2)
+
+    def test_plain_headers_pass(self):
+        repo = self.repo()
+        self.add_commit(repo, f'author {self.WHO}', f'committer {self.WHO}', 'gpgsig -----BEGIN\n \n one\n -----END', message='')
+        self.assertEqual(self.check(repo).returncode, 0)
 
 
 class NoLeakTest(Workdir):
