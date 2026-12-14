@@ -48,7 +48,7 @@ These come from review comments that repeated across pull requests ([MME-9630](h
 
 | Rule | Where | What it does |
 | --- | --- | --- |
-| 1. Private codename | `commit-msg` hook and the `private codenames` push job | Fails when a codename appears in a commit message, an added line or a file name, ignoring ASCII case. |
+| 1. Private codename | `commit-msg` hook and the `private codenames` push job | Fails when a codename appears in a commit message, or in the name or the contents of a file that a commit of the push adds or changes, ignoring ASCII case. |
 | 2. `Closes` instead of `Refs` | `commit-msg` hook and the `commit messages` push job | Fails on `Closes`, `Fixes` or `Resolves` in any tense followed by `MME-1234`, `#1234`, `owner/repo#1234` or a Linear issue URL, and on one of those words alone on a line (`Closed`, `Fixes:`). Write `Refs MME-1234`. |
 | 4. Production code without a test | `tests accompany production code` push job | Prints `REVIEW REQUIRED` when `crates/*/src` or `src/` changed and no test did. It never fails the push and it never stays silent. |
 | 5. Linear search inside a loop over the same collection | `semgrep rules` push job | Advisory Semgrep rule for Rust and PHP, in `.semgrep/`. |
@@ -56,6 +56,8 @@ These come from review comments that repeated across pull requests ([MME-9630](h
 Rules 3 and 6 are not implemented: no review comment was found to base them on.
 
 **The codename list is not in this repository.** Rule 1 reads the Linear scrub map: `$MOLLY_SCRUB_MAP`, else `~/.config/molly/linear-scrub.json`, the same file the tracker reads. The check prints which entry matched by number and never prints the word. A file path that holds a codename is withheld too: the finding names the entry number in place of the path. Tests in `tests/Gates` check this for a file name, a nested path, file content and a commit message, run directly and through the Lefthook job. Other tools in the push (Pint, Semgrep, cargo) print the paths they report, so a file whose name holds a codename can still show up in their output. A missing list fails the check, because passing without one would hide a leak. If you have no list, point `MOLLY_SCRUB_MAP` at a file that contains `{}`: that is a choice to skip the check, and the output says it checked zero names.
+
+A push publishes every version of a file that its commits hold. So the push job reads each version of each file that a commit adds or changes, the whole file and not only the changed lines. A finding names the commit. Rewrite that commit, because a later one that removes the name does not take it out of the push. The check reads bytes as text, so it does not see a name inside of a compressed file or of a file in UTF-16.
 
 **Rule 2 is a message check, not a Semgrep rule.** It cannot tell whether a slice is partial, so it refuses every closing keyword. For the final slice of a ticket, a person sets `MOLLY_FINAL_SLICE=MME-1234` for that commit or push, which allows that ticket only. Check a pull request body before you submit it:
 
