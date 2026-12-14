@@ -310,4 +310,5 @@ fn a_workflow_that_asks_for_no_patch_is_refused() {
     assert!(error.contains("no agent.patch stage"), "{error}");
 }
 
+mod commit;
 mod required;

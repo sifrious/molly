@@ -1,7 +1,7 @@
 //! What a process works from: the inputs as the caller gave them, the base that the first
 //! process froze, and the files that the model gets to see.
 
-use molly_verify::{base_files, required, sha256_hex};
+use molly_verify::{base_files, has_to_run, required, sha256_hex};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -9,6 +9,7 @@ use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
 use crate::plan::{Inputs, Plan};
+use crate::revision;
 use crate::workspace::{Workspace, materialize, test_left_out};
 use crate::{Options, RunError, Task, WorkflowError, io, load_task, load_workflow, retrieve, view};
 
@@ -189,15 +190,47 @@ fn freeze_base(
         }
     }
     let trusted = dir.join(view::trusted_dir(epoch));
-    let revision = materialize(fixture, &trusted)?;
-    check_copy(fixture, &trusted, task)?;
-    journal.append(json!({ "phase": "base_frozen", "base": revision }))?;
+    let base = if let Some(revision) = &task.revision {
+        let (base, missing) = revision::materialize(fixture, revision, &trusted)?;
+        check_commit(&missing, task)?;
+        base
+    } else {
+        let base = materialize(fixture, &trusted)?;
+        check_copy(fixture, &trusted, task)?;
+        base
+    };
+    journal.append(json!({ "phase": "base_frozen", "base": base }))?;
     Ok(Workspace {
         dir: dir.to_path_buf(),
         trusted,
-        base: revision,
+        base,
         epoch,
     })
+}
+
+/// Refuse a task whose `required_tests` select a test that the commit has and the copy does not.
+/// `missing` is what the copy leaves out. An entry that names one file is not asked here, because
+/// the verifier says that the base does not have it. `load_task` refuses an authorized file with
+/// such a name.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] with the first such test.
+fn check_commit(missing: &[String], task: &Task) -> Result<(), RunError> {
+    let directories: Vec<String> = task
+        .required_tests
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter(|entry| entry.ends_with("/**"))
+        .map(ToOwned::to_owned)
+        .collect();
+    for path in missing {
+        if has_to_run(&[], Some(&directories), path) {
+            return Err(left_out_test(path));
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a task that needs a file which the given repository has and the copy does not: an
@@ -218,12 +251,17 @@ fn check_copy(fixture: &Path, copy: &Path, task: &Task) -> Result<(), RunError> 
     }
     if let Some(entries) = &task.required_tests {
         if let Some(file) = test_left_out(fixture, copy, entries)? {
-            return Err(RunError::Task(format!(
-                "required_tests selects {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the target directories. So nothing would run its tests. Name the test files one by one, or give the run a repository without this build output."
-            )));
+            return Err(left_out_test(&file));
         }
     }
     Ok(())
+}
+
+/// The refusal of a task that needs this test, which the copy leaves out.
+fn left_out_test(file: &str) -> RunError {
+    RunError::Task(format!(
+        "required_tests selects {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the target directories. So nothing would run its tests. Name the test files one by one, or give the run a repository without this build output."
+    ))
 }
 
 /// Whether the disk has an entry of this name below `root`. A link counts, wherever it leads.
