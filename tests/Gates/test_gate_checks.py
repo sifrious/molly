@@ -25,8 +25,8 @@ def clean_env(**extra):
     return env
 
 
-def run(args, cwd=ROOT, **env):
-    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd, env=clean_env(**env))
+def run(args, cwd=ROOT, stdin=None, **env):
+    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd, input=stdin, env=clean_env(**env))
 
 
 class Workdir(unittest.TestCase):
@@ -169,8 +169,8 @@ class CodenameTest(Workdir):
 class PushCase(Workdir):
     """Runs the check over main..HEAD. No test may see the word in what it prints."""
 
-    def check(self, repo, **env):
-        result = run(['codename', '--range', 'main..HEAD'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list), **env)
+    def check(self, repo, *options, stdin=None):
+        result = run(['codename', '--range', 'main..HEAD', *options], cwd=repo, stdin=stdin, MOLLY_SCRUB_MAP=str(self.list))
         self.assertNotIn(FAKE, (result.stdout + result.stderr).lower())
         return result
 
@@ -388,6 +388,128 @@ class FailureTest(PushCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('src/Thing.php:1:', result.stdout)
                 self.assert_fails(run(['tests', '--range', 'main..nowhere'], cwd=repo, MOLLY_SCRUB_MAP=str(self.list)), 'nowhere')
+
+
+class PushedRefsTest(PushCase):
+    """A push publishes what its refs lead to, whatever branch is checked out, and the names of the refs."""
+
+    GONE = '0' * 40
+
+    def setUp(self):
+        super().setUp()
+        self.repo_dir = self.repo()
+
+    def push(self, *refs):
+        """Check a push of (local ref, remote ref), with the lines that Git gives to the hook."""
+        return self.check_lines(''.join(f'{local} {self.id_of(self.repo_dir, local)} {remote} {self.GONE}\n' for local, remote in refs))
+
+    def check_lines(self, text):
+        return self.check(self.repo_dir, '--pushed', stdin=text)
+
+    def leave(self, files, message='Change'):
+        """Commit on a new branch, and go back to one that has none of it."""
+        self.git(self.repo_dir, 'checkout', '-q', '-B', 'feature', 'main')
+        self.commit(self.repo_dir, files, message)
+        self.git(self.repo_dir, 'checkout', '-q', 'topic')
+        return f"commit {self.id_of(self.repo_dir, 'feature')[:12]}"
+
+    def tag(self, name, target='main', message='Plain', who='Test'):
+        self.git(self.repo_dir, '-c', f'user.name={who}', 'tag', '-a', '-m', message, name, target)
+        return f'tag {self.id_of(self.repo_dir, name)[:12]}'
+
+    def test_a_branch_that_is_not_checked_out_is_read(self):
+        commit = self.leave({'a.md': f'one\n{FAKE}\n'}, f'Port\n\n{FAKE}\n')
+        self.assertEqual(self.check(self.repo_dir).returncode, 0)
+        self.assert_places(self.push(('refs/heads/feature', 'refs/heads/feature')), f'{commit}:3', 'a.md:2')
+        self.assert_places(self.push(('refs/heads/main', 'refs/heads/main'), ('feature', 'refs/heads/other')), f'{commit}:3', 'a.md:2')
+
+    def test_the_branch_that_is_checked_out_is_read_too_and_each_commit_once(self):
+        commit = self.leave({'a.md': 'plain\n'}, f'Port {FAKE}')
+        self.git(self.repo_dir, 'checkout', '-q', '-B', 'topic', 'feature')
+        self.commit(self.repo_dir, {'b.md': f'{FAKE}\n'})
+        self.assert_places(self.push(('refs/heads/feature', 'refs/heads/one'), ('topic~1', 'refs/heads/two')), f'{commit}:1', 'b.md:1')
+
+    def test_what_main_has_is_not_read_again(self):
+        self.git(self.repo_dir, 'checkout', '-q', 'main')
+        self.commit(self.repo_dir, {'old.md': f'{FAKE}\n'}, f'Port {FAKE}')
+        self.git(self.repo_dir, 'checkout', '-q', '-B', 'topic')
+        commit = self.leave({'old.md': f'one\n{FAKE}\n'})
+        self.assertEqual(self.push(('main', 'refs/heads/copy')).returncode, 0)
+        self.assertIn(commit, self.assert_places(self.push(('feature', 'refs/heads/feature')), 'old.md:2').stdout)
+
+    def test_without_a_ref_the_range_is_read_as_before(self):
+        self.assertEqual(self.check_lines('').returncode, 0)
+        self.assertEqual(self.check(self.repo_dir, stdin='read only with --pushed\n').returncode, 0)
+        self.commit(self.repo_dir, {'a.md': f'{FAKE}\n'}, f'Port {FAKE}')
+        self.assertEqual(self.check_lines('').stdout, self.check(self.repo_dir).stdout)
+        self.assertEqual(self.check_lines('').returncode, 1)
+
+    def test_the_last_line_needs_no_line_break(self):
+        commit = self.leave({'a.md': 'plain\n'}, f'Port {FAKE}')
+        self.assert_places(self.check_lines(f"feature {self.id_of(self.repo_dir, 'feature')} refs/heads/feature {self.GONE}"), f'{commit}:1')
+
+    def test_a_tag_on_an_old_commit_is_read_whole(self):
+        for expected, line, settings in (
+            ('tag message contains', 3, {'message': f'Subject\n\n{FAKE}\n'}),
+            ('tagger of tag', 1, {'who': FAKE.title()}),
+        ):
+            with self.subTest(expected=expected):
+                tag = self.tag('v1', **settings)
+                result = self.assert_places(self.push(('refs/tags/v1', 'refs/tags/v1')), f'{tag}:{line}')
+                self.assertIn(expected, result.stdout)
+                self.git(self.repo_dir, 'tag', '-d', 'v1')
+
+    def test_a_tag_of_a_tag_and_a_tag_below_another_name_are_read(self):
+        inner = self.tag(FAKE, message=f'Port {FAKE}')
+        self.tag('outer', target=FAKE)
+        places = [f'{inner}:1', f'{inner}:1']
+        result = self.assert_places(self.push(('refs/tags/outer', 'refs/tags/outer')), *places)
+        self.assertIn(f'tag of {inner} contains', result.stdout)
+        self.assert_places(self.push((FAKE, 'refs/tags/v1'), ('outer', 'refs/tags/v2')), *places)
+
+    def test_a_tag_brings_the_commits_that_it_leads_to(self):
+        commit = self.leave({'a.md': 'plain\n'}, f'Port {FAKE}')
+        self.tag('v1', target='feature')
+        self.assert_places(self.push(('refs/tags/v1', 'refs/tags/v1')), f'{commit}:1')
+
+    def test_the_name_of_a_ref_is_read_as_the_remote_gets_it(self):
+        main = self.id_of(self.repo_dir, 'main')[:12]
+        for name in (f'refs/heads/{FAKE}', f'refs/tags/v1-{FAKE.upper()}', f'refs/heads/\u00a0a\u2028b/{FAKE}'):
+            with self.subTest(name=name):
+                result = self.push(('main', 'refs/heads/plain'), ('main', name))
+                self.assert_places(result, '<path withheld: contains codename #1 of the list>:1')
+                self.assertIn(f'name of the pushed ref for {main} contains', result.stdout)
+        self.git(self.repo_dir, 'branch', FAKE)
+        self.assertEqual(self.push((f'refs/heads/{FAKE}', 'refs/heads/plain')).returncode, 0)
+
+    def test_a_deletion_publishes_nothing(self):
+        for gone in (self.GONE, '0' * 64):
+            line = f'(delete) {gone} refs/heads/{FAKE} {self.id_of(self.repo_dir, "main")}\n'
+            self.assertEqual(self.check_lines(line).returncode, 0)
+        commit = self.leave({'a.md': 'plain\n'}, f'Port {FAKE}')
+        self.assert_places(self.check_lines(f"{line}feature {self.id_of(self.repo_dir, 'feature')} refs/heads/feature {self.GONE}\n"), f'{commit}:1')
+
+    def test_a_line_that_is_not_one_of_a_push_fails(self):
+        main = self.id_of(self.repo_dir, 'main')
+        good = f'main {main} refs/heads/main {self.GONE}\n'
+        bad = ('', FAKE, f'main {main} refs/heads/{FAKE}', f'a main {main} {FAKE} {main}', f'a {main} {FAKE} {main} b', f'main {main}  {self.GONE}', f'{FAKE} HEAD b c', f'a --max-count=0 {FAKE} c', f'a ^{main} {FAKE} c', f'a {main[:12]} {FAKE} c')
+        for number, text in ((1, '\n'), (1, FAKE), *((2, f'{good}{line}\n{good}') for line in bad)):
+            with self.subTest(text=text):
+                result = self.check_lines(text)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(f'line {number} of standard input', result.stderr)
+                self.assertNotIn('none found', result.stdout)
+
+    def test_an_id_that_leads_to_no_commit_fails(self):
+        self.tag('file', target='main:README.md')
+        self.tag('folder', target='main^{tree}')
+        for oid in ('1' * 40, *(self.id_of(self.repo_dir, name) for name in ('file', 'folder', 'main:README.md', 'main^{tree}'))):
+            with self.subTest(oid=oid):
+                result = self.check_lines(f'{FAKE} {oid} refs/tags/{FAKE} {self.GONE}\n')
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(oid[:12], result.stderr)
+                self.assertIn('Push a commit, or a tag of a commit.', result.stderr)
+                self.assertNotIn('none found', result.stdout)
 
 
 class NoLeakTest(Workdir):

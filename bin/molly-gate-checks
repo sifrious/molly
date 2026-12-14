@@ -2,7 +2,7 @@
 """Local checks that come from repeated review comments (MME-9630).
 
     molly-gate-checks refs     [--message-file FILE | --range A..B | --text-file FILE]
-    molly-gate-checks codename [--message-file FILE | --range A..B]
+    molly-gate-checks codename [--message-file FILE | --range A..B [--pushed]]
     molly-gate-checks tests    [--range A..B]
     molly-gate-checks ui       [--range A..B]
 
@@ -18,6 +18,8 @@ codename  Rule 1. Fails when a private codename appears, ASCII case-insensitivel
           lives outside this public repository and is never printed. A missing list
           fails the check. To run without a list, point MOLLY_SCRUB_MAP at a file that
           holds {} on purpose.
+          With --pushed it also reads standard input, where Git gives the refs of a push to
+          the pre-push hook: the commits and tags that each ref leads to, and its name.
 tests     Rule 4. Prints REVIEW REQUIRED when production code under crates/*/src or src/
           changed and no test changed. It always exits 0: it cannot judge whether the
           tests cover edges, boundaries or negative cases. It never stays silent.
@@ -62,6 +64,10 @@ PAGE_FILE = re.compile(r'^(resources/(js|css|fonts|dist)/.+|vite\.config\.js|pac
 BUILT = 'resources/dist'
 
 
+# What Git gives to a pre-push hook for each ref: <local ref> <local id> <remote ref> <remote id>.
+PUSHED_REF = re.compile(r'[^ ]+ (?P<id>[0-9a-f]{40,64}) (?P<name>[^ ]+) [^ ]+')
+
+
 def git(*args, text=True, stdin=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k in ('GIT_SSH_COMMAND',)}
     # A push sends the object itself and not its replacement in refs/replace.
@@ -72,14 +78,10 @@ def git(*args, text=True, stdin=None):
     return result.stdout
 
 
-# The text can hold the name of a ref or of a file, so each line is withheld
-# before it is printed. The first line keeps the 'molly-gate-checks: ' prefix;
-# the rest of the message stays as it was.
 def fail(message):
-    lines = str(message).split('\n')
-    print(f'molly-gate-checks: {hide_path()(lines[0])}', file=sys.stderr)
-    for line in lines[1:]:
-        print(hide_path()(line), file=sys.stderr)
+    # A line can hold the name of a ref or of a file.
+    lines = [hide_path()(line) for line in str(message).split('\n')]
+    print('molly-gate-checks: ' + '\n'.join(lines), file=sys.stderr)
     sys.exit(2)
 
 
@@ -254,9 +256,39 @@ def added_lines(base, head):
             number += 1
 
 
-def published(base, head):
-    """Yield (label, what it is, text) for every text that the commits of a range bring."""
-    commits = git('rev-list', '--reverse', f'{base}..{head}').split()
+def pushed_refs(text):
+    """For the name of each ref at the remote, the local object id that leads to it.
+
+    A deletion publishes nothing and has an id of zeros.
+    """
+    if not text:
+        return {}
+    refs = {}
+    for number, line in enumerate(text.removesuffix('\n').split('\n'), start=1):
+        match = PUSHED_REF.fullmatch(line)
+        if match is None:
+            raise ValueError(f'line {number} of standard input is not <local ref> <local id> <remote ref> <remote id>')
+        oid = match.group('id')
+        if not oid.strip('0'):
+            continue
+        refs[match.group('name')] = oid
+    return refs
+
+
+def require_commits(ids):
+    """Stop at an id that leads to no commit: a file, a folder, or nothing that Git has."""
+    stdin = ''.join(f'{oid}^{{}}\n' for oid in ids)
+    output = git('cat-file', '--batch-check=%(objecttype)', stdin=stdin)
+    for oid, line in zip(ids, output.splitlines()):
+        if line != 'commit':
+            fail(f'{oid[:12]} is not a commit or a tag of a commit, so this check cannot read what it publishes. Push a commit, or a tag of a commit.')
+
+
+def published(base, head, refs):
+    """Yield (label, what it is, text) for every text that the commits of a range and the refs of a push bring."""
+    require_commits(refs.values())
+    commits = git('rev-list', '--reverse', f'{base}..{head}', *refs.values()).split()
+    tags = git('rev-list', '--objects', '--no-object-names', '--filter=object:type=tag', '--filter-provided-objects', f'{base}..{head}', *refs.values()).split()
     names = {}
     files = {}
     for commit in commits:
@@ -264,10 +296,13 @@ def published(base, head):
             names.setdefault(path, commit)
             if blob is not None:
                 files.setdefault((path, blob), commit)
-    texts = contents([*commits, *(blob for _, blob in files)])
-    for commit in commits:
-        for what, text in parts_of('commit', commit, texts[commit]):
-            yield f'commit {commit[:12]}', what, text
+    texts = contents([*commits, *tags, *(blob for _, blob in files)])
+    for name, oid in refs.items():
+        yield name, f'name of the pushed ref for {oid[:12]}', name
+    for kind, items in (('commit', commits), ('tag', tags)):
+        for oid in items:
+            for what, text in parts_of(kind, oid, texts[oid]):
+                yield f'{kind} {oid[:12]}', what, text
     for path, commit in names.items():
         yield path, f'file name in commit {commit[:12]}', path
     for (path, blob), commit in files.items():
@@ -277,13 +312,14 @@ def published(base, head):
 def command_codename(args):
     try:
         patterns = load_codenames()
+        refs = pushed_refs(sys.stdin.buffer.read().decode(errors='replace')) if args.pushed else {}
     except ValueError as error:
         fail(error)
 
     if args.message_file:
         texts = [(args.message_file, 'commit message', Path(args.message_file).read_text(errors='replace'))]
     elif args.range:
-        texts = published(*split_range(args.range))
+        texts = published(*split_range(args.range), refs)
     else:
         fail('codename needs --message-file or --range')
 
@@ -443,6 +479,7 @@ def main():
     code = sub.add_parser('codename')
     code.add_argument('--message-file')
     code.add_argument('--range')
+    code.add_argument('--pushed', action='store_true')
     tests = sub.add_parser('tests')
     tests.add_argument('--range')
     ui = sub.add_parser('ui')
