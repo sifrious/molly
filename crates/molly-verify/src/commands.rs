@@ -53,10 +53,8 @@ pub(crate) fn verify_commands(
         listings,
     };
     let (findings, passed) = run_commands(request, workspace, &tests, &scrub, &mut run);
-    let (outcome, blockers) = with_questions(
-        decide(&findings),
-        questions(request.task, &tests, &passed),
-    );
+    let (outcome, blockers) =
+        with_questions(decide(&findings), questions(request.task, &tests, &passed));
     if outcome == Outcome::Pass {
         run.pass("commands", confirmed(request.task, &tests, &passed));
     }
@@ -190,7 +188,7 @@ fn questions(task: &Task, tests: &Tests, passed: &Passed) -> Vec<String> {
         .filter(|file| file.ends_with(".php"))
         .map(String::as_str)
         .collect();
-    for (_, listing) in &tests.listings {
+    for listing in tests.listings.values() {
         match &listing.found {
             Ok(found) => with_a_test.extend(found.files.iter().map(String::as_str)),
             Err(_) => with_a_test.extend(php_files.iter().copied()),
