@@ -24,11 +24,7 @@ While commands run:
 * A file that the base keeps in Git LFS is the pointer in the workspace, and not its content. A command that reads the content fails, and then the verdict is `FAIL` also for a right candidate. A run has the same limit when you give it a directory with pointers, so run `git lfs pull` before you copy it.
 * `molly-core verify` on a repository that another user owns gives `NOT_RUN`, with `workspace_unavailable` and Git's own message about dubious ownership. That message suggests a `safe.directory` setting. It has no effect here, because the verifier does not read your settings. Verify a copy that belongs to you.
 * Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`.
-* A `cargo test` command passes only when three things hold:
-  * it exits 0;
-  * every `test result:` line is `ok`;
-  * libtest reports each `#[test]` that [has to run](#which-tests-have-to-run) exactly once, as `ok`.
-
+* A `cargo test` command passes when it exits 0 and every file that [has to run](#which-tests-have-to-run) was run as a whole by a test program ([tests with Cargo](#tests-with-cargo)).
 * A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every test that has to run as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
 * Any other test command that exits 0 gets `REVIEW_REQUIRED`, because nobody can read what became of each test.
 * A [gate](#gates) passes when it exits 0.
@@ -52,7 +48,7 @@ Every test command has to confirm all of these tests in its language. Two comman
 | No entry of `protected` covers an entry of `required_tests`. | `NOT_RUN` with `required_test_not_protected` |
 | `"required_tests": []` | At most `REVIEW_REQUIRED`, with `no_protected_tests_identified`. An empty list requires no test, and that is not the same as no list |
 | The commands passed, and none of them runs the tests of a language that a required test file has. | `REVIEW_REQUIRED` with `required_tests_not_run` |
-| The commands passed, and an entry of `required_tests` selects only Rust files without a `#[test]`. | `REVIEW_REQUIRED` with `required_tests_not_run`. The verifier does not know other attributes, such as `#[tokio::test]` |
+| The commands passed, and an entry of `required_tests` selects only Rust files in which no test ran. | `REVIEW_REQUIRED` with `required_tests_not_run` |
 
 `molly-core run` asks the first three before the model is asked, and refuses the third one when it reads the task.
 
@@ -67,12 +63,46 @@ Name the Rust tests in `required_tests` then, for example `["tests/arith.rs"]`.
 A `PASS` names what it confirmed, in the check `commands`:
 
 ```json
-{"commands": 1, "files": ["tests/arith.rs"], "protected_tests_confirmed": ["add_returns_the_sum"]}
+{"commands": 1, "files": ["src/ops/tests.rs", "tests/arith.rs"], "protected_tests_confirmed": ["add_returns_the_sum", "ops::tests::adds"]}
 ```
 
-`files` has every `.rs` file with a confirmed test, and every `.php` file that the program was asked about. A Rust test in the list has its name, and a PHP class its name and the number of its tests.
+`files` has every `.rs` file with a test that ran, and every `.php` file that the program was asked about. A Rust test in the list has its name with its module, as `cargo test` prints it, and a PHP class its name and the number of its tests.
 
-Without `required_tests`, nobody says that a protected `.rs` file has no `#[test]`. Compare `files` with what you expect.
+Without `required_tests`, nobody says that a protected `.rs` file has no test. Compare `files` with what you expect.
+
+## Tests with Cargo
+
+A protected file cannot change. So a test program that has the file in it, that came to its end, and that left none of its tests out, ran every test of the file. It does not matter how the tests are written: `#[test]`, `#[tokio::test]` or a macro. The verifier finds out which source files are in which program before any code of the candidate runs:
+
+1. Before the first command it asks `cargo metadata --no-deps --offline`. The answer says where the workspace of Cargo is, and which packages have code that runs while Cargo compiles.
+2. It runs the command with `--no-run`. Cargo compiles and names the test programs, and the compiler writes a list of source files beside each one. When the code does not compile, this output is the output of the command.
+3. It runs the command as it is. Each program prints how many tests it runs, the result of each one, and how many were left out.
+
+The verdict shows one command. Both runs have the same environment, and they share its `timeout_s`.
+
+A test belongs to a file when its name begins with the module of the file: `ops::tests::adds` is in `src/ops/tests.rs` or `src/ops/tests/mod.rs`. Tests with the same name in two files are two tests.
+
+For each file that has to run, the first line of this table that is true decides. A file can be in more than one program, such as `tests/common/mod.rs`. Then one program that ran all of it is enough, as long as none of its tests was ignored.
+
+| What happened to the file | Verdict |
+| --- | --- |
+| One of its tests has `#[ignore]`, or its program ended without its last line, for example because the candidate called `std::process::exit(0)`. | `FAIL` with `tests_not_confirmed` |
+| No test program has the file in it, and its text has a test. | `FAIL` with `tests_not_confirmed` |
+| The command chose only some tests of the program, and nobody can say that it chose all tests of the file. | `REVIEW_REQUIRED` with `tests_unknown` |
+| Its text has a test, and no test ran under the name of its module, or one is missing and the file has a `#[cfg(…)]`. | `REVIEW_REQUIRED` with `tests_unknown` |
+| Its tests ran and passed. | The file is confirmed |
+| It has no test, like a helper. | It does not matter, unless an entry of `required_tests` selects it |
+
+When nobody knows which tests ran, the verdict is `REVIEW_REQUIRED` with `tests_unknown`, and the blocker has the reason. This happens when a list is missing or cannot be read, with `cargo test --doc`, and with a program that has `harness = false`. It also happens when the task authorizes code that runs while Cargo compiles, because this code could write another list. That is a build script with another name than `build.rs`, and every file in the package of a procedural macro or in a package that such a macro or a build script uses.
+
+Keep these points in mind when you write a task:
+
+* To run the tests of one file, choose its program or its module: `cargo test --test arith`, or `cargo test --lib ops::tests::`. A word that is in the path of the module chooses every test of the file. The name of one test does not.
+* After `--` the verifier understands words that choose tests, and the options `--nocapture`, `--no-capture`, `--show-output` and `--test-threads`. With any other option, such as `--skip` or `--exact`, nobody can say which tests were left out.
+* A test that is ignored in the frozen base makes every candidate fail. Leave such a file out of `required_tests`.
+* Write each short option of Cargo as a word of its own. With `-rm below/Cargo.toml` nobody knows the workspace, and the verdict is `REVIEW_REQUIRED`. `-r -m below/Cargo.toml` is fine.
+* A module with another name than its file needs a review: `#[path = "deep/other.rs"] mod name;`. Give both the same name.
+* The verifier also looks at the text of a file for signs of a test. This can only take a `PASS` away and never give one. The signs are an attribute with the word `test` before a function, and, in a file that has to run, a line that begins with the call of a macro. A test that has neither sign is missed when its file is in no test program. An entry in `required_tests` finds it.
 
 ## Tests with Pest and PHPUnit
 
@@ -177,11 +207,18 @@ The commands run as the invoking user. Code in an authorized file is compiled an
 * Read and write any file the user can. That includes `~/.ssh`, keychains, other repositories and the evidence directory, before or after the verdict is written. Verdicts and evidence are only as trustworthy as the account that holds them.
 * Use the network. `CARGO_NET_OFFLINE` only stops cargo itself.
 * Start processes that leave the process group, for example with `setsid` or a double fork, and outlive the timeout. The pipe check catches the ones that keep output open, but not ones that close it.
-* Forge libtest output from inside the test process, by writing fake `test … ok` lines to stdout and exiting 0. Per-test confirmation stops the plain `exit(0)` route. It cannot stop code that imitates the harness on purpose.
+* Forge the output of its own test program, by writing the line `test … ok` for each protected test and the last line with the right numbers, and exiting 0. The verifier notices a plain `exit(0)`, other numbers, and the output of a program that does not exist. A line about a program in a warning of the compiler, for example with `#[deprecated(note = "…")]`, gives `REVIEW_REQUIRED`, also when the candidate brings a list of source files for it. The verifier cannot notice code that imitates its own program exactly.
+* Change a protected test before it is compiled. A file that a build script takes in with `mod` or `include!` runs while Cargo compiles, and no manifest names it. Do not put such a file into `authorized_files`.
+* Change the programs and the lists of the next `cargo test`. The list of a command is read before its programs run, but the programs of an earlier command can already write into the target directory.
 * Forge the report of Pest or PHPUnit in the same way. The path of the report is in the arguments of the process, and the code under test can write to it and then replace the process with `pcntl_exec`.
 * Change how Pest and PHPUnit judge a test. The code under test runs in their process, so it can define a class of PHPUnit before PHPUnit loads its own, and then every assertion passes. Look for `eval`, and for a namespace that is not one of the project, when you read the diff.
 * Change the files in the workspace while a command runs, also `vendor/` and the tests. The list of the protected tests is safe from this, because it is made before. The commands after it see the changed files.
 * Read secrets that live outside the environment, in files the user can read, and print them. Redaction only knows environment values. `molly-core run` leaves the `.env` files out of its copy of the repository, but a command can still read the original by its path.
+
+Two ways to a wrong `PASS` need no running code, so a sandbox does not stop them. Look for them when you read the diff:
+
+* A macro in an authorized file makes the tests in a protected one, and the candidate changes it so that it makes fewer. The compiler knows only the tests that are left.
+* The candidate takes a protected file out of its module and reads it as a text, with `include_str!`. The compiler still names the file among the sources. When the candidate also writes a test with the module and the name of a protected one, the file looks as if it ran.
 
 One more way to a wrong `PASS` does not need the candidate. `vendor/` is not part of the frozen commit, so the verifier takes it from the repository that you give it, and its code runs with the tests. Nothing compares it with `composer.lock`. Give the verifier a repository whose `vendor/` comes from your own `composer install`.
 
