@@ -9,7 +9,7 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 
 class RecordPullRequestOpened
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ReadDisplayStatus $status) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, pull_request_url: string, pull_request_number: int, recorded: bool, opened: false, display_status: string}
@@ -27,12 +27,10 @@ class RecordPullRequestOpened
             throw new RuntimeException('PR_RECORD_REPOSITORY: The pull request must belong to the imported GitHub repository.');
         }
 
-        $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $status = $this->status->handle($task);
         $run = $task->runs->last();
-        $existing = $log->latestOf($task->id, LifecycleEventType::PullRequestOpened);
-        if ($existing !== null) {
-            $recordedUrl = $existing->payload['url'] ?? null;
+        $recordedUrl = $task->source['linked_pr']['url'] ?? null;
+        if ($recordedUrl !== null) {
             if ($recordedUrl !== $parsed['url']) {
                 throw new RuntimeException('PR_RECORD_CONFLICT: This task already records a different pull request.');
             }
@@ -56,7 +54,7 @@ class RecordPullRequestOpened
             $run?->id,
             $parsed,
             true,
-            $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            $this->status->handle($task)->value,
         );
     }
 
