@@ -6,6 +6,7 @@ use Closure;
 use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Execution\RunRecord;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\LivewireLayout;
@@ -90,9 +91,10 @@ class RunTask
     }
 
     /**
-     * Check a run's preconditions without writing anything, in this order: the task's own
-     * inputs, the git executable, a committed checkout, then the sandbox. A mistyped test path
-     * is reported as such and not hidden behind SANDBOX_UNAVAILABLE.
+     * Check a run's preconditions before it is saved, in this order: the task's own inputs,
+     * the git executable, a committed checkout, then the sandbox. With an image the sandbox
+     * check starts one container, which writes only a directory of its own below storage/molly.
+     * A mistyped test path is reported as such and not hidden behind SANDBOX_UNAVAILABLE.
      *
      * @param  list<string>  $paths
      * @return array{0: list<string>, 1: ?string} the normalized write paths and the protected test digest
@@ -119,7 +121,7 @@ class RunTask
         }
         GitBinary::require();
         $this->observe->requireCommit($files->path);
-        $this->sandbox->refuseSafeWorkflow();
+        $this->sandbox->refuseSafeWorkflow($files->path);
 
         return [$paths, $testDigest];
     }
@@ -304,11 +306,10 @@ class RunTask
      */
     private function applyProposal(Workspace $workspace, array $edits, array $before, string $evidence): void
     {
-        $sandbox = $this->sandbox;
-        if ($sandbox->available() && ! $sandbox->allowUnsafe()) {
+        if ($this->sandbox->isolation() !== Isolation::None) {
             // The sandboxed writer reports only that it failed, so name an unwritable file first.
             $workspace->assertWritable(array_column($edits, 'path'));
-            $sandbox->apply($workspace->path, $edits, array_keys($before), $evidence);
+            $this->sandbox->apply($workspace->path, $edits, array_keys($before), $evidence);
 
             return;
         }
