@@ -78,7 +78,7 @@ class VerifyChanges
 
     /**
      * @param  list<string>  $command
-     * @return array{output: string, successful: bool, isolation?: string, reason?: string, stdout: string, stderr: string, exit_code: int}
+     * @return array{output: string, successful: bool, isolation?: string, reason?: string, stdout?: string, stderr?: string, exit_code?: int}
      */
     private function executePestProcess(string $workspace, array $command, string $pestDirectory, mixed $testTimeoutSeconds): array
     {
@@ -93,27 +93,16 @@ class VerifyChanges
                 $timeout,
                 $env,
             );
-            $output = $sandboxed['output'].$sandboxed['error'];
-            if ($sandboxed['timed_out']) {
-                return [
-                    'output' => $output,
-                    'successful' => false,
-                    'reason' => 'test_timeout',
-                    'isolation' => $sandboxed['isolation'],
-                    'stdout' => $sandboxed['output'],
-                    'stderr' => $sandboxed['error'],
-                    'exit_code' => $sandboxed['exit_code'],
-                ];
-            }
-
-            return [
-                'output' => $output,
+            $execution = [
+                'output' => $sandboxed['output'].$sandboxed['error'],
                 'successful' => $sandboxed['exit_code'] === 0,
                 'isolation' => $sandboxed['isolation'],
                 'stdout' => $sandboxed['output'],
                 'stderr' => $sandboxed['error'],
                 'exit_code' => $sandboxed['exit_code'],
             ];
+
+            return $sandboxed['timed_out'] ? [...$execution, 'reason' => 'test_timeout'] : $execution;
         } catch (Throwable $exception) {
             return [
                 'output' => $exception->getMessage(),
