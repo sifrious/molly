@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Contracts\HandoffEnvelope;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Redaction\SecretRedactor;
@@ -110,6 +111,7 @@ class HandOffTask
         $report = $run->report ?? [];
         if (is_string($report['verification']['status'] ?? null)) {
             $lines[] = 'pest:'.$report['verification']['status'];
+            $lines[] = 'isolation:'.Isolation::pest($report['verification'] ?? []);
         }
         if (is_string($report['verification']['reason'] ?? null)) {
             $lines[] = 'pest_reason:'.$report['verification']['reason'];
