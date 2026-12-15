@@ -220,7 +220,7 @@ it('gives each Pest run a directory of its own below the evidence directory', fu
     $seen = [];
     Process::fake(function (PendingProcess $process) use (&$seen) {
         $junit = $process->command[array_search('--log-junit', $process->command, true) + 1];
-        $seen[] = ['mode' => fileperms(dirname($junit)) & 0777, 'files' => array_diff(scandir(dirname($junit)), ['.', '..'])];
+        $seen[] = ['mode' => fileperms(dirname($junit)) & 0777, 'files' => array_values(array_diff(scandir(dirname($junit)), ['.', '..']))];
         file_put_contents($junit, '<testsuite tests="1" file="tests"><testcase assertions="1" file="tests"/></testsuite>');
 
         return Process::result();
@@ -232,7 +232,7 @@ it('gives each Pest run a directory of its own below the evidence directory', fu
     expect($first['junit'])->toMatch('{^'.preg_quote($evidence).'/pest-[0-9a-f]{24}/junit\.xml$}')->toBeFile()
         ->and($second['junit'])->toMatch('{^'.preg_quote($evidence).'/pest-[0-9a-f]{24}/junit\.xml$}')->toBeFile()
         ->and($second['junit'])->not->toBe($first['junit'])
-        ->and($seen)->toBe(array_fill(0, 2, ['mode' => 0700, 'files' => []]))
+        ->and($seen)->toBe(array_fill(0, 2, ['mode' => 0700, 'files' => ['laravel']]))
         ->and([$first['status'], $second['status']])->toBe(['passed', 'passed']);
 });
 

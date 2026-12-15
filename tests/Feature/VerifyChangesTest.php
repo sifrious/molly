@@ -1,7 +1,10 @@
 <?php
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\VerifyChanges;
+
+require_once __DIR__.'/../Support/LaravelSandbox.php';
 
 it('lets workspace PHPUnit and Dotenv settings replace inherited host settings', function (): void {
     $directory = sys_get_temp_dir().'/molly-env-'.bin2hex(random_bytes(8));
@@ -63,3 +66,61 @@ PHPTEST);
         (new Filesystem)->deleteDirectory($directory);
     }
 });
+
+it('gives Laravel its folders and caches inside the directory of Pest, and deletes them after the run', function (): void {
+    $root = sys_get_temp_dir().'/molly-laravel-'.bin2hex(random_bytes(8));
+    $evidence = laravelSandboxWorkspace($root.'/workspace', 'LaravelFoldersTest');
+
+    try {
+        $result = app(VerifyChanges::class)->handle($root.'/workspace', 'tests/LaravelFoldersTest.php', $evidence, runSettings());
+        $pest = dirname($result['junit']);
+        $cache = array_search('--cache-directory', $result['command'], true);
+
+        expect($result['status'])->toBe('passed', $result['output'])
+            ->and($cache === false ? null : $result['command'][$cache + 1])->toBe($pest)
+            ->and(laravelSandboxChanges($root.'/workspace', $evidence))->toBe([])
+            ->and(file_exists($pest.'/laravel'))->toBeFalse()
+            ->and($result['junit'])->toBeFile();
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+it('deletes the Laravel folders when Pest runs out of time', function (): void {
+    $root = sys_get_temp_dir().'/molly-laravel-'.bin2hex(random_bytes(8));
+    $evidence = laravelSandboxWorkspace($root.'/workspace', 'SlowTest');
+    config(['molly.test_timeout' => 2]);
+
+    try {
+        $result = app(VerifyChanges::class)->handle($root.'/workspace', 'tests/SlowTest.php', $evidence, runSettings());
+        $laravel = dirname($result['junit']).'/laravel';
+
+        expect($result['reason'] ?? null)->toBe('test_timeout', $result['output'])
+            ->and($result['output'])->toContain('storage: '.$laravel.'/storage')
+            ->and(file_exists($laravel))->toBeFalse();
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+it('deletes the Laravel folders without following a link that the test planted', function (string $plant): void {
+    $root = sys_get_temp_dir().'/molly-laravel-'.bin2hex(random_bytes(8));
+    $evidence = laravelSandboxWorkspace($root.'/workspace', 'PlantLinksTest');
+    File::put($root.'/workspace/app/plant', $plant);
+    File::ensureDirectoryExists($root.'/outside/kept');
+    File::put($root.'/outside/kept/file.txt', 'kept');
+
+    try {
+        $result = app(VerifyChanges::class)->handle($root.'/workspace', 'tests/PlantLinksTest.php', $evidence, runSettings());
+        $laravel = dirname($result['junit']).'/laravel';
+
+        expect($result['status'])->toBe('passed', $result['output'])
+            ->and(File::get($root.'/outside/kept/file.txt'))->toBe('kept')
+            ->and(is_link($laravel) || file_exists($laravel))->toBeFalse();
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with([
+    'a link inside the folder' => 'inside',
+    'the folder replaced by a link' => 'folder',
+]);
