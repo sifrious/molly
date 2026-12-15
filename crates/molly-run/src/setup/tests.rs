@@ -311,4 +311,5 @@ fn a_workflow_that_asks_for_no_patch_is_refused() {
 }
 
 mod commit;
+mod packages;
 mod required;

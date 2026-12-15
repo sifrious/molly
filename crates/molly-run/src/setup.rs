@@ -8,6 +8,7 @@ use std::path::Path;
 use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
+use crate::packages;
 use crate::plan::{Inputs, Plan};
 use crate::revision;
 use crate::workspace::{Workspace, materialize, test_left_out};
@@ -121,6 +122,7 @@ pub(crate) fn prepare(
 /// Returns [`RunError::Io`] when Git cannot list the base.
 fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, RunError> {
     let base = base_files(&workspace.trusted, &workspace.base).map_err(io("list the base"))?;
+    let vendor_from_folder = packages::from_folder(&inputs.task, &base).is_some();
     let required = required(
         &inputs.task.protected,
         inputs.task.required_tests.as_deref(),
@@ -141,7 +143,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         pack,
         dropped,
         missing_tests: required.blockers,
-        vendor_from_folder: false,
+        vendor_from_folder,
     })
 }
 
@@ -192,9 +194,7 @@ fn freeze_base(
     }
     let trusted = dir.join(view::trusted_dir(epoch));
     let base = if let Some(revision) = &task.revision {
-        let (base, missing) = revision::materialize(fixture, revision, &trusted)?;
-        check_commit(&missing, task)?;
-        base
+        freeze_commit(fixture, revision, task, &trusted)?
     } else {
         let base = materialize(fixture, &trusted)?;
         check_copy(fixture, &trusted, task)?;
@@ -207,6 +207,27 @@ fn freeze_base(
         base,
         epoch,
     })
+}
+
+/// Freeze the commit `revision` of the repository `fixture` in `trusted`, with the packages of
+/// Composer beside it when the task needs them. Gives the id of the base.
+///
+/// # Errors
+///
+/// Returns [`RunError`] when no run can work with this commit or with the packages of the folder.
+fn freeze_commit(
+    fixture: &Path,
+    revision: &str,
+    task: &Task,
+    trusted: &Path,
+) -> Result<String, RunError> {
+    let (base, missing) = revision::materialize(fixture, revision, trusted)?;
+    check_commit(&missing, task)?;
+    let files = base_files(trusted, &base).map_err(io("list the base"))?;
+    if let Some(program) = packages::from_folder(task, &files) {
+        packages::bring(fixture, trusted, program)?;
+    }
+    Ok(base)
 }
 
 /// Refuse a task whose `required_tests` select a test that the commit has and the copy does not.
