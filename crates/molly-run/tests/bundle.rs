@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use molly_redaction::{Redactor, WorkspaceEnv};
 use molly_run::PackItem;
 use molly_run::bundle::bundle;
+use molly_run::next::Conclusion;
+use molly_run::plan::Plan;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
@@ -159,4 +161,37 @@ fn a_verdict_about_a_commit_names_the_commit() {
     let mut expected = verdict(&without);
     expected["source_revision"] = json!(id);
     assert_eq!(verdict(&with), expected);
+}
+
+/// `source_revision` would say too much alone, because that commit does not have the packages.
+#[test]
+fn a_verdict_says_that_the_packages_are_not_from_the_commit() {
+    let run = "repaired";
+    let line = "packages: vendor/ is not from source_revision. It was copied from the folder of repo, where each package has the version and reference that composer.lock of source_revision names. Nobody compared the files in it.";
+    let (entries, mut conclusion) = (recorded::journal(run), recorded::conclusion(run));
+    let mut plan = recorded::last_plan(run);
+    plan.inputs.task.revision = Some("0123456789012345678901234567890123456789".to_owned());
+    let verdict = |plan: &Plan, conclusion: &Conclusion| -> Value {
+        let files = bundle(plan, &entries, conclusion, 1, 2, &redactor());
+        let file = files.iter().find(|(path, _)| path == "verdict.json");
+        serde_json::from_slice(&file.expect("verdict.json").1).expect("json")
+    };
+    let without = verdict(&plan, &conclusion);
+    plan.vendor_from_folder = true;
+    let mut expected = without.clone();
+    let lines = expected["uncertainty"].as_array_mut().expect("a list");
+    assert!(!lines.is_empty(), "the lines of the verifier stay");
+    lines.push(json!(line));
+    assert_eq!(verdict(&plan, &conclusion), expected);
+
+    // A run that ends before the verifier is asked has no such list.
+    let object = conclusion.verdict.as_object_mut().expect("an object");
+    object.shift_remove("uncertainty");
+    let made = verdict(&plan, &conclusion);
+    assert_eq!(made["uncertainty"], json!([line]));
+    let mut keys = made.as_object().expect("an object").keys();
+    assert_eq!(
+        keys.next_back().map(String::as_str),
+        Some("source_revision")
+    );
 }

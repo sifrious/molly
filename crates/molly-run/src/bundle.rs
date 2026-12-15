@@ -74,14 +74,24 @@ fn contents(
     files
 }
 
+/// What a reader of `source_revision` has to know when the packages are not from that commit.
+const FROM_FOLDER: &str = "packages: vendor/ is not from source_revision. It was copied from the folder of repo, where each package has the version and reference that composer.lock of source_revision names. Nobody compared the files in it.";
+
 /// The verdict about the candidate, and the commit of the real repository that it was made for, if
 /// the task names one. `frozen_base` is a commit that only the run has.
 fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
     let mut value = conclusion.verdict.clone();
-    if let Some(revision) = &plan.inputs.task.revision {
-        if let Some(object) = value.as_object_mut() {
-            object.insert("source_revision".to_string(), json!(revision));
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    if plan.vendor_from_folder {
+        let lines = object.entry("uncertainty").or_insert_with(|| json!([]));
+        if let Some(lines) = lines.as_array_mut() {
+            lines.push(json!(FROM_FOLDER));
         }
+    }
+    if let Some(revision) = &plan.inputs.task.revision {
+        object.insert("source_revision".to_string(), json!(revision));
     }
     value
 }
