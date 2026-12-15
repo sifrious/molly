@@ -137,6 +137,7 @@ fn a_path_that_leaves_the_repository_refuses_the_task() {
         "src/../../notes.rs",
         "src/../src/lib.rs",
         "./src/lib.rs",
+        "../.git/config",
     ] {
         let expected = format!(
             "{path} is not inside the repository. A path in authorized_files, protected, required_tests or references starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
@@ -169,8 +170,6 @@ fn an_authorized_file_that_decides_how_the_code_is_built_refuses_the_task() {
     for path in [
         "build.rs",
         "crates/a/Cargo.toml",
-        ".git",
-        ".GIT/config",
         "vendor/acme/linked/Tool.php",
         "Vendor/acme/target/Tool.php",
         "vendor/acme/.env",
@@ -229,12 +228,61 @@ fn a_task_can_say_which_of_its_protected_tests_have_to_run() {
 /// Such a test could be changed by a patch, and then it says nothing.
 #[test]
 fn a_required_test_that_is_not_protected_refuses_the_task() {
-    for entry in ["src/lib.rs", "src/**", "testsuite/a.rs", "**", ""] {
+    for entry in ["src/lib.rs", "src/**", "testsuite/a.rs", "**"] {
         let expected = format!(
             "required_tests names {entry}, and no entry of protected covers it. A test that has to run must be protected, so that no patch can change it."
         );
         for value in [json!([entry]), json!(["tests/arith.rs", entry])] {
             assert_eq!(message("required_tests", &value), Some(expected.clone()));
+        }
+    }
+}
+
+/// No run has such a file. An empty path names none, and Git keeps nothing of a `.git` directory
+/// in a commit, in any case of letters. Before, a run asked the model about a task whose entry
+/// protected nothing, or it ended later with a message that had no path in it.
+#[test]
+fn an_empty_path_or_one_in_git_refuses_the_task() {
+    let empty = "A path in authorized_files, protected, required_tests or references is empty. It names a file of the repository from its top, like src/lib.rs.";
+    let in_git = |path: &str| {
+        format!(
+            "{path} names a .git directory, and the frozen base of a run has no file in one. A path in authorized_files, protected, required_tests or references names a file of the repository, like src/lib.rs."
+        )
+    };
+    for (path, expected) in [
+        ("", empty.to_owned()),
+        (".git", in_git(".git")),
+        (".git/config", in_git(".git/config")),
+        (".GIT/config", in_git(".GIT/config")),
+        ("src/.git/x.rs", in_git("src/.git/x.rs")),
+        ("src/.Git/x", in_git("src/.Git/x")),
+        ("tests/.Git/hooks/a.rs", in_git("tests/.Git/hooks/a.rs")),
+    ] {
+        for (key, value) in [
+            ("authorized_files", json!([path])),
+            ("authorized_files", json!(["src/lib.rs", path])),
+            ("protected", json!(["tests/**", path])),
+            ("required_tests", json!(["tests/arith.rs", path])),
+            ("references", json!([{"path": path}])),
+            (
+                "references",
+                json!([{"path": "tests/a.rs"}, {"path": path, "lines": "1-2"}]),
+            ),
+        ] {
+            assert_eq!(
+                message(key, &value),
+                Some(expected.clone()),
+                "{key} {value}"
+            );
+        }
+    }
+    for pattern in [".git/**", "src/.git/**"] {
+        for key in ["protected", "required_tests"] {
+            assert_eq!(
+                message(key, &json!(["tests/**", pattern])),
+                Some(in_git(pattern)),
+                "{key} {pattern}"
+            );
         }
     }
 }
@@ -251,10 +299,27 @@ fn a_task_with_paths_inside_the_repository_is_loaded() {
         "src/targets/a.rs",
         ".env/a.rs",
         ".env.example",
+        "src/x.git/a.rs",
+        "src/a.git",
     ]);
     assert_eq!(message("authorized_files", &files), None);
-    let patterns = json!(["tests/**", "src/a/tests.rs", "Cargo.toml", ".github/**"]);
+    let patterns = json!([
+        "tests/**",
+        "src/a/tests.rs",
+        "Cargo.toml",
+        ".github/**",
+        ".gitignore",
+        "src/.gitkeep",
+        "src/x.git/**",
+    ]);
     assert_eq!(message("protected", &patterns), None);
+    let references = json!([
+        {"path": ".gitignore"},
+        {"path": ".github/workflows/ci.yml"},
+        {"path": "src/x.git/a.rs"},
+        {"path": ".git.rs"},
+    ]);
+    assert_eq!(message("references", &references), None);
 }
 
 /// Start a run of the task. Port 1 answers nobody, so a run that asked the model would end in
@@ -293,6 +358,33 @@ fn the_tasks_of_the_fixtures_are_loaded() {
                 .iter()
                 .all(|entry| entry.kind == Kind::Test)
         );
+    }
+}
+
+/// These two went on to the model before: the entry of `protected` protected nothing, and the
+/// second authorized file was never shown or written.
+#[test]
+fn a_run_with_an_empty_path_or_one_in_git_ends_before_it_starts() {
+    for (key, value, says) in [
+        (
+            "protected",
+            json!(["tests/**", ".git/config"]),
+            ".git/config names a .git directory, ",
+        ),
+        (
+            "authorized_files",
+            json!(["src/lib.rs", ""]),
+            "A path in authorized_files, protected, required_tests or references is empty. ",
+        ),
+    ] {
+        let written = Written::with("run-path", key, &value);
+        let error = started(&written, &written.0.join("state")).expect_err("refused");
+        assert!(error.to_string().starts_with(says), "{key}: {error}");
+        let left: Vec<_> = std::fs::read_dir(&written.0)
+            .expect("dir")
+            .flatten()
+            .collect();
+        assert_eq!(left.len(), 1, "{left:?}: only the task");
     }
 }
 

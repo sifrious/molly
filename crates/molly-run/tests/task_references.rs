@@ -133,6 +133,14 @@ fn a_run_with_a_wrong_reference_ends_before_it_starts() {
         ),
         (json!([{"path": "../run.rs"}]), "../run.rs is not inside "),
         (json!([{"path": ".env"}]), "references names .env. "),
+        (
+            json!([{"path": ""}]),
+            "A path in authorized_files, protected, required_tests or references is empty. ",
+        ),
+        (
+            json!([{"path": ".git/config"}]),
+            ".git/config names a .git directory, ",
+        ),
     ] {
         let dir = written("run", Some(&value));
         // Port 1 answers nobody, so a run that asked the model would leave a state directory.
