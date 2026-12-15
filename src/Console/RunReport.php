@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Console;
 
 use Sifrious\Molly\Actions\ReadTaskAttempts;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -60,7 +61,7 @@ class RunReport
     private function showRequiredChecks(array $report): void
     {
         table(['Required check', 'Result'], [
-            ['Pest', $report['verification']['status'] ?? 'Not run'],
+            ['Pest', Isolation::pest($report['verification'] ?? [])],
             ['Tarpit review', $report['review']['status'] ?? (isset($report['review']['checks']) ? 'See findings below' : 'Not run')],
             ['Clever before changes (advisory)', $report['complexity_before']['status'] ?? 'Not run'],
             ['Clever after changes (advisory)', $report['complexity_after']['status'] ?? 'Not run'],
@@ -91,7 +92,7 @@ class RunReport
         if (($verification['status'] ?? null) === 'passed') {
             $tests = $verification['tests'] ?? 0;
             $assertions = $verification['assertions'] ?? 0;
-            note($tests.($tests === 1 ? ' test passed, ' : ' tests passed, ').$assertions.($assertions === 1 ? ' assertion.' : ' assertions.'));
+            note(Isolation::pest($verification).' '.$tests.($tests === 1 ? ' test passed, ' : ' tests passed, ').$assertions.($assertions === 1 ? ' assertion.' : ' assertions.'));
         }
         if (! empty($verification['output']) && (($verification['status'] ?? null) !== 'passed' || $verbose)) {
             note($verification['output']);
