@@ -82,6 +82,23 @@ it('says when Docker gave no words', function () {
         ->toThrow(RuntimeException::class, 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (no message).');
 });
 
+it('keeps the words of Docker after a byte that is not UTF-8, and cuts them at 300 bytes', function () {
+    fakeDocker($this, fn () => Process::result('', "docker: Error \xff response from daemon: ".str_repeat('x', 400)."\nsecond line", 125));
+
+    try {
+        app(Sandbox::class)->run($this->workspace, [], [PHP_BINARY, 'vendor/bin/pest'], $this->evidence.'/pest-a1', 10);
+        $message = '';
+    } catch (RuntimeException $exception) {
+        $message = $exception->getMessage();
+    }
+    $words = Str::between($message, 'Docker did not start the container (', '). Docker sees only');
+
+    expect(mb_check_encoding($message, 'UTF-8'))->toBeTrue()
+        ->and($words)->toStartWith('docker: Error ? response from daemon: xxx')
+        ->and(strlen($words))->toBe(300)
+        ->and($message)->not->toContain('second line');
+});
+
 it('gives back the exit code 125 of a command that ran in the Landlock sandbox', function () {
     config(['molly.sandbox.container' => null]);
     $sandbox = new Sandbox;
