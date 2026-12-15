@@ -104,16 +104,45 @@ it('quotes a path that holds a comma, a quote or a letter outside ASCII', functi
 });
 
 it('passes no variable of this computer but the language, the time zone and the terminal', function () {
-    $env = optionValues(Container::run('molly-verifier:local', containerPolicy(), '/p.json', [
+    // Sandbox::run hands over the whole environment of the child, host values included; only the policy's env is the caller's.
+    $env = optionValues(Container::run('molly-verifier:local', containerPolicy(['env' => [
+        'LARAVEL_STORAGE_PATH' => '/work/shop/storage/molly/7/pest-a1/laravel/storage', 'APP_KEY' => false,
+    ]]), '/p.json', [
         'PATH' => '/opt/homebrew/bin', 'HOME' => '/Users/ada', 'USER' => 'ada', 'PHPRC' => '/etc/php', 'DOCKER_HOST' => 'unix:///x.sock',
         'HTTPS_PROXY' => 'http://ada:secret@proxy:3128', 'AWS_SECRET_ACCESS_KEY' => 'k', 'APP_KEY' => false,
         'TZ' => 'Europe/Berlin', 'LC_ALL' => 'C.UTF-8', 'LC_CTYPE' => 'C.UTF-8', 'LANG' => false,
+        'LARAVEL_STORAGE_PATH' => '/Users/ada/storage',
     ], 501, 20, 60)['command'], '--env');
 
     expect($env)->toBe([
         'HTTP_PROXY=', 'HTTPS_PROXY=', 'FTP_PROXY=', 'ALL_PROXY=', 'NO_PROXY=',
         'http_proxy=', 'https_proxy=', 'ftp_proxy=', 'all_proxy=', 'no_proxy=',
         'TZ=Europe/Berlin', 'LC_ALL=C.UTF-8', 'LC_CTYPE=C.UTF-8',
+        'LARAVEL_STORAGE_PATH=/work/shop/storage/molly/7/pest-a1/laravel/storage',
+        'HOME=/work/shop/storage/molly/7/pest-a1/sandbox-tmp', 'TMPDIR=/work/shop/storage/molly/7/pest-a1/sandbox-tmp', 'PWD=/work/shop',
+    ])
+        ->and($env)->not->toContain('PATH=/opt/homebrew/bin')
+        ->and($env)->not->toContain('PHPRC=/etc/php');
+});
+
+it('passes the variables of its caller after the allowlisted ones, and keeps its own proxies, HOME, TMPDIR and PWD', function () {
+    $env = optionValues(Container::run('molly-verifier:local', containerPolicy(['env' => [
+        'LARAVEL_STORAGE_PATH' => '/work/shop/storage/molly/7/pest-a1/laravel/storage',
+        'APP_KEY' => false,
+        'HTTPS_PROXY' => 'http://proxy.example:3128',
+        'no_proxy' => '*',
+        'HOME' => '/work/elsewhere',
+        'TMPDIR' => '/work/elsewhere',
+        'PWD' => '/work/elsewhere',
+        'APP_CONFIG_CACHE' => '/work/shop/storage/molly/7/pest-a1/laravel/bootstrap/cache/config.php',
+    ]]), '/p.json', ['LANG' => 'de_DE.UTF-8', 'PATH' => '/opt/homebrew/bin', 'PHPRC' => '/etc/php'], 501, 20, 60)['command'], '--env');
+
+    expect($env)->toBe([
+        'HTTP_PROXY=', 'HTTPS_PROXY=', 'FTP_PROXY=', 'ALL_PROXY=', 'NO_PROXY=',
+        'http_proxy=', 'https_proxy=', 'ftp_proxy=', 'all_proxy=', 'no_proxy=',
+        'LANG=de_DE.UTF-8',
+        'LARAVEL_STORAGE_PATH=/work/shop/storage/molly/7/pest-a1/laravel/storage',
+        'APP_CONFIG_CACHE=/work/shop/storage/molly/7/pest-a1/laravel/bootstrap/cache/config.php',
         'HOME=/work/shop/storage/molly/7/pest-a1/sandbox-tmp', 'TMPDIR=/work/shop/storage/molly/7/pest-a1/sandbox-tmp', 'PWD=/work/shop',
     ]);
 });
