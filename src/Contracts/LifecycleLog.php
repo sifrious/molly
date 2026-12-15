@@ -115,18 +115,18 @@ final class LifecycleLog
         return $events;
     }
 
-    public function displayStatus(string $taskId): DisplayStatus
+    /**
+     * Gives the status that the events of the task say, or `null` when none of
+     * them says one. `$digest` is the digest of the files that an approval covers,
+     * as they are now; an approval counts while it has the same digest, and after
+     * the pull request was recorded.
+     */
+    public function displayStatus(string $taskId, ?string $digest = null): ?DisplayStatus
     {
-        $status = DisplayStatus::Pending;
+        $status = null;
 
         foreach ($this->events($taskId) as $event) {
-            $type = $event->type();
-            // A refused start created no run and left the task as it was.
-            if ($type === null || $type === LifecycleEventType::StartRefused) {
-                continue;
-            }
-
-            $status = match ($type) {
+            $status = match ($event->type()) {
                 LifecycleEventType::Created,
                 LifecycleEventType::TestLocked => DisplayStatus::Pending,
                 LifecycleEventType::WorkspacePrepared => DisplayStatus::Preparing,
@@ -140,12 +140,17 @@ final class LifecycleLog
                 LifecycleEventType::RetryScheduled,
                 LifecycleEventType::Recovered => DisplayStatus::Running,
                 LifecycleEventType::ApprovalRequested => DisplayStatus::AwaitingApproval,
-                LifecycleEventType::ApprovalResolved,
+                LifecycleEventType::ApprovalResolved => $digest !== null && ($event->payload['approved_digest'] ?? null) === $digest
+                    ? DisplayStatus::Approved
+                    : DisplayStatus::AwaitingApproval,
                 LifecycleEventType::PullRequestOpened => DisplayStatus::Approved,
                 LifecycleEventType::HandedOff => DisplayStatus::HandedOff,
                 LifecycleEventType::Stopped => DisplayStatus::Stopped,
                 LifecycleEventType::Failed => DisplayStatus::Failed,
                 LifecycleEventType::Merged => DisplayStatus::Merged,
+                // A refused start created no run and left the task as it was.
+                LifecycleEventType::StartRefused,
+                null,
                 LifecycleEventType::CommandRequested,
                 LifecycleEventType::CommandStarted,
                 LifecycleEventType::CommandCompleted,
