@@ -3,30 +3,22 @@
 
 /// Whether a macro is called where a function could be. It can make tests.
 pub(crate) fn calls_a_macro(source: &str) -> bool {
-    for line in source.lines() {
-        if let Some((before, _after)) = line.split_once('!') {
-            if before.is_empty() || before == "macro_rules" {
-                continue;
-            }
-            if before
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
-            {
-                return true;
-            }
-        }
-    }
-    false
+    source.lines().any(|line| {
+        line.split_once('!').is_some_and(|(before, _after)| {
+            !before.is_empty()
+                && before != "macro_rules"
+                && before
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+        })
+    })
 }
 
 /// Whether a part of the file is compiled only under a condition other than `test`.
 pub(crate) fn has_a_condition(source: &str) -> bool {
-    for line in source.lines() {
-        if line.contains("[cfg") && !line.contains("cfg(test)") {
-            return true;
-        }
-    }
-    false
+    source
+        .lines()
+        .any(|line| line.replace("cfg(test)", "").contains("[cfg"))
 }
 
 /// The names of the functions that look like tests: an attribute with the word `test` is on them.

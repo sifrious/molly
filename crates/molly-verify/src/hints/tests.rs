@@ -33,6 +33,7 @@ fn a_condition_other_than_test_is_seen() {
         "    #[cfg(not(unix))]\n",
         "#[cfg_attr(miri, ignore)]\n",
         "#[cfg(test)]\nmod tests {\n    #[cfg(windows)]\n",
+        "#[cfg(test)] #[cfg(feature = \"slow\")] mod more {\n",
     ] {
         assert!(has_a_condition(source), "{source}");
     }
