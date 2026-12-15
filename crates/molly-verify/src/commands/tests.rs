@@ -359,8 +359,9 @@ fn each_change_is_named_with_the_command_that_made_it() {
     let gate = "vendor/bin/gate --test src/code.sh";
     let mut repository = repository("commands-protected-two", &[gate, PEST]);
     repository.program("vendor/bin/gate", "#!/bin/sh\n. ./src/code.sh\n");
-    repository.base = repository.commit(&[("tests/fixture.txt", "f\n")]);
-    let code = "outcome() { :; }\nif [ -e ran ]; then printf x >> tests/fixture.txt; printf y >> src/guard.rs; else touch ran; printf x >> src/guard.rs; fi\n";
+    let fixtures = [("tests/fixture.txt", "f\n"), ("tests/other.txt", "o\n")];
+    repository.base = repository.commit(&fixtures);
+    let code = "outcome() { :; }\nif [ -e ran ]; then printf x >> tests/fixture.txt; else touch ran; printf x >> src/guard.rs; printf x >> tests/other.txt; fi\n";
 
     let verdict = verdict(&repository, code);
 
@@ -368,9 +369,8 @@ fn each_change_is_named_with_the_command_that_made_it() {
     assert_eq!(
         verdict.blockers,
         [
-            format!("protected_changed: {gate} changed src/guard.rs"),
-            "protected_changed: vendor/bin/pest tests changed src/guard.rs, tests/fixture.txt"
-                .to_owned(),
+            format!("protected_changed: {gate} changed src/guard.rs, tests/other.txt"),
+            "protected_changed: vendor/bin/pest tests changed tests/fixture.txt".to_owned(),
         ]
     );
 }
