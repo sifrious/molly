@@ -28,8 +28,6 @@ mod local_url;
 mod model;
 pub mod next;
 mod pack;
-// Nothing calls it yet.
-#[allow(dead_code)]
 mod packages;
 pub mod plan;
 mod prompt;
