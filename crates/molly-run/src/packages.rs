@@ -37,9 +37,8 @@ pub(crate) type Packages = BTreeMap<String, (String, Option<String>)>;
 /// Returns the place where the text stops being such a list. The words of the JSON reader could
 /// quote a value of the file, so they are left out.
 pub(crate) fn listed(text: &[u8]) -> Result<Packages, String> {
-    let list: List = serde_json::from_slice(text).map_err(|error| {
-        format!("line {}, column {}", error.line(), error.column())
-    })?;
+    let list: List = serde_json::from_slice(text)
+        .map_err(|error| format!("line {}, column {}", error.line(), error.column()))?;
     let mut packages = Packages::new();
     for package in list.packages.into_iter().chain(list.dev) {
         let reference = package
@@ -83,20 +82,21 @@ pub(crate) fn difference(wanted: &Packages, there: &Packages) -> Option<String> 
     Some(words)
 }
 
+/// The sentence about the package `name`, from what each list has for it. `None` when both have
+/// the same version and reference.
 fn about(
     name: &str,
     wanted: Option<&(String, Option<String>)>,
     there: Option<&(String, Option<String>)>,
 ) -> Option<String> {
     match (wanted, there) {
-        (
-            Some((wanted_version, wanted_reference)),
-            Some((there_version, there_reference)),
-        ) => {
+        (Some((wanted_version, wanted_reference)), Some((there_version, there_reference))) => {
             if wanted_version == there_version && wanted_reference == there_reference {
                 None
             } else if wanted_version != there_version {
-                Some(format!("{name} is {there_version} and not {wanted_version}"))
+                Some(format!(
+                    "{name} is {there_version} and not {wanted_version}"
+                ))
             } else {
                 let there_reference = match there_reference {
                     Some(reference) => reference.as_str(),
