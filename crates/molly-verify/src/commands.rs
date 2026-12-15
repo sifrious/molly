@@ -127,7 +127,9 @@ fn changed_by(command: &VerificationCommand, files: &[String]) -> Option<Finding
     }
     let words = command.cmd.join(" ");
     let listed = files.join(", ");
-    Some(Finding::Blocked(format!("protected_changed: {words} changed {listed}")))
+    Some(Finding::Blocked(format!(
+        "protected_changed: {words} changed {listed}"
+    )))
 }
 
 /// Run one command of the task, with what its tests have to say.
