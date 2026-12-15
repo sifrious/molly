@@ -104,6 +104,17 @@ impl Project {
 
     /// The verdict about a candidate that writes `code` to the file of the calculator.
     fn verdict(&self, protected: &[&str], commands: &[(&str, Kind)], code: &str) -> Verdict {
+        self.verdict_about(protected, None, commands, code)
+    }
+
+    /// The same, for a task that says which tests have to run.
+    fn verdict_about(
+        &self,
+        protected: &[&str],
+        required: Option<&[&str]>,
+        commands: &[(&str, Kind)],
+        code: &str,
+    ) -> Verdict {
         let text = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
         self.verdicts.set(self.verdicts.get() + 1);
         let scratch = self.root.join(format!("scratch-{}", self.verdicts.get()));
@@ -128,7 +139,7 @@ impl Project {
                 id: "t".to_owned(),
                 authorized_files: text(&[CALC]),
                 protected: text(protected),
-                required_tests: None,
+                required_tests: required.map(text),
                 verification: commands
                     .iter()
                     .map(|(words, kind)| VerificationCommand {
@@ -432,3 +443,6 @@ fn a_project_with_all_its_packages_passes_the_gate_and_the_tests() {
         &serde_json::json!(["Sifrious\\Molly\\Tests\\Unit\\CalcTest (3)"])
     );
 }
+
+#[path = "php_projects/classes.rs"]
+mod classes;
