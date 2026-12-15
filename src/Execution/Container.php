@@ -28,12 +28,17 @@ final class Container
     {
         $policy = [...$policy, 'network_cut_off' => true, 'command' => ['php', ...array_slice($policy['command'], 1)]];
 
+        $proxies = array_fill_keys([...self::PROXIES, ...array_map('strtolower', self::PROXIES)], '');
+        $own = ['HOME' => $policy['tmp'], 'TMPDIR' => $policy['tmp'], 'PWD' => $policy['workspace']];
+
         $env = [
-            ...array_fill_keys([...self::PROXIES, ...array_map('strtolower', self::PROXIES)], ''),
+            ...$proxies,
             ...array_filter(array_intersect_key($env, array_flip(self::ENV_ALLOWLIST)), 'is_string'),
-            'HOME' => $policy['tmp'],
-            'TMPDIR' => $policy['tmp'],
-            'PWD' => $policy['workspace'],
+            ...array_diff_key(
+                array_filter(($policy['env'] ?? []), 'is_string'),
+                array_flip([...array_keys($proxies), ...array_keys($own)])
+            ),
+            ...$own,
         ];
 
         $writes = array_values(array_unique([$policy['evidence'], ...$policy['writable']]));
