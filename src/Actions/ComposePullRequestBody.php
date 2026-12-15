@@ -9,12 +9,12 @@ use Sifrious\Molly\Models\Task;
 
 class ComposePullRequestBody
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private ReadDisplayStatus $status) {}
 
     public function handle(string $reference, bool $closeIssue = false): array
     {
         $task = app(ShowTask::class)->handle($reference);
-        $status = $this->lifecycle->load($task->workspace)->displayStatus($task->id);
+        $status = $this->status->handle($task);
         if (! in_array($status, [DisplayStatus::Approved, DisplayStatus::Merged], true)) {
             throw new RuntimeException('APPROVAL_REQUIRED: Record human approval with molly:approve before composing a pull request body.');
         }
