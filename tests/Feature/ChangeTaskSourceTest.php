@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\DigestTaskFiles;
 use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\PublishGitHubIssueStatus;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
@@ -59,9 +60,7 @@ function sourceTask(array $attributes = []): Task
 function approvedSourceTask(array $attributes = []): Task
 {
     $task = sourceTask(['status' => 'completed', ...$attributes]);
-    foreach ([LifecycleEventType::ApprovalRequested, LifecycleEventType::ApprovalResolved] as $type) {
-        app(RecordLifecycleEvent::class)->handle(test()->workspace, $type, $task->id);
-    }
+    app(RecordLifecycleEvent::class)->handle(test()->workspace, LifecycleEventType::ApprovalResolved, $task->id, payload: ['approved_digest' => app(DigestTaskFiles::class)->handle($task)]);
 
     return $task;
 }
@@ -212,10 +211,7 @@ it('keeps what another process saved after a command read the task', function (C
         ->and(array_values(array_unique($first)))->toBe(['update']);
 })->with([
     'a pull request' => [fn (Task $task) => app(RecordPullRequestOpened::class)->handle($task->id, true, 'https://github.com/sifrious/molly/pull/12'), 'linked_pr'],
-    'a merge' => [function (Task $task): void {
-        app(RecordLifecycleEvent::class)->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, payload: ['url' => 'https://github.com/sifrious/molly/pull/12']);
-        app(RecordMerged::class)->handle($task->id, true, str_repeat('a', 40));
-    }, 'linked_pr'],
+    'a merge' => [fn (Task $task) => app(RecordMerged::class)->handle($task->id, true, str_repeat('a', 40)), 'linked_pr.merge_sha', ['source' => ['repository' => 'sifrious/molly', 'issue_number' => 42, 'linked_pr' => ['url' => 'https://github.com/sifrious/molly/pull/12']]]],
     'a GitHub comment' => [fn (Task $task) => app(PublishGitHubIssueStatus::class)->handle($task->id, true), 'github_comment_id'],
     'a RED baseline' => [fn (Task $task) => app(RecordRedBaseline::class)->handle(Task::findOrFail($task->id)), 'test_lock'],
     'a test lock' => [fn (Task $task) => app(LockProtectedTest::class)->handle($task->id, true), 'test_lock', ['allow_test_edits' => true]],
