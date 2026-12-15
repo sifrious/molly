@@ -58,6 +58,10 @@ class CreateTask
             throw new RuntimeException('SOURCE_INVALID: Source metadata must contain valid JSON values.', 0, $exception);
         }
 
+        if (($source['linked_pr'] ?? null) !== null) {
+            throw new RuntimeException('SOURCE_INVALID: A new task has no pull request. Record it with molly:pr-opened after the approval.');
+        }
+
         if (! $requireRedBaseline) {
             $source['red_baseline_required'] = false;
         }

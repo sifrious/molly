@@ -88,6 +88,19 @@ it('rejects source metadata that cannot be stored as JSON', function () {
     expect(Task::count())->toBe(0);
 });
 
+it('takes a source that says the issue has no pull request, and refuses one that names a pull request', function (mixed $linked): void {
+    $create = fn (mixed $linked): Task => app(CreateTask::class)->handle('Hello', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', ['number' => 42, 'linked_pr' => $linked]);
+
+    expect(fn () => $create($linked))->toThrow(RuntimeException::class, 'SOURCE_INVALID: A new task has no pull request.')
+        ->and(Task::count())->toBe(0)
+        ->and($create(null)->source)->toBe(['number' => 42, 'linked_pr' => null]);
+})->with([
+    'a pull request' => [['url' => 'https://github.com/sifrious/molly/pull/12', 'number' => 12]],
+    'a merge' => [['url' => 'https://github.com/sifrious/molly/pull/12', 'merge_sha' => str_repeat('a', 40)]],
+    'a URL' => 'https://github.com/sifrious/molly/pull/12',
+    'nothing in it' => [[]],
+]);
+
 it('loads attempts oldest first and preserves standalone runs', function () {
     $task = createMollyRecord();
     $later = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'failed', 'report' => []]);
