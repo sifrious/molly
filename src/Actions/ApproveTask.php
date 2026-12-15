@@ -5,10 +5,11 @@ namespace Sifrious\Molly\Actions;
 use RuntimeException;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Contracts\TaskStatus;
 
 class ApproveTask
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ReadDisplayStatus $status, private DigestTaskFiles $digest) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, approved: bool, display_status: string}
@@ -20,8 +21,7 @@ class ApproveTask
         }
 
         $task = app(ShowTask::class)->handle($reference);
-        $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $status = $this->status->handle($task);
         $run = $task->runs->last();
         if ($status === DisplayStatus::Approved) {
             return [
@@ -31,7 +31,7 @@ class ApproveTask
                 'display_status' => $status->value,
             ];
         }
-        if ($status !== DisplayStatus::AwaitingApproval) {
+        if ($status !== DisplayStatus::AwaitingApproval || $run?->status !== TaskStatus::Completed->value) {
             throw new RuntimeException('APPROVAL_NOT_REQUESTED: Approve a task only after required checks pass and Molly asks for human approval.');
         }
 
@@ -39,19 +39,20 @@ class ApproveTask
             $task->workspace,
             LifecycleEventType::ApprovalResolved,
             $task->id,
-            $run?->id,
+            $run->id,
             [
                 'before_pull_request' => true,
                 'before_merge' => true,
                 'pull_request_opened' => false,
+                'approved_digest' => $this->digest->handle($task),
             ],
         );
 
         return [
             'task_id' => $task->id,
-            'run_id' => $run?->id,
+            'run_id' => $run->id,
             'approved' => true,
-            'display_status' => $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            'display_status' => $this->status->handle($task)->value,
         ];
     }
 }
