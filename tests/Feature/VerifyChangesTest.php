@@ -124,3 +124,30 @@ it('deletes the Laravel folders without following a link that the test planted',
     'a link inside the folder' => 'inside',
     'the folder replaced by a link' => 'folder',
 ]);
+
+it('deletes the Laravel folders that stopped Pest runs left in an evidence directory, without following a link', function (): void {
+    $root = sys_get_temp_dir().'/molly-laravel-'.bin2hex(random_bytes(8));
+    $evidence = $root.'/evidence';
+    File::ensureDirectoryExists($evidence.'/pest-left/laravel/storage/logs');
+    File::put($evidence.'/pest-left/laravel/storage/logs/laravel.log', 'left');
+    File::put($evidence.'/pest-left/junit.xml', 'kept');
+    File::ensureDirectoryExists($root.'/outside/laravel/kept');
+    File::put($root.'/outside/laravel/kept/file.txt', 'kept');
+    File::ensureDirectoryExists($evidence.'/pest-linked');
+    symlink($root.'/outside/laravel', $evidence.'/pest-linked/laravel');
+    symlink($root.'/outside', $evidence.'/pest-elsewhere');
+    File::put($evidence.'/review.json', 'kept');
+
+    try {
+        VerifyChanges::discardLaravelFolders($evidence.'/');
+
+        expect(file_exists($evidence.'/pest-left/laravel'))->toBeFalse()
+            ->and(is_link($evidence.'/pest-linked/laravel'))->toBeFalse()
+            ->and(File::get($root.'/outside/laravel/kept/file.txt'))->toBe('kept')
+            ->and(is_link($evidence.'/pest-elsewhere'))->toBeTrue()
+            ->and(File::get($evidence.'/pest-left/junit.xml'))->toBe('kept')
+            ->and(File::get($evidence.'/review.json'))->toBe('kept');
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
