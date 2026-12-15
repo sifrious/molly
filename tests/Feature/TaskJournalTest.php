@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
@@ -138,6 +139,16 @@ it('exports recorded pull request, merge SHA, and lifecycle events without copyi
         ->toContain('Lifecycle: pull\\_request\\_opened https://github\\.com/sifrious/molly/pull/12')
         ->toContain('Lifecycle: merged https://github\\.com/sifrious/molly/pull/12 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
         ->not->toContain($this->journalWorkspace);
+});
+
+it('shows the display status of a task without saved events, and the lines of the file without believing them', function (): void {
+    $task = journalTask(['status' => 'completed']);
+    $exporter = app(ExportTaskJournal::class);
+    expect(strip_tags(Str::markdown(File::get($exporter->handle($task->id)['path']))))->toContain('Display status: awaiting_approval')->not->toContain('Lifecycle:');
+
+    $line = LifecycleEvent::make(LifecycleEventType::ApprovalResolved, (string) Str::uuid(), new DateTimeImmutable, $task->id);
+    File::put($this->journalWorkspace.'/.molly/lifecycle.jsonl', $line->toJson()."\n");
+    expect(strip_tags(Str::markdown(File::get($exporter->handle($task->id)['path']))))->toContain('Display status: awaiting_approval', 'Lifecycle: approval_resolved');
 });
 
 it('exports a pending task through JSON without creating an attempt', function (): void {
