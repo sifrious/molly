@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
 use Sifrious\Molly\Contracts\AttemptRefusal;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Tickets\LinearSnapshot;
@@ -97,6 +98,7 @@ class ShowNeedsYouItem
                 'output' => mb_strcut(trim((string) ($verification['output'] ?? '')), -self::OUTPUT),
             ]],
             'facts' => self::facts([
+                'Pest' => $verification === [] ? null : Isolation::pest($verification),
                 'Workspace' => $task->workspace,
                 'Files it may change' => implode(', ', $task->paths ?? []),
                 'Required test' => $task->test_path,
