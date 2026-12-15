@@ -101,7 +101,7 @@ it('reads task history without starting another attempt', function (): void {
     expect($exit)->toBe(0)->and(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR))->toBe([
         'id' => 'saved-task',
         'status' => 'failed',
-        'display_status' => 'pending',
+        'display_status' => 'failed',
         'linked_pr' => null,
         'issue_url' => null,
         'task' => ['status' => 'failed', 'id' => 'saved-task', 'runs' => [['id' => 'saved-run', 'status' => 'failed']]],
