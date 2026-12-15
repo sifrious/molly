@@ -6,12 +6,13 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::cargo::{Roots, roots, run_cargo_test};
 use crate::command::{Output, Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify, decide};
 use crate::php::{Counts, prepare, read_report};
-use crate::protected::{Functions, Sources, base_files, test_functions};
+use crate::protected::{Sources, base_files, rust_sources};
 use crate::ran::{Program, Ran, chosen, doubt, ran};
-use crate::required::{has_to_run, not_run, required, runs};
+use crate::required::{has_to_run, not_run, required};
 use crate::runner::{TestRunner, report_options, test_runner};
 use crate::{Kind, Outcome, Request, Run, Task, Verdict, VerificationCommand};
 
@@ -19,11 +20,14 @@ use crate::{Kind, Outcome, Request, Run, Task, Verdict, VerificationCommand};
 struct Tests {
     /// The `.rs` and `.php` files that they are in.
     files: Vec<String>,
-    /// The names of the tests in each `.rs` file that has any.
-    functions: Functions,
+    /// The text of each .rs file.
+    sources: Sources,
     /// The number of cases of the PHP tests, for each program and class.
     counts: Counts,
 }
+
+/// The names of the Rust tests that passed, for each file.
+type Passed = BTreeMap<String, Vec<String>>;
 
 /// Run every command of the task in the workspace, also after one that failed, and decide.
 /// This is the first moment at which code of the candidate runs.
@@ -34,7 +38,7 @@ pub(crate) fn verify_commands(
     workspace: &Path,
     mut run: Run,
 ) -> Verdict {
-    let (files, functions) = match tests_to_run(request) {
+    let (files, sources) = match tests_to_run(request) {
         Ok(tests) => tests,
         Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
@@ -45,15 +49,15 @@ pub(crate) fn verify_commands(
     };
     let tests = Tests {
         files,
-        functions,
+        sources,
         counts,
     };
-    let findings = run_commands(request, workspace, &tests, &scrub, &mut run);
+    let (findings, passed) = run_commands(request, workspace, &tests, &scrub, &mut run);
     let (mut outcome, mut blockers) = decide(&findings);
     if outcome == Outcome::Pass {
-        let left = not_run(request.task, &tests.files, &tests.functions);
+        let left = not_run(request.task, &tests.files, &passed);
         if left.is_empty() {
-            run.pass("commands", confirmed(request.task, &tests));
+            run.pass("commands", confirmed(request.task, &tests, &passed));
         } else {
             outcome = Outcome::ReviewRequired;
             blockers = left;
@@ -64,7 +68,7 @@ pub(crate) fn verify_commands(
 
 /// The files whose tests have to run, with the Rust tests in them, or why the task cannot be
 /// verified.
-fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Functions), Vec<String>> {
+fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources), Vec<String>> {
     let not_listed = |error: String| vec![format!("tests_not_listed: {error}")];
     let base = base_files(request.repo, request.frozen_base).map_err(not_listed)?;
     let required = required(
@@ -75,8 +79,8 @@ fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Functions), Vec<S
     if !required.blockers.is_empty() {
         return Err(required.blockers);
     }
-    let functions = test_functions(request, &required.files).map_err(not_listed)?;
-    Ok((required.files, functions))
+    let sources = rust_sources(request, &required.files).map_err(not_listed)?;
+    Ok((required.files, sources))
 }
 
 /// What each command says about the candidate, in the order of the task.
@@ -86,19 +90,29 @@ fn run_commands(
     tests: &Tests,
     scrub: &Scrubber,
     run: &mut Run,
-) -> Vec<Finding> {
+) -> (Vec<Finding>, Passed) {
     let mut findings = Vec::new();
-    let names = names(&tests.functions);
+    let mut passed = Passed::new();
+    let roots = roots(request, workspace, scrub);
     for (number, command) in request.task.verification.iter().enumerate() {
         let (mut output, expected) =
-            run_one(request, workspace, tests, &names, scrub, number, command);
+            run_one(request, workspace, tests, &roots, scrub, number, command);
         if command.kind == Kind::Gate {
             output.record["kind"] = json!("gate");
         }
         findings.push(classify(command, &output.record, &output.stdout, &expected));
         run.commands.push(output.record);
+        let Expected::Files(Ok(files)) = expected else {
+            continue;
+        };
+        for (file, answer) in files {
+            let entry = passed.entry(file).or_default();
+            if let Ran::Passed(names) = answer {
+                entry.extend(names);
+            }
+        }
     }
-    findings
+    (findings, passed)
 }
 
 /// Run one command of the task, with what its tests have to say.
@@ -106,7 +120,7 @@ fn run_one<'a>(
     request: &Request<'_>,
     workspace: &Path,
     tests: &'a Tests,
-    names: &'a [String],
+    roots: &Roots,
     scrub: &Scrubber,
     number: usize,
     command: &VerificationCommand,
@@ -117,8 +131,15 @@ fn run_one<'a>(
             (output, Expected::Unreadable)
         }
         Some(TestRunner::Cargo) => {
-            let output = run_command(workspace, request.scratch, command, &[], scrub);
-            (output, Expected::Names(names))
+            let (output, programs) = run_cargo_test(request, workspace, command, roots, scrub);
+            (
+                output,
+                Expected::Files(
+                    programs.map(|programs| {
+                        became(request.task, &tests.sources, &programs, &command.cmd)
+                    }),
+                ),
+            )
         }
         Some(TestRunner::Php(_)) => {
             let report = request.scratch.join(format!("report-{number}.xml"));
@@ -126,17 +147,11 @@ fn run_one<'a>(
             let output = run_command(workspace, request.scratch, command, &added, scrub);
             let expected = match command.cmd.first().and_then(|word| tests.counts.get(word)) {
                 Some(numbers) => Expected::Cases(numbers, read_report(&report, scrub)),
-                None => Expected::Names(&[]),
+                None => Expected::Files(Ok(BTreeMap::new())),
             };
             (output, expected)
         }
     }
-}
-
-/// The names of the Rust tests of all files, sorted and each once.
-fn names(functions: &Functions) -> Vec<String> {
-    let names: BTreeSet<&String> = functions.values().flatten().collect();
-    names.into_iter().cloned().collect()
 }
 
 /// What became of the tests in each Rust file, in the programs of one command. A file without a
@@ -161,15 +176,19 @@ fn became(
 
 /// What the commands of a PASS confirmed: the files, and the tests in them. A Rust test has its
 /// name, a PHP class its name and its number of cases.
-fn confirmed(task: &Task, tests: &Tests) -> Value {
+fn confirmed(task: &Task, tests: &Tests, passed: &Passed) -> Value {
     let mut files = BTreeSet::new();
     let mut confirmed = BTreeSet::new();
-    if runs(task, ".rs") {
-        files.extend(tests.functions.keys());
-        confirmed.extend(names(&tests.functions));
-    }
+    files.extend(passed.keys().cloned());
+    confirmed.extend(passed.values().flatten().cloned());
     if !tests.counts.is_empty() {
-        files.extend(tests.files.iter().filter(|file| file.ends_with(".php")));
+        files.extend(
+            tests
+                .files
+                .iter()
+                .filter(|file| file.ends_with(".php"))
+                .cloned(),
+        );
     }
     for numbers in tests.counts.values() {
         for (class, number) in numbers {

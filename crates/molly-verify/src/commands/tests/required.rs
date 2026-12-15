@@ -6,19 +6,20 @@ use super::*;
 #[test]
 fn the_files_of_the_confirmed_tests_are_named() {
     let mut repository = repository("commands-files", &["cargo test", PEST]);
+    let passed = Passed::from([
+        ("tests/z.rs".to_owned(), list(&["b", "a"])),
+        ("src/guard.rs".to_owned(), list(&["a"])),
+    ]);
     let mut tests = Tests {
         files: list(&["src/none.rs", "tests/ATest.php", "tests/z.rs"]),
-        functions: BTreeMap::from([
-            ("tests/z.rs".to_owned(), list(&["b", "a"])),
-            ("src/guard.rs".to_owned(), list(&["a"])),
-        ]),
+        sources: Sources::new(),
         counts: Counts::from([(
             "vendor/bin/pest".to_owned(),
             BTreeMap::from([("A".to_owned(), 2)]),
         )]),
     };
     assert_eq!(
-        confirmed(&repository.task, &tests),
+        confirmed(&repository.task, &tests, &passed),
         json!({
             "commands": 2,
             "files": ["src/guard.rs", "tests/ATest.php", "tests/z.rs"],
@@ -28,7 +29,7 @@ fn the_files_of_the_confirmed_tests_are_named() {
     repository.task.verification.pop();
     tests.counts.clear();
     assert_eq!(
-        confirmed(&repository.task, &tests),
+        confirmed(&repository.task, &tests, &passed),
         json!({
             "commands": 1,
             "files": ["src/guard.rs", "tests/z.rs"],
