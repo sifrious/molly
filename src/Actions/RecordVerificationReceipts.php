@@ -115,8 +115,8 @@ final class RecordVerificationReceipts
      * Run facts every receipt carries beside the verifier outcome: the RED
      * baseline of the locked test, the identity of the model that wrote
      * the changes, and, for a run on an Orb, the Orb, its worktree, the
-     * starting revision, and the worktree diff digest. The receipt of Pest also says the isolation Pest ran in. The evidence digest
-     * covers them.
+     * starting revision, and the worktree diff digest. The receipt of Pest
+     * also says the isolation Pest ran in. The evidence digest covers them.
      *
      * @param  array<string, mixed>  $report
      * @return array<string, mixed>
