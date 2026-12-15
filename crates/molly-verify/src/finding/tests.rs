@@ -2,32 +2,6 @@ use super::*;
 use crate::{Kind, Outcome, VerificationCommand};
 use serde_json::{Value, json};
 
-#[test]
-fn test_names_come_from_test_attributes() {
-    let source = "#[test]\nfn a_b() {}\n#[test]\n#[should_panic]\npub fn c() {}\nfn helper() {}\n";
-    assert_eq!(test_names(source), vec!["a_b".to_owned(), "c".to_owned()]);
-}
-
-#[test]
-fn exit_zero_without_test_lines_is_not_confirmed() {
-    let expected = vec!["add_works".to_owned(), "sub_works".to_owned()];
-    assert_eq!(tests_not_confirmed("", &expected), expected);
-    let half = "running 2 tests\ntest add_works ... ok\n";
-    assert_eq!(tests_not_confirmed(half, &expected), expected);
-    let ok = "running 2 tests\ntest add_works ... ok\ntest sub_works ... ok\n\ntest result: ok. 2 passed; 0 failed\n";
-    assert!(tests_not_confirmed(ok, &expected).is_empty());
-    let ignored = "test add_works ... ok\ntest sub_works ... ignored\ntest result: ok. 1 passed; 0 failed; 1 ignored\n";
-    assert_eq!(
-        tests_not_confirmed(ignored, &expected),
-        vec!["sub_works".to_owned()]
-    );
-    let doubled = "test add_works ... ok\ntest add_works ... ok\ntest sub_works ... ok\ntest result: ok. 3 passed\n";
-    assert_eq!(
-        tests_not_confirmed(doubled, &expected),
-        vec!["add_works".to_owned()]
-    );
-}
-
 fn command(text: &str) -> VerificationCommand {
     VerificationCommand {
         cmd: text.split(' ').map(str::to_owned).collect(),

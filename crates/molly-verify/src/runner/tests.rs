@@ -326,7 +326,7 @@ fn only_the_gates_of_a_list_are_looked_at_and_each_is_named() {
 }
 
 /// The last part of the program decides, as it did before gates existed. This says only how
-/// the output is read: `tests_not_confirmed` still has to find every protected test in it.
+/// the output is read: the tests of every protected file still have to be in it.
 #[test]
 fn cargo_test_is_known_by_its_program_and_the_word_test() {
     for text in [

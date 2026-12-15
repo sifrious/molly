@@ -27,8 +27,6 @@ pub(crate) enum Finding {
 pub(crate) enum Expected<'a> {
     /// Nobody can read what became of each test.
     Unreadable,
-    /// The names of the tests. The output of `cargo test` says what became of each.
-    Names(&'a [String]),
     /// What became of the tests in each Rust file that has any, or why nobody knows it.
     Files(Result<BTreeMap<String, Ran>, String>),
     /// The number of cases of each class, and the cases in the report of Pest or PHPUnit.
@@ -87,7 +85,6 @@ fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
     // candidate also exits 0.
     let nothing_expected = match expected {
         Expected::Unreadable => false,
-        Expected::Names(names) => names.is_empty(),
         Expected::Files(Ok(files)) => files.is_empty(),
         Expected::Files(Err(_)) => false,
         Expected::Cases(numbers, _) => numbers.is_empty(),
@@ -95,27 +92,18 @@ fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
     if nothing_expected {
         return Finding::Review(format!("no_protected_tests_identified: {name}"));
     }
-    let stdout = String::from_utf8_lossy(stdout);
     match expected {
         Expected::Unreadable => Finding::Review(format!(
             "test_run_unconfirmed: {name} exited 0; the verifier reads the result of each test only from cargo test, and from vendor/bin/pest and vendor/bin/phpunit with nothing but paths"
         )),
-        Expected::Names(names) => {
-            let missing = tests_not_confirmed(&stdout, names);
-            if missing.is_empty() {
-                Finding::Confirmed
-            } else {
-                Finding::Blocked(format!(
-                    "tests_not_confirmed: {name} exited 0 but did not report these protected tests as ok: {}",
-                    missing.join(", ")
-                ))
-            }
-        }
         Expected::Files(Err(reason)) => Finding::Review(format!(
             "tests_unknown: {name} exited 0, and nobody knows which tests ran: {reason}"
         )),
         Expected::Files(Ok(files)) => confirm_files(name, files),
-        Expected::Cases(numbers, report) => confirm_cases(name, &stdout, report, numbers),
+        Expected::Cases(numbers, report) => {
+            let stdout = String::from_utf8_lossy(stdout);
+            confirm_cases(name, &stdout, report, numbers)
+        }
     }
 }
 
@@ -193,68 +181,6 @@ pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
         );
     }
     (Outcome::Pass, Vec::new())
-}
-
-/// Function names that follow a `#[test]` attribute.
-#[must_use]
-pub fn test_names(source: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut armed = false;
-
-    for line in source.lines().map(str::trim) {
-        if line.starts_with("#[test]") {
-            armed = true;
-        } else if armed && !line.starts_with("#[") {
-            let rest = line
-                .trim_start_matches("pub ")
-                .trim_start_matches("async ")
-                .strip_prefix("fn ");
-            if let Some(rest) = rest {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                if !name.is_empty() {
-                    names.push(name);
-                }
-            }
-            armed = false;
-        }
-    }
-
-    names
-}
-
-/// Expected protected tests that libtest did not report as `ok`. A `FAILED` summary or
-/// test line also leaves its tests unconfirmed.
-#[must_use]
-pub fn tests_not_confirmed(stdout: &str, expected: &[String]) -> Vec<String> {
-    let summaries: Vec<&str> = stdout
-        .lines()
-        .filter(|line| line.starts_with("test result: "))
-        .collect();
-    if summaries.is_empty()
-        || summaries
-            .iter()
-            .any(|line| !line.starts_with("test result: ok."))
-    {
-        return expected.to_vec();
-    }
-
-    expected
-        .iter()
-        .filter(|name| {
-            let reports: Vec<&str> = stdout
-                .lines()
-                .filter_map(|line| line.strip_prefix("test "))
-                .filter_map(|rest| rest.rsplit_once(" ... "))
-                .filter(|(test, _)| *test == name.as_str() || test.ends_with(&format!("::{name}")))
-                .map(|(_, result)| result)
-                .collect();
-            reports.len() != 1 || reports[0] != "ok"
-        })
-        .cloned()
-        .collect()
 }
 
 /// Test names from cargo's `test <name> ... FAILED` lines.

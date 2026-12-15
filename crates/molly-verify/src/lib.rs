@@ -13,9 +13,9 @@
 //! build-control path, no symlink, gitlink or other non-regular file, no path escape),
 //! protected-file integrity against the base, and then the project's own test commands. A test
 //! command passes only when it exits 0 *and* every protected test is reported as run and `ok`.
-//! For `cargo test` the output says so. For Pest and PHPUnit it is the report that the
-//! verifier asks them for, compared with the number of tests that they find in the frozen
-//! base.
+//! For `cargo test` each test program says so, and the compiler says which source files are in
+//! it. For Pest and PHPUnit it is the report that the verifier asks them for, compared with the
+//! number of tests that they find in the frozen base.
 //! A gate, such as `cargo fmt --check`, passes when it exits 0. It is never a reason for a PASS.
 //!
 //! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
@@ -58,7 +58,6 @@ use scope::{
 };
 
 pub use base::Base;
-pub use finding::{test_names, tests_not_confirmed};
 pub use git::{git, git_bytes};
 pub use outcome::Outcome;
 pub use packages::is_dotenv;
