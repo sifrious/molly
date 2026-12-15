@@ -66,6 +66,25 @@ it('waits for a new approval when an approved file changes before the pull reque
         ->and(app(ComposePullRequestBody::class)->handle($task->id)['task_id'])->toBe($task->id);
 });
 
+it('counts an approval that an older version wrote only into the file once Molly saved the pull request', function (bool $pullRequest, string $before, string $command, array $options, int $exit, string $said, string $after): void {
+    $url = 'https://github.com/sifrious/molly/pull/3';
+    $task = savedTask($this->workspace, $pullRequest ? ['source' => ['linked_pr' => ['url' => $url, 'number' => 3, 'repository' => 'sifrious/molly']]] : []);
+    $run = endAttempt($task);
+    // An older molly:approve wrote this line without a digest and saved no row.
+    writeLifecycleLine($task, LifecycleEventType::ApprovalResolved, ['before_pull_request' => true, 'before_merge' => true, 'pull_request_opened' => false], runId: $run);
+    if ($pullRequest) {
+        saveLifecycleRow($task, LifecycleEventType::PullRequestOpened, ['url' => $url, 'number' => 3, 'repository' => 'sifrious/molly', 'opened' => false]);
+    }
+
+    expect(app(InspectTask::class)->handle($task->fresh())['display_status'])->toBe($before)
+        ->and(Artisan::call($command, ['task' => $task->id, ...$options, '--approve' => true, '--json' => true]))->toBe($exit)
+        ->and(Artisan::output())->toContain($said)
+        ->and(app(InspectTask::class)->handle($task->fresh())['display_status'])->toBe($after);
+})->with([
+    'and the pull request in a saved row' => [true, 'approved', 'molly:merged', ['--sha' => str_repeat('b', 40)], 0, str_repeat('b', 40), 'merged'],
+    'and no pull request' => [false, 'awaiting_approval', 'molly:pr-opened', ['--url' => 'https://github.com/sifrious/molly/pull/3'], 1, 'PR_RECORD_NOT_APPROVED', 'awaiting_approval'],
+]);
+
 /** @return array<string, string|null> the display status of the task in every place that shows one */
 function shownStatuses(Task $task): array
 {
