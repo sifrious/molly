@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Execution;
 
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
@@ -21,6 +22,9 @@ final class Sandbox
 
     /** A container ends itself this many seconds after Molly stops waiting for it. */
     private const CONTAINER_GRACE = 5;
+
+    /** `docker run` exits with it when Docker failed and the command did not start. */
+    private const EXIT_CODE_DOCKER_FAILED = 125;
 
     private ?bool $available = null;
 
@@ -138,10 +142,23 @@ final class Sandbox
 
         file_put_contents($policyPath, json_encode($policy, JSON_THROW_ON_ERROR));
 
+        $result = null;
         try {
-            return $this->start($isolation, $process, $command);
+            $result = $this->start($isolation, $process, $command);
+
+            return $result;
         } finally {
             @unlink($policyPath);
+
+            if ($isolation === Isolation::Container && $result !== null) {
+                if ($result['timed_out'] === true) {
+                    $this->endContainers([$evidenceDirectory]);
+                } elseif ($result['exit_code'] === self::EXIT_CODE_DOCKER_FAILED) {
+                    throw new RuntimeException(
+                        'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$this->firstLine($result['error']).'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.'
+                    );
+                }
+            }
         }
     }
 
@@ -311,5 +328,87 @@ final class Sandbox
                 'isolation' => $isolation->value,
             ];
         }
+    }
+
+    /**
+     * End the containers of the commands whose evidence directories lie directly
+     * in the given directory. A killed Docker client leaves its container running.
+     */
+    public function endContainersIn(string $directory): void
+    {
+        if ($this->image() === '' || ! is_dir($directory)) {
+            return;
+        }
+
+        $directories = [];
+        foreach (scandir($directory) as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $directory.'/'.$entry;
+            if (is_dir($path)) {
+                $directories[] = $path;
+            }
+        }
+
+        $this->endContainers($directories);
+    }
+
+    /**
+     * Run one `docker rm --force` that names the containers of all the given
+     * evidence directories. Does nothing for an empty list.
+     */
+    private function endContainers(array $evidenceDirectories): void
+    {
+        if ($evidenceDirectories === []) {
+            return;
+        }
+
+        $arguments = ['rm', '--force'];
+        foreach ($evidenceDirectories as $evidenceDirectory) {
+            $arguments[] = Container::name($evidenceDirectory);
+        }
+
+        $this->docker($arguments);
+    }
+
+    /**
+     * Run `docker` with the given arguments through Laravel's Process facade,
+     * limited to 30 seconds. Returns null when Docker does not answer in time.
+     */
+    private function docker(array $arguments): ?ProcessResult
+    {
+        try {
+            return Process::timeout(30)->run(['docker', ...$arguments]);
+        } catch (ProcessTimedOutException) {
+            return null;
+        }
+    }
+
+    /**
+     * The first line of the text, trimmed, at most 300 bytes without breaking
+     * a UTF-8 character, or `no message` when nothing is left.
+     */
+    private function firstLine(string $text): string
+    {
+        $text = trim($text);
+        if ($text === '') {
+            return 'no message';
+        }
+
+        $line = str_contains($text, "\n") ? substr($text, 0, strpos($text, "\n")) : $text;
+        $line = trim($line);
+        if ($line === '') {
+            return 'no message';
+        }
+
+        if (strlen($line) > 300) {
+            $line = substr($line, 0, 300);
+            while (strlen($line) > 0 && ! mb_check_encoding($line, 'UTF-8')) {
+                $line = substr($line, 0, -1);
+            }
+        }
+
+        return $line;
     }
 }
