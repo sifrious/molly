@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use Closure;
+use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\ComposerLock;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
@@ -102,7 +103,7 @@ class RecordRedBaseline
         'WithoutMiddleware' => 'Illuminate\\Foundation\\Testing\\WithoutMiddleware',
     ];
 
-    public function __construct(private VerifyChanges $verify, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig, private ComposerLock $lock = new ComposerLock) {}
+    public function __construct(private VerifyChanges $verify, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig, private Sandbox $sandbox, private ComposerLock $lock = new ComposerLock) {}
 
     /** @return array<string, mixed> */
     public function handle(Task $task): array
@@ -113,10 +114,15 @@ class RecordRedBaseline
     /**
      * Run the task's test file and classify the result without saving it.
      *
+     * Where nothing would isolate the test, or its container would not start,
+     * check refuses before Pest runs, so that a lock saves no baseline of a test
+     * that never ran.
+     *
      * @return array<string, mixed>
      */
     public function check(Task $task): array
     {
+        $this->sandbox->refuseSafeWorkflow($task->workspace);
         $recordedAt = now()->toIso8601String();
         try {
             $workspace = new Workspace($task->workspace);
