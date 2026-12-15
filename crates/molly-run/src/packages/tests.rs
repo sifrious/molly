@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod copy;
+
 /// A package as Composer writes it, with a reference when it has one.
 fn package(name: &str, version: &str, reference: Option<&str>) -> Value {
     json!({
