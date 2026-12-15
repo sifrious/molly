@@ -25,7 +25,12 @@ impl Reference {
         };
         let count = text.split_inclusive('\n').count();
         if lines.last > count {
-            return Err(format!("the file has {count} lines"));
+            let reason = if count == 1 {
+                "the file has 1 line".to_owned()
+            } else {
+                format!("the file has {count} lines")
+            };
+            return Err(reason);
         }
         Ok(text
             .split_inclusive('\n')
