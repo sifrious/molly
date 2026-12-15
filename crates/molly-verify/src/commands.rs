@@ -20,7 +20,7 @@ use crate::{Kind, Outcome, Request, Run, Task, Verdict, VerificationCommand};
 struct Tests {
     /// The `.rs` and `.php` files that they are in.
     files: Vec<String>,
-    /// The text of each .rs file.
+    /// The text of each `.rs` file.
     sources: Sources,
     /// The number of cases of the PHP tests, for each program and class.
     counts: Counts,
@@ -66,7 +66,7 @@ pub(crate) fn verify_commands(
     run.finish(outcome, "commands", blockers)
 }
 
-/// The files whose tests have to run, with the Rust tests in them, or why the task cannot be
+/// The files whose tests have to run, with the text of the Rust files, or why the task cannot be
 /// verified.
 fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources), Vec<String>> {
     let not_listed = |error: String| vec![format!("tests_not_listed: {error}")];
@@ -83,7 +83,8 @@ fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources), Vec<Str
     Ok((required.files, sources))
 }
 
-/// What each command says about the candidate, in the order of the task.
+/// What each command says about the candidate, in the order of the task, and the Rust tests that
+/// passed, for each file.
 fn run_commands(
     request: &Request<'_>,
     workspace: &Path,
