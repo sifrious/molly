@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use crate::Kind;
 use crate::VerificationCommand;
 use crate::cases::listed_classes;
-use crate::classes::{compare, read, report_numbers, Found, Loaded};
+use crate::classes::{Found, Loaded, compare, read, report_numbers};
 use crate::command::{Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify};
 use crate::runner::{Php, list_options};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// What a program says about the tests in some files of the frozen base.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,8 +41,11 @@ pub(crate) fn list_cases(
     let list_file = scratch.join(format!("{}.xml", word.replace('/', "-")));
     let script = scratch.join(format!("{}.php", word.replace('/', "-")));
     let opts = list_options(program, list_file.to_str().unwrap_or(""));
+
     let run_cmd = VerificationCommand {
-        cmd: std::iter::once(word.to_owned()).chain(files.iter().cloned()).collect(),
+        cmd: std::iter::once(word.to_owned())
+            .chain(files.iter().cloned())
+            .collect(),
         timeout_s: command.timeout_s,
         kind: Kind::Test,
     };
@@ -50,27 +53,32 @@ pub(crate) fn list_cases(
         Ok(record) => record,
         Err(error) => json!({"error": error}),
     };
+
     let reason = match classify(&run_cmd, &record, b"", &Expected::Unreadable) {
         Finding::Unavailable(why) | Finding::Blocked(why) => why,
         _ => {
             let list = std::fs::read(&list_file).unwrap_or_default();
             match listed_classes(&list) {
-                Ok(listed) => return Ok(Listing {
-                    numbers: report_numbers(&listed, program),
-                    found: loaded(&script, base, files).and_then(|loaded| {
-                        compare(&listed, &loaded, files, program)
-                    }),
-                }),
+                Ok(listed) => {
+                    return Ok(Listing {
+                        numbers: report_numbers(&listed, program),
+                        found: loaded(&script, base, files)
+                            .and_then(|loaded| compare(&listed, &loaded, files, program)),
+                    });
+                }
                 Err(error) => format!("its list cannot be used: {error}"),
             }
         }
     };
+
     let end = end_of_output(&record);
     Err(format!(
         "tests_not_listed: {reason}. To count the protected tests, {word} has to know --list-tests-xml and --all: PHPUnit 12.5 or later, or Pest 4 or later. The end of its output:\n{end}"
     ))
 }
 
+/// Start the program of `run` once, as its first line says, with the script before anything else.
+/// Gives the record of the run, or why the program cannot be started like this.
 fn start(
     base: &Path,
     scratch: &Path,
@@ -91,13 +99,18 @@ fn start(
     let mut added = vec![
         format!("HOME={}", scratch.join("home").display()),
         "php".to_owned(),
-        format!("-d auto_prepend_file={}", ini_text(script.to_str().unwrap_or(""))),
+        format!(
+            "-d auto_prepend_file={}",
+            ini_text(script.to_str().unwrap_or(""))
+        ),
         word.to_owned(),
     ];
     added.extend(options.iter().cloned());
     Ok(run_command(base, scratch, &command, &added, scrub).record)
 }
 
+/// `text` as a quoted value, as PHP reads it after `-d name=`. There `;`, `"` and `${...}` mean
+/// something.
 fn ini_text(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
@@ -112,6 +125,8 @@ fn ini_text(text: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// The classes that the script wrote next to itself. A file is written as in `files` when it is
+/// one of them.
 fn loaded(script: &Path, base: &Path, files: &[String]) -> Result<Vec<Loaded>, String> {
     let mut answer_file = script.as_os_str().to_owned();
     answer_file.push(".json");
