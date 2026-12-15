@@ -52,5 +52,37 @@ pub(crate) fn rust_sources(request: &Request<'_>, files: &[String]) -> Result<So
     Ok(result)
 }
 
+/// The digest of each protected file in the workspace, by its path. A file that is no regular
+/// file there has none.
+pub(crate) type Digests = BTreeMap<String, Option<String>>;
+
+/// The digest of each of `files` below `workspace`: the SHA-256 of its bytes as hex. A link is
+/// never followed, so it has none, and neither has a directory or a file that is missing or
+/// cannot be read.
+pub(crate) fn digests(workspace: &Path, files: &[String]) -> Digests {
+    let mut result = Digests::new();
+    for file in files {
+        let digest = std::fs::symlink_metadata(workspace.join(file))
+            .ok()
+            .filter(|meta| meta.file_type().is_file())
+            .and_then(|_| std::fs::read(workspace.join(file)).ok())
+            .map(|bytes| crate::sha256_hex(&bytes));
+        result.insert(file.clone(), digest);
+    }
+    result
+}
+
+/// The files of `before` whose digest in `after` is another one, or missing there, in
+/// the order of their paths.
+pub(crate) fn changed(before: &Digests, after: &Digests) -> Vec<String> {
+    let mut result = Vec::new();
+    for (path, digest) in before {
+        if after.get(path) != Some(digest) {
+            result.push(path.clone());
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests;

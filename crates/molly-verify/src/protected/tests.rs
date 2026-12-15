@@ -131,3 +131,111 @@ fn a_protected_file_that_git_cannot_read_is_an_error() {
     let found = repository.request(|request| rust_sources(request, &names(&files)));
     assert_ne!(found.expect_err("no content"), "");
 }
+
+/// Two digests by hand: a path, and the text that was hashed, or nothing.
+fn digested(entries: &[(&str, Option<&str>)]) -> Digests {
+    entries
+        .iter()
+        .map(|(path, text)| {
+            let digest = text.map(|text| crate::sha256_hex(text.as_bytes()));
+            ((*path).to_owned(), digest)
+        })
+        .collect()
+}
+
+/// The digest is the one that the rest of the verifier writes into a verdict.
+#[test]
+fn the_digest_of_a_file_is_the_sha256_of_its_bytes() {
+    let repository = Repository::new(
+        "protected-digests",
+        &[("tests/one.rs", TWO), ("tests/\u{fc} two.rs", "x\n")],
+    );
+    let files = names(&["tests/one.rs", "tests/\u{fc} two.rs", "tests/gone.rs"]);
+
+    let found = digests(&repository.path(), &files);
+
+    let expected = digested(&[
+        ("tests/one.rs", Some(TWO)),
+        ("tests/\u{fc} two.rs", Some("x\n")),
+        ("tests/gone.rs", None),
+    ]);
+    assert_eq!(found, expected);
+}
+
+/// A link could lead anywhere, also to a file that does not change while the one in the
+/// workspace does. So it is never followed, and neither is a directory read.
+#[test]
+fn a_link_or_a_directory_has_no_digest() {
+    let repository = Repository::new(
+        "protected-digest-links",
+        &[("tests/one.rs", TWO), ("tests/deep/two.rs", "x\n")],
+    );
+    let path = repository.path();
+    std::os::unix::fs::symlink("one.rs", path.join("tests/link.rs")).expect("a link");
+    std::os::unix::fs::symlink("deep", path.join("tests/folder.rs")).expect("a link");
+    std::fs::create_dir(path.join("tests/dir.rs")).expect("a directory");
+    let files = names(&[
+        "tests/link.rs",
+        "tests/folder.rs",
+        "tests/dir.rs",
+        "tests/deep",
+    ]);
+
+    let found = digests(&path, &files);
+
+    let expected = digested(&[
+        ("tests/link.rs", None),
+        ("tests/folder.rs", None),
+        ("tests/dir.rs", None),
+        ("tests/deep", None),
+    ]);
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn every_file_whose_digest_is_another_one_is_named() {
+    let before = digested(&[
+        ("a.rs", Some("a")),
+        ("b.rs", Some("b")),
+        ("c.rs", Some("c")),
+        ("d.rs", None),
+        ("e.rs", None),
+        ("f.rs", Some("f")),
+    ]);
+    let after = digested(&[
+        ("a.rs", Some("a")),
+        ("b.rs", Some("B")),
+        ("c.rs", None),
+        ("d.rs", Some("d")),
+        ("e.rs", None),
+        ("new.rs", Some("new")),
+    ]);
+
+    assert_eq!(
+        changed(&before, &after),
+        names(&["b.rs", "c.rs", "d.rs", "f.rs"])
+    );
+    assert_eq!(changed(&before, &before), Vec::<String>::new());
+    assert_eq!(changed(&Digests::new(), &after), Vec::<String>::new());
+}
+
+/// Nothing depends on the order in which the files are named or read.
+#[test]
+fn the_order_of_the_files_does_not_matter() {
+    let repository = Repository::new(
+        "protected-digest-order",
+        &[("b.rs", "b"), ("a.rs", "a"), ("c/d.rs", "d")],
+    );
+    let path = repository.path();
+    let forward = digests(&path, &names(&["a.rs", "b.rs", "c/d.rs"]));
+    let backward = digests(&path, &names(&["c/d.rs", "b.rs", "a.rs"]));
+    assert_eq!(forward, backward);
+
+    let before = digested(&[
+        ("z.rs", Some("z")),
+        ("m.rs", Some("m")),
+        ("a.rs", Some("a")),
+    ]);
+    let after = digested(&[("a.rs", None), ("z.rs", None), ("m.rs", Some("m"))]);
+    assert_eq!(changed(&before, &after), names(&["a.rs", "z.rs"]));
+}
