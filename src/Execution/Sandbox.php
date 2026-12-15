@@ -386,11 +386,12 @@ final class Sandbox
 
     /**
      * The first line of the text, trimmed, at most 300 bytes without breaking
-     * a UTF-8 character, or `no message` when nothing is left.
+     * a UTF-8 character, or `no message` when nothing is left. A byte that is
+     * not UTF-8 becomes a question mark, so the message stays valid UTF-8.
      */
     private function firstLine(string $text): string
     {
-        $line = trim((string) strtok(trim($text), "\n"));
+        $line = trim((string) strtok(trim(mb_scrub($text, 'UTF-8')), "\n"));
 
         return $line === '' ? 'no message' : mb_strcut($line, 0, 300, 'UTF-8');
     }
