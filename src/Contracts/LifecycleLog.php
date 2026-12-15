@@ -30,6 +30,34 @@ final class LifecycleLog
     }
 
     /**
+     * The history of a workspace as people see it: first the events that only
+     * the file holds, in the order of the file, then every recorded event in
+     * the order it was recorded. A recorded event wins over a line with the
+     * same ID and is shown as it was recorded.
+     *
+     * @param  iterable<LifecycleEvent>  $recorded  in the order they were recorded
+     */
+    public static function history(string $text, iterable $recorded): self
+    {
+        $file = self::fromText($text);
+        $recordedLog = new self;
+        foreach ($recorded as $event) {
+            $recordedLog->record($event);
+        }
+        $log = new self;
+        foreach ($file->events() as $event) {
+            if (! $recordedLog->contains($event->eventId)) {
+                $log->record($event);
+            }
+        }
+        foreach ($recordedLog->events() as $event) {
+            $log->record($event);
+        }
+
+        return $log;
+    }
+
+    /**
      * Returns the text to append to a lifecycle file so that it holds every
      * recorded event. It can start with a newline when a crash cut the last
      * line of the file short, so the first new event gets its own line.
