@@ -6,12 +6,29 @@ use DOMDocument;
 use DOMNode;
 use DOMXPath;
 use Dotenv\Dotenv;
+use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Settings\RunSettings;
+use Sifrious\Molly\Workspace\Directory;
 use Throwable;
 
 class VerifyChanges
 {
+    /**
+     * The workspace is read-only under isolation, so Laravel's writable folders
+     * and its bootstrap caches live inside the throwaway folder of Pest.
+     */
+    private const LARAVEL_FOLDERS = [
+        'storage/app/private',
+        'storage/app/public',
+        'storage/framework/cache/data',
+        'storage/framework/sessions',
+        'storage/framework/testing',
+        'storage/framework/views',
+        'storage/logs',
+        'bootstrap/cache',
+    ];
+
     public function __construct(private Sandbox $sandbox) {}
 
     /**
@@ -21,7 +38,7 @@ class VerifyChanges
     {
         $pestDirectory = rtrim($evidenceDirectory, '/').'/pest-'.bin2hex(random_bytes(12));
         $junit = $pestDirectory.'/junit.xml';
-        $command = [PHP_BINARY, $workspace.'/vendor/bin/pest', '--colors=never', '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky', '--fail-on-warning', '--log-junit', $junit, $testPath];
+        $command = [PHP_BINARY, $workspace.'/vendor/bin/pest', '--colors=never', '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky', '--fail-on-warning', '--cache-directory', $pestDirectory, '--log-junit', $junit, $testPath];
         $report = ['status' => 'failed', 'tests' => 0, 'assertions' => 0, 'failures' => 0, 'errors' => 0, 'skipped' => 0, 'output' => '', 'command' => $command, 'junit' => $junit];
 
         if (! is_file($workspace.'/vendor/bin/pest')) {
@@ -82,9 +99,13 @@ class VerifyChanges
      */
     private function executePestProcess(string $workspace, array $command, string $pestDirectory, mixed $testTimeoutSeconds): array
     {
+        $laravel = $pestDirectory.'/laravel';
         try {
             $timeout = max(1, min(3600, (int) $testTimeoutSeconds));
-            $env = $this->workspaceEnvironment();
+            foreach (self::LARAVEL_FOLDERS as $folder) {
+                Directory::ensure($laravel.'/'.$folder, 0700);
+            }
+            $env = [...$this->workspaceEnvironment(), ...self::laravelEnvironment($laravel)];
             $sandboxed = $this->sandbox->run(
                 $workspace,
                 [$pestDirectory],
@@ -109,6 +130,32 @@ class VerifyChanges
                 'successful' => false,
                 'reason' => 'test_process_failed',
             ];
+        } finally {
+            self::deleteLaravel($laravel);
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function laravelEnvironment(string $laravel): array
+    {
+        return [
+            'LARAVEL_STORAGE_PATH' => $laravel.'/storage',
+            'APP_SERVICES_CACHE' => $laravel.'/bootstrap/cache/services.php',
+            'APP_PACKAGES_CACHE' => $laravel.'/bootstrap/cache/packages.php',
+            'APP_CONFIG_CACHE' => $laravel.'/bootstrap/cache/config.php',
+            'APP_ROUTES_CACHE' => $laravel.'/bootstrap/cache/routes-v7.php',
+            'APP_EVENTS_CACHE' => $laravel.'/bootstrap/cache/events.php',
+        ];
+    }
+
+    private static function deleteLaravel(string $laravel): void
+    {
+        if (is_link($laravel)) {
+            File::delete($laravel);
+        } else {
+            File::deleteDirectory($laravel);
         }
     }
 
