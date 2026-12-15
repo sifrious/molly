@@ -108,8 +108,8 @@ pub(crate) fn runs(task: &Task, ending: &str) -> bool {
 }
 
 /// The tests that have to run and that nothing ran, as blockers, for a task whose commands all
-/// passed. `files` are those of [`required`], and `with_a_test` has the Rust files with a test
-/// that ran.
+/// passed. `files` are those of [`required`], and `with_a_test` has the files with a test that
+/// ran.
 pub(crate) fn not_run(task: &Task, files: &[String], with_a_test: &BTreeSet<&str>) -> Vec<String> {
     let mut blockers: Vec<String> = Vec::new();
     for (ending, language) in [(".rs", "Rust"), (".php", "PHP")] {
@@ -129,17 +129,24 @@ pub(crate) fn not_run(task: &Task, files: &[String], with_a_test: &BTreeSet<&str
             ));
         }
     }
-    if runs(task, ".rs") {
-        for entry in task.required_tests.iter().flatten() {
-            if files
-                .iter()
-                .filter(|file| matches(entry, file))
-                .all(|file| file.ends_with(".rs") && !with_a_test.contains(file.as_str()))
-            {
-                blockers.push(format!(
-                    "required_tests_not_run: {entry} (no command reported a test in it)"
-                ));
-            }
+    for entry in task.required_tests.iter().flatten() {
+        if files
+            .iter()
+            .filter(|file| matches(entry, file))
+            .all(|file| {
+                let runs_language = if file.ends_with(".rs") {
+                    runs(task, ".rs")
+                } else if file.ends_with(".php") {
+                    runs(task, ".php")
+                } else {
+                    false
+                };
+                runs_language && !with_a_test.contains(file.as_str())
+            })
+        {
+            blockers.push(format!(
+                "required_tests_not_run: {entry} (no command reported a test in it)"
+            ));
         }
     }
     blockers

@@ -138,3 +138,34 @@ fn a_command_that_nobody_can_read_is_the_only_reason_for_the_review() {
     assert_eq!(outcome, Outcome::ReviewRequired);
     assert!(says.starts_with("test_run_unconfirmed: "), "{says}");
 }
+
+/// The program takes a file without a test and says nothing about it.
+#[test]
+fn an_entry_without_a_php_test_needs_a_review() {
+    let mut repository = repository("commands-no-test", &[PEST]);
+    repository.base = repository.commit(&[("tests/Help/Empty.php", "")]);
+    for (entries, left) in [
+        (&["tests/**"][..], None),
+        (&["tests/ATest.php"], None),
+        (
+            &["tests/ATest.php", "tests/Help/Empty.php"],
+            Some("tests/Help/Empty.php"),
+        ),
+        (&["tests/Help/**", "tests/BTest.php"], Some("tests/Help/**")),
+    ] {
+        repository.task.required_tests = Some(list(entries));
+        let verdict = verdict(&repository, RIGHT);
+        let blockers: Vec<String> = left
+            .iter()
+            .map(|entry| {
+                format!("required_tests_not_run: {entry} (no command reported a test in it)")
+            })
+            .collect();
+        let outcome = if left.is_some() {
+            Outcome::ReviewRequired
+        } else {
+            Outcome::Pass
+        };
+        assert_eq!((verdict.outcome, verdict.blockers), (outcome, blockers));
+    }
+}

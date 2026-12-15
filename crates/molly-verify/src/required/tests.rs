@@ -241,8 +241,7 @@ fn task(protected: &[&str], required_tests: Option<&[&str]>, commands: &[&str]) 
     }
 }
 
-/// What `not_run` says about the task and the base above, when a Rust test in each of these files
-/// ran.
+/// What `not_run` says about the task and the base above, when a test in each of these files ran.
 fn left(task: &Task, with_a_test: &[&str]) -> Vec<String> {
     let base = [&BASE[..], &["tests/common.rs"]].concat();
     let entries = task.required_tests.as_deref();
@@ -251,7 +250,7 @@ fn left(task: &Task, with_a_test: &[&str]) -> Vec<String> {
 }
 
 const PEST: &str = "vendor/bin/pest tests";
-const RUST: [&str; 2] = ["tests/arith.rs", "src/guard.rs"];
+const RAN: [&str; 3] = ["tests/arith.rs", "src/guard.rs", "tests/Unit/BTest.php"];
 
 #[test]
 fn a_command_runs_the_tests_of_its_language() {
@@ -278,7 +277,7 @@ fn a_command_runs_the_tests_of_its_language() {
 fn nothing_is_left_when_a_command_runs_each_language() {
     for required_tests in [None, Some(&["tests/arith.rs", "tests/Unit/**"][..])] {
         let both = task(&["tests/**"], required_tests, &["cargo test", PEST]);
-        assert_eq!(left(&both, &RUST), Vec::<String>::new());
+        assert_eq!(left(&both, &RAN), Vec::<String>::new());
     }
 }
 
@@ -286,15 +285,15 @@ fn nothing_is_left_when_a_command_runs_each_language() {
 fn a_test_file_whose_language_no_command_runs_is_named() {
     let php = "required_tests_not_run: tests/Feature/ATest.php, tests/TestCase.php, tests/Unit/BTest.php (no command runs the PHP tests)";
     let only_cargo = task(&["tests/**"], None, &["cargo test"]);
-    assert_eq!(left(&only_cargo, &RUST), [php]);
+    assert_eq!(left(&only_cargo, &RAN), [php]);
 
     let rust =
         "required_tests_not_run: tests/arith.rs, tests/common.rs (no command runs the Rust tests)";
     let only_pest = task(&["tests/**"], None, &[PEST]);
-    assert_eq!(left(&only_pest, &RUST), [rust]);
+    assert_eq!(left(&only_pest, &RAN), [rust]);
 
     let neither = task(&["tests/**"], None, &["composer test"]);
-    assert_eq!(left(&neither, &RUST), [rust, php]);
+    assert_eq!(left(&neither, &RAN), [rust, php]);
 }
 
 /// A protected file that is no test file says nothing about what has to run. One that the list
@@ -303,7 +302,7 @@ fn a_test_file_whose_language_no_command_runs_is_named() {
 fn another_protected_file_matters_only_when_the_list_names_it() {
     let protected = ["src/**", "tests/Unit/**"];
     let mut only_pest = task(&["src/guard.rs", "tests/Unit/**"], None, &[PEST]);
-    assert_eq!(left(&only_pest, &RUST), Vec::<String>::new());
+    assert_eq!(left(&only_pest, &RAN), Vec::<String>::new());
 
     only_pest = task(
         &protected,
@@ -311,11 +310,11 @@ fn another_protected_file_matters_only_when_the_list_names_it() {
         &[PEST],
     );
     assert_eq!(
-        left(&only_pest, &RUST),
+        left(&only_pest, &RAN),
         ["required_tests_not_run: src/guard.rs (no command runs the Rust tests)"]
     );
     only_pest = task(&protected, Some(&["tests/Unit/BTest.php"]), &[PEST]);
-    assert_eq!(left(&only_pest, &RUST), Vec::<String>::new());
+    assert_eq!(left(&only_pest, &RAN), Vec::<String>::new());
 }
 
 #[test]
@@ -335,37 +334,80 @@ fn ten_files_are_named_and_the_others_counted() {
 
 /// The list asks for a file, and no command said anything about a test in it.
 #[test]
-fn an_entry_without_a_rust_test_that_ran_is_named() {
-    let no_test =
-        |entry: &str| format!("required_tests_not_run: {entry} (no command reported a test in it)");
+fn an_entry_without_a_test_that_ran_is_named() {
     let check = |entries: &[&str]| {
         let commands = ["cargo test", PEST];
         left(
             &task(&["tests/**", "src/**"], Some(entries), &commands),
-            &RUST,
+            &RAN,
         )
     };
-    assert_eq!(check(&["tests/common.rs"]), [no_test("tests/common.rs")]);
-    assert_eq!(
-        check(&["src/parser/**", "tests/arith.rs", "tests/common.rs"]),
-        [no_test("src/parser/**"), no_test("tests/common.rs")]
-    );
+    for entry in [
+        "tests/common.rs",
+        "src/parser/**",
+        "tests/TestCase.php",
+        "tests/Feature/**",
+    ] {
+        let no_test = format!("required_tests_not_run: {entry} (no command reported a test in it)");
+        assert_eq!(check(&[entry]), [no_test.as_str()]);
+        assert_eq!(
+            check(&["tests/arith.rs", entry, "tests/Unit/**"]),
+            [no_test]
+        );
+    }
     // One file of the directory has a test, so another one can be a helper.
-    assert_eq!(check(&["src/**"]), Vec::<String>::new());
-    // The PHP program says itself which tests a file has.
-    assert_eq!(check(&["tests/**"]), Vec::<String>::new());
-    assert_eq!(check(&["tests/Unit/**"]), Vec::<String>::new());
+    assert_eq!(check(&["src/**", "tests/**"]), Vec::<String>::new());
+}
+
+/// A pattern can select files of two languages.
+#[test]
+fn a_test_in_one_language_is_enough_for_an_entry() {
+    let both = task(&["tests/**"], Some(&["tests/**"]), &["cargo test", PEST]);
+    for ran in ["tests/arith.rs", "tests/Unit/BTest.php"] {
+        assert_eq!(left(&both, &[ran]), Vec::<String>::new(), "{ran}");
+    }
+    assert_eq!(
+        left(&both, &[]),
+        ["required_tests_not_run: tests/** (no command reported a test in it)"]
+    );
 }
 
 /// Without the list nobody asked for this file, and without a command one reason is enough.
 #[test]
 fn a_file_without_a_test_is_named_only_for_the_list_and_a_command() {
-    let common = ["tests/common.rs"];
-    let without_list = task(&common, None, &["cargo test"]);
-    assert_eq!(left(&without_list, &[]), Vec::<String>::new());
-    let without_command = task(&common, Some(&common), &[PEST]);
+    for (file, language, command, other) in [
+        ("tests/common.rs", "Rust", "cargo test", PEST),
+        ("tests/TestCase.php", "PHP", PEST, "cargo test"),
+    ] {
+        let without_list = task(&[file], None, &[command]);
+        assert_eq!(left(&without_list, &[]), Vec::<String>::new());
+        let without_command = task(&[file], Some(&[file]), &[other]);
+        assert_eq!(
+            left(&without_command, &[]),
+            [format!(
+                "required_tests_not_run: {file} (no command runs the {language} tests)"
+            )]
+        );
+    }
+    // A file of a language that no command runs is named for itself, and its entry not again.
+    let both = task(&["tests/**"], Some(&["tests/**"]), &[PEST]);
     assert_eq!(
-        left(&without_command, &[]),
-        ["required_tests_not_run: tests/common.rs (no command runs the Rust tests)"]
+        left(&both, &[]),
+        [
+            "required_tests_not_run: tests/arith.rs, tests/common.rs (no command runs the Rust tests)"
+        ]
     );
+}
+
+/// `required` refuses such an entry before. Here it is named as well: no command reported a test
+/// in it.
+#[test]
+fn an_entry_that_selects_none_of_the_files_is_named() {
+    for command in ["cargo test", PEST] {
+        let task = task(&["tests/**"], Some(&["tests/Gone/**"]), &[command]);
+        assert_eq!(
+            not_run(&task, &list(&["tests/arith.rs"]), &BTreeSet::new()),
+            ["required_tests_not_run: tests/Gone/** (no command reported a test in it)"]
+        );
+    }
 }
