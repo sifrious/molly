@@ -226,7 +226,7 @@ fn is_ignored(copy: &Path, path: &Path, is_dir: bool) -> bool {
 
 /// Whether an entry with this name refuses the repository, because it is a repository that
 /// somebody works in, or leads to one. The disk of a Mac does not look at the case of letters.
-fn is_repository(name: &OsStr) -> bool {
+pub(crate) fn is_repository(name: &OsStr) -> bool {
     name.eq_ignore_ascii_case(".git")
 }
 
