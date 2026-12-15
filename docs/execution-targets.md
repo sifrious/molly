@@ -26,7 +26,7 @@ review        passed  local   ollama / gpt-oss:20b
 
 The same value is saved in the run report as `branches[].execution_target`, so `molly:show RUN_ID --json` shows it too, and the web run page lists it under "Execution branch details". With `molly.parallel_checks` set to `false`, Pest and the review run one after the other inside the Artisan process and record no branches. The report then says `Execution mode: serial` and `No branch results recorded.`, and has no `Target` column. The checks still run on the local machine.
 
-Local execution uses the sandbox the host provides. On Linux with Landlock and user namespaces the writer and Pest run isolated; on macOS they need the override described in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
+Local execution uses the sandbox the host provides. On Linux with Landlock and user namespaces the writer and Pest run isolated; on macOS they need a Linux container or the override, both described in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
 
 Claims of the same task are coordinated through a lease in the application database. Two workers racing for the same task produce one claim; the other sees `WORKSPACE_BUSY`. An expired lease is recovered into a failed, retryable task without any coordinator. A queued start or retry is delivered once per task attempt, so a duplicate job cannot succeed twice.
 
@@ -146,7 +146,7 @@ ollama pull gpt-oss:120b-code
 ollama pull gpt-oss:20b
 ```
 
-Queued starts need a queue with a reservation time above 3600 seconds. This tutorial runs two workers at once, so on a SQLite queue it needs PHP 8.4 or later and `transaction_mode` set to `IMMEDIATE`. On PHP 8.3 the second `molly:worker start` fails with `WORKER_CONCURRENCY_UNSUPPORTED`; use a MySQL or PostgreSQL queue database there. [Queue requirements](web-interface.md#queue-requirements) has the settings. On macOS, the writer and Pest also need the override in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
+Queued starts need a queue with a reservation time above 3600 seconds. This tutorial runs two workers at once, so on a SQLite queue it needs PHP 8.4 or later and `transaction_mode` set to `IMMEDIATE`. On PHP 8.3 the second `molly:worker start` fails with `WORKER_CONCURRENCY_UNSUPPORTED`; use a MySQL or PostgreSQL queue database there. [Queue requirements](web-interface.md#queue-requirements) has the settings. On macOS, the writer and Pest also need a Linux container or the override in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
 
 ### Give each task a worktree
 

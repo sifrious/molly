@@ -141,15 +141,44 @@ A failed check prints a code and what to do about it. [Troubleshooting](troubles
 
 ### macOS and the sandbox
 
-Molly runs the model's edits and the Pest process inside a Linux sandbox (Landlock plus user and network namespaces) so a proposal can touch only the files you allowed. macOS has no Landlock, so doctor reports `sandbox_unavailable` and `molly:start` refuses to run.
+Molly runs the model's edits and the Pest process inside a Linux sandbox (Landlock plus user and network namespaces) so a proposal can touch only the files you allowed. macOS has no Landlock, so doctor reports `sandbox_unavailable` and `molly:start` refuses to run. A Mac has two ways out: a Linux container, or no isolation.
 
-To run Molly on a Mac, turn isolation off for a checkout you trust:
+#### A Linux container
+
+Molly can run the writer and Pest in a container of a Docker image you build. Landlock then applies inside the container, as on Linux. Molly ships the Dockerfile; build it with the PHP version of your application:
+
+```bash
+docker build --build-arg PHP=8.4 --tag molly-verifier vendor/sifrious/molly/docker/verifier
+```
+
+Name the image in `.env`:
+
+```dotenv
+MOLLY_SANDBOX_CONTAINER=molly-verifier
+```
+
+Then run `php artisan config:clear` and `php artisan molly:doctor`. Doctor starts one trial container and reports `sandbox_container`. Molly never pulls or builds the image itself, and it never runs Pest without isolation in place of the container: when Docker is stopped, the image is missing, or the image does not fit the application, the run is refused before it is saved. [Troubleshooting](troubleshooting.md#sandbox-in-a-container) lists the codes.
+
+The container has no network, a read-only file system, no capabilities, and your user and group IDs. It sees the workspace, the project that holds `vendor/`, and the run's evidence directory under `storage/molly` at the same paths as your Mac; it writes only the evidence directory and the files the task may change. Docker has to share those folders with its virtual machine:
+
+- Colima shares your home folder, and not the temporary folder of macOS (`/var/folders`). Keep the application and the workspace below your home folder. This was measured with Colima 0.10.3 (Docker Engine 29.5.2) and a local image.
+- Docker Desktop was not measured. Check that its file sharing settings list the folders of the application and the workspace.
+
+A folder that Docker does not share ends a run with `SANDBOX_CONTAINER_UNAVAILABLE` and the words of Docker, such as `bind source path does not exist`.
+
+The Dockerfile has not been built yet as part of Molly's own checks; the container was tested with a local image made another way. Treat the Dockerfile as unproven until a build of yours passes `molly:doctor`.
+
+#### No isolation
+
+To run Molly on a Mac without a container, turn isolation off for a checkout you trust:
 
 ```dotenv
 MOLLY_SANDBOX_ALLOW_UNSAFE=true
 ```
 
-Then run `php artisan config:clear` and `php artisan molly:doctor` again. Doctor now reports `sandbox_unsafe_override`. Without the sandbox, the writer and Pest run with your user's permissions, so keep this to repositories you control. Molly still checks every proposed path against the allowed files before it applies anything.
+Then run `php artisan config:clear` and `php artisan molly:doctor` again. Doctor now reports `sandbox_unsafe_override`. Without the sandbox, the writer and Pest run with your user's permissions, so keep this to repositories you control. Molly still checks every proposed path against the allowed files before it applies anything. When both settings are present, the container wins.
+
+Every run report says which isolation was active: `landlock`, `container`, or `none`. A run without isolation says "Pest passed without isolation: the code ran with your user's permissions."
 
 ## Run the demo task
 

@@ -55,13 +55,23 @@ From the Laravel application root:
    php artisan migrate
    ```
 
-5. On a Mac, turn the Linux file sandbox off for a checkout you trust. The sandbox uses Landlock, and doctor reports `sandbox_unavailable` when the host cannot provide it. `molly:start` then refuses to run. Add this line to `.env`:
+5. On a Mac, choose how the writer and Pest are isolated. The Linux sandbox uses Landlock, which macOS does not have, so doctor reports `sandbox_unavailable` and `molly:start` refuses to run. Either run them in a Linux container of an image you build, with Landlock inside:
+
+   ```bash
+   docker build --build-arg PHP=8.4 --tag molly-verifier vendor/sifrious/molly/docker/verifier
+   ```
+
+   ```dotenv
+   MOLLY_SANDBOX_CONTAINER=molly-verifier
+   ```
+
+   Docker has to share the folders of the application and the workspace; Colima shares your home folder. Or turn isolation off for a checkout you trust:
 
    ```dotenv
    MOLLY_SANDBOX_ALLOW_UNSAFE=true
    ```
 
-   Run `php artisan config:clear`. The doctor command in the next step reports `sandbox_unsafe_override` for that check. The writer and Pest then run with your user's permissions. Molly still refuses a change outside the files you allowed. On Linux, skip this step. [Getting started](docs/getting-started.md#macos-and-the-sandbox) uses the same setting.
+   Run `php artisan config:clear`. The doctor command in the next step reports `sandbox_container` or `sandbox_unsafe_override` for that check. Without the container, the writer and Pest run with your user's permissions; Molly still refuses a change outside the files you allowed. Every run report says which isolation was active. On Linux, skip this step. [Getting started](docs/getting-started.md#macos-and-the-sandbox) explains both, and what Docker must share.
 
 6. Install [Ollama](https://ollama.com) 0.34.4 and let Molly choose a model. `molly:preflight` measures this Mac and decides which approved model fits: `gpt-oss:120b-code` on a 96 GB Mac, `gpt-oss:20b` on a Mac with 16 GB or more, or no fit. It downloads nothing. When a run would refuse a model that is already installed, preflight says `memory_unavailable` and selects nothing. `molly:install-model` shows the download size, asks before it downloads, and checks that the model can do a Molly task. Replace `MODEL` with the name it prints. `molly:setup` writes `MOLLY_AGENT` and `MOLLY_LOCAL_MODEL` to `.env`. `molly:doctor` prints `Molly is ready.` when the database, Pest, the model, and the sandbox check out. Doctor reports `model_exceeds_memory` when the model plus `molly.memory.headroom_gb` is larger than the memory preflight measured, and a run refuses that model with `MODEL_MEMORY_INSUFFICIENT`. [Ollama](docs/ollama-quickstart.md) explains the choice.
 

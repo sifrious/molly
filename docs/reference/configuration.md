@@ -31,6 +31,7 @@ Restart queue workers after configuration changes.
 | `molly.max_files` | `8` | Writable files per task. The protected test is not counted. |
 | `molly.max_file_bytes` | `65536` | Largest selected file or replacement. |
 | `molly.sandbox.allow_unsafe` | `false` | Run without Landlock isolation. Environment: `MOLLY_SANDBOX_ALLOW_UNSAFE`. See [macOS and the sandbox](../getting-started.md#macos-and-the-sandbox). |
+| `molly.sandbox.container` | `null` | The Docker image in which the writer and Pest run, with Landlock inside. Empty means no container. It wins over `allow_unsafe`. Molly never pulls or builds it. Environment: `MOLLY_SANDBOX_CONTAINER`. See [macOS and the sandbox](../getting-started.md#a-linux-container). |
 | `molly.ui.enabled` | `false` | Enable the local web interface. Environment: `MOLLY_UI_ENABLED`. |
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
 | `molly.runs.paths` | `.molly/runs` under the base path | The folders where `molly-core run --state` keeps its runs, separated by commas. A path may start with `~` and contain `*`. The status bar and `/molly/status` read them. Environment: `MOLLY_RUN_PATHS`. |
@@ -235,6 +236,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `OLLAMA_URL` | Local Ollama endpoint |
 | `OLLAMA_MODELS` | The models directory `molly:preflight` and `molly:install-model` measure when `--destination` is not given |
 | `MOLLY_SANDBOX_ALLOW_UNSAFE` | Run without the Linux sandbox |
+| `MOLLY_SANDBOX_CONTAINER` | The Docker image in which the writer and Pest run |
 | `MOLLY_UI_ENABLED` | Enable the web interface |
 | `MOLLY_TICKET_SNAPSHOT` | The Linear snapshot for the ticket pages |
 | `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |

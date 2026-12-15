@@ -36,7 +36,7 @@ php artisan molly:start demo-greeting
 
 `molly:install-model` asks before it downloads and prints the model it installed; use that name for `MODEL`. [Ollama](ollama-quickstart.md#the-fit-decision) explains how Molly chooses it.
 
-On macOS, doctor reports `sandbox_unavailable`. Add `MOLLY_SANDBOX_ALLOW_UNSAFE=true` to `.env` for a checkout you trust, then clear the configuration cache and run doctor again; [Getting started](getting-started.md#macos-and-the-sandbox) says what that trades away.
+On macOS, doctor reports `sandbox_unavailable`. Name a Docker image in `MOLLY_SANDBOX_CONTAINER`, or add `MOLLY_SANDBOX_ALLOW_UNSAFE=true` to `.env` for a checkout you trust, then clear the configuration cache and run doctor again; [Getting started](getting-started.md#macos-and-the-sandbox) says how to build the image and what the override trades away.
 
 Then read the result:
 
