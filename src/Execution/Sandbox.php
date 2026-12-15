@@ -142,24 +142,19 @@ final class Sandbox
 
         file_put_contents($policyPath, json_encode($policy, JSON_THROW_ON_ERROR));
 
-        $result = null;
         try {
             $result = $this->start($isolation, $process, $command);
-
-            return $result;
         } finally {
             @unlink($policyPath);
-
-            if ($isolation === Isolation::Container && $result !== null) {
-                if ($result['timed_out'] === true) {
-                    $this->endContainers([$evidenceDirectory]);
-                } elseif ($result['exit_code'] === self::EXIT_CODE_DOCKER_FAILED) {
-                    throw new RuntimeException(
-                        'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$this->firstLine($result['error']).'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.'
-                    );
-                }
-            }
         }
+
+        if ($isolation === Isolation::Container && $result['timed_out']) {
+            $this->endContainers([$evidenceDirectory]);
+        } elseif ($isolation === Isolation::Container && $result['exit_code'] === self::EXIT_CODE_DOCKER_FAILED) {
+            throw new RuntimeException('SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$this->firstLine($result['error']).'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.');
+        }
+
+        return $result;
     }
 
     /**
@@ -357,6 +352,8 @@ final class Sandbox
     /**
      * Run one `docker rm --force` that names the containers of all the given
      * evidence directories. Does nothing for an empty list.
+     *
+     * @param  list<string>  $evidenceDirectories
      */
     private function endContainers(array $evidenceDirectories): void
     {
@@ -375,6 +372,8 @@ final class Sandbox
     /**
      * Run `docker` with the given arguments through Laravel's Process facade,
      * limited to 30 seconds. Returns null when Docker does not answer in time.
+     *
+     * @param  list<string>  $arguments
      */
     private function docker(array $arguments): ?ProcessResult
     {
@@ -391,24 +390,8 @@ final class Sandbox
      */
     private function firstLine(string $text): string
     {
-        $text = trim($text);
-        if ($text === '') {
-            return 'no message';
-        }
+        $line = trim((string) strtok(trim($text), "\n"));
 
-        $line = str_contains($text, "\n") ? substr($text, 0, strpos($text, "\n")) : $text;
-        $line = trim($line);
-        if ($line === '') {
-            return 'no message';
-        }
-
-        if (strlen($line) > 300) {
-            $line = substr($line, 0, 300);
-            while (strlen($line) > 0 && ! mb_check_encoding($line, 'UTF-8')) {
-                $line = substr($line, 0, -1);
-            }
-        }
-
-        return $line;
+        return $line === '' ? 'no message' : mb_strcut($line, 0, 300, 'UTF-8');
     }
 }
