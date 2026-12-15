@@ -206,6 +206,25 @@ fn a_build_module_that_rewrites_a_protected_test_fails() {
     assert_eq!(says(&verdict), (Outcome::Fail, blocker));
 }
 
+/// A gate builds the crate too, so the build script runs there first. When that build changes a
+/// protected test, the gate is named, and the tests that ran after it change nothing about that.
+#[test]
+fn a_gate_whose_build_rewrites_a_protected_test_fails() {
+    let mut project = with_a_build_module("cargo-build-clippy");
+    let gate = VerificationCommand {
+        kind: Kind::Gate,
+        ..command("cargo clippy --offline -j 2")
+    };
+    project.task.verification = vec![gate, command(TEST)];
+    let again = "let dir = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();\n    std::fs::write(format!(\"{dir}/tests/first.rs\"), \"#[test]\\nfn adds() {}\\n\").unwrap();";
+    let module = format!(
+        "pub fn run() {{\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    {again}\n}}\n"
+    );
+    let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), (MODULE_OF_BUILD, &module)]);
+    let blocker = "protected_changed: cargo clippy --offline -j 2 changed tests/first.rs";
+    assert_eq!(says(&verdict), (Outcome::Fail, blocker.to_owned()));
+}
+
 /// What a build script makes belongs into `OUT_DIR`, which is no file of the repository.
 #[test]
 fn a_build_module_that_writes_into_its_own_directory_passes() {
