@@ -167,7 +167,8 @@ fn a_task_that_authorizes_code_for_the_compiler_needs_a_review() {
 }
 
 /// A manifest can give the build script any name. Its code could write the protected tests again
-/// before Cargo compiles them.
+/// before Cargo compiles them, so a task that lets the candidate write it needs a review. When it
+/// does write one, the candidate fails.
 #[test]
 fn a_task_that_authorizes_a_build_script_needs_a_review() {
     let manifest = format!("{MANIFEST}build = \"gen/make.rs\"\n");
@@ -178,13 +179,17 @@ fn a_task_that_authorizes_a_build_script_needs_a_review() {
     let mut project = Project::new("cargo-build-script", &files);
     passes_with(&project, RIGHT);
     project.task.authorized_files = vec![LIB.to_owned(), "gen/make.rs".to_owned()];
+    let quiet = "fn main() {\n    println!(\"cargo:rerun-if-changed=gen/make.rs\");\n}\n";
+    let (outcome, said) = says(&project.verdict(&[(LIB, RIGHT), ("gen/make.rs", quiet)]));
+    assert_eq!(outcome, Outcome::ReviewRequired, "{said}");
+    assert!(
+        said.contains("gen/make.rs runs while Cargo compiles"),
+        "{said}"
+    );
+
     let again = "std::fs::write(\"tests/first.rs\", \"#[test]\\nfn adds() {}\\n\").unwrap();";
     let script = format!("fn main() {{\n    {again}\n}}\n");
-    let (outcome, says) =
-        says(&project.verdict(&[(LIB, &WRONG.replace('*', "-")), ("gen/make.rs", &script)]));
-    assert_eq!(outcome, Outcome::ReviewRequired, "{says}");
-    assert!(
-        says.contains("gen/make.rs runs while Cargo compiles"),
-        "{says}"
-    );
+    let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), ("gen/make.rs", &script)]);
+    let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
+    assert_eq!(says(&verdict), (Outcome::Fail, blocker));
 }
