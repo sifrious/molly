@@ -280,6 +280,83 @@ it('lets the sandboxed Pest process write only to its own directory', function (
         ->and(array_values(array_diff(scandir($evidence), ['.', '..'])))->toBe([basename($own)]);
 });
 
+/** Fake Pest, also behind run-sandboxed.php or Docker: write a passing JUnit report where the command asks for it, and keep the commands. */
+function fakePestAnyWay(array &$commands): void
+{
+    Process::fake(function (PendingProcess $process) use (&$commands) {
+        $commands[] = $process->command;
+        $last = (string) end($process->command);
+        $command = str_ends_with($last, '.json') && is_file($last) ? json_decode(file_get_contents($last), true)['command'] : $process->command;
+        file_put_contents($command[array_search('--log-junit', $command, true) + 1], '<testsuite tests="1" file="tests"><testcase assertions="1" file="tests"/></testsuite>');
+
+        return Process::result();
+    });
+}
+
+it('records the isolation that Pest ran in', function (?string $image, bool $allowUnsafe, bool $landlock, string $isolation, string $program): void {
+    $this->workspace = mollyVerificationWorkspace();
+    $sandbox = new Sandbox;
+    (fn () => $this->available = $landlock)->call($sandbox);
+    app()->instance(Sandbox::class, $sandbox);
+    config(['molly.sandbox.container' => $image, 'molly.sandbox.allow_unsafe' => $allowUnsafe]);
+    $commands = [];
+    fakePestAnyWay($commands);
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
+
+    expect($result)->toMatchArray(['status' => 'passed', 'isolation' => $isolation])
+        ->and($commands)->toHaveCount(1)
+        ->and($commands[0][0])->toBe($program);
+})->with([
+    'without isolation' => [null, true, true, 'none', PHP_BINARY],
+    'in the Landlock sandbox' => [null, false, true, 'landlock', PHP_BINARY],
+    'in a container' => ['molly-verifier:local', false, false, 'container', 'docker'],
+    'in a container next to allow_unsafe' => ['molly-verifier:local', true, false, 'container', 'docker'],
+]);
+
+it('runs no Pest and records no isolation when nothing isolates it', function (): void {
+    $this->workspace = mollyVerificationWorkspace();
+    $sandbox = new Sandbox;
+    (fn () => $this->available = false)->call($sandbox);
+    app()->instance(Sandbox::class, $sandbox);
+    config(['molly.sandbox.allow_unsafe' => false, 'molly.sandbox.container' => null]);
+    Process::fake();
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
+
+    expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'test_process_failed'])
+        ->and($result)->not->toHaveKey('isolation')
+        ->and($result['output'])->toStartWith('SANDBOX_UNAVAILABLE');
+    Process::assertNothingRan();
+});
+
+it('takes the image from the configuration of the application and never from the workspace', function (): void {
+    $this->workspace = mollyVerificationWorkspace();
+    file_put_contents($this->workspace.'/.env', "MOLLY_SANDBOX_CONTAINER=someone-else:latest\n");
+    mkdir($this->workspace.'/config');
+    file_put_contents($this->workspace.'/config/molly.php', "<?php return ['sandbox' => ['container' => 'someone-else:latest']];");
+    mkdir($this->workspace.'/.molly');
+    file_put_contents($this->workspace.'/.molly/settings.json', '{"sandbox":{"container":"someone-else:latest"}}');
+    config(['molly.sandbox.allow_unsafe' => true, 'molly.sandbox.container' => null]);
+    $commands = [];
+    fakePestAnyWay($commands);
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings());
+
+    expect($result)->toMatchArray(['status' => 'passed', 'isolation' => 'none'])
+        ->and($commands)->toHaveCount(1)
+        ->and($commands[0][0])->toBe(PHP_BINARY);
+});
+
+it('says that a Pest run that ran out of time ran without isolation', function (): void {
+    $this->workspace = mollyVerificationWorkspace(realPest: true);
+    file_put_contents($this->workspace.'/tests/SlowTest.php', '<?php use PHPUnit\\Framework\\TestCase; final class SlowTest extends TestCase { public function test_wait(): void { sleep(5); $this->assertTrue(true); } }');
+
+    $result = app(VerifyChanges::class)->handle($this->workspace, 'tests', $this->workspace.'/evidence', runSettings(['loop' => ['test_timeout_seconds' => 1]]));
+
+    expect($result)->toMatchArray(['status' => 'failed', 'reason' => 'test_timeout', 'exit_code' => 124, 'isolation' => 'none']);
+});
+
 it('keeps inherited variables that are not on the list out of the Pest process', function (): void {
     $this->workspace = mollyVerificationWorkspace(realPest: true);
     $inherited = ['GH_PAT' => 'ghp_parent', 'DATABASE_URL' => 'mysql://root:parent@db/prod', 'STRIPE_SK' => 'sk_parent', 'NPM_AUTH' => 'parent'];

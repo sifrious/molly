@@ -6,8 +6,6 @@ use DOMDocument;
 use DOMNode;
 use DOMXPath;
 use Dotenv\Dotenv;
-use Illuminate\Process\Exceptions\ProcessTimedOutException;
-use Illuminate\Support\Facades\Process;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
@@ -39,6 +37,9 @@ class VerifyChanges
         $report = [...$report, 'exit_code' => $execution['exit_code'] ?? null,
             'stdout' => $execution['stdout'] ?? '', 'stderr' => $execution['stderr'] ?? '',
             'duration_ms' => (hrtime(true) - $started) / 1_000_000];
+        if (isset($execution['isolation'])) {
+            $report['isolation'] = $execution['isolation'];
+        }
         if (($execution['reason'] ?? null) !== null) {
             return [...$report, 'output' => $execution['output'], 'reason' => $execution['reason']];
         }
@@ -77,46 +78,41 @@ class VerifyChanges
 
     /**
      * @param  list<string>  $command
-     * @return array{output: string, successful: bool, reason?: string}
+     * @return array{output: string, successful: bool, isolation?: string, reason?: string, stdout: string, stderr: string, exit_code: int}
      */
     private function executePestProcess(string $workspace, array $command, string $pestDirectory, mixed $testTimeoutSeconds): array
     {
         try {
             $timeout = max(1, min(3600, (int) $testTimeoutSeconds));
             $env = $this->workspaceEnvironment();
-            if ($this->sandbox->available() && ! $this->sandbox->allowUnsafe()) {
-                $sandboxed = $this->sandbox->run(
-                    $workspace,
-                    [$pestDirectory],
-                    $command,
-                    $pestDirectory,
-                    $timeout,
-                    $env,
-                );
-                $output = $sandboxed['output'].$sandboxed['error'];
-                if ($sandboxed['timed_out']) {
-                    return ['output' => $output, 'successful' => false, 'reason' => 'test_timeout', 'stdout' => $sandboxed['output'], 'stderr' => $sandboxed['error'], 'exit_code' => $sandboxed['exit_code']];
-                }
-
-                return ['output' => $output, 'successful' => $sandboxed['exit_code'] === 0, 'stdout' => $sandboxed['output'], 'stderr' => $sandboxed['error'], 'exit_code' => $sandboxed['exit_code']];
+            $sandboxed = $this->sandbox->run(
+                $workspace,
+                [$pestDirectory],
+                $command,
+                $pestDirectory,
+                $timeout,
+                $env,
+            );
+            $output = $sandboxed['output'].$sandboxed['error'];
+            if ($sandboxed['timed_out']) {
+                return [
+                    'output' => $output,
+                    'successful' => false,
+                    'reason' => 'test_timeout',
+                    'isolation' => $sandboxed['isolation'],
+                    'stdout' => $sandboxed['output'],
+                    'stderr' => $sandboxed['error'],
+                    'exit_code' => $sandboxed['exit_code'],
+                ];
             }
 
-            $result = Process::path($workspace)
-                ->env($this->sandbox->childEnvironment($env, sys_get_temp_dir(), $workspace))
-                ->timeout($timeout)
-                ->run($command);
-
             return [
-                'output' => $result->output().$result->errorOutput(),
-                'successful' => $result->successful(),
-                'stdout' => $result->output(), 'stderr' => $result->errorOutput(), 'exit_code' => $result->exitCode(),
-            ];
-        } catch (ProcessTimedOutException $exception) {
-            return [
-                'output' => $exception->result->output().$exception->result->errorOutput(),
-                'successful' => false,
-                'reason' => 'test_timeout',
-                'stdout' => $exception->result->output(), 'stderr' => $exception->result->errorOutput(), 'exit_code' => $exception->result->exitCode(),
+                'output' => $output,
+                'successful' => $sandboxed['exit_code'] === 0,
+                'isolation' => $sandboxed['isolation'],
+                'stdout' => $sandboxed['output'],
+                'stderr' => $sandboxed['error'],
+                'exit_code' => $sandboxed['exit_code'],
             ];
         } catch (Throwable $exception) {
             return [
