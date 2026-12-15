@@ -3,6 +3,7 @@
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Process;
 use Sifrious\Molly\Actions\EvaluateChanges;
+use Sifrious\Molly\Execution\Container;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
@@ -147,7 +148,7 @@ it('records the agent and model of the run settings on the review branch', funct
     'an agent without a model' => [new RunSettings('other', 'chosen-model', 15, 30, 3), ['other', null]],
 ]);
 
-it('gives a child process the settings of the run once, apart from the sandbox flag and the provider', function (): void {
+it('gives a child process the settings of the run once, apart from the sandbox settings and the provider', function (): void {
     $directory = parallelCheckWorkspace('missing_junit');
     $settings = new RunSettings('other', null, 15, 30, 3);
     $inputs = [];
@@ -159,11 +160,71 @@ it('gives a child process the settings of the run once, apart from the sandbox f
         });
 
         expect(array_column($inputs, 'settings'))->toBe([$settings->toArray(), $settings->toArray()])
-            ->and(array_map(array_keys(...), array_column($inputs, 'config')))->toBe(array_fill(0, 2, ['molly.sandbox.allow_unsafe', 'ai.providers.ollama']));
+            ->and(array_map(array_keys(...), array_column($inputs, 'config')))->toBe(array_fill(0, 2, ['molly.sandbox.allow_unsafe', 'molly.sandbox.container', 'ai.providers.ollama']));
     } finally {
         (new Filesystem)->deleteDirectory($directory);
     }
 });
+
+/**
+ * Put a docker program first on PATH, for this process and the checks it starts. It writes its arguments to
+ * docker.log in $directory; `docker run` runs the command of its policy with the PHP of this computer, in the
+ * workspace of the policy, as the container would.
+ */
+function withDockerOnPath(string $directory, Closure $test): mixed
+{
+    mkdir($directory.'/docker-bin');
+    file_put_contents($directory.'/docker-bin/docker.php', '<?php
+file_put_contents('.var_export($directory.'/docker.log', true).', implode(" ", array_slice($argv, 1))."\n", FILE_APPEND);
+if (($argv[1] ?? "") !== "run") {
+    exit(0);
+}
+$policy = json_decode(file_get_contents(end($argv)), true);
+$process = proc_open([PHP_BINARY, ...array_slice($policy["command"], 1)], [STDIN, STDOUT, STDERR], $pipes, $policy["workspace"], ["TMPDIR" => $policy["tmp"], "PATH" => getenv("PATH")]);
+exit(proc_close($process));
+');
+    file_put_contents($directory.'/docker-bin/docker', "#!/bin/sh\nexec ".escapeshellarg(PHP_BINARY).' '.escapeshellarg($directory.'/docker-bin/docker.php')." \"\$@\"\n");
+    chmod($directory.'/docker-bin/docker', 0755);
+    // Symfony Process gives a child $_ENV before the environment of this process.
+    $path = getenv('PATH');
+    $previous = [$_ENV['PATH'] ?? null, $_SERVER['PATH'] ?? null];
+    putenv('PATH='.$directory.'/docker-bin:'.$path);
+    $_ENV['PATH'] = $_SERVER['PATH'] = $directory.'/docker-bin:'.$path;
+    try {
+        return $test();
+    } finally {
+        putenv('PATH='.$path);
+        [$_ENV['PATH'], $_SERVER['PATH']] = $previous;
+        if ($previous[0] === null) {
+            unset($_ENV['PATH']);
+        }
+    }
+}
+
+it('runs the Pest of a check in the container of the image, and ends its container when the checks end', function (string $mode, string $status): void {
+    $directory = parallelCheckWorkspace($mode);
+    config(['molly.sandbox.container' => 'molly-verifier:local']);
+    try {
+        $stop = $mode === 'cancel' ? fn (): bool => is_file($directory.'/review-start') && is_file($directory.'/verification-start') : null;
+        $result = withDockerOnPath($directory, fn (): array => runParallelChecks($directory, $stop));
+        $log = file($directory.'/docker.log', FILE_IGNORE_NEW_LINES);
+        $pest = glob($directory.'/evidence/pest-*');
+
+        expect($result['verification']['status'])->toBe($status, json_encode($result['verification']))
+            ->and($pest)->toHaveCount(1)
+            ->and($log)->toHaveCount(2)
+            ->and($log[0])->toStartWith('run --rm --init --pull never --name '.Container::name($pest[0]).' ')
+            ->and($log[1])->toBe('rm --force '.Container::name($pest[0]));
+        if ($mode === 'pass') {
+            expect($result['verification']['isolation'])->toBe('container');
+        }
+    } finally {
+        (new Filesystem)->deleteDirectory($directory);
+    }
+})->with([
+    'a check that ends' => ['pass', 'passed'],
+    'a check that is stopped' => ['cancel', 'failed'],
+]);
 
 it('refuses a check whose input file holds no settings', function (): void {
     $input = tempnam(sys_get_temp_dir(), 'molly-check-');
