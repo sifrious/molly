@@ -19,7 +19,7 @@ if (! is_array($policy) || ! is_string($policy['workspace'] ?? null) || ! is_arr
     exit(2);
 }
 
-// only Molly's container without network sets the flag, and with an interface that is up the flag counts for nothing.
+// Only Molly's container without network sets the flag, and with an interface that is up the flag counts for nothing.
 $cutOff = ($policy['network_cut_off'] ?? false) === true
     && ! array_reduce(
         array_filter(
