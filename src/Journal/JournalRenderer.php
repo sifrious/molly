@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Journal;
 
+use Sifrious\Molly\Execution\Isolation;
+
 /** Pure Markdown rendering for task journals (no filesystem, Eloquent, or services). */
 final class JournalRenderer
 {
@@ -83,7 +85,13 @@ final class JournalRenderer
      */
     public function verification(array $verification): array
     {
-        $lines = ['#### Pest verification', '', '- Status: '.$this->escape($verification['status'] ?? null)];
+        $lines = [
+            '#### Pest verification',
+            '',
+            Isolation::pest($verification),
+            '',
+            '- Status: '.$this->escape($verification['status'] ?? null),
+        ];
         foreach (['tests', 'assertions', 'failures', 'errors', 'skipped'] as $key) {
             $lines[] = '- '.ucfirst($key).': '.$this->escape($verification[$key] ?? null);
         }
