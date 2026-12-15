@@ -29,6 +29,9 @@ const ONE: &str = "tests/OneTest.php";
 const TWO: &str = "tests/TwoTest.php";
 const HELPER: &str = "tests/Helper.php";
 
+/// A class below the test case without a test. The program does not run it, and nobody misses it.
+const NO_TEST: &str = "class HelpTest extends PHPUnit\\Framework\\TestCase {}\n";
+
 /// A file with these test classes.
 fn file(classes: &[&str]) -> String {
     let class = |name: &&str| {
@@ -42,7 +45,7 @@ fn repository(label: &str) -> Repository {
         label,
         &[
             (ONE, &file(&["OneTest"])),
-            (TWO, &file(&["TwoTest", "MoreTest"])),
+            (TWO, &format!("{}{NO_TEST}", file(&["TwoTest", "MoreTest"]))),
             (HELPER, "<?php\nfunction helper() {}\n"),
         ],
     );
@@ -221,6 +224,21 @@ fn an_answer_about_the_classes_that_cannot_be_used_is_no_answer() {
         let error = listing.found.expect_err(spoils);
         assert!(error.starts_with(says), "{spoils}: {error}");
     }
+}
+
+/// A file that the verifier cannot find by its real path keeps the text that PHP gave it, here
+/// one relative to the checkout.
+#[test]
+fn a_file_that_cannot_be_found_keeps_its_text() {
+    let repository = repository("loaded-relative");
+    let end = "namespace { register_shutdown_function(function () use ($argv, $at) { [$answer] = glob(dirname($argv[$at + 1]).'/*.json'); $classes = json_decode(file_get_contents($answer), true); foreach ($classes as &$class) { $class['file'] = str_replace(getcwd().'/', '', $class['file']); } file_put_contents($answer, json_encode($classes)); }); }";
+    repository.program("vendor/bin/phpunit", &format!("{PHP}{PHPUNIT}{end}"));
+    let listing = listing(
+        &repository.path(),
+        &repository.scratch(),
+        &[ONE, TWO, HELPER],
+    );
+    assert_eq!(listing, Ok(expected()));
 }
 
 /// PHP on the command line reads none of these files, and the setting of the verifier is
