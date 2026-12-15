@@ -167,6 +167,18 @@ php artisan molly:pr-opened ready-check --url https://github.com/OWNER/REPO/pull
 php artisan molly:merged ready-check --sha MERGE_SHA --approve
 ```
 
+`molly:approve` approves the files as they are at that moment, including edits someone made after the run. Molly saves the approval in its database with a digest of the files the task may change and the task's Pest test. The latest attempt must have completed, or the command refuses with `APPROVAL_NOT_REQUESTED`.
+
+When one of those files changes before you record the pull request, the task goes back to `awaiting_approval`, and `molly:pr-body` and `molly:pr-opened` refuse. Review the change and run `molly:approve` again. Once the pull request is recorded, later edits leave the approval in place. Another attempt of the task needs a new approval when it completes.
+
+Three things an approval does not cover:
+
+- The digest is for the task's files. Molly does not open the pull request, so it cannot see that you committed other files along with them.
+- `molly:approve --approve` does not check who runs it. A program with access to your shell can run it, so an approval shows that the command ran for those files. It does not prove that a person read the diff.
+- A program that can write to the application's database can write an approval.
+
+An approval from a version of Molly that did not save the digest no longer counts. The task shows `awaiting_approval`, so run `molly:approve` again if you still need to record its pull request. A pull request that is already recorded stays recorded, and you can still record its merge.
+
 ## Task states
 
 | State | Meaning |
@@ -185,6 +197,8 @@ Molly records the history of a task as events, such as `created`, `agent_started
 
 When Molly cannot write that file, the command ends with `LIFECYCLE_UNWRITABLE`. The change and its event are saved all the same: `molly:task` shows them, and the next event Molly records in that workspace also writes the missing lines. In the same way, deleting `.molly/lifecycle.jsonl` does not clear the history. The next event writes the saved events to a new file. Events that an earlier version of Molly recorded are only in the file, so keep it when you upgrade.
 
+Any program that can write in the workspace can write that file, so Molly takes no decision from it. A line added by hand shows up in the history of the task, before the events Molly saved, and changes neither the display status nor what a command allows. A changed line has no effect: Molly shows the event as it was saved.
+
 When the first event of an attempt cannot be written, the run and its task end as `failed` with that error, and the model is not asked. Make the file writable, then run `molly:retry`.
 
 ### Recovery after a crash
@@ -202,7 +216,7 @@ A lease can also expire while its worker is still alive, for example on a Mac th
 
 After a crash, run `php artisan molly:retry TASK`. The retry recovers the task, then starts a new attempt from the recorded baseline. When the retry is then refused, for example with `SANDBOX_UNAVAILABLE`, the task stays `failed` and retryable, not `running`. `molly:start` recovers it too, then refuses with `TASK_NOT_PENDING`. Nothing runs the task again on its own. A queued start job that a killed worker had reserved is delivered again after the queue's `retry_after`, and Laravel fails it with `MaxAttemptsExceededException` because Molly's jobs allow one attempt.
 
-`molly:task` also shows a display status that folds in approvals and pull requests: `awaiting_approval`, `approved`, `handed_off`, and `merged`.
+`molly:task` also shows a display status that folds in approvals and pull requests: `awaiting_approval`, `approved`, `handed_off`, and `merged`. Molly works it out from the events in its database each time, and for a task that waits for a pull request it also reads the approved files. A task without saved events shows the status of the task itself: `awaiting_approval` when it completed, or `approved` or `merged` when its pull request or merge is recorded. The web pages, the journal, and MCP show the same display status.
 
 ## One-off runs
 

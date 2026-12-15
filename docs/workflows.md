@@ -56,8 +56,8 @@ The web Start button queues. It is not `molly:start`, which runs in the terminal
 | `molly:story` | Command only | `CreateTaskFromStory` | Saves a test-authoring task and prints the next commands. It does not lock the test. |
 | `molly:pr-body` | Command and MCP, which only prints | `ComposePullRequestBody::handle()` | Allowed when display status is `approved` or `merged`. Prints text. Does not open a pull request. |
 | `molly:comment` | Command only. MCP refuses it. | `PublishGitHubIssueStatus::handle()` | Requires `--approve` (`GITHUB_WRITEBACK_UNAPPROVED`). The task must have been imported. The same body is not posted twice. |
-| `molly:pr-opened` | Command only. MCP refuses it. | `RecordPullRequestOpened::handle()` | Requires `--approve`. Display status must be `approved`. The URL's repository must match the imported repository. The same URL records once. A different URL throws `PR_RECORD_CONFLICT`. Payload `opened` is false. |
-| `molly:merged` | Command only. MCP refuses it. | `RecordMerged::handle()` | Requires `--approve`, a recorded pull request, and an approval event. The same SHA records once. Payload `merged` is false. |
+| `molly:pr-opened` | Command only. MCP refuses it. | `RecordPullRequestOpened::handle()` | Requires `--approve`. Display status must be `approved`, so the approved files must be unchanged. The URL's repository must match the imported repository. The same URL records once. A different URL throws `PR_RECORD_CONFLICT`. Payload `opened` is false. |
+| `molly:merged` | Command only. MCP refuses it. | `RecordMerged::handle()` | Requires `--approve` and a recorded pull request, which a task has only after an approval. The same SHA records once. A different SHA throws `MERGE_RECORD_CONFLICT`. Payload `merged` is false. |
 
 ## Knowledge
 
@@ -79,7 +79,7 @@ These are gaps in the services, not missing pages.
 - `HardwareProbe` records macOS memory, Metal, and disk facts as unknown when `uname -s` is not Darwin. `molly:preflight` and `molly:install-model` still run, and the fit decision can come back `unsupported` or `unknown`. There is no second installer for Linux.
 - `molly:chat` and interactive `molly:setup --agent=amp` need a TTY and the Amp binary. `ConfigureAgent` only saves the choice. A browser request cannot own that login.
 - `QueueTask::handle()` returns the task and drops the `queued` flag. The task page always says execution was requested, including when the job was already queued.
-- `RecordPullRequestOpened` and `RecordMerged` do not read GitHub. They check the saved task, the lifecycle log, and the URL or SHA you pass. Recording does not create or merge a pull request. That part of the plan matches the code. A live check that the pull request or SHA exists on the remote does not.
+- `RecordPullRequestOpened` and `RecordMerged` do not read GitHub. They check the saved task, its events in the database, and the URL or SHA you pass. Recording does not create or merge a pull request. That part of the plan matches the code. A live check that the pull request or SHA exists on the remote does not.
 - `molly:check` reads a JSON file, applies that file's `config`, and runs verification or review. A screen that accepted the path would apply caller-supplied config. Do not add that.
 - Hosted Orbs are not a service. Local Orbs are.
 
