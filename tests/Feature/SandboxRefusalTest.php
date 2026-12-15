@@ -99,6 +99,11 @@ it('refuses with a code of its own for each reason the container cannot run', fu
         'SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host. The image needs PHP',
         ['version', 'inspect', 'run'],
     ],
+    'PHP says it on standard output only' => [
+        ['run' => fn () => Process::result("Fatal error: Composer detected issues in your platform: Your Composer dependencies require a PHP version \">= 8.4.0\". You are running 8.3.6. in /workspace/vendor/composer/platform_check.php on line 24\nmore", '', 255)],
+        'SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: Fatal error: Composer detected issues in your platform: Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6. in /workspace/vendor/composer/platform_check.php on line 24 The image needs PHP',
+        ['version', 'inspect', 'run'],
+    ],
     'Docker does not share the folder' => [
         ['run' => fn () => Process::result('', 'docker: Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /var/folders/x', 125)],
         'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /var/folders/x). Docker sees only the folders',
