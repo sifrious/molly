@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::classes::report_numbers;
 use crate::finding::Finding;
 use crate::runner::Php;
 use crate::xml::Element;
@@ -17,7 +18,7 @@ pub(crate) struct Case {
 
 /// The number of cases of each class in a list that `--list-tests-xml` wrote, or why the list
 /// cannot be used.
-pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize>, String> {
+pub(crate) fn listed_classes(list: &[u8]) -> Result<BTreeMap<String, usize>, String> {
     let elements = crate::xml::elements(
         list,
         &[
@@ -43,11 +44,7 @@ pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize
         let class = parent
             .attribute("name")
             .ok_or_else(|| "a <testClass> has no name".to_owned())?;
-        let class = match program {
-            Php::Pest => pest_class_name(class),
-            Php::PhpUnit => class.to_owned(),
-        };
-        *counts.entry(class).or_default() += 1;
+        *counts.entry(class.to_owned()).or_default() += 1;
     }
     if counts.is_empty() {
         return Err("it names no test".to_owned());
@@ -55,14 +52,9 @@ pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize
     Ok(counts)
 }
 
-/// The name that Pest writes into the report: without everything up to and including the first `P\`
-/// in the name that it writes into the list.
-fn pest_class_name(name: &str) -> String {
-    if let Some(position) = name.find("P\\") {
-        name[position + 2..].to_owned()
-    } else {
-        name.to_owned()
-    }
+/// The same, with the names that the report of `program` has.
+pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize>, String> {
+    Ok(report_numbers(&listed_classes(list)?, program))
 }
 
 /// The cases in a report that `--log-junit` wrote, or why it cannot be read.

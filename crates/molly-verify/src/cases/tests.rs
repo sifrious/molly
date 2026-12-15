@@ -72,6 +72,20 @@ fn numbers(classes: &[(&str, usize)]) -> BTreeMap<String, usize> {
         .collect()
 }
 
+/// Pest puts `P\` before the name of a class that it makes. Here that is part of the name.
+#[test]
+fn a_list_gives_the_number_of_cases_of_each_class_with_its_own_name() {
+    assert_eq!(
+        listed_classes(LIST.as_bytes()),
+        Ok(numbers(&[
+            ("Tests\\Unit\\CalcTest", 3),
+            ("P\\Tests\\Unit\\PestTest", 2),
+            ("App\\PHP\\Tests\\DeepTest", 1),
+            ("P\\Tests\\MVP\\CartTest", 1),
+        ]))
+    );
+}
+
 /// Pest leaves out everything up to the first `P\` when it writes a class into its report, also
 /// in a name such as `App\PHP\Tests`. PHPUnit leaves out nothing.
 #[test]
@@ -129,6 +143,7 @@ fn a_list_that_names_no_test_cannot_be_used() {
         ),
         ("<testsuites/>", "unknown element <testsuites>"),
     ] {
+        assert_eq!(listed_classes(list.as_bytes()), Err(why.to_owned()));
         for program in [Php::Pest, Php::PhpUnit] {
             assert_eq!(listed(list.as_bytes(), program), Err(why.to_owned()));
         }
