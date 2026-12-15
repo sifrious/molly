@@ -114,6 +114,8 @@ The gate reads each `.xml` file a record lists as a junit report when its root e
 
 A junit file without a `test_runs` entry has no environment, so only a key without a `when` condition can excuse its skips. A declared test matches the junit test case with the same file and name, the same name with Pest's `it ` prefix, and each dataset row of that test.
 
+Where a key's `when` condition does not hold, its tests have to run. `container-image-absent` excuses the tests of `tests/Feature/ContainerIsolationTest.php` only on Linux, where Landlock is the sandbox. A run on macOS has to run them with Docker and the local image that `MOLLY_TEST_SANDBOX_CONTAINER` names; skipped there, they are an `UNDECLARED_SKIP`.
+
 When `counts.skipped` is above 0, it must equal the number of skipped test cases in the record's junit files. A record whose counts tally checks rather than tests, such as a negative control that keeps the junit files of its suite runs, keeps `counts.skipped` at 0. The gate still checks each skipped test case in those junit files.
 
 ## Run the gate

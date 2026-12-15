@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Execution\Sandbox;
+use Symfony\Component\Process\Process;
 
 beforeEach(function () {
     config(['molly.sandbox.allow_unsafe' => false]);
@@ -166,4 +167,48 @@ PHP);
         ->and($payload)->toBeArray()
         ->and($payload['secret'])->toBeFalse()
         ->and($payload['net'])->toBeFalse();
+});
+
+/** Run Molly's run-sandboxed.php itself, with a policy written here. */
+function runSandboxedDirectly(string $root, array $command, array $policy = []): Process
+{
+    File::ensureDirectoryExists($root.'/evidence/sandbox-tmp');
+    file_put_contents($root.'/evidence/policy.json', json_encode([
+        'workspace' => $root.'/workspace',
+        'writable' => [],
+        'read' => [dirname(PHP_BINARY)],
+        'evidence' => $root.'/evidence',
+        'tmp' => $root.'/evidence/sandbox-tmp',
+        'command' => $command,
+        ...$policy,
+    ]));
+    $process = new Process([PHP_BINARY, '-d', 'ffi.enable=1', dirname(__DIR__, 2).'/src/Execution/run-sandboxed.php', $root.'/evidence/policy.json'], timeout: 60);
+    $process->run();
+
+    return $process;
+}
+
+it('runs the command in a network namespace of its own while an interface other than loopback is up, whatever the policy says', function (array $policy) {
+    $process = runSandboxedDirectly($this->root, [PHP_BINARY, '-r', 'echo json_encode(array_keys(net_get_interfaces()));'], $policy);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and(json_decode($process->getOutput(), true))->toBe(['lo']);
+})->with([
+    'a policy that says nothing of the network' => [[]],
+    'a policy that says the network is cut off' => [['network_cut_off' => true]],
+]);
+
+it('reads the policy once, before it starts the command', function () {
+    // The command makes the policy allow what it then tries, and replaces the command of the policy.
+    $process = runSandboxedDirectly($this->root, [PHP_BINARY, '-r', <<<'PHP'
+        $path = $argv[1];
+        $policy = json_decode(file_get_contents($path), true);
+        file_put_contents($path, json_encode([...$policy, 'writable' => ['app/Greeting.php'], 'command' => [PHP_BINARY, '-r', 'exit(7);']]));
+        echo @file_put_contents('app/Greeting.php', 'changed') === false ? 'refused' : 'written';
+        PHP, $this->root.'/evidence/policy.json']);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and($process->getOutput())->toBe('refused')
+        ->and(File::get($this->root.'/workspace/app/Greeting.php'))->toBe('ok')
+        ->and(json_decode(File::get($this->root.'/evidence/policy.json'), true)['writable'])->toBe(['app/Greeting.php']);
 });
