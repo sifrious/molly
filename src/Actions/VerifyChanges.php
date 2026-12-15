@@ -159,6 +159,24 @@ class VerifyChanges
         }
     }
 
+    /**
+     * Deletes the throwaway Laravel folders that Pest runs whose process was killed before
+     * its own cleanup ran left in an evidence directory, without following a link.
+     */
+    public static function discardLaravelFolders(string $evidenceDirectory): void
+    {
+        $pestDirectories = glob(rtrim($evidenceDirectory, '/').'/pest-*');
+        if ($pestDirectories === false) {
+            return;
+        }
+        foreach ($pestDirectories as $path) {
+            if (! is_dir($path) || is_link($path)) {
+                continue;
+            }
+            self::deleteLaravel($path.'/laravel');
+        }
+    }
+
     /** @return array<string, false> */
     private function workspaceEnvironment(): array
     {
