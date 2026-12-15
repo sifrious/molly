@@ -234,6 +234,12 @@ fn a_question_names_the_program_and_what_it_leaves_out() {
     assert_eq!(question(pest, &found(&[], &[])), None);
     assert_eq!(question(pest, &found(&[ONE, TWO], &[])), None);
 
+    assert_eq!(
+        question(pest, &found(&[ONE], &["A in a.php"])).as_deref(),
+        Some(
+            "required_tests_not_run: A in a.php (vendor/bin/pest runs only one test class of a file)"
+        )
+    );
     let two = found(&[ONE], &["B in b.php", "A in a.php"]);
     assert_eq!(
         question("vendor/bin/phpunit", &two).as_deref(),
