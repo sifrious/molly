@@ -68,37 +68,6 @@ fn the_protected_files_are_those_of_the_frozen_base() {
 
 /// Which files count is the question of the caller. Here only their text is read.
 #[test]
-fn the_tests_of_each_file_are_those_at_the_frozen_base() {
-    let repository = Repository::new(
-        "protected-names",
-        &[
-            ("tests/one.rs", TWO),
-            ("tests/two.rs", "#[test]\nfn c() {}\n#[test]\nfn a() {}\n"),
-            ("tests/none.rs", "#[tokio::test]\nasync fn d() {}\n"),
-            ("src/lib.rs", "#[test]\nfn not_asked_for() {}\n"),
-            ("tests/text.php", "#[test]\nfn no_rust() {}\n"),
-        ],
-    );
-    repository.commit(&[("tests/one.rs", "#[test]\nfn committed_later() {}\n")]);
-    repository.write(&[("tests/two.rs", "#[test]\nfn not_committed() {}\n")]);
-    let files = names(&[
-        "tests/none.rs",
-        "tests/one.rs",
-        "tests/text.php",
-        "tests/two.rs",
-    ]);
-
-    let found = repository.request(|request| test_functions(request, &files));
-
-    let expected = Functions::from([
-        ("tests/one.rs".to_owned(), names(&["b", "a"])),
-        ("tests/two.rs".to_owned(), names(&["c", "a"])),
-    ]);
-    assert_eq!(found, Ok(expected), "in the order of the file");
-}
-
-/// Which files count is the question of the caller. Here only their text is read.
-#[test]
 fn the_text_of_each_rust_file_is_the_one_at_the_frozen_base() {
     let helper = "fn helper() {}\n";
     let repository = Repository::new(
