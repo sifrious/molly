@@ -324,5 +324,6 @@ fn every_command_runs_also_after_one_that_failed() {
     );
 }
 
+mod classes;
 mod required;
 mod rust;

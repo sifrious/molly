@@ -4,7 +4,8 @@ use super::*;
 use crate::classes::Found;
 use crate::listing::Listing;
 
-/// `cargo test` confirms the Rust tests. A file is named only when one of its tests ran.
+/// A Rust file is named when one of its tests ran, and a PHP file when the program found a test in
+/// it.
 #[test]
 fn the_files_of_the_confirmed_tests_are_named() {
     let mut repository = repository("commands-files", &["cargo test", PEST]);
@@ -13,13 +14,21 @@ fn the_files_of_the_confirmed_tests_are_named() {
         ("src/guard.rs".to_owned(), list(&["a"])),
     ]);
     let mut tests = Tests {
-        files: list(&["src/none.rs", "tests/ATest.php", "tests/z.rs"]),
+        files: list(&[
+            "src/none.rs",
+            "tests/ATest.php",
+            "tests/TestCase.php",
+            "tests/z.rs",
+        ]),
         sources: Sources::new(),
         listings: Listings::from([(
             "vendor/bin/pest".to_owned(),
             Listing {
                 numbers: BTreeMap::from([("A".to_owned(), 2)]),
-                found: Ok(Found::default()),
+                found: Ok(Found {
+                    files: ["tests/ATest.php".to_owned()].into(),
+                    left_out: BTreeSet::new(),
+                }),
             },
         )]),
     };

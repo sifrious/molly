@@ -53,16 +53,12 @@ pub(crate) fn verify_commands(
         listings,
     };
     let (findings, passed) = run_commands(request, workspace, &tests, &scrub, &mut run);
-    let (mut outcome, mut blockers) = decide(&findings);
+    let (outcome, blockers) = with_questions(
+        decide(&findings),
+        questions(request.task, &tests, &passed),
+    );
     if outcome == Outcome::Pass {
-        let with_a_test = passed.keys().map(String::as_str).collect();
-        let left = not_run(request.task, &tests.files, &with_a_test);
-        if left.is_empty() {
-            run.pass("commands", confirmed(request.task, &tests, &passed));
-        } else {
-            outcome = Outcome::ReviewRequired;
-            blockers = left;
-        }
+        run.pass("commands", confirmed(request.task, &tests, &passed));
     }
     run.finish(outcome, "commands", blockers)
 }
@@ -180,6 +176,44 @@ fn became(
     answer
 }
 
+/// What a person has to look at, when every command passed: the test classes the programs say
+/// nothing about, and the files that no command ran a test in.
+fn questions(task: &Task, tests: &Tests, passed: &Passed) -> Vec<String> {
+    let mut answer = Vec::new();
+    for (word, listing) in &tests.listings {
+        answer.extend(crate::classes::question(word, &listing.found));
+    }
+    let mut with_a_test: BTreeSet<&str> = passed.keys().map(String::as_str).collect();
+    let php_files: Vec<&str> = tests
+        .files
+        .iter()
+        .filter(|file| file.ends_with(".php"))
+        .map(String::as_str)
+        .collect();
+    for (_, listing) in &tests.listings {
+        match &listing.found {
+            Ok(found) => with_a_test.extend(found.files.iter().map(String::as_str)),
+            Err(_) => with_a_test.extend(php_files.iter().copied()),
+        }
+    }
+    answer.extend(not_run(task, &tests.files, &with_a_test));
+    answer
+}
+
+/// The verdict about commands that leave these questions to a person: a PASS with questions
+/// becomes REVIEW_REQUIRED, and the questions are its blockers.
+fn with_questions(
+    verdict: (Outcome, Vec<String>),
+    questions: Vec<String>,
+) -> (Outcome, Vec<String>) {
+    let (outcome, blockers) = verdict;
+    if outcome == Outcome::Pass && !questions.is_empty() {
+        (Outcome::ReviewRequired, questions)
+    } else {
+        (outcome, blockers)
+    }
+}
+
 /// What the commands of a PASS confirmed: the files, and the tests in them. A Rust test has its
 /// name, a PHP class its name and its number of cases.
 fn confirmed(task: &Task, tests: &Tests, passed: &Passed) -> Value {
@@ -187,16 +221,10 @@ fn confirmed(task: &Task, tests: &Tests, passed: &Passed) -> Value {
     let mut confirmed = BTreeSet::new();
     files.extend(passed.keys().cloned());
     confirmed.extend(passed.values().flatten().cloned());
-    if !tests.listings.is_empty() {
-        files.extend(
-            tests
-                .files
-                .iter()
-                .filter(|file| file.ends_with(".php"))
-                .cloned(),
-        );
-    }
     for listing in tests.listings.values() {
+        if let Ok(found) = &listing.found {
+            files.extend(found.files.iter().cloned());
+        }
         for (class, number) in &listing.numbers {
             confirmed.insert(format!("{class} ({number})"));
         }
