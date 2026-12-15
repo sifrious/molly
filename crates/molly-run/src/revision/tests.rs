@@ -54,19 +54,13 @@ fn a_revision_is_the_full_id_of_a_commit() {
     }
 }
 
-/// `composer install` makes `vendor/`, and Git ignores it. So no commit has it.
+/// Only the repository can say whether it has the packages that the commit needs.
 #[test]
-fn a_commit_has_no_programs_of_composer() {
-    for program in ["vendor/bin/pest", "vendor/bin/pint"] {
-        assert_eq!(
-            refused(Some(ID), program),
-            Some(format!(
-                "verification runs {program}, and a commit does not have the packages that Composer installs. Leave out revision, and give the task a copy of the repository with its vendor/."
-            ))
-        );
-        assert_eq!(refused(None, program), None, "a copy can have them");
+fn a_task_file_alone_does_not_say_that_a_program_of_composer_cannot_run() {
+    for program in ["vendor/bin/pest", "vendor/bin/pint", "composer"] {
+        assert_eq!(refused(Some(ID), program), None, "{program}");
+        assert_eq!(refused(None, program), None, "{program}");
     }
-    assert_eq!(refused(Some(ID), "composer"), None);
     let name_first = refused(Some("main"), "vendor/bin/pest").expect("refused");
     assert!(name_first.starts_with("revision is main. "), "{name_first}");
 }

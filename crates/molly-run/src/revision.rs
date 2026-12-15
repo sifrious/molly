@@ -4,7 +4,7 @@
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
-use molly_verify::{Base, git, git_bytes, needs_vendor, scratch_dir};
+use molly_verify::{Base, git, git_bytes, scratch_dir};
 
 use crate::workspace::{MOLLY, left_out, left_out_line};
 use crate::{RunError, Task, io, is_left_out};
@@ -16,14 +16,6 @@ pub(crate) fn problem(task: &Task) -> Option<String> {
         return Some(format!(
             "revision is {revision}. Give the full id of a commit, 40 or 64 characters of 0-9 and a-f, because a name can mean another commit tomorrow. This prints the id: git rev-parse '{revision}^{{commit}}'"
         ));
-    }
-    for command in &task.verification {
-        if needs_vendor(&command.cmd) {
-            let program = &command.cmd[0];
-            return Some(format!(
-                "verification runs {program}, and a commit does not have the packages that Composer installs. Leave out revision, and give the task a copy of the repository with its vendor/."
-            ));
-        }
     }
     None
 }

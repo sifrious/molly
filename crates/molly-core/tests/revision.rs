@@ -110,8 +110,8 @@ fn a_commit_that_no_run_can_work_with_is_refused_before_the_model_is_asked() {
         ),
         (
             "a program of Composer",
-            false,
-            "verification runs vendor/bin/pest",
+            true,
+            "verification runs vendor/bin/pest, and this commit has no composer.lock",
             |run, _, _| {
                 edit_task(run, |task| {
                     task["verification"][0]["cmd"] = json!(["vendor/bin/pest"])
