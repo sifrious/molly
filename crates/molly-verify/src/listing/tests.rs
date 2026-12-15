@@ -147,4 +147,5 @@ fn only_the_end_of_a_long_output_is_in_the_blocker() {
     assert_eq!((lines[0], lines[11]), ("line 39", "line 50"));
 }
 
+mod loaded;
 mod script;
