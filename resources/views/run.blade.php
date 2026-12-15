@@ -5,6 +5,7 @@
     $checks = $report['review']['checks'] ?? [];
     $findings = $report['review']['findings'] ?? [];
     $blocking = count(array_filter($findings, fn ($finding) => ($finding['severity'] ?? null) === 'blocking'));
+    $pestSentence = \Sifrious\Molly\Execution\Isolation::pest($report['verification'] ?? []);
 @endphp
 <h1>Run evidence</h1>
 <livewire:molly-run-status :run-id="$run->id" />
@@ -17,7 +18,7 @@
 <div class="evidence-summary">
     <p>Tarpit: {{ count($checks) }} of 7 checks recorded. {{ count($findings) }} {{ count($findings) === 1 ? 'finding' : 'findings' }} recorded, {{ $blocking }} blocking.</p>
     <p>Clever: before {{ $report['complexity_before']['status'] ?? 'not run' }}; after {{ $report['complexity_after']['status'] ?? 'not run' }}.</p>
-    <p>Pest: {{ $report['verification']['status'] ?? 'Not run' }}. Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
+    <p>{{ $pestSentence }} Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
 </div>
 <nav class="report-nav" aria-label="Run evidence sections">
     <a href="#tarpit">Tarpit findings</a>
@@ -52,7 +53,7 @@
     @include('molly::probe', ['before' => $beforeProbes->get($key, []), 'after' => $afterProbes->get($key, []), 'probeKey' => $key])
 @endforeach
 <h2 id="pest">Pest verification</h2>
-<p>Status: {{ $report['verification']['status'] ?? 'Not run' }}. Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
+<p>{{ $pestSentence }} Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
 <p>Pest runs only the selected test file. Review the assertions because Molly may edit that file.</p>
 @if(isset($report['verification']['output']))<details><summary>Test output</summary><pre>{{ $report['verification']['output'] }}</pre></details>@endif
 <h2 id="changes">Changed files</h2>
