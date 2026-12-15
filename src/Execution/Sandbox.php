@@ -5,8 +5,10 @@ namespace Sifrious\Molly\Execution;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
+use Sifrious\Molly\Workspace\Directory;
 
 final class Sandbox
 {
@@ -80,9 +82,74 @@ final class Sandbox
         return Isolation::choose($this->image(), $this->available(), $this->allowUnsafe());
     }
 
-    public function refuseSafeWorkflow(): void
+    /**
+     * Refuse the safe workflow before a run is saved when nothing would isolate
+     * it, or, for a container, when the container would not start or not hold.
+     */
+    public function refuseSafeWorkflow(string $workspace): void
     {
         $this->isolation();
+
+        if ($this->image() !== '') {
+            $problem = $this->containerProblem($workspace);
+
+            if ($problem !== null) {
+                throw new RuntimeException($problem);
+            }
+        }
+    }
+
+    /**
+     * Why the container of a run would not start or not hold, or null.
+     *
+     * Molly asks Docker, then runs check-container.php in the sandbox, in a
+     * directory of its own below storage/molly. With $start false no container
+     * starts, and the answer is null once Docker has the image.
+     */
+    public function containerProblem(string $workspace, bool $start = true): ?string
+    {
+        $image = $this->image();
+        $root = dirname(__DIR__, 2);
+
+        $version = $this->docker(['version', '--format', '{{.Server.Version}}']);
+        if ($version === null) {
+            return 'SANDBOX_CONTAINER_UNAVAILABLE: Docker does not answer. Start Docker, or clear MOLLY_SANDBOX_CONTAINER.';
+        }
+        if ($version->exitCode() !== 0) {
+            return 'SANDBOX_CONTAINER_UNAVAILABLE: Docker does not answer ('.$this->firstLine($version->errorOutput()).'). Start Docker, or clear MOLLY_SANDBOX_CONTAINER.';
+        }
+
+        $inspect = $this->docker(['image', 'inspect', '--format', '{{.Id}}', $image]);
+        if ($inspect === null || $inspect->exitCode() !== 0) {
+            return 'SANDBOX_CONTAINER_IMAGE_MISSING: Docker has no image '.$image.'. Molly never pulls or builds one. Build it from the Dockerfile that ships with Molly: docker build --tag '.$image.' '.$root.'/docker/verifier';
+        }
+
+        if (! $start) {
+            return null;
+        }
+
+        $directory = storage_path('molly/container-check-'.bin2hex(random_bytes(8)));
+        Directory::ensure($directory, 0700);
+
+        $result = null;
+        $problem = null;
+        try {
+            $result = $this->run($workspace, [], [PHP_BINARY, __DIR__.'/check-container.php', $workspace], $directory, 60);
+        } catch (RuntimeException $exception) {
+            $problem = $exception->getMessage();
+        } finally {
+            File::deleteDirectory($directory);
+        }
+
+        if ($problem !== null) {
+            return $problem;
+        }
+
+        if ($result === null || $result['exit_code'] === 0) {
+            return null;
+        }
+
+        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->firstLine($result['error']).$result['output'].' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
     }
 
     /**
