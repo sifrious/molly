@@ -577,3 +577,31 @@ function orbGenerationCalls(string $root): array
 {
     return orbModelCalls($root, 'generation-calls');
 }
+
+/**
+ * Run $test in $directory with PATH set as Symfony Process reads it: getenv(), but only for
+ * names in $_SERVER, and $_ENV first. All three and the directory are restored after.
+ */
+function inDirectoryWithPath(string $directory, string $path, Closure $test): mixed
+{
+    $saved = [getcwd(), getenv('PATH'), $_SERVER['PATH'] ?? null, $_ENV['PATH'] ?? null];
+    putenv('PATH='.$path);
+    $_SERVER['PATH'] = $_ENV['PATH'] = $path;
+    chdir($directory);
+    try {
+        return $test();
+    } finally {
+        chdir($saved[0]);
+        putenv('PATH='.$saved[1]);
+        if ($saved[2] === null) {
+            unset($_SERVER['PATH']);
+        } else {
+            $_SERVER['PATH'] = $saved[2];
+        }
+        if ($saved[3] === null) {
+            unset($_ENV['PATH']);
+        } else {
+            $_ENV['PATH'] = $saved[3];
+        }
+    }
+}
