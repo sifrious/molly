@@ -24,6 +24,8 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LifecycleRecords.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-lifecycle-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/app');
@@ -45,6 +47,16 @@ it('records task creation and reconstructs pending status after restart', functi
         ->and($log->displayStatus($task->id))->toBe(DisplayStatus::Pending)
         ->and($log->dispatchDecision($task->id, (string) Str::uuid()))->toBe(DispatchDecision::Needed);
 });
+
+it('starts a task although the file says that it runs or has ended', function (LifecycleEventType $type): void {
+    $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    writeLifecycleLine($task, $type, [], null, (string) Str::uuid());
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
+    ChangeWriter::fake([['summary' => 'No change.', 'files' => [['path' => 'app/Greeting.php', 'content' => '<?php return null;']]]])->preventStrayPrompts();
+
+    expect(app(StartTask::class)->handle($task->id)->status)->toBe('failed')
+        ->and(LifecycleEventRow::where('task_id', $task->id)->pluck('type')->all())->toContain('agent_started', 'failed');
+})->with([LifecycleEventType::AgentStarted, LifecycleEventType::ApprovalResolved, LifecycleEventType::Merged, LifecycleEventType::Stopped]);
 
 it('creates no task when its event cannot be saved', function () {
     LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));

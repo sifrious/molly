@@ -38,10 +38,6 @@ class RecordLifecycleEvent
             $this->redactor->value($payload, $workspace),
         );
 
-        if (LifecycleLog::fromText($this->text($root))->contains($event->eventId)) {
-            return false;
-        }
-
         $row = LifecycleEventRow::createOrFirst(
             ['event_id' => $event->eventId],
             [
@@ -63,15 +59,15 @@ class RecordLifecycleEvent
         return true;
     }
 
+    /**
+     * The history of the workspace to show. Its file can hold lines that nobody
+     * recorded, so ask ReadDisplayStatus for the status of a task.
+     */
     public function load(string $workspace): LifecycleLog
     {
         $root = (new Workspace($workspace))->path;
-        $log = LifecycleLog::fromText($this->text($root));
-        foreach ($this->recorded($root) as $event) {
-            $log->record($event);
-        }
 
-        return $log;
+        return LifecycleLog::history($this->text($root), $this->recorded($root));
     }
 
     public function hasFile(string $workspace): bool

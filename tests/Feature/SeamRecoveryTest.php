@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Ramsey\Uuid\Uuid;
 use Sifrious\Molly\Actions\CancelSeamRun;
 use Sifrious\Molly\Actions\CreatePlan;
 use Sifrious\Molly\Actions\CreateSeamPlan;
@@ -17,6 +18,7 @@ use Sifrious\Molly\Actions\RecordSeamEvent;
 use Sifrious\Molly\Actions\RequestSeamStep;
 use Sifrious\Molly\Actions\SeamWorkflow;
 use Sifrious\Molly\Actions\WriteSeamTests;
+use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Jobs\RunSeamStep;
 use Sifrious\Molly\Models\LifecycleEventRow;
@@ -272,6 +274,18 @@ it('numbers an event after one that is not in the file yet, and past a damaged l
 
     $started = app(RecordLifecycleEvent::class)->load($this->seamWorkspace)->latestOf($run->task_id, LifecycleEventType::CommandStarted);
     expect($started?->payload['sequence'])->toBe(8);
+});
+
+it('saves a seam event although the file has a line with its predictable event ID', function (): void {
+    $run = seamRequest('predictable');
+    $eventId = Uuid::uuid5(Uuid::NAMESPACE_URL, $run->id.':command.started')->toString();
+    $forged = LifecycleEvent::make(LifecycleEventType::CommandStarted, $eventId, new DateTimeImmutable, $run->task_id, $run->id, ['forged' => true]);
+    File::append($this->seamWorkspace.'/.molly/lifecycle.jsonl', $forged->toJson()."\n");
+
+    app(RecordSeamEvent::class)->handle($this->revision, $run, LifecycleEventType::CommandStarted);
+
+    expect(LifecycleEventRow::where('event_id', $eventId)->sole()->payload)->toHaveKey('revision_id', $this->revision->id)
+        ->and(app(RecordLifecycleEvent::class)->load($this->seamWorkspace)->latestOf($run->task_id, LifecycleEventType::CommandStarted)?->payload)->toHaveKey('revision_id', $this->revision->id);
 });
 
 it('rejects changed instructions and changed protected tests', function () {
