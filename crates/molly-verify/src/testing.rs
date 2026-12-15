@@ -38,6 +38,7 @@ $at = array_search('--list-tests-xml', $argv);
 if ($at === false) {
     pcntl_exec('/bin/sh', ['-c', $run, ...$argv]);
 }
+eval('namespace PHPUnit\Framework; abstract class TestCase {}');
 $files = array_slice($argv, $at + 2);
 sort($files);
 $list = "<testSuite><tests>\n";
@@ -45,9 +46,22 @@ foreach ($files as $file) {
     foreach (file($file, FILE_IGNORE_NEW_LINES) as $case) {
         [$class, $name] = explode(' ', $case, 2);
         $list .= "<testClass name=\"$class\"><testMethod name=\"$name\"/></testClass>\n";
+        load($class, $file);
     }
 }
 file_put_contents($argv[$at + 1], "$list</tests></testSuite>\n");
+
+// Make the class as Pest does: with the file in it.
+function load(string $class, string $file): void
+{
+    if (! class_exists($class)) {
+        $parts = explode('\\', $class);
+        $name = array_pop($parts);
+        $space = $parts === [] ? '' : 'namespace '.implode('\\', $parts).'; ';
+        $file = var_export(realpath($file), true);
+        eval("{$space}class $name extends \\PHPUnit\\Framework\\TestCase { static \$__filename = $file; function test_a() {} }");
+    }
+}
 "#;
 
 /// A repository with one commit, next to an empty scratch directory. Both are removed at the
