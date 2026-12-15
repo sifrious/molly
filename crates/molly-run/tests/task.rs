@@ -311,6 +311,7 @@ fn a_task_with_paths_inside_the_repository_is_loaded() {
         ".gitignore",
         "src/.gitkeep",
         "src/x.git/**",
+        "   ",
     ]);
     assert_eq!(message("protected", &patterns), None);
     let references = json!([
