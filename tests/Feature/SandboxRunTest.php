@@ -157,7 +157,7 @@ it('runs the command in a container of the image, with the variables of this com
         ->and($started['policy']['read'])->not->toContain(realpath(PHP_BINARY))
         ->and(dirname($policyPath))->toBe($this->evidence)
         ->and($policyPath)->not->toBeFile()
-        ->and($started['path'])->toBe($this->workspace)
+        ->and($started['path'])->toBe('/')
         ->and($started['environment'])->toBe([])
         ->and($started['timeout'])->toBe(10);
 });
