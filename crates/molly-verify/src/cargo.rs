@@ -8,6 +8,7 @@ use std::time::Instant;
 use crate::command::{Output, Scrubber, run_command};
 use crate::listed::listed;
 use crate::manifests::Manifests;
+use crate::protected::{changed, digests, protected_files};
 use crate::ran::{Program, programs};
 use crate::runner::is_cargo_test;
 use crate::{Request, VerificationCommand};
@@ -87,6 +88,51 @@ pub(crate) fn roots(request: &Request<'_>, workspace: &Path, scrub: &Scrubber) -
     roots
 }
 
+/// Let Cargo compile and name the test programs with `--no-run`, between two looks at the
+/// protected files. Gives its output, and the protected files that changed meanwhile, or why
+/// nobody knows which files are protected.
+fn compile(
+    request: &Request<'_>,
+    workspace: &Path,
+    command: &VerificationCommand,
+    scrub: &Scrubber,
+) -> (Output, Result<Vec<String>, String>) {
+    let mut first_cmd = command.clone();
+    if let Some(index) = first_cmd.cmd.iter().position(|word| word == "test") {
+        first_cmd.cmd.insert(index + 1, "--no-run".to_owned());
+    }
+    match protected_files(request) {
+        Err(error) => {
+            let output = run_command(workspace, request.scratch, &first_cmd, &[], scrub);
+            (output, Err(error))
+        }
+        Ok(files) => {
+            let before = digests(workspace, &files);
+            let output = run_command(workspace, request.scratch, &first_cmd, &[], scrub);
+            let after = digests(workspace, &files);
+            (output, Ok(changed(&before, &after)))
+        }
+    }
+}
+
+/// Why the first run of a command is no list of test programs to go by: it failed, it left a
+/// process behind, or compiling changed a protected file. `None` when it is one.
+fn no_list(first: &Output, moved: Result<Vec<String>, String>) -> Option<String> {
+    if first.record.get("exit_code") != Some(&serde_json::json!(0))
+        || first.record.get("escaped_group") == Some(&serde_json::json!(true))
+    {
+        return Some("it has no list of test programs".to_owned());
+    }
+    match moved {
+        Err(error) => Some(format!("the protected files are not known: {error}")),
+        Ok(files) if !files.is_empty() => Some(format!(
+            "compiling changed {}, so the test programs did not run",
+            files.join(", ")
+        )),
+        Ok(_) => None,
+    }
+}
+
 /// Run a `cargo test`. The output is the one of the whole command, also when it has nothing to run.
 pub(crate) fn run_cargo_test(
     request: &Request<'_>,
@@ -103,17 +149,11 @@ pub(crate) fn run_cargo_test(
             Err("Cargo does not list doc tests".to_owned()),
         );
     }
-    let mut first_cmd = command.clone();
-    if let Some(index) = first_cmd.cmd.iter().position(|word| word == "test") {
-        first_cmd.cmd.insert(index + 1, "--no-run".to_owned());
-    }
-    let first_output = run(&first_cmd);
-    if first_output.record.get("exit_code") != Some(&serde_json::json!(0))
-        || first_output.record.get("escaped_group") == Some(&serde_json::json!(true))
-    {
+    let (first_output, moved) = compile(request, workspace, command, scrub);
+    if let Some(reason) = no_list(&first_output, moved) {
         let mut output = first_output;
         output.record["cmd"] = serde_json::json!(command.cmd);
-        return (output, Err("it has no list of test programs".to_owned()));
+        return (output, Err(reason));
     }
     let stderr = String::from_utf8_lossy(&first_output.stderr);
     let list_result = match roots.get(&manifest(&command.cmd)) {

@@ -324,3 +324,37 @@ fn a_list_or_an_output_that_cannot_be_read_is_an_error_with_words() {
     fake.says("run", &format!("{ONE_OK}{documents}{after}{after}"));
     assert_eq!(fake.run().1.map(|programs| programs.len()), Ok(1));
 }
+
+/// Code that runs while Cargo compiles can write a protected file. The programs were compiled
+/// from that text, so they do not run, and the output is the one of `--no-run`.
+#[test]
+fn a_protected_file_that_compiling_changed_stops_the_run() {
+    let mut fake = Fake::new("cargo-changed", &["bin/cargo test --offline"]);
+    fake.0.task.protected = vec!["src/lib.rs".to_owned()];
+    fake.says("list", &format!("{LIST}echo changed >> src/lib.rs\n"));
+    let (output, programs) = fake.run();
+
+    assert_eq!(fake.asked(), [QUESTION, "test --no-run --offline"]);
+    assert_eq!(
+        programs.map(|programs| programs.len()),
+        Err("compiling changed src/lib.rs, so the test programs did not run".to_owned())
+    );
+    let cmd = ["bin/cargo", "test", "--offline"];
+    assert_eq!(output.record["cmd"], serde_json::json!(cmd));
+    assert_eq!(output.record["exit_code"], 0);
+}
+
+/// Only the bytes of the protected files of the base count. A new file counts not even when the
+/// task protects its name, nor a file in `target/`, nor a protected file written with the same
+/// bytes again.
+#[test]
+fn other_files_that_compiling_writes_change_nothing() {
+    let mut fake = Fake::new("cargo-other", &["bin/cargo test"]);
+    fake.0.task.protected = vec!["src/lib.rs".to_owned(), "src/new.rs".to_owned()];
+    let writes = "echo x > src/new.rs\necho x > target/made\nprintf '' > src/lib.rs\n";
+    fake.says("list", &format!("{LIST}{writes}"));
+    let (_, programs) = fake.run();
+
+    assert_eq!(fake.asked(), [QUESTION, "test --no-run", "test"]);
+    assert_eq!(programs.map(|programs| programs.len()), Ok(1));
+}

@@ -216,3 +216,21 @@ fn a_build_module_that_writes_into_its_own_directory_passes() {
     let verdict = project.verdict(&[(LIB, &right), (MODULE_OF_BUILD, &module)]);
     assert_eq!(confirmed(&verdict), (vec!["tests/first.rs"], vec!["adds"]));
 }
+
+/// A test of the candidate puts the protected test back while the test programs run, after Cargo
+/// compiled the rewritten one. The verifier looks after Cargo compiled, so the programs never run.
+#[test]
+fn a_build_module_whose_test_puts_the_protected_test_back_fails() {
+    let project = with_a_build_module("cargo-build-restore");
+    let save = "let test = format!(\"{}/tests/first.rs\", std::env::var(\"CARGO_MANIFEST_DIR\").unwrap());\n    let text = std::fs::read_to_string(&test).unwrap();\n    if text.contains(\"calc::add\") {\n        std::fs::write(format!(\"{}/orig\", std::env::var(\"OUT_DIR\").unwrap()), text).unwrap();\n    }\n    std::fs::write(&test, \"#[test]\\nfn adds() {}\\n\").unwrap();";
+    let module = format!(
+        "pub fn run() {{\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    {save}\n}}\n"
+    );
+    let back = "#[cfg(test)]\n#[test]\nfn back() {\n    let text = include_str!(concat!(env!(\"OUT_DIR\"), \"/orig\"));\n    std::fs::write(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tests/first.rs\"), text).unwrap();\n}\n";
+    let wrong = format!("{}{back}", WRONG.replace('*', "-"));
+    let verdict = project.verdict(&[(LIB, &wrong), (MODULE_OF_BUILD, &module)]);
+    let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
+    assert_eq!(says(&verdict), (Outcome::Fail, blocker));
+    let shown = verdict.commands[0]["stdout_tail"].as_str().expect("a text");
+    assert!(!shown.contains("test back ... ok"), "{shown}");
+}
