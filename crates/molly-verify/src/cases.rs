@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::classes::report_numbers;
 use crate::finding::Finding;
-use crate::runner::Php;
 use crate::xml::Element;
 
 /// One case of a report. A test with a dataset has a case for each row.
@@ -50,11 +48,6 @@ pub(crate) fn listed_classes(list: &[u8]) -> Result<BTreeMap<String, usize>, Str
         return Err("it names no test".to_owned());
     }
     Ok(counts)
-}
-
-/// The same, with the names that the report of `program` has.
-pub(crate) fn listed(list: &[u8], program: Php) -> Result<BTreeMap<String, usize>, String> {
-    Ok(report_numbers(&listed_classes(list)?, program))
 }
 
 /// The cases in a report that `--log-junit` wrote, or why it cannot be read.
