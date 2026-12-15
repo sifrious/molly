@@ -184,12 +184,13 @@ A Laravel test writes while it runs: its log to `storage/logs`, compiled Blade v
 | `LARAVEL_STORAGE_PATH` | `pest-<random>/laravel/storage`, with `app/private`, `app/public`, `framework/cache/data`, `framework/sessions`, `framework/testing`, `framework/views` and `logs` |
 | `APP_SERVICES_CACHE`, `APP_PACKAGES_CACHE`, `APP_CONFIG_CACHE`, `APP_ROUTES_CACHE`, `APP_EVENTS_CACHE` | `services.php`, `packages.php`, `config.php`, `routes-v7.php` and `events.php` in `pest-<random>/laravel/bootstrap/cache` |
 
-Pest gets `--cache-directory pest-<random>`, so it keeps its result cache there instead of in `vendor/pestphp/pest/.temp`. Molly deletes `pest-<random>/laravel` when Pest ends, when it runs out of time, and when the run is stopped. A link there is removed without following it. Molly does the same without isolation, so a test sees the same folders on every computer.
+Pest gets `--cache-directory pest-<random>`, so it keeps its result cache there instead of in `vendor/pestphp/pest/.temp`. Molly deletes `pest-<random>/laravel` when Pest ends, when it runs out of time, and when the run is stopped. A link there is removed without following it. A folder that Molly cannot delete, such as one the test made unreadable, stays in place, and the result is still the result of Pest. Molly does the same without isolation, so a test sees the same folders on every computer.
 
-Two things follow for your tests:
+Three things follow for your tests:
 
 - The folders start empty. A test that reads a file it expects in `storage/app`, such as a file committed to the repository, does not find it under Molly. Keep such files under `tests/`, or create them in the test, for example after `Storage::fake()`.
 - An application that calls `$app->useStoragePath()`, for example in `bootstrap/app.php`, overrides `LARAVEL_STORAGE_PATH`. Its storage stays in the workspace, which is read-only under the sandbox, so a test that logs or renders a view fails with `Read-only file system` or `Permission denied`. Call `useStoragePath()` only when `LARAVEL_STORAGE_PATH` is not set.
+- Under Landlock, a process that a test starts and leaves running, for example with `setsid` and `&`, can outlive Pest and the run, and keep writing into `pest-<random>` after Molly has deleted `laravel` there. In a container it ends with the container. Stop such a process before the test ends.
 
 ## Next
 
