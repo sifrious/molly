@@ -50,9 +50,6 @@ final class DetectFalseGreen implements FalseGreenVerifier
                     symlink(realpath($path), $copy.'/vendor/'.basename($path));
                 }
             }
-            foreach (['bootstrap/cache', 'storage/framework/cache', 'storage/framework/sessions', 'storage/framework/views', 'storage/logs'] as $directory) {
-                Directory::ensure($copy.'/'.$directory, 0700);
-            }
             $clean = $this->verify->handle($copy, $testPath, $evidenceDirectory.'/control-clean', $settings);
             $result['clean_copy'] = $clean;
             if (($clean['status'] ?? null) !== 'passed') {
