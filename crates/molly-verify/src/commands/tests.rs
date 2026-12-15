@@ -352,15 +352,15 @@ fn a_command_that_changes_a_protected_file_fails() {
     }
 }
 
-/// Each change is named once, with the command after which it was there. A gate runs the code
-/// of the candidate too.
+/// Each change is named once, with the command after which it was there, and every file that
+/// one command changed is named. A gate runs the code of the candidate too.
 #[test]
 fn each_change_is_named_with_the_command_that_made_it() {
     let gate = "vendor/bin/gate --test src/code.sh";
     let mut repository = repository("commands-protected-two", &[gate, PEST]);
     repository.program("vendor/bin/gate", "#!/bin/sh\n. ./src/code.sh\n");
     repository.base = repository.commit(&[("tests/fixture.txt", "f\n")]);
-    let code = "outcome() { :; }\nif [ -e ran ]; then printf x >> tests/fixture.txt; else touch ran; printf x >> src/guard.rs; fi\n";
+    let code = "outcome() { :; }\nif [ -e ran ]; then printf x >> tests/fixture.txt; printf y >> src/guard.rs; else touch ran; printf x >> src/guard.rs; fi\n";
 
     let verdict = verdict(&repository, code);
 
@@ -369,7 +369,8 @@ fn each_change_is_named_with_the_command_that_made_it() {
         verdict.blockers,
         [
             format!("protected_changed: {gate} changed src/guard.rs"),
-            "protected_changed: vendor/bin/pest tests changed tests/fixture.txt".to_owned(),
+            "protected_changed: vendor/bin/pest tests changed src/guard.rs, tests/fixture.txt"
+                .to_owned(),
         ]
     );
 }
