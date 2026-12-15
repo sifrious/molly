@@ -49,6 +49,7 @@ class EvaluateChanges
                 @unlink($input);
             }
             $this->sandbox->endContainersIn($evidenceDirectory);
+            VerifyChanges::discardLaravelFolders($evidenceDirectory);
         }
 
         return ['verification' => $results['verification'], 'review' => $results['review'], 'branches' => $this->metadata($branches), 'mode' => 'parallel'];
