@@ -83,7 +83,7 @@
                 },
                 "php": "8.4"
             },
-            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
             "exit_code": 0,
             "artifact_sha256": "a5c3ba24978fcfde8fbca594133f8436fc29aabf5b1fe77e61b323d2e02bb5f9",
             "invariants": [
@@ -114,7 +114,7 @@
                     "classification": "missing_behavior",
                     "processes": [
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 1,
                             "failed": [
                                 {
@@ -125,7 +125,7 @@
                             ]
                         },
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/MollyBaseline{attempt}Test.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/MollyBaseline{attempt}Test.php",
                             "exit_code": 0,
                             "failed": []
                         }
@@ -159,7 +159,7 @@
                     "classification": null,
                     "processes": [
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 0,
                             "failed": []
                         }
@@ -172,12 +172,12 @@
                     "classification": "missing_behavior",
                     "processes": [
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 0,
                             "failed": []
                         },
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 1,
                             "failed": [
                                 {

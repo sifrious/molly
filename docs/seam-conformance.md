@@ -36,7 +36,7 @@ Molly's PHP tests run each contract through the full seam plan and compare the r
 | `blocker` | Why a `BLOCKED` or `NOT_RUN` record did not run, with what was probed and when. |
 | `limitation` | What the record does not prove. |
 
-Commands replace the PHP binary with `php`, the workspace path with nothing, the JUnit file with `{junit}` and the attempt ID in the baseline probe's file name with `{attempt}`. Timings and JUnit contents are left out, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP minor produce the same record on every run. A PHP patch release changes nothing in the record.
+Commands replace the PHP binary with `php`, the workspace path with nothing, the JUnit file with `{junit}`, the directory of Pest after `--cache-directory` with `{pest}`, and the attempt ID in the baseline probe's file name with `{attempt}`. Timings and JUnit contents are left out, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP minor produce the same record on every run. A PHP patch release changes nothing in the record.
 
 ## How Molly checks the records
 
