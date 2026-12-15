@@ -257,6 +257,8 @@ fn an_empty_path_or_one_in_git_refuses_the_task() {
         ("src/.git/x.rs", in_git("src/.git/x.rs")),
         ("src/.Git/x", in_git("src/.Git/x")),
         ("tests/.Git/hooks/a.rs", in_git("tests/.Git/hooks/a.rs")),
+        (".git/**", in_git(".git/**")),
+        ("src/.git/**", in_git("src/.git/**")),
     ] {
         for (key, value) in [
             ("authorized_files", json!([path])),
@@ -273,15 +275,6 @@ fn an_empty_path_or_one_in_git_refuses_the_task() {
                 message(key, &value),
                 Some(expected.clone()),
                 "{key} {value}"
-            );
-        }
-    }
-    for pattern in [".git/**", "src/.git/**"] {
-        for key in ["protected", "required_tests"] {
-            assert_eq!(
-                message(key, &json!(["tests/**", pattern])),
-                Some(in_git(pattern)),
-                "{key} {pattern}"
             );
         }
     }
@@ -381,11 +374,8 @@ fn a_run_with_an_empty_path_or_one_in_git_ends_before_it_starts() {
         let written = Written::with("run-path", key, &value);
         let error = started(&written, &written.0.join("state")).expect_err("refused");
         assert!(error.to_string().starts_with(says), "{key}: {error}");
-        let left: Vec<_> = std::fs::read_dir(&written.0)
-            .expect("dir")
-            .flatten()
-            .collect();
-        assert_eq!(left.len(), 1, "{left:?}: only the task");
+        let left = std::fs::read_dir(&written.0).expect("dir").count();
+        assert_eq!(left, 1, "{key}: only the task");
     }
 }
 
