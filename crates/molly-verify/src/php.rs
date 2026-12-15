@@ -9,19 +9,19 @@ use serde_json::json;
 use crate::cases::{Case, reported};
 use crate::checkout::Checkout;
 use crate::command::Scrubber;
-use crate::listing::list_cases;
+use crate::listing::{Listing, list_cases};
 use crate::packages::copy_vendor;
 use crate::runner::{Php, TestRunner, needs_vendor, test_runner};
 use crate::{Request, Run, VerificationCommand};
 
-/// The number of cases of each protected class, for each test runner that the task uses. The
-/// key is the program, such as `vendor/bin/pest`.
-pub(crate) type Counts = BTreeMap<String, BTreeMap<String, usize>>;
+/// What each test runner of the task says about the protected tests. The key is the program, such
+/// as `vendor/bin/pest`.
+pub(crate) type Listings = BTreeMap<String, Listing>;
 
 /// Why a task cannot be verified: the name of the check, and the blocker.
 pub(crate) type Refusal = (&'static str, String);
 
-/// Bring `vendor/` into the workspace, and count the tests in the `.php` files among `files` in
+/// Bring `vendor/` into the workspace, and list the tests in the `.php` files among `files` in
 /// a checkout of their own, which the candidate never touches. Does nothing when no command runs
 /// a program from `vendor/`. Has to run before any command of the task.
 pub(crate) fn prepare(
@@ -31,14 +31,14 @@ pub(crate) fn prepare(
     workspace: &Path,
     scrub: &Scrubber,
     run: &mut Run,
-) -> Result<Counts, Refusal> {
+) -> Result<Listings, Refusal> {
     if !request
         .task
         .verification
         .iter()
         .any(|command| needs_vendor(&command.cmd))
     {
-        return Ok(Counts::new());
+        return Ok(Listings::new());
     }
     std::fs::create_dir_all(request.scratch.join("home"))
         .map_err(|error| ("vendor", format!("io: {error}")))?;
@@ -46,7 +46,7 @@ pub(crate) fn prepare(
     run.pass("vendor", json!({"left_out": left_out}));
     let runs = php_runs(request);
     if runs.is_empty() {
-        return Ok(Counts::new());
+        return Ok(Listings::new());
     }
     let files: Vec<String> = files
         .iter()
@@ -54,11 +54,15 @@ pub(crate) fn prepare(
         .cloned()
         .collect();
     if files.is_empty() {
-        return Ok(Counts::new());
+        return Ok(Listings::new());
     }
-    let counts = count(request, vendor, &runs, &files, scrub)?;
-    run.pass("protected_tests", json!(&counts));
-    Ok(counts)
+    let listings = list(request, vendor, &runs, &files, scrub)?;
+    let numbers: BTreeMap<_, _> = listings
+        .iter()
+        .map(|(word, listing)| (word, &listing.numbers))
+        .collect();
+    run.pass("protected_tests", json!(numbers));
+    Ok(listings)
 }
 
 /// The program, its kind and the command, for each command of the task that runs Pest or
@@ -77,27 +81,27 @@ fn php_runs<'a>(request: &Request<'a>) -> Vec<(&'a str, Php, &'a VerificationCom
         .collect()
 }
 
-/// Count the protected tests in the frozen base, once for each program that the task uses.
-fn count(
+/// List the protected tests in the frozen base, once for each program that the task uses.
+fn list(
     request: &Request<'_>,
     vendor: &Path,
     runs: &[(&str, Php, &VerificationCommand)],
     files: &[String],
     scrub: &Scrubber,
-) -> Result<Counts, Refusal> {
-    let mut counts = Counts::new();
+) -> Result<Listings, Refusal> {
+    let mut listings = Listings::new();
     let base = Checkout::new(request, "base")
         .map_err(|error| ("protected_tests", format!("workspace_unavailable: {error}")))?;
     bring_vendor(vendor, base.path())?;
     for &(word, php, command) in runs {
-        if counts.contains_key(word) {
+        if listings.contains_key(word) {
             continue;
         }
         let listing = list_cases(base.path(), request.scratch, command, php, files, scrub)
             .map_err(|error| ("protected_tests", error))?;
-        counts.insert(word.to_owned(), listing.numbers);
+        listings.insert(word.to_owned(), listing);
     }
-    Ok(counts)
+    Ok(listings)
 }
 
 /// Copy the repository's `vendor/` into a checkout, reporting which files were left out.

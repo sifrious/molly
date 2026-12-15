@@ -247,8 +247,7 @@ fn left(task: &Task, with_a_test: &[&str]) -> Vec<String> {
     let base = [&BASE[..], &["tests/common.rs"]].concat();
     let entries = task.required_tests.as_deref();
     let files = required(&task.protected, entries, &list(&base)).files;
-    let tests = |file: &&str| ((*file).to_owned(), list(&["a"]));
-    not_run(task, &files, &with_a_test.iter().map(tests).collect())
+    not_run(task, &files, &with_a_test.iter().copied().collect())
 }
 
 const PEST: &str = "vendor/bin/pest tests";
@@ -323,7 +322,7 @@ fn another_protected_file_matters_only_when_the_list_names_it() {
 fn ten_files_are_named_and_the_others_counted() {
     let files: Vec<String> = (10..22).map(|file| format!("tests/T{file}.php")).collect();
     let only_cargo = task(&["tests/**"], None, &["cargo test"]);
-    let blockers = not_run(&only_cargo, &files, &BTreeMap::new());
+    let blockers = not_run(&only_cargo, &files, &BTreeSet::new());
     let [blocker] = &blockers[..] else {
         panic!("{blockers:?}")
     };

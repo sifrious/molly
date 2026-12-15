@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::cargo::{Roots, roots, run_cargo_test};
 use crate::command::{Output, Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify, decide};
-use crate::php::{Counts, prepare, read_report};
+use crate::php::{Listings, prepare, read_report};
 use crate::protected::{Sources, base_files, rust_sources};
 use crate::ran::{Program, Ran, chosen, doubt, ran};
 use crate::required::{has_to_run, not_run, required};
@@ -22,8 +22,8 @@ struct Tests {
     files: Vec<String>,
     /// The text of each `.rs` file.
     sources: Sources,
-    /// The number of cases of the PHP tests, for each program and class.
-    counts: Counts,
+    /// What each PHP program says about the PHP tests.
+    listings: Listings,
 }
 
 /// The names of the Rust tests that passed, for each file.
@@ -43,19 +43,20 @@ pub(crate) fn verify_commands(
         Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
     let scrub = Scrubber::new(request.scratch, workspace);
-    let counts = match prepare(request, vendor, &files, workspace, &scrub, &mut run) {
-        Ok(counts) => counts,
+    let listings = match prepare(request, vendor, &files, workspace, &scrub, &mut run) {
+        Ok(listings) => listings,
         Err((check, blocker)) => return run.finish(Outcome::NotRun, check, vec![blocker]),
     };
     let tests = Tests {
         files,
         sources,
-        counts,
+        listings,
     };
     let (findings, passed) = run_commands(request, workspace, &tests, &scrub, &mut run);
     let (mut outcome, mut blockers) = decide(&findings);
     if outcome == Outcome::Pass {
-        let left = not_run(request.task, &tests.files, &passed);
+        let with_a_test = passed.keys().map(String::as_str).collect();
+        let left = not_run(request.task, &tests.files, &with_a_test);
         if left.is_empty() {
             run.pass("commands", confirmed(request.task, &tests, &passed));
         } else {
@@ -146,8 +147,12 @@ fn run_one<'a>(
             let report = request.scratch.join(format!("report-{number}.xml"));
             let added = report_options(&report.to_string_lossy());
             let output = run_command(workspace, request.scratch, command, &added, scrub);
-            let expected = match command.cmd.first().and_then(|word| tests.counts.get(word)) {
-                Some(numbers) => Expected::Cases(numbers, read_report(&report, scrub)),
+            let listing = command
+                .cmd
+                .first()
+                .and_then(|word| tests.listings.get(word));
+            let expected = match listing {
+                Some(listing) => Expected::Cases(&listing.numbers, read_report(&report, scrub)),
                 None => Expected::Files(Ok(BTreeMap::new())),
             };
             (output, expected)
@@ -182,7 +187,7 @@ fn confirmed(task: &Task, tests: &Tests, passed: &Passed) -> Value {
     let mut confirmed = BTreeSet::new();
     files.extend(passed.keys().cloned());
     confirmed.extend(passed.values().flatten().cloned());
-    if !tests.counts.is_empty() {
+    if !tests.listings.is_empty() {
         files.extend(
             tests
                 .files
@@ -191,8 +196,8 @@ fn confirmed(task: &Task, tests: &Tests, passed: &Passed) -> Value {
                 .cloned(),
         );
     }
-    for numbers in tests.counts.values() {
-        for (class, number) in numbers {
+    for listing in tests.listings.values() {
+        for (class, number) in &listing.numbers {
             confirmed.insert(format!("{class} ({number})"));
         }
     }

@@ -46,6 +46,9 @@ fn repository(label: &str, commands: &[&str], program: &str) -> Repository {
     repository
 }
 
+/// The number of cases of each class, for each program.
+type Counts = BTreeMap<String, BTreeMap<String, usize>>;
+
 /// What `prepare` gives for all tests of the repository.
 fn prepared(repository: &Repository) -> (Result<Counts, Refusal>, Vec<Value>) {
     let files = ["tests/ATest.php", "tests/Unit/BTest.php", "tests/arith.rs"];
@@ -67,7 +70,7 @@ fn prepared_for(repository: &Repository, files: &[&str]) -> (Result<Counts, Refu
             uncertainty: Vec::new(),
         };
         let scrub = Scrubber::new(request.scratch, &workspace);
-        let counts = prepare(
+        let listings = prepare(
             request,
             &request.repo.join("vendor"),
             &files,
@@ -77,6 +80,8 @@ fn prepared_for(repository: &Repository, files: &[&str]) -> (Result<Counts, Refu
         );
         assert!(run.commands.is_empty(), "it is no command of the task");
         assert!(!request.scratch.join("base").exists(), "it is removed");
+        let numbers = |(word, listing): (String, Listing)| (word, listing.numbers);
+        let counts = listings.map(|listings| listings.into_iter().map(numbers).collect());
         (counts, run.checks)
     })
 }

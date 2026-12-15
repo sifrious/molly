@@ -1,6 +1,8 @@
 //! Which tests have to run, and what the verdict says about them.
 
 use super::*;
+use crate::classes::Found;
+use crate::listing::Listing;
 
 /// `cargo test` confirms the Rust tests. A file is named only when one of its tests ran.
 #[test]
@@ -13,9 +15,12 @@ fn the_files_of_the_confirmed_tests_are_named() {
     let mut tests = Tests {
         files: list(&["src/none.rs", "tests/ATest.php", "tests/z.rs"]),
         sources: Sources::new(),
-        counts: Counts::from([(
+        listings: Listings::from([(
             "vendor/bin/pest".to_owned(),
-            BTreeMap::from([("A".to_owned(), 2)]),
+            Listing {
+                numbers: BTreeMap::from([("A".to_owned(), 2)]),
+                found: Ok(Found::default()),
+            },
         )]),
     };
     assert_eq!(
@@ -27,7 +32,7 @@ fn the_files_of_the_confirmed_tests_are_named() {
         })
     );
     repository.task.verification.pop();
-    tests.counts.clear();
+    tests.listings.clear();
     assert_eq!(
         confirmed(&repository.task, &tests, &passed),
         json!({

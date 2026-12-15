@@ -1,7 +1,7 @@
 //! Which tests of a task have to run. The task and the files of the frozen base say it, and
 //! nothing else does.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use crate::Task;
 use crate::cases::first_ten;
@@ -108,12 +108,9 @@ pub(crate) fn runs(task: &Task, ending: &str) -> bool {
 }
 
 /// The tests that have to run and that nothing ran, as blockers, for a task whose commands all
-/// passed. `files` are those of [`required`], and `passed` has the Rust files with a test that ran.
-pub(crate) fn not_run(
-    task: &Task,
-    files: &[String],
-    passed: &BTreeMap<String, Vec<String>>,
-) -> Vec<String> {
+/// passed. `files` are those of [`required`], and `with_a_test` has the Rust files with a test
+/// that ran.
+pub(crate) fn not_run(task: &Task, files: &[String], with_a_test: &BTreeSet<&str>) -> Vec<String> {
     let mut blockers: Vec<String> = Vec::new();
     for (ending, language) in [(".rs", "Rust"), (".php", "PHP")] {
         if runs(task, ending) {
@@ -137,7 +134,7 @@ pub(crate) fn not_run(
             if files
                 .iter()
                 .filter(|file| matches(entry, file))
-                .all(|file| file.ends_with(".rs") && !passed.contains_key(file))
+                .all(|file| file.ends_with(".rs") && !with_a_test.contains(file.as_str()))
             {
                 blockers.push(format!(
                     "required_tests_not_run: {entry} (no command reported a test in it)"
