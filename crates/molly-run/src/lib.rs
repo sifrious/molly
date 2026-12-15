@@ -216,10 +216,8 @@ fn path_problem(task: &Task) -> Option<String> {
         .chain(task.required_tests.iter().flatten())
         .chain(task.references.iter().map(|reference| &reference.path))
     {
-        if escapes(path) {
-            return Some(format!(
-                "{path} is not inside the repository. A path in authorized_files, protected, required_tests or references starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
-            ));
+        if let Some(message) = wrong_path(path) {
+            return Some(message);
         }
     }
     let required_tests = task.required_tests.as_deref().unwrap_or_default();
@@ -241,6 +239,28 @@ fn path_problem(task: &Task) -> Option<String> {
     if let Some(file) = task.authorized_files.iter().find(|file| is_left_out(file)) {
         return Some(format!(
             "authorized_files names {file}. A run works without the .env files and the target directories of its repository, so it cannot change this one."
+        ));
+    }
+    None
+}
+
+/// What is wrong with one path of a task, if something is: it is empty, it is not inside the repository
+/// , or it names a .git directory, in which the frozen base never has a file.
+fn wrong_path(path: &str) -> Option<String> {
+    if path.is_empty() {
+        return Some(
+            "A path in authorized_files, protected, required_tests or references is empty. It names a file of the repository from its top, like src/lib.rs."
+                .to_owned(),
+        );
+    }
+    if escapes(path) {
+        return Some(format!(
+            "{path} is not inside the repository. A path in authorized_files, protected, required_tests or references starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+        ));
+    }
+    if Path::new(path).iter().any(workspace::is_repository) {
+        return Some(format!(
+            "{path} names a .git directory, and the frozen base of a run has no file in one. A path in authorized_files, protected, required_tests or references names a file of the repository, like src/lib.rs."
         ));
     }
     None
