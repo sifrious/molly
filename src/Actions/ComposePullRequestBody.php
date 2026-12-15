@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
 use Sifrious\Molly\Contracts\DisplayStatus;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -45,6 +46,7 @@ class ComposePullRequestBody
         ];
         if ($run !== null) {
             $lines[] = 'Latest run: '.$run->id.' / '.$run->status;
+            $lines[] = Isolation::pest($report['verification'] ?? []);
         }
         foreach (['pest' => 'Pest', 'tarpit' => 'Tarpit', 'parallel_join' => 'Parallel join'] as $name => $label) {
             if (! isset($outcomes[$name])) {
