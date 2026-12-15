@@ -121,6 +121,22 @@ fn a_file_with_fewer_lines_gives_the_reason() {
     }
 }
 
+/// One line is no "1 lines".
+#[test]
+fn a_file_with_one_line_says_line() {
+    for (text, lines) in [
+        ("one\n", "2-2"),
+        ("one", "1-2"),
+        ("one\n", "1-18446744073709551615"),
+    ] {
+        assert_eq!(
+            excerpt(text, lines),
+            Err("the file has 1 line".to_owned()),
+            "{text:?} {lines}"
+        );
+    }
+}
+
 #[test]
 fn without_lines_the_excerpt_is_the_whole_file() {
     let whole = read(json!({"path": "src/run.rs"})).expect("the whole file");
