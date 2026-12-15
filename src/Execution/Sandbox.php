@@ -88,14 +88,8 @@ final class Sandbox
      */
     public function refuseSafeWorkflow(string $workspace): void
     {
-        $this->isolation();
-
-        if ($this->image() !== '') {
-            $problem = $this->containerProblem($workspace);
-
-            if ($problem !== null) {
-                throw new RuntimeException($problem);
-            }
+        if ($this->isolation() === Isolation::Container && ($problem = $this->containerProblem($workspace)) !== null) {
+            throw new RuntimeException($problem);
         }
     }
 
@@ -131,25 +125,19 @@ final class Sandbox
         $directory = storage_path('molly/container-check-'.bin2hex(random_bytes(8)));
         Directory::ensure($directory, 0700);
 
-        $result = null;
-        $problem = null;
         try {
             $result = $this->run($workspace, [], [PHP_BINARY, __DIR__.'/check-container.php', $workspace], $directory, 60);
         } catch (RuntimeException $exception) {
-            $problem = $exception->getMessage();
+            return $exception->getMessage();
         } finally {
             File::deleteDirectory($directory);
         }
 
-        if ($problem !== null) {
-            return $problem;
-        }
-
-        if ($result === null || $result['exit_code'] === 0) {
+        if ($result['exit_code'] === 0) {
             return null;
         }
 
-        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->firstLine($result['error']).$result['output'].' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
+        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->firstLine($result['error'].$result['output']).' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
     }
 
     /**
