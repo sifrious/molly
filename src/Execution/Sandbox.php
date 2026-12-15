@@ -19,6 +19,7 @@ final class Sandbox
      */
     public const ENV_ALLOWLIST = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'PWD', 'TMPDIR', 'PHPRC', 'PHP_INI_SCAN_DIR'];
 
+    /** A container ends itself this many seconds after Molly stops waiting for it. */
     private const CONTAINER_GRACE = 5;
 
     private ?bool $available = null;
@@ -90,13 +91,10 @@ final class Sandbox
     {
         $isolation = $this->isolation();
         $timeout = max(1, min(3600, $timeout));
+        $process = Process::timeout($timeout)->path($workspace);
 
         if ($isolation === Isolation::None) {
-            $process = Process::timeout($timeout)
-                ->env($this->childEnvironment($env, sys_get_temp_dir(), $workspace))
-                ->path($workspace);
-
-            return $this->start($isolation, $process, $command, $timeout);
+            return $this->start($isolation, $process->env($this->childEnvironment($env, sys_get_temp_dir(), $workspace)), $command);
         }
 
         $tmp = $evidenceDirectory.'/sandbox-tmp';
@@ -133,18 +131,15 @@ final class Sandbox
             );
             $policy = $container['policy'];
             $command = $container['command'];
-            $process = Process::timeout($timeout)->path($workspace);
         } else {
-            $process = Process::timeout($timeout)
-                ->env($this->childEnvironment($env, $tmp, $workspace))
-                ->path($workspace);
+            $process = $process->env($this->childEnvironment($env, $tmp, $workspace));
             $command = [PHP_BINARY, '-d', 'ffi.enable=1', __DIR__.'/run-sandboxed.php', $policyPath];
         }
 
         file_put_contents($policyPath, json_encode($policy, JSON_THROW_ON_ERROR));
 
         try {
-            return $this->start($isolation, $process, $command, $timeout);
+            return $this->start($isolation, $process, $command);
         } finally {
             @unlink($policyPath);
         }
@@ -186,11 +181,7 @@ final class Sandbox
      */
     private function readPaths(string $workspace): array
     {
-        $paths = [$workspace, __DIR__];
-        $vendor = $workspace.'/vendor';
-        if (is_string($vendor) && $vendor !== '' && (is_file($vendor) || is_dir($vendor))) {
-            $paths[] = $vendor;
-        }
+        $paths = [$workspace, __DIR__, $workspace.'/vendor'];
 
         // Pest resolves its project root from the real autoloader path
         // (dirname(vendor/autoload.php, 2)), so the project that really owns
@@ -212,7 +203,7 @@ final class Sandbox
     {
         $paths = [dirname(PHP_BINARY)];
         foreach ([$command[0] ?? null, $command[1] ?? null] as $path) {
-            if (is_string($path) && $path !== '' && (is_file($path) || is_dir($path))) {
+            if (is_string($path) && $path !== '') {
                 $paths[] = $path;
             }
         }
@@ -245,7 +236,7 @@ final class Sandbox
     {
         $result = [];
         foreach ($paths as $path) {
-            if (! is_string($path) || $path === '') {
+            if ($path === '') {
                 continue;
             }
             $absolute = str_starts_with($path, '/') ? $path : $workspace.'/'.$path;
@@ -299,7 +290,7 @@ final class Sandbox
      * @param  list<string>  $command
      * @return array{exit_code: int, output: string, error: string, timed_out: bool, isolation: string}
      */
-    private function start(Isolation $isolation, PendingProcess $process, array $command, int $timeout): array
+    private function start(Isolation $isolation, PendingProcess $process, array $command): array
     {
         try {
             $result = $process->run($command);
