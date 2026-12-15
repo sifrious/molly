@@ -244,8 +244,8 @@ fn path_problem(task: &Task) -> Option<String> {
     None
 }
 
-/// What is wrong with one path of a task, if something is: it is empty, it is not inside the repository
-/// , or it names a .git directory, in which the frozen base never has a file.
+/// What is wrong with one path of a task, if something is: it is empty, it is not inside the
+/// repository, or it names a .git directory, in which the frozen base never has a file.
 fn wrong_path(path: &str) -> Option<String> {
     if path.is_empty() {
         return Some(
