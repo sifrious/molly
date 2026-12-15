@@ -62,8 +62,17 @@ return [
         'max_mutations' => 2,
         'timeout_seconds' => 30,
     ],
+    /*
+     | container names a Docker image, for example molly-verifier:local. The
+     | writer and Pest then run in a Linux container of it, with Landlock
+     | inside, also on a Mac, and it wins over allow_unsafe. Molly never pulls
+     | or builds the image: build it from docker/verifier/Dockerfile. Null
+     | runs them on this computer: in Landlock on Linux, else only with
+     | allow_unsafe.
+     */
     'sandbox' => [
         'allow_unsafe' => env('MOLLY_SANDBOX_ALLOW_UNSAFE', false),
+        'container' => env('MOLLY_SANDBOX_CONTAINER'),
     ],
     'knowledge' => [
         'database' => env('MOLLY_KNOWLEDGE_DATABASE', '.molly/knowledge.sqlite'),
