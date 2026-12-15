@@ -12,6 +12,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
 use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Native\RustCore;
 use Sifrious\Molly\Settings\RunSettings;
@@ -36,8 +37,10 @@ class CheckEnvironment
      * Only a failed check makes the environment not ready.
      *
      * The database write probe inserts one plan row and rolls it back. Pass
-     * $probeDatabaseWrite false to skip that insert. Schema and connection checks still run,
-     * and the write probe is then unknown rather than passed.
+     * $probeDatabaseWrite false to skip that insert. With a Docker image, the sandbox
+     * check starts one trial container, which writes below storage/molly; that same
+     * flag skips it. Schema, connection and Docker's answers are still checked, and
+     * the two probes are then unknown rather than passed.
      *
      * @return array{ready: bool, checks: list<array{name: string, status: string, code: string, message: string}>}
      */
@@ -57,7 +60,7 @@ class CheckEnvironment
         $this->checkPest($workspace, $add);
         $this->checkGit($add);
         $this->checkGitRepository($workspace, $add);
-        $this->checkSandbox($add);
+        $this->checkSandbox($workspace, $add, $probeDatabaseWrite);
         $this->checkParallel($add);
         $this->checkAgent($add);
         $this->checkClever($add);
@@ -179,22 +182,52 @@ class CheckEnvironment
             : $workspace.' is a Git repository with no commit yet. Commit your work before creating a task.');
     }
 
-    /** @param  callable(string, bool, string, string): void  $add */
-    private function checkSandbox(callable $add): void
+    /**
+     * @param  callable(string, ?bool, string, string): void  $add
+     */
+    private function checkSandbox(string|false $workspace, callable $add, bool $startContainer): void
     {
         $sandbox = $this->sandbox;
-        $available = $sandbox->available();
-        $unsafe = $sandbox->allowUnsafe();
-        $add(
-            'Sandbox',
-            $available || $unsafe,
-            $available ? 'sandbox_available' : ($unsafe ? 'sandbox_unsafe_override' : 'sandbox_unavailable'),
-            $available
-                ? 'This host isolates writer and verifier processes with Landlock and a network namespace.'
-                : ($unsafe
-                    ? 'This host cannot isolate writer and verifier processes. molly.sandbox.allow_unsafe is enabled for local diagnostics only.'
-                    : 'This host cannot supply a writer and verifier sandbox. molly:doctor refuses the safe workflow until Landlock and user/network namespaces are available, or you explicitly set molly.sandbox.allow_unsafe.'),
-        );
+
+        try {
+            $isolation = $sandbox->isolation();
+        } catch (RuntimeException) {
+            $add('Sandbox', false, 'sandbox_unavailable', 'This host cannot supply a writer and verifier sandbox. molly:doctor refuses the safe workflow until Landlock and user/network namespaces are available, you name a Docker image in MOLLY_SANDBOX_CONTAINER, or you explicitly set molly.sandbox.allow_unsafe.');
+
+            return;
+        }
+
+        if ($isolation === Isolation::Landlock) {
+            $add('Sandbox', true, 'sandbox_available', 'This host isolates writer and verifier processes with Landlock and a network namespace.');
+
+            return;
+        }
+
+        if ($isolation === Isolation::None) {
+            $add('Sandbox', true, 'sandbox_unsafe_override', 'This host cannot isolate writer and verifier processes. molly.sandbox.allow_unsafe is enabled for local diagnostics only.');
+
+            return;
+        }
+
+        $image = $sandbox->image();
+        $shouldStart = $startContainer && $workspace !== false;
+        $problem = $sandbox->containerProblem($workspace !== false ? $workspace : '', $shouldStart);
+
+        if ($problem !== null) {
+            $colon = strpos($problem, ':');
+            $code = $colon === false ? strtolower($problem) : strtolower(substr($problem, 0, $colon));
+            $add('Sandbox', false, $code, $problem);
+
+            return;
+        }
+
+        if ($shouldStart) {
+            $add('Sandbox', true, 'sandbox_container', 'The writer and Pest run in a Linux container of the image '.$image.', with Landlock inside. A trial container ran in it.');
+
+            return;
+        }
+
+        $add('Sandbox', null, 'sandbox_container_not_started', 'Docker has the image '.$image.'. Molly started no trial container here; run php artisan molly:doctor in the workspace to start one.');
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
