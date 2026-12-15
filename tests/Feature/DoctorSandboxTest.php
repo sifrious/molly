@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
+use Sifrious\Molly\Actions\CheckSandbox;
 use Sifrious\Molly\Execution\Sandbox;
 
 beforeEach(function () {
@@ -90,3 +91,19 @@ it('starts no trial container for a workspace that is not there', function () {
     expect(sandboxCheck($this)['code'])->toBe('sandbox_container_not_started')
         ->and($this->docker)->toBe(['version', 'inspect']);
 });
+
+it('takes its Sandbox check from CheckSandbox, with the real path of the workspace and the probe', function (bool $probe, string $message) {
+    app()->instance(CheckSandbox::class, new class(app(Sandbox::class)) extends CheckSandbox
+    {
+        public function handle(string|false $workspace, bool $startContainer): array
+        {
+            return ['passed' => null, 'code' => 'from_check_sandbox', 'message' => $workspace.($startContainer ? ' with a trial' : ' without a trial')];
+        }
+    });
+
+    expect(sandboxCheck($this, probe: $probe))->toBe(['name' => 'Sandbox', 'status' => 'unknown', 'code' => 'from_check_sandbox', 'message' => realpath($this->workspace).$message])
+        ->and($this->docker)->toBe([]);
+})->with([
+    'doctor' => [true, ' with a trial'],
+    'the readiness and status pages' => [false, ' without a trial'],
+]);

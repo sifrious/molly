@@ -12,8 +12,6 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
 use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
-use Sifrious\Molly\Execution\Isolation;
-use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Native\RustCore;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
@@ -23,7 +21,7 @@ use Throwable;
 class CheckEnvironment
 {
     public function __construct(
-        private Sandbox $sandbox,
+        private CheckSandbox $checkSandbox,
         private Clever $clever,
         private JevGate $jev,
         private ObserveCheckout $observe,
@@ -60,7 +58,8 @@ class CheckEnvironment
         $this->checkPest($workspace, $add);
         $this->checkGit($add);
         $this->checkGitRepository($workspace, $add);
-        $this->checkSandbox($workspace, $add, $probeDatabaseWrite);
+        $sandbox = $this->checkSandbox->handle($workspace, $probeDatabaseWrite);
+        $add('Sandbox', $sandbox['passed'], $sandbox['code'], $sandbox['message']);
         $this->checkParallel($add);
         $this->checkAgent($add);
         $this->checkClever($add);
@@ -180,54 +179,6 @@ class CheckEnvironment
         $add('Git repository', $head !== null, $head !== null ? 'git_repository' : 'workspace_revision_missing', $head !== null
             ? 'The workspace is a Git checkout at commit '.$head.($location['root'] !== $workspace ? ' in the repository at '.$location['root'] : '').'.'
             : $workspace.' is a Git repository with no commit yet. Commit your work before creating a task.');
-    }
-
-    /**
-     * @param  callable(string, ?bool, string, string): void  $add
-     */
-    private function checkSandbox(string|false $workspace, callable $add, bool $startContainer): void
-    {
-        $sandbox = $this->sandbox;
-
-        try {
-            $isolation = $sandbox->isolation();
-        } catch (RuntimeException) {
-            $add('Sandbox', false, 'sandbox_unavailable', 'This host cannot supply a writer and verifier sandbox. molly:doctor refuses the safe workflow until Landlock and user/network namespaces are available, you name a Docker image in MOLLY_SANDBOX_CONTAINER, or you explicitly set molly.sandbox.allow_unsafe.');
-
-            return;
-        }
-
-        if ($isolation === Isolation::Landlock) {
-            $add('Sandbox', true, 'sandbox_available', 'This host isolates writer and verifier processes with Landlock and a network namespace.');
-
-            return;
-        }
-
-        if ($isolation === Isolation::None) {
-            $add('Sandbox', true, 'sandbox_unsafe_override', 'This host cannot isolate writer and verifier processes. molly.sandbox.allow_unsafe is enabled for local diagnostics only.');
-
-            return;
-        }
-
-        $image = $sandbox->image();
-        $shouldStart = $startContainer && $workspace !== false;
-        $problem = $sandbox->containerProblem($workspace !== false ? $workspace : '', $shouldStart);
-
-        if ($problem !== null) {
-            $colon = strpos($problem, ':');
-            $code = $colon === false ? strtolower($problem) : strtolower(substr($problem, 0, $colon));
-            $add('Sandbox', false, $code, $problem);
-
-            return;
-        }
-
-        if ($shouldStart) {
-            $add('Sandbox', true, 'sandbox_container', 'The writer and Pest run in a Linux container of the image '.$image.', with Landlock inside. A trial container ran in it.');
-
-            return;
-        }
-
-        $add('Sandbox', null, 'sandbox_container_not_started', 'Docker has the image '.$image.'. Molly started no trial container here; run php artisan molly:doctor in the workspace to start one.');
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
