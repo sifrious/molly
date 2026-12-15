@@ -10,7 +10,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | --- | --- |
 | Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
 | Task format | JSON: `id`, `title`, `description`, `repo` (a directory, relative to the task file), optionally `revision` ([a commit of that repository](#a-commit-of-your-repository)), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)) and `references` ([code that the model has to look at](#code-that-the-model-has-to-look-at)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
-| Target repository | A commit of a Git repository on this computer, or a plain directory without a `.git` entry ([how to choose](#2-say-what-the-run-works-on)). The loop makes a repository of its own with these files as one commit, the frozen base, and only reads yours. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. Without a `revision` it refuses a clone and a linked worktree. |
+| Target repository | A commit of a Git repository on this computer, or a plain directory without a `.git` entry ([how to choose](#2-say-what-the-run-works-on)). The loop makes a repository of its own with these files as one commit, the frozen base, and only reads yours. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. Without a `revision` it refuses a clone and a linked worktree. A PHP project also needs its packages: with a `revision` they come from the `vendor/` of the folder, [when they are the right ones](#the-packages-of-a-php-project). |
 | Git | 2.29 or later. With an older one every verdict is `NOT_RUN`, with `workspace_unavailable` ([why](../rust/verifier-isolation.md)). |
 | Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
@@ -18,7 +18,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Context | The authorized file, then the `references` of the task, then the tests that have to run, then the other files below a `tests/` directory, at any depth, that mention a task symbol. Each of these goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
 | Attempts | `implement` `max_attempts` plus one `repair`. A repair sees the verifier's blockers, the stdout and stderr tails of one command (compiler errors included) and its own previous candidate diff. The command is the first test command that failed, or the first gate that failed when no test command did. When every command exited 0 and a protected test was still not reported, the tails are those of the last test command. A repair whose prompt or candidate is unchanged stops with `repair_no_progress` instead of being sent or verified again. |
 | Verifier runners | `cargo test` is confirmed by file: a test program must have run every test of each file that has to run, and each must have passed ([tests with Cargo](../rust/verifier-isolation.md#tests-with-cargo)). `cargo fmt --check` and `cargo clippy` can be gates: a gate that fails gives `FAIL`, one that exits 0 changes nothing, and a task with only gates gives `REVIEW_REQUIRED` ([which options a gate can have](../rust/verifier-isolation.md#gates)). `vendor/bin/pest` and `vendor/bin/phpunit` with paths are confirmed by class: the report must have every test that the PHP files have in the frozen base, and each must have passed ([tests with Pest and PHPUnit](../rust/verifier-isolation.md#tests-with-pest-and-phpunit)). `vendor/bin/pint --test` can be a gate. Any other command (`composer test`, `php artisan test`, Pest with an option) that exits 0 gives `REVIEW_REQUIRED`, never `PASS`. |
-| Refusals | A `revision` that is no full id of a commit, or one in a task that runs a program from `vendor/bin/`, a commit that the repository does not have or that has a link or a submodule, a directory with a `.git` entry at any depth, a path in `authorized_files`, `protected`, `required_tests` or `references` that is not inside the repository, an entry of `references` with a wrong range or that shows the model what it sees anyway, an entry of `required_tests` that `protected` does not cover or that selects a test below a `target` directory, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, a `.env` or a file below a `target` directory in `references`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
+| Refusals | A `revision` that is no full id of a commit, a commit that the repository does not have or that has a link or a submodule, a `vendor/` without the packages that the commit names, a directory with a `.git` entry at any depth, a path in `authorized_files`, `protected`, `required_tests` or `references` that is not inside the repository, an entry of `references` with a wrong range or that shows the model what it sees anyway, an entry of `required_tests` that `protected` does not cover or that selects a test below a `target` directory, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, a `.env` or a file below a `target` directory in `references`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
 | Not yet | PHP tests that start in another way than `vendor/bin/pest` or `vendor/bin/phpunit`, cancellation and rollback, graph retrieval, OS sandboxing (MME-7375). |
@@ -42,7 +42,7 @@ Add the test to the crate's test file in a fresh worktree of `origin/main`. Run 
 
 ### 2. Say what the run works on
 
-Name a commit of your repository. When that does not work, for example for a task with PHP commands, export a clean copy.
+Name a commit of your repository. When that does not work, for example because a PHP project has no `composer.lock` in its commits, export a clean copy.
 
 #### A commit of your repository
 
@@ -67,11 +67,39 @@ revision is main. Give the full id of a commit, 40 or 64 characters of 0-9 and a
 
 These are refused before the model is asked, with exit code 1 too. Give the task a clean copy then:
 
-* A task that runs a program from `vendor/bin/`. A commit does not have the packages that Composer installs.
 * A commit with a link or a submodule. The message has the path.
 * A commit with a file that your disk cannot hold as it is. On a Mac these are two names that differ only in the case of letters. A file with Windows line ends that `.gitattributes` calls `text` is another case. The message has the path.
 
 On the way, the whole commit is in a directory `molly-revision-…` in the temp directory, with any `.env` that somebody committed. Only you can read it, and it goes away when the base is frozen. If you kill a run in that moment, remove the directory yourself.
+
+#### The packages of a PHP project
+
+A commit does not have the packages that Composer installs. So when a command of the task runs a program from `vendor/bin/`, the run copies `vendor/` from the folder that `repo` names. The packages there have to be the ones that the commit names. `molly-core` compares `vendor/composer/installed.json` in the folder with `composer.lock` in the commit: the name, the version and the reference of each package, the development packages too. Another branch can be checked out in the folder, and its own `composer.lock` does not matter.
+
+When the packages are not the same, the run ends with exit code 1 before the model is asked. This happens after a `git pull` without a `composer install`:
+
+```text
+repo /path/to/project: verification runs vendor/bin/pest, and vendor/ does not have the packages that composer.lock of this commit names: acme/more 2.0.0 is too much, acme/tool is 1.3.0 and not 1.2.0. Check out this commit, here or in a worktree, run composer install there, and name that directory in repo.
+```
+
+These end the run in the same way:
+
+* The commit has no `composer.lock`. Composer advises this for a package that other projects install, and then nothing says which packages the commit needs. Commit the file, or give the task [a clean copy](#a-clean-copy) with its `vendor/`.
+* The folder has no `vendor/composer/installed.json`, or one that cannot be read. A bare repository never has it.
+* `vendor/` is a link, as some people make it in a worktree. It can lead to the packages of another commit. Remove the link, and run `composer install` in the worktree.
+
+`molly-core` never starts Composer, and it writes nothing into your folder. Links, `.env` files and `.git` entries in `vendor/` stay out of the copy. It names the links and the `.env` files on stderr. A package from a `path` repository is such a link, so the run does not have it. Install with `COMPOSER_MIRROR_PATH_REPOS=1 composer install`, and Composer copies the package.
+
+When the commit has a `vendor/composer/installed.json` itself, it brings its own packages, and the folder is not asked.
+
+The comparison does not see these:
+
+* A file that somebody changed in a package.
+* The files that Composer makes from `autoload` in `composer.json`. They are the ones of the folder. When the commit has another namespace or directory there, run `composer install` on that commit.
+* Another package with the same version, when Composer has no reference for it.
+* A package whose directory is gone, when `installed.json` still names it.
+
+So the last line of `uncertainty` in `verdict.json` says that the packages are not from `source_revision`.
 
 #### A clean copy
 
@@ -319,7 +347,7 @@ Keep these limits in mind:
 
 For every run, `PASS` or not:
 
-* the commit that the run worked on, `source_revision` in `verdict.json`, or where the clean copy came from;
+* the commit that the run worked on, `source_revision` in `verdict.json`, or where the clean copy came from. For a PHP project with a `revision`, also that its `vendor/` came from the folder, as the last line of `uncertainty` says;
 * run id, verdict, attempts and failed attempts, model, prompt and completion tokens, wall time;
 * the evidence path relative to the repository, and the `bundle.sha256` result;
 * the verdict's blockers, if any, and what you changed in the task before running again;

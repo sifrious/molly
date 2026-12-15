@@ -149,7 +149,7 @@ Keep these points in mind when you choose the tests that have to run:
 
 And these when you install the packages:
 
-* `molly-core run` refuses a repository with a `.git` below its root, and a package that Composer installed from source has one. Install with `composer install --prefer-dist`.
+* Without a `revision` in the task, `molly-core run` refuses a directory with a `.git` in it, and a package that Composer installed from source has one. Install with `composer install --prefer-dist`. With a `revision` the `.git` stays out of the copy.
 * Composer links a package from a `path` repository into `vendor/`, and a link is not copied. Install with `COMPOSER_MIRROR_PATH_REPOS=1`, so that Composer copies it.
 * Pest reads its plugins from `vendor/pest-plugins.json`. Composer writes this file when `pestphp/pest-plugin` is in `allow-plugins` of `composer.json`. Without it Pest does not know `--ci`, and the task ends in `NOT_RUN`.
 
@@ -220,7 +220,7 @@ Two ways to a wrong `PASS` need no running code, so a sandbox does not stop them
 * A macro in an authorized file makes the tests in a protected one, and the candidate changes it so that it makes fewer. The compiler knows only the tests that are left.
 * The candidate takes a protected file out of its module and reads it as a text, with `include_str!`. The compiler still names the file among the sources. When the candidate also writes a test with the module and the name of a protected one, the file looks as if it ran.
 
-One more way to a wrong `PASS` does not need the candidate. `vendor/` is not part of the frozen commit, so the verifier takes it from the repository that you give it, and its code runs with the tests. Nothing compares it with `composer.lock`. Give the verifier a repository whose `vendor/` comes from your own `composer install`.
+One more way to a wrong `PASS` does not need the candidate. `vendor/` is not part of the frozen commit, so the verifier takes it from the repository that you give it, and its code runs with the tests. The verifier does not compare it with `composer.lock`. `molly-core run` does that before, for a task with a `revision`: it compares [the names, versions and references](../operating/molly-first.md#the-packages-of-a-php-project), but not the files. Give the verifier a repository whose `vendor/` comes from your own `composer install`.
 
 Linux gets the same treatment. No seccomp, namespace or container isolation is applied there either. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
 
