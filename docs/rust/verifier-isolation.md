@@ -48,7 +48,7 @@ Every test command has to confirm all of these tests in its language. Two comman
 | No entry of `protected` covers an entry of `required_tests`. | `NOT_RUN` with `required_test_not_protected` |
 | `"required_tests": []` | At most `REVIEW_REQUIRED`, with `no_protected_tests_identified`. An empty list requires no test, and that is not the same as no list |
 | The commands passed, and none of them runs the tests of a language that a required test file has. | `REVIEW_REQUIRED` with `required_tests_not_run` |
-| The commands passed, and an entry of `required_tests` selects only Rust files in which no test ran. | `REVIEW_REQUIRED` with `required_tests_not_run` |
+| The commands passed, and an entry of `required_tests` selects only files in which no test ran. | `REVIEW_REQUIRED` with `required_tests_not_run` |
 
 `molly-core run` asks the first three before the model is asked, and refuses the third one when it reads the task.
 
@@ -66,7 +66,7 @@ A `PASS` names what it confirmed, in the check `commands`:
 {"commands": 1, "files": ["src/ops/tests.rs", "tests/arith.rs"], "protected_tests_confirmed": ["add_returns_the_sum", "ops::tests::adds"]}
 ```
 
-`files` has every `.rs` file with a test that ran, and every `.php` file that the program was asked about. A Rust test in the list has its name with its module, as `cargo test` prints it, and a PHP class its name and the number of its tests.
+`files` has every `.rs` file with a test that ran, and every `.php` file in which the program found a test. A Rust test in the list has its name with its module, as `cargo test` prints it, and a PHP class its name and the number of its tests.
 
 Without `required_tests`, nobody says that a protected `.rs` file has no test. Compare `files` with what you expect.
 
@@ -119,6 +119,8 @@ The verifier prepares such a task before anything of the candidate runs:
 1. It copies the `vendor/` of the repository into the workspace. Links, `.env` files and `.git` entries stay out, and the check `vendor` in the verdict names each one. A repository without a `vendor/` ends in `NOT_RUN` with `vendor_unavailable`. Run `composer install` there.
 2. It checks out the frozen base a second time, in a directory that the candidate never touches. There it asks the program for the tests in the `.php` files that [have to run](#which-tests-have-to-run), with `--list-tests-xml`. The check `protected_tests` has the answer: the number of tests in each class. Each row of a dataset counts as a test.
 
+For this question the program starts as its first line says, with `/usr/bin/env php`, and with one setting more: `auto_prepend_file` is a script in the scratch directory of the verifier. When the program ends, the script writes down which test classes the program has loaded. So a file that the `php.ini` of this machine loads first is not loaded here, and a `vendor/bin/pest` with another first line ends in `NOT_RUN` with `tests_not_listed`. The commands of the task start as you wrote them.
+
 Then it runs the commands of the task with `--log-junit`, and compares the report with these numbers. The first line of this table that is true decides:
 
 | Result of a command | Verdict |
@@ -134,14 +136,32 @@ Then it runs the commands of the task with `--log-junit`, and compares the repor
 
 A blocker names ten tests at most, and says how many more there are.
 
+A program runs one test class of a file and does not mention a second one, so a confirmed command can still leave tests out. When every command passed, the verifier compares the test classes that the program has loaded with those in its list:
+
+| What the program has loaded | Verdict |
+| --- | --- |
+| A test class in one of these files that is not in the list. | `REVIEW_REQUIRED` with `required_tests_not_run`, and the name and the file of the class |
+| Nobody knows, because the answer is missing or cannot be read, or does not say which file a class in the list is in. | `REVIEW_REQUIRED` with `test_classes_unknown` |
+
+```text
+required_tests_not_run: Tests\Unit\MoreTest in tests/Unit/TwoTest.php (vendor/bin/pest runs only one test class of a file)
+```
+
 This needs PHPUnit 12.5 or later, or Pest 4 or later. An older version does not know the options for the list. The task then ends in `NOT_RUN` with `tests_not_listed`, and the blocker has the end of what the program printed.
 
 Keep these points in mind when you choose the tests that have to run:
 
-* Choose files that have tests. Pest also takes a helper, a `tests/TestCase.php` or a file with datasets, and finds no test in it. PHPUnit stops at a file without a test class, and the task ends in `NOT_RUN`. With PHPUnit, protect such a file and name the others in `required_tests`.
+* Choose files that have tests. Pest also takes a helper, a `tests/TestCase.php` or a file with datasets, and finds no test in it. An entry of `required_tests` in which no file has a test ends in `REVIEW_REQUIRED`. PHPUnit stops at a file without a test class, and the task ends in `NOT_RUN`. With PHPUnit, protect such a file and name the others in `required_tests`.
 * The program loads every one of these files to find its tests. So do not choose PHP files that do something when they are loaded, such as scripts in `tests/Fixtures`. Protect them, and leave them out of `required_tests`.
 * When a task authorizes a file in `tests/`, protect every other file that the tests use: `tests/TestCase.php`, helpers and shared datasets.
-* Put one test class into a file. From a file with two, PHPUnit runs the class that has the name of the file, and Pest the last one. Neither mentions the other class, so the verifier does not know about it. Pest also says nothing about a file in which it finds no test. `protected_tests_confirmed` has the names of the classes that ran, so compare them with what you expect.
+* Put one test class into a file. From a file with two, the program runs one and does not mention the other. The verifier names the class that is left out, and the task ends in `REVIEW_REQUIRED`. Helpers, abstract classes, traits and enums can stay next to a test class. Which class runs:
+  * PHPUnit takes the first class whose name ends with the name of the file. From an `EndTest.php` with `FrontEndTest` and then `EndTest` it runs `FrontEndTest`.
+  * Pest takes the last class below `TestCase`, also when that one has no test. When the file has a test with `it()` or `test()`, it runs no class at all.
+* The verifier asks the program which test classes it has loaded. It does not see these cases:
+  * Two files that get the same class from Pest, which drops characters such as `-` from the name of a file. Of `a-bTest.php` and `abTest.php` only the first one runs. An entry of `required_tests` that names the second file ends in `REVIEW_REQUIRED`.
+  * A file without a test that a pattern selects together with others, or that only `protected` selects. It is not in `files` of the verdict.
+  * An abstract class with tests, when no class below it runs.
+  * A class that PHP never declares, for example in an `if` that is not true.
 * Two PHP commands with one half of the tests each end in `FAIL` with `test_classes_missing`. Give all paths to one command.
 * A test that is skipped or marked as `todo` never passes. When a file has one in the frozen base already, every candidate ends in `FAIL` with `tests_not_passed`. Leave such a file out of `required_tests`.
 * A dataset that comes from the code under test is not protected. The verifier sees that the number of rows changed, and not that a row has other values. Write the rows into the test file.

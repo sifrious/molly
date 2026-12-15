@@ -217,7 +217,7 @@ required_test_missing: tests/Unit/XTest.php (not in the frozen base)
 required_tests selects tests/target/aim.rs. The repository has this file, but the copy that a run works on does not, because it leaves out the target directories. So nothing would run its tests. Name the test files one by one, or give the run a repository without this build output.
 ```
 
-So read `files` in the verdict of a `PASS`. It names every Rust file whose tests passed, and every PHP file that had to run. A test that you miss there did not run. [The verifier](../rust/verifier-isolation.md#which-tests-have-to-run) has the other cases, such as a test that no command of the task runs.
+So read `files` in the verdict of a `PASS`. It names every Rust file whose tests passed, and every PHP file in which the program found a test. A test that you miss there did not run. [The verifier](../rust/verifier-isolation.md#which-tests-have-to-run) has the other cases, such as a test that no command of the task runs.
 
 ### Code that the model has to look at
 
