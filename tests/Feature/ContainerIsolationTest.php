@@ -154,7 +154,11 @@ it('lets a container end itself when nobody waits for it any more', function () 
         usleep(100_000);
     }
     // Killed like the process group of a check that Molly stops: Docker's client cannot end its container then.
-    posix_kill($client->id(), SIGKILL);
+    // The pid is read before the check, so the kill never gets null, which would signal the group of this test.
+    $pid = (int) $client->id();
+    expect($client->running())->toBeTrue('The client of docker run ended before its container appeared: '.$client->errorOutput())
+        ->and($pid)->toBeGreaterThan(0);
+    posix_kill($pid, SIGKILL);
     while ($client->running()) {
         usleep(10_000);
     }
