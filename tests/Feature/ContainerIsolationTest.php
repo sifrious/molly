@@ -41,6 +41,25 @@ function containerRunning(string $evidence): bool
 }
 
 /**
+ * Whether the container is left right after Molly ended it. When Docker is already removing a
+ * container of `--rm`, `docker rm --force` returns at once and Docker lists the container as
+ * removing or dead for a moment. Such a container counts as ended, and it must be gone 3 seconds later.
+ */
+function containerLeft(string $evidence): bool
+{
+    $states = array_filter(explode("\n", trim(Process::run(['docker', 'ps', '--all', '--format', '{{.State}}', '--filter', 'name=^'.Container::name($evidence).'$'])->output())));
+    if (array_diff($states, ['removing', 'dead']) !== []) {
+        return true;
+    }
+    $deadline = microtime(true) + 3;
+    while (containerRunning($evidence) && microtime(true) < $deadline) {
+        usleep(100_000);
+    }
+
+    return containerRunning($evidence);
+}
+
+/**
  * Run run-sandboxed.php in the container of the image, as Sandbox::run would, after a change of the policy or of the arguments of docker.
  *
  * @return array{exit: int, output: string, error: string}
@@ -120,7 +139,7 @@ it('ends a container after a timeout, and leaves none behind', function () {
 
     expect($result['timed_out'])->toBeTrue()
         ->and(microtime(true) - $started)->toBeLessThan(15)
-        ->and(containerRunning($this->root.'/evidence'))->toBeFalse();
+        ->and(containerLeft($this->root.'/evidence'))->toBeFalse();
 });
 
 it('lets a container end itself when nobody waits for it any more', function () {
@@ -176,7 +195,7 @@ PHP);
     }
 
     expect($pest())->toHaveCount(1)
-        ->and(array_filter($pest(), containerRunning(...)))->toBe([]);
+        ->and(array_filter($pest(), containerLeft(...)))->toBe([]);
     if ($stop) {
         expect($result['branches'][0]['status'])->toBe('cancelled');
     } else {
