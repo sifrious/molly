@@ -31,6 +31,7 @@ fn the_files_of_the_confirmed_tests_are_named() {
                 }),
             },
         )]),
+        protected: Vec::new(),
     };
     assert_eq!(
         confirmed(&repository.task, &tests, &passed),

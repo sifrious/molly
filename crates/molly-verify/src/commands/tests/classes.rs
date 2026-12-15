@@ -114,6 +114,7 @@ fn asked(rust: &[&str], found: Result<Found, String>) -> Vec<String> {
                 found,
             },
         )]),
+        protected: Vec::new(),
     };
     let passed = rust.iter().map(|file| ((*file).to_owned(), list(&["a"])));
     questions(&repository.task, &tests, &passed.collect())
