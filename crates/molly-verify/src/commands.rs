@@ -10,7 +10,7 @@ use crate::cargo::{Roots, roots, run_cargo_test};
 use crate::command::{Output, Scrubber, run_command};
 use crate::finding::{Expected, Finding, classify, decide};
 use crate::php::{Listings, prepare, read_report};
-use crate::protected::{Sources, base_files, rust_sources};
+use crate::protected::{Sources, base_files, changed, digests, protected_files, rust_sources};
 use crate::ran::{Program, Ran, chosen, doubt, ran};
 use crate::required::{has_to_run, not_run, required};
 use crate::runner::{TestRunner, report_options, test_runner};
@@ -24,6 +24,8 @@ struct Tests {
     sources: Sources,
     /// What each PHP program says about the PHP tests.
     listings: Listings,
+    /// The protected files at the frozen base. No command may change them.
+    protected: Vec<String>,
 }
 
 /// The names of the Rust tests that passed, for each file.
@@ -38,7 +40,7 @@ pub(crate) fn verify_commands(
     workspace: &Path,
     mut run: Run,
 ) -> Verdict {
-    let (files, sources) = match tests_to_run(request) {
+    let (files, sources, protected) = match tests_to_run(request) {
         Ok(tests) => tests,
         Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
@@ -51,6 +53,7 @@ pub(crate) fn verify_commands(
         files,
         sources,
         listings,
+        protected,
     };
     let (findings, passed) = run_commands(request, workspace, &tests, &scrub, &mut run);
     let (outcome, blockers) =
@@ -61,9 +64,9 @@ pub(crate) fn verify_commands(
     run.finish(outcome, "commands", blockers)
 }
 
-/// The files whose tests have to run, with the text of the Rust files, or why the task cannot be
-/// verified.
-fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources), Vec<String>> {
+/// The files whose tests have to run, with the text of the Rust files, and the protected
+/// files, or why the task cannot be verified.
+fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources, Vec<String>), Vec<String>> {
     let not_listed = |error: String| vec![format!("tests_not_listed: {error}")];
     let base = base_files(request.repo, request.frozen_base).map_err(not_listed)?;
     let required = required(
@@ -75,11 +78,12 @@ fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources), Vec<Str
         return Err(required.blockers);
     }
     let sources = rust_sources(request, &required.files).map_err(not_listed)?;
-    Ok((required.files, sources))
+    let protected = protected_files(request).map_err(not_listed)?;
+    Ok((required.files, sources, protected))
 }
 
 /// What each command says about the candidate, in the order of the task, and the Rust tests that
-/// passed, for each file.
+/// passed, for each file. A command that changed a protected file makes the candidate fail.
 fn run_commands(
     request: &Request<'_>,
     workspace: &Path,
@@ -89,6 +93,7 @@ fn run_commands(
 ) -> (Vec<Finding>, Passed) {
     let mut findings = Vec::new();
     let mut passed = Passed::new();
+    let mut before = digests(workspace, &tests.protected);
     let roots = roots(request, workspace, scrub);
     for (number, command) in request.task.verification.iter().enumerate() {
         let (mut output, expected) =
@@ -97,6 +102,9 @@ fn run_commands(
             output.record["kind"] = json!("gate");
         }
         findings.push(classify(command, &output.record, &output.stdout, &expected));
+        let after = digests(workspace, &tests.protected);
+        findings.extend(changed_by(command, &changed(&before, &after)));
+        before = after;
         run.commands.push(output.record);
         let Expected::Files(Ok(files)) = expected else {
             continue;
@@ -109,6 +117,17 @@ fn run_commands(
         }
     }
     (findings, passed)
+}
+
+/// What it says about the candidate that a command changed these protected files: they have to
+/// stay as they are in the frozen base. `None` when it changed none.
+fn changed_by(command: &VerificationCommand, files: &[String]) -> Option<Finding> {
+    if files.is_empty() {
+        return None;
+    }
+    let words = command.cmd.join(" ");
+    let listed = files.join(", ");
+    Some(Finding::Blocked(format!("protected_changed: {words} changed {listed}")))
 }
 
 /// Run one command of the task, with what its tests have to say.

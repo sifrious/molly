@@ -180,6 +180,23 @@ fn passes_with(project: &Project, code: &str) {
     );
 }
 
+/// A crate whose `build.rs` takes in `build_support.rs` with `mod`, and a task that lets the
+/// candidate write that module and `src/lib.rs`.
+fn with_a_build_module(label: &str) -> Project {
+    let manifest = format!("{MANIFEST}build = \"build.rs\"\n");
+    let script = "mod build_support;\nfn main() {\n    build_support::run();\n}\n";
+    let files = [
+        ("Cargo.toml", &*manifest),
+        ("build.rs", script),
+        (MODULE_OF_BUILD, "pub fn run() {}\n"),
+    ];
+    let mut project = Project::new(label, &files);
+    project.task.authorized_files = vec![LIB.to_owned(), MODULE_OF_BUILD.to_owned()];
+    project
+}
+
+const MODULE_OF_BUILD: &str = "build_support.rs";
+
 mod attacks;
 mod choice;
 mod forms;

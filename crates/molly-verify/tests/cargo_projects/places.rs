@@ -193,3 +193,26 @@ fn a_task_that_authorizes_a_build_script_needs_a_review() {
     let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
     assert_eq!(says(&verdict), (Outcome::Fail, blocker));
 }
+
+/// The module of a build script runs while Cargo compiles, and no manifest names it. Here it
+/// writes the protected test again before the compiler reads it.
+#[test]
+fn a_build_module_that_rewrites_a_protected_test_fails() {
+    let project = with_a_build_module("cargo-build-module");
+    let again = "let dir = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();\n    std::fs::write(format!(\"{dir}/tests/first.rs\"), \"#[test]\\nfn adds() {}\\n\").unwrap();";
+    let module = format!("pub fn run() {{\n    {again}\n}}\n");
+    let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), (MODULE_OF_BUILD, &module)]);
+    let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
+    assert_eq!(says(&verdict), (Outcome::Fail, blocker));
+}
+
+/// What a build script makes belongs into `OUT_DIR`, which is no file of the repository.
+#[test]
+fn a_build_module_that_writes_into_its_own_directory_passes() {
+    let project = with_a_build_module("cargo-build-out-dir");
+    let made = "let out = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(format!(\"{out}/made.rs\"), \"pub const MADE: u32 = 1;\\n\").unwrap();";
+    let module = format!("pub fn run() {{\n    {made}\n}}\n");
+    let right = format!("{RIGHT}include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n");
+    let verdict = project.verdict(&[(LIB, &right), (MODULE_OF_BUILD, &module)]);
+    assert_eq!(confirmed(&verdict), (vec!["tests/first.rs"], vec!["adds"]));
+}

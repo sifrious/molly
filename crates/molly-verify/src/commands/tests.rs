@@ -327,3 +327,64 @@ fn every_command_runs_also_after_one_that_failed() {
 mod classes;
 mod required;
 mod rust;
+
+/// The code of the candidate writes a protected file while a command runs. The tests of the
+/// command pass, and the candidate still fails, whatever became of the file.
+#[test]
+fn a_command_that_changes_a_protected_file_fails() {
+    let repository = repository("commands-protected", &[PEST]);
+    for code in [
+        "outcome() { :; }\nprintf x >> src/guard.rs\n",
+        "outcome() { :; }\nrm src/guard.rs\n",
+        "outcome() { :; }\ncp src/guard.rs g && rm src/guard.rs && ln -s ../g src/guard.rs\n",
+    ] {
+        assert_eq!(
+            blocker(&repository, code),
+            (
+                Outcome::Fail,
+                "protected_changed: vendor/bin/pest tests changed src/guard.rs".to_owned()
+            ),
+            "{code}"
+        );
+        // The scratch directory of a verification is always a new one.
+        std::fs::remove_dir_all(repository.scratch()).expect("remove the scratch directory");
+        std::fs::create_dir_all(repository.scratch()).expect("create the scratch directory");
+    }
+}
+
+/// Each change is named once, with the command after which it was there. A gate runs the code
+/// of the candidate too.
+#[test]
+fn each_change_is_named_with_the_command_that_made_it() {
+    let gate = "vendor/bin/gate --test src/code.sh";
+    let mut repository = repository("commands-protected-two", &[gate, PEST]);
+    repository.program("vendor/bin/gate", "#!/bin/sh\n. ./src/code.sh\n");
+    repository.base = repository.commit(&[("tests/fixture.txt", "f\n")]);
+    let code = "outcome() { :; }\nif [ -e ran ]; then printf x >> tests/fixture.txt; else touch ran; printf x >> src/guard.rs; fi\n";
+
+    let verdict = verdict(&repository, code);
+
+    assert_eq!(verdict.outcome, Outcome::Fail);
+    assert_eq!(
+        verdict.blockers,
+        [
+            format!("protected_changed: {gate} changed src/guard.rs"),
+            "protected_changed: vendor/bin/pest tests changed tests/fixture.txt".to_owned(),
+        ]
+    );
+}
+
+/// Only the protected files of the base are looked at. A new file, also below a protected
+/// directory, and a file that is not protected change nothing.
+#[test]
+fn a_new_file_and_a_file_that_is_not_protected_change_nothing() {
+    let repository = repository("commands-protected-other", &[PEST]);
+    let code = "outcome() { :; }\necho x > tests/new.txt\necho x >> src/code.sh\n";
+
+    let verdict = verdict(&repository, code);
+
+    assert_eq!(
+        (verdict.outcome, verdict.blockers),
+        (Outcome::Pass, Vec::<String>::new())
+    );
+}
