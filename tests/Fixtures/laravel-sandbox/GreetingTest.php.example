@@ -1,0 +1,21 @@
+<?php
+
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Orchestra\Testbench\TestCase;
+
+// Copied into a workspace by the isolation tests: a feature test of a Laravel application, through
+// Orchestra Testbench. It logs, renders a Blade view and goes through the HTTP kernel, so Laravel
+// writes its log, a compiled view and its caches. The name comes from the workspace's app/name.php.
+final class GreetingTest extends TestCase
+{
+    public function test_greets_molly_on_the_greeting_page(): void
+    {
+        $name = require dirname(__DIR__).'/app/name.php';
+        Route::get('/greeting', fn () => Blade::render('<p>Hello from {{ $name }}</p>', ['name' => $name]));
+        Log::info('The greeting page was checked.');
+
+        $this->get('/greeting')->assertOk()->assertSee('Hello from Molly');
+    }
+}

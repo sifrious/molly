@@ -1,0 +1,29 @@
+<?php
+
+use Illuminate\Foundation\Application;
+use PHPUnit\Framework\TestCase;
+
+// Copied into a workspace by tests/Feature/VerifyChangesTest.php. Laravel resolves its paths as
+// in a feature test of the application, and each one has to lie in Pest's own directory.
+final class LaravelFoldersTest extends TestCase
+{
+    public function test_finds_the_folders_that_laravel_writes_inside_the_directory_of_pest(): void
+    {
+        $own = dirname($_SERVER['argv'][array_search('--log-junit', $_SERVER['argv'], true) + 1]).'/';
+        $app = new Application(dirname(__DIR__));
+        $paths = [
+            'storage' => $app->storagePath(),
+            'services' => $app->getCachedServicesPath(),
+            'packages' => $app->getCachedPackagesPath(),
+            'config' => $app->getCachedConfigPath(),
+            'routes' => $app->getCachedRoutesPath(),
+            'events' => $app->getCachedEventsPath(),
+        ];
+        $folders = ['app/private', 'app/public', 'framework/cache/data', 'framework/sessions', 'framework/testing', 'framework/views', 'logs'];
+
+        $this->assertSame([], array_keys(array_filter($paths, fn (string $path): bool => ! str_starts_with($path, $own))));
+        $this->assertSame([], array_values(array_filter($folders, fn (string $folder): bool => ! is_dir($app->storagePath($folder)))));
+        $this->assertSame(6, file_put_contents($app->storagePath('logs/laravel.log'), 'logged'));
+        $this->assertSame(16, file_put_contents($app->getCachedServicesPath(), '<?php return [];'));
+    }
+}
