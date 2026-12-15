@@ -25,34 +25,35 @@ pub(crate) fn has_a_condition(source: &str) -> bool {
 pub(crate) fn test_names(source: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut sign = false;
+    let enders: &[char] = &[';', '{', '}'];
     for line in source.lines() {
         let mut rest = line.trim_start();
-        while rest.starts_with("#[") {
-            let end = match rest.find(']') {
-                Some(end) => end,
-                None => break,
-            };
-            let attr = &rest[2..end];
-            rest = rest[end + 1..].trim_start();
-            if attr.contains("test") && !attr.starts_with("cfg(") {
-                sign = true;
-            }
-        }
-        if rest.is_empty() || rest.starts_with("//") || !sign {
+        if rest.starts_with("//") {
             continue;
         }
-        if let Some(pos) = rest.find("fn ") {
-            let name_part = &rest[pos + 3..];
-            let end = name_part.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '#'));
-            let name = match end {
-                Some(e) => &name_part[..e],
-                None => name_part,
+        while let Some(inner) = rest.strip_prefix("#[") {
+            let (attr, after) = match inner.split_once(']') {
+                Some((attr, after)) => (attr, after),
+                None => (inner, ""),
             };
-            if !name.is_empty() {
-                names.push(name.to_string());
-            }
+            sign = sign || (attr.contains("test") && !attr.starts_with("cfg("));
+            rest = after.trim_start();
         }
-        sign = false;
+        if sign {
+            names.extend(
+                rest.split_once("fn ")
+                    .and_then(|(_, after)| {
+                        after
+                            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '#'))
+                            .next()
+                    })
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        if rest.contains("fn ") || rest.ends_with(enders) {
+            sign = false;
+        }
     }
     names
 }

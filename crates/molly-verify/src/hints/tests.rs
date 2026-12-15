@@ -73,6 +73,14 @@ fn a_function_with_the_word_test_in_an_attribute_is_named() {
             "#[cfg_attr(feature = \"rt\", tokio::test)]\nasync fn waits() {}\n",
             &["waits"],
         ),
+        (
+            "#[tokio::test(\n    flavor = \"multi_thread\",\n)]\nasync fn waits() {}\n",
+            &["waits"],
+        ),
+        (
+            "#[rstest]\n#[case(\n    Some(1),\n)]\nfn adds(#[case] a: u8) {}\n",
+            &["adds"],
+        ),
     ] {
         assert_eq!(test_names(source), names, "{source}");
     }
@@ -88,6 +96,8 @@ fn another_function_is_not_named() {
         "#[cfg(any(test, feature = \"testing\"))]\npub fn helper() {}\n",
         "#[inline]\nfn helper() {}\n",
         "#[test]\nconst A: u8 = 1;\nfn helper() {}\n",
+        "#[test]\nmod a {\n    fn helper() {}\n}\n",
+        "struct A {\n    #[serde(rename = \"latest\")]\n    last: u8,\n}\nfn helper() {}\n",
         "// #[test]\nfn helper() {}\n",
         "// #[test]\n// fn old() {}\n",
         "macro_rules! t { ($n:ident) => {\n    #[test]\n    fn $n() {}\n} }\n",
