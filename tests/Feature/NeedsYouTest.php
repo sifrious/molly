@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 use Sifrious\Molly\Actions\CreatePlan;
+use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\ReadNeedsYou;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -131,7 +132,7 @@ it('approves a task that waits for approval', function () {
         ->where('item.action', 'approve')->where('evidence.checks.0.passed', true)->where('evidence.retry.allowed', false));
     $this->post('/molly/needs-you/task/'.$task->id, ['action' => 'approve'])->assertRedirect(route('molly.needs-you'))->assertSessionHasNoErrors();
 
-    expect(app(RecordLifecycleEvent::class)->load($task->workspace)->displayStatus($task->id)->value)->toBe('approved')
+    expect(app(InspectTask::class)->handle($task->fresh())['display_status'])->toBe('approved')
         ->and(openItems())->toBe([]);
 });
 

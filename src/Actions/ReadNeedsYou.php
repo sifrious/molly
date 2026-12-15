@@ -5,9 +5,7 @@ namespace Sifrious\Molly\Actions;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Sifrious\Molly\Contracts\DisplayStatus;
-use Sifrious\Molly\Contracts\LifecycleLog;
 use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\NeedsYou\Decisions;
@@ -26,7 +24,7 @@ class ReadNeedsYou
     public function __construct(
         private ReadLoopRuns $runs,
         private ReadWriters $writers,
-        private RecordLifecycleEvent $lifecycle,
+        private ReadDisplayStatus $status,
         private Decisions $decisions,
     ) {}
 
@@ -95,34 +93,35 @@ class ReadNeedsYou
     /** @return list<array<string, mixed>> */
     private function tasks(): array
     {
-        $logs = [];
+        $tasks = Task::query()->where('status', '!=', 'running')->withCount('runs')->latest('updated_at')->limit(self::TASKS)->get();
 
-        return Task::query()->where('status', '!=', 'running')->withCount('runs')->latest('updated_at')->limit(self::TASKS)->get()
-            ->map(function (Task $task) use (&$logs): ?array {
-                $logs[$task->workspace] ??= $this->log($task->workspace);
-                $need = $this->taskNeed($task, $logs[$task->workspace]);
+        $statuses = $this->status->ofTasks($tasks->where('status', 'completed'));
 
-                return $need === null ? null : [
-                    // A new attempt is a new question, so an old decision does not hide it.
-                    'key' => 'task:'.$task->id.':'.$task->runs_count,
-                    'kind' => 'task',
-                    'id' => $task->id,
-                    ...$need,
-                    'group' => 'Saved tasks',
-                    'ticket' => null,
-                    'title' => $task->nickname ?? Str::limit($task->redactedPrompt(), 100),
-                    'since' => $task->updated_at?->getTimestampMs(),
-                    'writer' => $this->writers->ofTask($task, $task->runs()->get()->last()),
-                ];
-            })->filter()->values()->all();
+        return $tasks->map(function (Task $task) use ($statuses): ?array {
+            $need = $this->taskNeed($task, $statuses[$task->id] ?? null);
+
+            return $need === null ? null : [
+                // A new attempt is a new question, so an old decision does not hide it.
+                'key' => 'task:'.$task->id.':'.$task->runs_count,
+                'kind' => 'task',
+                'id' => $task->id,
+                ...$need,
+                'group' => 'Saved tasks',
+                'ticket' => null,
+                'title' => $task->nickname ?? Str::limit($task->redactedPrompt(), 100),
+                'since' => $task->updated_at?->getTimestampMs(),
+                'writer' => $this->writers->ofTask($task, $task->runs()->get()->last()),
+            ];
+        })->filter()->values()->all();
     }
 
     /** @return array{need: string, action: string, why: string}|null */
-    private function taskNeed(Task $task, LifecycleLog $log): ?array
+    private function taskNeed(Task $task, ?DisplayStatus $status): ?array
     {
         return match (true) {
             $task->latestAuthoredTest() !== null => ['need' => 'approve', 'action' => 'lock', 'why' => 'Molly wrote the test. Read it and lock it before the implementation starts.'],
-            $task->status === 'completed' && $log->displayStatus($task->id) === DisplayStatus::AwaitingApproval => ['need' => 'approve', 'action' => 'approve', 'why' => 'The required checks passed. Molly waits for your approval before a pull request.'],
+            // Nothing can be approved in a workspace that was moved or deleted.
+            $status === DisplayStatus::AwaitingApproval && is_dir($task->workspace) => ['need' => 'approve', 'action' => 'approve', 'why' => 'The required checks passed. Molly waits for your approval before a pull request.'],
             $task->status === 'failed' => ['need' => 'fix', 'action' => 'retry', 'why' => 'The last attempt failed.'],
             $task->status === 'stopped' => ['need' => 'fix', 'action' => 'retry', 'why' => 'The task stopped before it finished.'],
             default => null,
@@ -169,15 +168,5 @@ class ReadNeedsYou
             'since' => null,
             'writer' => null,
         ], array_filter($issues, fn (array $issue): bool => ($issue['status'] ?? null) === 'In Review')));
-    }
-
-    private function log(string $workspace): LifecycleLog
-    {
-        try {
-            return $this->lifecycle->load($workspace);
-        } catch (RuntimeException) {
-            // The workspace was moved or deleted, so nothing there can be approved.
-            return new LifecycleLog;
-        }
     }
 }
