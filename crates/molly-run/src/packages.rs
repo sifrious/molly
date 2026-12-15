@@ -155,14 +155,21 @@ fn locked(trusted: &Path) -> Result<Packages, String> {
     let text = match std::fs::read(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err("this commit has no composer.lock, so it does not say which packages it needs.".to_owned());
+            return Err(
+                "this commit has no composer.lock, so it does not say which packages it needs."
+                    .to_owned(),
+            );
         }
         Err(error) => {
-            return Err(format!("composer.lock of this commit cannot be read: {error}."));
+            return Err(format!(
+                "composer.lock of this commit cannot be read: {error}."
+            ));
         }
     };
     listed(&text).map_err(|place| {
-        format!("composer.lock of this commit has no list of packages that a run can read ({place}).")
+        format!(
+            "composer.lock of this commit has no list of packages that a run can read ({place})."
+        )
     })
 }
 
@@ -176,7 +183,9 @@ fn installed(repo: &Path) -> Result<Packages, String> {
     let text = match std::fs::read(&path) {
         Ok(text) => text,
         Err(error) => {
-            return Err(format!("vendor/composer/installed.json cannot be read: {error}."));
+            return Err(format!(
+                "vendor/composer/installed.json cannot be read: {error}."
+            ));
         }
     };
     listed(&text).map_err(|place| {
