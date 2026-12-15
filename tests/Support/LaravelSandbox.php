@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\File;
+use Sifrious\Molly\Actions\VerifyChanges;
 
 /**
  * A workspace for one Pest run that holds the writable folders of a Laravel application and one
@@ -46,4 +47,18 @@ function laravelSandboxChanges(string $workspace, string $evidence): array
     ];
 
     return array_keys(array_filter($changed));
+}
+
+/**
+ * Run one test of tests/Fixtures/laravel-sandbox through VerifyChanges in a workspace made by
+ * laravelSandboxWorkspace. The result holds what laravelSandboxChanges found under `changed`.
+ *
+ * @return array<string, mixed>
+ */
+function verifyInLaravelSandbox(string $workspace, string $test): array
+{
+    $evidence = laravelSandboxWorkspace($workspace, $test);
+    $result = app(VerifyChanges::class)->handle($workspace, 'tests/'.$test.'.php', $evidence, runSettings());
+
+    return [...$result, 'changed' => laravelSandboxChanges($workspace, $evidence)];
 }

@@ -3,11 +3,14 @@
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\ExpectationFailedException;
 use Sifrious\Molly\Actions\EvaluateChanges;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Execution\Container;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Workspace;
+
+require_once __DIR__.'/../Support/LaravelSandbox.php';
 
 // The real thing: a local image, and a Docker that answers. MOLLY_TEST_SANDBOX_CONTAINER names the image.
 // The workspace lies in MOLLY_TEST_SANDBOX_ROOT, or in the temp folder: Docker has to share that folder.
@@ -241,3 +244,25 @@ it('reads the policy once, before it starts the command', function () {
         ->and(File::get($this->root.'/workspace/app/Greeting.php'))->toBe('ok')
         ->and(json_decode(File::get($this->root.'/evidence/policy.json'), true)['writable'])->toBe(['app/Greeting.php']);
 });
+
+it('keeps the results of the other checks out of reach while Laravel writes its own folders', function () {
+    $result = verifyInLaravelSandbox($this->root.'/workspace', 'WallsTest');
+
+    expect($result['status'])->toBe('passed', $result['output'])
+        ->and($result['isolation'])->toBe('container')
+        ->and($result['changed'])->toBe([])
+        ->and(File::get($this->root.'/workspace/app/Greeting.php'))->toBe('ok');
+});
+
+it('runs a Laravel feature test that logs and renders a view', function (string $name, array $failing) {
+    File::put($this->root.'/workspace/app/name.php', "<?php return '$name';");
+    $result = verifyInLaravelSandbox($this->root.'/workspace', 'GreetingTest');
+
+    expect($result['status'])->toBe($failing === [] ? 'passed' : 'failed', $result['output'])
+        ->and($result['isolation'])->toBe('container')
+        ->and(array_map(fn (array $test): array => [$test['kind'], $test['type']], $result['failing_tests'] ?? []))->toBe($failing)
+        ->and($result['changed'])->toBe([]);
+})->with([
+    'the right greeting' => ['Molly', []],
+    'a wrong greeting' => ['Someone', [['failure', ExpectationFailedException::class]]],
+]);
