@@ -344,6 +344,38 @@ fn a_protected_file_that_compiling_changed_stops_the_run() {
     assert_eq!(output.record["exit_code"], 0);
 }
 
+/// Every protected file that compiling changed is named, in the order of the paths.
+#[test]
+fn each_protected_file_that_compiling_changed_is_named() {
+    let mut fake = Fake::new("cargo-changed-two", &["bin/cargo test"]);
+    fake.0.base = fake.0.commit(&[("src/a.rs", "")]);
+    fake.0.task.protected = vec!["src/lib.rs".to_owned(), "src/a.rs".to_owned()];
+    let writes = "echo changed >> src/lib.rs\necho changed >> src/a.rs\n";
+    fake.says("list", &format!("{LIST}{writes}"));
+    let (_, programs) = fake.run();
+
+    let reason = "compiling changed src/a.rs, src/lib.rs, so the test programs did not run";
+    assert_eq!(
+        programs.map(|programs| programs.len()),
+        Err(reason.to_owned())
+    );
+}
+
+/// When Git cannot list the protected files, nobody can say what compiling did to them.
+#[test]
+fn protected_files_that_git_cannot_list_stop_the_run() {
+    let mut fake = Fake::new("cargo-unknown", &["bin/cargo test"]);
+    fake.0.base = "0".repeat(40);
+    let (_, programs) = fake.run();
+
+    assert_eq!(fake.asked(), [QUESTION, "test --no-run"]);
+    let reason = programs.map(|programs| programs.len()).unwrap_err();
+    assert!(
+        reason.starts_with("the protected files are not known: "),
+        "{reason}"
+    );
+}
+
 /// Only the bytes of the protected files of the base count. A new file counts not even when the
 /// task protects its name, nor a file in `target/`, nor a protected file written with the same
 /// bytes again.
