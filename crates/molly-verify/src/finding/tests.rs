@@ -108,76 +108,6 @@ fn a_command_that_failed_is_blocked_and_names_the_failing_tests() {
     }
 }
 
-/// What `cargo test --offline` says when it exits 0 and these are the results of its tests.
-fn cargo_test(expected: Result<BTreeMap<String, Ran>, String>) -> Finding {
-    classify(
-        &command("cargo test --offline"),
-        &ended(Some(0), ""),
-        BOTH_OK.as_bytes(),
-        &Expected::Files(expected),
-    )
-}
-
-#[test]
-fn cargo_test_is_confirmed_when_the_tests_of_every_file_passed() {
-    let confirmed = files(&[("src/b.rs", passed_tests()), ("tests/a.rs", passed_tests())]);
-    assert_eq!(cargo_test(Ok(confirmed)), Finding::Confirmed);
-    assert_eq!(
-        cargo_test(Ok(BTreeMap::new())),
-        Finding::Review("no_protected_tests_identified: cargo test --offline".to_owned())
-    );
-    assert_eq!(
-        cargo_test(Err("Cargo named no test program".to_owned())),
-        Finding::Review(
-            "tests_unknown: cargo test --offline exited 0, and nobody knows which tests ran: Cargo named no test program"
-                .to_owned()
-        )
-    );
-}
-
-/// Each name once and in the order of the alphabet. A file without a known name stands for its
-/// tests.
-#[test]
-fn tests_that_did_not_pass_are_named() {
-    let found = files(&[
-        ("src/a.rs", Ran::Not(names(&["sub_works", "m::late"]))),
-        ("src/b.rs", passed_tests()),
-        ("src/c.rs", Ran::Not(Vec::new())),
-        ("src/d.rs", Ran::Nowhere),
-        ("src/e.rs", Ran::Unknown("why".to_owned())),
-        ("tests/f.rs", Ran::Not(names(&["add_works", "sub_works"]))),
-    ]);
-    assert_eq!(
-        cargo_test(Ok(found)),
-        Finding::Blocked(
-            "tests_not_confirmed: cargo test --offline exited 0 but did not report these protected tests as ok: add_works, m::late, src/c.rs, src/d.rs, sub_works"
-                .to_owned()
-        )
-    );
-}
-
-#[test]
-fn tests_that_nobody_knows_about_need_a_review() {
-    let found = files(&[
-        (
-            "src/a.rs",
-            Ran::Unknown("it is in no test program".to_owned()),
-        ),
-        ("src/b.rs", passed_tests()),
-        (
-            "tests/c.rs",
-            Ran::Unknown("no test program has x".to_owned()),
-        ),
-    ]);
-    assert_eq!(
-        cargo_test(Ok(found)),
-        Finding::Review(
-            "tests_unknown: cargo test --offline exited 0, and nobody knows whether all protected tests ran: src/a.rs (it is in no test program), tests/c.rs (no test program has x)"
-                .to_owned()
-        )
-    );
-}
-
 /// The caller decides who reads the output, and not the word `cargo` in the command.
 #[test]
 fn a_command_that_nobody_can_read_needs_a_review() {
@@ -274,66 +204,6 @@ fn a_run_of_php_tests_that_failed_is_blocked_and_names_the_failing_tests() {
     }
 }
 
-fn gate(text: &str) -> VerificationCommand {
-    VerificationCommand {
-        kind: Kind::Gate,
-        ..command(text)
-    }
-}
-
-/// Also when a gate prints what `cargo test` prints, or has the word `test` in it.
-#[test]
-fn a_gate_that_exits_0_never_confirms_a_test() {
-    for text in ["cargo fmt --check", "cargo clippy -p test", "cargo test"] {
-        for expected in [
-            all_passed(),
-            Expected::Files(Ok(BTreeMap::new())),
-            Expected::Files(Err("why".to_owned())),
-            Expected::Cases(&classes(&[("A", 1)]), passed(&["A"])),
-            Expected::Unreadable,
-        ] {
-            assert_eq!(
-                classify(
-                    &gate(text),
-                    &ended(Some(0), BOTH_OK),
-                    BOTH_OK.as_bytes(),
-                    &expected
-                ),
-                Finding::GatePassed,
-                "{text}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_gate_that_does_not_exit_0_says_the_same_as_a_test_command() {
-    let mut stopped = ended(Some(0), "");
-    stopped["timed_out"] = json!(true);
-    let mut escaped = ended(Some(0), "");
-    escaped["escaped_group"] = json!(true);
-    for record in [
-        ended(Some(1), "Diff in src/lib.rs:8:"),
-        ended(Some(101), ""),
-        ended(None, ""),
-        stopped,
-        escaped,
-        json!({"exit_code": null, "timed_out": false, "error": "not found"}),
-    ] {
-        let text = "cargo fmt --check";
-        let found = classify(&gate(text), &record, b"", &all_passed());
-        assert_eq!(
-            found,
-            classify(&command(text), &record, b"", &all_passed()),
-            "{record}"
-        );
-        assert!(
-            matches!(found, Finding::Blocked(_) | Finding::Unavailable(_)),
-            "{found:?}"
-        );
-    }
-}
-
 /// Every list of up to three findings: a PASS has a confirmed test command and nothing else
 /// but gates that passed.
 #[test]
@@ -426,3 +296,6 @@ fn the_worst_finding_decides() {
         assert_eq!(blockers, says, "{findings:?}");
     }
 }
+
+mod files;
+mod gates;
