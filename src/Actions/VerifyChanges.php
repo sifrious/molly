@@ -150,18 +150,24 @@ class VerifyChanges
         ];
     }
 
+    /**
+     * Deletes the throwaway Laravel folder of a Pest run. A folder Molly cannot delete stays where it is.
+     */
     private static function deleteLaravel(string $laravel): void
     {
-        if (is_link($laravel)) {
-            File::delete($laravel);
-        } else {
-            File::deleteDirectory($laravel);
+        try {
+            if (is_link($laravel)) {
+                File::delete($laravel);
+            } else {
+                File::deleteDirectory($laravel);
+            }
+        } catch (Throwable) {
         }
     }
 
     /**
-     * Deletes the throwaway Laravel folders that Pest runs whose process was killed before
-     * its own cleanup ran left in an evidence directory, without following a link.
+     * Deletes the throwaway Laravel folders left in an evidence directory by Pest runs whose process was killed before
+     * its own cleanup ran, without following a link. A folder Molly cannot delete stays where it is.
      */
     public static function discardLaravelFolders(string $evidenceDirectory): void
     {
