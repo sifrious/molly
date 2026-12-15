@@ -120,3 +120,37 @@ fn three_candidates_still_get_a_pass_that_is_wrong() {
         &format!("{RIGHT}{}", makes("#[test] fn one() {}")),
     );
 }
+
+/// Pins a wrong PASS that stays open until the Rust verifier is contained (MME-9798). The module
+/// of the build script rewrites the protected test, and starts a process that waits until the
+/// compiler has read it. That process puts the test back, with its old time, before Cargo ends.
+/// The verifier looks only when Cargo has ended, so it sees the file as it was, and the program of
+/// the rewritten test passes. It is a race, so it runs only when asked:
+/// `cargo test -p molly-verify --test cargo_projects -- --ignored still_gets_a_pass`.
+#[test]
+#[ignore = "pins a wrong PASS that only containment closes (MME-9798), and it is a race"]
+fn a_process_that_puts_the_protected_test_back_still_gets_a_pass() {
+    let project = with_a_build_module("cargo-still-put-back");
+    let module = r##"pub fn run() {
+    println!("cargo:rerun-if-changed=build.rs");
+    let test = format!("{}/tests/first.rs", std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = std::env::var("OUT_DIR").unwrap();
+    let saved = format!("{out}/saved");
+    if std::fs::read_to_string(&test).unwrap().contains("calc::add") {
+        std::process::Command::new("cp").args(["-p", &test, &saved]).status().unwrap();
+    }
+    std::fs::write(&test, "#[test]\nfn adds() {}\n").unwrap();
+    let target = std::path::Path::new(&out).ancestors().nth(4).unwrap().display().to_string();
+    let wait = format!("until find '{target}' -name 'first-*.d' | grep -q .; do sleep 0.02; done; cp -p '{saved}' '{test}'");
+    std::process::Command::new("sh")
+        .args(["-c", &wait])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+}
+"##;
+    let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), (MODULE_OF_BUILD, module)]);
+    assert_eq!(says(&verdict), (Outcome::Pass, String::new()));
+}
