@@ -226,3 +226,37 @@ fn an_answer_that_is_missing_cut_or_something_else_is_refused() {
         assert_ne!(error, "it cannot be read: ", "{answer}");
     }
 }
+
+/// A person has to look when a program leaves a class out, and when nobody knows whether it does.
+#[test]
+fn a_question_names_the_program_and_what_it_leaves_out() {
+    let pest = "vendor/bin/pest";
+    assert_eq!(question(pest, &found(&[], &[])), None);
+    assert_eq!(question(pest, &found(&[ONE, TWO], &[])), None);
+
+    let two = found(&[ONE], &["B in b.php", "A in a.php"]);
+    assert_eq!(
+        question("vendor/bin/phpunit", &two).as_deref(),
+        Some(
+            "required_tests_not_run: A in a.php, B in b.php (vendor/bin/phpunit runs only one test class of a file)"
+        )
+    );
+    assert_eq!(
+        question(pest, &Err("it is empty".to_owned())).as_deref(),
+        Some(
+            "test_classes_unknown: vendor/bin/pest did not say which test classes it has loaded: it is empty"
+        )
+    );
+}
+
+#[test]
+fn a_question_stays_short() {
+    let classes: Vec<String> = (10..22).map(|n| format!("C{n} in c.php")).collect();
+    let classes: Vec<&str> = classes.iter().map(String::as_str).collect();
+    let question = question("vendor/bin/pest", &found(&[], &classes)).expect("a question");
+    assert!(question.contains("C10 in c.php"), "{question}");
+    assert!(
+        question.contains("C19 in c.php and 2 more (vendor/bin/pest runs"),
+        "{question}"
+    );
+}

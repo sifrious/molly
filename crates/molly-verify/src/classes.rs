@@ -95,5 +95,20 @@ pub(crate) fn report_numbers(
     report
 }
 
+/// What a person has to look at, when the commands passed and the program `word` says this
+/// about its test classes.
+pub(crate) fn question(word: &str, found: &Result<Found, String>) -> Option<String> {
+    match found {
+        Err(reason) => Some(format!(
+            "test_classes_unknown: {word} did not say which test classes it has loaded: {reason}"
+        )),
+        Ok(found) if !found.left_out.is_empty() => Some(format!(
+            "required_tests_not_run: {} ({word} runs only one test class of a file)",
+            first_ten(found.left_out.iter().cloned())
+        )),
+        Ok(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;
