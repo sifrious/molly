@@ -21,7 +21,7 @@ class ImportGitHubIssue
      *
      * @param  list<string>  $paths
      */
-    public function handle(string $issueUrl, string $workspace, array $paths, string $testPath, ?string $nickname = null, bool $allowTestEdits = false, bool $todos = false): Task
+    public function handle(string $issueUrl, string $workspace, array $paths, string $testPath, ?string $nickname = null, bool $allowTestEdits = false, bool $todos = false, ?string $ticket = null): Task
     {
         if (! preg_match('~\Ahttps://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)/issues/([1-9][0-9]*)\z~D', $issueUrl, $matches)
             || in_array($matches[2], ['.', '..'], true)
@@ -32,6 +32,7 @@ class ImportGitHubIssue
         if ($todos && ! $allowTestEdits) {
             throw new RuntimeException('TODOS_NEED_TEST_EDITS: Pest todos are replaced by a test-authoring run. Pass --allow-test-edits with --todos.');
         }
+        $ticket = Task::validateTicket($ticket);
 
         // Check the workspace, files, and test before asking GitHub for the issue.
         (new Workspace($workspace))->taskPaths($paths, $testPath, $allowTestEdits);
@@ -98,7 +99,7 @@ class ImportGitHubIssue
             ->get()
             ->first(fn (Task $task): bool => ($task->source['repository'] ?? null) === $repository && ($task->source['issue_number'] ?? null) === $number);
         if ($existing !== null) {
-            if (($existing->source['issue_digest'] ?? null) === $source['issue_digest'] && $existing->test_path === $testPath && $existing->paths === $files->taskPaths($paths, $testPath, $allowTestEdits)) {
+            if (($existing->source['issue_digest'] ?? null) === $source['issue_digest'] && $existing->test_path === $testPath && $existing->ticket === $ticket && $existing->paths === $files->taskPaths($paths, $testPath, $allowTestEdits)) {
                 return $existing;
             }
 
@@ -106,7 +107,7 @@ class ImportGitHubIssue
         }
 
         if (! $todos) {
-            return $this->createTask->handle($prompt, $workspace, $paths, $testPath, $source, nickname: $nickname, allowTestEdits: $allowTestEdits);
+            return $this->createTask->handle($prompt, $workspace, $paths, $testPath, $source, nickname: $nickname, allowTestEdits: $allowTestEdits, ticket: $ticket);
         }
 
         if ($files->testDigest($testPath) !== null) {
@@ -121,7 +122,7 @@ class ImportGitHubIssue
         $files->apply([['path' => $testPath, 'content' => $contents]], [$testPath => null]);
 
         try {
-            return $this->createTask->handle($prompt, $workspace, $paths, $testPath, $source, nickname: $nickname, allowTestEdits: true);
+            return $this->createTask->handle($prompt, $workspace, $paths, $testPath, $source, nickname: $nickname, allowTestEdits: true, ticket: $ticket);
         } catch (Throwable $exception) {
             File::delete($files->path.'/'.$testPath);
 

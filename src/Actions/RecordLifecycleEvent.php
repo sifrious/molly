@@ -22,7 +22,7 @@ use Sifrious\Molly\Workspace\Directory;
  */
 class RecordLifecycleEvent
 {
-    public function __construct(private SecretRedactor $redactor) {}
+    public function __construct(private SecretRedactor $redactor, private ReportTicketPasses $passes) {}
 
     /** @param  array<string, mixed>  $payload */
     public function handle(string $workspace, LifecycleEventType $type, string $taskId, ?string $runId = null, array $payload = [], ?string $eventId = null): bool
@@ -54,7 +54,9 @@ class RecordLifecycleEvent
             return false;
         }
 
+        $this->passes->queue($event);
         DB::afterCommit(fn () => $this->deliver($root));
+        DB::afterCommit($this->passes->afterCommit(...));
 
         return true;
     }

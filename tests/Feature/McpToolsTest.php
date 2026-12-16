@@ -154,6 +154,13 @@ it('creates reads lists and stops a saved task without running it', function () 
     Queue::assertNothingPushed();
 });
 
+it('saves the Linear ticket an MCP caller names when it creates a task', function () {
+    MollyServer::tool(MollyTask::class, ['operation' => 'create', 'prompt' => 'Return Hello.', 'ticket' => 'MME-9690', ...mcpTaskScope()])->assertOk();
+    MollyServer::tool(MollyTask::class, ['operation' => 'create', 'prompt' => 'Return Hello.', 'ticket' => 'the login one', ...mcpTaskScope()])->assertHasErrors()->assertSee('TICKET_INVALID');
+
+    expect(Task::sole()->ticket)->toBe('MME-9690');
+});
+
 it('returns actual run evidence without upgrading failed or skipped checks', function () {
     $scope = mcpTaskScope();
     $task = app(CreateTask::class)->handle('Return Hello.', $scope['workspace'], $scope['paths'], $scope['test_path']);

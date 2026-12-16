@@ -28,11 +28,12 @@ class CreateTask
      * @param  list<string>  $paths
      * @param  array<string, mixed>  $source
      */
-    public function handle(string $prompt, string $workspace, array $paths, string $testPath, array $source = [], ?string $nickname = null, bool $allowTestEdits = false, bool $requireRedBaseline = true): Task
+    public function handle(string $prompt, string $workspace, array $paths, string $testPath, array $source = [], ?string $nickname = null, bool $allowTestEdits = false, bool $requireRedBaseline = true, ?string $ticket = null): Task
     {
         if (trim($prompt) === '' || strlen($prompt) > 8192) {
             throw new RuntimeException('PROMPT_INVALID: Describe the task in 1 to 8192 bytes.');
         }
+        $ticket = Task::validateTicket($ticket);
 
         // Check the task's own inputs before binding, which runs Git in the workspace. The
         // workspace is canonical from here on: a relative --workspace, a trailing "/.", and
@@ -69,7 +70,7 @@ class CreateTask
         $nickname = $nickname === null || trim($nickname) === '' ? null : Task::validateNickname($nickname);
 
         try {
-            $task = DB::transaction(function () use ($nickname, $prompt, $workspace, $reference, $paths, $testPath, $testDigest, $allowTestEdits, $source, $snapshot, $contents): Task {
+            $task = DB::transaction(function () use ($nickname, $ticket, $prompt, $workspace, $reference, $paths, $testPath, $testDigest, $allowTestEdits, $source, $snapshot, $contents): Task {
                 $task = Task::create([
                     'nickname' => $nickname,
                     'prompt' => $prompt,
@@ -81,6 +82,7 @@ class CreateTask
                     'allow_test_edits' => $allowTestEdits,
                     'source' => $source === [] ? null : $source,
                     'context_snapshot' => $snapshot,
+                    'ticket' => $ticket,
                 ]);
 
                 $this->lifecycle->handle($workspace, LifecycleEventType::Created, $task->id);

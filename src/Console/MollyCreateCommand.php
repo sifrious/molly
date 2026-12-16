@@ -15,7 +15,7 @@ class MollyCreateCommand extends Command
 {
     use ReportsFailures;
 
-    protected $signature = 'molly:create {prompt? : What should Molly work on?} {--workspace= : Repository path} {--file=* : Repository-relative file Molly may change} {--test= : Pest test file that must pass} {--allow-test-edits : Permit this task to change the required Pest test} {--name= : Task nickname} {--json : Print JSON only}';
+    protected $signature = 'molly:create {prompt? : What should Molly work on?} {--workspace= : Repository path} {--file=* : Repository-relative file Molly may change} {--test= : Pest test file that must pass} {--allow-test-edits : Permit this task to change the required Pest test} {--name= : Task nickname} {--ticket= : Linear ticket id, such as MME-123, whose pass Molly reports to the hub} {--json : Print JSON only}';
 
     protected $description = 'Save a task without running the model or changing files';
 
@@ -29,7 +29,7 @@ class MollyCreateCommand extends Command
             $task = $this->offeringChoices(function () use ($action, $interactive, $prompt, $nickname): Task {
                 [$paths, $test] = $this->taskFiles($interactive);
 
-                return $action->handle($prompt, (string) ($this->option('workspace') ?: base_path()), $paths, $test, nickname: $nickname, allowTestEdits: (bool) $this->option('allow-test-edits'));
+                return $action->handle($prompt, (string) ($this->option('workspace') ?: base_path()), $paths, $test, nickname: $nickname, allowTestEdits: (bool) $this->option('allow-test-edits'), ticket: $this->option('ticket'));
             });
             if ($this->option('json')) {
                 $this->writeJson(['id' => $task->id, 'status' => $task->status, 'task' => $task->toArray()]);

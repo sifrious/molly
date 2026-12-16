@@ -3,7 +3,7 @@
 @section('content')
 <h1>{{ $task->nickname ?? 'Task' }}</h1>
 <p><a href="{{ route('molly.tasks.connections', $task->id) }}">Find linked Amp threads</a> <a href="{{ route('molly.readiness', ['workspace' => $task->workspace]) }}">Check workspace readiness</a></p>
-<dl><dt>Task ID</dt><dd>{{ $task->id }}</dd><dt>Status</dt><dd>{{ $task->status }}</dd><dt>Display status</dt><dd>{{ $display_status }}</dd><dt>Workspace</dt><dd>{{ $task->workspace }}</dd><dt>Required test</dt><dd>{{ $task->test_path }}</dd></dl>
+<dl><dt>Task ID</dt><dd>{{ $task->id }}</dd><dt>Status</dt><dd>{{ $task->status }}</dd><dt>Display status</dt><dd>{{ $display_status }}</dd><dt>Workspace</dt><dd>{{ $task->workspace }}</dd><dt>Required test</dt><dd>{{ $task->test_path }}</dd>@if($task->ticket)<dt>Linear ticket</dt><dd>{{ $task->ticket }}</dd>@endif</dl>
 <form method="post" action="{{ route('molly.tasks.name', $task->id) }}">
 @csrf
 <label for="nickname">Nickname</label><input id="nickname" name="nickname" required maxlength="64" value="{{ old('nickname', $task->nickname) }}" aria-describedby="nickname-help">

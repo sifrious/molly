@@ -7,6 +7,8 @@
 @csrf
 <label for="nickname">Nickname, optional</label><input id="nickname" name="nickname" maxlength="64" value="{{ old('nickname') }}" aria-describedby="nickname-help">
 <p class="hint" id="nickname-help">Choose a unique name such as hello-endpoint to use in task commands. Use letters, digits, or hyphens, starting with a letter. Molly stores nicknames in lowercase.</p>
+<label for="ticket">Linear ticket, optional</label><input id="ticket" name="ticket" maxlength="32" value="{{ old('ticket') }}" placeholder="MME-123" aria-describedby="ticket-help">
+<p class="hint" id="ticket-help">When this task passes verification, Molly tells the hub that this ticket passed.</p>
 <label for="prompt">What should Molly work on?</label><textarea id="prompt" name="prompt" maxlength="8192" aria-describedby="prompt-help">{{ old('prompt') }}</textarea>
 <p class="hint" id="prompt-help">Describe one small change, or import a GitHub issue below. The imported issue replaces this prompt.</p>
 <label for="issue_url">GitHub issue URL, optional</label><input id="issue_url" name="issue_url" type="url" value="{{ old('issue_url') }}" aria-describedby="issue-help">

@@ -77,6 +77,7 @@ use Sifrious\Molly\Console\MollyStopCommand;
 use Sifrious\Molly\Console\MollyStoryCommand;
 use Sifrious\Molly\Console\MollyTaskCommand;
 use Sifrious\Molly\Console\MollyTasksCommand;
+use Sifrious\Molly\Console\MollyTicketPassesCommand;
 use Sifrious\Molly\Console\MollyUsageCommand;
 use Sifrious\Molly\Console\MollyVerifyCommand;
 use Sifrious\Molly\Console\MollyWorkerCommand;
@@ -175,7 +176,7 @@ class MollyServiceProvider extends ServiceProvider
             MollyKnowledgeIndexCommand::class, MollyKnowledgeQueryCommand::class, MollyKnowledgePackCommand::class, MollyProjectIndexCommand::class, MollyProjectQueryCommand::class,
             MollyPreflightCommand::class, MollyInstallModelCommand::class, MollyStoryCommand::class, MollyVerifyCommand::class,
             MollyOrbsCommand::class, MollyOrbRegisterCommand::class, MollyOrbRevokeCommand::class, MollyQueueCommand::class,
-            MollySeamCommand::class, MollyLessonCommand::class,
+            MollySeamCommand::class, MollyLessonCommand::class, MollyTicketPassesCommand::class,
         ]);
         if ($this->app->make(Clever::class)->enabled()) {
             $this->commands([ScanCommand::class, OwnedDiffCommand::class, WeldsCommand::class, LonelyFilesCommand::class, HotspotsCommand::class]);

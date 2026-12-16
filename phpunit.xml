@@ -14,5 +14,8 @@
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="MOLLY_HUB_SETTINGS" value="/nonexistent/needs-you/molly" force="true"/>
+        <env name="MOLLY_HUB_URL" value="" force="true"/>
+        <env name="MOLLY_HUB_TOKEN" value="" force="true"/>
     </php>
 </phpunit>

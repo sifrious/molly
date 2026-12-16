@@ -28,6 +28,9 @@ class TaskReport
         }
         note($task->redactedPrompt());
         note('Workspace: '.$task->workspace);
+        if ($task->ticket !== null) {
+            note('Linear ticket: '.$task->ticket);
+        }
         note('Required test: '.$task->test_path.($task->allow_test_edits ? ' (writable for this task)' : ' (protected)'));
         if ($task->test_digest) {
             note('Approved test digest: '.$task->test_digest);

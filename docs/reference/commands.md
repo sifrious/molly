@@ -33,6 +33,7 @@ For a first run, read [Getting started](../getting-started.md) instead of this p
 | `--workspace=PATH` | `create`, `run`, `import` | Another checkout to work in. Defaults to the application. A relative path, such as `../orbs/greeting`, resolves against the directory you run the command in, and the task saves the real path. |
 | `--allow-test-edits` | `create`, `import` | Let this task write the required test. Use it for a test-authoring task only. |
 | `--name=NAME` | `create`, `import` | A nickname. |
+| `--ticket=ID` | `create`, `import`, `story` | The Linear ticket of the task, such as `MME-123`. When the task passes verification, Molly tells the hub. See [Ticket passes](../tasks.md#ticket-passes). |
 | `--todos` | `import` | Write one Pest todo per item under the issue's "Acceptance criteria" heading to the new test file. Needs `--allow-test-edits`. |
 
 `molly:run` always protects the required test and saves no nickname. To let a run write its test, or to name it, save it with `molly:create` and start it with `molly:start`.
@@ -125,6 +126,7 @@ The task must live in a linked Git worktree of the Orb's repository under its wo
 | `molly:handoff TASK --from UUID --to UUID --approve` | Saves a handoff envelope for a child Bloom workspace to `.molly/handoffs/HANDOFF_ID.json` and prints it with that path. With `--json`, prints only the envelope. |
 | `molly:bloom-contract TASK --workspace-id=… --branch=… --base-sha=…` | Exports the task contract for a Bloom workspace. |
 | `molly:review-commit [REF] [--staged]` | Checks a PHP diff for whitespace problems and, with Jev on, asks for a review. |
+| `molly:ticket-passes` | Sends every [ticket pass](../tasks.md#ticket-passes) the hub has not accepted yet, and prints how many it sent, how many the hub refused, and how many still wait. Exits `1` when the hub did not take a pass. Says so and exits `0` when the hub is not set up. |
 
 Molly never opens, comments on, or merges anything without `--approve`, and it never opens or merges a pull request at all. Without `--approve`, these commands refuse and change nothing:
 
