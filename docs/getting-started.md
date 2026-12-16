@@ -166,7 +166,7 @@ php artisan molly:start demo-greeting
 2. Checks that the proposal touches only that file and leaves the test alone.
 3. Applies the proposal.
 4. Runs `tests/Feature/GreetingTest.php` with Pest.
-5. Asks the model to review the diff with Molly's seven complexity checks (Tarpit).
+5. Measures the changed files for Tarpit check F, then asks the model to review the diff with Molly's seven complexity checks (Tarpit), giving it those measurements.
 6. Records Clever measurements of the code before and after.
 
 The task completes only when Pest passes and Tarpit finds nothing blocking. The command prints the run ID and exits with `0` on completion and `1` otherwise.

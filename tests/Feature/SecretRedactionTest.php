@@ -131,7 +131,7 @@ it('redacts planted secrets from model and Pest output in every record Molly wri
         'status' => $report['verification']['status'], 'tests' => 1, 'assertions' => null, 'failures' => 1, 'errors' => null, 'skipped' => null,
         'reason' => $report['verification']['reason'], 'identified_required_test' => null, 'junit_digest' => null,
     ];
-    $tarpitPayload = ['checks' => $report['review']['checks'], 'findings' => $report['review']['findings'], 'reason' => null];
+    $tarpitPayload = ['checks' => $report['review']['checks'], 'findings' => $report['review']['findings'], 'reason' => null, 'structure' => $report['review']['structure'], 'structure_evidence_digest' => $report['structure']['evidence_digest']];
     $context = isset($pest['context']) ? ['context' => $pest['context']] : [];
     expect($pest['evidence_digest'])->toBe(hash('sha256', JsonDocument::encode([...$pestPayload, ...$context])))
         ->and($tarpit['evidence_digest'])->toBe(hash('sha256', JsonDocument::encode([...$tarpitPayload, ...$context])));
