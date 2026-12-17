@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use molly_verify::{git, sha256_hex};
+use molly_verify::{ALLOW_UNISOLATED, git, sha256_hex};
 use serde_json::Value;
 use support::files::{change_the_base, copy, with_own_files};
 use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama, kill_9, wait_until};
@@ -45,14 +45,26 @@ fn steady(value: &mut Value) {
             // `remove` would move the last field into the gap.
             object.shift_remove(name);
         }
-        // The recorded runs are older than the list of files in a PASS.
+        // The recorded runs are older than the list of files in a PASS, and than the isolation
+        // of a verdict.
         if object.contains_key("protected_tests_confirmed") {
             object.shift_remove("files");
+        }
+        if object.contains_key("verifier") {
+            object.shift_remove("isolation");
         }
         object.values_mut().for_each(steady);
     } else if let Some(list) = value.as_array_mut() {
         list.iter_mut().for_each(steady);
     }
+}
+
+/// The same run, with the commands of the verifier outside the sandbox of macOS: as the recorded
+/// runs were made, or for a command that talks to the test through files outside the scratch
+/// directory. The sandbox denies those, and the other tests here run in it.
+fn unsandboxed(mut run: Run) -> Run {
+    run.env.push((ALLOW_UNISOLATED.to_owned(), "1".to_owned()));
+    run
 }
 
 /// A run whose base commit has a fixed date, so every such run has the same base.
@@ -177,7 +189,7 @@ fn a_run_writes_what_was_recorded() {
         ("out-of-attempts", vec![WRONG, TALK, WORSE]),
     ] {
         let replies = script.into_iter().map(Reply::Answer).collect();
-        let run = new_run(name, &fake_ollama(replies));
+        let run = unsandboxed(new_run(name, &fake_ollama(replies)));
         run.once();
         let recorded = support::fixtures().join("../recorded").join(name);
         let text = std::fs::read_to_string(recorded.join("journal.jsonl")).expect("recorded");
@@ -325,7 +337,7 @@ fn a_process_that_loses_its_lease_during_a_request_records_nothing() {
 #[test]
 fn a_process_that_loses_its_lease_during_a_verification_records_nothing() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let mut run = new_run("lost-verifying", &model);
+    let mut run = unsandboxed(new_run("lost-verifying", &model));
     let (begun, go) = (run.root.join("begun"), run.root.join("go"));
     run.task = slow_to_verify(&run.root, &begun, &go);
     let first = run.spawn();

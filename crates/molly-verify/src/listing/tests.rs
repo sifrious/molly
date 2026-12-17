@@ -1,5 +1,6 @@
 use super::*;
 use crate::Kind;
+use crate::contain::Containment;
 use crate::testing::{PHP, Repository};
 
 const FILES: [&str; 2] = ["tests/ATest.php", "tests/Unit/BTest.php"];
@@ -41,7 +42,9 @@ fn cases(
     let (base, scratch) = (repository.path(), repository.scratch());
     let scrub = Scrubber::new(&scratch, &base);
     let files = FILES.map(str::to_owned);
-    list_cases(&base, &scratch, &command, program, &files, &scrub).map(|listing| listing.numbers)
+    let contain = Containment::none();
+    list_cases(&base, &scratch, &command, program, &files, &scrub, &contain)
+        .map(|listing| listing.numbers)
 }
 
 #[test]

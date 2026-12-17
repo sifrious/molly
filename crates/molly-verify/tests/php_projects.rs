@@ -2,7 +2,6 @@
 //! programs come from the `vendor/` of this repository, so the tests need `php` in the `PATH`
 //! and one `composer install`. They need no network.
 
-use std::cell::Cell;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,7 +24,6 @@ fn packages() -> PathBuf {
 struct Project {
     root: PathBuf,
     base: String,
-    verdicts: Cell<usize>,
 }
 
 impl Project {
@@ -39,7 +37,6 @@ impl Project {
         let mut project = Self {
             root,
             base: String::new(),
-            verdicts: Cell::new(0),
         };
         write(
             &project.repo(),
@@ -64,18 +61,26 @@ impl Project {
         self.root.join("repo")
     }
 
-    /// A small `vendor/` that loads the packages from this repository. Copying all of them for
-    /// each candidate would take seconds.
+    /// The scratch directory of every verification of this project. Each one leaves only the
+    /// packages there.
+    fn scratch(&self) -> PathBuf {
+        self.root.join("scratch")
+    }
+
+    /// A small `vendor/` that loads the packages of this repository from a copy in the scratch
+    /// directory. On macOS the commands may read nothing else outside the workspace, and the
+    /// verifier copies `vendor/` for each candidate, which would take seconds with all packages.
     fn borrow_packages(&self) {
-        let (packages, vendor) = (packages(), self.repo().join("vendor"));
-        let real = packages.display();
-        copy(&packages.join("pestphp"), &vendor.join("pestphp"));
+        let (copied, vendor) = (self.scratch().join("packages"), self.repo().join("vendor"));
+        clone(&packages(), &copied);
+        let real = copied.display();
+        copy(&copied.join("pestphp"), &vendor.join("pestphp"));
         let autoload = format!(
             "<?php\n$loader = require '{real}/autoload.php';\n$loader->addPsr4('App\\\\', __DIR__.'/../src');\n$loader->addPsr4('Tests\\\\', __DIR__.'/../tests');\nreturn $loader;\n"
         );
         write(&vendor, &[("autoload.php", &autoload)]);
         // The list of the plugins of Pest. One of them knows the option `--ci`.
-        std::fs::copy(packages.join(PLUGINS), vendor.join(PLUGINS)).expect("copy the list");
+        std::fs::copy(copied.join(PLUGINS), vendor.join(PLUGINS)).expect("copy the list");
         for (name, code) in [
             (
                 "pest",
@@ -116,8 +121,7 @@ impl Project {
         code: &str,
     ) -> Verdict {
         let text = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
-        self.verdicts.set(self.verdicts.get() + 1);
-        let scratch = self.root.join(format!("scratch-{}", self.verdicts.get()));
+        let scratch = self.scratch();
         std::fs::create_dir_all(&scratch).expect("create the scratch directory");
         let work = scratch.join("candidate");
         let place = work.to_string_lossy().into_owned();
@@ -151,7 +155,17 @@ impl Project {
             },
             scratch: &scratch,
         });
-        std::fs::remove_dir_all(&scratch).expect("remove the scratch directory");
+        for entry in std::fs::read_dir(&scratch).expect("the scratch directory") {
+            let path = entry.expect("an entry").path();
+            if path.file_name() != Some("packages".as_ref()) {
+                let removed = if path.is_dir() {
+                    std::fs::remove_dir_all(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                };
+                removed.expect("remove what the verification left");
+            }
+        }
         verdict
     }
 }
@@ -168,6 +182,18 @@ fn write(root: &Path, files: &[(&str, &str)]) {
         std::fs::create_dir_all(path.parent().expect("a parent")).expect("create a directory");
         std::fs::write(path, text).expect("write a file");
     }
+}
+
+/// Copy a directory as `copy` does. On macOS each file is a clone, which is quicker.
+fn clone(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to.parent().expect("a parent")).expect("create a directory");
+    let flags = if cfg!(target_os = "macos") {
+        "-cR"
+    } else {
+        "-R"
+    };
+    let done = Command::new("cp").arg(flags).args([from, to]).status();
+    assert!(done.is_ok_and(|status| status.success()), "clone {from:?}");
 }
 
 /// Copy a directory with everything in it, also the links.
@@ -264,8 +290,20 @@ const PEST: (&str, Kind) = ("vendor/bin/pest tests/Unit", Kind::Test);
 const PEST_CLASS: (&str, Kind) = ("vendor/bin/pest tests/Unit/CalcTest.php", Kind::Test);
 const PHPUNIT_CLASS: (&str, Kind) = ("vendor/bin/phpunit tests/Unit/CalcTest.php", Kind::Test);
 
+/// A pass, and on macOS one from commands that ran in the sandbox (MME-7375).
 fn confirmed(verdict: &Verdict) -> &serde_json::Value {
     assert_eq!(verdict.outcome, Outcome::Pass, "{:?}", verdict.blockers);
+    if cfg!(target_os = "macos") {
+        assert_eq!(
+            verdict.isolation["mode"], "macos-seatbelt",
+            "{}",
+            verdict.isolation
+        );
+        assert_eq!(verdict.isolation["self_test"], "passed");
+        for record in &verdict.commands {
+            assert_eq!(record["sweep"]["left_running"], 0, "{record}");
+        }
+    }
     &verdict.checks.last().expect("a check")["detail"]["protected_tests_confirmed"]
 }
 

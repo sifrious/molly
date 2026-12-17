@@ -18,8 +18,10 @@
 //! number of tests that they find in the frozen base.
 //! A gate, such as `cargo fmt --check`, passes when it exits 0. It is never a reason for a PASS.
 //!
-//! Nothing here is an OS sandbox. What `isolation: limited` allows is written down in
-//! `docs/rust/verifier-isolation.md`.
+//! On macOS every command runs under `sandbox-exec`, with a profile of its own verification that
+//! has to pass a self-test first, and every process of that sandbox is killed after each command
+//! (`contain`). Elsewhere the commands run with `isolation: limited`. What each one stops, and
+//! what it does not, is written down in `docs/rust/verifier-isolation.md`.
 
 mod base;
 mod cargo;
@@ -28,6 +30,7 @@ mod checkout;
 mod classes;
 mod command;
 mod commands;
+mod contain;
 mod finding;
 mod git;
 mod hints;
@@ -50,6 +53,8 @@ mod xml;
 use std::path::{Path, PathBuf};
 
 use checkout::Checkout;
+use command::Scrubber;
+use contain::{Containment, Isolation};
 use outcome::Stop;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -59,6 +64,7 @@ use scope::{
 };
 
 pub use base::Base;
+pub use contain::{ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, SANDBOX_EXEC};
 pub use git::{git, git_bytes};
 pub use outcome::Outcome;
 pub use packages::{copy_vendor, is_dotenv};
@@ -91,6 +97,8 @@ pub struct Verdict {
     pub uncertainty: Vec<String>,
     pub checks: Vec<Value>,
     pub commands: Vec<Value>,
+    /// How the commands ran: in which sandbox, what it enforced, and what stays open.
+    pub isolation: Value,
 }
 
 impl Verdict {
@@ -106,6 +114,7 @@ impl Verdict {
             "outcome": self.outcome.as_str(),
             "blockers": self.blockers,
             "uncertainty": self.uncertainty,
+            "isolation": self.isolation,
             "checks": self.checks,
             "commands": self.commands,
         })
@@ -121,9 +130,28 @@ struct Run {
     checks: Vec<Value>,
     commands: Vec<Value>,
     uncertainty: Vec<String>,
+    isolation: Isolation,
 }
 
 impl Run {
+    /// The beginning of a verification on this machine, before any command has run.
+    fn new() -> Self {
+        let mut run = Self {
+            checks: Vec::new(),
+            commands: Vec::new(),
+            uncertainty: Vec::new(),
+            isolation: Isolation::Waiting,
+        };
+        run.isolate(Isolation::planned());
+        run
+    }
+
+    /// Say in the verdict how the commands run, with the lines of `uncertainty` about it.
+    fn isolate(&mut self, isolation: Isolation) {
+        self.uncertainty = isolation.uncertainty().map(str::to_owned).to_vec();
+        self.isolation = isolation;
+    }
+
     fn pass(&mut self, name: &str, detail: Value) {
         self.checks
             .push(json!({"check": name, "result": "pass", "detail": detail}));
@@ -150,24 +178,15 @@ impl Run {
             uncertainty: self.uncertainty,
             checks: self.checks,
             commands: self.commands,
+            isolation: self.isolation.to_json(),
         }
     }
 }
 
-/// Printed in every verdict, on every OS: no OS sandbox is applied anywhere yet.
-pub const ISOLATION: &str = "isolation: limited (MME-7375). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop.";
-
 /// Verify one candidate diff. Never panics on bad input; every problem becomes a verdict.
 #[must_use]
 pub fn verify(request: &Request<'_>) -> Verdict {
-    let run = Run {
-        checks: Vec::new(),
-        commands: Vec::new(),
-        uncertainty: vec![
-            "Evidence separation is by process and directory, not enforced by the OS.".to_owned(),
-            ISOLATION.to_owned(),
-        ],
-    };
+    let run = Run::new();
 
     let problems = verification_problems(&request.task.verification);
     if !problems.is_empty() {
@@ -239,8 +258,23 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
         return run.finish(stop.outcome, check, stop.blockers);
     }
 
+    // Nothing of the candidate has run yet. On macOS nothing runs without the sandbox.
+    let contain = match Containment::start(request.scratch, request.repo) {
+        Ok(contain) => contain,
+        Err(error) => {
+            let reason = Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
+            run.isolate(Isolation::Unavailable(reason.clone()));
+            return run.finish(
+                Outcome::NotRun,
+                "isolation",
+                vec![format!("isolation_unavailable: {reason}")],
+            );
+        }
+    };
+    run.isolate(contain.isolation());
+
     let vendor = request.repo.join("vendor");
-    commands::verify_commands(&own, &vendor, workspace.path(), run)
+    commands::verify_commands(&own, &vendor, workspace.path(), &contain, run)
 }
 
 /// Apply the candidate in the workspace, when it stays in its scope before and after that.

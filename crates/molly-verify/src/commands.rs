@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::cargo::{Roots, roots, run_cargo_test};
 use crate::command::{Output, Scrubber, run_command};
+use crate::contain::Containment;
 use crate::finding::{Expected, Finding, classify, decide};
 use crate::php::{Listings, prepare, read_report};
 use crate::protected::{Sources, base_files, changed, digests, protected_files, rust_sources};
@@ -31,13 +32,14 @@ struct Tests {
 /// The names of the Rust tests that passed, for each file.
 type Passed = BTreeMap<String, Vec<String>>;
 
-/// Run every command of the task in the workspace, also after one that failed, and decide.
-/// This is the first moment at which code of the candidate runs.
+/// Run every command of the task in the workspace and in `contain`, also after one that failed,
+/// and decide. This is the first moment at which code of the candidate runs.
 /// The packages of PHP come from `vendor`.
 pub(crate) fn verify_commands(
     request: &Request<'_>,
     vendor: &Path,
     workspace: &Path,
+    contain: &Containment,
     mut run: Run,
 ) -> Verdict {
     let (files, sources, protected) = match tests_to_run(request) {
@@ -45,7 +47,9 @@ pub(crate) fn verify_commands(
         Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
     let scrub = Scrubber::new(request.scratch, workspace);
-    let listings = match prepare(request, vendor, &files, workspace, &scrub, &mut run) {
+    let listings = match prepare(
+        request, vendor, &files, workspace, &scrub, contain, &mut run,
+    ) {
         Ok(listings) => listings,
         Err((check, blocker)) => return run.finish(Outcome::NotRun, check, vec![blocker]),
     };
@@ -55,7 +59,7 @@ pub(crate) fn verify_commands(
         listings,
         protected,
     };
-    let (findings, passed) = run_commands(request, workspace, &tests, &scrub, &mut run);
+    let (findings, passed) = run_commands(request, workspace, &tests, &scrub, contain, &mut run);
     let (outcome, blockers) =
         with_questions(decide(&findings), questions(request.task, &tests, &passed));
     if outcome == Outcome::Pass {
@@ -89,15 +93,17 @@ fn run_commands(
     workspace: &Path,
     tests: &Tests,
     scrub: &Scrubber,
+    contain: &Containment,
     run: &mut Run,
 ) -> (Vec<Finding>, Passed) {
     let mut findings = Vec::new();
     let mut passed = Passed::new();
     let mut before = digests(workspace, &tests.protected);
-    let roots = roots(request, workspace, scrub);
+    let roots = roots(request, workspace, scrub, contain);
     for (number, command) in request.task.verification.iter().enumerate() {
-        let (mut output, expected) =
-            run_one(request, workspace, tests, &roots, scrub, number, command);
+        let (mut output, expected) = run_one(
+            request, workspace, tests, &roots, scrub, contain, number, command,
+        );
         if command.kind == Kind::Gate {
             output.record["kind"] = json!("gate");
         }
@@ -133,22 +139,26 @@ fn changed_by(command: &VerificationCommand, files: &[String]) -> Option<Finding
 }
 
 /// Run one command of the task, with what its tests have to say.
+// Each argument is one thing that the command needs. A struct for them would only carry them here.
+#[allow(clippy::too_many_arguments)]
 fn run_one<'a>(
     request: &Request<'_>,
     workspace: &Path,
     tests: &'a Tests,
     roots: &Roots,
     scrub: &Scrubber,
+    contain: &Containment,
     number: usize,
     command: &VerificationCommand,
 ) -> (Output, Expected<'a>) {
     match test_runner(&command.cmd) {
         None => {
-            let output = run_command(workspace, request.scratch, command, &[], scrub);
+            let output = run_command(workspace, request.scratch, command, &[], scrub, contain);
             (output, Expected::Unreadable)
         }
         Some(TestRunner::Cargo) => {
-            let (output, programs) = run_cargo_test(request, workspace, command, roots, scrub);
+            let (output, programs) =
+                run_cargo_test(request, workspace, command, roots, scrub, contain);
             (
                 output,
                 Expected::Files(
@@ -161,7 +171,7 @@ fn run_one<'a>(
         Some(TestRunner::Php(_)) => {
             let report = request.scratch.join(format!("report-{number}.xml"));
             let added = report_options(&report.to_string_lossy());
-            let output = run_command(workspace, request.scratch, command, &added, scrub);
+            let output = run_command(workspace, request.scratch, command, &added, scrub, contain);
             let listing = command
                 .cmd
                 .first()

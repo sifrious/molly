@@ -9,6 +9,7 @@ use serde_json::json;
 use crate::cases::{Case, reported};
 use crate::checkout::Checkout;
 use crate::command::Scrubber;
+use crate::contain::Containment;
 use crate::listing::{Listing, list_cases};
 use crate::packages::copy_vendor;
 use crate::runner::{Php, TestRunner, needs_vendor, test_runner};
@@ -30,6 +31,7 @@ pub(crate) fn prepare(
     files: &[String],
     workspace: &Path,
     scrub: &Scrubber,
+    contain: &Containment,
     run: &mut Run,
 ) -> Result<Listings, Refusal> {
     if !request
@@ -56,7 +58,7 @@ pub(crate) fn prepare(
     if files.is_empty() {
         return Ok(Listings::new());
     }
-    let listings = list(request, vendor, &runs, &files, scrub)?;
+    let listings = list(request, vendor, &runs, &files, scrub, contain)?;
     let numbers: BTreeMap<_, _> = listings
         .iter()
         .map(|(word, listing)| (word, &listing.numbers))
@@ -88,6 +90,7 @@ fn list(
     runs: &[(&str, Php, &VerificationCommand)],
     files: &[String],
     scrub: &Scrubber,
+    contain: &Containment,
 ) -> Result<Listings, Refusal> {
     let mut listings = Listings::new();
     let base = Checkout::new(request, "base")
@@ -97,8 +100,16 @@ fn list(
         if listings.contains_key(word) {
             continue;
         }
-        let listing = list_cases(base.path(), request.scratch, command, php, files, scrub)
-            .map_err(|error| ("protected_tests", error))?;
+        let listing = list_cases(
+            base.path(),
+            request.scratch,
+            command,
+            php,
+            files,
+            scrub,
+            contain,
+        )
+        .map_err(|error| ("protected_tests", error))?;
         listings.insert(word.to_owned(), listing);
     }
     Ok(listings)

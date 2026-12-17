@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use molly_redaction::Redactor;
 use serde_json::{Value, json};
 
+use crate::contain::Containment;
 use crate::{VerificationCommand, sha256_hex};
 
 /// Variables a verification command may see. Everything else is cleared.
@@ -89,9 +90,15 @@ pub(crate) fn kill_group(pid: u32) {
         .status();
 }
 
-/// The process of a command, with a cleared environment. It is not started yet.
-fn process(workspace: &Path, scratch: &Path, program: &str, home: Option<&Path>) -> Command {
-    let mut builder = Command::new(program);
+/// The process of a command, with a cleared environment, in `contain`. It is not started yet.
+fn process(
+    contain: &Containment,
+    workspace: &Path,
+    scratch: &Path,
+    program: &str,
+    home: Option<&Path>,
+) -> Command {
+    let mut builder = contain.command(program);
     builder
         .current_dir(workspace)
         .env_clear()
@@ -110,6 +117,9 @@ fn process(workspace: &Path, scratch: &Path, program: &str, home: Option<&Path>)
         .env("CARGO_TARGET_DIR", scratch.join("target"))
         .env("CARGO_TERM_COLOR", "never")
         .env("CARGO_NET_OFFLINE", "true");
+    if let Some((variables, _)) = contain.environment() {
+        builder.envs(variables);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -118,14 +128,16 @@ fn process(workspace: &Path, scratch: &Path, program: &str, home: Option<&Path>)
     builder
 }
 
-/// Run a command in `workspace`, with `added` between the program and the words of the task.
-/// What it needs besides the workspace is in `scratch`.
+/// Run a command in `workspace` and in `contain`, with `added` between the program and the words
+/// of the task. What it needs besides the workspace is in `scratch`. Every process that the
+/// command leaves behind is killed before this returns.
 pub(crate) fn run_command(
     workspace: &Path,
     scratch: &Path,
     command: &VerificationCommand,
     added: &[String],
     scrub: &Scrubber,
+    contain: &Containment,
 ) -> Output {
     let empty = |error: &str| Output {
         record: json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": error}),
@@ -141,7 +153,7 @@ pub(crate) fn run_command(
     let home_dir = is_vendor.then_some(scratch.join("home"));
 
     let started = Instant::now();
-    let mut builder = process(workspace, scratch, program, home_dir.as_deref());
+    let mut builder = process(contain, workspace, scratch, program, home_dir.as_deref());
     builder.args(added.iter().chain(args.iter()).map(|word| word.as_str()));
 
     let mut child = match builder.spawn() {
@@ -184,8 +196,10 @@ pub(crate) fn run_command(
             Err(_) => break None,
         }
     };
-    // Anything the command left running in its group goes too.
+    // Anything the command left running in its group goes too, and in the sandbox everything
+    // else that it started.
     kill_group(pid);
+    let swept = contain.sweep(pid);
 
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -205,9 +219,22 @@ pub(crate) fn run_command(
             Err(_) => break,
         }
     }
-    let escaped = open > 0;
+    let escaped = open > 0 || swept.as_ref().is_some_and(|swept| swept.outside_group > 0);
 
-    let env = if is_vendor {
+    let code = status.and_then(|status| status.code());
+    let refused = match &swept {
+        Some(_) => not_started(code, &stderr),
+        None => None,
+    };
+    if let Some(error) = refused {
+        let mut output = empty(&error);
+        output.record["sweep"] = swept.map(|swept| swept.to_json()).unwrap_or_default();
+        return output;
+    }
+
+    let env = if let Some((_, text)) = contain.environment() {
+        text
+    } else if is_vendor {
         "cleared; allowlist PATH USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus HOME (an empty directory) CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE"
     } else {
         "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE"
@@ -216,7 +243,7 @@ pub(crate) fn run_command(
     let mut record = json!({
         "cmd": command.cmd,
         "cwd": "<verifier workspace at frozen base + candidate diff>",
-        "exit_code": status.and_then(|status| status.code()),
+        "exit_code": code,
         "timed_out": timed_out,
         "escaped_group": escaped,
         "duration_ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -226,6 +253,10 @@ pub(crate) fn run_command(
         "stdout_tail": tail(&scrub.clean(&stdout)),
         "stderr_tail": tail(&scrub.clean(&stderr)),
     });
+
+    if let Some(swept) = &swept {
+        record["sweep"] = swept.to_json();
+    }
 
     if !added.is_empty() {
         record["added"] = json!(
@@ -241,6 +272,15 @@ pub(crate) fn run_command(
         stdout,
         stderr,
     }
+}
+
+/// Why `sandbox-exec` did not start the command, when it says so itself: it exits 71 when the
+/// program cannot be started and 65 when the profile cannot be applied, and its message begins
+/// with its name. A command that prints the same text and exits so gets `NOT_RUN`, never a PASS.
+fn not_started(code: Option<i32>, stderr: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(stderr);
+    let message = text.strip_prefix("sandbox-exec: ")?;
+    matches!(code, Some(65 | 71)).then(|| message.lines().next().unwrap_or_default().to_owned())
 }
 
 /// The end of an output, at most 4,000 bytes. The text has to be clean already: half of a

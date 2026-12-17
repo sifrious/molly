@@ -8,6 +8,7 @@ use crate::VerificationCommand;
 use crate::cases::listed_classes;
 use crate::classes::{Found, Loaded, compare, read, report_numbers};
 use crate::command::{Scrubber, run_command};
+use crate::contain::Containment;
 use crate::finding::{Expected, Finding, classify};
 use crate::runner::{Php, list_options};
 use serde_json::{Value, json};
@@ -36,6 +37,7 @@ pub(crate) fn list_cases(
     program: Php,
     files: &[String],
     scrub: &Scrubber,
+    contain: &Containment,
 ) -> Result<Listing, String> {
     let word = command.cmd.first().map(|s| s.as_str()).unwrap_or("");
     let list_file = scratch.join(format!("{}.xml", word.replace('/', "-")));
@@ -49,7 +51,7 @@ pub(crate) fn list_cases(
         timeout_s: command.timeout_s,
         kind: Kind::Test,
     };
-    let record = match start(base, scratch, &run_cmd, &opts, &script, scrub) {
+    let record = match start(base, scratch, &run_cmd, &opts, &script, scrub, contain) {
         Ok(record) => record,
         Err(error) => json!({"error": error}),
     };
@@ -86,6 +88,7 @@ fn start(
     options: &[String],
     script: &Path,
     scrub: &Scrubber,
+    contain: &Containment,
 ) -> Result<Value, String> {
     let word = run.cmd.first().map(|s| s.as_str()).unwrap_or("");
     let bytes = std::fs::read(base.join(word)).map_err(|error| error.to_string())?;
@@ -106,7 +109,7 @@ fn start(
         word.to_owned(),
     ];
     added.extend(options.iter().cloned());
-    Ok(run_command(base, scratch, &command, &added, scrub).record)
+    Ok(run_command(base, scratch, &command, &added, scrub, contain).record)
 }
 
 /// `text` as a quoted value, as PHP reads it after `-d name=`. There `;`, `"` and `${...}` mean

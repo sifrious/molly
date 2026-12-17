@@ -4,6 +4,7 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::contain::Containment;
 use crate::{Kind, Request, Task, VerificationCommand, git, scratch_dir};
 
 /// How a program in PHP begins.
@@ -178,6 +179,12 @@ impl Drop for Repository {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// The containment of a verification in the scratch directory of `request`: on macOS the
+/// sandbox, which has to pass its self-test.
+pub(crate) fn contained(request: &Request<'_>) -> Containment {
+    Containment::start(request.scratch, request.repo).expect("the sandbox passes its self-test")
 }
 
 pub(crate) fn write(path: &Path, text: &str) {

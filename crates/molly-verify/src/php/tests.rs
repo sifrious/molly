@@ -64,18 +64,17 @@ fn prepared_for(repository: &Repository, files: &[&str]) -> (Result<Counts, Refu
         let workspace = request.scratch.join("workspace");
         write(&workspace.join("tests/ATest.php"), "one two three four");
         write(&workspace.join("tests/NewTest.php"), "one");
-        let mut run = Run {
-            checks: Vec::new(),
-            commands: Vec::new(),
-            uncertainty: Vec::new(),
-        };
+        let mut run = Run::new();
         let scrub = Scrubber::new(request.scratch, &workspace);
+        // The fake programs write down their calls outside the scratch directory.
+        let contain = crate::contain::Containment::none();
         let listings = prepare(
             request,
             &request.repo.join("vendor"),
             &files,
             &workspace,
             &scrub,
+            &contain,
             &mut run,
         );
         assert!(run.commands.is_empty(), "it is no command of the task");

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::Kind;
 use crate::checkout::Checkout;
-use crate::testing::{PROGRAM, Repository, write};
+use crate::testing::{PROGRAM, Repository, contained, write};
 
 /// Every case passes.
 const RIGHT: &str = "outcome() { :; }\n";
@@ -60,6 +60,7 @@ fn verdict(repository: &Repository, code: &str) -> Verdict {
             request,
             &request.repo.join("vendor"),
             workspace.path(),
+            &contained(request),
             run(),
         )
     })
@@ -67,11 +68,7 @@ fn verdict(repository: &Repository, code: &str) -> Verdict {
 
 /// The beginning of a verdict.
 fn run() -> Run {
-    Run {
-        checks: Vec::new(),
-        commands: Vec::new(),
-        uncertainty: Vec::new(),
-    }
+    Run::new()
 }
 
 /// The outcome and the only blocker.
@@ -253,8 +250,10 @@ fn protected_tests_that_git_cannot_list_stop_the_verification() {
     let mut repository = repository("commands-no-base", &["cargo --version"]);
     repository.base = "0123456789012345678901234567890123456789".to_owned();
 
-    let verdict = repository
-        .request(|request| verify_commands(request, request.scratch, request.scratch, run()));
+    let verdict = repository.request(|request| {
+        let contain = contained(request);
+        verify_commands(request, request.scratch, request.scratch, &contain, run())
+    });
 
     assert_eq!(verdict.outcome, Outcome::NotRun);
     let blocker = &verdict.blockers[0];
@@ -270,8 +269,10 @@ fn a_protected_file_that_git_cannot_show_stops_the_verification() {
     let repository = repository("commands-no-object", &["cargo --version"]);
     std::fs::remove_file(repository.object("src/guard.rs").1).expect("the object");
 
-    let verdict = repository
-        .request(|request| verify_commands(request, request.scratch, request.scratch, run()));
+    let verdict = repository.request(|request| {
+        let contain = contained(request);
+        verify_commands(request, request.scratch, request.scratch, &contain, run())
+    });
 
     assert_eq!(verdict.outcome, Outcome::NotRun);
     let blocker = &verdict.blockers[0];

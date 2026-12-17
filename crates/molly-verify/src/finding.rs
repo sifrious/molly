@@ -45,13 +45,35 @@ pub(crate) fn classify(
     if let Some(error) = record["error"].as_str() {
         return Finding::Unavailable(format!("command_unavailable: {name} ({error})"));
     }
+    // Nobody knows then whether a process of the sandbox is still running.
+    if let Some(error) = record["sweep"]["error"].as_str() {
+        return Finding::Unavailable(format!("isolation_unavailable: {name} ({error})"));
+    }
+    if let Some(left) = record["sweep"]["left_running"]
+        .as_u64()
+        .filter(|left| *left > 0)
+    {
+        return Finding::Blocked(format!(
+            "process_escaped_sandbox: {name} ({} of its sandbox still running after the sweep)",
+            processes(left)
+        ));
+    }
     if record["timed_out"] == true {
         return Finding::Blocked(format!("timeout: {name}"));
     }
     if record["escaped_group"] == true {
-        return Finding::Blocked(format!(
-            "process_escaped_group: {name} (output was still held open after the group was killed)"
-        ));
+        let killed = record["sweep"]["killed_outside_group"]
+            .as_u64()
+            .unwrap_or(0);
+        let why = if killed > 0 {
+            format!(
+                "{} left the process group and had to be killed after the command",
+                processes(killed)
+            )
+        } else {
+            "output was still held open after the group was killed".to_owned()
+        };
+        return Finding::Blocked(format!("process_escaped_group: {name} ({why})"));
     }
     if record["exit_code"].as_i64() != Some(0) {
         return Finding::Blocked(failed(&name, record, expected));
@@ -60,6 +82,15 @@ pub(crate) fn classify(
         return Finding::GatePassed;
     }
     confirm(&name, stdout, expected)
+}
+
+/// "1 process" or "2 processes".
+fn processes(count: u64) -> String {
+    if count == 1 {
+        "1 process".to_owned()
+    } else {
+        format!("{count} processes")
+    }
 }
 
 /// The blocker about a command that did not exit 0, with the tests that failed.

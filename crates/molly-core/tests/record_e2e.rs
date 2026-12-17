@@ -162,7 +162,8 @@ fn an_edited_conclusion_is_caught() {
 
 /// What kind of value sits where: field names and types, without the values. An earlier version
 /// did not say which program held the lease, and which files a `PASS` confirmed. These two fields
-/// came later.
+/// came later, and so did the `isolation` of a verdict and the `sweep` after a command in the
+/// sandbox of macOS (MME-7375).
 fn shape(value: &Value) -> Value {
     match value {
         Value::Null => json!("null"),
@@ -179,6 +180,12 @@ fn shape(value: &Value) -> Value {
             let mut sorted: BTreeMap<&String, Value> =
                 map.iter().map(|(key, item)| (key, shape(item))).collect();
             sorted.remove(&"program_sha256".to_owned());
+            if map.contains_key("verifier") {
+                sorted.remove(&"isolation".to_owned());
+            }
+            if map.contains_key("stdout_sha256") {
+                sorted.remove(&"sweep".to_owned());
+            }
             if map.contains_key("protected_tests_confirmed") {
                 sorted.remove(&"files".to_owned());
             }

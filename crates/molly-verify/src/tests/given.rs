@@ -99,11 +99,7 @@ fn a_patch_goes_no_further_when_nobody_can_compare_a_protected_file() {
             ..request.clone()
         };
         let workspace = Checkout::new(&request, "workspace").expect("a workspace");
-        let mut run = Run {
-            checks: Vec::new(),
-            commands: Vec::new(),
-            uncertainty: Vec::new(),
-        };
+        let mut run = Run::new();
         // An object without a byte in it. Git would write one that is missing again.
         let object = repository.object("tests/ATest.php").1;
         std::fs::remove_file(&object).expect("the object");

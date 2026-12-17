@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::command::{Output, Scrubber, run_command};
+use crate::contain::Containment;
 use crate::listed::listed;
 use crate::manifests::Manifests;
 use crate::protected::{changed, digests, protected_files};
@@ -51,7 +52,12 @@ fn manifest(cmd: &[String]) -> Vec<String> {
 }
 
 /// Ask Cargo what the manifests of the task say. It reads them and runs nothing.
-pub(crate) fn roots(request: &Request<'_>, workspace: &Path, scrub: &Scrubber) -> Roots {
+pub(crate) fn roots(
+    request: &Request<'_>,
+    workspace: &Path,
+    scrub: &Scrubber,
+    contain: &Containment,
+) -> Roots {
     let mut roots = Roots::new();
     let repository = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     for command in &request.task.verification {
@@ -76,7 +82,7 @@ pub(crate) fn roots(request: &Request<'_>, workspace: &Path, scrub: &Scrubber) -
             cmd: question_cmd,
             ..command.clone()
         };
-        let output = run_command(workspace, request.scratch, &question, &[], scrub);
+        let output = run_command(workspace, request.scratch, &question, &[], scrub, contain);
         let value = match serde_json::from_slice::<Manifests>(&output.stdout) {
             Ok(manifests) => manifests.root(&repository, &request.task.authorized_files),
             Err(error) => Err(format!(
@@ -96,6 +102,7 @@ fn compile(
     workspace: &Path,
     command: &VerificationCommand,
     scrub: &Scrubber,
+    contain: &Containment,
 ) -> (Output, Result<Vec<String>, String>) {
     let mut first_cmd = command.clone();
     if let Some(index) = first_cmd.cmd.iter().position(|word| word == "test") {
@@ -103,12 +110,12 @@ fn compile(
     }
     match protected_files(request) {
         Err(error) => {
-            let output = run_command(workspace, request.scratch, &first_cmd, &[], scrub);
+            let output = run_command(workspace, request.scratch, &first_cmd, &[], scrub, contain);
             (output, Err(error))
         }
         Ok(files) => {
             let before = digests(workspace, &files);
-            let output = run_command(workspace, request.scratch, &first_cmd, &[], scrub);
+            let output = run_command(workspace, request.scratch, &first_cmd, &[], scrub, contain);
             let after = digests(workspace, &files);
             (output, Ok(changed(&before, &after)))
         }
@@ -116,10 +123,14 @@ fn compile(
 }
 
 /// Why the first run of a command is no list of test programs to go by: it failed, it left a
-/// process behind, or compiling changed a protected file. `None` when it is one.
+/// process behind, the sweep of its sandbox did not end, or compiling changed a protected file.
+/// `None` when it is one.
 fn no_list(first: &Output, moved: Result<Vec<String>, String>) -> Option<String> {
+    let sweep = &first.record["sweep"];
     if first.record.get("exit_code") != Some(&serde_json::json!(0))
         || first.record.get("escaped_group") == Some(&serde_json::json!(true))
+        || sweep["error"].is_string()
+        || sweep["left_running"].as_u64().is_some_and(|left| left > 0)
     {
         return Some("it has no list of test programs".to_owned());
     }
@@ -140,16 +151,19 @@ pub(crate) fn run_cargo_test(
     command: &VerificationCommand,
     roots: &Roots,
     scrub: &Scrubber,
+    contain: &Containment,
 ) -> (Output, Result<Vec<Program>, String>) {
     let started = Instant::now();
-    let run = |cmd: &VerificationCommand| run_command(workspace, request.scratch, cmd, &[], scrub);
+    let run = |cmd: &VerificationCommand| {
+        run_command(workspace, request.scratch, cmd, &[], scrub, contain)
+    };
     if command.cmd.iter().any(|word| word == "--doc") {
         return (
             run(command),
             Err("Cargo does not list doc tests".to_owned()),
         );
     }
-    let (first_output, moved) = compile(request, workspace, command, scrub);
+    let (first_output, moved) = compile(request, workspace, command, scrub, contain);
     if let Some(reason) = no_list(&first_output, moved) {
         let mut output = first_output;
         output.record["cmd"] = serde_json::json!(command.cmd);

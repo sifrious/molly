@@ -76,7 +76,8 @@ fn listing_of(
     };
     let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
     let scrub = Scrubber::new(scratch, base);
-    list_cases(base, scratch, &command, program, &files, &scrub)
+    let contain = crate::contain::Containment::none();
+    list_cases(base, scratch, &command, program, &files, &scrub, &contain)
 }
 
 /// What the answer about all files of the repository has to be.

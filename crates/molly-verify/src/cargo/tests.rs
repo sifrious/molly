@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::contain::Containment;
 use crate::ran::Ran;
 use crate::testing::{Repository, write};
 
@@ -43,7 +44,7 @@ impl Fake {
     fn roots(&self) -> Roots {
         self.0.request(|request| {
             let scrub = Scrubber::new(request.scratch, request.repo);
-            roots(request, request.repo, &scrub)
+            roots(request, request.repo, &scrub, &Containment::none())
         })
     }
 
@@ -53,7 +54,14 @@ impl Fake {
         self.0.request(|request| {
             let scrub = Scrubber::new(request.scratch, request.repo);
             let command = &request.task.verification[0];
-            run_cargo_test(request, request.repo, command, &roots, &scrub)
+            run_cargo_test(
+                request,
+                request.repo,
+                command,
+                &roots,
+                &scrub,
+                &Containment::none(),
+            )
         })
     }
 

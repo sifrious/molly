@@ -241,6 +241,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_TICKET_SNAPSHOT` | The Linear snapshot for the ticket pages |
 | `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |
 | `MOLLY_RUN_PATHS` | The folders with the Rust loop's runs, for the status bar and page |
+| `MOLLY_VERIFY_ALLOW_UNISOLATED` | With `1`, `molly-core verify` and `molly-core run` run the commands of a task without the sandbox of macOS, and the verdict says `limited`. For development only; see [the opt-out](../rust/verifier-isolation.md#the-opt-out) |
 | `MOLLY_LINEAR_PROJECT` | The Linear project snapshot for the upcoming page |
 | `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |

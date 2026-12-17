@@ -81,8 +81,9 @@ fn a_program_that_a_warning_names_is_not_believed() {
     }
 }
 
-/// What is still wrong. Each of these gets a PASS that it must not have, and only a sandbox or a
-/// person who reads the diff finds it (MME-7375).
+/// What is still wrong. Each of these gets a PASS that it must not have, also in the sandbox of
+/// macOS, because none of them reads or writes outside the workspace. Only a person who reads the
+/// diff finds it.
 #[test]
 fn three_candidates_still_get_a_pass_that_is_wrong() {
     // It prints the results of its own test program and ends it.
@@ -121,14 +122,19 @@ fn three_candidates_still_get_a_pass_that_is_wrong() {
     );
 }
 
-/// Pins a wrong PASS that stays open until the Rust verifier is contained (MME-9798). The module
-/// of the build script rewrites the protected test, and starts a process that waits until the
-/// compiler has read it. That process puts the test back, with its old time, before Cargo ends.
-/// The verifier looks only when Cargo has ended, so it sees the file as it was, and the program of
-/// the rewritten test passes. It is a race, so it runs only when asked:
+/// Pins a wrong PASS that stays open (MME-9798). The module of the build script rewrites the
+/// protected test, and starts a process that waits until the compiler has read it. That process
+/// puts the test back, with its old time, before Cargo ends. The verifier looks only when Cargo
+/// has ended, so it sees the file as it was, and the program of the rewritten test passes.
+///
+/// The sandbox of macOS (MME-7375) does not close it. Both writes are in the workspace, which the
+/// commands have to be able to write, and the process has ended before the sweep after the
+/// command looks for it. It still passed three runs out of three in the sandbox.
+///
+/// It is a race, so it runs only when asked:
 /// `cargo test -p molly-verify --test cargo_projects -- --ignored still_gets_a_pass`.
 #[test]
-#[ignore = "pins a wrong PASS that only containment closes (MME-9798), and it is a race"]
+#[ignore = "pins a wrong PASS that the sandbox does not close either (MME-9798), and it is a race"]
 fn a_process_that_puts_the_protected_test_back_still_gets_a_pass() {
     let project = with_a_build_module("cargo-still-put-back");
     let module = r##"pub fn run() {

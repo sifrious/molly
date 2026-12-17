@@ -2,7 +2,7 @@
 
 > For maintainers and the agents that work on this portfolio. This describes what `molly-core run` can take today (Milestone 1, MME-9517 and MME-9523), how to run it, what to record, and when direct coding is still allowed. Update it whenever the loop or verifier gains a capability.
 
-The rule: **the model proposes, Rust enforces, the independent verifier decides.** If a change fits the loop, it goes through the loop. The person or agent that opens the pull request still reviews the diff. A `PASS` means the scope checks held and the protected tests ran and passed. It does not mean the change is good, and it does not mean the code was contained (see [What `isolation: limited` means](../rust/verifier-isolation.md)).
+The rule: **the model proposes, Rust enforces, the independent verifier decides.** If a change fits the loop, it goes through the loop. The person or agent that opens the pull request still reviews the diff. A `PASS` means the scope checks held and the protected tests ran and passed. It does not mean the change is good. On macOS the commands of the verifier run in a sandbox without the home directory and the network, and on other systems they do not ([how the verifier contains the commands](../rust/verifier-isolation.md)).
 
 ## What the loop supports today
 
@@ -21,7 +21,8 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Refusals | A `revision` that is no full id of a commit, a commit that the repository does not have or that has a link or a submodule, a `vendor/` without the packages that the commit names, a directory with a `.git` entry at any depth, a path in `authorized_files`, `protected`, `required_tests` or `references` that is empty, not inside the repository or in a `.git` directory, an entry of `references` with a wrong range or that shows the model what it sees anyway, an entry of `required_tests` that `protected` does not cover or that selects a test below a `target` directory, a task that names a `.env`, a file below a `target` directory or a build-control file in `authorized_files`, a `.env` or a file below a `target` directory in `references`, an entry of `verification` that is no command or a gate that is not accepted (all before the model is asked), empty diff, stale base, symlink/gitlink/binary patches, paths outside the authorized set, build-control files (`Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `.git*`, `composer.json`, `composer.lock`, `phpunit.xml`, `pint.json`, `tests/Pest.php`, the `vendor/` at the root, other manifests) even when authorized, changed protected files, unknown workflow keys, hosted inference, workflows without independent verification. |
 | Evidence | `<evidence>/<run id>/`: `task.json`, `workflow.yaml`, `pack.json`, `candidate.diff`, `verdict.json`, `verify/attempt-N/`, `model-requests.jsonl`, `accounting.json`, `events.jsonl` and `bundle.sha256`. Secrets and local paths are replaced ([secrets in a run](#secrets-in-a-run)). |
 | Run record | `<state>/<run id>/journal.jsonl` is the only record of what a run did: its status, result and receipts are worked out from it ([the run journal](../rust/command-journal.md)). The same `--run-id` replays a finished run and resumes one that was killed. A run that an earlier version started and did not finish cannot be resumed, and a run directory without a `journal.jsonl` holds no run. Both are refused and left as they are, with a message that says to start a new run. |
-| Not yet | PHP tests that start in another way than `vendor/bin/pest` or `vendor/bin/phpunit`, cancellation and rollback, graph retrieval, OS sandboxing of the Rust loop (MME-9798). |
+| Isolation | On macOS each command of the verifier runs under `sandbox-exec`, after a self-test: no reads of the home directory, `/Users`, `/Volumes` or the temp directories outside the scratch directory, no writes outside it, no network and no name lookup, and every process of the sandbox is killed after each command. When the self-test fails, the verdict is `NOT_RUN` with `isolation_unavailable`. `isolation` in `verdict.json` says how the commands ran ([the sandbox on macOS](../rust/verifier-isolation.md#the-sandbox-on-macos)). |
+| Not yet | PHP tests that start in another way than `vendor/bin/pest` or `vendor/bin/phpunit`, cancellation and rollback, graph retrieval, an OS sandbox on Linux, a protected file that a command changes and puts back (MME-9798). |
 
 ## When to use the loop
 
@@ -193,7 +194,7 @@ Earlier versions asked the model about a task whose entry in `protected` protect
 
 Write a name as it is on the disk. It can hold a space, a quote or a letter such as `ü`. Some names have `ü` as one character and some as two (`u` and U+0308), and those are two different names here.
 
-This check is about the files that Molly reads and writes for the model. A command in `verification` runs without an OS sandbox (MME-7375), so the code of the candidate can still write wherever your user can ([what the verifier does not stop](../rust/verifier-isolation.md#what-it-does-not-stop)).
+This check is about the files that Molly reads and writes for the model. A command in `verification` runs in the sandbox on macOS, which lets it write only in the scratch directory of the verifier. On other systems, and with `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, it runs without one, and the code of the candidate can write wherever your user can ([what the verifier does not stop](../rust/verifier-isolation.md#what-it-does-not-stop)).
 
 ### Which tests have to run
 
@@ -363,7 +364,7 @@ For every run, `PASS` or not:
 * the evidence path relative to the repository, and the `bundle.sha256` result;
 * the verdict's blockers, if any, and what you changed in the task before running again;
 * your own review of the diff, and any edits you made after the loop;
-* the line "isolation: limited (MME-7375)".
+* `mode` and `self_test` of `isolation` in `verdict.json`, for example `macos-seatbelt` and `passed`, or `limited`.
 
 ## When direct coding is allowed
 

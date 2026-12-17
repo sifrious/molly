@@ -1,8 +1,111 @@
-# What `isolation: limited` means
+# How the verifier contains the commands of a task
 
-> For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). The open work for real OS isolation is MME-7375.
+> For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). The sandbox on macOS is MME-7375. MME-9798 and isolation on Linux are still open.
 
-Every verdict says `isolation: limited`. On every OS, the verifier runs the task's commands (for example `cargo test --offline` or `vendor/bin/pest tests/Unit`) without an OS sandbox. A `PASS` means the checks below held and the protected tests ran and passed. It does not mean that the candidate code was contained.
+The verifier runs the commands of a task, for example `cargo test --offline` or `vendor/bin/pest tests/Unit`, and these run the code of the candidate. On macOS each command runs in a sandbox that the verifier makes for each verification. In it, a command cannot read the home directory, cannot write outside the scratch directory of the verifier and has no network, and every process that it starts is killed when it ends. A self-test shows that the sandbox holds before any code of the candidate runs. When it does not, the verdict is `NOT_RUN` and nothing of the candidate runs. On other systems, and when a developer opts out, the commands run without an OS sandbox, and the verdict says `limited`.
+
+A `PASS` means that the checks below held and that the protected tests ran and passed. It does not mean that the code is safe to run. [What it does not stop](#what-it-does-not-stop) lists what stays open, in the sandbox too.
+
+## The isolation in a verdict
+
+Every `verdict.json` has an object `isolation`. This one is from a verification on macOS whose commands ran in the sandbox:
+
+```json
+"isolation": {
+  "mode": "macos-seatbelt",
+  "filesystem_read": "enforced",
+  "filesystem_write": "enforced",
+  "network": "enforced",
+  "descendants": "sandbox-membership-sweep",
+  "self_test": "passed",
+  "limits": ["sandbox-exec is an interface that Apple marks as deprecated", "…"]
+}
+```
+
+| Where, and what happened | `mode` | `filesystem_read`, `filesystem_write`, `network` | `descendants` | `self_test` | Outcome |
+| --- | --- | --- | --- | --- | --- |
+| macOS, and the commands ran | `macos-seatbelt` | `enforced` | `sandbox-membership-sweep` | `passed` | Any |
+| macOS, and the verification ended before the first command, for example with `out_of_scope` | `macos-seatbelt` | `not_applied` | `not_applied` | `not_run` | Never `PASS` |
+| macOS, and the self-test failed | `macos-seatbelt` | `not_enforced` | `not_enforced` | `failed` | `NOT_RUN` with `isolation_unavailable` |
+| Another system, or `MOLLY_VERIFY_ALLOW_UNISOLATED=1` | `limited` | `not_enforced` | `process-group-only` | `not_run` | Any |
+
+`limits` lists what the mode does not stop, and `reason` says why the commands did not run in the sandbox. The second line of `uncertainty` says the same in one sentence, which begins with `isolation: macos-seatbelt`, `isolation: unavailable` or `isolation: limited`. A verdict without `isolation` comes from a version before MME-7375, which had no sandbox.
+
+## The sandbox on macOS
+
+Each command starts as `/usr/bin/sandbox-exec -p <profile> -D <name>=<path>… -- <command>`. `sandbox-exec` applies the profile to itself and then starts the command, so the command and every process that it starts are in the sandbox. None of them can leave it: macOS refuses a second profile, refuses to start a program with the setuid bit (`sudo`, `ps`, `crontab`, `at`), and `launchctl submit` fails. The paths are parameters of the profile, so a quote or a space in a path cannot change a rule. The code is in `crates/molly-verify/src/contain/`.
+
+The verifier does not call `sandbox_init` itself between `fork` and `exec`. It has threads that read the output of the commands, and after a `fork` only calls that do not allocate are safe.
+
+### The profile
+
+The rules in the order of the profile. A later rule wins over an earlier one.
+
+| Rule | Why |
+| --- | --- |
+| Everything is allowed first. | Compilers, PHP and the shell need many services of the system. The rules below take away what matters. |
+| No reads below `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp`, `/private/var/folders`, the home directory, the temp directory of the verifier and the given repository. | Keys, tokens, settings, other repositories and the evidence of other runs are there. |
+| The metadata of each directory above a readable one stays readable, but not the list of its files. | Cargo and rustc look at each directory on the way to a file. |
+| Reads of the scratch directory, `CARGO_HOME` and `RUSTUP_HOME`. | The workspace, the target directory, the cache of the registry and the toolchain are there. |
+| No writes, except below the scratch directory, to `/dev/null` and to `/dev/fd/N`. | |
+| No writes to the scratch directory itself, below its `repository` and below its `.containment`. | After a command, the verifier runs Git in `repository`, outside the sandbox. A hook or a `core.fsmonitor` written there would run without it. `.containment` holds the canaries of the sweep. |
+| No reads, writes or `ioctl` of `/dev/tty` and `/dev/ttys*`. | With `TIOCSTI` a command could type into the terminal of the person who started Molly. |
+| No network, outbound or inbound, also not to 127.0.0.1 or to a Unix socket. | |
+| No `mach-lookup`. | No name lookup through `mDNSResponder`, so DNS cannot carry data out, and no other service of the system or of the session, such as the keychain. |
+| No POSIX or System V IPC. | Shared memory and semaphores of other processes. |
+| Signals only within the sandbox. | A command cannot stop the verifier or another program of the user. |
+| No reads of the canary that denies. | The sweep tells the processes of this sandbox from all others by it. |
+
+Cargo needs no write to `CARGO_HOME` when every crate is in its cache, and no `mach-lookup` at all. A cold cache of `xcrun` prints `warning: output of xcrun while finding MacOSX.sdk` once, because `xcodebuild` cannot write its cache, and the build goes on.
+
+### The environment
+
+The environment is cleared as before, and `HOME` and `TMPDIR` are empty directories in the scratch directory, `home` and `tmp`. `CARGO_HOME` and `RUSTUP_HOME` keep the values that the verifier has, or `~/.cargo` and `~/.rustup` when it has none, so that Cargo finds its cache and rustup finds the toolchain. Both can be read and not written: Cargo has to find every crate in its cache, and rustup cannot install a toolchain. `CARGO_TARGET_DIR` is in the scratch directory as before. The `env` of each command in the verdict says this.
+
+### The self-test
+
+Before the first command, the verifier starts a probe in the sandbox: `/bin/bash` with a short script. The probe tries to read the canary that the profile denies, to list the home directory, to write a file beside the scratch directory, and to connect to a port on 127.0.0.1 on which the verifier listens. Then it waits. The verifier checks that each attempt failed, that nothing reached the port, that no file was written, and that the sweep finds the probe as a process of the sandbox and kills it.
+
+When one of these does not hold, or `sandbox-exec` is not there, no command runs. The verdict is `NOT_RUN`, `isolation.self_test` is `failed`, and the blocker says what failed:
+
+```text
+isolation_unavailable: the self-test of the sandbox failed: the probe said "probe: read-canary read-home wrote-outside connected"; a connection reached 127.0.0.1; the probe wrote outside the scratch directory; the probe was not found as a process of the sandbox
+```
+
+When `sandbox-exec` cannot start a command later, for example because macOS refuses the profile, the command gives `NOT_RUN` with `command_unavailable`, as a missing program does.
+
+### The sweep
+
+A process can leave the process group of its command, with `setsid` or a double fork, close its output and live on after the command. In the sandbox, the verifier finds such a process by what the sandbox lets it do, and not by its group. `sandbox_check` asks macOS whether a process may read a file. Two empty files in `.containment` have names with 32 random hex digits. The profile of this verification denies reading the first one and allows reading the second one. Only a profile that knows both names can tell them apart, so a process for which macOS answers deny and allow is in this sandbox. A process that has ended and was not reaped yet is denied both, and does not count.
+
+After each command, when its process group has been killed, and again when the verification ends, the verifier sweeps:
+
+1. It lists every process on the Mac and checks the ones that it has not checked before. A process cannot join the sandbox after it started, so a round takes a fraction of a millisecond.
+2. It stops each process of the sandbox at once with `SIGSTOP`, so that it cannot start another one, and then kills it with `SIGKILL`. Before the kill it checks the process again, in case its id now belongs to another one.
+3. A round that finds nothing is not the end, because a process that starts another one and ends, again and again, can be gone between the list and the check. The sweep ends after 20 rounds in a row without a process, and one more round that checks every process again. With nothing to kill this takes about 60 ms, on a Mac with 900 processes.
+4. After 10 seconds it gives up.
+
+The record of each command says what the sweep did:
+
+```json
+"sweep": {"killed_outside_group": 1, "killed_in_group": 0, "left_running": 0}
+```
+
+| What the sweep found | Verdict |
+| --- | --- |
+| It could not list the processes. | `NOT_RUN` with `isolation_unavailable` and the name of the command |
+| A process of the sandbox still ran after 10 seconds. | `FAIL` with `process_escaped_sandbox` and the number of processes |
+| It killed a process outside the process group of the command. | `FAIL` with `process_escaped_group` and the number of processes |
+
+```text
+process_escaped_group: sh probe.sh (1 process left the process group and had to be killed after the command)
+```
+
+### The opt-out
+
+With `MOLLY_VERIFY_ALLOW_UNISOLATED=1` in the environment of `molly-core`, the commands run without the sandbox on macOS too, as on other systems. This is for development on a Mac where the sandbox does not work. The verdict says `limited`, with the reason `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, and the second part of [what it does not stop](#what-it-does-not-stop) applies. Any other value has no effect.
+
+`MOLLY_VERIFY_SANDBOX_EXEC` names another program in place of `/usr/bin/sandbox-exec`, for the tests. The self-test decides about it as about the real one. It cannot tell a program that puts only the probe in the sandbox, so a verdict whose commands ran under another program names it in `isolation.sandbox_exec`, and says so in `limits`.
 
 ## What the verifier enforces
 
@@ -18,12 +121,12 @@ Nothing runs until all of these hold:
 
 While commands run:
 
-* The environment is cleared. Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` pass through, plus `CARGO_TARGET_DIR` (a scratch directory), `CARGO_TERM_COLOR=never` and `CARGO_NET_OFFLINE=true`. A program from `vendor/bin/` gets an empty directory as its `HOME`.
+* The environment is cleared. Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` pass through, plus `CARGO_TARGET_DIR` (a scratch directory), `CARGO_TERM_COLOR=never` and `CARGO_NET_OFFLINE=true`. A program from `vendor/bin/` gets an empty directory as its `HOME`. In the sandbox, every command gets empty directories as its `HOME` and `TMPDIR` ([the environment](#the-environment)).
 * The Git commands of the verifier itself get the environment without the variables that begin with `GIT_`, so a verification in a Git hook does not reach the repository of the hook. They read no settings from outside the repository and run no hook ([what stays](../operating/molly-first.md#what-holds-for-both)). They ignore replacements made with `git replace`, so the base is the commit that you name and not another one in its place.
 * The verifier works in a repository of its own, in its scratch directory. `git fetch` copies the frozen commit there, without its history, and computes the name of every object from its bytes. So a setting in the `.git/config` of the given repository starts no program and changes no verdict, and nothing is written there. A `.git/config` that Git cannot read gives `NOT_RUN` with `workspace_unavailable`, and so does an object that is missing or that has other bytes than its name says. In a partial clone, Git could ask the remote for a missing object, and the remote can be a program. Git 2.54 does not do that here. An older version may, and nobody has tried one. The verifier needs Git 2.29 or later. An older version does not know the options, so it gives `NOT_RUN` with `workspace_unavailable` and Git's `unknown option`, whatever the candidate is.
 * A file that the base keeps in Git LFS is the pointer in the workspace, and not its content. A command that reads the content fails, and then the verdict is `FAIL` also for a right candidate. A run has the same limit when you give it a directory with pointers, so run `git lfs pull` before you copy it.
 * `molly-core verify` on a repository that another user owns gives `NOT_RUN`, with `workspace_unavailable` and Git's own message about dubious ownership. That message suggests a `safe.directory` setting. It has no effect here, because the verifier does not read your settings. Verify a copy that belongs to you.
-* Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`.
+* Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`. In the sandbox, the [sweep](#the-sweep) then kills every process that is left, also one that closed its output.
 * The verifier looks at the protected files again after each command, and after `cargo test --no-run`. A command that changed one gives `FAIL` with `protected_changed` and the command, and when compiling changed one, the test programs do not run.
 * A `cargo test` command passes when it exits 0 and every file that [has to run](#which-tests-have-to-run) was run as a whole by a test program ([tests with Cargo](#tests-with-cargo)).
 * A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every test that has to run as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
@@ -218,22 +321,37 @@ Keep these limits in mind:
 * Without `-D warnings`, `cargo clippy` exits 0 when it has warnings, unless the repository denies them. Without `--workspace` it looks at the package in the root only, and with `-p` and the name of a dependency at none of your files.
 * `vendor/bin/pint --test` exits 0 for a directory without PHP files and for a file that is no PHP. Name the PHP files that the task changes.
 * A gate sees the files as the commands before it left them, and a test can write files. Put the gates first.
-* rustfmt reads the settings in your home directory when the repository has none.
+* rustfmt reads the settings in your home directory when the repository has none. In the sandbox it cannot read them, so it uses its defaults.
 * A gate whose tool is not installed gives `FAIL`, because `cargo` itself runs and exits with an error. The output in the verdict names the missing command.
 
 ## What it does not stop
 
-The commands run as the invoking user. Code in an authorized file is compiled and run by the tests. Until MME-7375, that code can do the following:
+Code in an authorized file is compiled and run by the tests. In the sandbox on macOS, that code can still do the following:
+
+* Read the files of the system, `CARGO_HOME`, `RUSTUP_HOME` and every directory outside the areas that the profile denies, such as `/opt/homebrew` or `/Library`. A secret kept there can end in the output of a command, and redaction only knows the values of the environment.
+* See the other processes of the user: their arguments, with `sysctl` as `pgrep -f` does, and their open files and working directories, as `lsof` does, but not what is in those files. macOS gives a process the environment of no other process, also without the sandbox, but a password in the arguments of a program is readable. A rule about `process-info*` cannot stop this: macOS 27 ignores its `(target …)`, so it would also stop a process from looking at itself.
+* Use as much CPU time, memory and disk space in the scratch directory as it gets, and start as many processes as macOS lets the user have. Nothing limits them but the `timeout_s` of the command.
+* Run until the sweep after its command, also when it left the process group. Within one command, a process that it started can change the workspace and the tests while they run.
+* Change a protected file and put it back before the next look, from a process of a build script or within one test (MME-9798). Both writes are in the workspace, which the sandbox has to allow. A test in `crates/molly-verify/tests/cargo_projects/attacks.rs` still gets a wrong `PASS` with this in the sandbox, so it stays ignored. Unprotected files, new files and `target/` are not looked at.
+* Change the programs and the lists of the next `cargo test`. The list of a command is read before its programs run, but the programs of an earlier command can already write into the target directory.
+* Forge the output of its own test program, by writing the line `test … ok` for each protected test and the last line with the right numbers, and exiting 0. The verifier notices a plain `exit(0)`, other numbers, and the output of a program that does not exist. A line about a program in a warning of the compiler, for example with `#[deprecated(note = "…")]`, gives `REVIEW_REQUIRED`, also when the candidate brings a list of source files for it. The verifier cannot notice code that imitates its own program exactly.
+* Forge the report of Pest or PHPUnit in the same way. The path of the report is in the arguments of the process, and the code under test can write to it and then replace the process with `pcntl_exec`.
+* Change how Pest and PHPUnit judge a test. The code under test runs in their process, so it can define a class of PHPUnit before PHPUnit loads its own, and then every assertion passes. Look for `eval`, and for a namespace that is not one of the project, when you read the diff.
+* Change the files in the workspace while a command runs, also `vendor/` and the tests. The list of the protected tests is safe from this, because it is made before. The commands after it see the changed files.
+* Reach the evidence directory of the run, when it is outside the denied areas. Under the home directory or a temp directory the sandbox protects it.
+
+The sandbox also has limits of its own:
+
+* `sandbox-exec` and its profile language are marked as deprecated by Apple, and Apple does not document the language. A later macOS can change how a rule works. The self-test checks reads, writes, a connection to 127.0.0.1 and the sweep on each verification, but not each rule, such as `mach-lookup` or the rules about `/dev/tty`. `crates/molly-verify/tests/containment.rs` checks those on the Mac that runs the tests.
+* Tests that need what the profile takes away fail in the sandbox: a test that runs `git` in the home directory, connects to a database or a server on 127.0.0.1, or needs a program that is installed under the home directory, such as PHP from Herd. A shell finds the next program in `PATH` then, for example `/opt/homebrew/bin/php`.
+* The verifier itself runs outside the sandbox, and it reads files that the commands can write: the report of Pest or PHPUnit, the lists of source files that the compiler writes, and the list of loaded test classes. It follows links there. So a command can point such a file at a file that it cannot read itself. The verifier does not copy these files into the verdict, but a blocker about a report that it cannot read names an element or an entity of the file.
+* `PASS` and `FAIL` mean the same as without the sandbox. The sandbox takes away ways to reach the machine. It does not make a forged result less likely to pass.
+
+Without the sandbox, on other systems or with `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, the commands run as the invoking user, and the code can also:
 
 * Read and write any file the user can. That includes `~/.ssh`, keychains, other repositories and the evidence directory, before or after the verdict is written. Verdicts and evidence are only as trustworthy as the account that holds them.
 * Use the network. `CARGO_NET_OFFLINE` only stops cargo itself.
 * Start processes that leave the process group, for example with `setsid` or a double fork, and outlive the timeout. The pipe check catches the ones that keep output open, but not ones that close it.
-* Forge the output of its own test program, by writing the line `test … ok` for each protected test and the last line with the right numbers, and exiting 0. The verifier notices a plain `exit(0)`, other numbers, and the output of a program that does not exist. A line about a program in a warning of the compiler, for example with `#[deprecated(note = "…")]`, gives `REVIEW_REQUIRED`, also when the candidate brings a list of source files for it. The verifier cannot notice code that imitates its own program exactly.
-* Change a protected file and put it back before the next look, from a process of a build script or within one test (MME-9798). Unprotected files, new files and `target/` are not looked at.
-* Change the programs and the lists of the next `cargo test`. The list of a command is read before its programs run, but the programs of an earlier command can already write into the target directory.
-* Forge the report of Pest or PHPUnit in the same way. The path of the report is in the arguments of the process, and the code under test can write to it and then replace the process with `pcntl_exec`.
-* Change how Pest and PHPUnit judge a test. The code under test runs in their process, so it can define a class of PHPUnit before PHPUnit loads its own, and then every assertion passes. Look for `eval`, and for a namespace that is not one of the project, when you read the diff.
-* Change the files in the workspace while a command runs, also `vendor/` and the tests. The list of the protected tests is safe from this, because it is made before. The commands after it see the changed files.
 * Read secrets that live outside the environment, in files the user can read, and print them. Redaction only knows environment values. `molly-core run` leaves the `.env` files out of its copy of the repository, but a command can still read the original by its path.
 
 Two ways to a wrong `PASS` need no running code, so a sandbox does not stop them. Look for them when you read the diff:
@@ -243,8 +361,8 @@ Two ways to a wrong `PASS` need no running code, so a sandbox does not stop them
 
 One more way to a wrong `PASS` does not need the candidate. `vendor/` is not part of the frozen commit, so the verifier takes it from the repository that you give it, and its code runs with the tests. The verifier does not compare it with `composer.lock`. `molly-core run` does that before, for a task with a `revision`: it compares [the names, versions and references](../operating/molly-first.md#the-packages-of-a-php-project), but not the files. Give the verifier a repository whose `vendor/` comes from your own `composer install`.
 
-Linux gets the same treatment. No seccomp, namespace or container isolation is applied there either. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
+On Linux no seccomp, namespace or container isolation is applied. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
 
-## Until there is a sandbox
+## How to read a verdict
 
-Treat `PASS` as "the tests and scope checks held", not as "the code is safe to run". Run Molly only on repositories and tasks you would run `cargo test` on yourself, under an account that holds no credentials you are not willing to expose.
+On macOS, check that `isolation.mode` is `macos-seatbelt` and `isolation.self_test` is `passed`. Treat `PASS` as "the tests and the scope checks held, and the code could not reach the home directory or the network while they ran", not as "the code is safe to run". With `limited`, run Molly only on repositories and tasks you would run `cargo test` on yourself, under an account that holds no credentials you are not willing to expose.

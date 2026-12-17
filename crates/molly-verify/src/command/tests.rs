@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::Kind;
+use crate::contain::Containment;
 
 /// A workspace with a program that says how it was called. Removed at the end of a test.
 struct Place(PathBuf);
@@ -32,7 +33,14 @@ impl Place {
             kind: Kind::Test,
         };
         let scrub = Scrubber::new(&self.0, &self.workspace());
-        let output = run_command(&self.workspace(), &self.0, &command, added, &scrub);
+        let output = run_command(
+            &self.workspace(),
+            &self.0,
+            &command,
+            added,
+            &scrub,
+            &Containment::none(),
+        );
         (
             output.record,
             String::from_utf8(output.stdout).expect("a text"),
@@ -125,7 +133,14 @@ fn the_whole_output_is_given_besides_its_end() {
         kind: Kind::Test,
     };
     let scrub = Scrubber::new(&place.0, &place.workspace());
-    let output = run_command(&place.workspace(), &place.0, &command, &[], &scrub);
+    let output = run_command(
+        &place.workspace(),
+        &place.0,
+        &command,
+        &[],
+        &scrub,
+        &Containment::none(),
+    );
 
     assert_eq!(
         output.stdout,
