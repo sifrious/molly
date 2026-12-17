@@ -60,7 +60,7 @@ fn verdict(repository: &Repository, code: &str) -> Verdict {
             request,
             &request.repo.join("vendor"),
             workspace.path(),
-            &contained(request),
+            &contained(request, workspace.path()),
             run(),
         )
     })
@@ -251,7 +251,7 @@ fn protected_tests_that_git_cannot_list_stop_the_verification() {
     repository.base = "0123456789012345678901234567890123456789".to_owned();
 
     let verdict = repository.request(|request| {
-        let contain = contained(request);
+        let contain = Containment::none();
         verify_commands(request, request.scratch, request.scratch, &contain, run())
     });
 
@@ -270,7 +270,7 @@ fn a_protected_file_that_git_cannot_show_stops_the_verification() {
     std::fs::remove_file(repository.object("src/guard.rs").1).expect("the object");
 
     let verdict = repository.request(|request| {
-        let contain = contained(request);
+        let contain = Containment::none();
         verify_commands(request, request.scratch, request.scratch, &contain, run())
     });
 
@@ -329,21 +329,29 @@ mod classes;
 mod required;
 mod rust;
 
-/// The code of the candidate writes a protected file while a command runs. The tests of the
-/// command pass, and the candidate still fails, whatever became of the file.
+/// The code of the candidate tries to change a protected file while a command runs. Seatbelt
+/// denies the change on macOS. Elsewhere the digest check catches it.
 #[test]
-fn a_command_that_changes_a_protected_file_fails() {
+fn a_protected_file_cannot_change_while_a_command_runs() {
     let repository = repository("commands-protected", &[PEST]);
     for code in [
         "outcome() { :; }\nprintf x >> src/guard.rs\n",
         "outcome() { :; }\nrm src/guard.rs\n",
         "outcome() { :; }\ncp src/guard.rs g && rm src/guard.rs && ln -s ../g src/guard.rs\n",
     ] {
+        let verdict = verdict(&repository, code);
+        #[cfg(target_os = "macos")]
         assert_eq!(
-            blocker(&repository, code),
+            (verdict.outcome, verdict.blockers),
+            (Outcome::Pass, Vec::<String>::new()),
+            "{code}"
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(
+            (verdict.outcome, verdict.blockers),
             (
                 Outcome::Fail,
-                "protected_changed: vendor/bin/pest tests changed src/guard.rs".to_owned()
+                vec!["protected_changed: vendor/bin/pest tests changed src/guard.rs".to_owned()]
             ),
             "{code}"
         );
@@ -353,10 +361,10 @@ fn a_command_that_changes_a_protected_file_fails() {
     }
 }
 
-/// Each change is named once, with the command after which it was there, and every file that
-/// one command changed is named. A gate runs the code of the candidate too.
+/// A gate runs candidate code too. Seatbelt denies its protected writes on macOS. Without
+/// Seatbelt, the digest checks name each changed file and the command that changed it.
 #[test]
-fn each_change_is_named_with_the_command_that_made_it() {
+fn protected_writes_from_gates_and_tests_do_not_pass() {
     let gate = "vendor/bin/gate --test src/code.sh";
     let mut repository = repository("commands-protected-two", &[gate, PEST]);
     repository.program("vendor/bin/gate", "#!/bin/sh\n. ./src/code.sh\n");
@@ -367,6 +375,12 @@ fn each_change_is_named_with_the_command_that_made_it() {
     let verdict = verdict(&repository, code);
 
     assert_eq!(verdict.outcome, Outcome::Fail);
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        verdict.blockers,
+        [format!("command_failed: {gate} (exit 1)")]
+    );
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(
         verdict.blockers,
         [

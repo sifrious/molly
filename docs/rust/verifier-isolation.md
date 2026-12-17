@@ -1,8 +1,8 @@
 # How the verifier contains the commands of a task
 
-> For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). The sandbox on macOS is MME-7375. MME-9798 and isolation on Linux are still open.
+> For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). MME-9798 closes writes to protected files on macOS. MME-9801 adds resource ceilings there. Linux containment is still open.
 
-The verifier runs the commands of a task, for example `cargo test --offline` or `vendor/bin/pest tests/Unit`, and these run the code of the candidate. On macOS each command runs in a sandbox that the verifier makes for each verification. In it, a command cannot read the home directory, cannot write outside the scratch directory of the verifier and has no network, and every process that it starts is killed when it ends. A self-test shows that the sandbox holds before any code of the candidate runs. When it does not, the verdict is `NOT_RUN` and nothing of the candidate runs. On other systems, and when a developer opts out, the commands run without an OS sandbox, and the verdict says `limited`.
+The verifier runs the commands of a task, for example `cargo test --offline` or `vendor/bin/pest tests/Unit`, and these run the code of the candidate. On macOS each command runs in a sandbox made for that verification. The command has no network. It cannot read the home directory or Cargo credentials, write outside the verifier scratch directory, or change a protected file. Process, resident-memory, CPU, and file-size ceilings apply while it runs. The verifier kills every process left in the sandbox when the command ends. A self-test checks the sandbox before candidate code runs. A failed self-test gives `NOT_RUN`, and nothing of the candidate runs. Other systems, and the developer opt-out, have no OS sandbox. Their verdict says `limited`.
 
 A `PASS` means that the checks below held and that the protected tests ran and passed. It does not mean that the code is safe to run. [What it does not stop](#what-it-does-not-stop) lists what stays open, in the sandbox too.
 
@@ -18,7 +18,16 @@ Every `verdict.json` has an object `isolation`. This one is from a verification 
   "network": "enforced",
   "descendants": "sandbox-membership-sweep",
   "self_test": "passed",
-  "limits": ["sandbox-exec is an interface that Apple marks as deprecated", "…"]
+  "limits": {
+    "enforced": {
+      "processes": {"maximum": 256, "method": "sandbox-membership watchdog", "poll_ms": 250},
+      "memory_mb": {"maximum": 8192, "method": "resident-memory watchdog", "poll_ms": 250},
+      "cpu_seconds_per_process": {"maximum": 600, "method": "RLIMIT_CPU"},
+      "file_mb_per_process": {"maximum": 1024, "method": "RLIMIT_FSIZE"},
+      "verdict_output_tail_bytes": 4000
+    },
+    "open": ["sandbox-exec is an interface that Apple marks as deprecated", "…"]
+  }
 }
 ```
 
@@ -29,7 +38,7 @@ Every `verdict.json` has an object `isolation`. This one is from a verification 
 | macOS, and the self-test failed | `macos-seatbelt` | `not_enforced` | `not_enforced` | `failed` | `NOT_RUN` with `isolation_unavailable` |
 | Another system, or `MOLLY_VERIFY_ALLOW_UNISOLATED=1` | `limited` | `not_enforced` | `process-group-only` | `not_run` | Any |
 
-`limits` lists what the mode does not stop, and `reason` says why the commands did not run in the sandbox. The second line of `uncertainty` says the same in one sentence, which begins with `isolation: macos-seatbelt`, `isolation: unavailable` or `isolation: limited`. A verdict without `isolation` comes from a version before MME-7375, which had no sandbox.
+`limits.enforced` records the values applied to commands. `limits.open` lists what the mode does not stop. `reason` says why commands did not run in the sandbox. The second line of `uncertainty` says the same in one sentence, beginning with `isolation: macos-seatbelt`, `isolation: unavailable` or `isolation: limited`. A verdict without `isolation` comes from an older version that had no sandbox.
 
 ## The sandbox on macOS
 
@@ -46,7 +55,8 @@ The rules in the order of the profile. A later rule wins over an earlier one.
 | Everything is allowed first. | Compilers, PHP and the shell need many services of the system. The rules below take away what matters. |
 | No reads below `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp`, `/private/var/folders`, the home directory, the temp directory of the verifier and the given repository. | Keys, tokens, settings, other repositories and the evidence of other runs are there. |
 | The metadata of each directory above a readable one stays readable, but not the list of its files. | Cargo and rustc look at each directory on the way to a file. |
-| Reads of the scratch directory, `CARGO_HOME` and `RUSTUP_HOME`. | The workspace, the target directory, the cache of the registry and the toolchain are there. |
+| Reads of the scratch directory, `CARGO_HOME` and `RUSTUP_HOME`. | The workspace, the target directory, the registry cache and the toolchain are there. |
+| No reads of `CARGO_HOME/credentials` or `CARGO_HOME/credentials.toml`. | Cargo can use cached crates without receiving a registry token. Both literal paths are denied even when the files do not exist when the profile is made. |
 | No writes, except below the scratch directory, to `/dev/null` and to `/dev/fd/N`. | |
 | No writes to the scratch directory itself, below its `repository` and below its `.containment`. | After a command, the verifier runs Git in `repository`, outside the sandbox. A hook or a `core.fsmonitor` written there would run without it. `.containment` holds the canaries of the sweep. |
 | No reads, writes or `ioctl` of `/dev/tty` and `/dev/ttys*`. | With `TIOCSTI` a command could type into the terminal of the person who started Molly. |
@@ -55,12 +65,13 @@ The rules in the order of the profile. A later rule wins over an earlier one.
 | No POSIX or System V IPC. | Shared memory and semaphores of other processes. |
 | Signals only within the sandbox. | A command cannot stop the verifier or another program of the user. |
 | No reads of the canary that denies. | The sweep tells the processes of this sandbox from all others by it. |
+| No writes to each protected file or to its parent directory entries through the workspace root. Hard links and clones from a protected file are denied too. | This blocks writes, truncation, unlink and replacement, rename onto the path, rename swap, hard-link writes, clone replacement, and metadata changes. A command may still create another file inside those directories. |
 
 Cargo needs no write to `CARGO_HOME` when every crate is in its cache, and no `mach-lookup` at all. A cold cache of `xcrun` prints `warning: output of xcrun while finding MacOSX.sdk` once, because `xcodebuild` cannot write its cache, and the build goes on.
 
 ### The environment
 
-The environment is cleared as before, and `HOME` and `TMPDIR` are empty directories in the scratch directory, `home` and `tmp`. `CARGO_HOME` and `RUSTUP_HOME` keep the values that the verifier has, or `~/.cargo` and `~/.rustup` when it has none, so that Cargo finds its cache and rustup finds the toolchain. Both can be read and not written: Cargo has to find every crate in its cache, and rustup cannot install a toolchain. `CARGO_TARGET_DIR` is in the scratch directory as before. The `env` of each command in the verdict says this.
+The environment is cleared as before, and `HOME` and `TMPDIR` are empty directories in the scratch directory, `home` and `tmp`. `CARGO_HOME` and `RUSTUP_HOME` keep the values that the verifier has, or `~/.cargo` and `~/.rustup` when it has none, so Cargo finds its cache and rustup finds the toolchain. Both can be read and not written, except that the two Cargo credential files cannot be read. Other files in `CARGO_HOME`, including registry caches, Git checkouts and `bin`, remain readable. `CARGO_TARGET_DIR` is in the scratch directory. The `env` field of each command records this setup.
 
 ### The self-test
 
@@ -81,7 +92,7 @@ A process can leave the process group of its command, with `setsid` or a double 
 After each command, when its process group has been killed, and again when the verification ends, the verifier sweeps:
 
 1. It lists every process on the Mac and checks the ones that it has not checked before. A process cannot join the sandbox after it started, so a round takes a fraction of a millisecond.
-2. It stops each process of the sandbox at once with `SIGSTOP`, so that it cannot start another one, and then kills it with `SIGKILL`. Before the kill it checks the process again, in case its id now belongs to another one.
+2. It stops each process of the sandbox at once with `SIGSTOP`, so it cannot start another one. The verifier checks membership again before the kill. If the process id now belongs to a process outside the sandbox, it sends `SIGCONT` and leaves that process alone. Otherwise it sends `SIGKILL`.
 3. A round that finds nothing is not the end, because a process that starts another one and ends, again and again, can be gone between the list and the check. The sweep ends after 20 rounds in a row without a process, and one more round that checks every process again. With nothing to kill this takes about 60 ms, on a Mac with 900 processes.
 4. After 10 seconds it gives up.
 
@@ -101,11 +112,30 @@ The record of each command says what the sweep did:
 process_escaped_group: sh probe.sh (1 process left the process group and had to be killed after the command)
 ```
 
+### Resource ceilings
+
+Four environment variables configure limits for sandboxed commands. Each takes a positive base-10 integer. Zero, text and values too large to convert to bytes make isolation unavailable, so no candidate command runs.
+
+| Variable | Default | Enforcement |
+| --- | --- | --- |
+| `MOLLY_VERIFY_MAX_PROCESSES` | `256` | Every 250 ms the watchdog counts processes whose Seatbelt profile matches this verification. More than the limit kills the sandbox. |
+| `MOLLY_VERIFY_MAX_MEMORY_MB` | `8192` | At the same poll, the watchdog sums resident bytes from `PROC_PIDTASKINFO`. More than the limit kills the sandbox. |
+| `MOLLY_VERIFY_MAX_CPU_SECONDS` | `600` | `RLIMIT_CPU` applies to each process. |
+| `MOLLY_VERIFY_MAX_FILE_MB` | `1024` | `RLIMIT_FSIZE` applies to each process and file. |
+
+The process and memory watchdog uses sandbox membership instead of ancestry or process groups. A child that calls `setsid` still counts. When either watchdog ceiling is exceeded, the verifier sweeps the sandbox and records the observed process count or resident bytes. `SIGXCPU` and `SIGXFSZ`, including the exit codes a shell uses for them, identify the kernel limits. Each case gives `FAIL` with `resource_limit_exceeded`. That command record holds the limit, maximum, observed value, and unit. Ordinary command records omit sampled usage because those measurements vary between identical runs. The polling interval is in `isolation.limits`.
+
+The defaults came from clean builds and local tests on macOS 27 on Apple Silicon. A fresh parallel `cargo build --offline -p molly-core` peaked at 39 processes and about 2.9 GiB when resident bytes were summed across the process tree. Pest 4.7.8 used 29 MiB for its version command, and the containment proof runs a real benign Pest suite under the defaults. The ceilings leave room for larger Rust and PHP test suites.
+
+`RLIMIT_AS` and `RLIMIT_DATA` were not usable on this Mac. `setrlimit` returned `EINVAL` for both. They would also be a poor match for these tools. The measured Cargo build had a process with about 467 GiB of virtual address space while resident use stayed far lower. The watchdog therefore measures resident memory.
+
+These are ceilings, not quotas for a whole verification. The watchdog can miss a process that starts and ends between polls. A fast process or memory spike can exceed its ceiling for up to about 250 ms before the sweep starts. The CPU limit is per process, so work split among short-lived processes can use more CPU. The file-size limit is per process and file. A command can fill the scratch directory with many smaller files until the volume itself refuses writes. Output pipes are read by the verifier and are not part of the sandbox resident-memory sum. `stdout_tail` and `stderr_tail` remain capped at 4,000 bytes in the verdict, but the verifier reads the complete output before making those tails.
+
 ### The opt-out
 
 With `MOLLY_VERIFY_ALLOW_UNISOLATED=1` in the environment of `molly-core`, the commands run without the sandbox on macOS too, as on other systems. This is for development on a Mac where the sandbox does not work. The verdict says `limited`, with the reason `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, and the second part of [what it does not stop](#what-it-does-not-stop) applies. Any other value has no effect.
 
-`MOLLY_VERIFY_SANDBOX_EXEC` names another program in place of `/usr/bin/sandbox-exec`, for the tests. The self-test decides about it as about the real one. It cannot tell a program that puts only the probe in the sandbox, so a verdict whose commands ran under another program names it in `isolation.sandbox_exec`, and says so in `limits`.
+`MOLLY_VERIFY_SANDBOX_EXEC` names another program in place of `/usr/bin/sandbox-exec`, for the tests. The self-test decides about it as about the real one. It cannot tell a program that puts only the probe in the sandbox, so a verdict whose commands ran under another program names it in `isolation.sandbox_exec`, and says so in `limits.open`.
 
 ## What the verifier enforces
 
@@ -115,7 +145,7 @@ Nothing runs until all of these hold:
 2. The patch text has no symlink, gitlink, directory or unreadable mode line. Modes are parsed as octal, so `0120000` counts as a symlink. Binary patches are refused.
 3. `git apply --numstat -z` reports only authorized paths. "Authorized" excludes path escapes, protected paths and build-control files: `build.rs`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, `rustfmt.toml`, `clippy.toml` (also with a dot in front), anything under `.cargo/` or `.git*`, `.gitattributes`, `.gitmodules`, and other manifests. For PHP these are `composer.json`, `composer.lock`, `phpunit.xml` (also with `.dist`), `pint.json`, `tests/Pest.php` and everything in the `vendor/` at the root. Build-control files are refused even when the task authorizes them. This reads git's view of the patch, so headerless or mixed-format sections are covered. No path comes from the text of the patch, which can name another file than the one that Git changes, and a file name can hold any characters. For a file that moves, Git names only the new place here. Item 4 sees the old one.
 4. After applying, `git diff --cached --raw --no-renames -z` reports only authorized paths, each with mode 100644 or 100755. A walk of the whole tree finds no symlink and no other non-regular file, and no file that is neither in the base nor authorized. Ignored paths are included. A link that the base already has gives `NOT_RUN` with `symlink_in_base`, because the patch did not make it. The verifier does not work in a repository with links.
-5. Every protected file is byte-identical to the base.
+5. Every protected file is byte-identical to the base. On macOS the verifier then resolves each existing protected path in the scratch workspace and gives it to the Seatbelt profile. A required protected test that is missing stops before commands run. Files that did not exist at the frozen base are not added to the kernel list. Scope checks still prevent a candidate patch from adding a path covered by `protected`.
 
 `FAIL` is about the candidate. An error of Git is not, so it gives `NOT_RUN`, and the blocker begins with the name of the step, for example `workspace_unavailable`, `git_apply` or `git_add`. This happens when Git is not there, when a signal ends it, when one command takes longer than 300 seconds, and when it cannot write a file. The verdict is `FAIL` with `does_not_apply` only when Git reads the patch and says no to it.
 
@@ -127,7 +157,7 @@ While commands run:
 * A file that the base keeps in Git LFS is the pointer in the workspace, and not its content. A command that reads the content fails, and then the verdict is `FAIL` also for a right candidate. A run has the same limit when you give it a directory with pointers, so run `git lfs pull` before you copy it.
 * `molly-core verify` on a repository that another user owns gives `NOT_RUN`, with `workspace_unavailable` and Git's own message about dubious ownership. That message suggests a `safe.directory` setting. It has no effect here, because the verifier does not read your settings. Verify a copy that belongs to you.
 * Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`. In the sandbox, the [sweep](#the-sweep) then kills every process that is left, also one that closed its output.
-* The verifier looks at the protected files again after each command, and after `cargo test --no-run`. A command that changed one gives `FAIL` with `protected_changed` and the command, and when compiling changed one, the test programs do not run.
+* The verifier looks at the protected files again after each command, and after `cargo test --no-run`. A command that changed one gives `FAIL` with `protected_changed` and the command, and when compiling changed one, the test programs do not run. This check still matters without Seatbelt. On macOS it also catches a verifier bug or an operation the measured profile rules missed.
 * A `cargo test` command passes when it exits 0 and every file that [has to run](#which-tests-have-to-run) was run as a whole by a test program ([tests with Cargo](#tests-with-cargo)).
 * A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every test that has to run as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
 * Any other test command that exits 0 gets `REVIEW_REQUIRED`, because nobody can read what became of each test.
@@ -328,11 +358,11 @@ Keep these limits in mind:
 
 Code in an authorized file is compiled and run by the tests. In the sandbox on macOS, that code can still do the following:
 
-* Read the files of the system, `CARGO_HOME`, `RUSTUP_HOME` and every directory outside the areas that the profile denies, such as `/opt/homebrew` or `/Library`. A secret kept there can end in the output of a command, and redaction only knows the values of the environment.
+* Read system files, `RUSTUP_HOME`, other files in `CARGO_HOME`, and every directory outside the areas that the profile denies, such as `/opt/homebrew` or `/Library`. `CARGO_HOME/credentials` and `CARGO_HOME/credentials.toml` are denied. A secret kept in another readable path can end in command output, and redaction knows only environment values.
 * See the other processes of the user: their arguments, with `sysctl` as `pgrep -f` does, and their open files and working directories, as `lsof` does, but not what is in those files. macOS gives a process the environment of no other process, also without the sandbox, but a password in the arguments of a program is readable. A rule about `process-info*` cannot stop this: macOS 27 ignores its `(target …)`, so it would also stop a process from looking at itself.
-* Use as much CPU time, memory and disk space in the scratch directory as it gets, and start as many processes as macOS lets the user have. Nothing limits them but the `timeout_s` of the command.
-* Run until the sweep after its command, also when it left the process group. Within one command, a process that it started can change the workspace and the tests while they run.
-* Change a protected file and put it back before the next look, from a process of a build script or within one test (MME-9798). Both writes are in the workspace, which the sandbox has to allow. A test in `crates/molly-verify/tests/cargo_projects/attacks.rs` still gets a wrong `PASS` with this in the sandbox, so it stays ignored. Unprotected files, new files and `target/` are not looked at.
+* Exceed the process or resident-memory ceiling briefly between watchdog polls. The other gaps in the resource controls are listed in [Resource ceilings](#resource-ceilings).
+* Run until the sweep after its command when it stays below the ceilings, also when it left the process group. A descendant may change unprotected files in the workspace while tests run.
+* Change unprotected files, new files and `target/`. The MME-9798 profile rules close the put-back attack against protected files on macOS. Direct writes, truncation, unlink and recreate, replacement rename, parent rename and symlink swap, hard-link writes, clone replacement, timestamp, mode, flags, xattr, and `renamex_np(RENAME_SWAP)` were denied in probes on macOS 27. Reopening a read-only descriptor through `/dev/fd` already failed before the new rules. `exchangedata` returned `ENOTSUP` outside the sandbox on the measured APFS volume, so that operation could not be tested there.
 * Change the programs and the lists of the next `cargo test`. The list of a command is read before its programs run, but the programs of an earlier command can already write into the target directory.
 * Forge the output of its own test program, by writing the line `test … ok` for each protected test and the last line with the right numbers, and exiting 0. The verifier notices a plain `exit(0)`, other numbers, and the output of a program that does not exist. A line about a program in a warning of the compiler, for example with `#[deprecated(note = "…")]`, gives `REVIEW_REQUIRED`, also when the candidate brings a list of source files for it. The verifier cannot notice code that imitates its own program exactly.
 * Forge the report of Pest or PHPUnit in the same way. The path of the report is in the arguments of the process, and the code under test can write to it and then replace the process with `pcntl_exec`.
@@ -365,4 +395,4 @@ On Linux no seccomp, namespace or container isolation is applied. Any Linux-spec
 
 ## How to read a verdict
 
-On macOS, check that `isolation.mode` is `macos-seatbelt` and `isolation.self_test` is `passed`. Treat `PASS` as "the tests and the scope checks held, and the code could not reach the home directory or the network while they ran", not as "the code is safe to run". With `limited`, run Molly only on repositories and tasks you would run `cargo test` on yourself, under an account that holds no credentials you are not willing to expose.
+On macOS, check that `isolation.mode` is `macos-seatbelt`, `isolation.self_test` is `passed`, and `isolation.limits.enforced` has the values you expected. Treat `PASS` as "the tests and scope checks held, protected files could not be changed, and the code stayed below the recorded ceilings without reaching the home directory or network." It does not mean the code is safe. With `limited`, run Molly only on repositories and tasks you would run yourself, under an account that holds no credentials you are not willing to expose.

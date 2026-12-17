@@ -183,8 +183,15 @@ impl Drop for Repository {
 
 /// The containment of a verification in the scratch directory of `request`: on macOS the
 /// sandbox, which has to pass its self-test.
-pub(crate) fn contained(request: &Request<'_>) -> Containment {
-    Containment::start(request.scratch, request.repo).expect("the sandbox passes its self-test")
+pub(crate) fn contained(request: &Request<'_>, workspace: &Path) -> Containment {
+    let protected = crate::protected::protected_files(request)
+        .expect("the protected files")
+        .into_iter()
+        .map(|file| workspace.join(file))
+        .filter(|file| file.exists())
+        .collect::<Vec<_>>();
+    Containment::start(request.scratch, request.repo, workspace, &protected)
+        .expect("the sandbox passes its self-test")
 }
 
 pub(crate) fn write(path: &Path, text: &str) {

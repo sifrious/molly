@@ -5,6 +5,10 @@ namespace Sifrious\Molly\Execution;
 /** The container for one command of the sandbox: what it is called, what it sees and what it may do. */
 final class Container
 {
+    private const MEMORY_LIMIT = '768m';
+
+    private const PIDS_LIMIT = '128';
+
     private const ENV_ALLOWLIST = ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM'];
 
     /** Docker's client copies the proxies of its own settings into every container unless the command names them, so the command names each of them, in upper case and in lower case, with an empty value. */
@@ -46,6 +50,7 @@ final class Container
 
         $command = [
             'docker', 'run', '--rm', '--init', '--pull', 'never', '--name', self::name($policy['evidence']),
+            '--pids-limit', self::PIDS_LIMIT, '--memory', self::MEMORY_LIMIT, '--memory-swap', self::MEMORY_LIMIT,
             '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
             '--user', "$uid:$gid", '--workdir', $policy['workspace'],
             ...self::pairs('--env', array_map(fn ($name, $value) => "$name=$value", array_keys($env), array_values($env))),

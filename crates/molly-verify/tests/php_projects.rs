@@ -290,7 +290,7 @@ const PEST: (&str, Kind) = ("vendor/bin/pest tests/Unit", Kind::Test);
 const PEST_CLASS: (&str, Kind) = ("vendor/bin/pest tests/Unit/CalcTest.php", Kind::Test);
 const PHPUNIT_CLASS: (&str, Kind) = ("vendor/bin/phpunit tests/Unit/CalcTest.php", Kind::Test);
 
-/// A pass, and on macOS one from commands that ran in the sandbox (MME-7375).
+/// A pass, and on macOS one from commands that ran in the hardened sandbox (MME-9798, MME-9801).
 fn confirmed(verdict: &Verdict) -> &serde_json::Value {
     assert_eq!(verdict.outcome, Outcome::Pass, "{:?}", verdict.blockers);
     if cfg!(target_os = "macos") {

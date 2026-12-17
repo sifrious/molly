@@ -1,11 +1,11 @@
-//! What keeps the commands of a verification in (MME-7375). On macOS each command starts under
+//! What keeps the commands of a verification in (MME-9798 and MME-9801). On macOS each command starts under
 //! `sandbox-exec` with a profile of its own verification, after a self-test has shown that the
 //! profile holds. Elsewhere, and when a developer opts out, the commands run as before: with a
 //! cleared environment, in a process group of their own, and with nothing else around them.
 //! `docs/rust/verifier-isolation.md` says what each way stops and what it does not.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{Value, json};
@@ -23,6 +23,17 @@ pub const ALLOW_UNISOLATED: &str = "MOLLY_VERIFY_ALLOW_UNISOLATED";
 /// verdict whose commands ran under it names it.
 pub const SANDBOX_EXEC: &str = "MOLLY_VERIFY_SANDBOX_EXEC";
 
+pub const MAX_PROCESSES: &str = "MOLLY_VERIFY_MAX_PROCESSES";
+pub const MAX_MEMORY_MB: &str = "MOLLY_VERIFY_MAX_MEMORY_MB";
+pub const MAX_CPU_SECONDS: &str = "MOLLY_VERIFY_MAX_CPU_SECONDS";
+pub const MAX_FILE_MB: &str = "MOLLY_VERIFY_MAX_FILE_MB";
+
+const DEFAULT_MAX_PROCESSES: u64 = 256;
+const DEFAULT_MAX_MEMORY_MB: u64 = 8 * 1024;
+const DEFAULT_MAX_CPU_SECONDS: u64 = 600;
+const DEFAULT_MAX_FILE_MB: u64 = 1024;
+pub(crate) const RESOURCE_POLL_MS: u64 = 250;
+
 /// Why the commands run without a sandbox.
 const OPTED_OUT: &str = "MOLLY_VERIFY_ALLOW_UNISOLATED=1";
 const NO_SANDBOX: &str = "the verifier has no OS sandbox on this OS";
@@ -33,7 +44,7 @@ pub(crate) enum Containment {
     Limited(&'static str),
     /// Under `sandbox-exec`, with a profile that passed its self-test.
     #[cfg(target_os = "macos")]
-    Seatbelt(seatbelt::Seatbelt),
+    Seatbelt(Box<seatbelt::Seatbelt>),
 }
 
 /// What the sweep after a command found: the processes of the sandbox that it killed, and those
@@ -48,6 +59,71 @@ pub(crate) struct Swept {
     pub left: usize,
     /// Why the processes could not be listed.
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ResourceLimits {
+    pub processes: u64,
+    pub memory_bytes: u64,
+    pub cpu_seconds: u64,
+    pub file_bytes: u64,
+}
+
+impl Default for ResourceLimits {
+    fn default() -> Self {
+        Self {
+            processes: DEFAULT_MAX_PROCESSES,
+            memory_bytes: DEFAULT_MAX_MEMORY_MB * 1024 * 1024,
+            cpu_seconds: DEFAULT_MAX_CPU_SECONDS,
+            file_bytes: DEFAULT_MAX_FILE_MB * 1024 * 1024,
+        }
+    }
+}
+
+impl ResourceLimits {
+    fn from_environment() -> Result<Self, String> {
+        let positive = |name: &str, default: u64| -> Result<u64, String> {
+            let Some(value) = std::env::var_os(name) else {
+                return Ok(default);
+            };
+            let shown = value.to_string_lossy();
+            shown
+                .parse::<u64>()
+                .ok()
+                .filter(|number| *number > 0)
+                .ok_or_else(|| format!("{name} must be a positive integer, got {shown:?}"))
+        };
+        let megabytes = |name: &str, default: u64| {
+            positive(name, default)?
+                .checked_mul(1024 * 1024)
+                .ok_or_else(|| format!("{name} is too large to express as a number of bytes"))
+        };
+        Ok(Self {
+            processes: positive(MAX_PROCESSES, DEFAULT_MAX_PROCESSES)?,
+            memory_bytes: megabytes(MAX_MEMORY_MB, DEFAULT_MAX_MEMORY_MB)?,
+            cpu_seconds: positive(MAX_CPU_SECONDS, DEFAULT_MAX_CPU_SECONDS)?,
+            file_bytes: megabytes(MAX_FILE_MB, DEFAULT_MAX_FILE_MB)?,
+        })
+    }
+
+    fn to_json(self) -> Value {
+        json!({
+            "enforced": {
+                "processes": {"maximum": self.processes, "method": "sandbox-membership watchdog", "poll_ms": RESOURCE_POLL_MS},
+                "memory_mb": {"maximum": self.memory_bytes / (1024 * 1024), "method": "resident-memory watchdog", "poll_ms": RESOURCE_POLL_MS},
+                "cpu_seconds_per_process": {"maximum": self.cpu_seconds, "method": "RLIMIT_CPU"},
+                "file_mb_per_process": {"maximum": self.file_bytes / (1024 * 1024), "method": "RLIMIT_FSIZE"},
+                "verdict_output_tail_bytes": 4000,
+            },
+            "open": SEATBELT_LIMITS,
+        })
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ResourceUsage {
+    pub processes: u64,
+    pub memory_bytes: u64,
 }
 
 impl Swept {
@@ -69,7 +145,12 @@ impl Containment {
     /// The containment for the commands of a verification in `scratch`, about a candidate for the
     /// repository `given`. On macOS this is a Seatbelt profile, and an error when its self-test
     /// fails. No command may run then.
-    pub(crate) fn start(scratch: &Path, given: &Path) -> Result<Self, String> {
+    pub(crate) fn start(
+        scratch: &Path,
+        given: &Path,
+        workspace: &Path,
+        protected: &[PathBuf],
+    ) -> Result<Self, String> {
         if opted_out() {
             return Ok(Self::Limited(OPTED_OUT));
         }
@@ -77,11 +158,14 @@ impl Containment {
         {
             let program = std::env::var_os(SANDBOX_EXEC)
                 .map_or_else(|| seatbelt::SANDBOX_EXEC.into(), std::path::PathBuf::from);
-            seatbelt::Seatbelt::start(&program, scratch, given).map(Self::Seatbelt)
+            let limits = ResourceLimits::from_environment()?;
+            seatbelt::Seatbelt::start(&program, scratch, given, workspace, protected, limits)
+                .map(Box::new)
+                .map(Self::Seatbelt)
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (scratch, given);
+            let _ = (scratch, given, workspace, protected);
             Ok(Self::Limited(NO_SANDBOX))
         }
     }
@@ -98,6 +182,40 @@ impl Containment {
             Self::Limited(_) => Command::new(program),
             #[cfg(target_os = "macos")]
             Self::Seatbelt(seatbelt) => seatbelt.command(program),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn apply_resource_limits(&self, command: &mut Command) {
+        if let Self::Seatbelt(seatbelt) = self {
+            seatbelt.apply_resource_limits(command);
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn apply_resource_limits(&self, _command: &mut Command) {}
+
+    pub(crate) fn resource_usage(&self) -> Option<Result<ResourceUsage, String>> {
+        match self {
+            Self::Limited(_) => None,
+            #[cfg(target_os = "macos")]
+            Self::Seatbelt(seatbelt) => Some(seatbelt.resource_usage()),
+        }
+    }
+
+    pub(crate) fn limits(&self) -> Option<ResourceLimits> {
+        match self {
+            Self::Limited(_) => None,
+            #[cfg(target_os = "macos")]
+            Self::Seatbelt(seatbelt) => Some(seatbelt.limits()),
+        }
+    }
+
+    pub(crate) fn stop(&self) -> Option<Swept> {
+        match self {
+            Self::Limited(_) => None,
+            #[cfg(target_os = "macos")]
+            Self::Seatbelt(seatbelt) => Some(seatbelt.sweep(None)),
         }
     }
 
@@ -129,7 +247,9 @@ impl Containment {
         match self {
             Self::Limited(reason) => Isolation::Limited(reason),
             #[cfg(target_os = "macos")]
-            Self::Seatbelt(seatbelt) => Isolation::Contained(seatbelt.other_program()),
+            Self::Seatbelt(seatbelt) => {
+                Isolation::Contained(seatbelt.other_program(), seatbelt.limits())
+            }
         }
     }
 }
@@ -145,7 +265,7 @@ pub(crate) enum Isolation {
     Waiting,
     /// Every command ran in the sandbox, which passed its self-test first. The text is the program
     /// that applied it, when that is not `/usr/bin/sandbox-exec`.
-    Contained(Option<String>),
+    Contained(Option<String>, ResourceLimits),
     /// The commands run without a sandbox. The text says why.
     Limited(&'static str),
     /// The sandbox was needed and failed its self-test, so no command ran. The text says why.
@@ -153,17 +273,17 @@ pub(crate) enum Isolation {
 }
 
 /// Printed in every verdict whose commands run without a sandbox.
-pub const ISOLATION: &str = "isolation: limited (MME-7375). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop.";
+pub const ISOLATION: &str = "isolation: limited (MME-9798, MME-9801). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop.";
 
 /// Printed in every verdict on macOS whose commands run in the sandbox.
-pub const ISOLATION_CONTAINED: &str = "isolation: macos-seatbelt (MME-7375). Commands run under sandbox-exec: no network, no reads of the home directory, /Users, /Volumes, the given repository or the temp directories outside the scratch directory of the verifier, no writes outside it, and every process of the sandbox is killed after each command; see docs/rust/verifier-isolation.md for what stays open.";
+pub const ISOLATION_CONTAINED: &str = "isolation: macos-seatbelt (MME-9798, MME-9801). Commands run under sandbox-exec: no network, no reads of the home directory, Cargo credentials, /Users, /Volumes, the given repository or temp directories outside the verifier scratch directory, no writes outside it or to protected files and their parent entries, resource ceilings, and a sandbox-membership sweep after each command; see docs/rust/verifier-isolation.md for what stays open.";
 
 /// Printed in a verdict that ended before a command ran, on a Mac where commands run in the
 /// sandbox.
-const ISOLATION_WAITING: &str = "isolation: macos-seatbelt (MME-7375). The verification ended before any command ran, so nothing ran in the sandbox; see docs/rust/verifier-isolation.md.";
+const ISOLATION_WAITING: &str = "isolation: macos-seatbelt (MME-9798, MME-9801). The verification ended before any command ran, so nothing ran in the sandbox; see docs/rust/verifier-isolation.md.";
 
 /// Printed in a verdict whose sandbox failed its self-test.
-const ISOLATION_UNAVAILABLE: &str = "isolation: unavailable (MME-7375). The sandbox did not pass its self-test, so no command ran; see docs/rust/verifier-isolation.md.";
+const ISOLATION_UNAVAILABLE: &str = "isolation: unavailable (MME-9798, MME-9801). The sandbox or its resource settings were unavailable, so no command ran; see docs/rust/verifier-isolation.md.";
 
 const SEPARATION: &str = "Evidence separation is by process and directory, not enforced by the OS.";
 const SEPARATION_CONTAINED: &str = "Evidence separation is enforced by the sandbox only where the evidence is in an area that it does not let the commands read or write, such as the home directory or a temp directory.";
@@ -171,10 +291,10 @@ const SEPARATION_CONTAINED: &str = "Evidence separation is enforced by the sandb
 /// What stays open in the sandbox. The documentation has the details.
 const SEATBELT_LIMITS: [&str; 6] = [
     "sandbox-exec is an interface that Apple marks as deprecated",
-    "reads of system paths, of CARGO_HOME and RUSTUP_HOME, and of directories outside the denied areas stay allowed",
-    "no limit on CPU time, memory, disk space or the number of processes",
-    "a process can run until the sweep after its command",
-    "a command can change a protected file and put it back before it ends (MME-9798)",
+    "reads of system paths, CARGO_HOME except its credentials files, RUSTUP_HOME, and directories outside the denied areas stay allowed",
+    "process information remains visible",
+    "the process and memory watchdog polls every 250 ms, so a fast spike can briefly exceed a ceiling",
+    "RLIMIT_CPU is per process and RLIMIT_FSIZE is per process and file, not a total scratch-directory quota",
     "forged test output is caught only by the checks of the verifier",
 ];
 
@@ -203,7 +323,7 @@ impl Isolation {
     pub(crate) fn to_json(&self) -> Value {
         let (mode, controls, descendants, self_test) = match self {
             Self::Waiting => ("macos-seatbelt", "not_applied", "not_applied", "not_run"),
-            Self::Contained(_) => (
+            Self::Contained(_, _) => (
                 "macos-seatbelt",
                 "enforced",
                 "sandbox-membership-sweep",
@@ -213,11 +333,14 @@ impl Isolation {
             Self::Unavailable(_) => ("macos-seatbelt", "not_enforced", "not_enforced", "failed"),
         };
         let mut limits = match self {
-            Self::Limited(_) => LIMITED_LIMITS.to_vec(),
-            _ => SEATBELT_LIMITS.to_vec(),
+            Self::Contained(_, limits) => limits.to_json(),
+            Self::Limited(_) => json!({"enforced": {}, "open": LIMITED_LIMITS}),
+            _ => json!({"enforced": {}, "open": SEATBELT_LIMITS}),
         };
-        if let Self::Contained(Some(_)) = self {
-            limits.push(OTHER_PROGRAM);
+        if let Self::Contained(Some(_), _) = self {
+            if let Some(open) = limits["open"].as_array_mut() {
+                open.push(json!(OTHER_PROGRAM));
+            }
         }
         let mut value = json!({
             "mode": mode,
@@ -232,8 +355,8 @@ impl Isolation {
             Self::Waiting => value["reason"] = json!("no command ran"),
             Self::Limited(reason) => value["reason"] = json!(reason),
             Self::Unavailable(reason) => value["reason"] = json!(reason),
-            Self::Contained(Some(program)) => value["sandbox_exec"] = json!(program),
-            Self::Contained(None) => {}
+            Self::Contained(Some(program), _) => value["sandbox_exec"] = json!(program),
+            Self::Contained(None, _) => {}
         }
         value
     }
@@ -242,7 +365,7 @@ impl Isolation {
     pub(crate) fn uncertainty(&self) -> [&'static str; 2] {
         match self {
             Self::Waiting => [SEPARATION, ISOLATION_WAITING],
-            Self::Contained(_) => [SEPARATION_CONTAINED, ISOLATION_CONTAINED],
+            Self::Contained(_, _) => [SEPARATION_CONTAINED, ISOLATION_CONTAINED],
             Self::Limited(_) => [SEPARATION, ISOLATION],
             Self::Unavailable(_) => [SEPARATION, ISOLATION_UNAVAILABLE],
         }

@@ -49,6 +49,7 @@ it('builds the whole docker run command for a policy', function () {
 
     expect($run['command'])->toBe([
         'docker', 'run', '--rm', '--init', '--pull', 'never', '--name', Container::name('/work/shop/storage/molly/7/pest-a1'),
+        '--pids-limit', '128', '--memory', '768m', '--memory-swap', '768m',
         '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
         '--user', '501:20', '--workdir', '/work/shop',
         '--env', 'HTTP_PROXY=', '--env', 'HTTPS_PROXY=', '--env', 'FTP_PROXY=', '--env', 'ALL_PROXY=', '--env', 'NO_PROXY=',

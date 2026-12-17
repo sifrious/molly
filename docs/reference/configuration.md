@@ -31,7 +31,7 @@ Restart queue workers after configuration changes.
 | `molly.max_files` | `8` | Writable files per task. The protected test is not counted. |
 | `molly.max_file_bytes` | `65536` | Largest selected file or replacement. |
 | `molly.sandbox.allow_unsafe` | `false` | Run without Landlock isolation. Environment: `MOLLY_SANDBOX_ALLOW_UNSAFE`. See [macOS and the sandbox](../getting-started.md#macos-and-the-sandbox). |
-| `molly.sandbox.container` | `null` | The Docker image in which the writer and Pest run, with Landlock inside. Empty means no container. It wins over `allow_unsafe`. Molly never pulls or builds it. Environment: `MOLLY_SANDBOX_CONTAINER`. See [macOS and the sandbox](../getting-started.md#a-linux-container). |
+| `molly.sandbox.container` | `null` | The Docker image in which the writer and Pest run, with Landlock inside. Each container has a limit of 128 processes and 768 MiB of memory, with no extra swap allowance. Empty means no container. It wins over `allow_unsafe`. Molly never pulls or builds it. Environment: `MOLLY_SANDBOX_CONTAINER`. See [macOS and the sandbox](../getting-started.md#a-linux-container). |
 | `molly.ui.enabled` | `false` | Enable the local web interface. Environment: `MOLLY_UI_ENABLED`. |
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
 | `molly.runs.paths` | `.molly/runs` under the base path | The folders where `molly-core run --state` keeps its runs, separated by commas. A path may start with `~` and contain `*`. The status bar and `/molly/status` read them. Environment: `MOLLY_RUN_PATHS`. |
@@ -242,6 +242,10 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |
 | `MOLLY_RUN_PATHS` | The folders with the Rust loop's runs, for the status bar and page |
 | `MOLLY_VERIFY_ALLOW_UNISOLATED` | With `1`, `molly-core verify` and `molly-core run` run the commands of a task without the sandbox of macOS, and the verdict says `limited`. For development only; see [the opt-out](../rust/verifier-isolation.md#the-opt-out) |
+| `MOLLY_VERIFY_MAX_PROCESSES` | Maximum processes in one macOS verifier sandbox. Default `256`. A positive integer; invalid values stop verification before a command runs. |
+| `MOLLY_VERIFY_MAX_MEMORY_MB` | Maximum aggregate resident memory in MiB for one macOS verifier sandbox. Default `8192`. The watchdog polls every 250 ms. |
+| `MOLLY_VERIFY_MAX_CPU_SECONDS` | `RLIMIT_CPU` seconds for each process in a macOS verifier sandbox. Default `600`. |
+| `MOLLY_VERIFY_MAX_FILE_MB` | `RLIMIT_FSIZE` in MiB for each process and file in a macOS verifier sandbox. Default `1024`. |
 | `MOLLY_LINEAR_PROJECT` | The Linear project snapshot for the upcoming page |
 | `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |
@@ -258,7 +262,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_HOME` | Where global settings, conversations, the graph cache, local model records, and the decisions from the Needs you inbox live. Defaults to `~/.molly`. |
 | `APP_ENV`, `QUEUE_CONNECTION` | The application's environment and queue |
 
-Timeouts, size limits, the memory headroom, the attempt limit, parallel checks, and the route prefix are set in the published PHP files, not through environment variables.
+PHP task timeouts, PHP file-size limits, the model memory headroom, the attempt limit, parallel checks, and the route prefix are set in the published PHP files, not through environment variables. The four `MOLLY_VERIFY_MAX_*` variables apply only to commands run by the Rust verifier on macOS.
 
 ## Next
 

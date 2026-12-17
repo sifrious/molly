@@ -1,7 +1,7 @@
 {"seq":0,"epoch":1,"at_ms":1797131108133,"event":"lease.acquired","data":{"lease_id":"lease:lost-repair-on-a-new-base:1","epoch":1,"holder":{"pid":60738,"node":"local"},"ttl_ms":30000}}
 {"seq":1,"epoch":1,"at_ms":1797131108138,"event":"run.started","data":{"run_id":"lost-repair-on-a-new-base","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165"}}
 {"seq":2,"epoch":1,"at_ms":1797131108229,"event":"base.frozen","data":{"base":"0fc00fe03a83f2a930720ae10f2796a405737b5f"}}
-{"seq":3,"epoch":1,"at_ms":1797131108276,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":3,"epoch":1,"at_ms":1797131108276,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}}
 {"seq":4,"epoch":1,"at_ms":1797131108276,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":5,"epoch":1,"at_ms":1797131108276,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
 {"seq":6,"epoch":1,"at_ms":1797131108276,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":1,"keep_alive":-1}}
@@ -13,7 +13,7 @@
 {"seq":12,"epoch":1,"at_ms":1797131109204,"event":"model.requested","data":{"attempt":2,"key":"d6c686c61cdf712d65f0542da42d216b094e29abae6e314d09308a3f227b269a"}}
 {"seq":13,"epoch":2,"at_ms":1797131109238,"event":"lease.recovered","data":{"lease":{"lease_id":"lease:lost-repair-on-a-new-base:2","epoch":2,"holder":{"pid":61113,"node":"local"},"ttl_ms":30000},"previous_epoch":1,"previous_holder":{"pid":60738,"node":"local"},"expired_at_ms":1797131107122,"attempt":"attempt:lost-repair-on-a-new-base:1"}}
 {"seq":14,"epoch":2,"at_ms":1797131109324,"event":"base.frozen","data":{"base":"fd1ba72c8c46078fd2eb40205e399b26b57d86a4"}}
-{"seq":15,"epoch":2,"at_ms":1797131109367,"event":"workspace.acquired","data":{"candidate":"candidate-e2","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":15,"epoch":2,"at_ms":1797131109367,"event":"workspace.acquired","data":{"candidate":"candidate-e2","isolation":"separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}}
 {"seq":16,"epoch":2,"at_ms":1797131109367,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":17,"epoch":2,"at_ms":1797131109367,"event":"model.receipt_reused","data":{"attempt":1,"key":"484085adf2edfa593f8a8a7d03c55a129f47d49fdbee29bc12358c5a0fae9623"}}
 {"seq":18,"epoch":2,"at_ms":1797131109367,"event":"model.request_interrupted","data":{"attempt":2,"key":"d6c686c61cdf712d65f0542da42d216b094e29abae6e314d09308a3f227b269a","epoch":1}}

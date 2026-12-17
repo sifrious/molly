@@ -159,7 +159,9 @@ MOLLY_SANDBOX_CONTAINER=molly-verifier
 
 Then run `php artisan config:clear` and `php artisan molly:doctor`. Doctor starts one trial container and reports `sandbox_container`. Molly never pulls or builds the image itself, and it never runs Pest without isolation in place of the container: when Docker is stopped, the image is missing, or the image does not fit the application, the run is refused before it is saved. [Troubleshooting](troubleshooting.md#sandbox-in-a-container) lists the codes.
 
-The container has no network, a read-only file system, no capabilities, and your user and group IDs. It sees the workspace, the project that holds `vendor/`, and the run's evidence directory under `storage/molly` at the same paths as your Mac; it writes only the evidence directory and the files the task may change. Docker has to share those folders with its virtual machine:
+The container has no network, a read-only file system, no capabilities, and your user and group IDs. Docker limits each writer or Pest container to 128 processes and 768 MiB of memory. The swap limit is also 768 MiB, so swap cannot extend the memory allowance. These limits stop code under test from filling Docker's virtual machine with processes or memory. They leave room above Molly's measured 672.2 MiB peak for its Laravel test suite.
+
+The container sees the workspace, the project that holds `vendor/`, and the run's evidence directory under `storage/molly` at the same paths as your Mac; it writes only the evidence directory and the files the task may change. Docker has to share those folders with its virtual machine:
 
 - Colima shares your home folder, and not the temporary folder of macOS (`/var/folders`). Keep the application and the workspace below your home folder. This was measured with Colima 0.10.3 (Docker Engine 29.5.2) and a local image.
 - Docker Desktop was not measured. Check that its file sharing settings list the folders of the application and the workspace.

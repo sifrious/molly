@@ -22,8 +22,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::Swept;
-use super::darwin::{self, SIGKILL, SIGSTOP};
+use super::darwin::{self, SIGCONT, SIGKILL, SIGSTOP};
+use super::{ResourceLimits, ResourceUsage, Swept};
 
 /// Where macOS keeps the program.
 pub(crate) const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -65,6 +65,7 @@ pub(crate) struct Seatbelt {
     tmp: PathBuf,
     cargo_home: Option<PathBuf>,
     rustup_home: Option<PathBuf>,
+    limits: ResourceLimits,
 }
 
 /// The paths that the profile names.
@@ -76,6 +77,7 @@ struct Places {
     home: Option<PathBuf>,
     cargo_home: Option<PathBuf>,
     rustup_home: Option<PathBuf>,
+    credentials: Vec<PathBuf>,
 }
 
 impl Places {
@@ -91,6 +93,9 @@ impl Places {
         };
         let cargo_home = tool_home("CARGO_HOME", ".cargo");
         let rustup_home = tool_home("RUSTUP_HOME", ".rustup");
+        let credentials = cargo_home.as_ref().map_or_else(Vec::new, |home| {
+            vec![home.join("credentials"), home.join("credentials.toml")]
+        });
 
         let mut denied: Vec<PathBuf> = DENIED.iter().map(PathBuf::from).collect();
         denied.extend(home.clone());
@@ -122,6 +127,7 @@ impl Places {
             home,
             cargo_home,
             rustup_home,
+            credentials,
         })
     }
 }
@@ -137,7 +143,14 @@ fn real(path: &Path) -> Option<PathBuf> {
 ///
 /// There is no rule about `process-info*`: macOS 27 ignores `(target …)` for it, so such a rule
 /// either holds for no process or for every process, the own ones too.
-fn profile(denied: usize, readable: usize, above: usize) -> String {
+fn profile(
+    denied: usize,
+    readable: usize,
+    above: usize,
+    credentials: usize,
+    protected: usize,
+    parents: usize,
+) -> String {
     let list = |filter: &str, name: &str, count: usize| -> String {
         (0..count)
             .map(|number| format!(" ({filter} (param \"{name}_{number}\"))"))
@@ -163,6 +176,12 @@ fn profile(denied: usize, readable: usize, above: usize) -> String {
             list("subpath", "READABLE", readable)
         ));
     }
+    if credentials > 0 {
+        text.push_str(&format!(
+            "(deny file-read*{})\n",
+            list("literal", "CREDENTIAL", credentials)
+        ));
+    }
     text.push_str(concat!(
         "(deny file-write*)\n",
         "(allow file-write* (subpath (param \"SCRATCH\")) (literal \"/dev/null\") (regex #\"^/dev/fd/[0-9]+$\"))\n",
@@ -175,6 +194,20 @@ fn profile(denied: usize, readable: usize, above: usize) -> String {
         "(allow signal (target same-sandbox))\n",
         "(deny file-read* (literal (param \"CANARY\")))\n",
     ));
+    if protected + parents > 0 {
+        text.push_str(&format!(
+            "(deny file-write*{}{})\n",
+            list("literal", "PROTECTED", protected),
+            list("literal", "PROTECTED_PARENT", parents)
+        ));
+    }
+    if protected > 0 {
+        text.push_str(&format!(
+            "(deny file-link{})\n(deny file-clone{})\n",
+            list("literal", "PROTECTED", protected),
+            list("literal", "PROTECTED", protected)
+        ));
+    }
     text
 }
 
@@ -202,11 +235,44 @@ read -r _ || true
 
 impl Seatbelt {
     /// Write the canaries into `scratch`, make the profile, and run the self-test.
-    pub(crate) fn start(program: &Path, scratch: &Path, given: &Path) -> Result<Self, String> {
+    pub(crate) fn start(
+        program: &Path,
+        scratch: &Path,
+        given: &Path,
+        workspace: &Path,
+        protected: &[PathBuf],
+        limits: ResourceLimits,
+    ) -> Result<Self, String> {
         if !program.is_file() {
             return Err(format!("{} is not there", program.display()));
         }
         let places = Places::of(scratch, given)?;
+        let workspace = real(workspace)
+            .ok_or_else(|| "the workspace of the verifier is not there".to_owned())?;
+        let mut protected_paths = Vec::new();
+        let mut protected_parents = BTreeSet::new();
+        for path in protected {
+            let path = real(path)
+                .ok_or_else(|| format!("the protected file {} is not there", path.display()))?;
+            if !path.starts_with(&workspace) {
+                return Err(format!(
+                    "the protected file {} is outside the workspace",
+                    path.display()
+                ));
+            }
+            if let Some(parent) = path.parent() {
+                protected_parents.extend(
+                    parent
+                        .ancestors()
+                        .take_while(|ancestor| ancestor.starts_with(&workspace))
+                        .map(Path::to_path_buf),
+                );
+            }
+            protected_paths.push(path);
+        }
+        protected_paths.sort();
+        protected_paths.dedup();
+        let protected_parents: Vec<PathBuf> = protected_parents.into_iter().collect();
         let token = random()?;
         let canaries = places.scratch.join(".containment");
         let deny = canaries.join(format!("deny-{token}"));
@@ -232,6 +298,9 @@ impl Seatbelt {
             ("DENIED", &places.denied),
             ("READABLE", &places.readable),
             ("ABOVE", &places.above),
+            ("CREDENTIAL", &places.credentials),
+            ("PROTECTED", &protected_paths),
+            ("PROTECTED_PARENT", &protected_parents),
         ] {
             for (number, path) in paths.iter().enumerate() {
                 params.insert(format!("{name}_{number}"), path.clone());
@@ -244,6 +313,9 @@ impl Seatbelt {
                 places.denied.len(),
                 places.readable.len(),
                 places.above.len(),
+                places.credentials.len(),
+                protected_paths.len(),
+                protected_parents.len(),
             ),
             params,
             deny: path_text(&deny)?,
@@ -252,6 +324,7 @@ impl Seatbelt {
             tmp,
             cargo_home: places.cargo_home.clone(),
             rustup_home: places.rustup_home.clone(),
+            limits,
         };
         seatbelt.self_test(&places, &deny)?;
         Ok(seatbelt)
@@ -268,6 +341,26 @@ impl Seatbelt {
         }
         command.arg("--").arg(program);
         command
+    }
+
+    pub(crate) fn apply_resource_limits(&self, command: &mut Command) {
+        darwin::apply_resource_limits(command, self.limits.cpu_seconds, self.limits.file_bytes);
+    }
+
+    pub(crate) fn limits(&self) -> ResourceLimits {
+        self.limits
+    }
+
+    pub(crate) fn resource_usage(&self) -> Result<ResourceUsage, String> {
+        let members = self.members()?;
+        let memory_bytes = members
+            .iter()
+            .filter_map(|pid| darwin::resident_size(*pid))
+            .fold(0_u64, u64::saturating_add);
+        Ok(ResourceUsage {
+            processes: u64::try_from(members.len()).unwrap_or(u64::MAX),
+            memory_bytes,
+        })
     }
 
     /// The variables that a command in the sandbox gets on top of the allowlist.
@@ -344,15 +437,23 @@ impl Seatbelt {
                     others.insert(pid);
                     continue;
                 }
-                let _ = darwin::signal(pid, SIGSTOP);
-                if !outside.contains(&pid) && !inside.contains(&pid) {
-                    if group.is_some() && darwin::group(pid) == group {
-                        inside.insert(pid);
-                    } else {
-                        outside.insert(pid);
+                if darwin::signal(pid, SIGSTOP).is_ok() {
+                    match after_stop(self.holds(pid)) {
+                        AfterStop::Kill => {
+                            if !outside.contains(&pid) && !inside.contains(&pid) {
+                                if group.is_some() && darwin::group(pid) == group {
+                                    inside.insert(pid);
+                                } else {
+                                    outside.insert(pid);
+                                }
+                            }
+                            stopped.push(pid);
+                        }
+                        AfterStop::Continue => {
+                            let _ = darwin::signal(pid, SIGCONT);
+                        }
                     }
                 }
-                stopped.push(pid);
             }
             if stopped.is_empty() {
                 quiet += 1;
@@ -478,6 +579,20 @@ impl Seatbelt {
         } else {
             Err(failed(problems.join("; ")))
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterStop {
+    Kill,
+    Continue,
+}
+
+fn after_stop(still_member: bool) -> AfterStop {
+    if still_member {
+        AfterStop::Kill
+    } else {
+        AfterStop::Continue
     }
 }
 

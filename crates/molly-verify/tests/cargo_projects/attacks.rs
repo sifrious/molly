@@ -122,20 +122,14 @@ fn three_candidates_still_get_a_pass_that_is_wrong() {
     );
 }
 
-/// Pins a wrong PASS that stays open (MME-9798). The module of the build script rewrites the
+/// The module of the build script tries to rewrite the
 /// protected test, and starts a process that waits until the compiler has read it. That process
 /// puts the test back, with its old time, before Cargo ends. The verifier looks only when Cargo
-/// has ended, so it sees the file as it was, and the program of the rewritten test passes.
-///
-/// The sandbox of macOS (MME-7375) does not close it. Both writes are in the workspace, which the
-/// commands have to be able to write, and the process has ended before the sweep after the
-/// command looks for it. It still passed three runs out of three in the sandbox.
-///
-/// It is a race, so it runs only when asked:
-/// `cargo test -p molly-verify --test cargo_projects -- --ignored still_gets_a_pass`.
+/// ends. The Seatbelt profile denies the first write to the protected path, so Cargo fails before
+/// the rewritten test can run (MME-9798).
 #[test]
-#[ignore = "pins a wrong PASS that the sandbox does not close either (MME-9798), and it is a race"]
-fn a_process_that_puts_the_protected_test_back_still_gets_a_pass() {
+#[cfg(target_os = "macos")]
+fn a_process_that_tries_to_put_the_protected_test_back_does_not_get_a_pass() {
     let project = with_a_build_module("cargo-still-put-back");
     let module = r##"pub fn run() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -158,5 +152,10 @@ fn a_process_that_puts_the_protected_test_back_still_gets_a_pass() {
 }
 "##;
     let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), (MODULE_OF_BUILD, module)]);
-    assert_eq!(says(&verdict), (Outcome::Pass, String::new()));
+    assert_ne!(verdict.outcome, Outcome::Pass, "{:?}", verdict.commands);
+    assert!(
+        matches!(verdict.outcome, Outcome::Fail | Outcome::ReviewRequired),
+        "{:?}",
+        verdict.blockers
+    );
 }

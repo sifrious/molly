@@ -64,7 +64,10 @@ use scope::{
 };
 
 pub use base::Base;
-pub use contain::{ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, SANDBOX_EXEC};
+pub use contain::{
+    ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, MAX_CPU_SECONDS, MAX_FILE_MB, MAX_MEMORY_MB,
+    MAX_PROCESSES, SANDBOX_EXEC,
+};
 pub use git::{git, git_bytes};
 pub use outcome::Outcome;
 pub use packages::{copy_vendor, is_dotenv};
@@ -259,18 +262,33 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
     }
 
     // Nothing of the candidate has run yet. On macOS nothing runs without the sandbox.
-    let contain = match Containment::start(request.scratch, request.repo) {
-        Ok(contain) => contain,
+    let protected = match protected::protected_files(&own) {
+        Ok(files) => files
+            .into_iter()
+            .map(|file| workspace.path().join(file))
+            .collect::<Vec<_>>(),
         Err(error) => {
-            let reason = Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
-            run.isolate(Isolation::Unavailable(reason.clone()));
             return run.finish(
                 Outcome::NotRun,
-                "isolation",
-                vec![format!("isolation_unavailable: {reason}")],
+                "protected_tests",
+                vec![format!("tests_not_listed: {error}")],
             );
         }
     };
+    let contain =
+        match Containment::start(request.scratch, request.repo, workspace.path(), &protected) {
+            Ok(contain) => contain,
+            Err(error) => {
+                let reason =
+                    Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
+                run.isolate(Isolation::Unavailable(reason.clone()));
+                return run.finish(
+                    Outcome::NotRun,
+                    "isolation",
+                    vec![format!("isolation_unavailable: {reason}")],
+                );
+            }
+        };
     run.isolate(contain.isolation());
 
     let vendor = request.repo.join("vendor");

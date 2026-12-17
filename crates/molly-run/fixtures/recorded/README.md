@@ -29,4 +29,6 @@ In `lost-repair-on-a-new-base`, two lines were taken out of `events.jsonl`, and 
 
 A verdict has no list of paths at `write_scope` any more (MME-9754), because that list came from the text of the patch. In `repaired`, `no-progress` and `out-of-attempts` it was changed to `null`, in `journal.jsonl` and in each `verdict.json`, with the digests that follow from it. The other runs keep the list, so they show that an older journal is still read.
 
+The isolation text was updated for MME-9798 and MME-9801. Recorded limited verdicts name those controls, and `workspace.acquired` points readers to the command containment in `verdict.json`. The journal chains and bundle manifests include the resulting digests.
+
 Do not edit the files. Their digests are part of what the tests check.

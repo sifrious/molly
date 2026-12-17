@@ -65,7 +65,7 @@ From the Laravel application root:
    MOLLY_SANDBOX_CONTAINER=molly-verifier
    ```
 
-   Docker has to share the folders of the application and the workspace; Colima shares your home folder. Or turn isolation off for a checkout you trust:
+   Each writer or Pest container allows 128 processes and 768 MiB of memory, with swap capped at the same 768 MiB. Docker has to share the folders of the application and the workspace; Colima shares your home folder. Or turn isolation off for a checkout you trust:
 
    ```dotenv
    MOLLY_SANDBOX_ALLOW_UNSAFE=true

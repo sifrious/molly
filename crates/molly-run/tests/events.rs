@@ -169,7 +169,7 @@ fn a_run_in_one_process_reads_from_the_lease_to_the_conclusion() {
         ),
         (
             "workspace.acquired",
-            json!({"candidate": "candidate-e1", "isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)"}),
+            json!({"candidate": "candidate-e1", "isolation": "separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}),
         ),
         ("context.packed", json!({"items": 2, "dropped": 1})),
         (

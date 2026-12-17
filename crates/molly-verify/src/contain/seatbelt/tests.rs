@@ -18,7 +18,18 @@ impl Place {
     }
 
     fn start(&self, program: &Path) -> Result<Seatbelt, String> {
-        Seatbelt::start(program, &self.scratch(), &self.0.join("repo"))
+        self.start_with(program, &[])
+    }
+
+    fn start_with(&self, program: &Path, protected: &[PathBuf]) -> Result<Seatbelt, String> {
+        Seatbelt::start(
+            program,
+            &self.scratch(),
+            &self.0.join("repo"),
+            &self.scratch(),
+            protected,
+            ResourceLimits::default(),
+        )
     }
 }
 
@@ -31,7 +42,7 @@ impl Drop for Place {
 /// Later rules win, so the order is what the profile means.
 #[test]
 fn the_canary_comes_last_and_writes_are_denied_before_the_scratch_is_allowed() {
-    let text = profile(2, 1, 3);
+    let text = profile(2, 1, 3, 2, 1, 2);
     let at = |rule: &str| {
         text.find(rule)
             .unwrap_or_else(|| panic!("{rule} in {text}"))
@@ -47,7 +58,15 @@ fn the_canary_comes_last_and_writes_are_denied_before_the_scratch_is_allowed() {
                 "(deny file-write* (literal (param \"SCRATCH\")) (subpath (param \"REPOSITORY\"))"
             )
     );
-    assert!(text.ends_with("(deny file-read* (literal (param \"CANARY\")))\n"));
+    assert!(
+        at("(allow file-read* (subpath (param \"READABLE_0\")))")
+            < at("(deny file-read* (literal (param \"CREDENTIAL_0\"))")
+    );
+    assert!(
+        at("(allow file-write* (subpath (param \"SCRATCH\"))")
+            < at("(deny file-write* (literal (param \"PROTECTED_0\"))")
+    );
+    assert!(text.ends_with("(deny file-link (literal (param \"PROTECTED_0\")))\n(deny file-clone (literal (param \"PROTECTED_0\")))\n"));
     for rule in ["(deny network*)", "(deny mach-lookup)", "(deny signal)"] {
         assert!(text.contains(rule), "{rule}");
     }
@@ -56,10 +75,134 @@ fn the_canary_comes_last_and_writes_are_denied_before_the_scratch_is_allowed() {
 /// A rule without a filter would hold for every path.
 #[test]
 fn an_empty_list_gives_no_rule() {
-    let text = profile(0, 0, 0);
+    let text = profile(0, 0, 0, 0, 0, 0);
     assert!(!text.contains("(allow file-read*"), "{text}");
     assert!(!text.contains("(allow file-read-metadata"), "{text}");
     assert!(!text.contains("(deny file-read*)"), "{text}");
+}
+
+#[test]
+fn a_stopped_pid_that_is_no_longer_a_member_is_continued() {
+    assert_eq!(after_stop(true), AfterStop::Kill);
+    assert_eq!(after_stop(false), AfterStop::Continue);
+}
+
+#[test]
+fn protected_files_and_their_parent_entries_cannot_be_changed() {
+    let place = Place::new("seatbelt-protected");
+    let tests = place.scratch().join("workspace/tests");
+    std::fs::create_dir_all(&tests).expect("the tests directory");
+    let protected = tests.join("first.rs");
+    let replacement = place.scratch().join("workspace/replacement");
+    std::fs::write(&protected, "keep\n").expect("the protected file");
+    std::fs::write(&replacement, "replacement\n").expect("the replacement");
+    let seatbelt = place
+        .start_with(Path::new(SANDBOX_EXEC), std::slice::from_ref(&protected))
+        .expect("the self-test passes");
+    let script = r#"
+worked=""
+(echo changed >"$1") 2>/dev/null && worked="$worked write"
+(: >"$1") 2>/dev/null && worked="$worked truncate"
+unlink "$1" 2>/dev/null && worked="$worked unlink"
+mv "$2" "$1" 2>/dev/null && worked="$worked replace"
+mv "$3" "$3-old" 2>/dev/null && worked="$worked parent"
+ln "$1" "$4" 2>/dev/null && echo changed >"$4" 2>/dev/null && worked="$worked link"
+cp -c "$2" "$1" 2>/dev/null && worked="$worked clone"
+touch -t 202001010000 "$1" 2>/dev/null && worked="$worked time"
+chmod 600 "$1" 2>/dev/null && worked="$worked mode"
+chflags uchg "$1" 2>/dev/null && worked="$worked flags"
+xattr -w user.probe x "$1" 2>/dev/null && worked="$worked xattr"
+echo new >"$3/new.rs" && worked="$worked new"
+echo "${worked:-none}"
+"#;
+    let mut command = seatbelt.command("/bin/sh");
+    let output = command
+        .args(["-c", script, "probe"])
+        .arg(&protected)
+        .arg(&replacement)
+        .arg(&tests)
+        .arg(place.scratch().join("workspace/hard-link"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("the probe runs");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), " new\n");
+    assert_eq!(
+        std::fs::read_to_string(&protected).expect("protected"),
+        "keep\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(tests.join("new.rs")).expect("new"),
+        "new\n"
+    );
+    assert!(!place.scratch().join("workspace/hard-link").exists());
+}
+
+const CREDENTIAL_CHILD: &str = "MOLLY_CREDENTIAL_CONTAINMENT_CHILD";
+
+#[test]
+fn cargo_credentials_are_hidden_but_registry_files_stay_readable() {
+    let place = Place::new("seatbelt-cargo-home");
+    let cargo = place.0.join("cargo-home");
+    std::fs::create_dir_all(cargo.join("registry/cache")).expect("the registry cache");
+    std::fs::write(cargo.join("credentials.toml"), "secret\n").expect("credentials");
+    std::fs::write(cargo.join("registry/cache/entry"), "crate\n").expect("registry file");
+
+    let output = Command::new(std::env::current_exe().expect("the test program"))
+        .args([
+            "--exact",
+            "contain::seatbelt::tests::cargo_credentials_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CREDENTIAL_CHILD, "1")
+        .env("CARGO_HOME", &cargo)
+        .output()
+        .expect("the child test");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("CARGO_READS:registry\n"), "{stdout}");
+    assert!(!stdout.contains("CARGO_READS:credential"), "{stdout}");
+}
+
+#[test]
+#[ignore = "runs only in the child process that supplies a temporary CARGO_HOME"]
+fn cargo_credentials_child() {
+    if std::env::var_os(CREDENTIAL_CHILD).is_none() {
+        return;
+    }
+    let place = Place::new("seatbelt-cargo-child");
+    let cargo = PathBuf::from(std::env::var_os("CARGO_HOME").expect("CARGO_HOME"));
+    let seatbelt = place
+        .start(Path::new(SANDBOX_EXEC))
+        .expect("the self-test passes");
+    let mut command = seatbelt.command("/bin/sh");
+    let output = command
+        .args([
+            "-c",
+            "cat \"$1\" >/dev/null 2>&1 && echo credential; cat \"$2\" >/dev/null 2>&1 && echo registry",
+            "probe",
+        ])
+        .arg(cargo.join("credentials.toml"))
+        .arg(cargo.join("registry/cache/entry"))
+        .env_clear()
+        .envs(seatbelt.environment())
+        .output()
+        .expect("the probe");
+    assert!(output.status.success());
+    print!("CARGO_READS:{}", String::from_utf8_lossy(&output.stdout));
 }
 
 #[test]

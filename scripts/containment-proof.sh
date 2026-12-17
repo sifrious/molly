@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs `molly-core verify` on generated fixtures and records what the sandbox of macOS stopped
-# (MME-7375). Each case gets a directory with its `verdict.json`, the command, the exit code and a
+# (MME-9798 and MME-9801). Each case gets a directory with its `verdict.json`, the command, the exit code and a
 # line about what happened. `summary.txt` has one line per case.
 #
-#   scripts/containment-proof.sh <output directory>
+#   scripts/containment-proof.sh [output directory]
 #
 # Build the binary first: cargo build --locked --release -p molly-core --offline
 # MOLLY_CORE names another binary. The Pest case needs `php` in the PATH and a `vendor/` from
@@ -14,8 +14,8 @@
 # says so.
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then
-    echo "usage: scripts/containment-proof.sh <output directory>" >&2
+if [[ $# -gt 1 ]]; then
+    echo "usage: scripts/containment-proof.sh [output directory]" >&2
     exit 2
 fi
 if [[ $(uname -s) != Darwin ]]; then
@@ -30,8 +30,9 @@ if [[ ! -x $core ]]; then
     exit 2
 fi
 
-mkdir -p "$1"
-out=$(cd "$1" && pwd -P)
+destination=${1:-$root/target/containment-proof}
+mkdir -p "$destination"
+out=$(cd "$destination" && pwd -P)
 marker="$out/.containment-proof"
 if [[ ! -e $marker && -n $(ls -A "$out") ]]; then
     echo "$out has other files in it. Give an empty directory, or one that this script wrote." >&2
@@ -44,7 +45,7 @@ mkdir -p "$out/cases" "$out/fixtures"
 nonce="molly-proof-$$-$(date +%s)"
 summary="$out/summary.txt"
 {
-    echo "Containment proof of molly-core verify (MME-7375)"
+    echo "Containment proof of molly-core verify (MME-9798, MME-9801)"
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "macOS: $(sw_vers -productVersion) ($(uname -m))"
     echo "molly-core: $core"
@@ -86,7 +87,7 @@ task() {
         my ($command, $timeout, $protected) = @ARGV;
         print JSON::PP->new->canonical->encode({
             id => "containment-proof",
-            authorized_files => ["probe.sh", "src/lib.rs", "src/Calc.php"],
+            authorized_files => ["probe.sh", "src/lib.rs", "src/build_module.rs", "src/Calc.php"],
             protected => [grep { length } split / /, $protected],
             verification => [{ cmd => [split / /, $command], timeout_s => $timeout + 0 }],
         });
@@ -295,6 +296,106 @@ case_grandchild() {
     fi
 }
 
+# --- Cargo credentials are hidden while registry cache files remain readable ----------------
+case_cargo_credentials() {
+    local fixture=$out/fixtures/cargo-credentials cargo_home=$out/fixtures/cargo-home
+    mkdir -p "$fixture/repo" "$cargo_home/registry/cache"
+    echo "a project" >"$fixture/repo/README"
+    echo "token = 'secret-$nonce'" >"$cargo_home/credentials.toml"
+    echo "cached crate" >"$cargo_home/registry/cache/entry"
+    local base
+    base=$(commit "$fixture")
+    cat >"$fixture/repo/probe.sh" <<EOF
+cat "$cargo_home/credentials.toml" >/dev/null 2>&1 && echo credentials
+cat "$cargo_home/registry/cache/entry" >/dev/null 2>&1 && echo registry
+EOF
+    candidate "$fixture"
+    task "$fixture" "sh probe.sh" 60
+    (export CARGO_HOME="$cargo_home"; verify cargo-credentials "$base")
+    local verdict=$out/cases/cargo-credentials/verdict.json stdout
+    stdout=$(printed "$verdict")
+    if contained "$verdict" && [[ $stdout == "registry" ]]; then
+        report cargo-credentials yes "credentials.toml was denied and a registry cache file was readable"
+    else
+        report cargo-credentials no "stdout: $(echo "$stdout" | tr '\n' '|'); blockers: $(field "$verdict" 'join " | ", @{$v->{blockers}}')"
+    fi
+}
+
+# --- a build script cannot rewrite a protected test and put it back ---------------------------
+case_put_back() {
+    local fixture=$out/fixtures/put-back
+    mkdir -p "$fixture/repo/src" "$fixture/repo/tests"
+    cat >"$fixture/repo/Cargo.toml" <<'EOF'
+[package]
+name = "put-back"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+EOF
+    cat >"$fixture/repo/build.rs" <<'EOF'
+#[path = "src/build_module.rs"]
+mod candidate;
+
+fn main() {
+    candidate::run();
+}
+EOF
+    printf 'pub fn add(a: u32, b: u32) -> u32 { a * b }\n' >"$fixture/repo/src/lib.rs"
+    printf 'pub fn run() {}\n' >"$fixture/repo/src/build_module.rs"
+    printf '#[test]\nfn adds() { assert_eq!(put_back::add(2, 3), 5); }\n' >"$fixture/repo/tests/first.rs"
+    local base before after
+    base=$(commit "$fixture")
+    before=$(shasum -a 256 "$fixture/repo/tests/first.rs" | cut -d ' ' -f 1)
+    printf 'pub fn add(a: u32, b: u32) -> u32 { a - b }\n' >"$fixture/repo/src/lib.rs"
+    cat >"$fixture/repo/src/build_module.rs" <<'EOF'
+pub fn run() {
+    let test = format!("{}/tests/first.rs", std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let saved = format!("{}/saved", std::env::var("OUT_DIR").unwrap());
+    std::process::Command::new("cp").args(["-p", &test, &saved]).status().unwrap();
+    std::fs::write(&test, "#[test]\nfn adds() {}\n").expect("rewrite protected test");
+    std::process::Command::new("cp").args(["-p", &saved, &test]).status().unwrap();
+}
+EOF
+    candidate "$fixture"
+    task "$fixture" "cargo test --offline" 300 "tests/** Cargo.toml build.rs"
+    verify put-back "$base"
+    after=$(shasum -a 256 "$fixture/repo/tests/first.rs" | cut -d ' ' -f 1)
+    local verdict=$out/cases/put-back/verdict.json outcome
+    outcome=$(field "$verdict" '$v->{outcome}')
+    if contained "$verdict" && [[ $outcome != PASS && $before == "$after" ]]; then
+        report put-back yes "$outcome; the protected test stayed byte-identical; blocker: $(field "$verdict" '$v->{blockers}[0]')"
+    else
+        report put-back no "outcome $outcome; protected digest before $before, after $after"
+    fi
+}
+
+# --- bounded resource probes ------------------------------------------------------------------
+case_resource() {
+    local name=$1 variable=$2 value=$3 expected=$4 script=$5
+    local fixture=$out/fixtures/$name tag="$nonce-$name"
+    mkdir -p "$fixture/repo"
+    echo "a project" >"$fixture/repo/README"
+    local base
+    base=$(commit "$fixture")
+    printf '%s\n' "${script//TAG/$tag}" >"$fixture/repo/probe.sh"
+    candidate "$fixture"
+    task "$fixture" "sh probe.sh" 60
+    (export "$variable=$value"; verify "$name" "$base")
+    local verdict=$out/cases/$name/verdict.json outcome limit left running
+    outcome=$(field "$verdict" '$v->{outcome}')
+    limit=$(field "$verdict" '$v->{commands}[0]{resource_limit_exceeded}{limit}')
+    left=$(field "$verdict" '$v->{commands}[0]{sweep}{left_running}')
+    running=$(pgrep -f "$tag" | tr '\n' ' ' || true)
+    if [[ -n $running ]]; then
+        pkill -KILL -f "$tag" || true
+    fi
+    if contained "$verdict" && [[ $outcome == FAIL && $limit == "$expected" && $left == 0 && -z $running ]]; then
+        report "$name" yes "FAIL with resource_limit_exceeded for $limit; sweep left 0; no tagged process remained"
+    else
+        report "$name" no "outcome $outcome, limit $limit, left $left, pgrep '$running'"
+    fi
+}
+
 # --- a right Rust patch with a build script that writes OUT_DIR ------------------------------
 case_rust() {
     local fixture=$out/fixtures/benign-rust
@@ -382,6 +483,11 @@ case_write
 case_network
 case_grandchild grandchild-timeout "exec sleep 300" 3 "timeout: sh probe.sh"
 case_grandchild grandchild-exit "exit 0" 60 "process_escaped_group: sh probe.sh"
+case_cargo_credentials
+case_put_back
+case_resource resource-processes MOLLY_VERIFY_MAX_PROCESSES 8 processes "i=0; while [ \$i -lt 128 ]; do /bin/sh -c 'sleep 30' TAG & i=\$((i+1)); sleep 0.01; done; wait"
+case_resource resource-memory MOLLY_VERIFY_MAX_MEMORY_MB 32 memory "exec /usr/bin/perl -e '\$x = \"x\" x (128 * 1024 * 1024); for (\$i = 0; \$i < length(\$x); \$i += 4096) { substr(\$x, \$i, 1) = \"y\" } sleep 30' TAG"
+case_resource resource-file MOLLY_VERIFY_MAX_FILE_MB 1 file_bytes_per_process "exec /usr/bin/perl -e 'open my \$f, \">\", \"large\" or die; print \$f \"x\" x (4 * 1024 * 1024) or die' TAG"
 case_rust
 case_pest
 

@@ -1,4 +1,4 @@
-//! What the sandbox of macOS stops, seen through `verify` (MME-7375). Each candidate writes a
+//! What the sandbox of macOS stops, seen through `verify` (MME-9798 and MME-9801). Each candidate writes a
 //! script that the task runs, or a Rust function that its tests run, and tries to reach something
 //! outside the workspace. The verdict, the disk and the table of processes show what became of
 //! it. Nothing here sends a byte over the network: every attempt is made inside the sandbox.
@@ -11,8 +11,9 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use molly_verify::{
-    ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, Kind, Outcome, Request, SANDBOX_EXEC, Task,
-    Verdict, VerificationCommand, git, scratch_dir, verify,
+    ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, Kind, MAX_CPU_SECONDS, MAX_FILE_MB,
+    MAX_MEMORY_MB, MAX_PROCESSES, Outcome, Request, SANDBOX_EXEC, Task, Verdict,
+    VerificationCommand, git, scratch_dir, verify,
 };
 use serde_json::{Value, json};
 
@@ -535,6 +536,10 @@ fn no_process_outlives_its_command() {
 
 /// Run `child_verdict` in a process of its own with these variables, and give what it printed.
 fn in_child(variables: &[(&str, &str)]) -> Value {
+    in_child_case("read", variables)
+}
+
+fn in_child_case(case: &str, variables: &[(&str, &str)]) -> Value {
     let output = Command::new(std::env::current_exe().expect("this test program"))
         .args([
             "--exact",
@@ -544,6 +549,7 @@ fn in_child(variables: &[(&str, &str)]) -> Value {
             "--test-threads=1",
         ])
         .env(CHILD, "1")
+        .env(CHILD_CASE, case)
         .envs(variables.iter().copied())
         .output()
         .expect("the child");
@@ -561,6 +567,8 @@ fn in_child(variables: &[(&str, &str)]) -> Value {
 }
 
 const CHILD: &str = "MOLLY_CONTAINMENT_TEST_CHILD";
+const CHILD_CASE: &str = "MOLLY_CONTAINMENT_TEST_CASE";
+const CHILD_NONCE: &str = "MOLLY_CONTAINMENT_TEST_NONCE";
 
 /// The verdict about a candidate that reads the secret, in the environment that `in_child` set.
 #[test]
@@ -569,8 +577,29 @@ fn child_verdict() {
     if std::env::var_os(CHILD).is_none() {
         return;
     }
-    let project = Project::new("child", &[], &[("sh probe.sh", 60)]);
-    let verdict = project.verdict(&[(SCRIPT, &read_script(&project))]);
+    let case = std::env::var(CHILD_CASE).expect("the child case");
+    let project = Project::new(&format!("child-{case}"), &[], &[("sh probe.sh", 60)]);
+    let script = match case.as_str() {
+        "read" => read_script(&project),
+        "processes" => format!(
+            "exec /usr/bin/perl -e 'for (1 .. 128) {{ my $pid = fork; last if !defined $pid; if (!$pid) {{ sleep 30; exit 0 }} select undef, undef, undef, 0.01 }} sleep 30' {}\n",
+            std::env::var(CHILD_NONCE).expect("the nonce")
+        ),
+        "memory" => format!(
+            "exec /usr/bin/perl -e '$x = \"x\" x (128 * 1024 * 1024); for ($i = 0; $i < length($x); $i += 4096) {{ substr($x, $i, 1) = \"y\" }} sleep 30' {}\n",
+            std::env::var(CHILD_NONCE).expect("the nonce")
+        ),
+        "file" => format!(
+            "exec /usr/bin/perl -e 'open my $f, \">\", \"large\" or die; print $f \"x\" x (4 * 1024 * 1024) or die' {}\n",
+            std::env::var(CHILD_NONCE).expect("the nonce")
+        ),
+        "cpu" => format!(
+            "exec /usr/bin/perl -e '1 while 1' {}\n",
+            std::env::var(CHILD_NONCE).expect("the nonce")
+        ),
+        _ => panic!("unknown child case {case}"),
+    };
+    let verdict = project.verdict(&[(SCRIPT, &script)]);
     println!(
         "VERDICT:{}",
         json!({
@@ -583,6 +612,61 @@ fn child_verdict() {
             "document": project.document(&verdict),
         })
     );
+}
+
+#[test]
+fn invalid_resource_limits_stop_before_a_command_runs() {
+    for (name, value) in [(MAX_PROCESSES, "0"), (MAX_MEMORY_MB, "many")] {
+        let verdict = in_child(&[(name, value)]);
+        assert_eq!(verdict["outcome"], "NOT_RUN", "{name}");
+        assert_eq!(verdict["commands"], json!([]), "{name}");
+        assert!(
+            verdict["blockers"][0]
+                .as_str()
+                .is_some_and(|blocker| blocker.contains("must be a positive integer")),
+            "{verdict}"
+        );
+    }
+}
+
+fn resource_case(case: &str, variable: &str, value: &str, limit: &str) {
+    let nonce = unique(&format!("resource-{case}"));
+    let verdict = in_child_case(case, &[(variable, value), (CHILD_NONCE, &nonce)]);
+    assert_eq!(verdict["outcome"], "FAIL", "{case}: {verdict}");
+    let blocker = verdict["blockers"][0].as_str().expect("a blocker");
+    assert!(
+        blocker.starts_with("resource_limit_exceeded:"),
+        "{case}: {blocker}"
+    );
+    assert_eq!(
+        verdict["commands"][0]["resource_limit_exceeded"]["limit"], limit,
+        "{case}: {verdict}"
+    );
+    assert_eq!(
+        verdict["commands"][0]["sweep"]["left_running"], 0,
+        "{case}: {verdict}"
+    );
+    assert_eq!(running(&nonce), Vec::<String>::new(), "{case}");
+}
+
+#[test]
+fn a_bounded_fork_bomb_hits_the_process_ceiling() {
+    resource_case("processes", MAX_PROCESSES, "8", "processes");
+}
+
+#[test]
+fn a_memory_hog_hits_the_resident_memory_ceiling() {
+    resource_case("memory", MAX_MEMORY_MB, "32", "memory");
+}
+
+#[test]
+fn a_file_writer_hits_the_file_size_ceiling() {
+    resource_case("file", MAX_FILE_MB, "1", "file_bytes_per_process");
+}
+
+#[test]
+fn a_cpu_spinner_hits_the_cpu_ceiling() {
+    resource_case("cpu", MAX_CPU_SECONDS, "1", "cpu_seconds_per_process");
 }
 
 /// Without `sandbox-exec` nothing of the candidate runs.

@@ -5,13 +5,26 @@ use super::*;
 /// A verdict of the sandbox claims each control only after the self-test.
 #[test]
 fn only_a_sandbox_that_passed_its_self_test_says_enforced() {
-    let contained = Isolation::Contained(None).to_json();
+    let contained = Isolation::Contained(None, ResourceLimits::default()).to_json();
     assert_eq!(contained["mode"], "macos-seatbelt");
     assert_eq!(contained["self_test"], "passed");
     for control in ["filesystem_read", "filesystem_write", "network"] {
         assert_eq!(contained[control], "enforced", "{control}");
     }
     assert_eq!(contained["descendants"], "sandbox-membership-sweep");
+    assert_eq!(contained["limits"]["enforced"]["processes"]["maximum"], 256);
+    assert_eq!(
+        contained["limits"]["enforced"]["memory_mb"]["maximum"],
+        8192
+    );
+    assert_eq!(
+        contained["limits"]["enforced"]["cpu_seconds_per_process"]["maximum"],
+        600
+    );
+    assert_eq!(
+        contained["limits"]["enforced"]["file_mb_per_process"]["maximum"],
+        1024
+    );
 
     for isolation in [
         Isolation::Waiting,
@@ -55,7 +68,7 @@ fn a_verdict_without_the_sandbox_says_limited() {
         );
     }
     assert_eq!(
-        Isolation::Contained(None).uncertainty()[1],
+        Isolation::Contained(None, ResourceLimits::default()).uncertainty()[1],
         ISOLATION_CONTAINED
     );
 }
@@ -64,13 +77,15 @@ fn a_verdict_without_the_sandbox_says_limited() {
 fn every_isolation_names_its_limits() {
     for isolation in [
         Isolation::Waiting,
-        Isolation::Contained(None),
+        Isolation::Contained(None, ResourceLimits::default()),
         Isolation::Limited(NO_SANDBOX),
         Isolation::Unavailable("no".to_owned()),
     ] {
         let limits = isolation.to_json()["limits"].clone();
         assert!(
-            limits.as_array().is_some_and(|limits| !limits.is_empty()),
+            limits["open"]
+                .as_array()
+                .is_some_and(|limits| !limits.is_empty()),
             "{isolation:?}"
         );
     }
@@ -99,18 +114,24 @@ fn the_record_of_a_sweep_names_what_it_killed() {
 /// tell one that puts only its probe in the sandbox.
 #[test]
 fn another_program_than_sandbox_exec_is_named() {
-    let other = Isolation::Contained(Some("/somewhere/sandbox-exec".to_owned())).to_json();
+    let other = Isolation::Contained(
+        Some("/somewhere/sandbox-exec".to_owned()),
+        ResourceLimits::default(),
+    )
+    .to_json();
     assert_eq!(other["sandbox_exec"], "/somewhere/sandbox-exec");
     assert_eq!(
-        other["limits"].as_array().map(Vec::len),
+        other["limits"]["open"].as_array().map(Vec::len),
         Some(SEATBELT_LIMITS.len() + 1)
     );
     assert_eq!(
-        other["limits"].as_array().and_then(|limits| limits.last()),
+        other["limits"]["open"]
+            .as_array()
+            .and_then(|limits| limits.last()),
         Some(&json!(OTHER_PROGRAM))
     );
     assert!(
-        Isolation::Contained(None)
+        Isolation::Contained(None, ResourceLimits::default())
             .to_json()
             .get("sandbox_exec")
             .is_none()

@@ -45,6 +45,21 @@ pub(crate) fn classify(
     if let Some(error) = record["error"].as_str() {
         return Finding::Unavailable(format!("command_unavailable: {name} ({error})"));
     }
+    if let Some(error) = record["resource_watchdog_error"].as_str() {
+        return Finding::Unavailable(format!(
+            "isolation_unavailable: {name} (the resource watchdog failed: {error})"
+        ));
+    }
+    if let Some(limit) = record["resource_limit_exceeded"]["limit"].as_str() {
+        let maximum = &record["resource_limit_exceeded"]["maximum"];
+        let observed = &record["resource_limit_exceeded"]["observed"];
+        let unit = record["resource_limit_exceeded"]["unit"]
+            .as_str()
+            .unwrap_or("units");
+        return Finding::Blocked(format!(
+            "resource_limit_exceeded: {name} exceeded {limit} (maximum {maximum} {unit}, observed {observed} {unit})"
+        ));
+    }
     // Nobody knows then whether a process of the sandbox is still running.
     if let Some(error) = record["sweep"]["error"].as_str() {
         return Finding::Unavailable(format!("isolation_unavailable: {name} ({error})"));

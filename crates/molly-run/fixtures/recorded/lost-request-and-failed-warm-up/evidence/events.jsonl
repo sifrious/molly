@@ -1,14 +1,14 @@
 {"seq":0,"epoch":1,"at_ms":1797131106659,"event":"lease.acquired","data":{"lease_id":"lease:lost-request-and-failed-warm-up:1","epoch":1,"holder":{"pid":60236,"node":"local"},"ttl_ms":30000}}
 {"seq":1,"epoch":1,"at_ms":1797131106664,"event":"run.started","data":{"run_id":"lost-request-and-failed-warm-up","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165"}}
 {"seq":2,"epoch":1,"at_ms":1797131106748,"event":"base.frozen","data":{"base":"d875810ff0304f511e9cf88a3e40f3e147f0d8f7"}}
-{"seq":3,"epoch":1,"at_ms":1797131106795,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":3,"epoch":1,"at_ms":1797131106795,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}}
 {"seq":4,"epoch":1,"at_ms":1797131106795,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":5,"epoch":1,"at_ms":1797131106795,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
 {"seq":6,"epoch":1,"at_ms":1797131106795,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":1,"keep_alive":-1}}
 {"seq":7,"epoch":1,"at_ms":1797131106800,"event":"model.requested","data":{"attempt":1,"key":"4cf42f28ece8d776c04e3c6400b6efa1991873d0b990f7f2f50c8b00b1140c8f"}}
 {"seq":8,"epoch":2,"at_ms":1797131106829,"event":"lease.recovered","data":{"lease":{"lease_id":"lease:lost-request-and-failed-warm-up:2","epoch":2,"holder":{"pid":60310,"node":"local"},"ttl_ms":30000},"previous_epoch":1,"previous_holder":{"pid":60236,"node":"local"},"expired_at_ms":1797131105650,"attempt":"attempt:lost-request-and-failed-warm-up:1"}}
 {"seq":9,"epoch":2,"at_ms":1797131106880,"event":"base.reused","data":{"base":"d875810ff0304f511e9cf88a3e40f3e147f0d8f7"}}
-{"seq":10,"epoch":2,"at_ms":1797131106880,"event":"workspace.acquired","data":{"candidate":"candidate-e2","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":10,"epoch":2,"at_ms":1797131106880,"event":"workspace.acquired","data":{"candidate":"candidate-e2","isolation":"separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}}
 {"seq":11,"epoch":2,"at_ms":1797131106880,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":12,"epoch":2,"at_ms":1797131106880,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":false,"request_ms":0,"keep_alive":-1,"error":"model `nemotron-3.5-super:120b-a12b-nvfp4` is not installed in Ollama (status code 404); run `ollama pull nemotron-3.5-super:120b-a12b-nvfp4`"}}
 {"seq":13,"epoch":2,"at_ms":1797131106885,"event":"model.request_interrupted","data":{"attempt":1,"key":"4cf42f28ece8d776c04e3c6400b6efa1991873d0b990f7f2f50c8b00b1140c8f","epoch":1}}

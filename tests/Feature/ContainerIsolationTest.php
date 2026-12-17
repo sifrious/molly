@@ -62,6 +62,11 @@ function containerLeft(string $evidence): bool
     return containerRunning($evidence);
 }
 
+function dockerAnswers(): bool
+{
+    return Process::run(['docker', 'version', '--format', '{{.Server.Version}}'])->successful();
+}
+
 /**
  * Run run-sandboxed.php in the container of the image, as Sandbox::run would, after a change of the policy or of the arguments of docker.
  *
@@ -143,6 +148,74 @@ it('ends a container after a timeout, and leaves none behind', function () {
     expect($result['timed_out'])->toBeTrue()
         ->and(microtime(true) - $started)->toBeLessThan(15)
         ->and(containerLeft($this->root.'/evidence'))->toBeFalse();
+});
+
+it('fails bounded resource abuse, removes its container, and leaves Docker answering', function (string $program) {
+    $evidence = $this->root.'/evidence';
+    File::put($this->root.'/workspace/tests/ExampleTest.php', "<?php\nit('stays within its container', function () {\n$program\n});\n");
+
+    $result = app(VerifyChanges::class)->handle($this->root.'/workspace', 'tests/ExampleTest.php', $evidence, runSettings(['test_timeout' => 20]));
+
+    expect($result['status'])->toBe('failed', $result['output'])
+        ->and(containerLeft($evidence))->toBeFalse()
+        ->and(dockerAnswers())->toBeTrue();
+})->with([
+    'processes' => <<<'PHP'
+        $children = [];
+        for ($forks = 0; $forks < 256; $forks++) {
+            $pid = pcntl_fork();
+            if ($pid === -1) {
+                foreach ($children as $child) {
+                    posix_kill($child, SIGKILL);
+                    pcntl_waitpid($child, $status);
+                }
+                expect($pid)->not->toBe(-1);
+                return;
+            }
+            if ($pid === 0) {
+                sleep(10);
+                exit(0);
+            }
+            $children[] = $pid;
+        }
+        foreach ($children as $pid) {
+            pcntl_waitpid($pid, $status);
+        }
+        PHP,
+    'memory' => <<<'PHP'
+        $chunks = [];
+        for ($megabytes = 0; $megabytes < 1024; $megabytes++) {
+            $chunks[] = str_repeat('x', 1024 * 1024);
+        }
+        PHP,
+]);
+
+it('runs two container checks at the same time within the resource limits', function () {
+    $clients = [];
+    $evidenceDirectories = [];
+    foreach (['a', 'b'] as $check) {
+        $evidence = $this->root.'/evidence/check-'.$check;
+        File::ensureDirectoryExists($evidence.'/sandbox-tmp');
+        $plan = Container::run(config('molly.sandbox.container'), [
+            'workspace' => $this->root.'/workspace',
+            'writable' => [],
+            'read' => [$this->root.'/workspace', dirname((new ReflectionClass(Sandbox::class))->getFileName())],
+            'evidence' => $evidence,
+            'tmp' => $evidence.'/sandbox-tmp',
+            'command' => [PHP_BINARY, '-r', 'usleep(500000);'],
+        ], $evidence.'/policy.json', [], posix_geteuid(), posix_getegid(), 10);
+        File::put($evidence.'/policy.json', json_encode($plan['policy']));
+        $clients[] = Process::timeout(20)->start($plan['command']);
+        $evidenceDirectories[] = $evidence;
+    }
+
+    $results = array_map(fn ($client) => $client->wait(), $clients);
+
+    expect(array_map(fn ($result): int => $result->exitCode(), $results))->toBe([0, 0]);
+    foreach ($evidenceDirectories as $evidence) {
+        expect(containerLeft($evidence))->toBeFalse();
+    }
+    expect(dockerAnswers())->toBeTrue();
 });
 
 it('lets a container end itself when nobody waits for it any more', function () {

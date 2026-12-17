@@ -1,7 +1,7 @@
 {"seq":0,"epoch":1,"at_ms":1797093849332,"event":"lease.acquired","data":{"lease_id":"lease:repaired:1","epoch":1,"holder":{"pid":22743,"node":"local"},"ttl_ms":30000}}
 {"seq":1,"epoch":1,"at_ms":1797093849337,"event":"run.started","data":{"run_id":"repaired","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165"}}
 {"seq":2,"epoch":1,"at_ms":1797093849403,"event":"base.frozen","data":{"base":"d875810ff0304f511e9cf88a3e40f3e147f0d8f7"}}
-{"seq":3,"epoch":1,"at_ms":1797093849438,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":3,"epoch":1,"at_ms":1797093849438,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}}
 {"seq":4,"epoch":1,"at_ms":1797093849438,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":5,"epoch":1,"at_ms":1797093849438,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
 {"seq":6,"epoch":1,"at_ms":1797093849438,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":0,"keep_alive":-1}}

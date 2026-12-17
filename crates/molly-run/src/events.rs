@@ -282,7 +282,7 @@ impl Timeline<'_> {
             "workspace.acquired",
             json!({
                 "candidate": format!("candidate-e{epoch}"),
-                "isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)",
+                "isolation": "separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)",
             }),
         );
         let pack = self.pack.unwrap_or(&Value::Null);

@@ -10,6 +10,7 @@ use molly_redaction::Redactor;
 use serde_json::{Value, json};
 
 use crate::contain::Containment;
+use crate::contain::{RESOURCE_POLL_MS, ResourceLimits, ResourceUsage, Swept};
 use crate::{VerificationCommand, sha256_hex};
 
 /// Variables a verification command may see. Everything else is cleared.
@@ -125,6 +126,7 @@ fn process(
         use std::os::unix::process::CommandExt as _;
         builder.process_group(0);
     }
+    contain.apply_resource_limits(&mut builder);
     builder
 }
 
@@ -183,6 +185,11 @@ pub(crate) fn run_command(
 
     let deadline = Duration::from_secs(command.timeout_s);
     let mut timed_out = false;
+    let limits = contain.limits();
+    let mut next_resource_check = Instant::now();
+    let mut resource_limit_exceeded = None;
+    let mut resource_watchdog_error = None;
+    let mut stopped = None;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -192,14 +199,34 @@ pub(crate) fn run_command(
                 let _ = child.kill();
                 break child.wait().ok();
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                if Instant::now() >= next_resource_check {
+                    next_resource_check = Instant::now() + Duration::from_millis(RESOURCE_POLL_MS);
+                    match contain.resource_usage() {
+                        Some(Ok(usage)) => {
+                            if let Some(configured) = limits {
+                                resource_limit_exceeded = exceeded(configured, usage);
+                            }
+                        }
+                        Some(Err(error)) => resource_watchdog_error = Some(error),
+                        None => {}
+                    }
+                    if resource_limit_exceeded.is_some() || resource_watchdog_error.is_some() {
+                        stopped = contain.stop();
+                        kill_group(pid);
+                        let _ = child.kill();
+                        break child.wait().ok();
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
             Err(_) => break None,
         }
     };
     // Anything the command left running in its group goes too, and in the sandbox everything
     // else that it started.
     kill_group(pid);
-    let swept = contain.sweep(pid);
+    let swept = merge_sweeps(stopped, contain.sweep(pid));
 
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -254,6 +281,18 @@ pub(crate) fn run_command(
         "stderr_tail": tail(&scrub.clean(&stderr)),
     });
 
+    if let Some(configured) = limits {
+        if resource_limit_exceeded.is_none() {
+            resource_limit_exceeded = kernel_limit(status.as_ref(), code, configured);
+        }
+    }
+    if let Some(exceeded) = resource_limit_exceeded {
+        record["resource_limit_exceeded"] = exceeded;
+    }
+    if let Some(error) = resource_watchdog_error {
+        record["resource_watchdog_error"] = json!(error);
+    }
+
     if let Some(swept) = &swept {
         record["sweep"] = swept.to_json();
     }
@@ -271,6 +310,70 @@ pub(crate) fn run_command(
         record,
         stdout,
         stderr,
+    }
+}
+
+fn exceeded(limits: ResourceLimits, usage: ResourceUsage) -> Option<Value> {
+    if usage.processes > limits.processes {
+        return Some(json!({
+            "limit": "processes",
+            "maximum": limits.processes,
+            "observed": usage.processes,
+            "unit": "processes",
+        }));
+    }
+    (usage.memory_bytes > limits.memory_bytes).then(|| {
+        json!({
+            "limit": "memory",
+            "maximum": limits.memory_bytes,
+            "observed": usage.memory_bytes,
+            "unit": "bytes",
+        })
+    })
+}
+
+fn kernel_limit(
+    status: Option<&std::process::ExitStatus>,
+    code: Option<i32>,
+    limits: ResourceLimits,
+) -> Option<Value> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let signal = status.and_then(std::process::ExitStatus::signal);
+        if signal == Some(24) || code == Some(152) {
+            return Some(json!({
+                "limit": "cpu_seconds_per_process",
+                "maximum": limits.cpu_seconds,
+                "observed": limits.cpu_seconds,
+                "unit": "seconds",
+            }));
+        }
+        if signal == Some(25) || code == Some(153) {
+            return Some(json!({
+                "limit": "file_bytes_per_process",
+                "maximum": limits.file_bytes,
+                "observed": limits.file_bytes,
+                "unit": "bytes",
+            }));
+        }
+    }
+    None
+}
+
+fn merge_sweeps(first: Option<Swept>, second: Option<Swept>) -> Option<Swept> {
+    match (first, second) {
+        (Some(mut first), Some(second)) => {
+            first.outside_group += second.outside_group;
+            first.in_group += second.in_group;
+            first.left = second.left;
+            if first.error.is_none() {
+                first.error = second.error;
+            }
+            Some(first)
+        }
+        (first, second) => first.or(second),
     }
 }
 

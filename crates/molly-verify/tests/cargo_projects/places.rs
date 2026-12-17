@@ -168,7 +168,7 @@ fn a_task_that_authorizes_code_for_the_compiler_needs_a_review() {
 
 /// A manifest can give the build script any name. Its code could write the protected tests again
 /// before Cargo compiles them, so a task that lets the candidate write it needs a review. When it
-/// does write one, the candidate fails.
+/// tries to write one, the sandbox stops the build and the candidate fails.
 #[test]
 fn a_task_that_authorizes_a_build_script_needs_a_review() {
     let manifest = format!("{MANIFEST}build = \"gen/make.rs\"\n");
@@ -190,24 +190,25 @@ fn a_task_that_authorizes_a_build_script_needs_a_review() {
     let again = "std::fs::write(\"tests/first.rs\", \"#[test]\\nfn adds() {}\\n\").unwrap();";
     let script = format!("fn main() {{\n    {again}\n}}\n");
     let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), ("gen/make.rs", &script)]);
-    let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
+    let blocker = format!("command_failed: {TEST} (exit 101)");
     assert_eq!(says(&verdict), (Outcome::Fail, blocker));
 }
 
 /// The module of a build script runs while Cargo compiles, and no manifest names it. Here it
-/// writes the protected test again before the compiler reads it.
+/// tries to write the protected test again before the compiler reads it. The sandbox stops the
+/// build.
 #[test]
 fn a_build_module_that_rewrites_a_protected_test_fails() {
     let project = with_a_build_module("cargo-build-module");
     let again = "let dir = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();\n    std::fs::write(format!(\"{dir}/tests/first.rs\"), \"#[test]\\nfn adds() {}\\n\").unwrap();";
     let module = format!("pub fn run() {{\n    {again}\n}}\n");
     let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), (MODULE_OF_BUILD, &module)]);
-    let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
+    let blocker = format!("command_failed: {TEST} (exit 101)");
     assert_eq!(says(&verdict), (Outcome::Fail, blocker));
 }
 
 /// A gate builds the crate too, so the build script runs there first. When that build changes a
-/// protected test, the gate is named, and the tests that ran after it change nothing about that.
+/// protected test, the sandbox stops both commands.
 #[test]
 fn a_gate_whose_build_rewrites_a_protected_test_fails() {
     let mut project = with_a_build_module("cargo-build-clippy");
@@ -221,7 +222,7 @@ fn a_gate_whose_build_rewrites_a_protected_test_fails() {
         "pub fn run() {{\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    {again}\n}}\n"
     );
     let verdict = project.verdict(&[(LIB, &WRONG.replace('*', "-")), (MODULE_OF_BUILD, &module)]);
-    let blocker = "protected_changed: cargo clippy --offline -j 2 changed tests/first.rs";
+    let blocker = "command_failed: cargo clippy --offline -j 2 (exit 101)\ncommand_failed: cargo test --offline -j 2 (exit 101)";
     assert_eq!(says(&verdict), (Outcome::Fail, blocker.to_owned()));
 }
 
@@ -236,8 +237,8 @@ fn a_build_module_that_writes_into_its_own_directory_passes() {
     assert_eq!(confirmed(&verdict), (vec!["tests/first.rs"], vec!["adds"]));
 }
 
-/// A test of the candidate puts the protected test back while the test programs run, after Cargo
-/// compiled the rewritten one. The verifier looks after Cargo compiled, so the programs never run.
+/// A test of the candidate would put the protected test back while the test programs run. The
+/// sandbox stops the earlier rewrite, so the programs never run.
 #[test]
 fn a_build_module_whose_test_puts_the_protected_test_back_fails() {
     let project = with_a_build_module("cargo-build-restore");
@@ -248,7 +249,7 @@ fn a_build_module_whose_test_puts_the_protected_test_back_fails() {
     let back = "#[cfg(test)]\n#[test]\nfn back() {\n    let text = include_str!(concat!(env!(\"OUT_DIR\"), \"/orig\"));\n    std::fs::write(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tests/first.rs\"), text).unwrap();\n}\n";
     let wrong = format!("{}{back}", WRONG.replace('*', "-"));
     let verdict = project.verdict(&[(LIB, &wrong), (MODULE_OF_BUILD, &module)]);
-    let blocker = format!("protected_changed: {TEST} changed tests/first.rs");
+    let blocker = format!("command_failed: {TEST} (exit 101)");
     assert_eq!(says(&verdict), (Outcome::Fail, blocker));
     let shown = verdict.commands[0]["stdout_tail"].as_str().expect("a text");
     assert!(!shown.contains("test back ... ok"), "{shown}");
