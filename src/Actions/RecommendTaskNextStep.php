@@ -221,8 +221,10 @@ class RecommendTaskNextStep
         return $run->getConnection()->transaction(function () use ($run, $advice): bool {
             $task = Task::whereKey($advice['task_id'])->lockForUpdate()->firstOrFail();
             $saved = Run::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            // A new seam check can change the latest evidence without changing the code-attempt count.
+            $latestId = $task->runs()->reorder()->latest()->orderByDesc('id')->value('id');
             if ($task->status !== $advice['observed']['task_status'] || $task->attemptsUsed() !== $advice['observed']['attempt_count']
-                || $task->reference() !== $advice['task_reference'] || $saved->status !== $run->status || $this->reportWithoutAdvice($saved) !== $this->reportWithoutAdvice($run)) {
+                || $latestId !== $run->id || $task->reference() !== $advice['task_reference'] || $saved->status !== $run->status || $this->reportWithoutAdvice($saved) !== $this->reportWithoutAdvice($run)) {
                 return false;
             }
             $saved->timestamps = false;

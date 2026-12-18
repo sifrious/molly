@@ -24,8 +24,8 @@ Restart queue workers after configuration changes.
 | `molly.timeout` | `null` (`180`) | Seconds allowed for each model request. A request that runs longer fails with `PROVIDER_TIMEOUT`. |
 | `molly.memory.headroom_gb` | `11` | Gigabytes (10^9 bytes) that must stay free beyond an Ollama model's size, both when the fit decision checks total memory and before Molly lets Ollama load the model. See [Memory](#memory). |
 | `molly.test_timeout` | `null` (`120`) | Seconds allowed for the required Pest test. |
-| `molly.max_attempts` | `null` (`3`) | Runs a task may make, from 1 to 10. |
-| `molly.repair.per_failure` | `3` | Failed runs with the same failure fingerprint before Molly refuses another attempt with `REPAIR_BUDGET_EXHAUSTED`, from 1 to 10. `molly.max_attempts` still caps the total. |
+| `molly.max_attempts` | `null` (`3`) | Code-changing attempts in the current task scope, from 1 to 10; excludes seam verification requests. |
+| `molly.repair.per_failure` | `3` | Failed code-changing runs in the current scope with the same failure fingerprint before Molly refuses another attempt with `REPAIR_BUDGET_EXHAUSTED`, from 1 to 10. `molly.max_attempts` still caps the total. |
 | `molly.agent_bus.lease_seconds` | `120` | Seconds a claim lasts without renewal, from 30 to 3600. A running task renews its lease at every run step for the longer of this value and the model or Pest timeout plus 30 seconds, so a live run keeps its claim and a crashed one expires. |
 | `molly.parallel_checks` | `true` | Run Pest and Tarpit at the same time. Set `false` without POSIX process groups. |
 | `molly.max_files` | `8` | Writable files per task. The protected test is not counted. |
@@ -281,5 +281,6 @@ Publish `config/molly-seams.php` with `vendor:publish --tag=molly-seam-config`. 
 | `molly-seams.max_pack_bytes` | 2097152, maximum total pack size | `src/Seams/InstructionPacks.php` |
 | `molly-seams.handlers` | Empty name-to-class map of trusted `StepHandler` implementations | `src/Seams/SeamSteps.php` |
 | `molly-seams.step_timeout` | 300 seconds, verification budget divided between bounded Pest invocations | `src/Actions/ExecuteSeamStep.php` |
+| `molly-seams.max_step_attempts` | 3 distinct saved requests per step per revision (1–10); same-key replay is free | `src/Actions/RequestSeamStep.php` |
 
 Seam policies use the existing `molly.verification.seam_<step>` keys, defaulting to required, and `molly.verification_actions.seam_<step>` failure actions. `src/Actions/DecideRunCompletion.php` resolves them when the revision is created. Ordinary pack edits cannot alter the frozen policy. The persistent queue and sandbox requirements remain in effect. See [Editable seam instructions](../seams.md).
