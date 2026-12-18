@@ -154,7 +154,7 @@ vendor/bin/pint --format agent
 
 These used to run on GitHub Actions. A push does not run them. Run them on the machine you release from:
 
-- Lowest and highest dependency sets. The lowest lane must resolve `laravel/ai` 1.0.0. `composer update --prefer-lowest --prefer-stable` on PHP 8.3, then the package suite. `composer update --prefer-stable` on PHP 8.5, then the package suite.
+- Lowest and highest dependency sets. With Composer's default advisory policy, the lowest lane resolves `laravel/ai` 1.3.0 with `laravel/framework` 12.77.0, because Composer does not load `laravel/ai` 1.0.0 (security advisories PKSA-vfs7-5xz6-7srf and PKSA-q4kk-fdbg-szk2). `composer update --prefer-lowest --prefer-stable` on PHP 8.3, then the package suite. `composer update --prefer-stable` on PHP 8.5, then the package suite.
 - Fresh Laravel 12 and 13 installs, and the archive size check in [Publishing](publishing.md#download-size).
 - Coverage: `vendor/bin/pest --colors=never --coverage-text`
 - Local UI mutation, which needs Xdebug: `vendor/bin/pest tests/Feature/LocalUiBoundaryTest.php --mutate --class='Sifrious\Molly\Http\LocalUi' --min=100 --no-cache --colors=never`

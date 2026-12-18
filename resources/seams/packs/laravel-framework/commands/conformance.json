@@ -246,8 +246,8 @@
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "Toolchain present off PATH: on 2026-12-05 a rustup toolchain with rustc and cargo 1.100.1 was installed on the recording Mac but not on PATH, and the local Cargo cache held axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10. Native variants were not approved for this slice, so none of it was used. Probe: command -v cargo. laravel-rust 0.2.0 requires Rust 1.99 or later.",
-            "limitation": "Evaluated from public documentation only: laravel-rust commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. The documentation pages are unversioned, so behavior specific to 0.2.0 is unconfirmed. Not executed."
+            "blocker": "Toolchain present off PATH: on 2026-12-05 a rustup toolchain with rustc and cargo 1.100.1 was installed on the recording Mac but not on PATH, and the local Cargo cache held axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10. Native variants were not approved for this slice, so none of it was used. Probe: command -v cargo. laravel-rust 0.4.0 requires Rust 1.99 or later.",
+            "limitation": "Evaluated from public documentation only: laravel-rust commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. Checked against laravel-rust 0.4.0: the crate source has assert_exit_code and assert_output_contains, and its console documentation says app.command runs the command in the test's process. The documentation pages are unversioned, so behavior specific to 0.4.0 is unconfirmed from the pages alone. Not executed."
         },
         {
             "id": "go:cli:os-exec",

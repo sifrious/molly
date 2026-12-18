@@ -128,7 +128,7 @@ The credential belongs to Laravel AI: `ai.providers.typesafe.key`, from `TYPESAF
 
 ### Laravel AI version
 
-Molly requires `laravel/ai ^1.0` and locks `v1.0.0` for its own tests. Laravel AI v1.0.0 (tag commit `101c7ea33cd8569d82570f753fbf38e48b7d3d95`, released 2026-09-23) contains commit `f0a5d4f3c5bddda7c8975eb79e92d62811197484` from Laravel AI pull request #1049, the classification API that Molly previously pinned by commit. No development branch or inline alias is needed.
+Molly requires `laravel/ai ^1.0` and locks `v1.6.0` for its own tests. Laravel AI v1.0.0 (tag commit `101c7ea33cd8569d82570f753fbf38e48b7d3d95`, released 2026-09-23) contains commit `f0a5d4f3c5bddda7c8975eb79e92d62811197484` from Laravel AI pull request #1049, the classification API that Molly previously pinned by commit. No development branch or inline alias is needed.
 
 If your application still pins the old commit or a `0.11.99` alias, replace it with the stable constraint:
 
@@ -140,7 +140,7 @@ php artisan molly:doctor
 
 If you published `config/ai.php` under 0.11, merge the `typesafe` provider from `vendor/laravel/ai/config/ai.php` into your file and keep your other providers. A published file replaces the package's provider list, so the gate reports `jev_unconfigured` until the `typesafe` entry exists. The key comes from `TYPESAFE_API_KEY`; Molly never stores a second credential.
 
-Every CI lane, including the lowest-dependency lane, resolves at least `laravel/ai` 1.0.0 and runs the classification tests without skipping them. See [AI ownership](ai-ownership.md) for the boundary between Laravel AI and Molly's own policy.
+Every dependency lane is run by hand on the release machine. The lowest-dependency lane resolves `laravel/ai` 1.3.0, the lowest version Composer loads with its default advisory policy, and every lane runs the classification tests without skipping them. See [AI ownership](ai-ownership.md) for the boundary between Laravel AI and Molly's own policy.
 
 ### Jev states
 
