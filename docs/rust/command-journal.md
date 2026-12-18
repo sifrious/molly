@@ -95,6 +95,12 @@ Earlier versions also wrote `run.json`, `checkpoints.jsonl` and `receipts/` into
 
 When `run.json` and the journal disagree, the journal is right. This could happen when a process was killed between two writes.
 
+## Files the run refuses
+
+* `journal.jsonl` must be a regular file in the run directory. When it is a symlink, the run stops with `journal: journal.jsonl is a symlink; refusing to follow it` (exit code 1) and does not read or write the file the link points at. This holds for an empty target, a target with content and a dangling link, and for a journal that was swapped for a symlink before a resume or a replay. The journal is also opened with `O_NOFOLLOW`, so a link put in its place after the check is refused too.
+* The journal is capped at 32 MiB (`JOURNAL_MAX_BYTES`). A larger journal stops the run with `journal: journal.jsonl is over 33554432 bytes; refusing to read, open or append to it`, and the file stays as it is. An append that would put the journal over the cap is refused and writes nothing. A journal of exactly 32 MiB can still be read and replayed. This limit is for the run itself; `show` and the dashboard have their own 4 MiB limit for reading.
+* `work/` must be a real directory. When it is a symlink, the run stops with `work: work is a symlink; refusing to follow it` before it freezes the base, so the copy of the repository and the candidate checkouts are not written outside the run directory.
+
 ## What this does not protect against
 
 The chain detects edits, removed lines and reordering. It cannot detect someone who rewrites the whole file and every digest, because there is no signing key.

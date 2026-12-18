@@ -7,16 +7,84 @@
 //! - A last line without a newline is a write that a crash cut off. The next process
 //!   discards it and says so. Any other damage is `journal_corrupt`: the run stops and
 //!   the file is left as it is.
+//! - The journal is a regular file in the run directory. A `journal.jsonl` that is a
+//!   symlink is refused, never followed, so a run cannot read or write a file outside
+//!   its directory.
+//! - The journal is capped at 32 MiB. A larger journal is refused when it is read or
+//!   opened, and an append is refused when it would put the journal over the cap. A
+//!   journal of exactly 32 MiB can still be read and replayed.
 
 use crate::durable::{Lease, LeaseError, LeaseFence, assert_live_holder, now_ms, with_lock_result};
 use crate::entry;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 
 const JOURNAL: &str = "journal.jsonl";
+
+/// The largest journal that is read, opened or appended to.
+pub const JOURNAL_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// `O_NOFOLLOW`: opening a symlink fails instead of following it, so a journal swapped
+/// for a symlink after the check below is still refused.
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
+))]
+const NOFOLLOW: i32 = 0x0100;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const NOFOLLOW: i32 = 0o400000;
+
+fn invalid(message: String) -> std::io::Error {
+    std::io::Error::new(ErrorKind::InvalidInput, message)
+}
+
+fn too_large() -> std::io::Error {
+    std::io::Error::new(
+        ErrorKind::InvalidData,
+        format!(
+            "{JOURNAL} is over {JOURNAL_MAX_BYTES} bytes; refusing to read, open or append to it"
+        ),
+    )
+}
+
+/// Refuse a `journal.jsonl` that is a symlink or not a regular file, or that is over
+/// the size cap. A journal that is not there is fine.
+fn check_journal_file(dir: &Path) -> std::io::Result<()> {
+    let meta = match std::fs::symlink_metadata(dir.join(JOURNAL)) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    if meta.file_type().is_symlink() {
+        return Err(invalid(format!(
+            "{JOURNAL} is a symlink; refusing to follow it"
+        )));
+    }
+    if !meta.is_file() {
+        return Err(invalid(format!("{JOURNAL} is not a regular file")));
+    }
+    if meta.len() > JOURNAL_MAX_BYTES {
+        return Err(too_large());
+    }
+    Ok(())
+}
+
+/// Open the journal without following a symlink in its place.
+fn open_journal(dir: &Path, options: &mut OpenOptions) -> std::io::Result<File> {
+    check_journal_file(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(NOFOLLOW);
+    }
+    options.open(dir.join(JOURNAL))
+}
 
 /// An append failed, or the process no longer holds the lease.
 #[derive(Debug)]
@@ -84,10 +152,7 @@ impl Journal {
             let text = text(dir)?;
             let read = parse(&text, run_id)?;
             let torn = read.torn_bytes;
-            let file = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(dir.join(JOURNAL))?;
+            let file = open_journal(dir, OpenOptions::new().create(true).append(true))?;
             let mut journal = Journal {
                 file,
                 fence,
@@ -134,6 +199,11 @@ impl Journal {
         let line = entry.to_string();
         let mut bytes = line.as_bytes().to_vec();
         bytes.push(b'\n');
+        // The size is read again for every line, so the cap holds however the file grew.
+        let size = self.file.metadata()?.len();
+        if size.saturating_add(bytes.len() as u64) > JOURNAL_MAX_BYTES {
+            return Err(too_large().into());
+        }
         self.file.write_all(&bytes)?;
         self.file.sync_data()?;
         self.last_sha256 = sha256_hex(line.as_bytes());
@@ -146,8 +216,15 @@ impl Journal {
 /// other error is returned, because a journal that cannot be read must never look like
 /// a run that did nothing.
 fn text(dir: &Path) -> std::io::Result<String> {
-    match std::fs::read_to_string(dir.join(JOURNAL)) {
-        Ok(text) => Ok(text),
+    match open_journal(dir, OpenOptions::new().read(true)) {
+        Ok(mut file) => {
+            if file.metadata()?.len() > JOURNAL_MAX_BYTES {
+                return Err(too_large());
+            }
+            let mut text = String::new();
+            file.read_to_string(&mut text)?;
+            Ok(text)
+        }
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(String::new()),
         Err(err) => Err(err),
     }
