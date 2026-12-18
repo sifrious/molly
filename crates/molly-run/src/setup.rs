@@ -164,6 +164,21 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
     Ok(())
 }
 
+/// Refuse a `work` directory that is a symlink, so the frozen copy and the candidate
+/// checkouts of a run cannot be written outside the run directory.
+fn check_work_dir(dir: &Path) -> Result<(), RunError> {
+    let work = dir.join("work");
+    match std::fs::symlink_metadata(&work) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(RunError::Io(
+            "work: work is a symlink; refusing to follow it".to_owned(),
+        )),
+        Ok(meta) if !meta.is_dir() => Err(RunError::Io("work: work is not a directory".to_owned())),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(io("work")(error)),
+    }
+}
+
 /// Freeze the base repository once for all processes of the run.
 ///
 /// A crash before the base was recorded leaves a partial repository under an older
@@ -176,6 +191,7 @@ fn freeze_base(
     epoch: u64,
     journal: &mut Journal,
 ) -> Result<Workspace, RunError> {
+    check_work_dir(dir)?;
     if let Some((revision, directory)) = view::base(journal.entries()) {
         let trusted = dir.join(&directory);
         if trusted.is_dir() {
