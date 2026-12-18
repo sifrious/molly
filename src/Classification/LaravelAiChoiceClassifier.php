@@ -6,8 +6,8 @@ use Laravel\Ai\Classification;
 use Laravel\Ai\Classification\Choice;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
-use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Inference\InferenceAttempt;
+use Sifrious\Molly\Inference\InferenceTrace;
 
 /**
  * Molly's only Laravel AI classification call. The provider is always

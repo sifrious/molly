@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Sifrious\Molly\Knowledge\GraphResult;
 use Throwable;
 
 final class CollectNativePhpKnowledge
@@ -47,7 +48,7 @@ final class CollectNativePhpKnowledge
                     'from' => $edge['from'] ?? null,
                     'to' => $edge['to'] ?? null,
                 ], $result['edges']),
-                'sources' => $this->sources($result),
+                'sources' => GraphResult::sources($result),
             ];
         }
 
@@ -88,26 +89,6 @@ final class CollectNativePhpKnowledge
         }
 
         return array_slice($concepts, 0, 3);
-    }
-
-    /**
-     * @param  array<string, mixed>  $result
-     * @return list<array{title: string|null, revision: string|null}>
-     */
-    private function sources(array $result): array
-    {
-        $seen = [];
-        foreach ([...$result['nodes'], ...$result['edges']] as $record) {
-            foreach ($record['sources'] ?? [] as $source) {
-                $key = ($source['title'] ?? '')."\0".($source['revision'] ?? '');
-                $seen[$key] = [
-                    'title' => $source['title'] ?? null,
-                    'revision' => $source['revision'] ?? null,
-                ];
-            }
-        }
-
-        return array_slice(array_values($seen), 0, 8);
     }
 
     /**

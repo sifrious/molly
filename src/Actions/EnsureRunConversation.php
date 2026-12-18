@@ -2,67 +2,143 @@
 
 namespace Sifrious\Molly\Actions;
 
-use Illuminate\Support\Str;
+use Illuminate\Support\Arr;
 use Sifrious\Molly\Conversations\Conversation;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
+use Throwable;
 
 /**
- * Build or refresh a persisted conversation from a run's prompt + report events.
+ * Find or save the conversations of runs that have ended. A run that still works has none.
+ *
+ * Everything in the conversation follows from the saved run and its task, also its ID, so two
+ * processes that save it at once write the same file.
+ *
+ * handle() and save() only read the run. A report that is written back there would undo the one it saved meanwhile.
  */
 final class EnsureRunConversation
 {
     public function __construct(private ConversationStore $store) {}
 
-    public function handle(Run $run): Conversation
+    /**
+     * The ID of the conversation of each run that has ended, by the ID of the run. A run without one gets it now.
+     * A run that still works has none and is left out.
+     *
+     * @param  iterable<Run>  $runs
+     * @return array<string, string>
+     */
+    public function handle(iterable $runs): array
     {
-        $run->loadMissing('task');
-        $existing = $this->store->findForRun($run->id);
-        $now = now()->toIso8601String();
-        $messages = $this->messagesFromRun($run);
-        $taskIds = array_values(array_filter([$run->task_id]));
-        $title = $run->task?->nickname
-            ? 'Run for '.$run->task->nickname
-            : 'Run '.substr($run->id, 0, 8);
-
-        if ($existing !== null) {
-            $conversation = new Conversation(
-                id: $existing->id,
-                title: $title,
-                messages: $messages,
-                taskIds: array_values(array_unique([...$existing->taskIds, ...$taskIds])),
-                runIds: array_values(array_unique([...$existing->runIds, $run->id])),
-                createdAt: $existing->createdAt,
-                updatedAt: $now,
-                workspace: $run->workspace ?? $existing->workspace,
-            );
-        } else {
-            $conversation = new Conversation(
-                id: $this->store->makeId(),
-                title: $title,
-                messages: $messages,
-                taskIds: $taskIds,
-                runIds: [$run->id],
-                createdAt: $now,
-                updatedAt: $now,
-                workspace: $run->workspace,
-            );
+        $ids = [];
+        $missing = [];
+        foreach ($runs as $run) {
+            if (! $run->hasEnded()) {
+                continue;
+            }
+            $conversation = $this->store->find($run->id);
+            if ($conversation === null) {
+                $missing[$run->id] = $run;
+            } else {
+                $ids[$run->id] = $conversation->id;
+            }
+        }
+        if ($missing === []) {
+            return $ids;
         }
 
-        $saved = $this->store->put($conversation);
+        $older = $this->latestByRun($this->store->each(), $missing);
+        foreach ($missing as $runId => $run) {
+            $ids[$runId] = $older[$runId] ?? $this->save($run)->id;
+        }
 
-        $report = is_array($run->report) ? $run->report : [];
-        $report['conversation_id'] = $saved->id;
-        $run->forceFill(['report' => $report])->save();
+        return $ids;
+    }
 
-        return $saved;
+    /** Save the conversation as the run has it now, also when there is a file already. */
+    public function save(Run $run): ?Conversation
+    {
+        if (! $run->hasEnded()) {
+            return null;
+        }
+        $run->loadMissing('task');
+
+        return $this->store->put($this->conversationOf($run));
+    }
+
+    /**
+     * Save the conversation of a run that this process has ended, from the run as it is saved now. The report
+     * then says why this save failed, or nothing when it worked. The run keeps its status.
+     */
+    public function saveAtEnd(Run $run): void
+    {
+        $error = null;
+        try {
+            $this->save($run->fresh() ?? $run);
+        } catch (Throwable $exception) {
+            $error = $exception->getMessage();
+        }
+
+        $saved = $run->fresh() ?? $run;
+        $report = $this->withConversationError($saved->report ?? [], $error);
+        if ($report !== ($saved->report ?? [])) {
+            $saved->update(['report' => $report]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     * @return array<string, mixed>
+     */
+    private function withConversationError(array $report, ?string $error): array
+    {
+        return $error === null ? Arr::except($report, 'conversation_error') : [...$report, 'conversation_error' => $error];
+    }
+
+    /**
+     * Conversations from before they had the ID of their run have a random one and name the run. When two name
+     * the same run, the one that was updated last wins, and the first one when the time is the same.
+     *
+     * @param  iterable<Conversation>  $conversations
+     * @param  array<string, Run>  $runs  by ID
+     * @return array<string, string> the ID of the conversation by the ID of the run
+     */
+    private function latestByRun(iterable $conversations, array $runs): array
+    {
+        $ids = [];
+        $updated = [];
+        foreach ($conversations as $conversation) {
+            foreach ($conversation->runIds as $runId) {
+                if (isset($runs[$runId]) && (! isset($ids[$runId]) || strcmp($conversation->updatedAt, $updated[$runId]) > 0)) {
+                    $ids[$runId] = $conversation->id;
+                    $updated[$runId] = $conversation->updatedAt;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    private function conversationOf(Run $run): Conversation
+    {
+        return new Conversation(
+            id: $run->id,
+            title: $run->task?->nickname
+                ? 'Run for '.$run->task->nickname
+                : 'Run '.substr($run->id, 0, 8),
+            messages: $this->messagesFromRun($run),
+            taskIds: array_values(array_filter([$run->task_id])),
+            runIds: [$run->id],
+            createdAt: $run->created_at->toIso8601String(),
+            updatedAt: $run->updated_at->toIso8601String(),
+            workspace: $run->workspace,
+        );
     }
 
     /** @return list<array{id: string, sequence: int, role: string, body: string, at: string, provenance: array{source: string, kind: string, ref?: string}}> */
     private function messagesFromRun(Run $run): array
     {
         $report = is_array($run->report) ? $run->report : [];
-        $at = optional($run->created_at)?->toIso8601String() ?? now()->toIso8601String();
+        $at = $run->created_at->toIso8601String();
         $messages = [];
         $seq = 0;
 
@@ -76,7 +152,7 @@ final class EnsureRunConversation
                 $provenance['ref'] = $ref;
             }
             $messages[] = [
-                'id' => (string) Str::uuid(),
+                'id' => 'm'.$seq,
                 'sequence' => $seq++,
                 'role' => $role,
                 'body' => $body,

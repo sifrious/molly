@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-core/capabilities.schema.json",
+  "title": "molly-core/1 capabilities",
+  "description": "What `molly-core capabilities --json` prints. Each capability lists the SHA-256 of the parity corpus the binary was built against, so a caller can tell which PHP behavior it matches.",
+  "type": "object",
+  "required": ["contract", "core_version", "capabilities"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": "molly-core/1" },
+    "core_version": { "type": "string", "minLength": 1 },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "corpus", "corpus_sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "corpus": { "type": "string", "minLength": 1 },
+          "corpus_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

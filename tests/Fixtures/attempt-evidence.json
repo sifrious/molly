@@ -1,0 +1,126 @@
+{
+    "retry": {
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "status": "failed",
+        "verification": {
+            "status": "yyyyyyyyyyyyyyyy",
+            "reason": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "output": "Expected response status code [403] but received 200.\nx\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+            "tests": 9,
+            "assertions": 8,
+            "failures": 7,
+            "errors": 6,
+            "skipped": 5
+        },
+        "review_findings": [
+            {
+                "code": "x\"\\",
+                "classification": "x\"\\\né",
+                "severity": "blocking",
+                "path": "app/Greeting.php",
+                "problem": "x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+                "recommendation": "x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+                "line": 7
+            },
+            {
+                "code": "yyyy",
+                "classification": "yyyyyyyyyyyy",
+                "severity": "blocking",
+                "path": "app/Greeting.php",
+                "problem": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+                "recommendation": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+            },
+            {
+                "code": "the ",
+                "classification": "the fourth",
+                "severity": "blocking",
+                "path": "app/Greeting.php",
+                "problem": "the fourth",
+                "recommendation": "the fourth",
+                "line": 7
+            }
+        ],
+        "error": "VERIFICATION_FAILED: x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+        "authored_test": {
+            "classification": "bootstrap_error",
+            "causes": [
+                {
+                    "cause": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+                    "guidance": "x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+                    "tests": [
+                        "x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x",
+                        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+                        "c",
+                        "d",
+                        "e"
+                    ]
+                },
+                {
+                    "cause": "short",
+                    "guidance": "Short.",
+                    "tests": []
+                },
+                {
+                    "cause": "the fifth",
+                    "guidance": "Fifth.",
+                    "tests": []
+                }
+            ]
+        },
+        "assertion_hints": [
+            {
+                "pattern": "livewire_assert_forbidden",
+                "hint": "A Pest or Livewire assertForbidden(), or Expected 403 but received 200, on an action means the action itself must deny the caller with HTTP 403 through abort(403), abort_unless(...), or authorize(). It must not be a silent no-op, and the whole page GET must not return 403 instead."
+            }
+        ]
+    },
+    "advice": {
+        "prompt": "Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Return Hello. Re",
+        "verification": {
+            "status": "yyyyyyyyyyyyyyyy",
+            "tests": 9,
+            "assertions": 8,
+            "failures": 7,
+            "errors": 6,
+            "skipped": 5
+        },
+        "review": {
+            "checks": {
+                "A": {
+                    "status": "yyyyyyyyyyyyyyyy"
+                },
+                "E": {
+                    "status": "findings"
+                }
+            },
+            "findings": [
+                {
+                    "code": "x\"\\",
+                    "classification": "x\"\\\né",
+                    "severity": "blocking",
+                    "path": "app/Greeting.php",
+                    "problem": "x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+                    "recommendation": "x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né🚀x\"\\\né",
+                    "line": 7
+                },
+                {
+                    "code": "yyyy",
+                    "classification": "yyyyyyyyyyyy",
+                    "severity": "blocking",
+                    "path": "app/Greeting.php",
+                    "problem": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+                    "recommendation": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+                },
+                {
+                    "code": "the ",
+                    "classification": "the fourth",
+                    "severity": "blocking",
+                    "path": "app/Greeting.php",
+                    "problem": "the fourth",
+                    "recommendation": "the fourth",
+                    "line": 7
+                }
+            ]
+        }
+    }
+}

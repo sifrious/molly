@@ -13,6 +13,7 @@ use Sifrious\Molly\ModelFit\ModelFitRecommender;
 use Sifrious\Molly\ModelFit\ModelFitStatus;
 use Sifrious\Molly\ModelFit\ModelRecords;
 use Sifrious\Molly\ModelFit\TrustedModelCatalogue;
+use Sifrious\Molly\Settings\MollySettings;
 use Sifrious\Molly\Settings\SettingsStore;
 
 /*
@@ -542,3 +543,11 @@ describe('molly:preflight --json', function () {
             ->and($document['message'])->toBe('SNAPSHOT_INVALID: snapshot_sha256 does not match the facts in the snapshot.');
     });
 });
+
+it('names the model saved for this machine when the application names none', function (string $agent) {
+    config(['molly.agent' => $agent, 'molly.model' => null]);
+    app(SettingsStore::class)->write(MollySettings::fromArray(['runtime' => ['model' => 'qwen2.5-coder:7b']]));
+    [, $decision] = decideFixture('m3-ultra-96gb');
+
+    expect($decision['inputs']['configured_model'])->toBe('qwen2.5-coder:7b');
+})->with(['ollama', 'amp']);

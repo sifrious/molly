@@ -1,0 +1,22 @@
+{"seq":0,"epoch":1,"at_ms":1796775898711,"event":"lease.acquired","data":{"lease_id":"lease:seams-pack-path-32f6cf7f9444:1","epoch":1,"holder":{"pid":66895,"node":"local"},"ttl_ms":10000}}
+{"seq":1,"epoch":1,"at_ms":1796775898729,"event":"run.started","data":{"run_id":"seams-pack-path-32f6cf7f9444","task_sha256":"c58e55f197597f4a60ff51d85363b9861186d50ee5979d5a75e2867dd1238129","workflow":"m1-bug-repair","workflow_sha256":"9fcb992e5095ab38f5467a5ed7e536bd21df71000a105c51ed2f0ca77270fb7f","php_on_path":true}}
+{"seq":2,"epoch":1,"at_ms":1796775900754,"event":"base.frozen","data":{"base":"03c2846b0b18ef23f23039d5b67cd559b2aac296"}}
+{"seq":3,"epoch":1,"at_ms":1796775901732,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1796775901805,"event":"context.packed","data":{"items":5,"dropped":4}}
+{"seq":5,"epoch":1,"at_ms":1796775901822,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1796775901900,"event":"model.requested","data":{"attempt":1,"key":"69bd3b6ae196bb342194ac81576c027f4117a3dca1cf6216018b0018cf63e1d0"}}
+{"seq":7,"epoch":1,"at_ms":1796775951547,"event":"model.receipt","data":{"attempt":1,"key":"69bd3b6ae196bb342194ac81576c027f4117a3dca1cf6216018b0018cf63e1d0"}}
+{"seq":8,"epoch":1,"at_ms":1796775951630,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"ac72c4967b4d4b2043303f0bc492c5c120b211fadf8b32b8c95acca58516c527"}}
+{"seq":9,"epoch":1,"at_ms":1796775951638,"event":"verification.started","data":{"attempt":1}}
+{"seq":10,"epoch":1,"at_ms":1796775954801,"event":"verification.verdict","data":{"attempt":1,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-seams --test pack_path -- --test-threads=2 (exit 101); failing tests: refused_paths_match_php, refuses_traversal_with_php_error"]}}
+{"seq":11,"epoch":1,"at_ms":1796775954811,"event":"model.requested","data":{"attempt":2,"key":"d69d15d3f26bd1a767bf9498ab335a1db56382d1f96ec26e3d2150e7033c1cfa"}}
+{"seq":12,"epoch":1,"at_ms":1796775978580,"event":"model.receipt","data":{"attempt":2,"key":"d69d15d3f26bd1a767bf9498ab335a1db56382d1f96ec26e3d2150e7033c1cfa"}}
+{"seq":13,"epoch":1,"at_ms":1796775978659,"event":"patch.applied","data":{"attempt":2,"diff_sha256":"ac72c4967b4d4b2043303f0bc492c5c120b211fadf8b32b8c95acca58516c527"}}
+{"seq":14,"epoch":1,"at_ms":1796775978669,"event":"verification.started","data":{"attempt":2}}
+{"seq":15,"epoch":1,"at_ms":1796775981570,"event":"verification.verdict","data":{"attempt":2,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-seams --test pack_path -- --test-threads=2 (exit 101); failing tests: refused_paths_match_php, refuses_traversal_with_php_error"]}}
+{"seq":16,"epoch":1,"at_ms":1796775981583,"event":"model.requested","data":{"attempt":3,"key":"ccab4ac284cf61a8132413d9542810674f8d587b4e3d1452d98f01cbdf838896"}}
+{"seq":17,"epoch":1,"at_ms":1796776004437,"event":"model.receipt","data":{"attempt":3,"key":"ccab4ac284cf61a8132413d9542810674f8d587b4e3d1452d98f01cbdf838896"}}
+{"seq":18,"epoch":1,"at_ms":1796776004500,"event":"patch.applied","data":{"attempt":3,"diff_sha256":"ac72c4967b4d4b2043303f0bc492c5c120b211fadf8b32b8c95acca58516c527"}}
+{"seq":19,"epoch":1,"at_ms":1796776004509,"event":"verification.started","data":{"attempt":3}}
+{"seq":20,"epoch":1,"at_ms":1796776007765,"event":"verification.verdict","data":{"attempt":3,"outcome":"FAIL","blockers":["command_failed: cargo test --offline -j 2 -p molly-seams --test pack_path -- --test-threads=2 (exit 101); failing tests: refused_paths_match_php, refuses_traversal_with_php_error"]}}
+{"seq":21,"epoch":1,"at_ms":1796776007773,"event":"run.concluded","data":{"outcome":"FAIL","attempts":3,"failed_attempts":3,"prompt_tokens":23361,"completion_tokens":1203,"wall_ms":109167,"epoch":1,"finalized":false}}

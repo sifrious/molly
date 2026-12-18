@@ -1,0 +1,26 @@
+diff --git a/crates/molly-run/src/workflow.rs b/crates/molly-run/src/workflow.rs
+index 604e2a0..118c857 100644
+--- a/crates/molly-run/src/workflow.rs
++++ b/crates/molly-run/src/workflow.rs
+@@ -143,5 +143,21 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
+         }
+     }
+ 
++    // Check for duplicate stage IDs
++    let mut seen_ids = std::collections::HashSet::new();
++    for stage in &workflow.stages {
++        if !seen_ids.insert(&stage.id) {
++            return Err(WorkflowError::Policy(format!("duplicate stage id {}", stage.id)));
++        }
++    }
++
++    // Check for duplicate stage types
++    let mut seen_uses = std::collections::HashSet::new();
++    for stage in &workflow.stages {
++        if !seen_uses.insert(&stage.uses) {
++            return Err(WorkflowError::Policy(format!("duplicate stage type {}", stage.uses)));
++        }
++    }
++
+     Ok(workflow)
+ }

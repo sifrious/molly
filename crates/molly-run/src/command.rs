@@ -1,0 +1,116 @@
+//! The typed commands of a run, and what identifies one.
+//!
+//! A command's key, the digest of its inputs and its receipt name are functions of the
+//! run id, the command and its inputs. A journal entry stores the command and its inputs.
+
+use molly_verify::sha256_hex;
+use serde_json::{Value, json};
+
+/// One typed, idempotent step of a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Ask the local model for a patch. `prompt_sha256` pins exactly what is asked.
+    ModelRequest {
+        attempt: usize,
+        stage: String,
+        prompt_sha256: String,
+    },
+    /// Run the independent verifier over one exact diff.
+    Verify { attempt: usize, diff_sha256: String },
+    /// Conclude the run and write its final receipt.
+    Conclude,
+}
+
+impl Command {
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Command::ModelRequest { .. } => "model_request",
+            Command::Verify { .. } => "verify",
+            Command::Conclude => "conclude",
+        }
+    }
+
+    /// The typed inputs; they are what the idempotency key is made from.
+    #[must_use]
+    pub fn inputs(&self) -> Value {
+        match self {
+            Command::ModelRequest {
+                attempt,
+                stage,
+                prompt_sha256,
+            } => json!({"attempt": attempt, "stage": stage, "prompt_sha256": prompt_sha256}),
+            Command::Verify {
+                attempt,
+                diff_sha256,
+            } => json!({"attempt": attempt, "diff_sha256": diff_sha256}),
+            Command::Conclude => json!({}),
+        }
+    }
+
+    /// Read the command back from a journal entry. `None` when the entry names no
+    /// command or its inputs are not complete.
+    #[must_use]
+    pub fn parse(entry: &Value) -> Option<Self> {
+        let attempt = || {
+            entry["inputs"]["attempt"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+        };
+        let text = |name: &str| entry["inputs"][name].as_str().map(str::to_owned);
+        match entry["command"].as_str()? {
+            "model_request" => Some(Command::ModelRequest {
+                attempt: attempt()?,
+                stage: text("stage")?,
+                prompt_sha256: text("prompt_sha256")?,
+            }),
+            "verify" => Some(Command::Verify {
+                attempt: attempt()?,
+                diff_sha256: text("diff_sha256")?,
+            }),
+            "conclude" => Some(Command::Conclude),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn inputs_sha256(&self) -> String {
+        sha256_hex(self.inputs().to_string().as_bytes())
+    }
+
+    /// The same command in the same run always has the same key.
+    #[must_use]
+    pub fn key(&self, run_id: &str) -> String {
+        sha256_hex(format!("{run_id}|{}|{}", self.kind(), self.inputs_sha256()).as_bytes())
+    }
+
+    /// The name of the receipt that holds this command's result.
+    #[must_use]
+    pub fn receipt_name(&self) -> String {
+        match self {
+            Command::ModelRequest { attempt, .. } => format!("model-{attempt:03}"),
+            Command::Verify { attempt, .. } => format!("verify-{attempt:03}"),
+            Command::Conclude => "finalize".to_owned(),
+        }
+    }
+
+    /// The name of the receipt for a request that was lost with the process of
+    /// `lost_epoch`.
+    #[must_use]
+    pub fn interrupted_receipt_name(&self, lost_epoch: u64) -> String {
+        format!(
+            "interrupted-{:03}-e{}",
+            self.attempt().unwrap_or(0),
+            lost_epoch
+        )
+    }
+
+    pub(crate) fn attempt(&self) -> Option<usize> {
+        match self {
+            Command::ModelRequest { attempt, .. } | Command::Verify { attempt, .. } => {
+                Some(*attempt)
+            }
+            Command::Conclude => None,
+        }
+    }
+}

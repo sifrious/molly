@@ -162,6 +162,51 @@ function observeVerify(string $project, VerificationMode $mode): array
     return app(VerifyMolly::class)->verify($mode, observationDirectory(), observationCandidate(), null, $project);
 }
 
+/** @return array{project: string, plugins: string, task: string} */
+function restartFixture(): array
+{
+    $project = observationFixture()['project'];
+    $plugins = observationPluginDirectory();
+    installObservationBundle($plugins);
+    bindObservationCandidate(observationCandidate());
+    bindObservationPermissions();
+
+    return ['project' => $project, 'plugins' => $plugins, 'task' => (string) Task::query()->where('workspace', $project)->value('id')];
+}
+
+/** @return array{task_id: string, pid: int, source: string, observed_at: string} */
+function restartReading(string $task, string $source, int $pid, string $at): array
+{
+    return ['task_id' => $task, 'pid' => $pid, 'source' => $source, 'observed_at' => $at];
+}
+
+/** Write the restart file of an earlier reading, with these fields in it. */
+function writeRestartState(string $project, array $fields): void
+{
+    file_put_contents($project.'/.molly/restart-state.json', json_encode([
+        'process' => ['pid' => 1111],
+        'host' => '/Applications/Bloom.app/Contents/MacOS/Bloom',
+        'plugin' => 'sifrious.molly',
+        'candidate' => observationCandidate(),
+        'observed_at' => '2026-10-08T02:00:00Z',
+        ...$fields,
+    ], JSON_THROW_ON_ERROR));
+}
+
+/**
+ * Record one reading while Bloom runs with this pid, and return what the restart file holds then.
+ *
+ * @param  array{project: string, plugins: string, task: string}  $fixture
+ * @return array<string, mixed>
+ */
+function recordRestartAs(array $fixture, string $source, int $pid): array
+{
+    bindObservationHost($pid, $fixture['plugins'], observationLoad($pid));
+    app(HostObservationRecorder::class)->recordRestart($fixture['project'], $fixture['task'], $source);
+
+    return json_decode((string) file_get_contents($fixture['project'].'/.molly/restart-state.json'), true, flags: JSON_THROW_ON_ERROR);
+}
+
 beforeEach(function () {
     $this->verificationDirectories = [];
     $this->mollyHomeBefore = getenv('MOLLY_HOME');
@@ -634,6 +679,129 @@ it('passes M04.16 only after one plugin read and one CLI read on different pids'
         ->and(observationReason($passed, 'M04.16'))->toBe('RESTART_STATE_KEPT')
         ->and($samePid['records'][0]['check'])->toBe('M04.16')
         ->and($cli['records'][0]['path'])->toBe($fixture['project'].'/.molly/restart-state.json');
+});
+
+it('passes M04.16 when the clock was set back between the two readings', function () {
+    $fixture = restartFixture();
+
+    $this->travelTo('2026-12-12T10:00:00.900000Z');
+    recordRestartAs($fixture, 'plugin', 1111);
+    $this->travelTo('2026-12-12T09:59:59.100000Z');
+    $state = recordRestartAs($fixture, 'cli', 5151);
+    $document = observeVerify($fixture['project'], VerificationMode::Permissionless);
+
+    $before = restartReading($fixture['task'], 'plugin', 1111, '2026-12-12T10:00:00.900000Z');
+    $after = restartReading($fixture['task'], 'cli', 5151, '2026-12-12T09:59:59.100000Z');
+    expect($state['reads'])->toBe([$before, $after])
+        ->and($state['before'])->toBe($before)
+        ->and($state['after'])->toBe($after)
+        ->and(observationOutcome($document, 'M04.16'))->toBe('PASS')
+        ->and(observationReason($document, 'M04.16'))->toBe('RESTART_STATE_KEPT');
+});
+
+it('pairs a reading with one that an earlier version wrote, whatever time that one has', function () {
+    $fixture = restartFixture();
+    $earlier = restartReading($fixture['task'], 'plugin', 1111, '2099-01-01T00:00:00.123456789Z');
+    writeRestartState($fixture['project'], ['reads' => [$earlier]]);
+
+    $state = recordRestartAs($fixture, 'cli', 5151);
+
+    expect($state['before'] ?? null)->toBe($earlier)
+        ->and($state['after'] ?? null)->toBe($state['reads'][1]);
+});
+
+it('does not pair two readings that have the same time', function () {
+    $fixture = restartFixture();
+
+    $this->travelTo('2026-12-12T10:00:00.000001Z');
+    recordRestartAs($fixture, 'plugin', 1111);
+    $same = recordRestartAs($fixture, 'cli', 5151);
+    $document = observeVerify($fixture['project'], VerificationMode::Permissionless);
+    $this->travelTo('2026-12-12T10:00:00.000002Z');
+    $later = recordRestartAs($fixture, 'cli', 5151);
+
+    expect($same['reads'])->toHaveCount(2)
+        ->and($same)->not->toHaveKeys(['before', 'after'])
+        ->and(observationReason($document, 'M04.16'))->toBe('RESTART_PERSISTENCE_NOT_OBSERVED')
+        ->and($later['before'])->toBe($later['reads'][0])
+        ->and($later['after'])->toBe($later['reads'][2]);
+});
+
+it('does not accept a pair whose two readings have the same time', function () {
+    $fixture = restartFixture();
+    $at = '2026-10-08T02:00:00Z';
+    writeRestartState($fixture['project'], [
+        'before' => restartReading($fixture['task'], 'plugin', 1111, $at),
+        'after' => restartReading($fixture['task'], 'cli', 5151, $at),
+    ]);
+    bindObservationHost(5151, $fixture['plugins'], observationLoad(5151));
+
+    $document = observeVerify($fixture['project'], VerificationMode::Permissionless);
+
+    expect(observationReason($document, 'M04.16'))->toBe('RESTART_PERSISTENCE_NOT_OBSERVED');
+});
+
+it('pairs the newest reading of the running process with the newest one before it', function (array $readings, ?array $expected) {
+    $fixture = restartFixture();
+    $reads = [];
+    foreach ($readings as $minute => $reading) {
+        [$source, $pid, $task] = [...explode(' ', $reading), $fixture['task']];
+        $reads[] = restartReading($task, $source, (int) $pid, sprintf('2026-10-08T02:%02d:00Z', $minute));
+    }
+    $last = array_pop($reads);
+    writeRestartState($fixture['project'], ['reads' => $reads]);
+
+    $this->travelTo($last['observed_at']);
+    $state = recordRestartAs($fixture, $last['source'], $last['pid']);
+
+    expect([$state['before'] ?? null, $state['after'] ?? null])
+        ->toBe($expected === null ? [null, null] : [$state['reads'][$expected[0]], $state['reads'][$expected[1]]]);
+})->with([
+    'the plugin, then the CLI' => [['plugin 1111', 'cli 5151'], [0, 1]],
+    'the CLI, then the plugin' => [['cli 1111', 'plugin 5151'], [0, 1]],
+    'two readings before the restart' => [['plugin 1111', 'plugin 2222', 'cli 5151'], [1, 2]],
+    'two readings after the restart' => [['plugin 1111', 'cli 5151', 'cli 5151'], [0, 2]],
+    'the newest reading has an older partner' => [['cli 3333', 'plugin 1111', 'cli 5151', 'plugin 5151'], [0, 3]],
+    'the newest reading has no partner' => [['plugin 1111', 'cli 5151', 'plugin 5151'], [0, 1]],
+    'a partner that came later does not count' => [['plugin 1111', 'cli 5151', 'plugin 2222', 'plugin 5151'], [0, 1]],
+    'one reader' => [['cli 1111', 'cli 5151'], null],
+    'one process' => [['plugin 5151', 'cli 5151'], null],
+    'a pair that ends in another process' => [['plugin 1111', 'cli 2222', 'cli 1111'], null],
+    'another task' => [['plugin 1111 another-task', 'cli 5151'], null],
+]);
+
+it('gives many readings in a row rising times from one clock, in UTC', function () {
+    $fixture = restartFixture();
+    date_default_timezone_set('America/New_York');
+    $start = new DateTimeImmutable('2026-12-12T05:00:00.950000', new DateTimeZone('America/New_York'));
+    $expected = [];
+    foreach (range(0, 29) as $reading) {
+        $microseconds = 950_000 + $reading * 70_001;
+        $this->travelTo($start->modify('+'.($reading * 70_001).' microseconds'));
+        $state = recordRestartAs($fixture, 'plugin', 1111);
+        $expected[] = sprintf('2026-12-12T10:00:%02d.%06dZ', intdiv($microseconds, 1_000_000), $microseconds % 1_000_000);
+    }
+
+    expect(array_column($state['reads'], 'observed_at'))->toBe($expected)
+        ->and($state['observed_at'])->toBe(end($expected));
+});
+
+it('starts a new list when the file holds a pair and no readings', function () {
+    $fixture = restartFixture();
+    writeRestartState($fixture['project'], [
+        'before' => restartReading($fixture['task'], 'plugin', 1111, '2026-10-08T02:00:00Z'),
+        'after' => restartReading($fixture['task'], 'cli', 5151, '2026-10-08T02:05:00Z'),
+    ]);
+    bindObservationHost(5151, $fixture['plugins'], observationLoad(5151));
+    $asWritten = observeVerify($fixture['project'], VerificationMode::Permissionless);
+
+    $state = recordRestartAs($fixture, 'cli', 5151);
+    $afterReading = observeVerify($fixture['project'], VerificationMode::Permissionless);
+
+    expect(observationReason($asWritten, 'M04.16'))->toBe('RESTART_STATE_KEPT')
+        ->and($state['reads'])->toHaveCount(1)
+        ->and($state)->not->toHaveKeys(['before', 'after'])
+        ->and(observationReason($afterReading, 'M04.16'))->toBe('RESTART_PERSISTENCE_NOT_OBSERVED');
 });
 
 it('records a plugin project observation from the command and ignores a CLI reader', function () {

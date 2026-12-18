@@ -10,6 +10,8 @@ use Sifrious\Molly\Contracts\JsonDocument;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Tests\TestCase;
 
+require_once __DIR__.'/Support/SourceCode.php';
+
 uses(TestCase::class);
 
 arch('application actions do not depend on transport or presentation')
@@ -32,6 +34,31 @@ arch('MCP tools never call the actions that record a human decision')
         'Sifrious\Molly\Actions\PublishGitHubIssueStatus',
         'Sifrious\Molly\Actions\HandOffTask',
     ]);
+
+arch('models do not depend on actions')
+    ->expect('Sifrious\Molly\Models')
+    ->not->toUse('Sifrious\Molly\Actions');
+
+// The guide is a file that ships with Molly, and a plan has to read the same guide as the actions. With the questions
+// passed in, every place that asks a plan for its next step, or whether it is complete, would get longer.
+it('reads no configuration in a model, and asks the container only for the planning guide', function () {
+    $asked = array_filter(mollySourceMatches('/\b(?:app|resolve|config)\([^)]*\)|\b(?:App|Config)::\w+/'), fn (string $file): bool => str_starts_with($file, 'Models/'), ARRAY_FILTER_USE_KEY);
+
+    expect($asked)->toBe(['Models/Plan.php' => ['app(PlanningGuide::class)']]);
+});
+
+arch('the ticket graph is worked out without configuration, container or database')
+    ->expect('Sifrious\Molly\Tickets\TicketGraph')
+    ->toOnlyUse(['Sifrious\Molly\Tickets\LinearSnapshot']);
+
+arch('what a run writes about itself is worked out without models, configuration, container or database')
+    ->expect('Sifrious\Molly\Execution\RunRecord')
+    ->toOnlyUse(['Sifrious\Molly\CodedMessage', 'Sifrious\Molly\Settings\RunSettings']);
+
+// toOnlyUse does not see the functions of PHP itself.
+arch('the ticket graph and what a run writes about itself are worked out without files, environment or clock')
+    ->expect(['Sifrious\Molly\Tickets\TicketGraph', 'Sifrious\Molly\Execution\RunRecord'])
+    ->not->toUse(['file', 'file_get_contents', 'fopen', 'getenv', 'time', 'microtime', 'date', 'DateTimeImmutable']);
 
 arch('bundled measurements do not depend on task execution or agents')
     ->expect('Sifrious\Molly\Complexity')
@@ -166,13 +193,25 @@ it('encodes JSON in console code only for writeJson and for output that is not a
     expect($encoding)->toBe([
         'src/Console/MollyChatCommand.php' => 1, // the --mcp-config argument Amp receives
         'src/Console/MollyCheckCommand.php' => 1, // the check envelope, written to a file
-        'src/Console/MollyInspectCommand.php' => 1, // a note for people without --json
         'src/Console/MollyPreflightCommand.php' => 2, // values in the table for people without --json
         'src/Console/MollySeamCommand.php' => 1, // a note for people without --json
         'src/Console/MollySettingsCommand.php' => 1, // a note for people without --json
         'src/Console/RunReport.php' => 1, // a value in the report for people
         'src/Console/WritesJson.php' => 1,
     ]);
+});
+
+it('reads the Linear relations of the ticket map in one place', function () {
+    $readers = [];
+    foreach (File::allFiles(dirname(__DIR__).'/src') as $file) {
+        if (preg_match('/\bblockedBy\b/', $file->getContents()) === 1) {
+            $readers[] = str_replace(dirname(__DIR__).'/', '', $file->getPathname());
+        }
+    }
+    sort($readers);
+
+    // ReadUpcomingTickets and ShowNeedsYouItem read another file, the project snapshot. Everything else asks TicketGraph.
+    expect($readers)->toBe(['src/Actions/ReadUpcomingTickets.php', 'src/Actions/ShowNeedsYouItem.php', 'src/Tickets/TicketGraph.php']);
 });
 
 it('resolves collaborator-bearing actions from the Laravel container', function () {

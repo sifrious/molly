@@ -1,0 +1,33 @@
+rules:
+  - id: molly-quadratic-search-in-loop-php
+    languages: [php]
+    severity: WARNING
+    message: >-
+      `in_array`, `array_search` or `array_keys` over `$C` inside a loop over `$C`
+      is quadratic. Flip the array once with `array_flip` or `array_fill_keys` and
+      test with `isset`, or iterate once and carry the state.
+      Source: review comments, molly #210 "Decoding an object is quadratic in
+      its number of keys" (https://github.com/sifrious/molly/pull/210#issuecomment-7540137543)
+      and molly #177 "both fallbacks have a new quadratic path"
+      (https://github.com/sifrious/molly/pull/177#issuecomment-7471065480).
+      Advisory heuristic: it only sees a search of the same variable the loop iterates.
+    metadata:
+      ticket: MME-9630
+      rule: 5
+      sources:
+        - https://github.com/sifrious/molly/pull/210#issuecomment-7540137543
+        - https://github.com/sifrious/molly/pull/177#issuecomment-7471065480
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              foreach ($C as $V) { ... }
+          - pattern-inside: |
+              foreach ($C as &$V) { ... }
+          - pattern-inside: |
+              foreach ($C as $K => $V) { ... }
+          - pattern-inside: |
+              foreach ($C as $K => &$V) { ... }
+      - pattern-either:
+          - pattern: in_array($NEEDLE, $C, ...)
+          - pattern: array_search($NEEDLE, $C, ...)
+          - pattern: array_keys($C, ...)

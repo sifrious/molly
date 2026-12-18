@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use Closure;
+use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\ComposerLock;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
@@ -102,7 +103,7 @@ class RecordRedBaseline
         'WithoutMiddleware' => 'Illuminate\\Foundation\\Testing\\WithoutMiddleware',
     ];
 
-    public function __construct(private VerifyChanges $verify, private ComposerLock $lock = new ComposerLock) {}
+    public function __construct(private VerifyChanges $verify, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig, private Sandbox $sandbox, private ComposerLock $lock = new ComposerLock) {}
 
     /** @return array<string, mixed> */
     public function handle(Task $task): array
@@ -113,15 +114,21 @@ class RecordRedBaseline
     /**
      * Run the task's test file and classify the result without saving it.
      *
+     * Where nothing would isolate the test, or its container would not start,
+     * check refuses before Pest runs, so that a lock saves no baseline of a test
+     * that never ran.
+     *
      * @return array<string, mixed>
      */
     public function check(Task $task): array
     {
+        $this->sandbox->refuseSafeWorkflow($task->workspace);
         $recordedAt = now()->toIso8601String();
         try {
             $workspace = new Workspace($task->workspace);
             $evidence = storage_path('molly/red-baselines/'.$task->id.'/'.now()->format('Ymd\THis').'-'.bin2hex(random_bytes(4)));
-            $verification = $workspace->exclusively(fn (): array => $this->verify->handle($workspace->path, $task->test_path, $evidence));
+            $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides());
+            $verification = $workspace->exclusively(fn (): array => $this->verify->handle($workspace->path, $task->test_path, $evidence, $settings));
             $baseline = [
                 ...$this->classify($verification, $workspace->path, $task->test_path),
                 'tests' => $verification['tests'] ?? 0,
@@ -144,18 +151,23 @@ class RecordRedBaseline
     }
 
     /**
-     * Save a checked baseline on the task against its current test digest.
+     * Save a checked baseline on the task against the test digest it ran with. When another lock
+     * approved a different test while this one ran, the task keeps that lock's baseline.
      *
      * @param  array<string, mixed>  $baseline
      * @return array<string, mixed>
      */
     public function record(Task $task, array $baseline): array
     {
-        $baseline = [...$baseline, 'test_path' => $task->test_path, 'test_digest' => $task->test_digest, 'recorded_at' => $baseline['recorded_at'] ?? now()->toIso8601String()];
+        $baseline = [...$baseline, 'test_path' => $task->test_path, 'test_digest' => $baseline['test_digest'] ?? $task->test_digest, 'recorded_at' => $baseline['recorded_at'] ?? now()->toIso8601String()];
 
-        $source = $task->source ?? [];
-        $source['test_lock']['red_baseline'] = $baseline;
-        $task->update(['source' => $source]);
+        $task->changeSource(function (array $source, Task $row) use ($baseline): array {
+            if ($row->test_digest === $baseline['test_digest']) {
+                $source['test_lock']['red_baseline'] = $baseline;
+            }
+
+            return $source;
+        });
 
         return $baseline;
     }

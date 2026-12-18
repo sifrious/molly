@@ -59,6 +59,8 @@ it('renders project chronology and preserves user glossary text outside markers'
         ['kind' => 'task', 'id' => 't1', 'nickname' => 'One', 'status' => 'open', 'prompt' => 'hello'],
     ]);
     expect($project)->toContain('# Project journal')
+        ->and($project)->toContain('It shows the records as they were when `php artisan molly:journal --project` last ran.')
+        ->and($renderer->renderProject([]))->toContain("last ran. Run the command again to refresh it.\n\nNo tasks recorded.")
         ->and($project)->toContain('## Task created')
         ->and($project)->toContain('> hello');
 

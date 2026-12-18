@@ -4,15 +4,20 @@ namespace Sifrious\Molly\Actions;
 
 use Illuminate\Support\Facades\File;
 use RuntimeException;
+use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
 
 class RestoreTaskBaseline
 {
+    public function __construct(private JournalWriter $journal) {}
+
     public function store(Task $task, array $files): void
     {
         $path = $this->path($task);
+        // The baseline copies the task's files, so Git must ignore .molly/ before it is written.
+        $this->journal->prepareMollyDirectory((new Workspace($task->workspace))->path);
         Directory::ensure(dirname($path), 0700);
         $payload = json_encode([
             'task_id' => $task->id,
@@ -60,7 +65,15 @@ class RestoreTaskBaseline
             if (! is_string($relative) || (! is_string($contents) && $contents !== null)) {
                 throw new RuntimeException('BASELINE_INVALID: The recorded workspace baseline cannot be used.');
             }
-            $absolute = $workspace->path.'/'.$relative;
+            try {
+                $workspace->resolve($relative);
+            } catch (RuntimeException $exception) {
+                throw new RuntimeException('BASELINE_INVALID: Molly cannot restore '.$relative.' ('.$exception->getMessage().') No files were changed.', 0, $exception);
+            }
+        }
+
+        foreach ($payload['files'] as $relative => $contents) {
+            $absolute = $workspace->resolve($relative);
             if ($contents === null) {
                 if (is_file($absolute) && ! File::delete($absolute)) {
                     throw new RuntimeException('BASELINE_RESTORE_FAILED: Molly could not restore '.$relative.'.');

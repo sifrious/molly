@@ -186,3 +186,41 @@ it('prints human-readable receipts through molly:receipt', function () {
         ->and($payload['run'])->toBe($runId)
         ->and($payload['receipts'])->toHaveCount(2);
 });
+
+/** A report of a run whose Pest wrote $junit, with the isolation it ran in. */
+function receiptReport(string $junit, ?string $isolation): array
+{
+    return [
+        'verification' => ['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'failures' => 0, 'errors' => 0, 'skipped' => 0, 'junit' => $junit, ...($isolation === null ? [] : ['isolation' => $isolation])],
+        'review' => ['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding.']), 'findings' => []],
+        'verification_outcomes' => [
+            'pest' => ['state' => 'PASS', 'policy' => 'required', 'failure_action' => 'retry'],
+            'tarpit' => ['state' => 'PASS', 'policy' => 'required', 'failure_action' => 'retry'],
+        ],
+    ];
+}
+
+it('keeps on the receipt of Pest the isolation that Pest ran in, under its digest', function () {
+    $junit = $this->workspace.'/pest.xml';
+    File::put($junit, '<testsuite tests="1" assertions="1"><testcase assertions="1"/></testsuite>');
+
+    $container = app(RecordVerificationReceipts::class)->handle($this->workspace, (string) Str::uuid(), receiptReport($junit, 'container'));
+    $none = app(RecordVerificationReceipts::class)->handle($this->workspace, (string) Str::uuid(), receiptReport($junit, 'none'));
+
+    expect($container[0]['context'])->toBe(['isolation' => 'container'])
+        ->and(json_decode(File::get($container[0]['path']), true)['context'])->toBe(['isolation' => 'container'])
+        ->and($container[1])->not->toHaveKey('context')
+        ->and($none[0]['context'])->toBe(['isolation' => 'none'])
+        ->and($none[0]['evidence_digest'])->not->toBe($container[0]['evidence_digest'])
+        ->and($none[1]['evidence_digest'])->toBe($container[1]['evidence_digest']);
+});
+
+it('says nothing of isolation on the receipt of a run that recorded none', function () {
+    $junit = $this->workspace.'/pest.xml';
+    File::put($junit, '<testsuite tests="1" assertions="1"><testcase assertions="1"/></testsuite>');
+
+    $receipts = app(RecordVerificationReceipts::class)->handle($this->workspace, (string) Str::uuid(), receiptReport($junit, null));
+
+    expect($receipts[0])->not->toHaveKey('context')
+        ->and(json_decode(File::get($receipts[0]['path']), true))->not->toHaveKey('context');
+});

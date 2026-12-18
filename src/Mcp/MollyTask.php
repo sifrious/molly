@@ -201,8 +201,7 @@ class MollyTask extends Tool
     /** @return array{task: array<string, mixed>, display_status: string, linked_pr: array{url: string, number: int|null, merge_sha: string|null}|null, issue_url: string|null} */
     private function show(string $id): array
     {
-        $task = app(ShowTask::class)->handle($id)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches this ID.');
+        $task = app(ShowTask::class)->handle($id);
         $inspection = app(InspectTask::class)->handle($task);
 
         return [

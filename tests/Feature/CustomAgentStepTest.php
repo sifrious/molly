@@ -10,6 +10,7 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\CreateTaskFromStory;
 use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\VerifyChanges;
@@ -100,8 +101,9 @@ it('uses the team change writer', function () {
         'summary' => 'Add the route.',
         'files' => [['path' => 'routes/web.php', 'content' => '<?php']],
     ]]);
+    $settings = app(ResolveEffectiveRunConfig::class)->handle();
 
-    app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php');
+    app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', $settings);
 
     expect(ChangeWriter::make())->toBeInstanceOf(TeamChangeWriter::class);
     TeamChangeWriter::assertPrompted(fn ($prompt) => $prompt->agent instanceof TeamChangeWriter);
@@ -119,7 +121,7 @@ it('resolves the bound ChangeWriter subclass and sends its instructions to Ollam
     TeamChangeWriter::fake([$proposal])->preventStrayPrompts();
     ChangeWriter::fake()->preventStrayPrompts();
 
-    $result = app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php');
+    $result = app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', runSettings());
 
     expect($result)->toBe($proposal)
         ->and(ChangeWriter::make())->toBeInstanceOf(TeamChangeWriter::class)
@@ -138,7 +140,7 @@ it('passes the bound ChangeWriter subclass to Amp', function (): void {
         ->withArgs(fn (object $agent): bool => $agent instanceof TeamChangeWriter)
         ->andReturn($proposal);
 
-    expect(app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php'))->toBe($proposal);
+    expect(app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', runSettings()))->toBe($proposal);
 });
 
 it('rejects a custom step that proposes a file outside the allowed files', function (): void {
@@ -147,7 +149,7 @@ it('rejects a custom step that proposes a file outside the allowed files', funct
         ['path' => 'config/app.php', 'content' => '<?php return [];'],
     ]]])->preventStrayPrompts();
 
-    expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php'))
+    expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', runSettings()))
         ->toThrow(RuntimeException::class, 'GENERATION_INVALID: The model proposed a file outside the allowed paths.');
 });
 
@@ -156,14 +158,14 @@ it('rejects a custom step that edits the protected test', function (): void {
         ['path' => 'tests/Feature/ReadyTest.php', 'content' => '<?php it("passes", fn () => expect(true)->toBeTrue());'],
     ]]])->preventStrayPrompts();
 
-    expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php'))
+    expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', runSettings()))
         ->toThrow(RuntimeException::class, 'PROTECTED_TEST_CHANGED');
 });
 
 it('refuses a binding that does not extend the Molly agent class', function (): void {
     app()->bind(ChangeWriter::class, UnrelatedChangeWriter::class);
 
-    expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php'))
+    expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', runSettings()))
         ->toThrow(TypeError::class);
 });
 
@@ -173,7 +175,7 @@ it('resolves bound TarpitReviewer and AcceptanceWriter subclasses', function ():
     LenientTarpitReviewer::fake([customStepReview()])->preventStrayPrompts();
     TarpitReviewer::fake()->preventStrayPrompts();
 
-    $review = app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php']);
+    $review = app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php'], runSettings());
 
     expect($review['checks'])->toHaveCount(7)
         ->and(AcceptanceWriter::make())->toBeInstanceOf(StoryAcceptanceWriter::class);
@@ -187,7 +189,7 @@ it('rejects a custom reviewer that drops one of the seven checks', function (): 
     unset($review['checks']['G']);
     LenientTarpitReviewer::fake([$review])->preventStrayPrompts();
 
-    expect(fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready']))
+    expect(fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready'], runSettings()))
         ->toThrow(RuntimeException::class, 'REVIEW_INVALID');
 });
 
@@ -202,7 +204,7 @@ it('rejects a custom reviewer that blocks on complexity it does not call acciden
     $essential = $review('essential');
     $essential['checks']['E'] = $accidental['checks']['E'];
     LenientTarpitReviewer::fake([$accidental, $essential])->preventStrayPrompts();
-    $handle = fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready']);
+    $handle = fn () => app(ReviewChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], ['routes/web.php' => '<?php // ready'], runSettings());
 
     expect($handle()['findings'][0]['classification'])->toBe('accidental')
         ->and($handle)->toThrow(RuntimeException::class, 'REVIEW_INVALID');
@@ -229,7 +231,7 @@ it('keeps a run failed when a custom step claims completion and Pest fails', fun
     $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'failed', 'tests' => 1, 'failures' => 1, 'reason' => 'tests_failed']);
 
     try {
-        $run = app(RunTask::class)->handle('Return Hello.', $workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+        $run = app(RunTask::class)->handle('Return Hello.', $workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', runSettings());
 
         expect($run->status)->toBe('failed')
             ->and($run->report['verification']['reason'])->toBe('tests_failed')

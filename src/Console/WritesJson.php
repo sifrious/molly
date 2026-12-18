@@ -18,9 +18,9 @@ trait WritesJson
 {
     protected function writeJson(mixed $value, int $flags = 0): void
     {
-        $this->output->getOutput()->writeln(
-            json_encode($value, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | $flags),
-            OutputInterface::OUTPUT_RAW,
-        );
+        $console = $this->output->getOutput();
+        $console->write(json_encode($value, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | $flags), options: OutputInterface::OUTPUT_RAW);
+        // On its own, because writeln() would copy the whole document to append the newline.
+        $console->writeln('');
     }
 }

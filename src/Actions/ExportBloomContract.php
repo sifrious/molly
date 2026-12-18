@@ -16,14 +16,11 @@ use Sifrious\Molly\Workspace\Directory;
 
 class ExportBloomContract
 {
-    public function __construct(private SecretRedactor $redactor) {}
+    public function __construct(private SecretRedactor $redactor, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
 
     public function handle(string $reference, string $bloomWorkspaceId, string $branch, string $baseSha, string $owner = 'local', string $name = 'workspace'): TaskContract
     {
         $task = app(ShowTask::class)->handle($reference);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        }
         if (! is_string($task->test_digest) || $task->test_digest === '') {
             throw new RuntimeException('PROTECTED_TEST_MISSING: Export a Bloom contract only after the required Pest test is approved.');
         }
@@ -42,7 +39,7 @@ class ExportBloomContract
             $task->paths,
             [$task->test_path],
             [new AcceptanceTest(Str::uuid()->toString(), $task->test_path, $task->test_digest)],
-            (int) config('molly.max_attempts', 3),
+            (int) $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts,
             VerifierPolicyMap::defaults(),
             ExecutionTargetRequest::local('Bloom selected the existing local workspace.'),
             ApprovalRequirements::defaults(),

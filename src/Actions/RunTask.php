@@ -3,23 +3,24 @@
 namespace Sifrious\Molly\Actions;
 
 use Closure;
-use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Classification\ClassifyRunEvidence;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Execution\Isolation;
+use Sifrious\Molly\Execution\RunRecord;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\BindWorkspaceReference;
 use Sifrious\Molly\Workspace\Directory;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
-use Symfony\Component\Process\Process;
 use Throwable;
 
 class RunTask
@@ -44,6 +45,8 @@ class RunTask
         private ObserveCheckout $observe,
         private RecordRedBaseline $redBaseline,
         private EnsureRunConversation $ensureConversation,
+        private EndInterruptedRuns $interrupted,
+        private CaptureWorktreeDiff $worktreeDiff,
     ) {}
 
     /**
@@ -52,26 +55,22 @@ class RunTask
      * @param  Closure|null  $prepared  Runs once the preconditions pass and the run is saved.
      * @param  array<string, mixed>|null  $executionTarget  The Orb evidence when the run executes on an Orb.
      */
-    public function handle(string $prompt, string $workspace, array $paths, string $testPath, ?Closure $progress = null, ?string $taskId = null, ?Closure $shouldStop = null, ?array $previousAttempt = null, ?Closure $heartbeat = null, ?Closure $prepared = null, ?array $executionTarget = null): Run
+    public function handle(string $prompt, string $workspace, array $paths, string $testPath, RunSettings $settings, ?Closure $progress = null, ?string $taskId = null, ?Closure $shouldStop = null, ?array $previousAttempt = null, ?Closure $heartbeat = null, ?Closure $prepared = null, ?array $executionTarget = null): Run
     {
         $files = new Workspace($workspace);
         $task = $taskId === null ? null : Task::find($taskId);
         [$paths, $testDigest] = $this->refuseUnready($prompt, $files, $paths, $testPath, $task);
         $allowTestEdits = (bool) ($task?->allow_test_edits);
 
-        return $files->exclusively(function (string $workspaceLease) use ($files, $paths, $prompt, $testPath, $progress, $taskId, $shouldStop, $previousAttempt, $allowTestEdits, $testDigest, $heartbeat, $prepared, $executionTarget): Run {
+        return $files->exclusively(function (string $workspaceLease) use ($files, $paths, $prompt, $testPath, $settings, $progress, $taskId, $shouldStop, $previousAttempt, $allowTestEdits, $testDigest, $heartbeat, $prepared, $executionTarget): Run {
             $before = $files->read($paths);
             // Refresh the task once under the lease; outer load stays for safe pre-lease digest/path prep.
             $taskRow = $taskId === null ? null : Task::find($taskId);
-            $overrides = is_array($taskRow?->context_snapshot['settings_overrides'] ?? null)
-                ? $taskRow->context_snapshot['settings_overrides']
-                : [];
-            if (is_array($executionTarget['orb'] ?? null)) {
-                // The snapshot records the runtime and model the Orb supplies, not the global settings.
-                $overrides = [...$overrides, 'agent' => $executionTarget['orb']['runtime'], 'model' => $executionTarget['orb']['model']];
-            }
-            $effectiveConfig = $this->resolveEffectiveRunConfig->handle($overrides);
-            $identity = $this->runIdentity($taskRow, $files->path);
+            $reference = $this->bindWorkspaceReference->handle($files->path);
+            $reference->assertAvailableForExecution();
+            // This process holds the run lock now, so a run that should hold it was killed.
+            $this->interrupted->handle($files->path, $reference->checkoutId)->each(fn ($run) => $this->ensureConversation->saveAtEnd($run));
+            $identity = $reference->identity($taskRow?->getAttributes() ?? []);
             if ($executionTarget !== null) {
                 $executionTarget = [...$executionTarget, 'starting_revision' => $identity['base_sha'], 'started_at' => now()->toIso8601String()];
             }
@@ -79,35 +78,24 @@ class RunTask
                 'prompt' => $prompt,
                 'task_id' => $taskId,
                 'workspace' => $files->path,
-                'project_id' => $identity['project_id'],
-                'workspace_id' => $identity['workspace_id'],
-                'repository_id' => $identity['repository_id'],
-                'repository_remote_identity' => $identity['repository_remote_identity'],
-                'checkout_id' => $identity['checkout_id'],
-                'checkout_kind' => $identity['checkout_kind'],
-                'base_sha' => $identity['base_sha'],
-                'branch' => $identity['branch'],
-                'bloom_workspace_id' => $identity['bloom_workspace_id'],
-                'identity_status' => $identity['identity_status'],
+                ...$identity,
                 'status' => 'running',
-                'effective_config' => $effectiveConfig,
+                'effective_config' => $this->resolveEffectiveRunConfig->document($settings),
                 'report' => [
-                    ...$this->initialReport($files, $before, $paths, $testPath, $testDigest, $allowTestEdits, $taskRow),
+                    ...RunRecord::initialReport($paths, $testPath, $testDigest, $allowTestEdits, $taskRow?->source['test_lock']['red_baseline'] ?? null, $taskRow?->context_snapshot, $this->withPreview($files, $before, 'before'), $settings),
                     ...($executionTarget === null ? [] : ['execution_target' => $executionTarget]),
                 ],
             ]);
-            if ($prepared !== null) {
-                $prepared($run);
-            }
 
-            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat);
+            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat, $prepared, $settings);
         });
     }
 
     /**
-     * Check a run's preconditions without writing anything, in this order: the task's own
-     * inputs, the git executable, a committed checkout, then the sandbox. A mistyped test path
-     * is reported as such and not hidden behind SANDBOX_UNAVAILABLE.
+     * Check a run's preconditions before it is saved, in this order: the task's own inputs,
+     * the git executable, a committed checkout, then the sandbox. With an image the sandbox
+     * check starts one container, which writes only a directory of its own below storage/molly.
+     * A mistyped test path is reported as such and not hidden behind SANDBOX_UNAVAILABLE.
      *
      * @param  list<string>  $paths
      * @return array{0: list<string>, 1: ?string} the normalized write paths and the protected test digest
@@ -134,13 +122,13 @@ class RunTask
         }
         GitBinary::require();
         $this->observe->requireCommit($files->path);
-        $this->sandbox->refuseSafeWorkflow();
+        $this->sandbox->refuseSafeWorkflow($files->path);
 
         return [$paths, $testDigest];
     }
 
     /** @param array<string, ?string> $before */
-    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat): Run
+    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat, ?Closure $prepared, RunSettings $settings): Run
     {
         $report = $run->report;
         $evidence = storage_path('molly/'.$run->id);
@@ -151,22 +139,23 @@ class RunTask
         };
 
         try {
+            $prepared?->__invoke($run);
             Directory::ensure($evidence, 0700);
             $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Measuring complexity before changes');
             // Clever is advisory: an unavailable or failed measurement is recorded with its
             // status and reason, never as passing, and the run continues.
             $report['complexity_before'] = $this->measure->handle($workspace->path, $evidence.'/before');
 
-            $this->record($workspace->path, LifecycleEventType::DispatchRequested, $taskId, $run->id, $this->dispatchPayload($report));
+            $this->record($workspace->path, LifecycleEventType::DispatchRequested, $taskId, $run->id, RunRecord::dispatchPayload($report['execution_target'] ?? null));
             $this->record($workspace->path, LifecycleEventType::AgentStarted, $taskId, $run->id);
-            $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.(config('molly.agent', 'ollama') === 'amp' ? 'Amp' : 'Ollama'));
+            $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.($settings->agent === 'amp' ? 'Amp' : 'Ollama'));
             $generationStarted = hrtime(true);
             $stage = $allowTestEdits ? 'test_authoring' : ($previousAttempt === null ? 'generation' : 'repair');
             $report['inference_expected'] = [$stage];
             try {
-                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray()));
+                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray()));
             } finally {
-                $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000));
+                $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000), $settings);
                 $run->update(['report' => $report]);
             }
             $this->record($workspace->path, LifecycleEventType::ProposalReceived, $taskId, $run->id);
@@ -199,7 +188,7 @@ class RunTask
             if (config('molly.parallel_checks', true)) {
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Running Pest and Tarpit review in parallel');
                 $report['mode'] = 'parallel';
-                $results = $this->evaluate->handle($run->prompt, $workspace->path, $before, $after, $testPath, $evidence, $shouldStop, $workspaceLease, function (array $branches) use ($run, &$report): void {
+                $results = $this->evaluate->handle($run->prompt, $workspace->path, $before, $after, $testPath, $evidence, $settings, $shouldStop, $workspaceLease, function (array $branches) use ($run, &$report): void {
                     $report['branches'] = $branches;
                     $run->update(['report' => $report]);
                 }, $report['execution_target']['target_id'] ?? 'local');
@@ -209,11 +198,11 @@ class RunTask
             } else {
                 $report['mode'] = 'serial';
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Running the required Pest tests');
-                $report['verification'] = $this->verify->handle($workspace->path, $testPath, $evidence);
+                $report['verification'] = $this->verify->handle($workspace->path, $testPath, $evidence, $settings);
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after));
+                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after, $settings));
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);
@@ -237,6 +226,7 @@ class RunTask
                     $testPath,
                     array_keys($before),
                     $evidence.'/false-green',
+                    $settings,
                 );
                 if ($workspace->read(array_keys($before)) !== $after) {
                     throw new RuntimeException('WORKSPACE_CHANGED: False-green probes left the workspace dirty.');
@@ -254,10 +244,6 @@ class RunTask
     }
 
     /**
-     * @param  list<array{path: string, content: string}>  $edits
-     * @param  array<string, ?string>  $before
-     */
-    /**
      * @param  array<string, mixed>  $report
      * @param  array{completed: bool, outcomes: mixed, blockers: mixed}  $decision
      * @param  array<string, ?string>  $before
@@ -267,7 +253,7 @@ class RunTask
     {
         $report['verification_outcomes'] = $decision['outcomes'];
         $report['completion_blockers'] = $decision['blockers'];
-        $this->recordWorktreeDiff($report, $workspace, $run->id);
+        $report = $this->worktreeDiff->handle($workspace->path, $run->id, $report);
         $report['verification_receipts'] = $this->receipts->handle($workspace->path, $run->id, $report);
         $report['inference_expected'][] = 'classification';
         $classification = InferenceTrace::within(storage_path('molly/'.$run->id.'/inference'), 'classification', fn () => $this->classify->handle([
@@ -280,9 +266,10 @@ class RunTask
         if (! $decision['completed']) {
             $report['failure_fingerprint'] = $this->fingerprint->handle($report);
         }
-        $this->recordTrace($run, $report);
-        $run->update(['status' => $decision['completed'] ? 'completed' : 'failed', 'report' => $report]);
-        $this->persistConversation($run);
+        $this->recordInference($run, $report);
+        $report = [...$report, ...RunRecord::trace($report, $run->id, $run->task_id)];
+        $run->end($decision['completed'] ? 'completed' : 'failed', $report);
+        $this->ensureConversation->saveAtEnd($run);
     }
 
     /**
@@ -305,7 +292,7 @@ class RunTask
             $decision = $this->decideCompletion->forTerminated($report);
             $report['verification_outcomes'] = $decision['outcomes'];
             $report['completion_blockers'] = $decision['blockers'];
-            $this->recordWorktreeDiff($report, $workspace, $run->id);
+            $report = $this->worktreeDiff->handle($workspace->path, $run->id, $report);
             $report['verification_receipts'] = $this->receipts->handle($workspace->path, $run->id, $report);
             $report['terminated_before_completion'] = true;
         } catch (Throwable $receiptFailure) {
@@ -314,102 +301,35 @@ class RunTask
         if (! $exception instanceof RunStopped) {
             $report['failure_fingerprint'] = $this->fingerprint->handle($report);
         }
-        $this->recordTrace($run, $report);
-        $run->update(['status' => $exception instanceof RunStopped ? 'stopped' : 'failed', 'report' => $report]);
-        $this->persistConversation($run);
+        $this->recordInference($run, $report);
+        $report = [...$report, ...RunRecord::trace($report, $run->id, $run->task_id)];
+        $run->end($exception instanceof RunStopped ? 'stopped' : 'failed', $report);
+        $this->ensureConversation->saveAtEnd($run);
     }
 
     /**
-     * Save the conversation this run produced. A failure to write it is recorded on the
-     * report and does not change the run status.
-     */
-    private function persistConversation(Run $run): void
-    {
-        try {
-            $this->ensureConversation->handle($run->fresh() ?? $run);
-        } catch (Throwable $exception) {
-            $current = $run->fresh() ?? $run;
-            $report = is_array($current->report) ? $current->report : [];
-            $report['conversation_error'] = $exception->getMessage();
-            $current->update(['report' => $report]);
-        }
-    }
-
-    /**
-     * Keep the run status, the verifier record, and the task/run ids for the
-     * diff and receipt on the report. A stop before Pest still records
-     * verification as not_run. A stop before a patch records the diff as
-     * not_produced. The ids are the trace, not a claim that a model ran.
+     * Put the inference accounting of the run's stages on its report. Stages that
+     * were expected but left no record make the accounting partial, not free.
      *
      * @param  array<string, mixed>  $report
      */
-    private function recordTrace(Run $run, array &$report): void
+    private function recordInference(Run $run, array &$report): void
     {
         $expected = $report['inference_expected'] ?? [];
         unset($report['inference_expected']);
-        $report['inference'] = ['run_id' => $run->id, ...InferenceTrace::report(storage_path('molly/'.$run->id.'/inference'), $expected)];
-        if (! is_array($report['verification'] ?? null)) {
-            $report['verification'] = [
-                'status' => 'not_run',
-                'reason' => $this->failureCode(is_string($report['error'] ?? null) ? $report['error'] : null),
-            ];
-        }
-
-        if (! is_array($report['diff'] ?? null) || $report['diff'] === []) {
-            $captured = $report['execution_target']['diff'] ?? null;
-            $changes = $report['changes'] ?? null;
-            $status = 'not_produced';
-            if (is_array($captured) && ($captured['status'] ?? null) === 'captured') {
-                $status = 'captured';
-            } elseif (is_array($changes) && $changes !== []) {
-                $status = 'edits_recorded';
-            }
-            $report['diff'] = [
-                'id' => is_array($captured) && is_string($captured['sha256'] ?? null) ? $captured['sha256'] : $run->id,
-                'task_id' => $run->task_id,
-                'run_id' => $run->id,
-                'status' => $status,
-            ];
-            if ($status === 'not_produced') {
-                $report['diff']['reason'] = $this->failureCode(is_string($report['error'] ?? null) ? $report['error'] : null);
-            }
-        }
-
-        if (! is_array($report['receipt'] ?? null) || $report['receipt'] === []) {
-            $pest = null;
-            foreach ($report['verification_receipts'] ?? [] as $receipt) {
-                if (is_array($receipt) && ($receipt['verifier'] ?? null) === 'pest') {
-                    $pest = $receipt;
-                    break;
-                }
-            }
-            $state = is_array($pest) ? ($pest['state'] ?? null) : ($report['verification_outcomes']['pest']['state'] ?? null);
-            $report['receipt'] = [
-                'id' => is_array($pest) && is_string($pest['evidence_digest'] ?? null) ? $pest['evidence_digest'] : $run->id,
-                'task_id' => $run->task_id,
-                'run_id' => $run->id,
-                'verifier' => 'pest',
-                'state' => is_string($state) ? $state : 'not_run',
-            ];
-        }
+        $report['inference'] = ['run_id' => $run->id, ...InferenceTrace::report(storage_path('molly/'.$run->id.'/inference'), is_array($expected) ? $expected : [])];
     }
 
-    private function failureCode(?string $message): string
-    {
-        if (is_string($message) && preg_match('/\A([A-Z][A-Z0-9_]+):/', $message, $match) === 1) {
-            return $match[1];
-        }
-
-        return 'VERIFICATION_NOT_RUN';
-    }
-
+    /**
+     * @param  list<array{path: string, content: string}>  $edits
+     * @param  array<string, ?string>  $before
+     */
     private function applyProposal(Workspace $workspace, array $edits, array $before, string $evidence): void
     {
-        $sandbox = $this->sandbox;
-        if ($sandbox->available() && ! $sandbox->allowUnsafe()) {
+        if ($this->sandbox->isolation() !== Isolation::None) {
             // The sandboxed writer reports only that it failed, so name an unwritable file first.
             $workspace->assertWritable(array_column($edits, 'path'));
-            $sandbox->apply($workspace->path, $edits, array_keys($before), $evidence);
+            $this->sandbox->apply($workspace->path, $edits, array_keys($before), $evidence);
 
             return;
         }
@@ -438,93 +358,6 @@ class RunTask
     {
         $report['snapshots']['after'] = $this->withPreview($workspace, $contents, 'after');
         $report['components'] = ['status' => 'compared', 'changes' => $workspace->componentChanges($report['changes'] ?? [], $before)];
-    }
-
-    /**
-     * Where the run was dispatched, for the dispatch_requested lifecycle event.
-     *
-     * @param  array<string, mixed>  $report
-     * @return array<string, mixed>
-     */
-    private function dispatchPayload(array $report): array
-    {
-        $target = $report['execution_target'] ?? null;
-        if (! is_array($target) || ($target['kind'] ?? null) !== 'orb') {
-            return ['target' => 'local'];
-        }
-
-        return [
-            'target' => 'orb',
-            'orb_id' => $target['target_id'] ?? null,
-            'orb_name' => $target['orb']['name'] ?? null,
-            'device' => $target['orb']['device'] ?? null,
-            'runtime' => $target['orb']['runtime'] ?? null,
-            'model' => $target['orb']['model'] ?? null,
-            'capabilities' => $target['capabilities'] ?? [],
-            'repository' => $target['repository']['path'] ?? null,
-            'worktree' => $target['worktree'] ?? null,
-            'starting_revision' => $target['starting_revision'] ?? null,
-            'prompt_sha256' => $target['prompt_sha256'] ?? null,
-            'selection_reason' => $target['selection_reason'] ?? null,
-        ];
-    }
-
-    /**
-     * For a run on an Orb, save the difference between the starting revision and the worktree
-     * for the task's files as a patch beside the run's evidence, and record its path, size, and
-     * SHA-256 digest. A new file is compared with an empty one. The receipts cover the digest.
-     *
-     * @param  array<string, mixed>  $report
-     */
-    private function recordWorktreeDiff(array &$report, Workspace $workspace, string $runId): void
-    {
-        $target = $report['execution_target'] ?? null;
-        if (! is_array($target) || ($target['kind'] ?? null) !== 'orb') {
-            return;
-        }
-        $base = $target['starting_revision'] ?? null;
-        $paths = array_values(array_unique(array_filter([...($report['scope'] ?? []), $report['protected_test']['path'] ?? null], is_string(...))));
-        sort($paths, SORT_STRING);
-        try {
-            if (! is_string($base) || preg_match('/\A[0-9a-f]{40}\z/', $base) !== 1) {
-                throw new RuntimeException('The run has no starting revision.');
-            }
-            $patch = '';
-            foreach ($paths as $path) {
-                $tracked = $this->git($workspace->path, ['cat-file', '-e', $base.':'.$path])->isSuccessful();
-                $diff = $tracked
-                    ? $this->git($workspace->path, ['diff', '--no-color', '--no-ext-diff', '--binary', $base, '--', $path])
-                    : (is_file($workspace->path.'/'.$path) ? $this->git($workspace->path, ['diff', '--no-color', '--no-ext-diff', '--binary', '--no-index', '--', '/dev/null', $path]) : null);
-                if ($diff !== null && ! in_array($diff->getExitCode(), [0, 1], true)) {
-                    throw new RuntimeException('git diff failed for '.$path.': '.trim($diff->getErrorOutput()));
-                }
-                $patch .= $diff?->getOutput() ?? '';
-            }
-            $file = storage_path('molly/'.$runId.'/worktree.patch');
-            Directory::ensure(dirname($file), 0700);
-            File::put($file, $patch);
-            @chmod($file, 0600);
-            $report['execution_target']['diff'] = [
-                'status' => 'captured',
-                'base' => $base,
-                'paths' => $paths,
-                'path' => $file,
-                'bytes' => strlen($patch),
-                'sha256' => hash('sha256', $patch),
-            ];
-        } catch (Throwable $exception) {
-            $report['execution_target']['diff'] = ['status' => 'unavailable', 'reason' => 'WORKTREE_DIFF_UNAVAILABLE: '.$exception->getMessage()];
-        }
-    }
-
-    /** @param  list<string>  $arguments */
-    private function git(string $directory, array $arguments): Process
-    {
-        $process = new Process(['git', '-C', $directory, ...$arguments]);
-        $process->setTimeout(30);
-        $process->run();
-
-        return $process;
     }
 
     /** @param  array<string, mixed>  $payload */
@@ -587,71 +420,5 @@ class RunTask
         } catch (Throwable) {
             return [];
         }
-    }
-
-    /**
-     * @param  array<string, ?string>  $before
-     * @param  list<string>  $paths
-     * @return array<string, mixed>
-     */
-    private function initialReport(Workspace $files, array $before, array $paths, string $testPath, ?string $testDigest, bool $allowTestEdits, ?Task $taskRow): array
-    {
-        return [
-            'scope' => $paths,
-            'protected_test' => [
-                'path' => $testPath,
-                'digest' => $testDigest,
-                'writable' => $allowTestEdits,
-            ],
-            'red_baseline' => $taskRow?->source['test_lock']['red_baseline'] ?? null,
-            'provider' => config('molly.agent', 'ollama'),
-            'model' => config('molly.agent', 'ollama') === 'ollama' ? config('molly.model') : null,
-            'snapshots' => [
-                'task_creation' => $taskRow?->context_snapshot,
-                'before' => $this->withPreview($files, $before, 'before'),
-                'after' => ['status' => 'not_captured', 'reason' => 'The run has not captured the final workspace.'],
-            ],
-            'components' => ['status' => 'not_compared', 'reason' => 'The run has not captured the final workspace.'],
-        ];
-    }
-
-    /**
-     * Stored task IDs are kept as they are. The run records the revision and branch
-     * observed when it starts, so each attempt names the commit it ran against.
-     *
-     * @return array<string, mixed>
-     */
-    private function runIdentity(?Task $task, string $path): array
-    {
-        $reference = $this->bindWorkspaceReference->handle($path);
-        $reference->assertAvailableForExecution();
-
-        if ($task !== null && $task->identity_status === 'bound' && is_string($task->workspace_id) && $task->workspace_id !== '') {
-            return [
-                'project_id' => $task->project_id,
-                'workspace_id' => $task->workspace_id,
-                'repository_id' => $task->repository_id,
-                'repository_remote_identity' => $task->repository_remote_identity,
-                'checkout_id' => $task->checkout_id,
-                'checkout_kind' => $task->checkout_kind,
-                'base_sha' => $reference->head->sha,
-                'branch' => $reference->branch,
-                'bloom_workspace_id' => $task->bloom_workspace_id,
-                'identity_status' => 'bound',
-            ];
-        }
-
-        return [
-            'project_id' => $reference->project->id,
-            'workspace_id' => $reference->workspace->id,
-            'repository_id' => $reference->repositoryId,
-            'repository_remote_identity' => $reference->repositoryRemoteIdentity,
-            'checkout_id' => $reference->checkoutId,
-            'checkout_kind' => $reference->checkoutKind,
-            'base_sha' => $reference->head->sha,
-            'branch' => $reference->branch,
-            'bloom_workspace_id' => $reference->bloomWorkspaceId,
-            'identity_status' => 'bound',
-        ];
     }
 }

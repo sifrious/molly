@@ -10,8 +10,10 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
-use Sifrious\Molly\Execution\Sandbox;
+use Sifrious\Molly\Native\RustCore;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
 use Throwable;
@@ -19,11 +21,13 @@ use Throwable;
 class CheckEnvironment
 {
     public function __construct(
-        private Sandbox $sandbox,
+        private CheckSandbox $checkSandbox,
         private Clever $clever,
         private JevGate $jev,
         private ObserveCheckout $observe,
         private LocalOllama $ollama,
+        private RustCore $rustCore,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
     ) {}
 
     /**
@@ -31,8 +35,10 @@ class CheckEnvironment
      * Only a failed check makes the environment not ready.
      *
      * The database write probe inserts one plan row and rolls it back. Pass
-     * $probeDatabaseWrite false to skip that insert. Schema and connection checks still run,
-     * and the write probe is then unknown rather than passed.
+     * $probeDatabaseWrite false to skip that insert. With a Docker image, the sandbox
+     * check starts one trial container, which writes below storage/molly; that same
+     * flag skips it. Schema, connection and Docker's answers are still checked, and
+     * the two probes are then unknown rather than passed.
      *
      * @return array{ready: bool, checks: list<array{name: string, status: string, code: string, message: string}>}
      */
@@ -52,11 +58,13 @@ class CheckEnvironment
         $this->checkPest($workspace, $add);
         $this->checkGit($add);
         $this->checkGitRepository($workspace, $add);
-        $this->checkSandbox($add);
+        $sandbox = $this->checkSandbox->handle($workspace, $probeDatabaseWrite);
+        $add('Sandbox', $sandbox['passed'], $sandbox['code'], $sandbox['message']);
         $this->checkParallel($add);
         $this->checkAgent($add);
         $this->checkClever($add);
         $this->checkJev($add);
+        $this->checkRustCore($add);
 
         return ['ready' => ! in_array('failed', array_column($checks, 'status'), true), 'checks' => $checks];
     }
@@ -67,11 +75,11 @@ class CheckEnvironment
         try {
             $ready = Schema::hasTable('molly_runs') && Schema::hasTable('molly_tasks')
                 && Schema::hasColumn('molly_tasks', 'nickname') && Schema::hasColumn('molly_tasks', 'context_snapshot')
-                && Schema::hasColumn('molly_tasks', 'journal_status')
-                && Schema::hasTable('molly_task_threads') && Schema::hasTable('molly_plans');
+                && Schema::hasTable('molly_task_threads') && Schema::hasTable('molly_plans') && Schema::hasTable('molly_lifecycle_events');
             $ready = $ready
                 && Schema::hasColumn('molly_tasks', 'test_digest')
-                && Schema::hasColumn('molly_tasks', 'allow_test_edits');
+                && Schema::hasColumn('molly_tasks', 'allow_test_edits')
+                && Schema::hasColumn('molly_runs', 'ended_at');
             if (! $ready) {
                 $add('Run history', false, 'migration_missing', 'Run php artisan migrate to update Molly task and run history.');
 
@@ -174,24 +182,6 @@ class CheckEnvironment
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
-    private function checkSandbox(callable $add): void
-    {
-        $sandbox = $this->sandbox;
-        $available = $sandbox->available();
-        $unsafe = $sandbox->allowUnsafe();
-        $add(
-            'Sandbox',
-            $available || $unsafe,
-            $available ? 'sandbox_available' : ($unsafe ? 'sandbox_unsafe_override' : 'sandbox_unavailable'),
-            $available
-                ? 'This host isolates writer and verifier processes with Landlock and a network namespace.'
-                : ($unsafe
-                    ? 'This host cannot isolate writer and verifier processes. molly.sandbox.allow_unsafe is enabled for local diagnostics only.'
-                    : 'This host cannot supply a writer and verifier sandbox. molly:doctor refuses the safe workflow until Landlock and user/network namespaces are available, or you explicitly set molly.sandbox.allow_unsafe.'),
-        );
-    }
-
-    /** @param  callable(string, bool, string, string): void  $add */
     private function checkParallel(callable $add): void
     {
         if (config('molly.parallel_checks', true) !== true) {
@@ -207,19 +197,28 @@ class CheckEnvironment
     /** @param  callable(string, ?bool, string, string): void  $add */
     private function checkAgent(callable $add): void
     {
-        if (config('molly.agent', 'ollama') === 'amp') {
+        try {
+            $settings = $this->resolveEffectiveRunConfig->handle();
+        } catch (RuntimeException $exception) {
+            [, $message] = CodedMessage::split($exception->getMessage());
+            $add('Settings', false, 'settings_invalid', $message);
+
+            return;
+        }
+
+        if ($settings->agent === 'amp') {
             $this->checkAmp($add);
 
             return;
         }
 
-        if (config('molly.agent', 'ollama') !== 'ollama') {
+        if ($settings->agent !== 'ollama') {
             $add('Agent', false, 'agent_invalid', 'Choose amp or ollama for molly.agent.');
 
             return;
         }
 
-        $this->checkOllama($add);
+        $this->checkOllama($settings, $add);
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
@@ -236,13 +235,13 @@ class CheckEnvironment
     }
 
     /** @param  callable(string, ?bool, string, string): void  $add */
-    private function checkOllama(callable $add): void
+    private function checkOllama(RunSettings $settings, callable $add): void
     {
         $url = (string) config('ai.providers.ollama.url', '');
-        $model = trim((string) config('molly.model', ''));
+        $model = trim((string) $settings->model);
         $valid = false;
         try {
-            LocalOllama::validate();
+            LocalOllama::validate($settings->model, $settings->timeoutSeconds);
             $valid = true;
             $add('Local provider and model', true, 'ollama_configured', 'Laravel AI is configured for local Ollama model '.$model.' at '.$url.'.');
             $add('Configured endpoint', true, 'ollama_endpoint', 'Base URL: '.$url.' (loopback HTTP; no API key required for local QuickStart).');
@@ -307,7 +306,8 @@ class CheckEnvironment
         try {
             $memory = $this->ollama->memory($model);
         } catch (RuntimeException $exception) {
-            $add('Model memory', false, 'memory_headroom_invalid', (string) preg_replace('/\A[A-Z_]+: /', '', $exception->getMessage()));
+            [, $message] = CodedMessage::split($exception->getMessage());
+            $add('Model memory', false, 'memory_headroom_invalid', $message);
 
             return;
         }
@@ -347,5 +347,22 @@ class CheckEnvironment
             default => [true, 'jev_ready', 'Jev classification is enabled through Laravel AI (TypeSafe, model '.(is_string(config('molly.jev.model')) ? config('molly.jev.model') : 'unset').'). It stays advisory and cannot override deterministic gates.'],
         };
         $add('Jev', $passed, $code, $message);
+    }
+
+    /**
+     * The optional Rust core. Off is fine. An opted-in core that cannot answer is not verified:
+     * Molly keeps working because every capability falls back to PHP, so it is not a failure.
+     *
+     * @param  callable(string, ?bool, string, string): void  $add
+     */
+    private function checkRustCore(callable $add): void
+    {
+        $status = $this->rustCore->status();
+
+        match ($status['state']) {
+            'disabled' => $add('Rust core', true, 'rust_core_disabled', $status['message']),
+            'ready' => $add('Rust core', true, 'rust_core_ready', $status['message']),
+            default => $add('Rust core', null, (string) $status['reason'], $status['message'].' Molly uses its PHP implementation.'),
+        };
     }
 }

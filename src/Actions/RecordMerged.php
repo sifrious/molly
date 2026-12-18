@@ -2,12 +2,13 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 
 class RecordMerged
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ReadDisplayStatus $status) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, pull_request_url: string, merge_sha: string, recorded: bool, merged: false, display_status: string}
@@ -19,56 +20,44 @@ class RecordMerged
         }
 
         $sha = $this->parseSha($sha);
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $task = app(ShowTask::class)->handle($reference);
         $run = $task->runs->last();
-        $opened = $log->latestOf($task->id, LifecycleEventType::PullRequestOpened);
-        if ($opened === null || ! is_string($opened->payload['url'] ?? null)) {
+        // Molly links a pull request only to an approved task, so the link also says that a person approved.
+        $linked = $task->source['linked_pr'] ?? null;
+        $url = $linked['url'] ?? null;
+        if ($url === null) {
             throw new RuntimeException('MERGE_RECORD_PR_MISSING: Record the opened pull request before recording a merge.');
         }
 
-        $existing = $log->latestOf($task->id, LifecycleEventType::Merged);
-        if ($existing !== null) {
-            $recordedSha = $existing->payload['sha'] ?? null;
+        $recordedSha = $linked['merge_sha'] ?? null;
+        if ($recordedSha !== null) {
             if ($recordedSha !== $sha) {
                 throw new RuntimeException('MERGE_RECORD_CONFLICT: This task already records a different merge SHA.');
             }
 
-            return $this->result($task->id, $run?->id, $opened->payload['url'], $sha, false, $status->value);
-        }
-        if ($log->latestOf($task->id, LifecycleEventType::ApprovalResolved) === null) {
-            throw new RuntimeException('MERGE_RECORD_NOT_APPROVED: Record a merge only after human approval and an opened pull request.');
+            return $this->result($task->id, $run?->id, $url, $sha, false, $this->status->handle($task)->value);
         }
 
-        $this->lifecycle->handle(
-            $task->workspace,
-            LifecycleEventType::Merged,
-            $task->id,
-            $run?->id,
-            [
-                'url' => $opened->payload['url'],
-                'sha' => $sha,
-                'merged' => false,
-            ],
-        );
-
-        $source = $task->source ?? [];
-        $linked = is_array($source['linked_pr'] ?? null) ? $source['linked_pr'] : [];
-        $linked['url'] = $opened->payload['url'];
-        $linked['merge_sha'] = $sha;
-        $linked['merged_at'] = now()->toIso8601String();
-        $source['linked_pr'] = $linked;
-        $task->update(['source' => $source]);
+        DB::transaction(function () use ($task, $run, $url, $sha): void {
+            $task->changeSource(fn (array $source): array => [
+                ...$source,
+                'linked_pr' => [
+                    ...(is_array($source['linked_pr'] ?? null) ? $source['linked_pr'] : []),
+                    'url' => $url,
+                    'merge_sha' => $sha,
+                    'merged_at' => now()->toIso8601String(),
+                ],
+            ]);
+            $this->lifecycle->handle($task->workspace, LifecycleEventType::Merged, $task->id, $run?->id, ['url' => $url, 'sha' => $sha, 'merged' => false]);
+        });
 
         return $this->result(
             $task->id,
             $run?->id,
-            $opened->payload['url'],
+            $url,
             $sha,
             true,
-            $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            $this->status->handle($task)->value,
         );
     }
 

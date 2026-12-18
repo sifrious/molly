@@ -5,10 +5,12 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
@@ -79,14 +81,15 @@ it('keeps the lease through a run longer than lease_seconds and refuses a second
 it('renews a run lease long enough to outlast the longest bounded step', function () {
     $bus = app(LocalAgentBus::class);
 
-    expect($bus->runLeaseSeconds())->toBe(40);
+    expect($bus->runLeaseSeconds(runSettings()))->toBe(40);
 
-    config(['molly.timeout' => 180, 'molly.test_timeout' => 120, 'molly.agent_bus.lease_seconds' => 120]);
-    expect($bus->runLeaseSeconds())->toBe(210);
+    config(['molly.agent_bus.lease_seconds' => 120]);
+    $settings = runSettings(['loop' => ['timeout_seconds' => 180, 'test_timeout_seconds' => 120]]);
+    expect($bus->runLeaseSeconds($settings))->toBe(210);
 
     $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
     $bus->claim($task->id, 'worker-a');
-    $renewed = $bus->heartbeat($task->id, 'worker-a', $bus->runLeaseSeconds());
+    $renewed = $bus->heartbeat($task->id, 'worker-a', $bus->runLeaseSeconds($settings));
 
     expect((int) round($renewed->heartbeat_at->diffInSeconds($renewed->lease_expires_at)))->toBe(210);
 });
@@ -104,4 +107,9 @@ it('fails the run when its lease was lost before a checkpoint', function () {
 
     expect($run->status)->toBe('failed')
         ->and($run->report['error'])->toStartWith('TASK_LEASE_INVALID');
+    // The task belongs to the other worker now, so the end of this run changes neither its claim nor its history.
+    $task->refresh();
+    expect($task->only(['status', 'worker_id']))->toBe(['status' => 'running', 'worker_id' => 'another-worker'])
+        ->and($task->lease_expires_at)->not->toBeNull()
+        ->and(app(RecordLifecycleEvent::class)->load($this->workspace)->latestOf($task->id, LifecycleEventType::Failed))->toBeNull();
 });

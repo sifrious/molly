@@ -45,7 +45,7 @@ final class RecordVerificationReceipts
                 continue;
             }
 
-            $context = $this->context($report);
+            $context = $this->context($name, $report);
             $payload = [...$this->payload($name, $report), ...($context === [] ? [] : ['context' => $context])];
             $digest = hash('sha256', JsonDocument::encode($payload));
             $startedAt = $this->startedAt($name, $report, $finishedAt);
@@ -115,15 +115,18 @@ final class RecordVerificationReceipts
      * Run facts every receipt carries beside the verifier outcome: the RED
      * baseline of the locked test, the identity of the model that wrote
      * the changes, and, for a run on an Orb, the Orb, its worktree, the
-     * starting revision, and the worktree diff digest. The evidence digest
-     * covers them.
+     * starting revision, and the worktree diff digest. The receipt of Pest
+     * also says the isolation Pest ran in. The evidence digest covers them.
      *
      * @param  array<string, mixed>  $report
      * @return array<string, mixed>
      */
-    private function context(array $report): array
+    private function context(string $name, array $report): array
     {
         $context = [];
+        if ($name === 'pest' && is_string($report['verification']['isolation'] ?? null)) {
+            $context['isolation'] = $report['verification']['isolation'];
+        }
         if (is_array($report['seam'] ?? null)) {
             $context['seam'] = $report['seam'];
         }

@@ -7,7 +7,11 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Actions\RunTask;
+use Sifrious\Molly\Actions\UpdateMollySettings;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
+use Sifrious\Molly\Settings\SettingsStore;
 use Symfony\Component\Process\Process;
 
 it('requires a prompt for unattended execution and emits only JSON', function (): void {
@@ -35,7 +39,7 @@ it('returns the complete run report with the correct exit code', function (strin
     $run = new Run;
     $run->forceFill(['id' => 'run-1', 'status' => $status, 'report' => ['summary' => 'Updated the greeting.', 'review' => ['findings' => []]]]);
     $action = Mockery::mock(RunTask::class);
-    $action->shouldReceive('handle')->once()->with('Fix the greeting', '/tmp/molly-workspace', ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', null)->andReturn($run);
+    $action->shouldReceive('handle')->once()->with('Fix the greeting', '/tmp/molly-workspace', ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', Mockery::on(fn (mixed $settings): bool => $settings == runSettings()), null)->andReturn($run);
     $this->app->instance(RunTask::class, $action);
 
     $actual = Artisan::call('molly:run', ['prompt' => 'Fix the greeting', '--workspace' => '/tmp/molly-workspace', '--file' => ['app/Greeting.php'], '--test' => 'tests/Feature/GreetingTest.php', '--json' => true]);
@@ -76,6 +80,30 @@ it('prints doctor checks as JSON and fails when requirements are missing', funct
     Http::assertSentCount(1);
 });
 
+it('checks the model from the machine settings when the application sets none', function (): void {
+    Http::fake(['localhost:11434/api/tags' => Http::response(['models' => [['name' => 'different-model']]])]);
+    config(['molly.model' => null]);
+    app(UpdateMollySettings::class)->handle(['runtime' => ['model' => 'machine-model']]);
+
+    $checks = array_column(app(CheckEnvironment::class)->handle(__DIR__.'/../..')['checks'], null, 'name');
+
+    expect($checks['Installed model'])->toMatchArray(['code' => 'model_missing'])
+        ->and($checks['Installed model']['message'])->toContain('model machine-model is not installed');
+});
+
+it('reports a settings file it cannot read instead of checking an agent', function (): void {
+    Http::fake();
+    $path = app(SettingsStore::class)->path();
+    File::ensureDirectoryExists(dirname($path));
+    File::put($path, '{');
+
+    $checks = array_column(app(CheckEnvironment::class)->handle(__DIR__.'/../..')['checks'], null, 'name');
+
+    expect($checks['Settings'])->toBe(['name' => 'Settings', 'status' => 'failed', 'code' => 'settings_invalid', 'message' => $path.' is not valid JSON.'])
+        ->and($checks)->not->toHaveKeys(['Agent', 'Amp account', 'Local provider and model']);
+    Http::assertNothingSent();
+});
+
 it('does not contact a nonlocal Ollama endpoint', function (): void {
     Http::preventStrayRequests();
     Http::fake();
@@ -103,9 +131,10 @@ it('requires every task history migration before declaring the database ready', 
 })->with([
     'snapshot' => '2026_09_17_070000_add_context_snapshot_to_molly_tasks_table.php',
     'thread associations' => '2026_09_17_080000_create_molly_task_threads_table.php',
-    'journal' => '2026_09_17_090000_add_journal_status_to_molly_tasks_table.php',
     'plans' => '2026_09_17_060000_create_molly_plans_table.php',
     'protected test' => '2026_09_18_100000_add_protected_test_to_molly_tasks_table.php',
+    'lifecycle events' => '2026_12_12_000000_create_molly_lifecycle_events_table.php',
+    'end of a run' => '2026_12_13_000000_add_ended_at_to_molly_runs_table.php',
 ]);
 
 it('classifies an unreachable Ollama server', function (): void {
@@ -193,7 +222,7 @@ it('asks for a missing prompt before running an interactive task', function (): 
     $run = new Run;
     $run->forceFill(['id' => 'interactive-run', 'status' => 'completed', 'report' => []]);
     $action = Mockery::mock(RunTask::class);
-    $action->shouldReceive('handle')->once()->with('Fix the greeting', Mockery::type('string'), ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', Mockery::type(Closure::class))->andReturn($run);
+    $action->shouldReceive('handle')->once()->with('Fix the greeting', Mockery::type('string'), ['app/Greeting.php'], 'tests/Feature/GreetingTest.php', Mockery::type(RunSettings::class), Mockery::type(Closure::class))->andReturn($run);
     $this->app->instance(RunTask::class, $action);
 
     $this->artisan('molly:run', ['--file' => ['app/Greeting.php'], '--test' => 'tests/Feature/GreetingTest.php'])
@@ -241,10 +270,23 @@ it('shows probe limitations and the workspace without dumping file arrays', func
         ->expectsOutputToContain('Run git shortlog -s in the selected workspace.')
         ->expectsOutputToContain('Standalone Clever commands use the host application root or molly-complexity.root.')
         ->expectsOutputToContain('/tmp/evidence/clever.json')
-        ->expectsOutputToContain('An interrupted run may still have this status.')
+        ->expectsOutputToContain('A process still holds the workspace lock, or Molly could not check it.')
         ->doesntExpectOutputToContain('NESTED_DETAILS_NOT_FOR_TABLE')
         ->assertSuccessful();
 });
+
+it('says what a running status means for a run with and without a task', function (bool $ofATask, string $meaning, string $other): void {
+    $task = Task::create(['prompt' => 'Fix greeting', 'workspace' => '/tmp/another-checkout', 'paths' => ['app/Greeting.php'], 'test_path' => 'tests/GreetingTest.php', 'status' => 'running']);
+    $run = Run::create(['prompt' => 'Fix greeting', 'workspace' => '/tmp/another-checkout', 'status' => 'running', 'task_id' => $ofATask ? $task->id : null, 'report' => []]);
+
+    $this->artisan('molly:show', ['run' => $run->id])
+        ->expectsOutputToContain('Run is marked running. '.$meaning)
+        ->doesntExpectOutputToContain($other)
+        ->assertSuccessful();
+})->with([
+    'a run of a task' => [true, 'An interrupted run may still have this status.', 'holds the workspace lock'],
+    'a run without a task' => [false, 'A process still holds the workspace lock, or Molly could not check it.', 'An interrupted run'],
+]);
 
 it('compares compact measurements and keeps full caveats behind verbose output', function (bool $verbose): void {
     $probe = [

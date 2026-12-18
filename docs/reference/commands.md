@@ -13,10 +13,10 @@ For a first run, read [Getting started](../getting-started.md) instead of this p
 | `molly:start TASK [--orb=ORB]` | Runs a pending task in the terminal. Exits `0` only when the run completes. Ctrl-C or `SIGTERM` stops the run at its next step, saves it as `stopped`, and exits `130` or `143`. With an [Orb option](#orbs), the run executes on that Orb. |
 | `molly:retry TASK [--orb=ORB]` | Starts another attempt for a failed or stopped task, and recovers a task a killed process left `running`. Handles Ctrl-C and `SIGTERM` like `molly:start`, and takes the same Orb options. |
 | `molly:queue TASK [--retry] [--orb=ORB]` | Queues a start, or a retry with `--retry`, for a queue worker and returns. With an Orb option, the job goes to that Orb's queue. The queue needs the settings in [Queue requirements](../web-interface.md#queue-requirements); other settings fail with `QUEUE_DRIVER_UNSUPPORTED` or `QUEUE_RETRY_AFTER_TOO_SHORT`. `queued` means requested, not running or passed. While a start or retry of the task is still queued or running, Molly adds no second job and reports `already_queued`. |
-| `molly:stop TASK` | Stops a pending task, or asks a running one to stop at its next step. |
+| `molly:stop TASK` | Stops a pending task, or asks a running one to stop at its next step. A start or retry queued on an Orb loses its place there. |
 | `molly:tasks [--limit=20]` | Lists saved tasks, newest first. |
 | `molly:task TASK` | Shows one task, its display status, recorded pull request, and attempts. |
-| `molly:show RUN_ID [--verbose]` | Shows a saved run's evidence. |
+| `molly:show RUN_ID [--verbose]` | Shows a saved run's evidence. Ends [a killed `molly:run`](../tasks.md#a-killed-mollyrun) first. |
 | `molly:receipt RUN_ID` | Shows the run's verification receipts from `.molly/receipts/`, with the run facts each receipt's digest covers, such as the model identity and the Orb. |
 | `molly:inspect [TARGET]` | Follows links between a task, its runs, and conversations. |
 | `molly:name TASK NAME` | Gives a task a nickname. |
@@ -48,8 +48,9 @@ Paths must be under `app/`, `routes/`, `resources/`, or `tests/`.
 | `molly:install-model [MODEL] [--destination=PATH] [--approve]` | Installs an approved Ollama model that fits this Mac, the one preflight selects unless you name another. Before a download it lists the model, the size, the destination, the volume and its mount point, and the free space, each in full, and then asks. Without a terminal or with `--json`, it stops with `DOWNLOAD_AUTHORIZATION_REQUIRED` and prints the command to run again: the same command with the model named, `--destination` as a full path, and `--approve`. It measures again right before the download, verifies the Ollama version and the model digest, and runs a readiness check. Exits `0` only when the status is `ready`. See [Install a model](../ollama-quickstart.md#install-a-model). |
 | `molly:setup --agent=ollama --model=NAME` | Saves a local Ollama model. |
 | `molly:setup --agent=amp [--no-login]` | Saves Amp as the agent and connects its MCP client. |
-| `molly:settings` | Shows global settings from `~/.molly/settings.json`. |
+| `molly:settings` | Shows global settings from `~/.molly/settings.json`. With `--json`, `effective` shows what a run in this application would use. See [Which value a run uses](../settings.md#which-value-a-run-uses). |
 | `molly:settings-set --patch=JSON` | Merges a JSON patch into global settings. |
+| `molly:usage [--cached]` | Shows each coding agent and model provider: plan, quota, reset time, recent usage, cost class (`local`, `subscription`, or `metered`), availability, and freshness, with a local-first suggestion of which one gets the next task. Saves the snapshot under `~/.molly/usage/`; `--cached` shows the last snapshot without measuring. Reads only and never sends a paid request. See [Usage and subscriptions](../settings.md#usage-and-subscriptions). |
 | `molly:project-init [PATH]` | Adds Molly to an existing Laravel project: Composer, `.molly/` and `/storage/molly/` in `.gitignore`, config, migrations, graphs. The project must be in a Git repository whose HEAD commit contains its files; otherwise it fails with `WORKSPACE_NOT_GIT` or `WORKSPACE_REVISION_MISSING` before writing anything. |
 | `molly:project-new [PATH]` | Creates a new Laravel project, commits it with the Git identity already configured, installs Molly, and registers it with source `new`. |
 | `molly:projects` | Lists projects in the shared registry Bloom also reads. |
@@ -90,7 +91,7 @@ A local Orb is a registered worker on this machine with its own ID, runtime, mod
 | --- | --- |
 | `molly:orb-register NAME --model=MODEL --worktree-root=PATH [--runtime=ollama] [--repository=PATH]` | Registers an Orb with a new UUID and checks its runtime. `--runtime` is `ollama` or `amp`; an Amp Orb takes no `--model`. `--repository` defaults to the application. Refuses with `ORB_NAME_INVALID`, `ORB_NAME_TAKEN`, `ORB_RUNTIME_INVALID`, `ORB_MODEL_INVALID`, `ORB_REPOSITORY_INVALID`, `ORB_WORKTREE_ROOT_REQUIRED`, or `ORB_WORKTREE_ROOT_INVALID` and saves nothing. |
 | `molly:orbs [--check]` | Lists every Orb with its ID, availability (`available`, `busy`, `unhealthy`, or `revoked`), health, runtime and model, capabilities, repository, worktree root, current task, and queue worker. `--check` asks each active Orb's runtime for its health first and records a heartbeat. |
-| `molly:orb-revoke ORB [--reason=TEXT]` | Revokes an Orb. It keeps its ID and history and takes no new task. A task queued on it stays pending and loses its place; a running task stops at its next step. |
+| `molly:orb-revoke ORB [--reason=TEXT]` | Revokes an Orb. It keeps its ID and history and takes no new task. A task whose start or retry is queued on it keeps its status and loses its place; a running task stops at its next step. |
 
 `molly:start`, `molly:retry`, and `molly:queue` take the same Orb options:
 
@@ -191,8 +192,8 @@ Laravel and NativePHP query results include a `freshness` object; see [Stale gra
 
 | Command | What it does |
 | --- | --- |
-| `molly:journal TASK [--project]` | Writes `.molly/journal/TASK_UUID.md`; `--project` also refreshes the workspace journal and glossary. |
-| `molly:journal --project [--workspace=PATH]` | Refreshes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` without naming a task. |
+| `molly:journal TASK [--project]` | Writes `.molly/journal/TASK_UUID.md`; `--project` also writes the workspace journal and glossary. |
+| `molly:journal --project [--workspace=PATH]` | Writes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` from the saved tasks. No other command writes them. |
 | `molly:glossary [PATH] [--workspace=PATH]` | Lists the Molly terms that `molly:journal --project` writes to `.molly/GLOSSARY.md`. Each term has `id`, `term`, `definition`, `origin`, `provenance`, and `links`. Links resolve from the workspace; see [Journals](../journal.md#the-project-journal-and-glossary). Reads only; `exported` says whether the file exists yet. Definitions you add outside the managed section are not included. |
 | `molly:decide --title=… --body=… [--task=TASK]` | Writes a decision record under `docs/decisions/`. |
 
@@ -212,7 +213,10 @@ Each probe writes its section of `storage/molly/complexity/report.json` (or the 
 
 `molly:verify` runs the M04 Bloom checks. It does not run the other 149 acceptance checks, and a finished M04 run does not close MME-5885.
 
+M04.8 compares `.molly/GLOSSARY.md` with Molly's terms, so write that file first with `molly:journal --project`. Without the file, M04.8 is `EVIDENCE_INCOMPLETE` (`GLOSSARY_NOT_OBSERVED`). `molly:verify` does not write it.
+
 ```bash
+php artisan molly:journal --project
 php artisan molly:verify
 php artisan molly:verify --permissionless
 php artisan molly:verify --check-permissions
@@ -220,7 +224,7 @@ php artisan molly:verify --retry-native-ui
 php artisan molly:verify --permissionless --project=/path/to/app --task=<id> --run=<id> --candidate=<sha> --evidence=<dir> --json --no-interaction
 ```
 
-The first command inspects Screen Recording and Accessibility for the PHP process and the app that launched it. On a Mac, a missing permission is requested through the public API and the matching System Settings pane is opened when macOS does not report the permission granted. Molly cannot grant either permission. The JSON field `permission_granted_by_cli` is true only when macOS reports a permission granted after that request. If the inspection throws, times out, or returns nothing readable, the permission state is `unknown`. Molly does not treat unknown as granted or denied, and the other checks still run. An observed grant stays `granted`. A machine with no Screen Recording or Accessibility permission reports `unsupported`, and checks that do not need that permission still run.
+`molly:verify` inspects Screen Recording and Accessibility for the PHP process and the app that launched it. On a Mac, a missing permission is requested through the public API and the matching System Settings pane is opened when macOS does not report the permission granted. Molly cannot grant either permission. The JSON field `permission_granted_by_cli` is true only when macOS reports a permission granted after that request. If the inspection throws, times out, or returns nothing readable, the permission state is `unknown`. Molly does not treat unknown as granted or denied, and the other checks still run. An observed grant stays `granted`. A machine with no Screen Recording or Accessibility permission reports `unsupported`, and checks that do not need that permission still run.
 
 A run that stops before Pest, including `LOCAL_PROVIDER_INVALID` before a model call, still stores `report.verification` with status `not_run` and the reason code. It also stores `report.diff` and `report.receipt` with that task id and run id. `molly:show --json` returns those fields. M04.5 passes when the run status and that verifier record are both present. M04.11 passes when the conversation, diff, and receipt use those ids. A stored id that does not match stays `PRODUCT_FAIL`.
 
@@ -238,7 +242,7 @@ When Bloom is already running, `molly:verify` and `molly_verify` read the same h
 
 `project` writes `acceptance-native/M04.2.json` or `M04.3.json` in that project, and only when the reader is the plugin and `molly:projects` lists the directory as `new` or `existing`. New Project records the new app. `molly:verify` reads `M04.2.json` in the project it was given, and, when that file is absent, in a project listed with source `new`. `task` writes `acceptance-native/M04.12.json` for a task `molly:tasks` actually returns, and only for the plugin reader. It also stores that read in `.molly/restart-state.json` with source `plugin`. Each check file names a source artifact in the same directory. The artifact has to repeat `candidate_sha` and `actual`. A check file whose artifact does not is `COMPILED_HOST_NOT_OBSERVED`. `--permissionless` does not read these files, so the same record stays `NATIVE_OBSERVATION_DISABLED` in that mode.
 
-`diagnostics` writes `host-incompat.log` when Bloom is running, `MollySurfaces` is not loaded in that process, and the installed `plugin.json` `apiVersion` is not 1. It writes `host-broken.log` when that plugin's `Surfaces.bundle` binary or `MollySurfaceProvider` entry is missing. A loaded plugin at apiVersion 1 with both files present writes neither log. `restart` appends one `plugin` or `cli` read of a listed task, with that Bloom pid and the time. M04.16 passes when those two reads name the same task, use different pids, and the later pid is the Bloom process `molly:verify` sees. Two plugin reads, or one read, stay `RESTART_PERSISTENCE_NOT_OBSERVED`.
+`diagnostics` writes `host-incompat.log` when Bloom is running, `MollySurfaces` is not loaded in that process, and the installed `plugin.json` `apiVersion` is not 1. It writes `host-broken.log` when that plugin's `Surfaces.bundle` binary or `MollySurfaceProvider` entry is missing. A loaded plugin at apiVersion 1 with both files present writes neither log. `restart` appends one `plugin` or `cli` read of a listed task, with that Bloom pid and the time. The place in the `reads` list says which read came first, not the time. M04.16 passes when those two reads name the same task, use different pids, and the later pid is the Bloom process `molly:verify` sees. Two plugin reads, or one read, stay `RESTART_PERSISTENCE_NOT_OBSERVED`.
 
 `molly:host-scenario` changes the installed plugin under `BLOOM_PLUGINS_DIR` (or `~/Library/Application Support/Bloom/Plugins`) and can put it back. It does not write the host logs. `molly:host-observe diagnostics` does that after the files are actually staged.
 
@@ -300,8 +304,21 @@ After a test-authoring run, `molly:start`, `molly:retry`, and `molly:task` print
 
 ## Seam instructions and verification
 
-`molly:seam OPERATION` exposes the shared instruction-pack workflow. Operations are `list`, `inspect`, `compare`, `validate`, `plan`, `preview`, `write`, `advance`, `status`, `report`, `cancel`, `resume` and `acknowledge`. Use `--json` for structured results. `--workspace` defaults to the application root.
+`molly:seam OPERATION` exposes the shared instruction-pack workflow. Operations are `list`, `inspect`, `compare`, `validate`, `plan`, `preview`, `write`, `advance`, `status`, `report`, `cancel`, `resume`, `acknowledge`, `graph` and `coverage`. Use `--json` for structured results. `--workspace` defaults to the application root.
 
 Pack operations take `--seam=PACKAGE/SEAM`. Validation and planning take `--contract=JSON_FILE`; planning also takes a completed `--plan=ID`. Revision operations take `--revision=ID`. Writing and advancing require the reviewed `--digest=SHA256`. Advance takes `--step=ID` and `--key=REQUEST_KEY`, and optionally `--actor=author|implementer|verifier|coordinator`. Without `--wait`, it returns a queued run ID. Reuse a request key after a lost response; use a new key for a failed step's retry.
 
+`graph` is read-only. It takes `--workspace` and an optional `--revision=ID`, and prints the [seam graph](../seams.md#seam-graph). Without `--json` it prints a short summary.
+
+`coverage` is read-only. It prints the [coverage matrix](../seams.md#coverage-matrix): cell counts by language and disposition, the five coverage checks and the work queues. `--seam=MME-6433` takes a catalogue ID and `--family=routing-validation-auth` a family ID; either adds the matching cells. `--json` returns the same result as the `molly_seam_read` tool with the same arguments. It exits `1` when a check fails.
+
 Acknowledgement requires `--candidate-digest`, `--evidence-digest` and `--recipient`, in addition to revision and digest. Human test locking still uses `molly:lock-test TASK --approve`. MCP cannot approve it. See [Editable seam instructions](../seams.md) for the executable example and resource templates.
+
+## Tuitor lessons
+
+| Command | What it does |
+| --- | --- |
+| `molly:lesson [SUBJECT] [--json]` | Names the Tuitor lesson for a Tarpit check from `A` to `G` or a catalogue seam ID such as `MME-6461`, and checks it against the local Tuitor packs. Without a subject it lists every entry. |
+| `molly:lesson --revision=ID --finding=KEY [--workspace=PATH] [--json]` | Names the lessons for one saved Tarpit finding: its code and the seam its revision implements. |
+
+The command reads only pack folder names and file hashes, sends nothing, and exits 0 when Tuitor is not installed. See [Tuitor lessons](../lessons.md).

@@ -6,6 +6,7 @@ use Closure;
 use Laravel\Prompts\Prompt;
 use Sifrious\Molly\AuthoredTestBroken;
 use Sifrious\Molly\ChoiceRequired;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Input\InputInterface;
@@ -184,6 +185,6 @@ trait ReportsFailures
     {
         $line = trim((string) preg_replace('/\s+/', ' ', $message));
 
-        return preg_match('/\A[A-Z][A-Z0-9_]+: /', $line) === 1 ? $line : 'COMMAND_FAILED: '.$line;
+        return CodedMessage::split($line)[0] !== null ? $line : 'COMMAND_FAILED: '.$line;
     }
 }

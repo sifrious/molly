@@ -6,15 +6,19 @@ use Closure;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Execution\SelectExecutionTarget;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\TaskTransitionIllegal;
+use Sifrious\Molly\Verification\AttemptEvidence;
 use Sifrious\Molly\Verification\PestAssertionHints;
 use Sifrious\Molly\Workspace;
 use Throwable;
@@ -24,6 +28,9 @@ class StartTask
     /** Columns a claim changes. A refused start writes these back exactly. */
     private const CLAIM_COLUMNS = ['status', 'attempt_number', 'idempotency_key', 'stop_requested_at', 'worker_id', 'claimed_at', 'heartbeat_at', 'lease_expires_at'];
 
+    /** What the claim columns hold once an attempt has ended. */
+    private const UNCLAIMED = ['worker_id' => null, 'claimed_at' => null, 'heartbeat_at' => null, 'lease_expires_at' => null];
+
     /** The signal that interrupted this start, set by interrupt(). */
     private ?int $interruptedBy = null;
 
@@ -32,13 +39,15 @@ class StartTask
 
     public function __construct(
         private RunTask $runTask,
-        private RefreshProjectJournal $journal,
         private RestoreTaskBaseline $baseline,
         private RecordLifecycleEvent $lifecycle,
         private LocalAgentBus $bus,
+        private TransitionTask $transition,
         private PestAssertionHints $pestAssertionHints,
         private SelectExecutionTarget $targets,
         private LocalOrbProvider $orbs,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+        private EnsureRunConversation $conversations,
     ) {}
 
     /**
@@ -66,37 +75,50 @@ class StartTask
      */
     public function handle(string $id, ?Closure $progress = null, bool $retry = false, ?ExecutionTargetRequest $target = null): Run
     {
-        $task = Task::findByReference($id);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
-        }
+        $task = Task::findOrRefuse($id);
         $orbTarget = $target?->kind === ExecutionTargetKind::Orb ? $target : null;
-        $placed = null;
-        if ($orbTarget === null) {
-            return $this->start($task, $progress, $retry, null, $placed);
-        }
-
+        $idempotencyKey = $task->id.':'.($retry ? 'retry' : 'start');
         try {
-            return $this->start($task, $progress, $retry, $orbTarget, $placed);
+            $workspace = new Workspace($task->workspace);
+            $this->checkBeforeLock($task, $workspace, $retry, $idempotencyKey, $orbTarget);
         } catch (Throwable $exception) {
-            // Free the Orb this start placed the task on, or the Orb it named, such as the Orb a
-            // queued job was sent to. A reservation on another Orb stays for that Orb's own job.
-            $named = $orbTarget->targetId === null ? null : Orb::findByReference($orbTarget->targetId)?->id;
-            $this->orbs->releaseUnlessRunning($task->id, array_values(array_unique(array_filter([$placed, $named]))));
+            $this->withdraw($task, $this->namedOrb($orbTarget));
             throw $exception;
         }
+
+        // A start that does not get the task lock leaves the Orb reserved, because the process that
+        // holds the lock may be starting the attempt it is reserved for.
+        $id = $task->id;
+
+        return $workspace->exclusivelyForTask($id, function () use ($id, $progress, $retry, $idempotencyKey, $orbTarget): Run {
+            // This process now holds the task lock, so a claim made on this host that is still
+            // marked running belongs to a process that exited, such as one killed with SIGKILL.
+            $task = $this->bus->recoverIfAbandoned(Task::findOrFail($id), taskLockHeld: true);
+            $workerId = $this->workerId();
+            // Snapshot after recovering an abandoned claim, so a refusal restores the recovered state.
+            $unclaimed = $task->only(self::CLAIM_COLUMNS);
+            $placement = $this->claim($task, $workerId, $retry, $idempotencyKey, $orbTarget);
+            $this->claimed = $task->id;
+            try {
+                if ($this->interruptedBy !== null) {
+                    $this->interrupt($this->interruptedBy);
+                }
+
+                return $this->execute($task->refresh(), $progress, $retry, $workerId, $unclaimed, $placement);
+            } finally {
+                $this->claimed = null;
+            }
+        });
     }
 
-    private function start(Task $task, ?Closure $progress, bool $retry, ?ExecutionTargetRequest $orbTarget, ?string &$placed): Run
+    /**
+     * Before taking the task lock, which creates .molly/, check what needs no write: the task's
+     * state, its inputs, including a named Orb, Git, a committed checkout, and the sandbox, in
+     * that order. A task that is still running goes straight to the lock, which reports
+     * WORKSPACE_BUSY while its run holds it and TASK_NOT_PENDING otherwise.
+     */
+    private function checkBeforeLock(Task $task, Workspace $workspace, bool $retry, string $idempotencyKey, ?ExecutionTargetRequest $orbTarget): void
     {
-        $id = $task->id;
-        $workspace = new Workspace($task->workspace);
-        $idempotencyKey = $task->id.':'.($retry ? 'retry' : 'start');
-
-        // Before taking the task lock, which creates .molly/, check what needs no write: the task's
-        // state, its inputs, including a named Orb, Git, a committed checkout, and the sandbox, in
-        // that order. A task that is still running goes straight to the lock, which reports
-        // WORKSPACE_BUSY while its run holds it and TASK_NOT_PENDING otherwise.
         $task = $this->bus->recoverIfAbandoned($task);
         if ($task->status !== 'running') {
             $this->bus->refuseUnclaimable($task, $retry, $idempotencyKey);
@@ -115,11 +137,19 @@ class StartTask
             // No lock, lifecycle event, or other write goes through a worktree path that moved.
             $this->orbs->assertCanonicalWorkspace($task);
         }
+    }
 
-        return $workspace->exclusivelyForTask($id, function () use ($id, $progress, $retry, $idempotencyKey, $orbTarget, &$placed): Run {
-            // This process now holds the task lock, so a claim made on this host that is still
-            // marked running belongs to a process that exited, such as one killed with SIGKILL.
-            $task = $this->bus->recoverIfAbandoned(Task::findOrFail($id), taskLockHeld: true);
+    /**
+     * Place the task on the Orb that the request chooses, and claim it. A refusal leaves the task
+     * as it was and frees the Orb.
+     *
+     * @return array<string, mixed>|null The Orb evidence, when the attempt runs on an Orb.
+     */
+    private function claim(Task $task, string $workerId, bool $retry, string $idempotencyKey, ?ExecutionTargetRequest $orbTarget): ?array
+    {
+        $orbId = $this->namedOrb($orbTarget);
+        $placement = null;
+        try {
             if (($blocked = $task->redBaselineError()) !== null) {
                 $this->recordRefusal($task, $blocked, $retry);
                 throw new RuntimeException($blocked);
@@ -127,35 +157,37 @@ class StartTask
             if ($this->interruptedBy !== null) {
                 throw new RunStopped('RUN_STOPPED: Molly received '.$this->signalName().' before the attempt began. The task was not claimed.');
             }
-            $workerId = $this->workerId();
-            // Snapshot after recovering an abandoned claim, so a refusal restores the recovered state.
-            $unclaimed = $task->only(self::CLAIM_COLUMNS);
-            $placement = null;
             try {
                 if ($orbTarget !== null) {
                     $snapshot = $this->targets->handle($orbTarget, $task);
-                    $placed = $snapshot->targetId;
+                    $orbId = $snapshot->targetId;
                     $placement = $this->orbs->evidence($snapshot, $task);
                 }
-                $this->bus->claim($task->id, $workerId, $retry, $idempotencyKey, $placement['target_id'] ?? null);
+                $this->bus->claim($task->id, $workerId, $retry, $idempotencyKey, $orbId);
             } catch (RuntimeException $exception) {
                 if ($orbTarget !== null) {
                     $this->recordRefusal($task, $exception->getMessage(), $retry);
                 }
                 throw $exception;
             }
-            $this->claimed = $task->id;
-            try {
-                if ($this->interruptedBy !== null) {
-                    $this->interrupt($this->interruptedBy);
-                }
-                $this->journal->handle($task->refresh());
+        } catch (Throwable $exception) {
+            $this->withdraw($task, $orbId);
+            throw $exception;
+        }
 
-                return $this->execute($task->refresh(), $progress, $retry, $workerId, $unclaimed, $placement);
-            } finally {
-                $this->claimed = null;
-            }
-        });
+        return $placement;
+    }
+
+    /**
+     * The ID of the Orb that the request names, such as the Orb a queued job was sent to.
+     */
+    private function namedOrb(?ExecutionTargetRequest $orbTarget): ?string
+    {
+        if ($orbTarget === null || $orbTarget->targetId === null || $orbTarget->targetId === '') {
+            return null;
+        }
+
+        return Orb::findByReference($orbTarget->targetId)?->id;
     }
 
     /**
@@ -197,15 +229,10 @@ class StartTask
     {
         $id = $task->id;
         $runCreated = false;
-        $released = false;
-        // An Orb attempt uses the Orb's runtime and model for the writer, the review, and the
-        // parallel checks, and puts the process's own settings back when the attempt ends.
-        $settings = $placement === null ? null : ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
-        if ($placement !== null) {
-            config(['molly.agent' => $placement['orb']['runtime'], 'molly.model' => $placement['orb']['model']]);
-        }
         try {
-            $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds());
+            // An Orb attempt uses the Orb's runtime and model for the writer, the review, and the parallel checks.
+            $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides(), $placement['orb'] ?? null);
+            $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds($settings));
             if ($placement !== null) {
                 // Canonicalize the worktree again right before the first write, which is the
                 // baseline restore of a retry, so a path swapped since placement is refused.
@@ -228,12 +255,12 @@ class StartTask
                 ]);
             };
             $run = $this->runTask->handle(
-                $task->prompt, $task->workspace, $task->paths, $task->test_path, $progress,
+                $task->prompt, $task->workspace, $task->paths, $task->test_path, $settings, $progress,
                 ...[
                     'taskId' => $id,
                     'shouldStop' => fn (): bool => $this->interruptedBy !== null || Task::whereKey($id)->whereNotNull('stop_requested_at')->exists(),
-                    'heartbeat' => function () use ($id, $workerId, $placement): void {
-                        $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds());
+                    'heartbeat' => function () use ($id, $workerId, $placement, $settings): void {
+                        $this->bus->heartbeat($id, $workerId, $this->bus->runLeaseSeconds($settings));
                         if ($placement !== null) {
                             $this->orbs->heartbeat($placement['target_id']);
                         }
@@ -243,68 +270,87 @@ class StartTask
                     ...($placement === null ? [] : ['executionTarget' => $placement]),
                 ],
             );
-            $finished = Task::whereKey($id)->where('status', 'running')->whereNull('stop_requested_at')
-                ->update(['status' => $run->status]);
-            if ($finished === 0 && $task->fresh()->stop_requested_at !== null) {
-                $reason = match (true) {
-                    $this->interruptedBy !== null => 'Molly received '.$this->signalName().' and stopped at the next step.',
-                    $placement !== null && Orb::whereKey($placement['target_id'])->whereNotNull('revoked_at')->exists() => 'ORB_REVOKED: Orb '.$placement['orb']['name'].' was revoked during the run, so Molly stopped at the next step.',
-                    default => 'The task received a stop request.',
-                };
-                $run->update(['status' => 'stopped', 'report' => [...$run->report, 'stop_reason' => $reason]]);
-                Task::whereKey($id)->where('status', 'running')->update(['status' => 'stopped']);
-            }
+            $this->settle($task, $run->id, fn (Task $settled): array => $this->finishRun($run, $settled, $placement));
+            $this->conversations->saveAtEnd($run);
 
-            $finished = $run->fresh();
-            if ($placement !== null) {
-                $report = $finished->report;
-                $report['execution_target'] = [...($report['execution_target'] ?? $placement), 'finished_at' => now()->toIso8601String(), 'result' => $finished->status];
-                $finished->update(['report' => $report]);
-            }
-            $outcome = [...$this->authoredTestSummary($finished->report ?? []), ...$this->orbSummary($finished->report ?? [])];
-            if ($finished->status === 'completed') {
-                $this->lifecycle->handle($task->workspace, LifecycleEventType::VerificationFinished, $task->id, $finished->id, $outcome);
-                $this->lifecycle->handle($task->workspace, LifecycleEventType::ApprovalRequested, $task->id, $finished->id, [
-                    'before_pull_request' => true,
-                    'before_merge' => true,
-                ]);
-            } else {
-                $this->lifecycle->handle(
-                    $task->workspace,
-                    $finished->status === 'stopped' ? LifecycleEventType::Stopped : LifecycleEventType::Failed,
-                    $task->id,
-                    $finished->id,
-                    $outcome,
-                );
-            }
-
-            return $finished;
+            return $run->fresh();
         } catch (Throwable $exception) {
-            // A start refused before any run was saved, such as WORKSPACE_BUSY or BASELINE_MISSING,
-            // writes back the task's claim columns exactly as they were instead of failing it.
-            $released = ! $runCreated && Task::whereKey($id)->where('status', 'running')->where('worker_id', $workerId)
-                ->whereNull('stop_requested_at')->update($unclaimed) === 1;
-            if ($released) {
-                $this->recordRefusal($task, $exception->getMessage(), $retry);
-                throw $exception;
-            }
-            Task::whereKey($id)->where('status', 'running')->whereNull('stop_requested_at')->update(['status' => 'failed']);
-            Task::whereKey($id)->where('status', 'running')->whereNotNull('stop_requested_at')->update(['status' => 'stopped']);
-            $current = $task->fresh();
-            $this->lifecycle->handle(
-                $task->workspace,
-                $current->status === 'stopped' ? LifecycleEventType::Stopped : LifecycleEventType::Failed,
-                $task->id,
-            );
+            $this->endWithoutResult($task, $unclaimed, $runCreated, $exception->getMessage(), $retry, $placement['target_id'] ?? null);
             throw $exception;
-        } finally {
-            if ($settings !== null) {
-                config($settings);
+        }
+    }
+
+    /**
+     * End the attempt that this process claimed. When another process recovered or took the claim,
+     * the attempt already has its ending, so the task and its events stay as they are.
+     */
+    private function settle(Task $task, ?string $runId, Closure $within): void
+    {
+        try {
+            $this->transition->handle($task, TaskTransition::Settle, self::UNCLAIMED, $runId, $within);
+        } catch (TaskTransitionIllegal) {
+            return;
+        }
+    }
+
+    /**
+     * Save on the run how its attempt ended and return the payload of the event that ends it.
+     *
+     * @param  array<string, mixed>|null  $placement
+     * @return array<string, mixed>
+     */
+    private function finishRun(Run $run, Task $settled, ?array $placement): array
+    {
+        $report = $run->report ?? [];
+        if ($settled->stop_requested_at !== null) {
+            $report['stop_reason'] = $this->stopReason($placement);
+        }
+        $run->end($settled->status, $report);
+
+        return [...$this->authoredTestSummary($run->report), ...$this->orbSummary($run->report)];
+    }
+
+    /** @param  array<string, mixed>|null  $placement */
+    private function stopReason(?array $placement): string
+    {
+        return match (true) {
+            $this->interruptedBy !== null => 'Molly received '.$this->signalName().' and stopped at the next step.',
+            $placement !== null && Orb::whereKey($placement['target_id'])->whereNotNull('revoked_at')->exists() => 'ORB_REVOKED: Orb '.$placement['orb']['name'].' was revoked during the run, so Molly stopped at the next step.',
+            default => 'The task received a stop request.',
+        };
+    }
+
+    /**
+     * End an attempt that returned no run. A start refused before any run was saved, such as
+     * WORKSPACE_BUSY or BASELINE_MISSING, gets its claim columns back exactly as they were, unless
+     * a stop was requested, and its Orb is free again. Any other attempt ends as failed or stopped.
+     *
+     * @param  array<string, mixed>  $unclaimed
+     */
+    private function endWithoutResult(Task $task, array $unclaimed, bool $runCreated, string $message, bool $retry, ?string $orbId): void
+    {
+        if (! $runCreated) {
+            try {
+                $this->transition->handle($task, TaskTransition::Release, $unclaimed, within: function (Task $released) use ($message, $retry, $orbId): array {
+                    $this->withdraw($released, $orbId);
+
+                    return $this->refusal($message, $retry);
+                });
+
+                return;
+            } catch (TaskTransitionIllegal) {
+                // A stop was requested, so the attempt ends as stopped, or the claim is gone.
             }
-            if (! $released) {
-                $this->bus->clearClaim($task->refresh());
-            }
-            $this->journal->handle($task->refresh());
+        }
+
+        $this->settle($task, null, fn (): array => []);
+    }
+
+    /** Free the Orb that is reserved for the attempt after the task's last one, which this start did not run. */
+    private function withdraw(Task $task, ?string $orbId): void
+    {
+        if ($orbId !== null) {
+            Orb::withdraw($task->id, $orbId, $task->attempt_number + 1);
         }
     }
 
@@ -337,14 +383,20 @@ class StartTask
      */
     private function recordRefusal(Task $task, string $message, bool $retry): void
     {
-        if (! is_file(rtrim($task->workspace, '/').'/.molly/lifecycle.jsonl')) {
+        if (! $this->lifecycle->hasFile($task->workspace)) {
             return;
         }
-        $this->lifecycle->handle($task->workspace, LifecycleEventType::StartRefused, $task->id, payload: [
-            'code' => preg_match('/\A([A-Z][A-Z0-9_]+):/', $message, $match) === 1 ? $match[1] : 'COMMAND_FAILED',
-            'message' => $this->boundedText($message, 512),
+        $this->lifecycle->handle($task->workspace, LifecycleEventType::StartRefused, $task->id, payload: $this->refusal($message, $retry));
+    }
+
+    /** @return array{code: string, message: string, retry: bool} */
+    private function refusal(string $message, bool $retry): array
+    {
+        return [
+            'code' => CodedMessage::split($message)[0] ?? 'COMMAND_FAILED',
+            'message' => AttemptEvidence::text($message, 512),
             'retry' => $retry,
-        ]);
+        ];
     }
 
     /**
@@ -363,11 +415,11 @@ class StartTask
 
         return ['authored_test' => [
             'classification' => $check['classification'],
-            'reason' => is_string($check['reason'] ?? null) ? $this->boundedText($check['reason'], 128) : null,
+            'reason' => is_string($check['reason'] ?? null) ? AttemptEvidence::text($check['reason'], 128) : null,
             'test_broken' => ($check['test_broken'] ?? false) === true,
             'causes' => array_values(array_map(fn (array $cause): array => [
                 'cause' => (string) ($cause['cause'] ?? ''),
-                'tests' => array_values(array_map(fn (mixed $name): string => $this->boundedText((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 20))),
+                'tests' => array_values(array_map(fn (mixed $name): string => AttemptEvidence::text((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 20))),
             ], array_filter($check['causes'] ?? [], is_array(...)))),
         ]];
     }
@@ -395,10 +447,10 @@ class StartTask
             'run_id' => $run->id,
             'status' => $run->status,
             'verification' => $this->boundedVerification($report['verification'] ?? []),
-            'review_findings' => $this->boundedReviewFindings($report['review']['findings'] ?? [], $task->paths),
+            'review_findings' => AttemptEvidence::findings($report['review']['findings'] ?? [], $task->paths),
         ];
         if (is_string($report['error'] ?? null)) {
-            $evidence['error'] = $this->boundedText($report['error'], 512);
+            $evidence['error'] = AttemptEvidence::text($report['error'], 512);
         }
         $output = is_string($report['verification']['output'] ?? null)
             ? $report['verification']['output']
@@ -432,9 +484,9 @@ class StartTask
                 continue;
             }
             $causes[] = [
-                'cause' => $this->boundedText((string) ($cause['cause'] ?? ''), 64),
-                'guidance' => $this->boundedText($cause['guidance'], 512),
-                'tests' => array_map(fn (mixed $name): string => $this->boundedText((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 5)),
+                'cause' => AttemptEvidence::text((string) ($cause['cause'] ?? ''), 64),
+                'guidance' => AttemptEvidence::text($cause['guidance'], 512),
+                'tests' => array_map(fn (mixed $name): string => AttemptEvidence::text((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 5)),
             ];
         }
 
@@ -446,51 +498,13 @@ class StartTask
     private function boundedVerification(array $verification): array
     {
         $bounded = [];
-        foreach (['status' => 32, 'reason' => 128, 'output' => 2048] as $key => $limit) {
+        foreach (['status' => AttemptEvidence::STATUS, 'reason' => 128, 'output' => 2048] as $key => $limit) {
             if (is_string($verification[$key] ?? null)) {
-                $bounded[$key] = $this->boundedText($verification[$key], $limit);
-            }
-        }
-        foreach (['tests', 'assertions', 'failures', 'errors', 'skipped'] as $key) {
-            if (is_int($verification[$key] ?? null)) {
-                $bounded[$key] = $verification[$key];
+                $bounded[$key] = AttemptEvidence::text($verification[$key], $limit);
             }
         }
 
-        return $bounded;
-    }
-
-    /**
-     * @param  list<mixed>  $findings
-     * @param  list<string>  $paths
-     * @return list<array<string, mixed>>
-     */
-    private function boundedReviewFindings(array $findings, array $paths): array
-    {
-        $selected = [];
-        $ordered = collect($findings)
-            ->filter(fn (mixed $finding): bool => is_array($finding))
-            ->sortByDesc(fn (array $finding): bool => ($finding['severity'] ?? null) === 'blocking');
-        foreach ($ordered as $finding) {
-            if (! in_array($finding['path'] ?? null, $paths, true)) {
-                continue;
-            }
-            $summary = [];
-            foreach (['code' => 8, 'classification' => 24, 'severity' => 16, 'path' => 192, 'problem' => 384, 'recommendation' => 384] as $key => $limit) {
-                if (is_string($finding[$key] ?? null)) {
-                    $summary[$key] = $this->boundedText($finding[$key], $limit);
-                }
-            }
-            if (is_int($finding['line'] ?? null)) {
-                $summary['line'] = $finding['line'];
-            }
-            $selected[] = $summary;
-            if (count($selected) === 3) {
-                break;
-            }
-        }
-
-        return $selected;
+        return [...$bounded, ...AttemptEvidence::counts($verification)];
     }
 
     /** @return list<array<string, string>> */
@@ -501,7 +515,7 @@ class StartTask
             $summary = [];
             foreach (['pattern' => 64, 'hint' => 512] as $key => $limit) {
                 if (is_string($hint[$key] ?? null)) {
-                    $summary[$key] = $this->boundedText($hint[$key], $limit);
+                    $summary[$key] = AttemptEvidence::text($hint[$key], $limit);
                 }
             }
             if ($summary !== []) {
@@ -510,16 +524,5 @@ class StartTask
         }
 
         return $hints;
-    }
-
-    private function boundedText(string $value, int $bytes): string
-    {
-        $value = mb_convert_encoding($value, 'UTF-8', 'UTF-8');
-        $value = mb_strcut($value, 0, $bytes, 'UTF-8');
-        while (strlen(json_encode($value, JSON_THROW_ON_ERROR)) > $bytes) {
-            $value = mb_strcut($value, 0, intdiv(strlen($value), 2), 'UTF-8');
-        }
-
-        return $value;
     }
 }

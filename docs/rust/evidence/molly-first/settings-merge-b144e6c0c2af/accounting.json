@@ -1,0 +1,56 @@
+{
+  "outcome": "FAIL",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "model": "qwen2.5-coder:7b",
+      "prompt_sha256": "ebb1a849738290e001ead34c98762154cac44142d7cb39fc86c7a605b2a17d46",
+      "prompt_tokens": 9407,
+      "completion_tokens": 769,
+      "total_duration_ns": 38540553083,
+      "request_ms": 38555,
+      "response_sha256": "930012f39e9e089f2aaf1a59893b352ae0ee47c1400a3098c7d48b3c8597201d",
+      "outcome": "patch_proposed",
+      "verdict": "FAIL"
+    },
+    {
+      "attempt": 2,
+      "stage": "repair",
+      "model": "qwen2.5-coder:7b",
+      "prompt_sha256": "a5b359baa2532ebdb39fbe4edcfe9fd5826558c747fbd3f629a92dea00c07dba",
+      "prompt_tokens": 9456,
+      "completion_tokens": 809,
+      "total_duration_ns": 30513160084,
+      "request_ms": 30527,
+      "response_sha256": "adefeab41ffaea37a617ed64ab008a36ec08a920a9d6804914c9685e71940c6f",
+      "outcome": "patch_proposed",
+      "verdict": "FAIL"
+    },
+    {
+      "attempt": 3,
+      "stage": "repair",
+      "model": "qwen2.5-coder:7b",
+      "prompt_sha256": "a5b359baa2532ebdb39fbe4edcfe9fd5826558c747fbd3f629a92dea00c07dba",
+      "prompt_tokens": 9456,
+      "completion_tokens": 809,
+      "total_duration_ns": 23353034959,
+      "request_ms": 23367,
+      "response_sha256": "adefeab41ffaea37a617ed64ab008a36ec08a920a9d6804914c9685e71940c6f",
+      "outcome": "patch_proposed",
+      "verdict": "FAIL"
+    }
+  ],
+  "totals": {
+    "model_requests": 3,
+    "failed_attempts": 3,
+    "invalid_outputs": 0,
+    "interrupted_requests": 0,
+    "prompt_tokens": 28319,
+    "completion_tokens": 2387,
+    "model_ns": 92406748126,
+    "wall_ms_this_epoch": 104015,
+    "epochs": 1
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

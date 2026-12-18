@@ -6,9 +6,11 @@ use Closure;
 use ParseError;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\ReadinessCheck;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\ModelFit\ModelRecords;
+use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 /**
@@ -60,6 +62,7 @@ PHP;
         private ReviewChanges $review,
         private HardwareProbe $probe,
         private ModelRecords $records,
+        private ResolveEffectiveRunConfig $resolve,
     ) {}
 
     /**
@@ -69,21 +72,16 @@ PHP;
      */
     public function handle(string $model, string $digest, string $runtimeVersion, string $catalogueDigest): array
     {
-        $previous = ['molly.agent' => config('molly.agent'), 'molly.model' => config('molly.model')];
-        config(['molly.agent' => 'ollama', 'molly.model' => $model]);
+        $settings = $this->resolve->handle(['runtime' => ['agent' => 'ollama', 'model' => $model]]);
 
-        try {
-            [$inference, $task, $memory] = InferenceTrace::within(storage_path('molly/inference'), 'model_readiness', function () use ($model): array {
-                $inference = $this->inference();
-                $task = $inference['passed']
-                    ? $this->task()
-                    : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
+        [$inference, $task, $memory] = InferenceTrace::within(storage_path('molly/inference'), 'model_readiness', function () use ($model, $settings): array {
+            $inference = $this->inference($settings);
+            $task = $inference['passed']
+                ? $this->task($settings)
+                : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
 
-                return [$inference, $task, $this->memory($model)];
-            }, $accounting);
-        } finally {
-            config($previous);
-        }
+            return [$inference, $task, $this->memory($model)];
+        }, $accounting);
 
         $record = [
             'model' => $model,
@@ -102,9 +100,9 @@ PHP;
     }
 
     /** @return array<string, mixed> */
-    private function inference(): array
+    private function inference(RunSettings $settings): array
     {
-        [$result, $latency, $error] = $this->timed(fn (): array => $this->ollama->prompt(ReadinessCheck::make(), self::QUESTION));
+        [$result, $latency, $error] = $this->timed(fn (): array => $this->ollama->prompt(ReadinessCheck::make(), self::QUESTION, $settings));
         $answer = $result['answer'] ?? null;
         $passed = $error === null && is_numeric($answer) && (int) $answer === self::ANSWER;
 
@@ -114,17 +112,17 @@ PHP;
             'expected' => self::ANSWER,
             'answer' => $answer,
             'max_tokens' => ReadinessCheck::MAX_TOKENS,
-            'timeout_s' => config('molly.timeout'),
+            'timeout_s' => $settings->timeoutSeconds,
             'latency_ms' => $latency,
             'error' => $error ?? ($passed ? null : 'READINESS_ANSWER_WRONG: The model answered '.json_encode($answer).' instead of '.self::ANSWER.'.'),
         ];
     }
 
     /** @return array<string, mixed> */
-    private function task(): array
+    private function task(RunSettings $settings): array
     {
         $before = ['app/Cart.php' => self::CART];
-        [$proposal, $proposalLatency, $error] = $this->timed(fn (): array => $this->generate->handle(self::TASK, $before, 'tests/Unit/CartTest.php', readOnlyFiles: ['tests/Unit/CartTest.php' => self::TEST]));
+        [$proposal, $proposalLatency, $error] = $this->timed(fn (): array => $this->generate->handle(self::TASK, $before, 'tests/Unit/CartTest.php', $settings, readOnlyFiles: ['tests/Unit/CartTest.php' => self::TEST]));
         $step = ['passed' => false, 'task' => self::TASK, 'proposal' => ['latency_ms' => $proposalLatency], 'review' => null, 'error' => $error];
         if ($error !== null) {
             return $step;
@@ -141,7 +139,7 @@ PHP;
             return ['error' => 'READINESS_TASK_INVALID: The proposed app/Cart.php '.(! $step['proposal']['parses'] ? 'is not valid PHP.' : 'does not define Cart::total().')] + $step;
         }
 
-        [$review, $reviewLatency, $error] = $this->timed(fn (): array => $this->review->handle(self::TASK, $before, $after));
+        [$review, $reviewLatency, $error] = $this->timed(fn (): array => $this->review->handle(self::TASK, $before, $after, $settings));
         $step['review'] = ['latency_ms' => $reviewLatency] + ($error === null ? ['checks' => count($review['checks']), 'findings' => count($review['findings'])] : []);
 
         return ['passed' => $error === null, 'error' => $error] + $step;
@@ -193,9 +191,10 @@ PHP;
             $error = null;
         } catch (Throwable $exception) {
             $result = null;
-            $error = preg_match('/\A[A-Z][A-Z0-9_]+: /', $exception->getMessage()) === 1
-                ? $exception->getMessage()
-                : 'READINESS_STEP_FAILED: '.$exception->getMessage();
+            $message = $exception->getMessage();
+            $error = CodedMessage::split($message)[0] !== null
+                ? $message
+                : 'READINESS_STEP_FAILED: '.$message;
         }
 
         return [$result, intdiv(hrtime(true) - $start, 1_000_000), $error];

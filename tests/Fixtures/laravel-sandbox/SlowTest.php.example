@@ -1,0 +1,15 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+
+// Copied into a workspace by tests/Feature/VerifyChangesTest.php. It names the storage that
+// Molly gave Laravel on standard error, then outlasts the time limit of the run.
+final class SlowTest extends TestCase
+{
+    public function test_outlasts_the_time_limit(): void
+    {
+        fwrite(STDERR, 'storage: '.getenv('LARAVEL_STORAGE_PATH').PHP_EOL);
+        sleep(10);
+        $this->assertTrue(true);
+    }
+}

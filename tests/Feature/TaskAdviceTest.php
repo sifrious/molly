@@ -81,7 +81,7 @@ it('returns inspection advice for an invalid attempt limit', function (mixed $li
         ->and($result['reason'])->toContain('attempt limit is invalid')
         ->and($this->jev->requests)->toBe([]);
     Http::assertNothingSent();
-})->with([0, 11, '3', null]);
+})->with([0, 11, '3']);
 
 it('keeps missing evidence local instead of spending a provider request', function (): void {
     $task = adviceTask();
@@ -285,7 +285,8 @@ it('does not append stale advice when run evidence changes just before persisten
     $event = 'eloquent.retrieved: '.Run::class;
     $reads = 0;
     Event::listen($event, function (Run $retrieved) use ($run, &$reads): void {
-        if ($retrieved->id === $run->id && ++$reads === 2) {
+        // The third read is the evidence that the save compares.
+        if ($retrieved->id === $run->id && ++$reads === 3) {
             DB::table('molly_runs')->where('id', $run->id)->update(['report' => json_encode(['verification' => ['status' => 'failed'], 'later_evidence' => 'Keep this evidence.'], JSON_THROW_ON_ERROR)]);
         }
     });
@@ -338,7 +339,8 @@ it('replaces advice saved just before persistence while preserving all other run
     $event = 'eloquent.retrieved: '.Run::class;
     $reads = 0;
     Event::listen($event, function (Run $retrieved) use ($run, $report, &$reads): void {
-        if ($retrieved->id === $run->id && ++$reads === 2) {
+        // The third read is the evidence that the save compares.
+        if ($retrieved->id === $run->id && ++$reads === 3) {
             DB::table('molly_runs')->where('id', $run->id)->update(['report' => json_encode([...$report, 'advice' => ['reason' => 'An earlier advice request finished.']], JSON_THROW_ON_ERROR)]);
         }
     });

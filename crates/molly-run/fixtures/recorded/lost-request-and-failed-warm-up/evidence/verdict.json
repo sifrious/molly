@@ -1,0 +1,7 @@
+{
+  "outcome": "NOT_RUN",
+  "blockers": [
+    "local_model_unavailable",
+    "warmup_failed"
+  ]
+}

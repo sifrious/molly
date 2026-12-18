@@ -1,0 +1,316 @@
+//! Molly's standalone Rust task loop, Milestone 1 (MME-9517).
+//!
+//! One structured task runs end to end with no PHP: the task and workflow are frozen,
+//! the fixture is committed into a fresh repository (the base revision), a candidate
+//! workspace is checked out, a bounded context pack is retrieved lexically, a local
+//! Ollama model proposes the new contents of one authorized file, and the independent
+//! verifier (`molly-core verify`, a separate process) decides. The loop never decides
+//! PASS. Everything is written to an evidence bundle.
+//!
+//! Runs are durable (MME-9526): a run killed mid-way resumes. `journal.jsonl` is
+//! the only record of a run. [`next`] decides from it what a run does now, and
+//! [`view`], [`events`], [`accounting`] and [`bundle`] work everything else out.
+//! [`legacy`] reads the run directories of earlier versions. The dashboard
+//! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
+//! customization beyond this subset (MME-9524) are not here.
+
+pub mod accounting;
+pub mod bundle;
+pub mod command;
+pub mod durable;
+pub mod entry;
+pub mod events;
+pub mod feedback;
+mod found;
+pub mod journal;
+pub mod legacy;
+mod local_url;
+mod model;
+pub mod next;
+mod pack;
+mod packages;
+pub mod plan;
+mod prompt;
+pub mod reference;
+mod replay;
+pub mod reply;
+mod revision;
+mod run;
+pub mod runid;
+mod setup;
+#[cfg(test)]
+mod testing;
+pub mod tracker;
+pub mod view;
+pub mod workflow;
+mod workspace;
+
+use std::path::{Path, PathBuf};
+
+use durable::LeaseError;
+use journal::JournalWriteError;
+use molly_verify::{
+    VerificationCommand, escapes, is_build_control, uncovered, verification_problems,
+};
+use reference::Reference;
+use serde::Deserialize;
+
+pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
+pub use pack::{PackItem, retrieve};
+pub use prompt::extract_code;
+pub use run::run;
+pub use workflow::{Workflow, WorkflowError, load_workflow};
+pub use workspace::materialize;
+
+/// The structured task the supervisor hands Molly.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    /// The repository, relative to the task file: a directory without a `.git` entry, or with a
+    /// `revision` the Git repository that has this commit.
+    pub repo: String,
+    /// The full id of the commit to work on. `None` stands for the files in the directory.
+    #[serde(default)]
+    pub revision: Option<String>,
+    pub symbols: Vec<String>,
+    pub acceptance: Vec<String>,
+    pub authorized_files: Vec<String>,
+    /// The files that stay as they are: paths, and `dir/**` for everything below a directory.
+    pub protected: Vec<String>,
+    /// The protected files whose tests have to run. `None` stands for all of them.
+    #[serde(default)]
+    pub required_tests: Option<Vec<String>>,
+    /// What the model has to look at besides the files that it gets anyway.
+    #[serde(default)]
+    pub references: Vec<Reference>,
+    pub verification: Vec<VerificationCommand>,
+}
+
+/// Where the run gets things it does not own.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub task: PathBuf,
+    pub workflow: PathBuf,
+    pub evidence_root: PathBuf,
+    /// The `molly-core` binary, run as `molly-core verify` in its own process.
+    pub verifier: PathBuf,
+    pub ollama_url: String,
+    /// Where run state lives: `<state_root>/<run_id>/` (MME-9526).
+    pub state_root: PathBuf,
+    /// Resume or replay this run when its state exists; otherwise start it.
+    pub run_id: Option<String>,
+    pub lease_ttl_ms: u64,
+    /// Post run progress to Linear from the journal. `None` (the default) posts nothing.
+    pub tracker: Option<tracker::TrackerConfig>,
+}
+
+/// The outcome reported to the supervisor: compact, with a pointer to the evidence.
+#[derive(Debug, Clone)]
+pub struct Summary {
+    pub run_id: String,
+    pub verdict: String,
+    pub evidence: PathBuf,
+    /// How many patches and repairs were asked for.
+    pub attempts: usize,
+    /// Patch attempts that did not end in PASS, including invalid model output.
+    pub failed_attempts: usize,
+    /// Every model request sent, whatever became of it.
+    pub model_requests: usize,
+    /// Tokens across every request, failed attempts included.
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub wall_ms: u64,
+    /// The lease epoch that concluded the run: 1 unless it was recovered.
+    pub epoch: u64,
+    /// True when this run recovered from an earlier holder.
+    pub resumed: bool,
+    /// True when the run had already concluded and nothing was done.
+    pub replayed: bool,
+    pub state: PathBuf,
+}
+
+/// Errors that stop a run before the verifier can be asked.
+#[derive(Debug)]
+pub enum RunError {
+    Task(String),
+    Workflow(WorkflowError),
+    Io(String),
+    Lease(LeaseError),
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
+            RunError::Workflow(error) => write!(formatter, "{error}"),
+            RunError::Lease(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl From<LeaseError> for RunError {
+    fn from(error: LeaseError) -> Self {
+        RunError::Lease(error)
+    }
+}
+
+impl From<JournalWriteError> for RunError {
+    fn from(error: JournalWriteError) -> Self {
+        match error {
+            JournalWriteError::Lease(error) => RunError::Lease(error),
+            JournalWriteError::Io(error) => RunError::Io(format!("journal: {error}")),
+        }
+    }
+}
+
+fn io<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> RunError + '_ {
+    move |error| RunError::Io(format!("{context}: {error}"))
+}
+
+/// Load and check a task file.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] when the file is unreadable or not a valid task.
+pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| RunError::Task(format!("{}: {error}", path.display())))?;
+    let task: Task = serde_json::from_slice(&bytes)
+        .map_err(|error| RunError::Task(format!("{}: {error}", path.display())))?;
+
+    if task.authorized_files.is_empty() || task.verification.is_empty() {
+        return Err(RunError::Task(
+            "A task needs authorized_files and at least one verification command.".to_owned(),
+        ));
+    }
+
+    let problems = verification_problems(&task.verification);
+    if !problems.is_empty() {
+        return Err(RunError::Task(format!(
+            "{}: {}",
+            path.display(),
+            problems.join("; ")
+        )));
+    }
+
+    let problem = path_problem(&task)
+        .or_else(|| reference_problem(&task))
+        .or_else(|| revision::problem(&task));
+    if let Some(problem) = problem {
+        return Err(RunError::Task(problem));
+    }
+
+    Ok((task, bytes))
+}
+
+/// Why a run cannot work with a path of this task, if there is such a path. The verifier asks the
+/// same about a patch, but a run reads and writes the authorized file before that.
+fn path_problem(task: &Task) -> Option<String> {
+    for path in task
+        .authorized_files
+        .iter()
+        .chain(task.protected.iter())
+        .chain(task.required_tests.iter().flatten())
+        .chain(task.references.iter().map(|reference| &reference.path))
+    {
+        if let Some(message) = wrong_path(path) {
+            return Some(message);
+        }
+    }
+    let required_tests = task.required_tests.as_deref().unwrap_or_default();
+    if let Some(entry) = uncovered(&task.protected, required_tests)
+        .into_iter()
+        .next()
+    {
+        return Some(format!(
+            "required_tests names {entry}, and no entry of protected covers it. A test that has to run must be protected, so that no patch can change it."
+        ));
+    }
+    for file in &task.authorized_files {
+        if is_build_control(file) {
+            return Some(format!(
+                "authorized_files names {file}. It decides how the code is built or checked out, so the verifier refuses every patch for it."
+            ));
+        }
+    }
+    if let Some(file) = task.authorized_files.iter().find(|file| is_left_out(file)) {
+        return Some(format!(
+            "authorized_files names {file}. A run works without the .env files and the target directories of its repository, so it cannot change this one."
+        ));
+    }
+    None
+}
+
+/// What is wrong with one path of a task, if something is: it is empty, it is not inside the
+/// repository, or it names a .git directory, in which the frozen base never has a file.
+fn wrong_path(path: &str) -> Option<String> {
+    if path.is_empty() {
+        return Some(
+            "A path in authorized_files, protected, required_tests or references is empty. It names a file of the repository from its top, like src/lib.rs."
+                .to_owned(),
+        );
+    }
+    if escapes(path) {
+        return Some(format!(
+            "{path} is not inside the repository. A path in authorized_files, protected, required_tests or references starts at the top of the repository, like src/lib.rs, without ./ or ../ in it."
+        ));
+    }
+    if Path::new(path).iter().any(workspace::is_repository) {
+        return Some(format!(
+            "{path} names a .git directory, and the frozen base of a run has no file in one. A path in authorized_files, protected, required_tests or references names a file of the repository, like src/lib.rs."
+        ));
+    }
+    None
+}
+
+/// Why a reference of this task is useless, if one is: the run does not have the file, or the model sees these lines anyway.
+fn reference_problem(task: &Task) -> Option<String> {
+    for (index, reference) in task.references.iter().enumerate() {
+        if is_left_out(&reference.path) {
+            return Some(format!(
+                "references names {}. A run works without the .env files and the target directories of its repository, so the model cannot see this one.",
+                reference.path
+            ));
+        }
+        if task
+            .authorized_files
+            .iter()
+            .any(|authorized| authorized == &reference.path)
+        {
+            return Some(format!(
+                "references names {reference}, but the model gets {} whole, because authorized_files names it. Take this entry out.",
+                reference.path
+            ));
+        }
+        for (other_index, other) in task.references.iter().enumerate() {
+            if other_index == index {
+                continue;
+            }
+            if other.path == reference.path
+                && (other.lines.is_none() || reference.lines == other.lines)
+            {
+                return Some(format!(
+                    "references names {reference}, but another entry of references shows these lines already. Take this entry out."
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Whether the copy of the repository leaves out this file, or a directory that it is in.
+pub(crate) fn is_left_out(file: &str) -> bool {
+    let parts: Vec<_> = Path::new(file).iter().collect();
+    match parts.split_last() {
+        Some((name, directories)) => {
+            directories
+                .iter()
+                .any(|directory| workspace::left_out(directory, true))
+                || workspace::left_out(name, false)
+        }
+        None => false,
+    }
+}

@@ -1,0 +1,23 @@
+{"seq":0,"epoch":1,"at_ms":1797061976364,"event":"lease.acquired","data":{"lease_id":"lease:old-interrupted:1","epoch":1,"holder":{"pid":9956,"node":"local"},"ttl_ms":30000}}
+{"seq":1,"epoch":1,"at_ms":1797061976369,"event":"run.started","data":{"run_id":"old-interrupted","task_sha256":"490bead6a82c91f49e90fdd4de3734cd1a4ce2bd4655220497b696484b99a4fb","workflow":"m1-bug-repair","workflow_sha256":"c31aaedcfc204d6bc828afbbe79efaee7fb1294214ad57125abe66872c223165","php_on_path":false}}
+{"seq":2,"epoch":1,"at_ms":1797061976467,"event":"base.frozen","data":{"base":"3c9d48886e30b2a06061a2b9af45b4d39d4a76a2"}}
+{"seq":3,"epoch":1,"at_ms":1797061976497,"event":"workspace.acquired","data":{"candidate":"candidate-e1","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":4,"epoch":1,"at_ms":1797061976513,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":5,"epoch":1,"at_ms":1797061976518,"event":"deterministic.skipped","data":{"reason":"no deterministic fixer applies to this task"}}
+{"seq":6,"epoch":1,"at_ms":1797061976531,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":0,"keep_alive":-1}}
+{"seq":7,"epoch":1,"at_ms":1797061976544,"event":"tracker.posted","data":{"kind":"started","comment_id":"a60c9568-371c-44be-9b1e-69cadf0fae0f"}}
+{"seq":8,"epoch":1,"at_ms":1797061976548,"event":"model.requested","data":{"attempt":1,"key":"ee7b9b2a2883dc882ab206e5b12d4363508ad2e5581c4702854b318d5ac82da8"}}
+{"seq":9,"epoch":2,"at_ms":1797061976915,"event":"lease.recovered","data":{"lease":{"lease_id":"lease:old-interrupted:2","epoch":2,"holder":{"pid":9984,"node":"local"},"ttl_ms":30000},"previous_epoch":1,"previous_holder":{"pid":9956,"node":"local"},"expired_at_ms":1797061975354,"attempt":"attempt:old-interrupted:1"}}
+{"seq":10,"epoch":2,"at_ms":1797061976927,"event":"base.reused","data":{"base":"3c9d48886e30b2a06061a2b9af45b4d39d4a76a2"}}
+{"seq":11,"epoch":2,"at_ms":1797061976959,"event":"workspace.acquired","data":{"candidate":"candidate-e2","isolation":"separate git worktree; no OS sandbox on macOS (MME-7375)"}}
+{"seq":12,"epoch":2,"at_ms":1797061976977,"event":"context.packed","data":{"items":2,"dropped":0}}
+{"seq":13,"epoch":2,"at_ms":1797061976994,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":true,"request_ms":0,"keep_alive":-1}}
+{"seq":14,"epoch":2,"at_ms":1797061977010,"event":"model.request_interrupted","data":{"attempt":1,"key":"ee7b9b2a2883dc882ab206e5b12d4363508ad2e5581c4702854b318d5ac82da8","epoch":1}}
+{"seq":15,"epoch":2,"at_ms":1797061977018,"event":"model.requested","data":{"attempt":1,"key":"ee7b9b2a2883dc882ab206e5b12d4363508ad2e5581c4702854b318d5ac82da8"}}
+{"seq":16,"epoch":2,"at_ms":1797061977036,"event":"model.receipt","data":{"attempt":1,"key":"ee7b9b2a2883dc882ab206e5b12d4363508ad2e5581c4702854b318d5ac82da8"}}
+{"seq":17,"epoch":2,"at_ms":1797061977055,"event":"patch.applied","data":{"attempt":1,"diff_sha256":"fb28e368fd98b9a52d1a10c1500e9d1a9216b9b044f7f1655b84eb24b913be18"}}
+{"seq":18,"epoch":2,"at_ms":1797061977064,"event":"verification.started","data":{"attempt":1}}
+{"seq":19,"epoch":2,"at_ms":1797061977865,"event":"verification.verdict","data":{"attempt":1,"outcome":"PASS","blockers":[]}}
+{"seq":20,"epoch":2,"at_ms":1797061977874,"event":"tracker.posted","data":{"kind":"verdict","comment_id":"4cdc3cc2-f064-441a-aeee-31e38d6904b5"}}
+{"seq":21,"epoch":2,"at_ms":1797061977878,"event":"run.concluded","data":{"outcome":"PASS","attempts":1,"failed_attempts":1,"prompt_tokens":100,"completion_tokens":10,"wall_ms":971,"epoch":2,"finalized":true}}
+{"seq":22,"epoch":2,"at_ms":1797061977913,"event":"tracker.posted","data":{"kind":"concluded","comment_id":"b6c59ea7-566e-4008-b983-a59fd777d55f"}}

@@ -1,0 +1,301 @@
+//! What a process works from: the inputs as the caller gave them, the base that the first
+//! process froze, and the files that the model gets to see.
+
+use molly_verify::{base_files, has_to_run, required, sha256_hex};
+use serde_json::{Value, json};
+use std::path::Path;
+
+use crate::durable::{self, Lease, Previous};
+use crate::found::Found;
+use crate::journal::Journal;
+use crate::packages;
+use crate::plan::{Inputs, Plan};
+use crate::revision;
+use crate::workspace::{Workspace, materialize, test_left_out};
+use crate::{Options, RunError, Task, WorkflowError, io, load_task, load_workflow, retrieve, view};
+
+/// The options with absolute roots. Git runs in other directories, and a relative root
+/// would mean another place there.
+///
+/// # Errors
+///
+/// Returns [`RunError::Io`] when the current directory is gone.
+pub(crate) fn absolute(options: &Options) -> Result<Options, RunError> {
+    // std::path::absolute and not canonicalize, because the directory may not exist yet.
+    let state_root = std::path::absolute(&options.state_root).map_err(io("state"))?;
+    let evidence_root = std::path::absolute(&options.evidence_root).map_err(io("evidence"))?;
+    Ok(Options {
+        state_root,
+        evidence_root,
+        ..options.clone()
+    })
+}
+
+/// Read and check the task and the workflow.
+///
+/// # Errors
+///
+/// Returns [`RunError`] when a file cannot be read or breaks a rule of its format.
+pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
+    let (task, task_file) = load_task(&options.task)?;
+    let workflow_file = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
+    let workflow = load_workflow(&workflow_file).map_err(RunError::Workflow)?;
+    if workflow.stage("agent.patch").is_none() {
+        return Err(RunError::Workflow(WorkflowError::Policy(
+            "no agent.patch stage".to_owned(),
+        )));
+    }
+    Ok(Inputs {
+        task,
+        task_file,
+        workflow,
+        workflow_file,
+    })
+}
+
+/// The digest of this program. It tells two versions apart that worked on one run. Null when the
+/// file is gone, because a run does not need it.
+fn program_sha256() -> Option<String> {
+    let Ok(path) = std::env::current_exe() else {
+        return None;
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return None;
+    };
+    Some(sha256_hex(&bytes))
+}
+
+/// The journal entry of a process that took the lease, with the one it took it from.
+pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
+    let ttl_ms = lease.ttl_ms;
+    match previous {
+        Previous::Expired {
+            holder: previous_holder,
+            expired_at_ms,
+            ..
+        } => json!({
+            "phase": "lease_recovered",
+            "holder": durable::holder(),
+            "program_sha256": program_sha256(),
+            "ttl_ms": ttl_ms,
+            "previous_holder": previous_holder,
+            "expired_at_ms": expired_at_ms,
+        }),
+        _ => json!({
+            "phase": "lease_acquired",
+            "holder": durable::holder(),
+            "program_sha256": program_sha256(),
+            "ttl_ms": ttl_ms,
+        }),
+    }
+}
+
+/// Freeze what no process has frozen yet, check out the base, and choose what the model
+/// gets to see.
+///
+/// # Errors
+///
+/// Returns [`RunError::Lease`] when the lease is lost, and [`RunError::Io`] when a file
+/// cannot be written or Git fails.
+pub(crate) fn prepare(
+    options: &Options,
+    found: &Found,
+    inputs: Inputs,
+    epoch: u64,
+    journal: &mut Journal,
+) -> Result<(Plan, Workspace), RunError> {
+    freeze_inputs(&found.dir, &inputs, journal)?;
+    let fixture = match options.task.parent() {
+        Some(dir) => dir.join(&inputs.task.repo),
+        None => Path::new(".").join(&inputs.task.repo),
+    };
+    let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
+    workspace.check_out()?;
+    let plan = plan(&found.run_id, inputs, &workspace)?;
+    Ok((plan, workspace))
+}
+
+/// What a process works from, when the base is frozen and checked out.
+///
+/// # Errors
+///
+/// Returns [`RunError::Io`] when Git cannot list the base.
+fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, RunError> {
+    let base = base_files(&workspace.trusted, &workspace.base).map_err(io("list the base"))?;
+    let vendor_from_folder = packages::from_folder(&inputs.task, &base).is_some();
+    let required = required(
+        &inputs.task.protected,
+        inputs.task.required_tests.as_deref(),
+        &base,
+    );
+    let (pack, dropped) = retrieve(
+        &workspace.candidate(),
+        &workspace.trusted,
+        &base,
+        &inputs.task,
+        inputs.workflow.retrieval.max_context_tokens,
+    );
+    Ok(Plan {
+        run_id: run_id.to_owned(),
+        epoch: workspace.epoch,
+        inputs,
+        base: workspace.base.clone(),
+        pack,
+        dropped,
+        missing_tests: required.blockers,
+        vendor_from_folder,
+    })
+}
+
+/// Freeze the task and workflow files once, recording their digests in the journal.
+///
+/// The files come first, so a journal that says started has them.
+fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(), RunError> {
+    if view::started(journal.entries()).is_some() {
+        return Ok(());
+    }
+    std::fs::write(dir.join("task.json"), &inputs.task_file).map_err(io("write"))?;
+    std::fs::write(dir.join("workflow.yaml"), &inputs.workflow_file).map_err(io("write"))?;
+    journal.append(json!({
+        "phase": "started",
+        "task_sha256": sha256_hex(&inputs.task_file),
+        "workflow_sha256": sha256_hex(&inputs.workflow_file),
+    }))?;
+    Ok(())
+}
+
+/// Freeze the base repository once for all processes of the run.
+///
+/// A crash before the base was recorded leaves a partial repository under an older
+/// epoch's name, which is never used again. The journal names the revision, and the
+/// directory follows from the epoch that froze it, so no absolute local path is written.
+fn freeze_base(
+    dir: &Path,
+    fixture: &Path,
+    task: &Task,
+    epoch: u64,
+    journal: &mut Journal,
+) -> Result<Workspace, RunError> {
+    if let Some((revision, directory)) = view::base(journal.entries()) {
+        let trusted = dir.join(&directory);
+        if trusted.is_dir() {
+            if !has_own_repository(&trusted) {
+                return Err(RunError::Io(format!(
+                    "the frozen copy {directory} has no .git directory of its own, so Git could work in another repository. Start a new run."
+                )));
+            }
+            return Ok(Workspace {
+                dir: dir.to_path_buf(),
+                trusted,
+                base: revision.to_owned(),
+                epoch,
+            });
+        }
+    }
+    let trusted = dir.join(view::trusted_dir(epoch));
+    let base = if let Some(revision) = &task.revision {
+        freeze_commit(fixture, revision, task, &trusted)?
+    } else {
+        let base = materialize(fixture, &trusted)?;
+        check_copy(fixture, &trusted, task)?;
+        base
+    };
+    journal.append(json!({ "phase": "base_frozen", "base": base }))?;
+    Ok(Workspace {
+        dir: dir.to_path_buf(),
+        trusted,
+        base,
+        epoch,
+    })
+}
+
+/// Freeze the commit `revision` of the repository `fixture` in `trusted`, with the packages of
+/// Composer beside it when the task needs them. Gives the id of the base.
+///
+/// # Errors
+///
+/// Returns [`RunError`] when no run can work with this commit or with the packages of the folder.
+fn freeze_commit(
+    fixture: &Path,
+    revision: &str,
+    task: &Task,
+    trusted: &Path,
+) -> Result<String, RunError> {
+    let (base, missing) = revision::materialize(fixture, revision, trusted)?;
+    check_commit(&missing, task)?;
+    let files = base_files(trusted, &base).map_err(io("list the base"))?;
+    if let Some(program) = packages::from_folder(task, &files) {
+        packages::bring(fixture, trusted, program)?;
+    }
+    Ok(base)
+}
+
+/// Refuse a task whose `required_tests` select a test that the commit has and the copy does not.
+/// `missing` is what the copy leaves out. An entry that names one file is not asked here, because
+/// the verifier says that the base does not have it. `load_task` refuses an authorized file with
+/// such a name.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] with the first such test.
+fn check_commit(missing: &[String], task: &Task) -> Result<(), RunError> {
+    let directories: Vec<String> = task
+        .required_tests
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter(|entry| entry.ends_with("/**"))
+        .map(ToOwned::to_owned)
+        .collect();
+    for path in missing {
+        if has_to_run(&[], Some(&directories), path) {
+            return Err(left_out_test(path));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a task that needs a file which the given repository has and the copy does not: an
+/// authorized file, or a test that `required_tests` selects. This is asked before the base is
+/// frozen. A process that finds the base frozen does not look at the given repository.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] with the first such file, and [`RunError::Io`] when a directory
+/// cannot be read.
+fn check_copy(fixture: &Path, copy: &Path, task: &Task) -> Result<(), RunError> {
+    for file in &task.authorized_files {
+        if is_there(fixture, file) && !is_there(copy, file) {
+            return Err(RunError::Task(format!(
+                "authorized_files names {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it."
+            )));
+        }
+    }
+    if let Some(entries) = &task.required_tests {
+        if let Some(file) = test_left_out(fixture, copy, entries)? {
+            return Err(left_out_test(&file));
+        }
+    }
+    Ok(())
+}
+
+/// The refusal of a task that needs this test, which the copy leaves out.
+fn left_out_test(file: &str) -> RunError {
+    RunError::Task(format!(
+        "required_tests selects {file}. The repository has this file, but the copy that a run works on does not, because it leaves out the target directories. So nothing would run its tests. Name the test files one by one, or give the run a repository without this build output."
+    ))
+}
+
+/// Whether the disk has an entry of this name below `root`. A link counts, wherever it leads.
+fn is_there(root: &Path, file: &str) -> bool {
+    std::fs::symlink_metadata(root.join(file)).is_ok()
+}
+
+/// Whether this copy is a repository of its own. A `.git` that is a file or a link leads to
+/// another one, and without any, git takes the next one in the directories above.
+fn has_own_repository(copy: &Path) -> bool {
+    std::fs::symlink_metadata(copy.join(".git")).is_ok_and(|metadata| metadata.is_dir())
+}
+
+#[cfg(test)]
+mod tests;

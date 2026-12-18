@@ -114,6 +114,8 @@ The gate reads each `.xml` file a record lists as a junit report when its root e
 
 A junit file without a `test_runs` entry has no environment, so only a key without a `when` condition can excuse its skips. A declared test matches the junit test case with the same file and name, the same name with Pest's `it ` prefix, and each dataset row of that test.
 
+Where a key's `when` condition does not hold, its tests have to run. `container-image-absent` excuses the tests of `tests/Feature/ContainerIsolationTest.php` only on Linux, where Landlock is the sandbox. A run on macOS has to run them with Docker and the local image that `MOLLY_TEST_SANDBOX_CONTAINER` names; skipped there, they are an `UNDECLARED_SKIP`.
+
 When `counts.skipped` is above 0, it must equal the number of skipped test cases in the record's junit files. A record whose counts tally checks rather than tests, such as a negative control that keeps the junit files of its suite runs, keeps `counts.skipped` at 0. The gate still checks each skipped test case in those junit files.
 
 ## Run the gate
@@ -175,6 +177,13 @@ Gate-level errors reject the whole run:
 ## Verifier permissions
 
 `php artisan molly:verify` is the M04 check runner. The gate still only reads evidence, and this command does not replace it or run the other stages.
+
+Run `php artisan molly:journal --project` in the project before `molly:verify`. M04.8 compares `.molly/GLOSSARY.md` with the terms Molly knows, and only that command writes the file. Without it, M04.8 is `EVIDENCE_INCOMPLETE` with the code `GLOSSARY_NOT_OBSERVED`, also right after `molly:create`.
+
+```bash
+php artisan molly:journal --project
+php artisan molly:verify
+```
 
 Screen Recording and Accessibility belong to the process that drives the Bloom UI. When either one is missing, a check that still needs that observation is `BLOCKED_VERIFIER_PERMISSION`. The M04 summary counts product failures, harness failures, and permission blocks separately, so those checks are not 16 Molly failures. `release_complete` stays false. A gate record for that check uses `BLOCKED`, not `FAIL`. `FAIL` is only `PRODUCT_FAIL`.
 

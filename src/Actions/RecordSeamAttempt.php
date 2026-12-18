@@ -16,7 +16,7 @@ final class RecordSeamAttempt
     public function __construct(private RecordVerificationReceipts $receipts, private RecordSeamEvent $events,
         private SecretRedactor $redactor, private PackFiles $files) {}
 
-    public function handle(SeamRevision $revision, Run $attempt, StepResult $result, string $directory, float $duration): array
+    public function handle(SeamRevision $revision, Run $attempt, StepResult $result, string $directory, float $duration): void
     {
         $workspace = $revision->snapshot['workspace'];
         $data = $this->redactor->value($result->toArray(), $workspace);
@@ -43,9 +43,7 @@ final class RecordSeamAttempt
         $this->events->handle($revision, $attempt, LifecycleEventType::CheckRecorded, ['state' => $result->state->value, 'policy' => $policy, 'artifacts' => $artifacts]);
         $this->events->handle($revision, $attempt, $result->state->value === 'PASS' ? LifecycleEventType::CommandCompleted : LifecycleEventType::CommandFailed,
             ['state' => $result->state->value, 'duration_ms' => $duration, 'error' => $data['error']]);
-        $attempt->update(['status' => $result->state->value === 'PASS' ? 'completed' : 'failed', 'report' => $report]);
-
-        return [...$data, 'attempt_id' => $attempt->id, 'artifacts' => $artifacts];
+        $attempt->end($result->state->value === 'PASS' ? 'completed' : 'failed', $report);
     }
 
     public function verify(array $artifacts, string $workspace): void

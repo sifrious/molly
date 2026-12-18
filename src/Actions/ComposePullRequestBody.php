@@ -4,18 +4,18 @@ namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
 use Sifrious\Molly\Contracts\DisplayStatus;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
 class ComposePullRequestBody
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private ReadDisplayStatus $status) {}
 
     public function handle(string $reference, bool $closeIssue = false): array
     {
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        $status = $this->lifecycle->load($task->workspace)->displayStatus($task->id);
+        $task = app(ShowTask::class)->handle($reference);
+        $status = $this->status->handle($task);
         if (! in_array($status, [DisplayStatus::Approved, DisplayStatus::Merged], true)) {
             throw new RuntimeException('APPROVAL_REQUIRED: Record human approval with molly:approve before composing a pull request body.');
         }
@@ -46,6 +46,7 @@ class ComposePullRequestBody
         ];
         if ($run !== null) {
             $lines[] = 'Latest run: '.$run->id.' / '.$run->status;
+            $lines[] = Isolation::pest($report['verification'] ?? []);
         }
         foreach (['pest' => 'Pest', 'tarpit' => 'Tarpit', 'parallel_join' => 'Parallel join'] as $name => $label) {
             if (! isset($outcomes[$name])) {

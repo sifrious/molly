@@ -88,6 +88,39 @@ final readonly class WorkspaceReference implements JsonSerializable
         ];
     }
 
+    /**
+     * The identity columns of a task or a run in this workspace. The IDs a task already has are kept.
+     * The revision and the branch are always the ones observed now, so each attempt names the commit
+     * it ran against.
+     *
+     * @param  array<string, mixed>  $stored  the columns of a task; one without a workspace_id has no IDs to keep
+     * @return array<string, ?string>
+     */
+    public function identity(array $stored = []): array
+    {
+        $observed = [
+            'project_id' => $this->project->id,
+            'workspace_id' => $this->workspace->id,
+            'repository_id' => $this->repositoryId,
+            'repository_remote_identity' => $this->repositoryRemoteIdentity,
+            'checkout_id' => $this->checkoutId,
+            'checkout_kind' => $this->checkoutKind,
+            'base_sha' => $this->head?->sha,
+            'branch' => $this->branch,
+            'bloom_workspace_id' => $this->bloomWorkspaceId,
+        ];
+
+        if (($stored['workspace_id'] ?? '') === '') {
+            return $observed;
+        }
+
+        $kept = array_intersect_key($stored, $observed);
+        $kept['base_sha'] = $observed['base_sha'];
+        $kept['branch'] = $observed['branch'];
+
+        return $kept;
+    }
+
     public function jsonSerialize(): array
     {
         return $this->toArray();

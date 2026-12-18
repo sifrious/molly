@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Projects;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Sifrious\Molly\Settings\MollyHome;
 use Sifrious\Molly\Workspace\Directory;
 use Throwable;
 
@@ -21,18 +22,7 @@ final class ProjectRegistry
 
     public function home(): string
     {
-        if ($this->home !== null) {
-            return $this->home;
-        }
-
-        $env = getenv('MOLLY_HOME');
-        if (is_string($env) && $env !== '') {
-            return rtrim(str_replace('\\', '/', $env), '/');
-        }
-
-        $userHome = getenv('HOME') ?: (getenv('USERPROFILE') ?: sys_get_temp_dir());
-
-        return rtrim(str_replace('\\', '/', $userHome), '/').'/.molly';
+        return $this->home ?? MollyHome::path();
     }
 
     public function globalIndexPath(): string
@@ -76,6 +66,12 @@ final class ProjectRegistry
         }
 
         return $identity;
+    }
+
+    /** The checkout ID that checkoutIdentity() saved for this path, or null. Nothing is created. */
+    public function savedCheckoutId(string $path): ?string
+    {
+        return $this->readIdentity($this->identityFile($this->normalizePath($path)))['checkout_id'] ?? null;
     }
 
     public function readProject(string $path): ?MollyProject

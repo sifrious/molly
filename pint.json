@@ -1,0 +1,6 @@
+{
+    "notPath": [
+        "tests/Fixtures/test-authoring/bad-inlined-home-counter.php",
+        "tests/Fixtures/test-authoring/rc9-hello-counter/HelloCounterTest.rc9.php"
+    ]
+}

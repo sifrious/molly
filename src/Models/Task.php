@@ -5,8 +5,10 @@ namespace Sifrious\Molly\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Redaction\RedactedJson;
 use Sifrious\Molly\Redaction\RedactsPrompt;
 
@@ -17,9 +19,12 @@ class Task extends Model
 
     protected $table = 'molly_tasks';
 
-    protected $fillable = ['nickname', 'prompt', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'source', 'stop_requested_at', 'context_snapshot', 'journal_status', 'worker_id', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'attempt_number', 'idempotency_key', 'parent_run_id', 'project_id', 'workspace_id', 'repository_id', 'repository_remote_identity', 'checkout_id', 'checkout_kind', 'base_sha', 'branch', 'bloom_workspace_id', 'identity_status'];
+    protected $fillable = ['nickname', 'prompt', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'source', 'stop_requested_at', 'context_snapshot', 'worker_id', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'attempt_number', 'idempotency_key', 'project_id', 'workspace_id', 'repository_id', 'repository_remote_identity', 'checkout_id', 'checkout_kind', 'base_sha', 'branch', 'bloom_workspace_id'];
 
     protected $attributes = ['status' => 'pending'];
+
+    /** The error for a task that is not saved. */
+    public const NOT_FOUND = 'TASK_NOT_FOUND: No saved task has that name or ID.';
 
     public static function findByReference(string $reference): ?self
     {
@@ -30,9 +35,41 @@ class Task extends Model
             : static::where('nickname', $reference)->first();
     }
 
+    /** The task with this name or ID; refuses a name or ID that no task has. */
+    public static function findOrRefuse(string $reference): self
+    {
+        return static::findByReference($reference) ?? throw new RuntimeException(self::NOT_FOUND);
+    }
+
     public function reference(): string
     {
         return $this->nickname ?? $this->id;
+    }
+
+    /** The command a person runs to approve and lock this task's Pest test. */
+    public function lockTestCommand(): string
+    {
+        return 'php artisan molly:lock-test '.$this->reference().' --approve';
+    }
+
+    /** The project journal in this task's workspace, when molly:journal --project has written one. */
+    public function projectJournal(): ?string
+    {
+        $path = $this->workspace.'/.molly/JOURNAL.md';
+
+        return is_file($path) ? $path : null;
+    }
+
+    /**
+     * The run settings this task overrides, in the shape RunSettings::layer takes.
+     *
+     * @return array<string, mixed>
+     */
+    public function settingsOverrides(): array
+    {
+        $overrides = $this->context_snapshot['settings_overrides'] ?? null;
+
+        return is_array($overrides) ? $overrides : [];
     }
 
     public static function validateNickname(string $nickname, ?string $exceptId = null): string
@@ -55,12 +92,111 @@ class Task extends Model
 
     protected function casts(): array
     {
-        return ['paths' => 'array', 'allow_test_edits' => 'boolean', 'source' => RedactedJson::class, 'stop_requested_at' => 'datetime', 'context_snapshot' => RedactedJson::class.':settings', 'journal_status' => RedactedJson::class, 'claimed_at' => 'datetime', 'lease_expires_at' => 'datetime', 'heartbeat_at' => 'datetime', 'attempt_number' => 'integer'];
+        return ['paths' => 'array', 'allow_test_edits' => 'boolean', 'source' => RedactedJson::class, 'stop_requested_at' => 'datetime', 'context_snapshot' => RedactedJson::class.':settings', 'claimed_at' => 'datetime', 'lease_expires_at' => 'datetime', 'heartbeat_at' => 'datetime', 'attempt_number' => 'integer'];
+    }
+
+    /**
+     * Change `source` as the row holds it now. The copy on this model may be older than what another
+     * process saved since, so the function gets the current `source`, and the row it came from.
+     *
+     * @param  callable(array<string, mixed>, self): array<string, mixed>  $change
+     */
+    public function changeSource(callable $change): void
+    {
+        DB::transaction(function () use ($change): void {
+            // Write before reading. SQLite has no row locks: a second process waits for a transaction
+            // that writes first, and fails at once in a transaction that has already read.
+            static::whereKey($this->id)->touch();
+
+            $row = static::lockForUpdate()->findOrFail($this->id);
+
+            $row->source = $change($row->source ?? [], $row);
+            $row->save();
+
+            $this->attributes['source'] = $row->attributes['source'];
+            $this->syncOriginalAttribute('source');
+        });
+    }
+
+    /**
+     * The task as JSON prints it. The lock of its test is printed as testLock() describes it.
+     *
+     * @return array<string, mixed>
+     */
+    public function attributesToArray(): array
+    {
+        $attributes = parent::attributesToArray();
+        if (array_key_exists('source', $attributes)) {
+            $attributes['source'] = $this->printedSource();
+        }
+
+        return $attributes;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function printedSource(): ?array
+    {
+        $lock = $this->testLock();
+        if ($lock === null) {
+            return $this->source;
+        }
+
+        $source = $this->source;
+        $source['test_lock'] = $lock;
+
+        return $source;
+    }
+
+    /**
+     * The approved lock of the Pest test, or null when nobody locked it. The approved digest and the
+     * number of runs before the lock are worked out here, because `source` does not repeat them.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function testLock(): ?array
+    {
+        $lock = $this->source['test_lock'] ?? null;
+        if (! is_array($lock) || ! isset($lock['approved_by'])) {
+            return null;
+        }
+        $baseline = array_intersect_key($lock, ['red_baseline' => true]);
+        $runs = array_key_exists('after_run', $lock) ? ['runs_before' => self::runsBefore($this->runIds(), $lock['after_run'])] : [];
+        $approval = array_diff_key($lock, ['after_digest' => true, 'after_run' => true, 'red_baseline' => true]);
+
+        return [
+            'before_digest' => null,
+            'after_digest' => $this->test_digest,
+            ...$approval,
+            ...$runs,
+            ...$baseline,
+        ];
     }
 
     public function runs(): HasMany
     {
         return $this->hasMany(Run::class)->oldest()->orderBy('id');
+    }
+
+    /** @return list<string> */
+    private function runIds(): array
+    {
+        return $this->runs()->pluck('id')->all();
+    }
+
+    /**
+     * How many of a task's runs, oldest first, were there when the test was locked after the given
+     * run: none when there is no such run.
+     *
+     * @param  list<string>  $runIds
+     */
+    public static function runsBefore(array $runIds, mixed $afterRun): int
+    {
+        $position = array_search($afterRun, $runIds, true);
+        if ($position === false) {
+            return 0;
+        }
+
+        return $position + 1;
     }
 
     /**
@@ -70,9 +206,9 @@ class Task extends Model
      */
     public function attemptsUsed(): int
     {
-        $before = $this->source['test_lock']['runs_before'] ?? 0;
+        $runIds = $this->runIds();
 
-        return max(0, $this->runs()->count() - (is_int($before) ? $before : 0));
+        return count($runIds) - self::runsBefore($runIds, $this->source['test_lock']['after_run'] ?? null);
     }
 
     /**
@@ -85,9 +221,9 @@ class Task extends Model
      */
     public function repeatedFailure(): ?array
     {
-        $before = $this->source['test_lock']['runs_before'] ?? 0;
-        $fingerprints = $this->runs()->get()
-            ->slice(is_int($before) ? $before : 0)
+        $runs = $this->runs()->get();
+        $fingerprints = $runs
+            ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
             ->filter(fn (Run $run): bool => $run->status === 'failed')
             ->map(fn (Run $run): mixed => $run->report['failure_fingerprint'] ?? null)
             ->filter(fn (mixed $fingerprint): bool => is_string($fingerprint['digest'] ?? null))
@@ -123,28 +259,24 @@ class Task extends Model
      * The next command for a test-authoring task once its authored test was
      * checked. A test that cannot run goes back to Molly for a rewrite while
      * attempts remain; otherwise a person reviews or repairs it and locks it.
+     * $refusal says why a broken test may not have another attempt, or is null when it may.
      *
      * @param  array<string, mixed>  $check
      * @return array{command: string, reason: string}
      */
-    public function authoringNextStep(array $check): array
+    public function authoringNextStep(array $check, ?AttemptRefusal $refusal): array
     {
-        $lock = 'php artisan molly:lock-test '.$this->reference().' --approve';
         if (($check['test_broken'] ?? false) !== true) {
-            return ['command' => $lock, 'reason' => 'Review '.$this->test_path.', then lock it.'];
+            return ['command' => $this->lockTestCommand(), 'reason' => 'Review '.$this->test_path.', then lock it.'];
         }
 
-        $limit = config('molly.max_attempts', 3);
-        $budget = config('molly.repair.per_failure', 3);
-        $repeated = $this->repeatedFailure();
-        if ((is_int($limit) && $this->attemptsUsed() >= $limit) || (is_int($budget) && $repeated !== null && $repeated['failures'] >= $budget)) {
-            return ['command' => $lock, 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'];
-        }
+        $attempt = 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference();
 
-        return [
-            'command' => 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference(),
-            'reason' => 'Have Molly rewrite '.$this->test_path.' with guidance for this cause.',
-        ];
+        return match ($refusal) {
+            null => ['command' => $attempt, 'reason' => 'Have Molly rewrite '.$this->test_path.' with guidance for this cause.'],
+            AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => ['command' => $attempt, 'reason' => $refusal->correction().'.'],
+            AttemptRefusal::LimitReached, AttemptRefusal::BudgetExhausted => ['command' => $this->lockTestCommand(), 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'],
+        };
     }
 
     /**

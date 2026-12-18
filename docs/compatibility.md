@@ -21,7 +21,7 @@ What Molly needs from the application, and which combinations the release tests 
 | Package test suite | PHP 8.3, 8.4, and 8.5 on the locked dependencies, plus the lowest and highest dependency sets Composer will resolve |
 | Fresh application install | New Laravel 12 and 13 applications: install, publish config, migrate, create and read a task, index Laravel knowledge, confirm `--no-dev` leaves Molly out |
 | Jev | The package suite against the accepted Laravel AI classification commit, with the live-capability tests required to run |
-| Sandbox | The Landlock sandbox tests run on Linux and skip on macOS |
+| Sandbox | The Landlock sandbox tests run on Linux and skip on macOS. The container tests run where `MOLLY_TEST_SANDBOX_CONTAINER` names a local image, and skip elsewhere |
 | Paths with spaces and Unicode | `molly:project-init`, `molly:create`, `molly:start` with the real Pest binary and Clever, `molly:show`, `molly:journal`, `molly:handoff`, `molly:story`, `molly:run`, `molly:worker`, and the Git commands `molly:project-new` prints, in a path such as `/tmp/Molly's Tëst ✓/app`. The model is faked. |
 
 The fresh-application job installs the checked-out package. It does not run a model.
@@ -40,7 +40,15 @@ This sequence was run on fresh Laravel 12.69.2 and 13.33.0 applications with PHP
 
 ## The sandbox
 
-On Linux, Molly isolates the writer and the Pest process with Landlock and user and network namespaces. macOS cannot, so doctor reports `sandbox_unavailable` there; [Getting started](getting-started.md#macos-and-the-sandbox) explains the override.
+On Linux, Molly isolates the writer and the Pest process with Landlock and user and network namespaces. macOS cannot, so doctor reports `sandbox_unavailable` there; [Getting started](getting-started.md#macos-and-the-sandbox) explains the Linux container and the override.
+
+The container was measured on macOS with Colima 0.10.3 (Docker Engine 29.5.2, Docker client 29.8.0) and a local arm64 Linux image with PHP, FFI and Landlock ABI 4. Colima shares the home folder and not `/var/folders`. Docker Desktop was not measured. The Dockerfile in `docker/verifier` has not been built yet, so it counts as unproven, also for PHP 8.5 (`--build-arg PHP=8.5`).
+
+To run the container tests, build or choose a local image and point the tests at a folder Docker shares:
+
+```bash
+MOLLY_TEST_SANDBOX_CONTAINER=molly-verifier MOLLY_TEST_SANDBOX_ROOT="$HOME/molly-container-tests" vendor/bin/pest tests/Feature/ContainerIsolationTest.php
+```
 
 ## Next
 

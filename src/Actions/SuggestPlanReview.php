@@ -2,8 +2,8 @@
 
 namespace Sifrious\Molly\Actions;
 
-use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\PlanningGuide;
 
 class SuggestPlanReview

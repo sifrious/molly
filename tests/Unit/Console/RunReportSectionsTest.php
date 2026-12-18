@@ -19,6 +19,6 @@ it('groups RunReport output through private evidence-section methods', function 
         ->and($source)->toContain('$this->showTarpit($report)')
         ->and($source)->toContain('$this->showAdvice($report)')
         ->and($source)->toContain('$this->showErrors($report)')
-        ->and($source)->toContain('$this->showOutcome($run->status)')
+        ->and($source)->toContain('$this->showOutcome($run)')
         ->and($source)->not->toContain('DecideRunCompletion');
 });

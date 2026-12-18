@@ -9,6 +9,7 @@ use RuntimeException;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
+use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Execution\SelectExecutionTarget;
 use Sifrious\Molly\Jobs\StartSavedTask;
 use Sifrious\Molly\Models\Orb;
@@ -17,7 +18,7 @@ use Throwable;
 
 class QueueTask
 {
-    public function __construct(private ShowTask $show, private LocalAgentBus $bus, private SelectExecutionTarget $targets) {}
+    public function __construct(private ShowTask $show, private LocalAgentBus $bus, private SelectExecutionTarget $targets, private LocalOrbProvider $orbs) {}
 
     /**
      * Queue a start or retry. With an Orb request, Molly places the task on an Orb now, which
@@ -37,23 +38,23 @@ class QueueTask
      */
     public function request(string $id, bool $retry = false, ?ExecutionTargetRequest $target = null): array
     {
-        $task = $this->show->handle($id) ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = $this->show->handle($id);
         $this->assertAvailable();
         if ($target === null || $target->kind !== ExecutionTargetKind::Orb) {
             return ['task' => $task, 'queued' => $this->dispatch(new StartSavedTask($task->id, $retry))];
         }
 
         $this->bus->refuseUnclaimable($task, $retry, $task->id.':'.($retry ? 'retry' : 'start'));
-        $placed = Orb::where('current_task_id', $task->id)->exists();
+        $placed = $this->orbs->placementOf($task->id) !== null;
         $orbId = $this->targets->handle($target, $task)->targetId;
+        $queued = false;
         try {
             $queued = $this->dispatch((new StartSavedTask($task->id, $retry, $orbId))->onQueue(Orb::queueName($orbId)));
-        } catch (Throwable $exception) {
-            Orb::releaseTask($task->id);
-            throw $exception;
-        }
-        if (! $queued && ! $placed) {
-            Orb::releaseTask($task->id);
+        } finally {
+            // No job will run on the Orb, so the place this call took goes back. A place the task had before stays.
+            if (! $queued && ! $placed) {
+                Orb::withdraw($task->id, $orbId, $task->attempt_number + 1);
+            }
         }
 
         return ['task' => $task, 'queued' => $queued];

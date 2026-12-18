@@ -1,0 +1,6 @@
+{
+  "outcome": "NOT_RUN",
+  "blockers": [
+    "local_model_unavailable"
+  ]
+}

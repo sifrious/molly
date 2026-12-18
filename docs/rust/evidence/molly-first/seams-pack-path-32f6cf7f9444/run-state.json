@@ -1,0 +1,15 @@
+{
+  "run": "run:seams-pack-path-32f6cf7f9444",
+  "attempt": "attempt:seams-pack-path-32f6cf7f9444:1",
+  "lease": {
+    "lease_id": "lease:seams-pack-path-32f6cf7f9444:1",
+    "epoch": 1,
+    "holder": {
+      "pid": 66895,
+      "node": "local"
+    },
+    "ttl_ms": 10000
+  },
+  "base": "03c2846b0b18ef23f23039d5b67cd559b2aac296",
+  "epochs": 1
+}

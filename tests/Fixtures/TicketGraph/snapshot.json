@@ -1,0 +1,14 @@
+{
+    "fetched_at": "2026-12-08T19:30:00-05:00",
+    "source": "Linear",
+    "missing": [],
+    "issues": {
+        "T-1": {"key": "T-1", "title": "MOLLY-RUST-01 — Workspace and contract", "url": "https://linear.app/example/issue/T-1", "status": "Done", "assignee": "Mary Perry", "labels": [], "parent": null, "blockedBy": [], "blocks": ["T-2"], "related": []},
+        "T-2": {"key": "T-2", "title": "MOLLY-RUST-02 — Task loop", "url": "https://linear.app/example/issue/T-2", "status": "In Progress", "assignee": null, "labels": [], "parent": null, "blockedBy": ["T-1"], "blocks": ["T-3"], "related": []},
+        "T-3": {"key": "T-3", "title": "MOLLY-RUST-03 — Verifier", "url": "https://linear.app/example/issue/T-3", "status": "Backlog", "assignee": null, "labels": [], "parent": null, "blockedBy": ["T-2"], "blocks": ["T-7"], "related": []},
+        "T-4": {"key": "T-4", "title": "Molly: isolate verification", "url": "https://linear.app/example/issue/T-4", "status": "Backlog", "assignee": null, "labels": [], "parent": null, "blockedBy": ["X-9"], "blocks": [], "related": []},
+        "T-5": {"key": "T-5", "title": "MOLLY-RUST-05 — Graph records", "url": "https://linear.app/example/issue/T-5", "status": "Backlog", "assignee": null, "labels": [], "parent": null, "blockedBy": [], "blocks": [], "related": []},
+        "T-6": {"key": "T-6", "title": "[EPIC] Native execution", "url": "https://linear.app/example/issue/T-6", "status": "Backlog", "assignee": null, "labels": ["claude"], "parent": null, "blockedBy": [], "blocks": [], "related": []},
+        "T-7": {"key": "T-7", "title": "MOLLY-RUST-07 — Acceptance run", "url": "https://linear.app/example/issue/T-7", "status": "Backlog", "assignee": null, "labels": [], "parent": "T-6", "blockedBy": ["T-3"], "blocks": [], "related": []}
+    }
+}

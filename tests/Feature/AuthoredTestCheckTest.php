@@ -3,6 +3,8 @@
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\ExportTaskJournal;
+use Sifrious\Molly\Actions\FingerprintRunFailure;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecordRedBaseline;
@@ -90,8 +92,7 @@ it('classifies an authored test that queries an unmigrated database as a bootstr
             'causes' => [['cause' => 'database_not_migrated', 'tests' => ['it counts signed in users']]],
         ]);
 
-    expect(File::get($task->fresh()->journal_status['journal_path']))->toContain('#### Authored test check')
-        ->and(File::get($task->fresh()->journal_status['journal_path']))->toContain('database\_not\_migrated');
+    expect(File::get(app(ExportTaskJournal::class)->forWorkspace($this->workspace)['journal_path']))->toContain('#### Authored test check', 'database\_not\_migrated');
 });
 
 it('classifies an authored test outside the bound TestCase as a bootstrap error', function () {
@@ -219,6 +220,30 @@ it('refuses to lock a broken authored test and names the cause and the retry', f
         ->and($task->fresh()->redBaselineError())->toBeNull();
 });
 
+it('names the retry in a refused lock only while Molly has an attempt left', function (int $limit, int $budget, string $command, string $reason) {
+    config(['molly.max_attempts' => $limit, 'molly.repair.per_failure' => $budget]);
+    $task = app(CreateTask::class)->handle('Guests see the counter.', $this->workspace, ['app/Counter.php'], 'tests/Feature/CounterTest.php', nickname: 'counter', allowTestEdits: true);
+    $report = ['authored_test' => ['classification' => 'bootstrap_error', 'reason' => 'database_not_migrated', 'test_broken' => true, 'causes' => [['cause' => 'database_not_migrated']]]];
+    $report['failure_fingerprint'] = app(FingerprintRunFailure::class)->handle($report);
+    foreach ([1, 2] as $attempt) {
+        $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'failed', 'report' => $report]);
+    }
+    Task::whereKey($task->id)->update(['status' => 'failed']);
+    File::put($this->workspace.'/tests/Feature/CounterTest.php', unmigratedCounterTest());
+
+    [$exit, $refusal] = mollyJson('molly:lock-test', ['task' => 'counter', '--approve' => true]);
+
+    expect($exit)->toBe(1)
+        ->and($refusal['error'])->toStartWith('AUTHORED_TEST_BROKEN: ')
+        ->and($refusal['next'])->toBe(['command' => $command, 'reason' => $reason])
+        ->and(Artisan::call('molly:lock-test', ['task' => 'counter', '--approve' => true]))->toBe(1)
+        ->and(Artisan::output())->toContain($reason.' Run '.$command.'. After you edit the test yourself, run php artisan molly:lock-test counter --approve again.');
+})->with([
+    'an attempt is left' => [3, 3, 'php artisan molly:retry counter', 'Have Molly rewrite tests/Feature/CounterTest.php with guidance for this cause.'],
+    'the attempts are used' => [2, 3, 'php artisan molly:lock-test counter --approve', 'Molly has no attempts left for this test. Edit tests/Feature/CounterTest.php to fix the cause, then lock it.'],
+    'the repair budget is used' => [5, 2, 'php artisan molly:lock-test counter --approve', 'Molly has no attempts left for this test. Edit tests/Feature/CounterTest.php to fix the cause, then lock it.'],
+]);
+
 it('stops rewriting a test that keeps failing for the same cause at the repair budget', function () {
     config(['molly.max_attempts' => 5, 'molly.repair.per_failure' => 2]);
     $task = authoringTask($this->workspace);
@@ -235,7 +260,8 @@ it('stops rewriting a test that keeps failing for the same cause at the repair b
     expect($retry['report']['authored_test']['causes'][0]['tests'])->toBe(['it counts every signed in user'])
         ->and($retry['report']['failure_fingerprint']['inputs'])->toBe(['authored_test' => ['database_not_migrated']])
         ->and($retry['next']['command'])->toBe('php artisan molly:lock-test '.$task->id.' --approve')
-        ->and($retry['next']['reason'])->toBe('Molly has no attempts left for this test. Edit tests/Feature/CounterTest.php to fix the cause, then lock it.');
+        ->and($retry['next']['reason'])->toBe('Molly has no attempts left for this test. Edit tests/Feature/CounterTest.php to fix the cause, then lock it.')
+        ->and(mollyJson('molly:task', ['task' => $task->id])[1]['next'])->toBe($retry['next']);
 
     [$exit, $refused] = mollyJson('molly:retry', ['task' => $task->id]);
 

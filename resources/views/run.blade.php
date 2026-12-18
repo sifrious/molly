@@ -5,6 +5,7 @@
     $checks = $report['review']['checks'] ?? [];
     $findings = $report['review']['findings'] ?? [];
     $blocking = count(array_filter($findings, fn ($finding) => ($finding['severity'] ?? null) === 'blocking'));
+    $pestSentence = \Sifrious\Molly\Execution\Isolation::pest($report['verification'] ?? []);
 @endphp
 <h1>Run evidence</h1>
 <livewire:molly-run-status :run-id="$run->id" />
@@ -17,7 +18,7 @@
 <div class="evidence-summary">
     <p>Tarpit: {{ count($checks) }} of 7 checks recorded. {{ count($findings) }} {{ count($findings) === 1 ? 'finding' : 'findings' }} recorded, {{ $blocking }} blocking.</p>
     <p>Clever: before {{ $report['complexity_before']['status'] ?? 'not run' }}; after {{ $report['complexity_after']['status'] ?? 'not run' }}.</p>
-    <p>Pest: {{ $report['verification']['status'] ?? 'Not run' }}. Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
+    <p>{{ $pestSentence }} Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
 </div>
 <nav class="report-nav" aria-label="Run evidence sections">
     <a href="#tarpit">Tarpit findings</a>
@@ -26,7 +27,7 @@
     <a href="#changes">What changed</a>
 </nav>
 <h2 id="tarpit">Tarpit review</h2>
-<p>The model reviews supplied files. A clean review does not prove whole-repository safety.</p>
+<p>{{ $writer['kind'] === 'unknown' ? 'The run does not say which model reviewed the supplied files.' : $writer['name'].' reviewed the supplied files.' }} A clean review does not prove whole-repository safety.</p>
 <table><caption>All seven complexity checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead><tbody>
 @foreach(['A' => 'Derived state', 'B' => 'I/O and domain decisions', 'C' => 'Transport policy', 'D' => 'Hidden ordering', 'E' => 'Unused abstractions', 'F' => 'Size, nesting, duplication', 'G' => 'Caches and dependencies'] as $code => $label)
 <tr><th scope="row">{{ $code }}. {{ $label }}</th><td>{{ $report['review']['checks'][$code]['status'] ?? 'Not run' }}</td><td>{{ $report['review']['checks'][$code]['evidence'] ?? 'No evidence recorded.' }}</td></tr>
@@ -52,7 +53,7 @@
     @include('molly::probe', ['before' => $beforeProbes->get($key, []), 'after' => $afterProbes->get($key, []), 'probeKey' => $key])
 @endforeach
 <h2 id="pest">Pest verification</h2>
-<p>Status: {{ $report['verification']['status'] ?? 'Not run' }}. Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
+<p>{{ $pestSentence }} Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
 <p>Pest runs only the selected test file. Review the assertions because Molly may edit that file.</p>
 @if(isset($report['verification']['output']))<details><summary>Test output</summary><pre>{{ $report['verification']['output'] }}</pre></details>@endif
 <h2 id="changes">Changed files</h2>

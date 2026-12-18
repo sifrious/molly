@@ -41,6 +41,22 @@ class Workspace
         });
     }
 
+    /**
+     * Call back while this process holds the locks that a run holds, for somebody who only looks. When a run or one
+     * of its checks holds them, this fails with WORKSPACE_BUSY at once. When no run ever took them, there is
+     * nothing to find out, so this returns null and creates no file.
+     */
+    public function whenIdle(Closure $callback): mixed
+    {
+        foreach (['run.lock', 'checks.lock'] as $lock) {
+            if (! is_file($this->path.'/.molly/'.$lock)) {
+                return null;
+            }
+        }
+
+        return $this->withLock('run.lock', fn (): mixed => $this->withLock('checks.lock', $callback));
+    }
+
     public function duringCheck(string $lease, Closure $callback): mixed
     {
         return $this->withLock('checks.lock', function () use ($lease, $callback): mixed {
@@ -516,7 +532,11 @@ class Workspace
         return null;
     }
 
-    private function resolve(string $path): string
+    /**
+     * The absolute path of a file that a task can have: below app, routes, resources, or tests,
+     * with no hidden segments or symbolic links. Every other path throws PATH_INVALID.
+     */
+    public function resolve(string $path): string
     {
         if (! preg_match('~\A(?:app|routes|resources|tests)/[A-Za-z0-9_./-]+\z~D', $path)) {
             throw new RuntimeException('PATH_INVALID: Select relative files under app, routes, resources, or tests.');

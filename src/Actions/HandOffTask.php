@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Contracts\HandoffEnvelope;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Redaction\SecretRedactor;
@@ -40,8 +41,7 @@ class HandOffTask
             throw new RuntimeException('HANDOFF_UNCONFIRMED: Molly hands a task to another workspace only after --approve. It still does not merge or open a pull request.');
         }
 
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         if ($task->allow_test_edits) {
             throw new RuntimeException('HANDOFF_TEST_WRITABLE: Hand off implementation only after the required Pest test is locked.');
         }
@@ -111,6 +111,7 @@ class HandOffTask
         $report = $run->report ?? [];
         if (is_string($report['verification']['status'] ?? null)) {
             $lines[] = 'pest:'.$report['verification']['status'];
+            $lines[] = 'isolation:'.Isolation::pest($report['verification'] ?? []);
         }
         if (is_string($report['verification']['reason'] ?? null)) {
             $lines[] = 'pest_reason:'.$report['verification']['reason'];

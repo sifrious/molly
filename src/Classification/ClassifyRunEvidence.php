@@ -2,7 +2,6 @@
 
 namespace Sifrious\Molly\Classification;
 
-use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Verification\VerificationState;
 
 final class ClassifyRunEvidence
@@ -12,10 +11,9 @@ final class ClassifyRunEvidence
     /**
      * @param  array<string, mixed>  $evidence
      */
-    public function handle(array $evidence, ?Run $run = null): ClassificationDecision
+    public function handle(array $evidence): ClassificationDecision
     {
-        $adapter = $this->resolve->handle();
-        $decision = $adapter->classify($evidence);
+        $decision = $this->resolve->handle()->classify($evidence);
         $state = VerificationState::fromObserved($evidence['verification']['status'] ?? null);
         if ($state === VerificationState::Fail) {
             $decision = new ClassificationDecision(
@@ -25,16 +23,6 @@ final class ClassifyRunEvidence
                 $decision->evidenceRefs,
                 'keep_failed',
             );
-        }
-
-        if ($run !== null) {
-            $report = $run->report ?? [];
-            $report['classification'] = [
-                ...$decision->toArray(),
-                'adapter_selected' => $adapter->name(),
-                'advisory' => true,
-            ];
-            $run->update(['report' => $report]);
         }
 
         return $decision;

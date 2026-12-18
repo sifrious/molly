@@ -1,0 +1,2 @@
+#[Attribute]
+final class A {}

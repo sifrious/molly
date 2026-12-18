@@ -5,14 +5,19 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ListTasks;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RetryTask;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\ShowTask;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\StopTask;
 use Sifrious\Molly\Agents\ChangeWriter;
+use Sifrious\Molly\Contracts\DisplayStatus;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
 beforeEach(function () {
@@ -51,7 +56,7 @@ it('stores a pending task without editing files or starting a run', function () 
         ->and(Run::count())->toBe(0)
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return null;')
         ->and(File::exists($this->workspace.'/tests/GreetingTest.php'))->toBeTrue()
-        ->and(File::exists($this->workspace.'/.molly/JOURNAL.md'))->toBeTrue();
+        ->and(File::exists($this->workspace.'/.molly/JOURNAL.md'))->toBeFalse();
     ChangeWriter::assertNeverPrompted();
 });
 
@@ -83,6 +88,19 @@ it('rejects source metadata that cannot be stored as JSON', function () {
     expect(Task::count())->toBe(0);
 });
 
+it('takes a source that says the issue has no pull request, and refuses one that names a pull request', function (mixed $linked): void {
+    $create = fn (mixed $linked): Task => app(CreateTask::class)->handle('Hello', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', ['number' => 42, 'linked_pr' => $linked]);
+
+    expect(fn () => $create($linked))->toThrow(RuntimeException::class, 'SOURCE_INVALID: A new task has no pull request.')
+        ->and(Task::count())->toBe(0)
+        ->and($create(null)->source)->toBe(['number' => 42, 'linked_pr' => null]);
+})->with([
+    'a pull request' => [['url' => 'https://github.com/sifrious/molly/pull/12', 'number' => 12]],
+    'a merge' => [['url' => 'https://github.com/sifrious/molly/pull/12', 'merge_sha' => str_repeat('a', 40)]],
+    'a URL' => 'https://github.com/sifrious/molly/pull/12',
+    'nothing in it' => [[]],
+]);
+
 it('loads attempts oldest first and preserves standalone runs', function () {
     $task = createMollyRecord();
     $later = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'failed', 'report' => []]);
@@ -96,7 +114,7 @@ it('loads attempts oldest first and preserves standalone runs', function () {
         ->and($found->runs->modelKeys())->toBe([$earlier->id, $later->id])
         ->and($earlier->task->id)->toBe($task->id)
         ->and($standalone->fresh()->task)->toBeNull()
-        ->and(app(ShowTask::class)->handle((string) Str::uuid()))->toBeNull();
+        ->and(fn () => app(ShowTask::class)->handle((string) Str::uuid()))->toThrow(RuntimeException::class, 'TASK_NOT_FOUND: No saved task has that name or ID.');
 });
 
 it('lists recent tasks within the requested limit', function () {
@@ -175,6 +193,31 @@ it('settles an interrupted attempt when the workspace lock is free and preserves
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return null;');
 });
 
+it('records the stop of an interrupted attempt', function () {
+    $task = createMollyRecord();
+    $task->update(['status' => 'running']);
+    $run = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'running', 'report' => []]);
+
+    app(StopTask::class)->handle($task->id);
+
+    $log = app(RecordLifecycleEvent::class)->load($this->workspace);
+    $stopped = $log->latestOf($task->id, LifecycleEventType::Stopped);
+    expect($log->displayStatus($task->id))->toBe(DisplayStatus::Stopped)
+        ->and($stopped?->runId)->toBe($run->id)
+        ->and($stopped?->payload)->toBe(['reason' => 'run_interrupted', 'runs' => [$run->id]]);
+});
+
+it('stops nothing when the event of the stop cannot be saved', function (string $status) {
+    $task = createMollyRecord();
+    $task->update(['status' => $status]);
+    $run = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'running', 'report' => []]);
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => app(StopTask::class)->handle($task->id))->toThrow(LogicException::class);
+
+    expect($task->fresh()->status)->toBe($status)->and($run->fresh()->status)->toBe('running');
+})->with(['pending', 'running']);
+
 it('stops a task that claimed execution but has not created an attempt', function () {
     $task = createMollyRecord();
     $task->update(['status' => 'running']);
@@ -213,7 +256,7 @@ it('keeps the task claim locked before workspace execution and through finalizat
     $task = createMollyRecord();
     $executor = Mockery::mock(RunTask::class);
     $executor->shouldReceive('refuseUnready')->andReturn([[], null]);
-    $executor->shouldReceive('handle')->once()->andReturnUsing(function (string $prompt, string $workspace, array $paths, string $testPath, ?Closure $progress, string $taskId, Closure $shouldStop) use ($task, $beforeExecution): Run {
+    $executor->shouldReceive('handle')->once()->andReturnUsing(function (string $prompt, string $workspace, array $paths, string $testPath, RunSettings $settings, ?Closure $progress, string $taskId, Closure $shouldStop) use ($task, $beforeExecution): Run {
         $run = null;
         if (! $beforeExecution) {
             $run = $task->runs()->create(['prompt' => $prompt, 'workspace' => $workspace, 'status' => 'completed', 'report' => ['summary' => 'Finished the edit.']]);

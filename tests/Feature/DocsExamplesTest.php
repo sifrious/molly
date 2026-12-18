@@ -27,7 +27,7 @@ it('keeps the getting started ReadyTest identical to the tested fixture', functi
 it('runs the getting started ReadyTest red for missing behavior, then saves the documented task', function () {
     File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $this->workspace.'/tests/Feature/ReadyTest.php');
 
-    $verification = app(VerifyChanges::class)->handle($this->workspace, 'tests/Feature/ReadyTest.php', $this->workspace.'/evidence');
+    $verification = app(VerifyChanges::class)->handle($this->workspace, 'tests/Feature/ReadyTest.php', $this->workspace.'/evidence', runSettings());
     $classification = app(RecordRedBaseline::class)->classify($verification, $this->workspace, 'tests/Feature/ReadyTest.php');
 
     expect($verification['reason'])->toBe('tests_failed', $verification['output'])
@@ -70,7 +70,7 @@ it('saves the two tasks at once example in a second checkout with its own lock',
         [$firstExit, $first] = $create($this->workspace, 'ready-check');
         [$secondExit, $saved] = $create($second, 'ready');
         [, $tasks] = mollyJson('molly:tasks', []);
-        $verification = app(VerifyChanges::class)->handle($second, 'tests/Feature/ReadyTest.php', $second.'/evidence');
+        $verification = app(VerifyChanges::class)->handle($second, 'tests/Feature/ReadyTest.php', $second.'/evidence', runSettings());
 
         expect([$firstExit, $secondExit])->toBe([0, 0])
             ->and(Task::findOrFail($saved['id'])->workspace)->toBe(realpath($second))

@@ -11,6 +11,7 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\IndexLaravelKnowledge;
 use Sifrious\Molly\Actions\IndexNativePhpKnowledge;
 use Sifrious\Molly\Actions\IndexTarpitKnowledge;
+use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\ReviewChanges;
@@ -235,7 +236,7 @@ it('refuses to record an opened pull request or merge through MCP', function () 
         ->assertHasErrors(['HUMAN_APPROVAL_REQUIRED', 'php artisan molly:merged '.$task->id.' --sha='.$sha.' --approve']);
 
     $log = app(RecordLifecycleEvent::class)->load($scope['workspace']);
-    expect($log->displayStatus($task->id))->toBe(DisplayStatus::Approved)
+    expect(app(InspectTask::class)->handle($task)['display_status'])->toBe('approved')
         ->and(array_map(fn ($event) => $event->type()?->value, $log->events($task->id)))->not->toContain('pull_request_opened', 'merged')
         ->and($task->fresh()->source['linked_pr'] ?? null)->toBeNull();
 });

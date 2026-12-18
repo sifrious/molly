@@ -1,0 +1,40 @@
+{
+  "id": "04-mme-9513-laravel-version",
+  "title": "Port the Laravel version match and requested-version check",
+  "description": "Implement the todo!() bodies in crates/molly-knowledge/src/laravel_version.rs (keep the signatures, types and doc comments; drop the leading underscore from parameters you use). The doc comments state the exact PHP behavior. The tests are in crates/molly-knowledge/tests/laravel_version.rs (not visible to you) and compare against outputs captured from the PHP class. Replace every todo!() in the file completely: no todo!() or unimplemented!() may remain in the functions you own, and remove any placeholder line such as `use sha2 as _;` once the crate is really used. Allowed crates: serde_json (preserve_order), sha2 0.10, std; no new dependencies. The crate denies all clippy lints.\n\n# MME-9513 laravel-version: Port the Laravel version match and requested-version check\n\nBase: `origin/main`. File to change: `crates/molly-knowledge/src/laravel_version.rs`. Test (protected, not visible to the loop): `crates/molly-knowledge/tests/laravel_version.rs`.\n\n## Behavior examples (outputs captured from the PHP classes)\n\n- `major_from_version('v11.9.2') == '11'`\n- `major_from_version('dev-master') == None`\n- `major_from_version('٣') == None`\n- `major_from_version('00012') == '00012'`\n- `major_from_version('é11') == '11'`\n- `major_from_version('café 11.2') == '11'`\n- `major_from_version('日本語7x') == '7'`\n- `check_requested('11', '') -> Ok('11')`\n- `check_requested('11', '10') -> Err('KNOWLEDGE_VERSION_MISMATCH: Laravel 11 is installed, not Laravel 10.')`\n\n## Requirements\n\n- Text before the digits can be non-ASCII: major_from_version(\"é11\") == Some(\"11\"). Do not index a str with a char position; use char_indices() or bytes() so byte offsets stay on char boundaries.\n- The code must pass `cargo clippy -D warnings` (checked after the loop): for example write `.find(..).map(..)` instead of `map_or(None, ..)`, and no redundant clones or needless returns.\n\n## PHP source being ported\n\n- `src/Knowledge/LaravelVersion.php:11`\n```php\n    public function current(?string $requested = null): string\n    {\n        $installed = $this->installedMajor();\n```\n- `src/Knowledge/LaravelVersion.php:16`\n```php\n            throw new RuntimeException(\"KNOWLEDGE_VERSION_MISMATCH: Laravel {$installed} is installed, not Laravel {$requested}.\");\n        }\n\n```\n- `src/Knowledge/LaravelVersion.php:35`\n```php\n        if (! is_string($version) || ! preg_match('/(\\d+)/', $version, $matches)) {\n            throw new RuntimeException('KNOWLEDGE_VERSION_UNKNOWN: Molly could not determine the installed Laravel major version.');\n        }\n```\n\n## Similar Rust patterns already in the repo\n\n- `crates/molly-core/src/dashboard.rs:38` (`is_ascii_digit`)\n```rust\n            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')\n}\n```\n- `crates/molly-complexity/src/line_classifier.rs:248` (`take_while`)\n```rust\n        .take_while(|byte| is_php_whitespace(**byte))\n        .count();\n```\n- `crates/molly-complexity/src/line_classifier.rs:237` (`position(`)\n```rust\n        .position(|window| window == needle)\n}\n```\n\n## Crate and std documentation (local registry and rustdoc)\n\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/primitive.u8.html#method.is_ascii_digit` (u8 - Rust)\n- `~/.rustup/toolchains/stable-aarch64-apple-darwin/share/doc/rust/html/std/primitive.str.html#method.find` (str - Rust)\n",
+  "repo": "repo",
+  "symbols": [
+    "major_from_version",
+    "check_requested"
+  ],
+  "acceptance": [
+    "cargo test passes for crates/molly-knowledge/tests/laravel_version.rs",
+    "protected tests are unchanged"
+  ],
+  "authorized_files": [
+    "crates/molly-knowledge/src/laravel_version.rs"
+  ],
+  "protected": [
+    "crates/molly-knowledge/tests/laravel_version.rs",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "verification": [
+    {
+      "cmd": [
+        "cargo",
+        "test",
+        "--offline",
+        "-j",
+        "2",
+        "-p",
+        "molly-knowledge",
+        "--test",
+        "laravel_version",
+        "--",
+        "--test-threads=2"
+      ],
+      "timeout_s": 900
+    }
+  ]
+}

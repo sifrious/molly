@@ -43,6 +43,37 @@ it('rejects the inlined product fixture that embeds schema routes and components
         ->toThrow(RuntimeException::class, 'TEST_AUTHORING_INVALID');
 });
 
+it('rejects an anonymous Livewire component however it is written', function (string $component): void {
+    $content = "<?php\n\n{$component}\n\nit('shows the total', function () {\n    \$this->get('/')->assertSee('Total: 12');\n});\n";
+
+    expect(app(PestTestAuthoring::class)->issues($content))
+        ->toBe(['Do not embed anonymous Livewire components in the acceptance Pest file.']);
+})->with([
+    'with an import' => ['use Livewire\Component; $page = new class extends Component {};'],
+    'with its full name' => ['$page = new class extends \Livewire\Component {};'],
+    'from Volt' => ['$page = new class extends \Livewire\Volt\Component {};'],
+    'with an attribute' => ['$page = new #[Layout(\'app\')] class extends Component {};'],
+    'with arguments' => ['$page = new class(new Clock) extends Component {};'],
+    'over more lines' => ["\$page = new class\n    extends Component\n{\n};"],
+]);
+
+it('accepts another anonymous class, also next to the name of the Livewire class', function (string $class): void {
+    $content = "<?php\n\nuse Livewire\\Component;\n\n{$class}\n\nit('shows the total', function () {\n    expect(app('total'))->toBeInstanceOf(Component::class);\n});\n";
+
+    expect(app(PestTestAuthoring::class)->issues($content))->toBe([]);
+})->with([
+    'an interface' => ['$clock = new class implements Clock {};'],
+    'a class with a longer name' => ['$clock = new class extends ComponentClock {};'],
+    'a class of its own' => ['$clock = new class {};'],
+]);
+
+// A known limit: the check reads the name behind `extends` and no imports.
+it('does not follow an import alias of the Livewire class', function (): void {
+    $content = "<?php\n\nuse Livewire\\Component as Base;\n\n\$page = new class extends Base {};\n\nit('shows the total', function () {\n    \$this->get('/')->assertSee('Total: 12');\n});\n";
+
+    expect(app(PestTestAuthoring::class)->issues($content))->toBe([]);
+});
+
 it('rejects PHPUnit-only authored tests that Pest cannot discover', function (): void {
     $content = <<<'PHP'
 <?php

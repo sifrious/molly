@@ -1,0 +1,358 @@
+//! What a run's journal says about it, worked out when somebody asks.
+//!
+//! Every function takes the journal's entries and nothing else: no file, no clock. The
+//! run, the dashboard and the tracker all read a run through these functions, so a run's
+//! status, result and receipts are stored nowhere but in the entries themselves.
+
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+use crate::command::Command;
+use crate::reply::Reply;
+use molly_verify::Outcome;
+
+/// The journal entries of one phase, in the order they were written.
+fn phase<'a>(entries: &'a [Value], phase: &'a str) -> impl Iterator<Item = &'a Value> + 'a {
+    entries
+        .iter()
+        .filter(move |entry| entry["phase"].as_str() == Some(phase))
+}
+
+/// The first `started` journal entry, if the run has started.
+#[must_use]
+pub fn started(entries: &[Value]) -> Option<&Value> {
+    phase(entries, "started").next()
+}
+
+/// The directory, relative to the run directory, of the copy that an epoch froze
+/// the base in.
+#[must_use]
+pub fn trusted_dir(epoch: u64) -> String {
+    format!("work/trusted-e{epoch}")
+}
+
+/// The directory, relative to the run directory, in which an epoch's verifier found its
+/// patch and left its verdict.
+#[must_use]
+pub fn verify_dir(name: &str, epoch: u64) -> String {
+    format!("work/{name}-e{epoch}")
+}
+
+/// The revision in the last `base_frozen` entry, with the trusted directory of
+/// that entry's epoch.
+#[must_use]
+pub fn base(entries: &[Value]) -> Option<(&str, String)> {
+    let entry = phase(entries, "base_frozen").last()?;
+    let revision = entry["base"].as_str()?;
+    let epoch = entry["epoch"].as_u64()?;
+    Some((revision, trusted_dir(epoch)))
+}
+
+/// The entries from the last `base_frozen` entry on. All entries when there is none.
+#[must_use]
+pub fn since_base(entries: &[Value]) -> &[Value] {
+    let index = entries
+        .iter()
+        .rposition(|entry| entry["phase"].as_str() == Some("base_frozen"))
+        .unwrap_or(0);
+    &entries[index..]
+}
+
+/// The receipt of the last `result` entry for exactly `command`, if it has settled.
+#[must_use]
+pub fn receipt(entries: &[Value], command: &Command) -> Option<Value> {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry["phase"].as_str() == Some("result")
+                && Command::parse(entry).as_ref() == Some(command)
+        })
+        .map(receipt_of)
+}
+
+/// True when `entry` is the model's reply to a request of this attempt.
+#[must_use]
+pub fn is_reply(entry: &Value, attempt: usize) -> bool {
+    entry["phase"].as_str() == Some("result")
+        && matches!(
+            Command::parse(entry),
+            Some(Command::ModelRequest { attempt: reply_attempt, .. }) if reply_attempt == attempt
+        )
+}
+
+/// The receipt of the last reply to the attempt of `command`, when that reply answers
+/// exactly `command`. A reply to another prompt does not answer it.
+#[must_use]
+pub fn reply(entries: &[Value], command: &Command) -> Option<Value> {
+    let attempt = command.attempt()?;
+    let last = entries.iter().rposition(|entry| is_reply(entry, attempt))?;
+    receipt(&entries[last..], command)
+}
+
+/// Every receipt by name, later entries replacing earlier ones with the same name.
+#[must_use]
+pub fn receipts(entries: &[Value]) -> BTreeMap<String, Value> {
+    let mut map = BTreeMap::new();
+    for entry in entries {
+        let Some(command) = Command::parse(entry) else {
+            continue;
+        };
+        match entry["phase"].as_str() {
+            Some("result") => {
+                map.insert(command.receipt_name(), receipt_of(entry));
+            }
+            Some("interrupted") => {
+                let lost_epoch = entry["lost_epoch"].as_u64().unwrap_or(0);
+                map.insert(
+                    command.interrupted_receipt_name(lost_epoch),
+                    lost_request(entry),
+                );
+            }
+            _ => {}
+        }
+    }
+    map
+}
+
+/// The result summary of a finished run, `None` while it is not finished.
+#[must_use]
+pub fn conclusion(entries: &[Value]) -> Option<Value> {
+    let mut summary = receipt(entries, &Command::Conclude)?;
+    let epoch = summary["epoch"].as_u64().unwrap_or(0);
+    summary["resumed"] = Value::Bool(epoch > 1);
+    Some(summary)
+}
+
+/// The run's status: a finished verdict, `running` once a base is frozen,
+/// otherwise `preparing`.
+#[must_use]
+pub fn status(entries: &[Value]) -> &'static str {
+    if let Some(conclusion) = conclusion(entries) {
+        let verdict = conclusion["verdict"].as_str().unwrap_or("");
+        return Outcome::parse(verdict).run_status();
+    }
+    if base(entries).is_some() {
+        "running"
+    } else {
+        "preparing"
+    }
+}
+
+/// The first model request of an epoch before `epoch` that has no reply and no
+/// `interrupted` entry, with the epoch that sent it.
+#[must_use]
+pub fn unanswered(entries: &[Value], epoch: u64) -> Option<(Command, u64)> {
+    entries.iter().enumerate().find_map(|(index, entry)| {
+        if entry["phase"].as_str() != Some("intent") {
+            return None;
+        }
+        let command = Command::parse(entry)?;
+        let Command::ModelRequest { .. } = &command else {
+            return None;
+        };
+        let intent_epoch = entry["epoch"].as_u64()?;
+        if intent_epoch >= epoch {
+            return None;
+        }
+        let settled = entries[index + 1..].iter().any(|later| {
+            Command::parse(later).as_ref() == Some(&command)
+                && match later["phase"].as_str() {
+                    Some("result") => true,
+                    Some("interrupted") => later["lost_epoch"].as_u64() == Some(intent_epoch),
+                    _ => false,
+                }
+        });
+        if settled {
+            return None;
+        }
+        Some((command, intent_epoch))
+    })
+}
+
+/// The verification of `attempt` is the last one that comes after the last reply to that
+/// attempt, because one that comes before it is about older code.
+#[must_use]
+pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
+    let index = entries
+        .iter()
+        .rposition(|entry| is_reply(entry, attempt))
+        .unwrap_or(0);
+    entries[index..]
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry["phase"].as_str() == Some("result")
+                && matches!(
+                    Command::parse(entry),
+                    Some(Command::Verify { attempt: verified, .. }) if verified == attempt
+                )
+        })
+        .map(receipt_of)
+}
+
+/// The results of earlier processes that the process of `epoch` went on from, in the order of the
+/// journal. Its first command says how far they had brought the run, and everything from there on
+/// is new. A result no longer counts when a later one is about the same or an earlier place.
+#[must_use]
+pub fn reused(entries: &[Value], epoch: u64) -> Vec<&Value> {
+    let first = entries.iter().find(|entry| {
+        entry["epoch"].as_u64() == Some(epoch)
+            && matches!(entry["phase"].as_str(), Some("warmup" | "intent"))
+    });
+    // A warm-up has no place: a process loads the model only before the first request of the run.
+    let Some(first) = first.and_then(place) else {
+        return Vec::new();
+    };
+    let results: Vec<&Value> = phase(entries, "result")
+        .filter(|entry| entry["epoch"].as_u64() < Some(epoch))
+        .collect();
+
+    if first == CONCLUSION {
+        let not_run = conclusion(entries).is_some_and(|end| end["verdict"] == "NOT_RUN");
+        let last_stops = results.last().is_some_and(|last| stops_the_run(last));
+        if not_run && !last_stops {
+            return Vec::new();
+        }
+    }
+
+    let counts = |index: usize| {
+        place(results[index]).is_some_and(|own| {
+            own < first
+                && results[index + 1..]
+                    .iter()
+                    .all(|later| place(later) > Some(own))
+        })
+    };
+    (0..results.len())
+        .filter(|index| counts(*index))
+        .map(|index| results[index])
+        .collect()
+}
+
+/// Where in a run a command is: its attempt, and in that the verification after the request.
+type Place = (usize, bool);
+
+/// The conclusion comes after every attempt.
+const CONCLUSION: Place = (usize::MAX, true);
+
+/// The place of an entry that is about a command.
+fn place(entry: &Value) -> Option<Place> {
+    let command = Command::parse(entry)?;
+    match command {
+        Command::ModelRequest { attempt, .. } => Some((attempt, false)),
+        Command::Verify { attempt, .. } => Some((attempt, true)),
+        Command::Conclude => Some(CONCLUSION),
+    }
+}
+
+/// Whether a run can end in `NOT_RUN` because of this result: a reply without code, or a
+/// verification that did not run.
+fn stops_the_run(result: &Value) -> bool {
+    let result = &result["result"];
+    if result["verdict"].is_object() {
+        result["verdict"]["outcome"].as_str() == Some("NOT_RUN")
+    } else {
+        !matches!(Reply::of(result), Reply::Code(_))
+    }
+}
+
+/// The first `warmup` entry of `epoch`, if any.
+#[must_use]
+pub fn warmup(entries: &[Value], epoch: u64) -> Option<&Value> {
+    phase(entries, "warmup").find(|entry| entry["epoch"].as_u64() == Some(epoch))
+}
+
+/// The name of the lease that a run's process of this epoch holds.
+#[must_use]
+pub fn lease_id(run_id: &str, epoch: u64) -> String {
+    format!("lease:{run_id}:{epoch}")
+}
+
+/// The public facts of the lease recorded by a `lease_acquired` or
+/// `lease_recovered` entry.
+#[must_use]
+pub fn lease(run_id: &str, entry: &Value) -> Value {
+    let epoch = entry["epoch"].as_u64().unwrap_or(0);
+    let mut lease = serde_json::json!({
+        "lease_id": lease_id(run_id, epoch),
+        "epoch": epoch,
+        "holder": entry["holder"],
+    });
+    // Older journals were written before the program was recorded, so they lack
+    // `program_sha256`.
+    if let Some(program) = entry.get("program_sha256") {
+        lease["program_sha256"] = program.clone();
+    }
+    lease["ttl_ms"] = entry["ttl_ms"].clone();
+    lease
+}
+
+/// A run has one attempt; a restart takes over the same one.
+#[must_use]
+pub fn attempt_id(run_id: &str) -> String {
+    format!("attempt:{run_id}:1")
+}
+
+/// The evidence bundle's `run-state.json`, with missing fields as `null`.
+#[must_use]
+pub fn run_state(run_id: &str, entries: &[Value]) -> Value {
+    let lease_entry = entries.iter().rev().find(|entry| {
+        let phase = entry["phase"].as_str();
+        phase == Some("lease_acquired") || phase == Some("lease_recovered")
+    });
+    let (lease_value, epochs) = match lease_entry {
+        Some(entry) => (
+            lease(run_id, entry),
+            entry["epoch"]
+                .as_u64()
+                .map(Value::from)
+                .unwrap_or(Value::Null),
+        ),
+        None => (Value::Null, Value::Null),
+    };
+    let base = base(entries)
+        .map(|(revision, _)| Value::from(revision))
+        .unwrap_or(Value::Null);
+    serde_json::json!({
+        "run": format!("run:{run_id}"),
+        "attempt": attempt_id(run_id),
+        "lease": lease_value,
+        "base": base,
+        "epochs": epochs,
+    })
+}
+
+/// The entry's `inputs` object, plus `epoch` from the entry, plus every field
+/// of the entry's `result` object.
+fn receipt_of(entry: &Value) -> Value {
+    let mut receipt = match entry["inputs"] {
+        Value::Object(_) => entry["inputs"].clone(),
+        _ => Value::Object(Default::default()),
+    };
+    if let Some(epoch) = entry["epoch"].as_u64() {
+        receipt["epoch"] = Value::from(epoch);
+    }
+    if let Some(result) = entry["result"].as_object() {
+        for (key, value) in result {
+            receipt[key.clone()] = value.clone();
+        }
+    }
+    receipt
+}
+
+/// The lost request recorded by an `interrupted` entry, with its fields in the
+/// order the evidence bundle expects.
+#[must_use]
+pub fn lost_request(entry: &Value) -> Value {
+    let inputs = &entry["inputs"];
+    serde_json::json!({
+        "attempt": inputs["attempt"],
+        "stage": inputs["stage"],
+        "prompt_sha256": inputs["prompt_sha256"],
+        "outcome": "interrupted",
+        "verdict": "NOT_RUN",
+        "epoch": entry["lost_epoch"].as_u64().unwrap_or(0),
+        "note": "Sent before the holder was killed, so the reply was lost.",
+    })
+}

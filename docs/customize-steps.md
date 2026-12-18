@@ -96,6 +96,7 @@ The run report does not record the agent class, so check the binding with a test
 ```php
 use App\Ai\Agents\TeamChangeWriter;
 use Sifrious\Molly\Actions\GenerateChanges;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Agents\ChangeWriter;
 
 it('uses the team change writer', function () {
@@ -104,8 +105,9 @@ it('uses the team change writer', function () {
         'summary' => 'Add the route.',
         'files' => [['path' => 'routes/web.php', 'content' => '<?php']],
     ]]);
+    $settings = app(ResolveEffectiveRunConfig::class)->handle();
 
-    app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php');
+    app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', $settings);
 
     expect(ChangeWriter::make())->toBeInstanceOf(TeamChangeWriter::class);
     TeamChangeWriter::assertPrompted(fn ($prompt) => $prompt->agent instanceof TeamChangeWriter);

@@ -28,16 +28,106 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 
 | Page | What it shows |
 | --- | --- |
-| `/molly` | The latest 100 tasks with status and created time. |
+| `/molly/needs-you` | Everything that waits for a person, and the decisions already made. See [Needs you](#needs-you). |
+| `/molly/needs-you/{kind}/{id}` | One item with the request, the change, what the checks said, and the action that resolves it. |
+| `/molly` | The latest 100 tasks with status, the model that writes them, attempts and created time. Select a status to filter by it. |
+| `/molly/status` | What Molly works on now and the step it reached, which models write changes on this machine, the results and the event log of the latest 25 runs, and the health checks. |
 | `/molly/readiness` | Doctor checks for the workspace in the `workspace` query. Unknown is not a pass. Refresh does not install a model or start a task. |
 | `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
 | `/molly/runs/{run}` | One run: a summary of Pest, Tarpit, and Clever, then the full Tarpit table, measurements before and after, Pest output, changed files, and receipts. |
 | `/molly/tasks/create` | The same form as `molly:create`. |
 | `/molly/plans` and `/molly/plans/{plan}` | Saved plans, the guided questions, and the Jev suggestion when one was requested. |
-| `/molly/graph` | The project graph for a workspace, blockers first. |
+| `/molly/graph` | The project graph for a workspace, with one lane for each task: what it may change, its attempts, their checks, and what blocked it or came out. The tables below list every record. |
 | `/molly/guide` | The bundled planning guide and its sources. |
+| `/molly/tickets/upcoming` | Every open ticket in a Linear project, grouped by epic: what is in progress, what is ready, what is blocked and by which ticket. The tasks page links here when a project snapshot exists. |
+| `/molly/tickets` | The Linear ticket map as a tracker: counts by state, the critical path, and tickets grouped into Ready, Waiting, Blocked, In progress and Done. Dense shows one line per ticket; Detail adds why each ticket is in its state. |
+| `/molly/tickets/milestones` | The same map in milestone lanes, with Linear blocks, curated order and the critical path drawn between tickets. |
+| `/molly/tickets/{key}` | One ticket: what comes before and after it, why it is in its state, the next step, its properties and the acceptance criteria it serves. |
 
 Task, run, and plan pages read saved records. The project graph page rebuilds that workspace's graph. The readiness page runs the doctor checks described below. None of these pages install a model or start a task by being opened.
+
+## The status bar
+
+A bar at the top of every page says what Molly works on now: the ticket, the task and the step. When several tickets are in work, the bar shows each one with its own step and model. Open it for the attempt, how long each has run, what the last checks found and what finished before it. The bar also counts what needs you. It asks for new data every 5 seconds while the page is visible. "Event log and health checks" opens `/molly/status`.
+
+The bar and the page show two kinds of work:
+
+- Runs of the Rust loop (`molly-core run`). Set `MOLLY_RUN_PATHS` to the `--state` folder those runs use. Separate several folders with commas; a path may start with `~` and contain `*`. The default is `.molly/runs` in the application.
+- Tasks saved in this application.
+
+```dotenv
+MOLLY_RUN_PATHS="~/work/molly/.molly/runs,~/queue/runs/*/state"
+```
+
+Molly works out each run from its `journal.jsonl`, `task.json`, `workflow.yaml` and `lease.json`, and stores nothing. She shows the lines as they are and does not check the journal's hash chain; `molly-core` does that when it opens the run. The steps are Prepare, Write, Check and Finish. A run is in progress while its lease holds and its process exists. A run with no result whose process is gone says "Stopped early". The model's replies and the lease token are never sent to the page.
+
+The health checks are the worker, the loop's run folders and the Linear snapshot, then the checks of `molly:doctor` without the database write probe.
+
+### Which model
+
+The pages name the model that writes a change instead of saying "the model":
+
+- **Local model** is a model in Ollama on this machine, shown by its name and size, such as `nemotron-3.5-super:120b`. Hold the pointer over it for the full name.
+- **Cloud model** is a model behind a command-line tool. Amp is the only one Molly can run. Amp picks the model and does not tell Molly which one, so the page says Amp.
+- **On the Orb** names the Orb when the work is placed on one. An Orb has its own agent and model.
+
+A run of the loop takes the model from its `workflow.yaml`. A saved task takes it from the settings its last run used, or from the settings its first run will use. "Not recorded" means the run has no settings.
+
+## Needs you
+
+The inbox lists work that stopped because a person has to look at it. Molly keeps no separate list. An item is there while its own record says it waits:
+
+| Needs | What it is | What you can do |
+| --- | --- | --- |
+| Review | The newest run of a loop task, when its checks ran but the loop could not confirm each test. `molly-core` can confirm single tests only for `cargo test`, so every run checked with Pest ends here. | Accept, reject with a note, or set aside. |
+| Review | A ticket whose status is In Review in the Linear project file. | Open it in Linear, then mark it as dealt with. |
+| Approve | A saved task whose required checks passed. | Approve, as `molly:approve --approve` does. |
+| Approve | A test Molly wrote. | Name the files and lock it, as `molly:lock-test --approve` does. Molly runs the test first. |
+| Fix or retry | A failed or stopped saved task. | Retry through the queue while another attempt is allowed, or set aside. The page says why a retry is not allowed. |
+| Fix or retry | The newest run of a loop task, when its checks failed. | Accept, reject with a note, or set aside. |
+| Answer | A guided plan with an open question. | Answer it. The next question follows. |
+
+A loop run leaves the inbox when a newer run of the same task exists or its ticket is done in the Linear project file. A run that ended without a result is on Status only.
+
+Accept, reject and set aside save a line in `MOLLY_HOME/decisions.jsonl`, or `~/.molly/decisions.jsonl` when `MOLLY_HOME` is not set. They do not apply a change, commit, start a run or write to Linear. Every application on the machine that reads the same folder shows the same decisions. "Decided" at the end of the page lists them, and Reopen brings an item back. A task you set aside comes back when a new attempt fails.
+
+For a saved task, the change is the output of `git diff HEAD` for the task's files as the workspace is now. It can include edits made after the run. For a run on an Orb, it is the patch saved after the run.
+
+## Tickets
+
+The ticket pages read two files that `scripts/linear/ticket-graph.php` writes: the Linear snapshot and the curated order. They never call Linear. By default they read `docs/rust/ticket-graph.snapshot.json` and `scripts/linear/ticket-graph.json` under the application's base path. Point `MOLLY_TICKET_SNAPSHOT` and `MOLLY_TICKET_CURATED` at other copies. If either file is missing or is not valid JSON, the page names the file and the error.
+
+A ticket's state comes from those files:
+
+- **Done** and **In progress** come from the Linear status. In Review counts as In progress.
+- **Blocked** means Linear records a blocker that is not done, or a blocker that is not on the map.
+- **Waiting** means nothing in Linear blocks the ticket, but the curated order puts it after a ticket that is not done.
+- **Ready** means neither applies.
+
+A blocking relation counts when either of its two tickets has it in the snapshot. A ticket is hands-off when its group in the curated order has `"handsOff": true`. The label `claude` alone does not mark it.
+
+`TicketGraph::from()` in `src/Tickets/TicketGraph.php` works all of this out from the two files. The pages and `docs/rust/ticket-graph.md` show its result, so they agree.
+
+The critical path is the longest chain of tickets that are not done, following Linear blocks and the curated order.
+
+### Upcoming tickets
+
+The upcoming page reads a whole Linear project instead of the curated map. `scripts/linear/project-snapshot.php` writes that file to `MOLLY_HOME/linear/project.json`, or `~/.molly/linear/project.json` when `MOLLY_HOME` is not set. Set `MOLLY_LINEAR_PROJECT` to read another copy. The file keeps titles as Linear has them, private names included, so keep it out of repositories. The page reads the file and never calls Linear, so run the script again to see newer work:
+
+```bash
+LINEAR_API_KEY=... php scripts/linear/project-snapshot.php --fetch <project-uuid>
+```
+
+A ticket appears when it is open and none of its children are open. It is listed under the nearest parent whose title starts with `[EPIC]` or `Epic:`, or under its topmost parent in the project. Epics with work in progress come first, then epics by priority.
+
+- **In progress** means Linear counts the status as started. Open blockers are still listed.
+- **Ready** means the snapshot has the ticket's blockers and none of them is open.
+- **Blockers not read** means the snapshot has no blocker data for the ticket. `--fetch` reads blockers for every ticket. `--import` has them only for the tickets whose relations were exported.
+- **Blocked** means a blocker is open, or the Linear status is Blocked.
+
+Next up lists the first eight ready tickets by priority, then by how many open tickets each one unblocks.
+
+The inbox, status and ticket pages are React with Inertia. The other pages are Blade. All of them use the same stylesheet, and the navigation comes from `src/Http/Navigation.php`. The package ships the built files in `resources/dist`, including the Playfair Display and IBM Plex Mono fonts, and serves them from `/molly/assets`. The host application does not need Node, Vite or its own Inertia setup. Molly serves these files itself because files published to `public/` would skip the local-only check. To change the pages, run `npm ci` and `npm run build` in the package and commit `resources/dist` with the change. [A push checks the built files](contributing.md#built-page-files). The font licenses are in `resources/fonts`.
 
 ## Readiness
 
@@ -71,6 +161,8 @@ If no run appears, check `php artisan queue:failed` and the worker output before
 Web and MCP starts work with the database, Redis, Beanstalkd, and SQS drivers. The reservation time (or the SQS visibility timeout) must be longer than 3600 seconds, Molly's job timeout; `3700` is the documented value for `retry_after`. The sync, deferred, null, and failover drivers are rejected with `QUEUE_DRIVER_UNSUPPORTED`, and a `retry_after` of 3600 or less with `QUEUE_RETRY_AFTER_TOO_SHORT`. Both messages name the queue connection.
 
 With SQLite and more than one worker on PHP 8.4 or later, set `transaction_mode` to `IMMEDIATE` and `busy_timeout` to `10000` on the connection. Two workers on a SQLite queue need PHP 8.4 or later: Laravel ignores `transaction_mode` on PHP 8.3, and the workers fail each other with `database is locked`. On PHP 8.3, `molly:worker start` refuses a second worker in the workspace with `WORKER_CONCURRENCY_UNSUPPORTED` and starts nothing. Use one worker there, or a MySQL or PostgreSQL queue database. Molly does not change your database settings.
+
+Two processes can change the same task at the same time, such as a lock of its test and a comment on its issue. The second one waits for the first, and Molly keeps both changes. An application that sets `busy_timeout` to `0` or a very low value gets `database is locked` from such a write instead, and that one change is rolled back as a whole, so nothing that was saved before it is lost.
 
 Starting a task from Artisan needs no worker.
 

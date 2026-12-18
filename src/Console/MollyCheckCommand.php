@@ -7,6 +7,7 @@ use RuntimeException;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 use Throwable;
 
@@ -24,7 +25,7 @@ class MollyCheckCommand extends Command
     {
         $input = json_decode(file_get_contents((string) $this->argument('input')), true, flags: JSON_THROW_ON_ERROR);
         $output = (string) $this->argument('output');
-        if (! is_array($input) || ! in_array($input['kind'] ?? null, ['verification', 'review'], true) || $output !== ($input['result_ref'] ?? null)) {
+        if (! is_array($input) || ! in_array($input['kind'] ?? null, ['verification', 'review'], true) || ! is_array($input['settings'] ?? null) || $output !== ($input['result_ref'] ?? null)) {
             throw new RuntimeException('CHECK_INPUT_INVALID: Invalid internal check input.');
         }
         if (! function_exists('posix_setsid') || ! function_exists('posix_kill') || posix_setsid() === -1) {
@@ -33,10 +34,11 @@ class MollyCheckCommand extends Command
         file_put_contents($output.'.group', (string) getmypid(), LOCK_EX);
         chmod($output.'.group', 0600);
         config($input['config']);
+        $settings = RunSettings::fromArray($input['settings']);
         try {
             $result = (new Workspace($input['workspace']))->duringCheck((string) ($input['workspace_lease'] ?? ''), fn (): array => $input['kind'] === 'verification'
-                ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'])
-                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after']), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
+                ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'], $settings)
+                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'], $settings), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
             $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after']);
             $failure = $passed ? null : ($result['reason'] ?? 'review_blocking');
         } catch (Throwable $exception) {

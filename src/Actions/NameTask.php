@@ -8,12 +8,9 @@ use Sifrious\Molly\Models\Task;
 
 class NameTask
 {
-    public function __construct(private RefreshProjectJournal $journal) {}
-
     public function handle(string $reference, string $nickname): Task
     {
-        $task = Task::findByReference($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = Task::findOrRefuse($reference);
         $nickname = Task::validateNickname($nickname, $task->id);
 
         try {
@@ -22,6 +19,6 @@ class NameTask
             throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name.', 0, $exception);
         }
 
-        return $this->journal->handle($task->fresh());
+        return $task->fresh();
     }
 }

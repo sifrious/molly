@@ -1,0 +1,58 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "crates/molly-complexity/src/git_status.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "7b2303aae3e8e971813649daf85b4650e7300bbc",
+      "sha256": "d52c9c87a7f0fd462954c8c2eef0b0b0cdadcf61fdf3f3b05f44e91410485e8f",
+      "bytes": 874
+    },
+    {
+      "path": "tests/Acceptance/AcceptanceGateTest.php",
+      "reason": "protected test that references `skip_reason`",
+      "revision": "7b2303aae3e8e971813649daf85b4650e7300bbc",
+      "sha256": "6fd8f071329631829c5f5a1f44f28fd2efc46fc42ec77be1a610f8393727475f",
+      "bytes": 24935
+    },
+    {
+      "path": "tests/Unit/Console/RunReportEvidenceWordingTest.php",
+      "reason": "protected test that references `skip_reason`",
+      "revision": "7b2303aae3e8e971813649daf85b4650e7300bbc",
+      "sha256": "91b5ad40ca589afe06afbe7d0ecab73fca8d41c803e668aafb62784a62a66873",
+      "bytes": 6010
+    }
+  ],
+  "dropped": [
+    {
+      "path": "tests/Feature/CommandsTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 5898
+    },
+    {
+      "path": "tests/Feature/ComplexityTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 3337
+    },
+    {
+      "path": "tests/Feature/CustomAgentStepTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4005
+    },
+    {
+      "path": "tests/Feature/RunTaskTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 6870
+    },
+    {
+      "path": "tests/Feature/WebTasksTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 4181
+    },
+    {
+      "path": "tests/Unit/Journal/JournalRendererTest.php",
+      "reason": "over max_context_tokens",
+      "tokens": 1444
+    }
+  ]
+}

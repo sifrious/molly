@@ -1,0 +1,229 @@
+//! The evidence bundle of a concluded run: every file and what is in it.
+
+use std::fmt::Write as _;
+
+use molly_redaction::Redactor;
+use molly_verify::sha256_hex;
+use serde_json::{Value, json};
+
+use crate::accounting::{accounting, attempts, summary};
+use crate::command::Command;
+use crate::entry::{result, seal};
+use crate::events;
+use crate::next::Conclusion;
+use crate::plan::Plan;
+use crate::view;
+
+/// The files of the bundle by their path inside it, `bundle.sha256` last. `wall_ms` is how
+/// long this process worked on the run, and `at_ms` is when it concluded.
+/// Every file goes through `redactor` before its digest is made.
+#[must_use]
+pub fn bundle(
+    plan: &Plan,
+    entries: &[Value],
+    conclusion: &Conclusion,
+    wall_ms: u64,
+    at_ms: u64,
+    redactor: &Redactor,
+) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = contents(plan, entries, conclusion, wall_ms, at_ms)
+        .into_iter()
+        .map(|(path, content)| (path, content.bytes(redactor)))
+        .collect();
+    files.push(("bundle.sha256".to_string(), manifest(&files)));
+    files
+}
+
+/// What every file of the bundle holds, by its path inside it. `bundle.sha256` is not
+/// among them, because it is made from the others.
+fn contents(
+    plan: &Plan,
+    entries: &[Value],
+    conclusion: &Conclusion,
+    wall_ms: u64,
+    at_ms: u64,
+) -> Vec<(String, Content)> {
+    use Content::{Document, Given, Lines};
+
+    let requests = attempts(plan, entries, conclusion);
+    let summary = summary(&requests, conclusion, wall_ms);
+    let pack = pack(plan);
+    let accounting = accounting(&requests, &summary, plan.epoch);
+    let events = timeline(plan, entries, &pack, &summary, at_ms);
+    let state = view::run_state(&plan.run_id, entries);
+
+    let mut files: Vec<(String, Content)> = vec![
+        file("task.json", Given(plan.inputs.task_file.clone())),
+        file("workflow.yaml", Given(plan.inputs.workflow_file.clone())),
+        file("pack.json", Document(pack)),
+        file("model-requests.jsonl", Lines(requests)),
+    ];
+    if !conclusion.diff.is_empty() {
+        files.push(file(
+            "candidate.diff",
+            Given(conclusion.diff.clone().into()),
+        ));
+    }
+    files.extend(verifications(entries));
+    files.extend([
+        file("verdict.json", Document(verdict(plan, conclusion))),
+        file("accounting.json", Document(accounting)),
+        file("events.jsonl", Lines(events)),
+        file("run-state.json", Document(state)),
+    ]);
+    files
+}
+
+/// What a reader of `source_revision` has to know when the packages are not from that commit.
+const FROM_FOLDER: &str = "packages: vendor/ is not from source_revision. It was copied from the folder of repo, where each package has the version and reference that composer.lock of source_revision names. Nobody compared the files in it.";
+
+/// The verdict about the candidate, and the commit of the real repository that it was made for, if
+/// the task names one. `frozen_base` is a commit that only the run has.
+fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
+    let mut value = conclusion.verdict.clone();
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    if plan.vendor_from_folder {
+        let lines = object.entry("uncertainty").or_insert_with(|| json!([]));
+        if let Some(lines) = lines.as_array_mut() {
+            lines.push(json!(FROM_FOLDER));
+        }
+    }
+    if let Some(revision) = &plan.inputs.task.revision {
+        object.insert("source_revision".to_string(), json!(revision));
+    }
+    value
+}
+
+/// What a file holds before it is written. Only `Content::bytes` makes the bytes of a file,
+/// and it leaves the secrets out, so a file cannot get past the redactor.
+enum Content {
+    /// One JSON value for a person to read.
+    Document(Value),
+    /// JSON values, each on a line of its own.
+    Lines(Vec<Value>),
+    /// Bytes that were written somewhere else: the task, the workflow and the diffs.
+    Given(Vec<u8>),
+}
+
+impl Content {
+    fn bytes(&self, redactor: &Redactor) -> Vec<u8> {
+        match self {
+            Content::Document(value) => document(redactor, value),
+            Content::Lines(values) => lines(redactor, values),
+            Content::Given(bytes) => given(redactor, bytes),
+        }
+    }
+}
+
+/// A file of the bundle: its path inside it, and its content before it is written.
+fn file(path: &str, content: Content) -> (String, Content) {
+    (path.to_string(), content)
+}
+
+/// A JSON document as a person reads it, without a newline at the end.
+pub(crate) fn document(redactor: &Redactor, value: &Value) -> Vec<u8> {
+    serde_json::to_vec_pretty(&redactor.value(value)).unwrap_or_default()
+}
+
+/// Each value on a line of its own.
+fn lines(redactor: &Redactor, values: &[Value]) -> Vec<u8> {
+    let mut out = String::new();
+    for value in values {
+        let _ = writeln!(out, "{}", redactor.value(value));
+    }
+    out.into_bytes()
+}
+
+/// Bytes that were written somewhere else, cleaned of secrets.
+fn given(redactor: &Redactor, bytes: &[u8]) -> Vec<u8> {
+    let cleaned = redactor.text(bytes);
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(value) => {
+            let redacted = redactor.value(&value);
+            if cleaned == bytes && redacted == value {
+                bytes.to_vec()
+            } else {
+                document(redactor, &value)
+            }
+        }
+        Err(_) => cleaned,
+    }
+}
+
+/// What the model got to see, by path and digest, and what the limit left out.
+fn pack(plan: &Plan) -> Value {
+    let items: Vec<Value> = plan
+        .pack
+        .iter()
+        .map(|item| {
+            let content = item.content.as_bytes();
+            let mut entry = json!({
+                "path": item.path,
+                "reason": item.reason,
+                "revision": plan.base,
+                "sha256": sha256_hex(content),
+                "bytes": content.len(),
+            });
+            if let Some(lines) = item.lines {
+                entry["lines"] = json!(lines.to_string());
+            }
+            entry
+        })
+        .collect();
+    json!({"strategy": "lexical", "items": items, "dropped": plan.dropped})
+}
+
+/// Every verified diff with its verdict.
+fn verifications(entries: &[Value]) -> Vec<(String, Content)> {
+    let mut files: Vec<(String, Content)> = Vec::new();
+    for (name, receipt) in view::receipts(entries) {
+        if name.starts_with("verify-") {
+            let attempt = receipt["attempt"].as_u64().unwrap_or(0);
+            let diff_path = format!("verify/attempt-{attempt}/candidate.diff");
+            let diff = receipt["diff"].as_str().unwrap_or("").as_bytes().to_vec();
+            files.push((diff_path, Content::Given(diff)));
+            let verdict_path = format!("verify/attempt-{attempt}/verdict.json");
+            files.push((verdict_path, Content::Document(receipt["verdict"].clone())));
+        }
+    }
+    files
+}
+
+/// The events of the run, its conclusion last.
+fn timeline(
+    plan: &Plan,
+    entries: &[Value],
+    pack: &Value,
+    summary: &Value,
+    at_ms: u64,
+) -> Vec<Value> {
+    // The journal does not say that the run is concluded before the bundle is complete,
+    // so that entry is made here.
+    let mut copied = entries.to_vec();
+    copied.push(seal(
+        result(&Command::Conclude, summary),
+        copied.len(),
+        plan.epoch,
+        at_ms,
+        "",
+    ));
+    events::timeline(
+        &plan.run_id,
+        &copied,
+        Some(&plan.inputs.workflow),
+        Some(pack),
+    )
+}
+
+/// The digest of each file, sorted by path.
+fn manifest(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = String::new();
+    for (path, bytes) in sorted {
+        let _ = writeln!(out, "{}  {path}", sha256_hex(bytes));
+    }
+    out.into_bytes()
+}

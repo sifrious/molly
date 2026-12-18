@@ -105,12 +105,6 @@ class PestTestAuthoring
 
     private function definesAnonymousComponent(string $content): bool
     {
-        if (! preg_match('/new\s+class\b/', $content)) {
-            return false;
-        }
-
-        return str_contains($content, 'Livewire\\Component')
-            || str_contains($content, 'Livewire\Component')
-            || (bool) preg_match('/extends\s+Component\b/', $content);
+        return (bool) preg_match('/\bclass\s*(?:\([^{]*\))?\s*extends\s+\\\\?(?:\w+\\\\)*Component\b/', $content);
     }
 }

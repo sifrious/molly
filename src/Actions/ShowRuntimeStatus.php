@@ -16,6 +16,7 @@ class ShowRuntimeStatus
         private CheckEnvironment $check,
         private ManageWorker $worker,
         private CheckGraphFreshness $graphs,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
     ) {}
 
     /** @return array<string, mixed> */
@@ -41,6 +42,7 @@ class ShowRuntimeStatus
             ])->all();
 
         $connection = (string) config('queue.default');
+        $settings = $this->resolveEffectiveRunConfig->handle();
 
         return [
             'workspace' => $root,
@@ -54,8 +56,14 @@ class ShowRuntimeStatus
             'worker' => $this->worker->status($root),
             'graphs' => $this->graphs->handle($root),
             'config' => [
-                'molly' => Arr::only((array) config('molly'), [
-                    'agent', 'model', 'timeout', 'memory', 'test_timeout', 'max_files', 'max_file_bytes', 'max_attempts', 'agent_bus',
+                'molly' => [
+                    'agent' => $settings->agent,
+                    'model' => $settings->model,
+                    'timeout' => $settings->timeoutSeconds,
+                    'test_timeout' => $settings->testTimeoutSeconds,
+                    'max_attempts' => $settings->maxAttempts,
+                ] + Arr::only((array) config('molly'), [
+                    'memory', 'max_files', 'max_file_bytes', 'agent_bus',
                     'parallel_checks', 'verification', 'verification_actions', 'false_green', 'sandbox', 'knowledge', 'preview', 'ui',
                 ]) + ['jev' => Arr::only((array) config('molly.jev'), ['enabled', 'model', 'confidence_threshold', 'timeout'])]
                     + ['worker' => ['php_binary' => config('molly.worker.php_binary') ?: PHP_BINARY]],

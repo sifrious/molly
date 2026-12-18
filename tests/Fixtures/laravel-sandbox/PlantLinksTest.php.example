@@ -1,0 +1,26 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+
+// Copied into a workspace by tests/Feature/VerifyChangesTest.php. It plants a link to the folder
+// outside/ next to the workspace where Molly deletes Laravel's folder after the run. app/plant
+// says where: "inside" that folder, or "folder" for the folder itself.
+final class PlantLinksTest extends TestCase
+{
+    public function test_plants_a_link_where_molly_deletes(): void
+    {
+        $storage = (string) getenv('LARAVEL_STORAGE_PATH');
+        $laravel = dirname($storage);
+        $outside = dirname(__DIR__, 2).'/outside';
+        $this->assertDirectoryExists($storage);
+
+        if (trim(file_get_contents(dirname(__DIR__).'/app/plant')) === 'folder') {
+            rename($laravel, $laravel.'-moved');
+            symlink($outside, $laravel);
+            $this->assertTrue(is_link($laravel));
+        } else {
+            symlink($outside, $storage.'/logs/outside');
+            $this->assertTrue(is_link($storage.'/logs/outside'));
+        }
+    }
+}

@@ -2,12 +2,14 @@
 
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecoverAbandonedTasks;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
-use Symfony\Component\Process\Process;
 
 /*
  * These rows stand in for the database after a worker was killed or its host restarted:
@@ -24,18 +26,6 @@ beforeEach(function (): void {
 afterEach(function (): void {
     File::deleteDirectory($this->workspace);
 });
-
-/** A pid that belonged to a process that has exited. */
-function exitedPid(): int
-{
-    // Process::getPid() is null once the process has exited, so read it while the process runs.
-    $gone = new Process(['sleep', '30']);
-    $gone->start();
-    $pid = $gone->getPid();
-    $gone->stop(0);
-
-    return $pid;
-}
 
 /** @return array{0: Task, 1: Run} a task and its run, both marked running by $workerId */
 function abandonedTask(string $workerId, int $leaseMinutes, array $attributes = []): array
@@ -89,6 +79,16 @@ it('settles expired leases and claims whose process on this host exited, and lea
     }
 });
 
+it('writes no project journal when it settles a task', function (): void {
+    [$task] = abandonedTask('other-host:41', -5);
+    File::ensureDirectoryExists($this->workspace.'/.molly');
+    File::put($this->workspace.'/.molly/JOURNAL.md', 'An older journal.');
+
+    expect(app(RecoverAbandonedTasks::class)->handle()['recovered'])->toHaveCount(1)
+        ->and($task->fresh()->status)->toBe('failed')
+        ->and(File::get($this->workspace.'/.molly/JOURNAL.md'))->toBe('An older journal.');
+});
+
 it('recovers at most the limit in one sweep, oldest lease first', function (): void {
     [$newest] = abandonedTask('other-host:1', -1);
     [$oldest] = abandonedTask('other-host:2', -30);
@@ -126,5 +126,16 @@ it('keeps a claim that a live worker renewed after the sweep read it', function 
 
     expect(app(LocalAgentBus::class)->recover($stale, 'lease_expired'))->toBeFalse()
         ->and($task->fresh()->status)->toBe('running')
+        ->and($run->fresh()->status)->toBe('running');
+});
+
+it('recovers nothing when the event of the recovery cannot be saved', function (): void {
+    [$task, $run] = abandonedTask('other-host:9', -1);
+    app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::Created, $task->id);
+    LifecycleEventRow::creating(fn () => throw new LogicException('The event could not be saved.'));
+
+    expect(fn () => app(LocalAgentBus::class)->recover($task->fresh(), 'lease_expired'))->toThrow(LogicException::class);
+
+    expect($task->fresh()->only(['status', 'worker_id']))->toBe(['status' => 'running', 'worker_id' => 'other-host:9'])
         ->and($run->fresh()->status)->toBe('running');
 });

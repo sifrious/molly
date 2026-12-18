@@ -1,0 +1,139 @@
+//! The loop of a run: ask [`next`] what to do, do it, and write it to the journal.
+
+use std::path::Path;
+use std::time::Instant;
+
+use molly_redaction::Redactor;
+use serde_json::json;
+
+use crate::accounting::{attempts, summary};
+use crate::bundle::bundle;
+use crate::command::Command;
+use crate::durable::{Lease, elapsed_ms, now_ms};
+use crate::found::find;
+use crate::journal::Journal;
+use crate::next::{Action, next};
+use crate::plan::Plan;
+use crate::replay::{replay, summary_from};
+use crate::{
+    Options, RunError, Summary, check_local_model_url, entry, io, model, runid, setup, tracker,
+    view,
+};
+
+/// Run a task end to end, durably. A run with an existing state directory resumes:
+/// work that has a receipt is reused, an expired lease is reclaimed, and a run that
+/// already concluded returns its result without doing anything.
+///
+/// # Errors
+///
+/// Returns [`RunError`] when the task, workflow or workspace cannot be set up, or
+/// [`RunError::Lease`] when another live process holds the run or this process loses
+/// its lease. Model and verification problems are not errors; they end in a verdict.
+pub fn run(options: &Options) -> Result<Summary, RunError> {
+    let started = Instant::now();
+    let options = &setup::absolute(options)?;
+    check_local_model_url(&options.ollama_url)?;
+    let inputs = setup::read_inputs(options)?;
+    let found = find(options, &inputs.task.id)?;
+    if let Some(conclusion) = view::conclusion(&found.entries) {
+        return replay(
+            options,
+            &found.run_id,
+            &found.dir,
+            &found.entries,
+            &conclusion,
+        );
+    }
+    found.check_resumable(&inputs)?;
+    let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
+    let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
+    journal.append(setup::leased(&lease, &previous))?;
+    let (plan, workspace) = setup::prepare(options, &found, inputs, lease.epoch, &mut journal)?;
+    let mut applied: Option<String> = None;
+    while view::conclusion(journal.entries()).is_none() {
+        lease.check()?;
+        match next(&plan, journal.entries(), applied.take().as_deref()) {
+            Action::Warm => {
+                journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;
+            }
+            Action::Settle {
+                command,
+                lost_epoch,
+            } => {
+                journal.append(entry::interrupted(&command, lost_epoch))?;
+            }
+            Action::Ask { command, prompt } => {
+                journal.append(entry::intent(&command))?;
+                post(options, &plan, &mut journal, &lease)?;
+                let reply = model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt);
+                journal.append(entry::result(&command, &reply))?;
+            }
+            Action::Apply { code } => {
+                applied = Some(workspace.apply(&plan.inputs.task.authorized_files[0], &code)?);
+            }
+            Action::Verify { command, diff } => {
+                journal.append(entry::intent(&command))?;
+                let verdict = workspace.verify(options, &command, &diff)?;
+                journal.append(entry::result(
+                    &command,
+                    &json!({"diff": diff, "verdict": verdict}),
+                ))?;
+                post(options, &plan, &mut journal, &lease)?;
+            }
+            Action::Conclude(conclusion) => {
+                journal.append(entry::intent(&Command::Conclude))?;
+                let wall_ms = elapsed_ms(started);
+                let evidence = runid::create_contained(
+                    &options.evidence_root,
+                    &plan.run_id,
+                    !found.entries.is_empty(),
+                )?;
+                // The bundle has to be complete before the journal says that the run is
+                // concluded.
+                for (path, bytes) in bundle(
+                    &plan,
+                    journal.entries(),
+                    &conclusion,
+                    wall_ms,
+                    now_ms(),
+                    &Redactor::of_process(),
+                ) {
+                    write(&evidence.join(path), &bytes)?;
+                }
+                let requests = attempts(&plan, journal.entries(), &conclusion);
+                let summary_value = summary(&requests, &conclusion, wall_ms);
+                journal.append(entry::result(&Command::Conclude, &summary_value))?;
+                post(options, &plan, &mut journal, &lease)?;
+            }
+        }
+    }
+    lease.release()?;
+    workspace.remove();
+    let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
+    Ok(summary_from(
+        &plan.run_id,
+        &found.dir,
+        &conclusion,
+        &options.evidence_root,
+        false,
+    ))
+}
+
+fn post(
+    options: &Options,
+    plan: &Plan,
+    journal: &mut Journal,
+    lease: &Lease,
+) -> Result<(), RunError> {
+    if let Some(config) = &options.tracker {
+        tracker::post(config, &plan.run_id, journal, lease)?;
+    }
+    Ok(())
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(io("mkdir"))?;
+    }
+    std::fs::write(path, bytes).map_err(io("write"))
+}

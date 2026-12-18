@@ -1,0 +1,15 @@
+{
+  "run": "run:old-interrupted",
+  "attempt": "attempt:old-interrupted:1",
+  "lease": {
+    "lease_id": "lease:old-interrupted:2",
+    "epoch": 2,
+    "holder": {
+      "pid": 9984,
+      "node": "local"
+    },
+    "ttl_ms": 30000
+  },
+  "base": "3c9d48886e30b2a06061a2b9af45b4d39d4a76a2",
+  "epochs": 2
+}

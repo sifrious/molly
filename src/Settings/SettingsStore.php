@@ -13,18 +13,7 @@ final class SettingsStore
 
     public function home(): string
     {
-        if ($this->home !== null) {
-            return $this->home;
-        }
-
-        $env = getenv('MOLLY_HOME');
-        if (is_string($env) && $env !== '') {
-            return rtrim(str_replace('\\', '/', $env), '/');
-        }
-
-        $userHome = getenv('HOME') ?: (getenv('USERPROFILE') ?: sys_get_temp_dir());
-
-        return rtrim(str_replace('\\', '/', $userHome), '/').'/.molly';
+        return $this->home ?? MollyHome::path();
     }
 
     public function path(): string

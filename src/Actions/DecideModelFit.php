@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Hardware\HardwareSnapshot;
 use Sifrious\Molly\ModelFit\AdmissionPolicy;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
@@ -30,6 +31,7 @@ class DecideModelFit
     public function __construct(
         private ModelFitRecommender $recommender,
         private ModelRecords $records,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
         private ?string $cataloguePath = null,
     ) {}
 
@@ -41,6 +43,7 @@ class DecideModelFit
     {
         $machine = MachineFacts::fromSnapshot($snapshot);
         $headroom = InstallationHeadroom::fromConfig();
+        $model = $this->resolveEffectiveRunConfig->handle(['runtime' => ['agent' => 'ollama']])->model;
         $inputs = [
             'catalogue_version' => null,
             'catalogue_sha256' => null,
@@ -50,7 +53,7 @@ class DecideModelFit
             'memory_headroom_bytes' => $headroom->memoryBytes,
             'minimum_free_disk_fraction' => $headroom->minimumFreeDiskFraction,
             'readiness_sha256' => $this->records->readinessDigest(),
-            'configured_model' => is_string(config('molly.model')) && config('molly.model') !== '' ? config('molly.model') : null,
+            'configured_model' => is_string($model) && $model !== '' ? $model : null,
         ];
 
         try {
@@ -59,7 +62,7 @@ class DecideModelFit
             return $this->document($machine, $inputs, [
                 'status' => ModelFitStatus::Unknown->value,
                 'message' => 'Molly could not use its approved model catalogue, so it cannot decide which model fits this Mac. It downloads nothing. '.$exception->getMessage(),
-                'reasons' => [strtolower((string) strtok($exception->getMessage(), ':'))],
+                'reasons' => [strtolower((string) CodedMessage::split($exception->getMessage())[0])],
                 'constraints' => [],
                 'runtime_selection' => null,
                 'model_selection' => null,

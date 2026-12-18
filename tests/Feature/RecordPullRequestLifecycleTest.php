@@ -16,6 +16,8 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Contracts\DisplayStatus;
+use Sifrious\Molly\Models\LifecycleEventRow;
+use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-pr-lifecycle-'.Str::uuid();
@@ -119,6 +121,31 @@ it('records a merge SHA only after an opened pull request', function () {
     Process::assertNothingRan();
 });
 
+/** @return array{0: array<string, mixed>|null, 1: list<string>} the source of the task and the types of its events */
+function savedLinks(Task $task): array
+{
+    return [$task->fresh()->source, array_map(fn ($event): string => $event->type, app(RecordLifecycleEvent::class)->load($task->workspace)->events($task->id))];
+}
+
+it('saves a pull request link and its event together or not at all', function (string $model): void {
+    $task = approvedTask($this->workspace);
+    $before = savedLinks($task);
+    $model::saving(fn () => throw new LogicException('The row could not be saved.'));
+
+    expect(fn () => app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl))->toThrow(LogicException::class)
+        ->and(savedLinks($task))->toBe($before);
+})->with(['the task' => Task::class, 'the event' => LifecycleEventRow::class]);
+
+it('saves a merge and its event together or not at all', function (string $model): void {
+    $task = approvedTask($this->workspace);
+    app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl);
+    $before = savedLinks($task);
+    $model::saving(fn () => throw new LogicException('The row could not be saved.'));
+
+    expect(fn () => app(RecordMerged::class)->handle($task->id, true, $this->mergeSha))->toThrow(LogicException::class)
+        ->and(savedLinks($task))->toBe($before);
+})->with(['the task' => Task::class, 'the event' => LifecycleEventRow::class]);
+
 it('inspects display status and recorded pull request evidence', function () {
     $task = approvedTask($this->workspace, [
         'repository' => 'sifrious/molly',
@@ -168,4 +195,24 @@ it('returns JSON from the pr-opened and merged commands', function () {
     $merged = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
     expect($merged['merged'])->toBeFalse()
         ->and($merged['display_status'])->toBe(DisplayStatus::Merged->value);
+});
+
+it('shows a recorded pull request and merge in the journals the next time a person asks for them', function () {
+    $task = approvedTask($this->workspace, ['repository' => 'sifrious/molly', 'issue_number' => 42, 'issue_url' => 'https://github.com/sifrious/molly/issues/42', 'linked_pr' => null]);
+    app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl);
+    app(RecordMerged::class)->handle($task->id, true, $this->mergeSha);
+
+    expect(File::exists($this->workspace.'/.molly/JOURNAL.md'))->toBeFalse()
+        ->and(Artisan::call('molly:journal', ['task' => $task->id, '--project' => true, '--json' => true]))->toBe(0);
+    $written = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+
+    foreach (['path', 'journal_path'] as $file) {
+        expect(strip_tags(Str::markdown(File::get($written[$file]))))->toContain(
+            'Recorded pull request: '.$this->prUrl,
+            'Recorded merge SHA: '.$this->mergeSha,
+            'Display status: merged',
+            'Lifecycle: pull_request_opened '.$this->prUrl,
+            'Lifecycle: merged '.$this->prUrl.' '.$this->mergeSha,
+        );
+    }
 });

@@ -14,11 +14,15 @@ beforeEach(function () {
     config()->set('molly.agent', 'ollama');
     config()->set('molly.model', 'ready-model');
     config()->set('molly.sandbox.allow_unsafe', true);
+    // These tests are not about memory, and the machine running them may have little free.
+    config()->set('molly.memory.headroom_gb', 0);
     config()->set('ai.providers.ollama', ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434']);
     config()->set('ai.providers.typesafe.key', 'typesafe-key-should-not-render');
     $this->workspace = sys_get_temp_dir().'/molly-readiness-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/vendor/bin');
     File::put($this->workspace.'/vendor/bin/pest', "#!/usr/bin/env php\n");
+    // macOS keeps its temporary folder behind a link, and a saved task holds the real path.
+    $this->workspace = realpath($this->workspace);
     commitGitWorkspace($this->workspace);
     Http::fake([
         '127.0.0.1:11434/api/tags' => Http::response(['models' => [['name' => 'ready-model', 'size' => 1000]]]),
@@ -148,15 +152,20 @@ it('puts skip, navigation, the workspace field, and refresh in keyboard order', 
 
     expect($stops['labels'])->toBe([
         'Skip to content',
-        'Molly tasks',
+        'Nothing is running',
+        'MOLLY.local',
+        'Needs you',
+        'Tasks',
+        'Project graph',
+        'Status',
         'Readiness',
         'Plans',
-        'Project graph',
         'Change impact',
         'Learn',
-        'Create task',
         'workspace',
         'Refresh checks',
+        '1 Unknown',
+        '12 Passed',
     ])
         ->and($stops['hrefs']['Readiness'])->toBe(route('molly.readiness'))
         ->and($stops['positiveTabindex'])->toBe([])
@@ -213,9 +222,12 @@ function readinessFocusStops(string $html): array
             'button' => ! $disabled,
             'input' => ! $disabled && strtolower($node->getAttribute('type')) !== 'hidden',
             'select', 'textarea' => ! $disabled,
+            'summary' => true,
             default => false,
         };
-        if (! $focusable) {
+        // The content of a closed details element is not shown, so it holds no tab stop.
+        $hidden = $tag !== 'summary' && (new DOMXPath($document))->query('ancestor::details[not(@open)]', $node)->length > 0;
+        if (! $focusable || $hidden) {
             continue;
         }
         $label = $tag === 'input'

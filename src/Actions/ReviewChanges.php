@@ -7,6 +7,7 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\TarpitReviewer;
+use Sifrious\Molly\Settings\RunSettings;
 
 class ReviewChanges
 {
@@ -17,10 +18,10 @@ class ReviewChanges
      * @param  array<string, string>  $after
      * @return array{checks: array<string, array{status: string, evidence: string}>, findings: list<array{code: string, classification: string, severity: string, path: string, line: int, problem: string, recommendation: string}>}
      */
-    public function handle(string $prompt, array $before, array $after): array
+    public function handle(string $prompt, array $before, array $after, RunSettings $settings): array
     {
         $input = json_encode(['task' => $prompt, 'before' => $before, 'after' => $after], JSON_THROW_ON_ERROR);
-        $result = $this->acquireReviewResult($input);
+        $result = $this->acquireReviewResult($input, $settings);
         $this->validate($result, $after);
 
         return ['checks' => $result['checks'], 'findings' => $result['findings']];
@@ -31,14 +32,14 @@ class ReviewChanges
      *
      * @return array<string, mixed>
      */
-    private function acquireReviewResult(string $input): array
+    private function acquireReviewResult(string $input, RunSettings $settings): array
     {
-        if (config('molly.agent', 'ollama') === 'amp') {
-            return $this->ampResponse->prompt(TarpitReviewer::make(), $input);
+        if ($settings->agent === 'amp') {
+            return $this->ampResponse->prompt(TarpitReviewer::make(), $input, $settings);
         }
 
-        if (config('molly.agent', 'ollama') === 'ollama') {
-            return $this->ollama->prompt(TarpitReviewer::make(), $input);
+        if ($settings->agent === 'ollama') {
+            return $this->ollama->prompt(TarpitReviewer::make(), $input, $settings);
         }
 
         throw new RuntimeException('AGENT_INVALID: Choose amp or ollama for molly.agent.');

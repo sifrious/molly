@@ -2,13 +2,14 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 
 class RecordPullRequestOpened
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private RecordLifecycleEvent $lifecycle, private ReadDisplayStatus $status) {}
 
     /**
      * @return array{task_id: string, run_id: string|null, pull_request_url: string, pull_request_number: int, recorded: bool, opened: false, display_status: string}
@@ -20,19 +21,16 @@ class RecordPullRequestOpened
         }
 
         $parsed = $this->parse($url);
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $sourceRepository = $task->source['repository'] ?? null;
         if (is_string($sourceRepository) && $sourceRepository !== $parsed['repository']) {
             throw new RuntimeException('PR_RECORD_REPOSITORY: The pull request must belong to the imported GitHub repository.');
         }
 
-        $log = $this->lifecycle->load($task->workspace);
-        $status = $log->displayStatus($task->id);
+        $status = $this->status->handle($task);
         $run = $task->runs->last();
-        $existing = $log->latestOf($task->id, LifecycleEventType::PullRequestOpened);
-        if ($existing !== null) {
-            $recordedUrl = $existing->payload['url'] ?? null;
+        $recordedUrl = $task->source['linked_pr']['url'] ?? null;
+        if ($recordedUrl !== null) {
             if ($recordedUrl !== $parsed['url']) {
                 throw new RuntimeException('PR_RECORD_CONFLICT: This task already records a different pull request.');
             }
@@ -46,34 +44,17 @@ class RecordPullRequestOpened
             throw new RuntimeException('PR_RECORD_NOT_APPROVED: Record a pull request only after molly:approve --approve.');
         }
 
-        $this->lifecycle->handle(
-            $task->workspace,
-            LifecycleEventType::PullRequestOpened,
-            $task->id,
-            $run?->id,
-            [
-                'url' => $parsed['url'],
-                'number' => $parsed['number'],
-                'repository' => $parsed['repository'],
-                'opened' => false,
-            ],
-        );
-
-        $source = $task->source ?? [];
-        $source['linked_pr'] = [
-            'url' => $parsed['url'],
-            'number' => $parsed['number'],
-            'repository' => $parsed['repository'],
-            'recorded_at' => now()->toIso8601String(),
-        ];
-        $task->update(['source' => $source]);
+        DB::transaction(function () use ($task, $run, $parsed): void {
+            $task->changeSource(fn (array $source): array => [...$source, 'linked_pr' => [...$parsed, 'recorded_at' => now()->toIso8601String()]]);
+            $this->lifecycle->handle($task->workspace, LifecycleEventType::PullRequestOpened, $task->id, $run?->id, [...$parsed, 'opened' => false]);
+        });
 
         return $this->result(
             $task->id,
             $run?->id,
             $parsed,
             true,
-            $this->lifecycle->load($task->workspace)->displayStatus($task->id)->value,
+            $this->status->handle($task)->value,
         );
     }
 

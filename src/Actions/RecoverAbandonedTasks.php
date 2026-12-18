@@ -22,7 +22,7 @@ class RecoverAbandonedTasks
 {
     public const LIMIT = 50;
 
-    public function __construct(private LocalAgentBus $bus, private RefreshProjectJournal $journal) {}
+    public function __construct(private LocalAgentBus $bus) {}
 
     /**
      * @return array{recovered: list<array{task_id: string, reference: string, status: string, reason: string}>, limit_reached: bool}
@@ -42,7 +42,7 @@ class RecoverAbandonedTasks
 
         $recovered = [];
         foreach ($reasons as $id => $reason) {
-            $task = $this->journal->handle(Task::findOrFail($id));
+            $task = Task::findOrFail($id);
             $recovered[] = ['task_id' => (string) $task->id, 'reference' => $task->reference(), 'status' => $task->status, 'reason' => $reason];
         }
 

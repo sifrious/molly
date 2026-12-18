@@ -45,6 +45,8 @@ Bloom starts with the short PATH macOS gives apps opened from the Finder, so the
 
 Plans, Laravel knowledge queries, task advice, locking a written test, and exporting the Bloom contract stay in the terminal or the local web interface.
 
+So does approving a change. `molly:approve` saves the approval in Molly's database, and Molly ignores an `approval_resolved` line that another program writes to `.molly/lifecycle.jsonl`. The adapter in `docs/handoffs/bloom-adapter` writes such a line itself, so a change approved there still waits for `molly:approve`.
+
 The Bloom adapter that binds Molly's contract has not shipped as a compiled Bloom release. The plugin bundle is not in the Composer package; you build it from a Bloom checkout.
 
 ## Export a task contract

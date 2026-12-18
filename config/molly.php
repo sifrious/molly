@@ -1,9 +1,16 @@
 <?php
 
 return [
-    'agent' => env('MOLLY_AGENT', 'ollama'),
+    /*
+     | The agent, the model, the two time limits in seconds, and the attempt
+     | limit. A value set here or in MOLLY_AGENT or MOLLY_LOCAL_MODEL applies to
+     | this application only and wins over the settings of the machine, which
+     | Bloom and molly:settings-set save. Null uses the machine's setting, and
+     | without one: ollama, no model, 180, 120 and 3. See docs/settings.md.
+     */
+    'agent' => env('MOLLY_AGENT'),
     'model' => env('MOLLY_LOCAL_MODEL'),
-    'timeout' => 180,
+    'timeout' => null,
     /*
      | Before Ollama loads a model it does not already hold, Molly refuses with
      | MODEL_MEMORY_INSUFFICIENT when the model's size plus this headroom, in
@@ -13,10 +20,10 @@ return [
     'memory' => [
         'headroom_gb' => 11,
     ],
-    'test_timeout' => 120,
+    'test_timeout' => null,
     'max_files' => 8,
     'max_file_bytes' => 65536,
-    'max_attempts' => 3,
+    'max_attempts' => null,
     'repair' => [
         'per_failure' => 3,
     ],
@@ -55,11 +62,29 @@ return [
         'max_mutations' => 2,
         'timeout_seconds' => 30,
     ],
+    /*
+     | container names a Docker image, for example molly-verifier:local. The
+     | writer and Pest then run in a Linux container of it, with Landlock
+     | inside, also on a Mac, and it wins over allow_unsafe. Molly never pulls
+     | or builds the image: build it from docker/verifier/Dockerfile. Null
+     | runs them on this computer: in Landlock on Linux, else only with
+     | allow_unsafe.
+     */
     'sandbox' => [
         'allow_unsafe' => env('MOLLY_SANDBOX_ALLOW_UNSAFE', false),
+        'container' => env('MOLLY_SANDBOX_CONTAINER'),
     ],
     'knowledge' => [
         'database' => env('MOLLY_KNOWLEDGE_DATABASE', '.molly/knowledge.sqlite'),
+    ],
+    /*
+     | Tuitor keeps each pack version a learner starts in <TUITOR_HOME>/packs/<pack_id>/<version>/,
+     | and TUITOR_HOME defaults to ~/.tuitor. molly:lesson reads that folder to check the lessons it
+     | names. Molly lists version folders and hashes files there; it never decodes a pack file.
+     */
+    'tuitor' => [
+        // ?: so an empty value counts as unset, as Tuitor itself reads TUITOR_HOME.
+        'packs' => env('MOLLY_TUITOR_PACKS') ?: (env('TUITOR_HOME') ?: rtrim((string) env('HOME'), '/').'/.tuitor').'/packs',
     ],
     'preview' => [
         'command' => env('MOLLY_PREVIEW_COMMAND'),
@@ -78,8 +103,37 @@ return [
         'timeout' => 30,
         'instructions' => 'Which next action does this task and its test and review evidence support?',
     ],
+    /*
+     | The optional Rust core. Null keeps every capability in PHP. Set MOLLY_RUST_CORE to the
+     | molly-core binary (cargo install --path crates/molly-core) to let Molly ask it first.
+     | A missing, old, slow or failing binary falls back to PHP. Timeout is seconds per call.
+     */
+    'rust_core' => [
+        'binary' => env('MOLLY_RUST_CORE'),
+        'timeout' => 10,
+    ],
     'ui' => [
         'enabled' => env('MOLLY_UI_ENABLED', false),
         'prefix' => 'molly',
+    ],
+    /*
+     | Where molly-core keeps its runs: the --state folder of `molly-core run`, or several separated
+     | by commas. A path may start with ~ and contain *. The status bar and the status page read these
+     | folders only.
+     */
+    'runs' => [
+        'paths' => env('MOLLY_RUN_PATHS', base_path('.molly/runs')),
+    ],
+    /*
+     | The ticket screens read a Linear snapshot and its curated order, both written by
+     | scripts/linear/ticket-graph.php. The upcoming page reads a whole project, written by
+     | scripts/linear/project-snapshot.php to MOLLY_HOME/linear/project.json unless "project" names
+     | another copy. That file keeps private titles, so keep it out of repositories. Molly reads these files only; Linear stays the source.
+     */
+    'tickets' => [
+        'snapshot' => env('MOLLY_TICKET_SNAPSHOT', base_path('docs/rust/ticket-graph.snapshot.json')),
+        'curated' => env('MOLLY_TICKET_CURATED', base_path('scripts/linear/ticket-graph.json')),
+        'project' => env('MOLLY_LINEAR_PROJECT'),
+        'pull_request_url' => env('MOLLY_TICKET_PULL_REQUEST_URL', 'https://github.com/sifrious/molly/pull/'),
     ],
 ];

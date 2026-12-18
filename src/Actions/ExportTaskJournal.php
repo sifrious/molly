@@ -21,15 +21,13 @@ class ExportTaskJournal
         private JournalRenderer $journalRenderer,
         private JournalWriter $journalWriter,
         private SecretRedactor $redactor,
+        private ReadDisplayStatus $status,
     ) {}
 
     /** @return array{path: string, task_id: string, attempt_count: int} */
     public function handle(string $reference): array
     {
         $task = $this->showTask->handle($reference);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        }
         if (! Str::isUuid($task->id)) {
             throw new RuntimeException('JOURNAL_PATH_INVALID: A task journal requires a valid task UUID.');
         }
@@ -76,6 +74,24 @@ class ExportTaskJournal
         $this->write($root, $journalPath, $this->journalRenderer->renderProject($this->redactor->value($payloads, $root)));
 
         return ['journal_path' => $journalPath, 'glossary_path' => $glossaryPath, 'task_count' => $tasks->count(), 'attempt_count' => count($entries) - $tasks->count()];
+    }
+
+    /**
+     * Write the project journal and the glossary, and report what happened. A failure is
+     * reported, not thrown.
+     *
+     * @return array{status: string, journal_path?: string, glossary_path?: string, reason?: string, checked_at: string}
+     */
+    public function writeProject(string $workspace): array
+    {
+        try {
+            $written = $this->forWorkspace($workspace);
+            $result = ['status' => 'written', 'journal_path' => $written['journal_path'], 'glossary_path' => $written['glossary_path']];
+        } catch (Throwable $exception) {
+            $result = ['status' => 'unavailable', 'reason' => $exception->getMessage()];
+        }
+
+        return [...$result, 'checked_at' => now()->toIso8601String()];
     }
 
     /** @return array<string, mixed> */
@@ -145,8 +161,8 @@ class ExportTaskJournal
     /** @return list<string> */
     private function testLockLines(Task $task): array
     {
-        $lock = $task->source['test_lock'] ?? null;
-        if (! is_array($lock) || ! is_string($lock['after_digest'] ?? null)) {
+        $lock = $task->testLock();
+        if (! is_string($lock['after_digest'] ?? null)) {
             return [];
         }
 
@@ -195,15 +211,9 @@ class ExportTaskJournal
     /** @return list<string> */
     private function lifecycleSummary(Task $task): array
     {
-        $log = $this->lifecycleEvents->load($task->workspace);
-        $events = $log->events($task->id);
-        if ($events === []) {
-            return [];
-        }
-
         $escape = fn (mixed $value): string => $this->escapeRedacted($value, $task->workspace);
-        $lines = ['- Display status: '.$escape($log->displayStatus($task->id)->value)];
-        foreach ($events as $event) {
+        $lines = ['- Display status: '.$escape($this->status->handle($task)->value)];
+        foreach ($this->lifecycleEvents->load($task->workspace)->events($task->id) as $event) {
             $lines[] = '- Lifecycle: '.$escape($this->lifecycleLine($event));
         }
 

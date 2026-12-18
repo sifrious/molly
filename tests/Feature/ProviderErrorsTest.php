@@ -35,8 +35,8 @@ function providerCallSites(): array
 {
     return [
         'story' => fn (string $workspace) => app(CreateTaskFromStory::class)->handle('Visitors see a greeting.', $workspace, ['routes/web.php'], 'tests/Feature/GreetingTest.php', 'provider-story'),
-        'start' => fn () => app(GenerateChanges::class)->handle('Return Hello.', ['routes/web.php' => '<?php'], 'tests/Feature/GreetingTest.php'),
-        'review' => fn () => app(ReviewChanges::class)->handle('Return Hello.', ['routes/web.php' => '<?php'], ['routes/web.php' => "<?php\n"]),
+        'start' => fn () => app(GenerateChanges::class)->handle('Return Hello.', ['routes/web.php' => '<?php'], 'tests/Feature/GreetingTest.php', runSettings()),
+        'review' => fn () => app(ReviewChanges::class)->handle('Return Hello.', ['routes/web.php' => '<?php'], ['routes/web.php' => "<?php\n"], runSettings()),
     ];
 }
 

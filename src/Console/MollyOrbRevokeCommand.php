@@ -40,7 +40,8 @@ class MollyOrbRevokeCommand extends Command
             ? 'Orb '.$described['name'].' was already revoked at '.$described['revoked_at'].'.'
             : 'Revoked Orb '.$described['name'].' ('.$described['id'].'). It keeps its ID and history and takes no new task.');
         if ($released !== null) {
-            note('Task '.$released.' was queued on this Orb. It is still pending. Queue it on another Orb with php artisan molly:queue '.$released.' --orb=NAME.');
+            $status = $result['released_task']->status;
+            note('Task '.$released.' was queued on this Orb. It is still '.$status.'. Queue it on another Orb with php artisan molly:queue '.$released.($status === 'pending' ? '' : ' --retry').' --orb=NAME.');
         }
         if ($stopping !== null) {
             note('Task '.$stopping.' is running on this Orb. Molly stops it at the next step and saves the run as stopped.');

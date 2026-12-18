@@ -2,8 +2,7 @@
 
 namespace Sifrious\Molly\Conversations;
 
-use Illuminate\Support\Str;
-use RuntimeException;
+use Generator;
 use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Workspace\Directory;
@@ -22,55 +21,25 @@ final class ConversationStore
         return $this->root().'/'.$id.'.json';
     }
 
-    public function makeId(): string
+    /**
+     * Every saved conversation, in the order of the file names. Each is read when the caller gets to it,
+     * so only what the caller keeps stays in memory. A file that is not a conversation is left out.
+     *
+     * @return Generator<int, Conversation>
+     */
+    public function each(): Generator
     {
-        return (string) Str::uuid();
-    }
-
-    /** @return list<Conversation> */
-    public function all(): array
-    {
-        $dir = $this->root();
-        if (! is_dir($dir)) {
-            return [];
-        }
-
-        $conversations = [];
-        foreach (glob($dir.'/*.json') ?: [] as $file) {
-            $decoded = $this->readFile($file);
-            if ($decoded !== null) {
-                $conversations[] = $decoded;
+        foreach (glob($this->root().'/*.json') ?: [] as $file) {
+            $conversation = $this->readFile($file);
+            if ($conversation !== null) {
+                yield $conversation;
             }
         }
-
-        usort($conversations, fn (Conversation $a, Conversation $b): int => strcmp($b->updatedAt, $a->updatedAt));
-
-        return $conversations;
     }
 
     public function find(string $id): ?Conversation
     {
         return $this->readFile($this->path($id));
-    }
-
-    public function findForRun(string $runId): ?Conversation
-    {
-        foreach ($this->all() as $conversation) {
-            if (in_array($runId, $conversation->runIds, true)) {
-                return $conversation;
-            }
-        }
-
-        return null;
-    }
-
-    /** @return list<Conversation> */
-    public function forTask(string $taskId): array
-    {
-        return array_values(array_filter(
-            $this->all(),
-            fn (Conversation $conversation): bool => in_array($taskId, $conversation->taskIds, true),
-        ));
     }
 
     public function put(Conversation $conversation): Conversation
@@ -80,9 +49,7 @@ final class ConversationStore
 
         $path = $this->path($conversation->id);
         $json = json_encode($this->redactor->value($conversation->toArray()), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if (file_put_contents($path, $json."\n") === false) {
-            throw new RuntimeException('CONVERSATION_STORE: Could not write '.$path);
-        }
+        Directory::replaceFile($path, $json."\n", 'CONVERSATION_STORE', 0644);
 
         return $conversation;
     }

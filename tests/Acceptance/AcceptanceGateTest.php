@@ -188,7 +188,8 @@ const GATE_REMOTE_CLIENT_CASE = ['tests/Feature/WebTasksTest.php', 'it rejects r
  * Give a record the junit files the RC10 M10.3 runs produced, with every skip
  * declared: macOS skips the Landlock and fallback tests, and Linux on PHP 8.3 skips
  * the two-worker and fallback tests. Without macOS, the record holds only the Linux
- * run, as a tests.yml lane does.
+ * run, as a tests.yml lane does. The container tests run on macOS, with an image,
+ * and skip on Linux.
  */
 function gateDeclaredSkips(array $fixture, string $subcase = 'M10.3', bool $macos = true): void
 {
@@ -196,12 +197,14 @@ function gateDeclaredSkips(array $fixture, string $subcase = 'M10.3', bool $maco
         $subcase.'/junit-macos.xml' => $macos ? ['Darwin', '8.4.23', [
             GATE_REMOTE_CLIENT_CASE,
             ...gateDeclaredCases('landlock-linux-only', true),
+            ...gateDeclaredCases('container-image-absent', false),
             ...gateDeclaredCases('laravel-ai-pre-v1-fallback', true),
             ...gateDeclaredCases('sqlite-competing-workers-php84', false),
         ]] : null,
         $subcase.'/linux-8.3/junit.xml' => ['Linux', '8.3.35', [
             GATE_REMOTE_CLIENT_CASE,
             ...gateDeclaredCases('landlock-linux-only', false),
+            ...gateDeclaredCases('container-image-absent', true),
             ...gateDeclaredCases('laravel-ai-pre-v1-fallback', true),
             ...gateDeclaredCases('sqlite-competing-workers-php84', true),
         ]],
@@ -221,7 +224,7 @@ function gateDeclaredSkips(array $fixture, string $subcase = 'M10.3', bool $maco
             $r['test_runs'][] = ['junit' => $path, 'os_family' => $os, 'php' => $php];
         }
         $r['counts'] = $counts;
-        $r['skip_reasons'] = [...($macos ? ['landlock-linux-only'] : []), 'laravel-ai-pre-v1-fallback', 'sqlite-competing-workers-php84'];
+        $r['skip_reasons'] = [...($macos ? ['landlock-linux-only'] : []), 'container-image-absent', 'laravel-ai-pre-v1-fallback', 'sqlite-competing-workers-php84'];
 
         return $r;
     });
@@ -475,7 +478,7 @@ it('accepts a skip whose reason the manifest declared', function () {
         $record = collect(json_decode(file_get_contents($fixture['evidence'].'/index.json'), true)['records'])->firstWhere('subcase', 'M10.3');
 
         expect($result['exit'])->toBe(0, $result['output'])
-            ->and($record['counts'])->toBe(['discovered' => 20, 'passed' => 9, 'failed' => 0, 'skipped' => 11])
+            ->and($record['counts'])->toBe(['discovered' => 44, 'passed' => 21, 'failed' => 0, 'skipped' => 23])
             ->and(gateRejections($result['report']))->toBe([]);
     } finally {
         gateRemoveTree($fixture['root']);
@@ -530,6 +533,39 @@ it('accepts the suite skips the CI lanes of M10.1 and the whole-suite control of
 
 it('rejects the same suite skips under a subcase the keys do not name', function () {
     gateControl(fn (array $f) => gateDeclaredSkips($f, 'M10.2', macos: false), 'M10.2', 'UNDECLARED_SKIP', 'M10');
+});
+
+it('accepts the container tests skipped on Linux, where Landlock is the sandbox', function () {
+    $fixture = gateFixture();
+    try {
+        gateDeclaredSkips($fixture);
+        $linux = file_get_contents($fixture['evidence'].'/M10.3/linux-8.3/junit.xml');
+        $result = gateRun($fixture);
+
+        expect(preg_match_all('#ContainerIsolationTest\.php::[^"]*"><skipped/>#', $linux))->toBe(9)
+            ->and($result['exit'])->toBe(0, $result['output'])
+            ->and(gateRejections($result['report']))->toBe([]);
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+it('rejects a container test skipped on macOS, where the record proves the container', function () {
+    gateControl(function (array $f) {
+        $path = $f['evidence'].'/M10.3/junit-macos.xml';
+        $junit = file_get_contents($path);
+        [$file, $name] = gateDeclaredCases('container-image-absent', false)[0];
+        $case = sprintf('file="%s::%s"/>', $file, htmlspecialchars($name));
+        expect($junit)->toContain($case);
+        file_put_contents($path, str_replace($case, substr($case, 0, -2).'><skipped/></testcase>', $junit));
+        gateEditRecord($f, 'M10.3', function (array $r) {
+            $r['counts']['passed']--;
+            $r['counts']['skipped']++;
+
+            return $r;
+        });
+        gateRehash($f, 'M10.3');
+    }, 'M10.3', 'UNDECLARED_SKIP', 'M10', fn (array $f) => gateDeclaredSkips($f));
 });
 
 it('rejects a PHP 8.3 skip in a run recorded on PHP 8.4', function () {

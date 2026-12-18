@@ -1,0 +1,53 @@
+diff --git a/crates/molly-complexity/src/name_only_log.rs b/crates/molly-complexity/src/name_only_log.rs
+index 1454ee5..c6f7273 100644
+--- a/crates/molly-complexity/src/name_only_log.rs
++++ b/crates/molly-complexity/src/name_only_log.rs
+@@ -21,6 +21,46 @@ pub struct LogAggregate {
+ }
+ 
+ /// Aggregate name-only git log output the way PHP's `NameOnlyLogParser::aggregate` does.
+-pub fn aggregate_name_only_log(_output: &str) -> LogAggregate {
+-    todo!("MME-9510 loop task clever-name-only-log")
++pub fn aggregate_name_only_log(output: &str) -> LogAggregate {
++    let mut commits = 0usize;
++    let mut marker = String::new();
++    let mut per_file: Vec<FileTouches> = Vec::new();
++
++    for raw_line in output.split('\n') {
++        // Remove trailing '\r' if present
++        let line = raw_line.trim_end_matches('\r');
++        if line.is_empty() {
++            continue;
++        }
++
++        if line.starts_with('@') {
++            commits += 1;
++            marker = line[1..].to_string(); // may be empty
++        } else {
++            // Find or create FileTouches for this path
++            let file_entry = per_file
++                .iter_mut()
++                .find(|f| f.path == line)
++                .or_else(|| {
++                    per_file.push(FileTouches {
++                        path: line.to_string(),
++                        touches: 0,
++                        authors: Vec::new(),
++                    });
++                    per_file.last_mut()
++                })
++                .unwrap();
++
++            file_entry.touches += 1;
++            // Add marker to authors if not already present
++            if !file_entry.authors.contains(&marker) {
++                file_entry.authors.push(marker.clone());
++            }
++        }
++    }
++
++    LogAggregate {
++        commits,
++        per_file,
++    }
+ }

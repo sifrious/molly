@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Console;
 
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -11,6 +12,8 @@ use function Laravel\Prompts\warning;
 
 class TaskReport
 {
+    public function __construct(private ReadTaskAttempts $attempts) {}
+
     /**
      * @param  array{display_status: string, linked_pr: array{url: string, number: int|null, merge_sha: string|null}|null, issue_url: string|null}|null  $inspection
      */
@@ -29,7 +32,7 @@ class TaskReport
         if ($task->test_digest) {
             note('Approved test digest: '.$task->test_digest);
         }
-        $lock = is_array($task->source['test_lock'] ?? null) ? $task->source['test_lock'] : [];
+        $lock = $task->testLock();
         if (is_string($lock['after_digest'] ?? null)) {
             note('Locked test digest: '.$lock['after_digest']);
             if (is_string($lock['approved_by'] ?? null)) {
@@ -46,18 +49,11 @@ class TaskReport
             }
         }
         table(['Allowed file'], array_map(fn (string $path): array => [$path], $task->paths));
-        $journal = $task->journal_status ?? [];
-        if (($journal['status'] ?? null) === 'written') {
-            note('Project journal refreshed at '.$journal['checked_at'].'.');
-            note('Journal: '.$journal['journal_path']);
-            note('Glossary: '.$journal['glossary_path']);
-        } elseif (($journal['status'] ?? null) === 'unavailable') {
-            warning('Project journal unavailable. '.$journal['reason']);
-            note('The journal warning does not change the task result.');
-        } else {
-            note('Project journal has not been refreshed for this task.');
+        $journal = $task->projectJournal();
+        if ($journal !== null) {
+            note('Project journal, with the records as they were when molly:journal --project last ran: '.$journal);
         }
-        note('Refresh the project journal with php artisan molly:journal '.$task->reference().' --project.');
+        note('Write the project journal with php artisan molly:journal '.$task->reference().' --project.');
         if ($task->status === 'running' && $task->stop_requested_at !== null) {
             note('Stop requested. Molly will stop at the next execution boundary. An active model request or test process may finish first.');
         }
@@ -73,11 +69,9 @@ class TaskReport
                     warning($problem);
                 }
             }
-            if ($check !== null) {
-                $next = $task->authoringNextStep($check);
+            if ($task->allow_test_edits && $task->runs->isNotEmpty() && $task->status !== 'running') {
+                $next = $this->attempts->authoringNextStep($task, $check ?? []);
                 note('Next: '.$next['reason'].' Run '.$next['command'].'.');
-            } elseif ($task->allow_test_edits && $task->runs->isNotEmpty() && $task->status !== 'running') {
-                note('Review '.$task->test_path.', then lock it with php artisan molly:lock-test '.$task->reference().' --approve.');
             }
             if ($task->runs->isEmpty()) {
                 note('No runs yet. Start this task with php artisan molly:start '.$task->reference().'.');

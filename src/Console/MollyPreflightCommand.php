@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use RuntimeException;
 use Sifrious\Molly\Actions\DecideModelFit;
 use Sifrious\Molly\Actions\InspectHardware;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
 use Throwable;
 
@@ -39,9 +40,10 @@ class MollyPreflightCommand extends Command
         try {
             $snapshot = $this->option('json') ? $run() : spin($run, 'Measuring this host');
         } catch (Throwable $e) {
-            $message = preg_match('/\A[A-Z][A-Z0-9_]+: /', $e->getMessage()) === 1 ? $e->getMessage() : 'PREFLIGHT_FAILED: Molly could not produce a hardware snapshot. '.$e->getMessage();
+            [$code] = CodedMessage::split($e->getMessage());
+            $message = $code !== null ? $e->getMessage() : 'PREFLIGHT_FAILED: Molly could not produce a hardware snapshot. '.$e->getMessage();
 
-            return $this->reportFailure($message, ['error' => strtolower((string) strtok($message, ':')), 'message' => $message]);
+            return $this->reportFailure($message, ['error' => strtolower($code ?? 'PREFLIGHT_FAILED'), 'message' => $message]);
         }
 
         if ($this->option('json')) {

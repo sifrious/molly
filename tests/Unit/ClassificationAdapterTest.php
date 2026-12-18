@@ -8,7 +8,6 @@ use Sifrious\Molly\Classification\DetectLaravelAiClassification;
 use Sifrious\Molly\Classification\FallbackClassificationAdapter;
 use Sifrious\Molly\Classification\LaravelAiClassificationAdapter;
 use Sifrious\Molly\Classification\ResolveClassificationAdapter;
-use Sifrious\Molly\Models\Task;
 
 it('keeps deterministic follow-up authoritative', function () {
     $adapter = new FallbackClassificationAdapter;
@@ -59,31 +58,20 @@ it('uses Laravel AI decide when Jev is enabled but never upgrades a failed run',
         'decision' => new BooleanAnswer($prompt->contains('failed') ? 0.95 : 0.05),
     ]);
 
-    $task = Task::create([
-        'prompt' => 'Return Hello.',
-        'workspace' => sys_get_temp_dir(),
-        'paths' => ['app/Greeting.php'],
-        'test_path' => 'tests/GreetingTest.php',
-    ]);
-    $run = $task->runs()->create([
-        'prompt' => $task->prompt,
-        'workspace' => $task->workspace,
-        'status' => 'failed',
-        'report' => ['verification' => ['status' => 'failed']],
-    ]);
-
     $decision = app(ClassifyRunEvidence::class)->handle([
-        'run_id' => $run->id,
+        'run_id' => 'run-1',
         'verification' => ['status' => 'failed', 'junit' => 'pest.xml'],
-    ], $run);
+    ]);
 
     expect(app(ResolveClassificationAdapter::class)->handle())->toBeInstanceOf(LaravelAiClassificationAdapter::class)
         ->and($decision->adapter)->toBe('laravel-ai.decide')
         ->and($decision->action)->toBe('retry')
-        ->and($decision->deterministicFollowUp)->toBe('keep_failed')
-        ->and($run->fresh()->report['classification']['advisory'])->toBeTrue()
-        ->and($run->fresh()->status)->toBe('failed');
+        ->and($decision->deterministicFollowUp)->toBe('keep_failed');
 
     Classification::assertClassified(fn (ClassificationPrompt $prompt): bool => $prompt->asks('decision') && $prompt->contains('failed')
     );
+});
+
+it('classifies evidence without a run to write to', function () {
+    expect((new ReflectionMethod(ClassifyRunEvidence::class, 'handle'))->getNumberOfParameters())->toBe(1);
 });

@@ -1,8 +1,11 @@
 <?php
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\LocalOllama;
@@ -75,8 +78,8 @@ it('keeps SDK defaults separate and does not mistake SDK fakes for provider meas
         InferenceTrace::observe('generation', 'ollama', 'requested', function (InferenceAttempt $attempt) {
             $attempt->dispatch();
             $attempt->sdk((object) [
-                'usage' => new \Laravel\Ai\Responses\Data\TextUsage(23, 0),
-                'meta' => new \Laravel\Ai\Responses\Data\Meta('ollama', 'synthetic'),
+                'usage' => new TextUsage(23, 0),
+                'meta' => new Meta('ollama', 'synthetic'),
             ]);
         });
     });
@@ -95,7 +98,7 @@ it('keeps failed and blocked calls distinct and restores the scope after excepti
             $attempt->dispatch();
             Http::post('http://localhost:11434/api/chat');
         });
-    }))->toThrow(\Illuminate\Http\Client\ConnectionException::class);
+    }))->toThrow(ConnectionException::class);
     $report = InferenceTrace::report($this->directory);
     expect($report['known_input_tokens'])->toBeNull()
         ->and($report['stages'][0]['calls'][0]['status'])->toBe('failed');
@@ -139,7 +142,7 @@ it('preserves but does not aggregate overlapping Amp events', function () {
         json_encode(['type' => 'assistant', 'message' => ['model' => 'test-model', 'usage' => ['input_tokens' => 10, 'output_tokens' => 2], 'content' => []]]),
         json_encode(['type' => 'result', 'subtype' => 'success', 'is_error' => false, 'usage' => ['input_tokens' => 10, 'output_tokens' => 2], 'result' => '{"summary":"ok"}']),
     ]))]);
-    InferenceTrace::within($this->directory, 'generation', fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'));
+    InferenceTrace::within($this->directory, 'generation', fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()));
     $report = InferenceTrace::report($this->directory);
     expect($report['known_input_tokens'])->toBeNull()
         ->and($report['unknown_calls'])->toBe(1)
@@ -162,7 +165,7 @@ it('retains real SDK structured answer counters and per-call local model facts u
         'localhost:11434/api/tags' => Http::response(['models' => [['name' => 'test:tag', 'digest' => $digest, 'size' => 42]]]),
         'localhost:11434/api/ps' => Http::response(['models' => [['name' => 'test:tag', 'digest' => $digest, 'size' => 42, 'size_vram' => 12]]]),
     ]);
-    $answer = InferenceTrace::within($this->directory, 'readiness', fn () => app(LocalOllama::class)->prompt(new ReadinessCheck, '2 + 2'));
+    $answer = InferenceTrace::within($this->directory, 'readiness', fn () => app(LocalOllama::class)->prompt(new ReadinessCheck, '2 + 2', runSettings()));
     $report = InferenceTrace::report($this->directory);
     $call = $report['stages'][0]['calls'][0];
 

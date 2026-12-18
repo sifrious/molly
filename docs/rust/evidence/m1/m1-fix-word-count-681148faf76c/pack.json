@@ -1,0 +1,20 @@
+{
+  "strategy": "lexical",
+  "items": [
+    {
+      "path": "src/lib.rs",
+      "reason": "authorized file: the only file the patch may change",
+      "revision": "32f9e6a5beb3422c4f62acdf6427a7812bfb5fea",
+      "sha256": "1ab10fb5ee59792b6ebfe98aaa40a6cc4d7ef0b410f8926b0cd30d92f59ef4d3",
+      "bytes": 534
+    },
+    {
+      "path": "tests/words.rs",
+      "reason": "protected test that references `word_count`",
+      "revision": "32f9e6a5beb3422c4f62acdf6427a7812bfb5fea",
+      "sha256": "96bf001036dab82786ffde41b2b6238c6554b3eecc6963663e977a21e56ec382",
+      "bytes": 503
+    }
+  ],
+  "dropped": []
+}

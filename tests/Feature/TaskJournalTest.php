@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
@@ -140,6 +141,16 @@ it('exports recorded pull request, merge SHA, and lifecycle events without copyi
         ->not->toContain($this->journalWorkspace);
 });
 
+it('shows the display status of a task without saved events, and the lines of the file without believing them', function (): void {
+    $task = journalTask(['status' => 'completed']);
+    $exporter = app(ExportTaskJournal::class);
+    expect(strip_tags(Str::markdown(File::get($exporter->handle($task->id)['path']))))->toContain('Display status: awaiting_approval')->not->toContain('Lifecycle:');
+
+    $line = LifecycleEvent::make(LifecycleEventType::ApprovalResolved, (string) Str::uuid(), new DateTimeImmutable, $task->id);
+    File::put($this->journalWorkspace.'/.molly/lifecycle.jsonl', $line->toJson()."\n");
+    expect(strip_tags(Str::markdown(File::get($exporter->handle($task->id)['path']))))->toContain('Display status: awaiting_approval', 'Lifecycle: approval_resolved');
+});
+
 it('exports a pending task through JSON without creating an attempt', function (): void {
     $task = journalTask();
 
@@ -172,8 +183,7 @@ it('writes the task journal and refreshes the project journal and glossary with 
         ->and(File::get($journal))->toContain('# Task journal', 'No attempts recorded.')
         ->and(fileperms($journal) & 0777)->toBe(0600)
         ->and(fileperms(dirname($journal)) & 0777)->toBe(0700)
-        ->and(File::get($result['journal_path']))->toContain('# Project journal')
-        ->and($task->fresh()->journal_status['status'])->toBe('written');
+        ->and(File::get($result['journal_path']))->toContain('# Project journal');
 
     File::delete($journal);
     $this->artisan('molly:journal', ['task' => $task->id, '--project' => true])
@@ -322,6 +332,17 @@ it('rebuilds a project chronology without duplicating entries or including anoth
     expect($renamed)->toContain('renamed-task', $firstRun->id)
         ->not->toContain('health-check')
         ->and($firstRun->fresh()->task_id)->toBe($firstTask->id);
+});
+
+it('reports the reason when the project journal cannot be written', function (): void {
+    $this->freezeTime();
+    File::makeDirectory($this->journalWorkspace.'/.molly/JOURNAL.md', 0700, true);
+
+    expect(app(ExportTaskJournal::class)->writeProject($this->journalWorkspace))->toBe([
+        'status' => 'unavailable',
+        'reason' => 'JOURNAL_PATH_INVALID: The journal destination must be a regular file without links.',
+        'checked_at' => now()->toIso8601String(),
+    ]);
 });
 
 it('writes an empty project journal without creating database records', function (): void {

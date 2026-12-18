@@ -26,7 +26,7 @@ review        passed  local   ollama / gpt-oss:20b
 
 The same value is saved in the run report as `branches[].execution_target`, so `molly:show RUN_ID --json` shows it too, and the web run page lists it under "Execution branch details". With `molly.parallel_checks` set to `false`, Pest and the review run one after the other inside the Artisan process and record no branches. The report then says `Execution mode: serial` and `No branch results recorded.`, and has no `Target` column. The checks still run on the local machine.
 
-Local execution uses the sandbox the host provides. On Linux with Landlock and user namespaces the writer and Pest run isolated; on macOS they need the override described in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
+Local execution uses the sandbox the host provides. On Linux with Landlock and user namespaces the writer and Pest run isolated; on macOS they need a Linux container or the override, both described in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
 
 Claims of the same task are coordinated through a lease in the application database. Two workers racing for the same task produce one claim; the other sees `WORKSPACE_BUSY`. An expired lease is recovered into a failed, retryable task without any coordinator. A queued start or retry is delivered once per task attempt, so a duplicate job cannot succeed twice.
 
@@ -71,7 +71,7 @@ php artisan molly:start ready --orb=big
 php artisan molly:retry ready --orb-runtime=ollama
 ```
 
-`molly:queue` sends the start, or the retry with `--retry`, to the Orb's own queue, `molly-orb-ORB_ID`, and returns. While a start or retry of the task is still queued or running, `molly:queue` adds no second job and reports `already_queued` instead of `queued`; the Orb that holds the queued job keeps it, and an Orb this call reserved for nothing is freed. `molly:start` and `molly:retry` run the attempt in your terminal. MCP `molly_task` takes the same choice for `start` and `retry` as `orb`, `orb_runtime`, and `orb_model`.
+`molly:queue` sends the start, or the retry with `--retry`, to the Orb's own queue, `molly-orb-ORB_ID`, and returns. While a start or retry of the task is still queued or running, `molly:queue` adds no second job and reports `already_queued` instead of `queued`; the Orb that holds the queued job keeps it, and an Orb this call reserved for nothing is freed. A call that cannot add its job also leaves a place the task had before. `molly:start` and `molly:retry` run the attempt in your terminal. MCP `molly_task` takes the same choice for `start` and `retry` as `orb`, `orb_runtime`, and `orb_model`.
 
 With `--orb-runtime` or `--orb-model`, Molly goes through the active Orbs that match, in order of name and then ID, and takes the first one that passes every check below. The same records always give the same choice. When none passes, the error is `ORB_UNAVAILABLE` and lists each Orb's refusal.
 
@@ -83,7 +83,7 @@ Molly checks the placement when it queues the task, and again when the attempt s
 | --- | --- |
 | `ORB_NOT_FOUND` | No registered Orb has that name or ID. `molly:start` and `molly:retry` check the name before Git and the sandbox. |
 | `ORB_REVOKED` | The Orb was revoked. |
-| `ORB_BUSY` | The Orb holds another task. |
+| `ORB_BUSY` | The Orb holds another task, or the task lost its place before the attempt began, for example to `molly:stop`. |
 | `ORB_CAPABILITY_MISMATCH` | The Orb does not have the required runtime or model. |
 | `ORB_WORKTREE_ROOT_INVALID` | The approved root is missing or now resolves to another path. |
 | `ORB_WORKTREE_INVALID` | The task's worktree is missing or now resolves to another path, for example through a symbolic link. |
@@ -96,13 +96,24 @@ Molly checks the placement when it queues the task, and again when the attempt s
 | `ORB_PROMPT_CHANGED` | The task's prompt changed after placement. Molly launches only the prompt it placed. |
 | `ORB_TASK_REQUIRED` | The request did not name a saved task. |
 
-A refused start leaves the task as it was, frees the Orb it placed or named, and appends a `start_refused` event with the code to the task's `.molly/lifecycle.jsonl`.
+A refused start leaves the task as it was, frees the Orb it placed or named, and appends a `start_refused` event with the code to the task's `.molly/lifecycle.jsonl`. A start that fails with `WORKSPACE_BUSY` because another process holds the task leaves the Orb as it is. That process may be starting the attempt the Orb is reserved for.
 
 ### One task per Orb
 
-Placing a task reserves the Orb for it. The reservation is taken with one conditional database update, and again inside the claim transaction, so two tasks cannot both hold one Orb. The workspace lock in each worktree's `.molly/` directory still refuses a second run in the same worktree with `WORKSPACE_BUSY`.
+Placing a task reserves the Orb for the task's next attempt. One conditional database update takes the reservation, so two tasks cannot both hold one Orb. The claim that begins the attempt checks in its own transaction that the reservation is still there. The workspace lock in each worktree's `.molly/` directory still refuses a second run in the same worktree with `WORKSPACE_BUSY`.
 
-The Orb is free again when the attempt ends, when a queued task is stopped with `molly:stop`, when recovery settles a task a killed worker left running, and when a queued task's Orb is revoked. A failed or stopped task holds an Orb only while a retry is queued on it.
+The Orb is free again when that attempt ends, also when recovery settles a task a killed worker left running. Molly works this out from the task, so an attempt does not have to free its Orb. A failed or stopped task holds an Orb only while a retry is queued on it.
+
+An attempt that has not begun gives its Orb back when you stop the queued start or retry with `molly:stop`, when you revoke the Orb, when the start is refused, and when `molly:queue` could not add the job.
+
+A reservation does not expire, because a task may wait for its Orb's worker longer than any fixed time. An Orb can stay reserved with nothing left to run in two cases. Run `molly:stop TASK` or `molly:orb-revoke ORB` to free it, or start the task again.
+
+- The queue lost the job.
+- A process took the task lock and ended before it claimed the task. It died, or it was a start without an Orb that was refused, and the job for the Orb failed with `WORKSPACE_BUSY` in the meantime.
+
+On PostgreSQL or MySQL, stopping a queued task and revoking its Orb at the same moment can make the database cancel one of the two commands, with an error that names a deadlock. That command changed nothing, and you can run it again. Molly's tests run on SQLite. Processes that place, claim, stop, and revoke on one Orb at the same moment were also run on PostgreSQL 16, and not on MySQL.
+
+`molly:stop` does not take the job out of the queue. When a worker reads a start after the stop, it fails with `TASK_NOT_PENDING`. A retry places its task on the Orb again and runs, or fails with `ORB_BUSY` when another task holds the Orb.
 
 ### When an Orb run does not finish
 
@@ -112,13 +123,13 @@ Orb runs use the same lease, claim, recovery, and duplicate-delivery rules as lo
 | --- | --- |
 | The worker is killed, or the host restarts | The next `molly:worker start` or `restart`, `molly:retry`, or an expired lease settles the task as `failed` and retryable. The run gets `RUN_ABANDONED` and a `recovery` entry, and the Orb is free. |
 | A step times out | A model request past `molly.timeout` or a Pest run past `molly.test_timeout` fails the run, as it does locally. The Orb is free. |
-| `molly:stop TASK` | A queued task becomes `stopped` and frees the Orb. A running task stops at its next step and is saved as `stopped`. |
-| The same start is delivered twice | One job runs the attempt. The other fails with `WORKSPACE_BUSY` or `TASK_NOT_PENDING` and writes nothing. |
-| `molly:orb-revoke ORB` | The Orb takes no new task. A task queued on it stays `pending` and loses its place. A running task stops at its next step, with a `stop_reason` that starts with `ORB_REVOKED`. |
+| `molly:stop TASK` | A task whose start is queued becomes `stopped`. A task whose retry is queued stays `failed` or `stopped`. Both free the Orb. A running task stops at its next step and is saved as `stopped`. |
+| The same start is delivered twice | One job runs the attempt. The other fails with `WORKSPACE_BUSY` or `TASK_NOT_PENDING`, writes nothing, and leaves the Orb to the first. |
+| `molly:orb-revoke ORB` | The Orb takes no new task. A task whose start or retry is queued on it keeps its status and loses its place, so you can queue it on another Orb. A running task stops at its next step, with a `stop_reason` that starts with `ORB_REVOKED`. |
 
 ### What each attempt records
 
-A run on an Orb saves `report.execution_target`, which `molly:show RUN_ID --json` prints. It holds the target snapshot (`kind` `orb`, `target_id`, `capabilities`, `provider` `local_orb`, and `selection_reason`), the Orb (`id`, `name`, `device`, `runtime`, `model`, `health`, and `runtime_identity` with the Ollama version and model digest), the `repository`, the canonical `worktree` and `worktree_root`, `prompt_sha256`, `placed_at`, `starting_revision`, `started_at`, `finished_at`, and `result`. `diff` names a patch saved beside the run's evidence under `storage/molly/RUN_ID/worktree.patch`, with its size and SHA-256 digest. The patch compares the starting revision with the worktree for the task's files.
+A run on an Orb saves `report.execution_target`, which `molly:show RUN_ID --json` prints. It holds the target snapshot (`kind` `orb`, `target_id`, `capabilities`, `provider` `local_orb`, and `selection_reason`), the Orb (`id`, `name`, `device`, `runtime`, `model`, `health`, and `runtime_identity` with the Ollama version and model digest), the `repository`, the canonical `worktree` and `worktree_root`, `prompt_sha256`, `placed_at`, `starting_revision`, `started_at`, `finished_at`, and `result`. `finished_at` is the moment the run first ended, the same as [`timing.finished_at`](inspection.md#when-a-run-ended) in `molly:inspect --run`, and `result` is how it ended last. `diff` names a patch saved beside the run's evidence under `storage/molly/RUN_ID/worktree.patch`, with its size and SHA-256 digest. The patch compares the starting revision with the worktree for the task's files.
 
 The run's `model`, `model_identity`, and `effective_config` name the Orb's model, and each parallel check lists the Orb's ID as its `execution_target`. Each verification receipt saves the same `execution_target` in its `context`, and the receipt's evidence digest covers it. In `.molly/lifecycle.jsonl`, `dispatch_requested` names the Orb, runtime, model, worktree, and starting revision, and the event that ends the attempt names the Orb, the result, and the diff digest.
 
@@ -135,7 +146,7 @@ ollama pull gpt-oss:120b-code
 ollama pull gpt-oss:20b
 ```
 
-Queued starts need a queue with a reservation time above 3600 seconds. This tutorial runs two workers at once, so on a SQLite queue it needs PHP 8.4 or later and `transaction_mode` set to `IMMEDIATE`. On PHP 8.3 the second `molly:worker start` fails with `WORKER_CONCURRENCY_UNSUPPORTED`; use a MySQL or PostgreSQL queue database there. [Queue requirements](web-interface.md#queue-requirements) has the settings. On macOS, the writer and Pest also need the override in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
+Queued starts need a queue with a reservation time above 3600 seconds. This tutorial runs two workers at once, so on a SQLite queue it needs PHP 8.4 or later and `transaction_mode` set to `IMMEDIATE`. On PHP 8.3 the second `molly:worker start` fails with `WORKER_CONCURRENCY_UNSUPPORTED`; use a MySQL or PostgreSQL queue database there. [Queue requirements](web-interface.md#queue-requirements) has the settings. On macOS, the writer and Pest also need a Linux container or the override in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
 
 ### Give each task a worktree
 

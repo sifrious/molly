@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Report available dependency updates for this checkout (MME-9632, first slice).
+
+    bin/molly-dependency-report               run the report now
+    bin/molly-dependency-report --print-plist print a launchd agent that runs it weekly
+
+It runs `composer outdated --locked --direct` and `cargo update --dry-run --verbose`,
+groups the results, and writes a Markdown and a JSON report. It changes no branch, no
+lockfile and no file in the repository. It pushes nothing and opens no pull request.
+Nothing here is Renovate, Dependabot or a GitHub Action.
+
+Where it writes: $MOLLY_DEPS_REPORT_DIR, else ~/.local/share/molly/dependency-reports.
+
+It skips, and records that it skipped, when the disk or the machine is busy:
+    MOLLY_DEPS_MIN_FREE_GB   free disk needed, default 20
+    MOLLY_DEPS_MAX_LOAD      one-minute load average allowed, default 8
+A skip exits 75. A missing composer or cargo fails with exit 1; it never reports
+"no updates" for a tool that did not run.
+
+Test input, instead of running the tools:
+    --composer-json FILE   output of composer outdated --format=json
+    --cargo-output FILE    output of cargo update --dry-run --verbose
+"""
+import argparse
+import datetime
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# First match wins. A sifrious/* package is never moved by a general group: it is reported
+# under its own group, and a pinned one (dev-* branch or commit reference) is marked.
+COMPOSER_GROUPS = [
+    ('sifrious packages', re.compile(r'^sifrious/')),
+    ('Laravel framework', re.compile(r'^(laravel/(framework|ai|prompts)|illuminate/)')),
+    ('dev tools', re.compile(r'^(pestphp/|phpunit/|laravel/pint|mockery/|orchestra/|friendsofphp/|larastan/|nunomaduro/)')),
+]
+DEFAULT_COMPOSER_GROUP = 'other Composer packages'
+CARGO_GROUP = 'Rust crates'
+
+CARGO_LINE = re.compile(r'^\s*(?P<verb>Updating|Adding|Removing|Unchanged|Downgrading)\s+(?P<name>[A-Za-z0-9_.\-]+)\s+(?P<rest>.*)$')
+UPDATING = re.compile(r'^v?(?P<old>\S+)\s+->\s+v?(?P<new>\S+)')
+UNCHANGED = re.compile(r'^v?(?P<old>\S+)\s+\(available:\s+v?(?P<new>[^,)]+)(?:,\s*(?P<note>[^)]*))?\)')
+
+
+def composer_group(name):
+    for group, pattern in COMPOSER_GROUPS:
+        if pattern.search(name):
+            return group
+    return DEFAULT_COMPOSER_GROUP
+
+
+def is_pinned(version):
+    """dev-main, dev-<branch>, or a commit reference such as dev-main#abc123."""
+    return version.startswith('dev-') or '#' in version or bool(re.fullmatch(r'[0-9a-f]{7,40}', version))
+
+
+def parse_composer(text):
+    data = json.loads(text)
+    rows = []
+    for package in data.get('locked', data.get('installed', [])):
+        latest = package.get('latest')
+        if not latest or package.get('latest-status') == 'up-to-date':
+            continue
+        name = package['name']
+        rows.append({
+            'ecosystem': 'composer',
+            'name': name,
+            'from': package.get('version', ''),
+            'to': latest,
+            'status': package.get('latest-status', ''),
+            'group': composer_group(name),
+            'pinned': name.startswith('sifrious/') and is_pinned(package.get('version', '')),
+            'note': 'abandoned' if package.get('abandoned') else '',
+        })
+    return rows
+
+
+def parse_cargo(text):
+    rows = []
+    for line in text.splitlines():
+        match = CARGO_LINE.match(line)
+        if not match:
+            continue
+        verb, name, rest = match.group('verb'), match.group('name'), match.group('rest')
+        if verb in ('Updating', 'Downgrading'):
+            found = UPDATING.match(rest)
+            if found:
+                rows.append({'ecosystem': 'cargo', 'name': name, 'from': found['old'], 'to': found['new'], 'status': 'lockfile update', 'group': CARGO_GROUP, 'pinned': False, 'note': ''})
+        elif verb == 'Unchanged':
+            found = UNCHANGED.match(rest)
+            if found:
+                rows.append({'ecosystem': 'cargo', 'name': name, 'from': found['old'], 'to': found['new'], 'status': 'needs Cargo.toml change', 'group': CARGO_GROUP, 'pinned': False, 'note': found['note'] or ''})
+    return rows
+
+
+def run_tool(command, accept):
+    if shutil.which(command[0]) is None:
+        print(f'molly-dependency-report: {command[0]} is not on PATH. Put it on PATH, then run again. No report was written.', file=sys.stderr)
+        sys.exit(1)
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'COMPOSER_NO_INTERACTION': '1', 'NO_COLOR': '1'})
+    if result.returncode not in accept:
+        print(f"molly-dependency-report: {' '.join(command)} exited {result.returncode}:\n{result.stderr.strip()}", file=sys.stderr)
+        sys.exit(1)
+    return result.stdout if command[0] == 'composer' else result.stdout + result.stderr
+
+
+def report_dir():
+    return Path(os.environ.get('MOLLY_DEPS_REPORT_DIR') or Path.home() / '.local/share/molly/dependency-reports').expanduser()
+
+
+def busy_reason():
+    free_gb = shutil.disk_usage(ROOT).free / 1e9
+    need = float(os.environ.get('MOLLY_DEPS_MIN_FREE_GB', '20'))
+    if free_gb < need:
+        return f'only {free_gb:.0f} GB of disk is free; {need:.0f} GB are needed (MOLLY_DEPS_MIN_FREE_GB)'
+    load = os.getloadavg()[0]
+    most = float(os.environ.get('MOLLY_DEPS_MAX_LOAD', '8'))
+    if load > most:
+        return f'the one-minute load average is {load:.1f}; the limit is {most:g} (MOLLY_DEPS_MAX_LOAD)'
+    return None
+
+
+def markdown(rows, stamp, head):
+    lines = [f'# Molly dependency report, {stamp}', '', f'Checkout `{ROOT}` at `{head}`. Report only: no branch, lockfile or pull request was changed.', '']
+    if not rows:
+        lines.append('No updates available from composer outdated --direct or cargo update --dry-run.')
+        return '\n'.join(lines) + '\n'
+    for group in sorted({r['group'] for r in rows}):
+        lines += [f'## {group}', '', '| Package | From | To | Kind | Note |', '| --- | --- | --- | --- | --- |']
+        for row in sorted((r for r in rows if r['group'] == group), key=lambda r: (r['ecosystem'], r['name'])):
+            note = ', '.join(filter(None, ['pinned: not moved without an explicit group rule' if row['pinned'] else '', row['note']]))
+            lines.append(f"| {row['name']} | {row['from']} | {row['to']} | {row['status']} | {note} |")
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def write_reports(rows, status, stamp, head, reason=''):
+    directory = report_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    base = directory / f"molly-{datetime.datetime.now().strftime('%Y-%m-%d-%H%M%S')}"
+    payload = {'generated': stamp, 'head': head, 'status': status, 'reason': reason, 'updates': rows}
+    base.with_suffix('.json').write_text(json.dumps(payload, indent=2) + '\n')
+    text = f'# Molly dependency report, {stamp}\n\nSkipped: {reason}.\n' if status == 'skipped' else markdown(rows, stamp, head)
+    base.with_suffix('.md').write_text(text)
+    return base.with_suffix('.md'), text
+
+
+def print_plist():
+    path = ':'.join([str(Path.home() / 'Library/Application Support/Herd/bin'), '/opt/homebrew/opt/rustup/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])
+    plist = {
+        'Label': 'local.molly.dependency-report',
+        'ProgramArguments': [str(ROOT / 'bin/molly-dependency-report')],
+        'WorkingDirectory': str(ROOT),
+        'EnvironmentVariables': {'PATH': path},
+        'StartCalendarInterval': {'Weekday': 1, 'Hour': 3, 'Minute': 30},
+        'StandardOutPath': str(Path.home() / '.local/share/molly/dependency-reports/launchd.log'),
+        'StandardErrorPath': str(Path.home() / '.local/share/molly/dependency-reports/launchd.log'),
+        'ProcessType': 'Background',
+        'LowPriorityIO': True,
+        'Nice': 10,
+    }
+    sys.stdout.buffer.write(plistlib.dumps(plist))
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--print-plist', action='store_true')
+    parser.add_argument('--composer-json')
+    parser.add_argument('--cargo-output')
+    args = parser.parse_args()
+    if args.print_plist:
+        return print_plist()
+
+    stamp = datetime.datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')
+    try:
+        head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip() or 'unknown'
+    except FileNotFoundError:
+        head = 'unknown'
+
+    reason = None if (args.composer_json or args.cargo_output) else busy_reason()
+    if reason:
+        path, text = write_reports([], 'skipped', stamp, head, reason)
+        print(text, end='')
+        print(f'molly-dependency-report: skipped. Recorded in {path}', file=sys.stderr)
+        return 75
+
+    composer_text = Path(args.composer_json).read_text() if args.composer_json else run_tool(['composer', 'outdated', '--locked', '--direct', '--format=json'], accept=(0,))
+    cargo_text = Path(args.cargo_output).read_text() if args.cargo_output else run_tool(['cargo', 'update', '--dry-run', '--verbose'], accept=(0,))
+    rows = parse_composer(composer_text) + parse_cargo(cargo_text)
+    path, text = write_reports(rows, 'ok', stamp, head)
+    print(text, end='')
+    print(f'molly-dependency-report: {len(rows)} update(s) available. Written to {path}', file=sys.stderr)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

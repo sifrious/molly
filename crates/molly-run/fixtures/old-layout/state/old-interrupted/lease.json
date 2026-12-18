@@ -1,0 +1,14 @@
+{
+  "lease_id": "lease:old-interrupted:2",
+  "token": "0000000000000000000000000000000000000000000000000000000000000000",
+  "holder": {
+    "pid": 9984,
+    "node": "local"
+  },
+  "epoch": 2,
+  "acquired_at_ms": 1797061976906,
+  "renewed_at_ms": 1797061976906,
+  "ttl_ms": 30000,
+  "released": true,
+  "released_at_ms": 1797061977922
+}

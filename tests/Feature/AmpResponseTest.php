@@ -41,7 +41,7 @@ it('uses isolated tool-free Amp settings and validates the returned proposal', f
 
         return Process::result(output: ampSuccess(['summary' => 'Fix greeting.', 'files' => [['path' => 'app/Hello.php', 'content' => '<?php']]]));
     });
-    $result = app(GenerateChanges::class)->handle('Fix greeting.', ['app/Hello.php' => null], 'tests/Hello.php', ['failure' => 'wrong greeting']);
+    $result = app(GenerateChanges::class)->handle('Fix greeting.', ['app/Hello.php' => null], 'tests/Hello.php', runSettings(), ['failure' => 'wrong greeting']);
     expect($result['files'][0]['path'])->toBe('app/Hello.php')->and(is_dir($directory))->toBeFalse();
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
     Http::assertNothingSent();
@@ -49,7 +49,7 @@ it('uses isolated tool-free Amp settings and validates the returned proposal', f
 
 it('rejects Amp terminal failures disconnects tool calls and invalid JSON', function (string $output, string $error) {
     Process::fake(fn () => Process::result(output: $output));
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toThrow(RuntimeException::class, $error);
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toThrow(RuntimeException::class, $error);
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 })->with([
     'no result' => [ampEvents([['type' => 'system', 'subtype' => 'init', 'tools' => []]]), 'AMP_INCOMPLETE'],
@@ -70,7 +70,7 @@ it('requires a successful process exit and removes temporary settings on failure
 
         return Process::result(output: ampSuccess(['ok' => true]), exitCode: 1);
     });
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toThrow(RuntimeException::class, 'AMP_FAILED');
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toThrow(RuntimeException::class, 'AMP_FAILED');
     expect(is_dir($directory))->toBeFalse();
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
@@ -81,21 +81,21 @@ it('uses assistant JSON only after an explicit successful terminal result', func
         ['type' => 'assistant', 'message' => ['content' => [['type' => 'text', 'text' => '{"summary":"Review"}']]]],
         ['type' => 'result', 'subtype' => 'success', 'is_error' => false],
     ])));
-    expect(app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toBe(['summary' => 'Review']);
+    expect(app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toBe(['summary' => 'Review']);
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 
 it('keeps generation path validation after Amp succeeds', function () {
     config(['molly.agent' => 'amp']);
     Process::fake(fn () => Process::result(output: ampSuccess(['summary' => 'Escape.', 'files' => [['path' => '../outside.php', 'content' => '<?php']]])));
-    expect(fn () => app(GenerateChanges::class)->handle('Fix.', ['tests/Hello.php' => null], 'tests/Hello.php'))->toThrow(RuntimeException::class, 'GENERATION_INVALID');
+    expect(fn () => app(GenerateChanges::class)->handle('Fix.', ['tests/Hello.php' => null], 'tests/Hello.php', runSettings()))->toThrow(RuntimeException::class, 'GENERATION_INVALID');
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 
 it('keeps all seven review checks required after Amp succeeds', function () {
     config(['molly.agent' => 'amp']);
     Process::fake(fn () => Process::result(output: ampSuccess(['checks' => [], 'findings' => []])));
-    expect(fn () => app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php']))->toThrow(RuntimeException::class, 'REVIEW_INVALID');
+    expect(fn () => app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php'], runSettings()))->toThrow(RuntimeException::class, 'REVIEW_INVALID');
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
 
@@ -115,7 +115,7 @@ it('reports process exceptions without leaking output and cleans up settings', f
         $directory = $process->path;
         throw new RuntimeException('sensitive provider detail');
     });
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))
         ->toThrow(RuntimeException::class, 'AMP_FAILED: Amp could not return a complete response before the deadline.');
     expect(is_dir($directory))->toBeFalse();
 });
@@ -123,7 +123,7 @@ it('reports process exceptions without leaking output and cleans up settings', f
 it('rejects an unbounded Amp timeout before starting a process', function (mixed $timeout) {
     config(['molly.timeout' => $timeout]);
     Process::fake();
-    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}'))->toThrow(RuntimeException::class, 'AMP_TIMEOUT_INVALID');
+    expect(fn () => app(AmpResponse::class)->prompt(new ChangeWriter, '{}', runSettings()))->toThrow(RuntimeException::class, 'AMP_TIMEOUT_INVALID');
     Process::assertNothingRan();
 })->with([0, -1, 3601, '180']);
 
@@ -131,7 +131,7 @@ it('accepts complete review evidence from Amp through the existing validator', f
     config(['molly.agent' => 'amp']);
     $checks = array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding in the supplied function.']);
     Process::fake(fn () => Process::result(output: ampSuccess(['checks' => $checks, 'findings' => []])));
-    $review = app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php']);
+    $review = app(ReviewChanges::class)->handle('Review.', [], ['app/Hello.php' => '<?php'], runSettings());
     expect($review)->toBe(['checks' => $checks, 'findings' => []]);
     Process::assertRan(fn (PendingProcess $process) => $process->command[0] === 'amp');
 });
@@ -146,7 +146,7 @@ it('records Amp provenance without claiming an Ollama model on a blocked run', f
         File::put($directory.'/app/Hello.php', '<?php');
         writeProtectedTest($directory, 'tests/Hello.php');
         commitGitWorkspace($directory);
-        $run = app(RunTask::class)->handle('Return Hello.', $directory, ['app/Hello.php'], 'tests/Hello.php');
+        $run = app(RunTask::class)->handle('Return Hello.', $directory, ['app/Hello.php'], 'tests/Hello.php', runSettings());
         expect($run->status)->toBe('failed')->and($run->report['provider'])->toBe('amp')
             ->and($run->report['model'])->toBeNull()->and($run->report['error'])->toStartWith('AMP_FAILED:')
             ->and($run->report['complexity_before']['status'])->toBe('unavailable');

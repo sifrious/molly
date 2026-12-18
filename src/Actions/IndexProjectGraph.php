@@ -45,8 +45,8 @@ class IndexProjectGraph
                 'writable' => (bool) $task->allow_test_edits,
             ]);
             $this->edge($edges, 'verified_by', $taskNode, $testNode, $source, $this->targetMetadata($root, $task->test_path));
-            $lock = $task->source['test_lock'] ?? null;
-            if (is_array($lock) && is_string($lock['after_digest'] ?? null)) {
+            $lock = $task->testLock();
+            if (is_string($lock['after_digest'] ?? null)) {
                 $lockNode = $this->node($nodes, 'approval', $task->id.':test_lock', 'Locked Pest test', $source, [
                     'after_digest' => $lock['after_digest'],
                     'before_digest' => $lock['before_digest'] ?? null,

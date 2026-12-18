@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Sifrious\Molly\Complexity\Support;
 
+use Sifrious\Molly\Native\RustCore;
+use Sifrious\Molly\Native\RustCoreUnavailable;
+
 /**
  * Classifies lines as blank, comment, or code with a per-line state
  * machine. a heuristic, deliberately NOT a parser (the package's evidence
@@ -16,6 +19,8 @@ namespace Sifrious\Molly\Complexity\Support;
  */
 final class LineClassifier
 {
+    public function __construct(private readonly ?RustCore $core = null) {}
+
     /**
      * @var array<string, array{line: list<string>, blocks: list<array{string, string}>}>
      */
@@ -35,6 +40,37 @@ final class LineClassifier
      * @return array{code: int, comment: int, blank: int}
      */
     public function count(string $contents, string $profile): array
+    {
+        return $this->countWithEngine($contents, $profile)['counts'];
+    }
+
+    /**
+     * Count lines and say which implementation counted. The optional Rust core (MOLLY_RUST_CORE)
+     * answers when it is on and healthy. When it is on but cannot answer, PHP counts and
+     * `fallback` holds the reason. When it is off, `fallback` is null.
+     *
+     * @return array{counts: array{code: int, comment: int, blank: int}, engine: 'php'|'rust', fallback: array{reason: string, message: string}|null}
+     */
+    public function countWithEngine(string $contents, string $profile): array
+    {
+        if ($this->core === null || ! $this->core->enabled()) {
+            return ['counts' => $this->countInPhp($contents, $profile), 'engine' => 'php', 'fallback' => null];
+        }
+
+        try {
+            $output = $this->core->call('clever.line-count', ['profile' => $profile, 'contents_base64' => base64_encode($contents)]);
+
+            // The result schema already guarantees three whole numbers of at least 0.
+            return ['counts' => ['code' => $output['code'], 'comment' => $output['comment'], 'blank' => $output['blank']], 'engine' => 'rust', 'fallback' => null];
+        } catch (RustCoreUnavailable $unavailable) {
+            return ['counts' => $this->countInPhp($contents, $profile), 'engine' => 'php', 'fallback' => ['reason' => $unavailable->reason, 'message' => $unavailable->getMessage()]];
+        }
+    }
+
+    /**
+     * @return array{code: int, comment: int, blank: int}
+     */
+    private function countInPhp(string $contents, string $profile): array
     {
         $rules = self::PROFILES[$profile] ?? ['line' => [], 'blocks' => []];
 

@@ -24,13 +24,34 @@ beforeEach(function () {
 it('shares deterministic fallback advice across CLI MCP and the native web form', function () {
     expect(Artisan::call('molly:advice', ['task' => 'health', '--json' => true]))->toBe(0);
     $expected = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+    // Each advice call writes its own inference record, so its id and file differ between calls,
+    // and the measured durations and the recorded times differ from one call to the next.
+    $withoutRecordIdentity = function (mixed $advice): mixed {
+        // The MCP tool hands the advice over as an object.
+        $advice = json_decode(json_encode($advice, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        if (is_array($advice)) {
+            // Each call stamps its own time, which moves when the calls cross a second.
+            unset($advice['recorded_at']);
+        }
+        if (is_array($advice) && is_array($advice['inference'] ?? null)) {
+            unset($advice['inference']['started_at'], $advice['inference']['finished_at']);
+            expect($advice['inference']['id'])->toBeString()->and($advice['inference']['evidence_ref'])->toBeString();
+            unset($advice['inference']['id'], $advice['inference']['evidence_ref'], $advice['inference']['latency_ms']);
+        }
+        if (is_array($advice) && is_array($advice['provider'] ?? null)) {
+            unset($advice['provider']['duration_ms']);
+        }
 
-    $this->post('/molly/tasks/health/advice')->assertOk()->assertViewHas('advice', $expected)
+        return $advice;
+    };
+    $expected = $withoutRecordIdentity($expected);
+
+    $this->post('/molly/tasks/health/advice')->assertOk()->assertViewHas('advice', fn (mixed $advice): bool => $withoutRecordIdentity($advice) === $expected)
         ->assertSee('Jev classification is disabled')->assertSee('Retry permitted')->assertSee('Molly used saved task state and checks only.')
         ->assertSee('Jev is disabled, so this is deterministic guidance.');
     MollyServer::tool(MollyTask::class, ['operation' => 'advice', 'id' => 'health'])->assertOk()
-        ->assertStructuredContent(fn (AssertableJson $json) => $json->where('advice', $expected));
-    expect($this->run->fresh()->report['advice'])->toBe($expected)
+        ->assertStructuredContent(fn (AssertableJson $json) => $json->where('advice', fn (mixed $advice): bool => $withoutRecordIdentity($advice) === $expected));
+    expect($withoutRecordIdentity($this->run->fresh()->report['advice']))->toBe($expected)
         ->and($this->run->fresh()->report['verification']['failures'])->toBe(1)
         ->and($this->run->fresh()->status)->toBe('failed')->and($this->task->fresh()->status)->toBe('failed');
     Queue::assertNothingPushed();

@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 
@@ -13,8 +14,7 @@ it('persists Molly workspace identity on create and keeps path as metadata', fun
 
     $task = app(CreateTask::class)->handle('Return Hello.', $workspace, ['app/Hello.php'], 'tests/Hello.php');
 
-    expect($task->identity_status)->toBe('bound')
-        ->and($task->workspace_id)->toMatch('/^[0-9a-f-]{36}$/i')
+    expect($task->workspace_id)->toMatch('/^[0-9a-f-]{36}$/i')
         ->and($task->project_id)->toMatch('/^[0-9a-f-]{36}$/i')
         ->and($task->base_sha)->toMatch('/^[0-9a-f]{40}$/')
         ->and($task->workspace)->not->toBe($task->workspace_id)
@@ -38,4 +38,10 @@ it('does not fabricate identity ids from the absolute path string', function () 
         ->and($task->repository_id)->not->toBe($workspace);
 
     File::deleteDirectory($workspace);
+});
+
+it('saves nothing about the identity that other columns already say', function () {
+    $columns = fn (string $table): array => array_values(array_intersect(['identity_status', 'parent_run_id'], Schema::getColumnListing($table)));
+
+    expect($columns('molly_tasks'))->toBe([])->and($columns('molly_runs'))->toBe([]);
 });

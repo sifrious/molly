@@ -10,6 +10,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
 /**
@@ -20,7 +21,12 @@ use Sifrious\Molly\Workspace;
  */
 class CreateTaskFromStory
 {
-    public function __construct(private CreateTask $create, private AmpResponse $amp, private LocalOllama $ollama) {}
+    public function __construct(
+        private CreateTask $create,
+        private AmpResponse $amp,
+        private LocalOllama $ollama,
+        private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+    ) {}
 
     /** @param  list<string>  $paths */
     public function handle(string $story, string $workspace, array $paths, string $testPath, ?string $nickname = null): Task
@@ -34,6 +40,7 @@ class CreateTaskFromStory
             Task::validateNickname($nickname);
         }
 
+        $settings = $this->resolveEffectiveRunConfig->handle();
         $agent = AcceptanceWriter::make();
         $livewire = LivewireLayout::forWorkspace($files->path);
         $input = json_encode([
@@ -42,8 +49,8 @@ class CreateTaskFromStory
             'existing_files' => $files->sourceFiles(),
             'livewire' => $livewire->toArray(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        [$result, $criteria, $scope] = InferenceTrace::within(storage_path('molly/inference'), 'story', function () use ($agent, $input, $files, $paths, $testPath, $livewire): array {
-            $result = $this->acquire($agent, $input);
+        [$result, $criteria, $scope] = InferenceTrace::within(storage_path('molly/inference'), 'story', function () use ($agent, $input, $files, $paths, $testPath, $livewire, $settings): array {
+            $result = $this->acquire($agent, $input, $settings);
 
             return [$result, $this->criteria($result), $this->scope($result, $files, $paths, $testPath, $livewire)];
         }, $inference);
@@ -53,8 +60,8 @@ class CreateTaskFromStory
             ."Story:\n".$story."\n\nAcceptance criteria:\n".$numbered;
 
         $provenance = [
-            'agent' => config('molly.agent', 'ollama'),
-            'model' => config('molly.agent', 'ollama') === 'ollama' ? config('molly.model') : null,
+            'agent' => $settings->agent,
+            'model' => $settings->model,
             'prompt_digest' => hash('sha256', json_encode(['instructions' => $agent->instructions(), 'input' => $input], JSON_THROW_ON_ERROR)),
             'story_digest' => hash('sha256', $story),
             'derived_at' => now()->toIso8601String(),
@@ -75,14 +82,14 @@ class CreateTaskFromStory
     }
 
     /** @return array<string, mixed> */
-    private function acquire(AcceptanceWriter $agent, string $input): array
+    private function acquire(AcceptanceWriter $agent, string $input, RunSettings $settings): array
     {
-        if (config('molly.agent', 'ollama') === 'amp') {
-            return $this->amp->prompt($agent, $input);
+        if ($settings->agent === 'amp') {
+            return $this->amp->prompt($agent, $input, $settings);
         }
 
-        if (config('molly.agent', 'ollama') === 'ollama') {
-            return $this->ollama->prompt($agent, $input);
+        if ($settings->agent === 'ollama') {
+            return $this->ollama->prompt($agent, $input, $settings);
         }
 
         throw new RuntimeException('AGENT_INVALID: Choose amp or ollama for molly.agent.');
@@ -149,9 +156,10 @@ class CreateTaskFromStory
             $files[] = $path;
         }
 
+        $known = array_fill_keys([...$paths, ...$files], true);
         foreach ([...$paths, ...$files] as $class) {
             $view = $livewire->viewFor($class);
-            if ($view === null || in_array($view, [...$paths, ...$files], true)) {
+            if ($view === null || isset($known[$view])) {
                 continue;
             }
             $reason = $workspace->implementationPathError($view, $testPath)
@@ -162,6 +170,7 @@ class CreateTaskFromStory
                 continue;
             }
             $files[] = $view;
+            $known[$view] = true;
             $adjusted[] = ['path' => $view, 'from' => null, 'reason' => 'LIVEWIRE_VIEW: Livewire renders this view for '.$class.' by convention.'];
         }
 
