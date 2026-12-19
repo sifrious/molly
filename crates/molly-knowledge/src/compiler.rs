@@ -232,8 +232,47 @@ pub fn estimate_item_tokens(item: &EvidenceItem) -> usize {
 
 /// Neutralizes delimiter-like and prompt-injection boundary sequences in untrusted
 /// retrieved text while remaining 100% UTF-8 char-boundary safe.
-/// Returns `(sanitized_text, was_modified)`.
+///
+/// Pass 1 strips disallowed ASCII control characters (everything except newline
+/// and tab, including DEL) so control characters cannot split a delimiter such as
+/// a pipe/angle pair or a closing boundary tag. Pass 2 neutralizes delimiters on
+/// the stripped text and is repeated to a bounded fix-point. Already-escaped
+/// sequences are recognized and left untouched, so the function is idempotent:
+/// neutralizing an already-neutralized string returns it unchanged.
+///
+/// Returns (sanitized_text, was_modified).
 pub fn neutralize_untrusted_text(input: &str) -> (String, bool) {
+    // Pass 1: strip disallowed ASCII control characters.
+    let clean: String = input
+        .chars()
+        .filter(|ch| !(ch.is_ascii_control() && *ch != '\n' && *ch != '\t'))
+        .collect();
+
+    // Pass 2: neutralize delimiters on the stripped text, to a bounded fix-point.
+    let mut current = clean;
+    for _ in 0..NEUTRALIZE_MAX_PASSES {
+        let (next, changed) = neutralize_delimiters_once(&current);
+        current = next;
+        if !changed {
+            break;
+        }
+    }
+
+    let modified = current != input;
+    (current, modified)
+}
+
+const NEUTRALIZE_MAX_PASSES: usize = 16;
+
+/// Returns true when the byte immediately before idx is an unescaped escape
+/// backslash, i.e. the sequence at idx was already neutralized.
+fn preceded_by_escape(input: &str, idx: usize) -> bool {
+    let before = input.get(..idx).unwrap_or_default();
+    let trailing = before.chars().rev().take_while(|c| *c == '\\').count();
+    trailing % 2 == 1
+}
+
+fn neutralize_delimiters_once(input: &str) -> (String, bool) {
     const BOUNDARY_TAGS: &[&str] = &[
         "evidence",
         "context",
@@ -252,13 +291,8 @@ pub fn neutralize_untrusted_text(input: &str) -> (String, bool) {
     let mut iter = input.char_indices().peekable();
 
     while let Some((idx, ch)) = iter.next() {
-        // Strip ASCII control characters except newline and tab.
-        if ch.is_ascii_control() && ch != '\n' && ch != '\t' {
-            modified = true;
-            continue;
-        }
-
         let rest = input.get(idx..).unwrap_or_default();
+        let escaped = preceded_by_escape(input, idx);
 
         if rest.starts_with("<|") {
             out.push_str("<\\|");
@@ -266,7 +300,7 @@ pub fn neutralize_untrusted_text(input: &str) -> (String, bool) {
             modified = true;
             continue;
         }
-        if rest.starts_with("|>") {
+        if rest.starts_with("|>") && !escaped {
             out.push_str("\\|>");
             iter.next();
             modified = true;
@@ -304,13 +338,31 @@ pub fn neutralize_untrusted_text(input: &str) -> (String, bool) {
             modified = true;
             continue;
         }
-        if rest.starts_with("```") {
-            out.push_str("`\\``");
-            iter.next();
-            iter.next();
-            modified = true;
-            continue;
+        if ch == '`' {
+            // Handle a whole run of backticks at once. A run of 3 or more is a
+            // fence; escape it as the first backtick, a backslash, then the rest.
+            // If the remainder still holds 3 or more backticks (runs longer than
+            // 4), insert a backslash before every remaining backtick so no fence
+            // can survive, and a later fix-point pass has nothing left to split.
+            let run = rest.chars().take_while(|c| *c == '`').count();
+            if run >= 3 {
+                let remainder_has_fence = run > 3;
+                out.push('`');
+                out.push('\\');
+                for i in 1..run {
+                    if remainder_has_fence && i > 1 {
+                        out.push('\\');
+                    }
+                    out.push('`');
+                }
+                for _ in 1..run {
+                    iter.next();
+                }
+                modified = true;
+                continue;
+            }
         }
+
         if rest.starts_with("</") {
             let after_close = rest.get(2..).unwrap_or_default();
             let lower_prefix: String = after_close
@@ -333,6 +385,15 @@ pub fn neutralize_untrusted_text(input: &str) -> (String, bool) {
     }
 
     (out, modified)
+}
+
+/// Returns true when adding item_tokens to used_tokens neither overflows usize
+/// nor exceeds max_context_tokens. Overflow fails closed (does not fit).
+fn budget_fits(used_tokens: usize, item_tokens: usize, max_context_tokens: usize) -> bool {
+    matches!(
+        used_tokens.checked_add(item_tokens),
+        Some(total) if total <= max_context_tokens
+    )
 }
 
 fn sanitize_inline_field(input: &str) -> (String, bool) {
@@ -1512,7 +1573,7 @@ pub fn compile_evidence(
     let mut omissions: Vec<EvidenceOmission> = pre_omissions;
     let mut neutralized_items = 0usize;
 
-    if policy.reserved_overhead_tokens > policy.max_context_tokens {
+    if policy.reserved_overhead_tokens >= policy.max_context_tokens {
         blockers.push(EvidenceBlocker {
             code: "MANDATORY_OVER_BUDGET".to_string(),
             namespace: GraphNamespace::Work,
@@ -1527,7 +1588,7 @@ pub fn compile_evidence(
 
     for cand in mandatory_items {
         let item_tokens = estimate_item_tokens(&cand.item);
-        if used_tokens.saturating_add(item_tokens) > policy.max_context_tokens {
+        if !budget_fits(used_tokens, item_tokens, policy.max_context_tokens) {
             let remaining = policy.max_context_tokens.saturating_sub(used_tokens);
             blockers.push(EvidenceBlocker {
                 code: "MANDATORY_OVER_BUDGET".to_string(),
@@ -1547,9 +1608,9 @@ pub fn compile_evidence(
                 referent: cand.item.source.span,
             });
         } else {
-            used_tokens += item_tokens;
+            used_tokens = used_tokens.saturating_add(item_tokens);
             if cand.neutralized {
-                neutralized_items += 1;
+                neutralized_items = neutralized_items.saturating_add(1);
             }
             admitted.push(cand.item);
         }
@@ -1575,7 +1636,7 @@ pub fn compile_evidence(
             });
             continue;
         }
-        if used_tokens.saturating_add(item_tokens) > policy.max_context_tokens {
+        if !budget_fits(used_tokens, item_tokens, policy.max_context_tokens) {
             omissions.push(EvidenceOmission {
                 id: cand.item.id,
                 namespace: cand.item.namespace,
@@ -1586,9 +1647,9 @@ pub fn compile_evidence(
             continue;
         }
 
-        used_tokens += item_tokens;
+        used_tokens = used_tokens.saturating_add(item_tokens);
         if cand.neutralized {
-            neutralized_items += 1;
+            neutralized_items = neutralized_items.saturating_add(1);
         }
         admitted.push(cand.item);
     }
