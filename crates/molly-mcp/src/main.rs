@@ -1,0 +1,110 @@
+//! `molly-mcp`: Molly's read-only three-graph engineering MCP server over stdio (MME-9854).
+//!
+//! `
+//! molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--disclose-source]
+//! `
+//!
+//! Serves only `molly_engineering_retrieve`, `molly_engineering_check` and
+//! `molly_engineering_read_source`. Source text is withheld unless `--disclose-source`
+//! (or `MOLLY_ENGINEERING_DISCLOSE_SOURCE=1`) opts in.
+
+use std::process::ExitCode;
+
+use molly_mcp::engineering::{DEFAULT_STORE, ServerConfig, TOOLS};
+use molly_mcp::stdio::serve;
+
+const USAGE: &str = "Usage:
+  molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--disclose-source]
+      Serve the read-only three-graph engineering tools over stdio MCP (newline-delimited JSON-RPC).
+      --store             Knowledge store to read through a private copy (default .molly/knowledge.sqlite).
+      --workspace         Bind the server to one workspace; other workspaces are refused with SCOPE_UNAUTHORIZED.
+      --account           Bind the server to one account.
+      --disclose-source   Opt in to returning source text (after secret redaction). Off by default.
+  molly-mcp tools --json    List the tools this server exposes.
+  molly-mcp --version";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["--version"] => {
+            println!("molly-mcp {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        ["--help" | "-h"] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        ["tools", "--json"] => {
+            println!(
+                "{}",
+                serde_json::json!({ "server": molly_mcp::stdio::SERVER_NAME, "tools": TOOLS, "read_only": true })
+            );
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+
+    let mut config = ServerConfig {
+        disclose_source: std::env::var("MOLLY_ENGINEERING_DISCLOSE_SOURCE").is_ok_and(|v| v == "1"),
+        ..ServerConfig::default()
+    };
+    let mut store_set = false;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index];
+        if arg == "--disclose-source" {
+            config.disclose_source = true;
+            index += 1;
+            continue;
+        }
+        let value = args
+            .get(index + 1)
+            .copied()
+            .filter(|v| !v.is_empty() && !v.starts_with("--"));
+        let slot_taken;
+        match arg {
+            "--store" => {
+                slot_taken = store_set;
+                if let Some(value) = value {
+                    config.store = value.into();
+                    store_set = true;
+                }
+            }
+            "--workspace" => {
+                slot_taken = config.workspace.is_some();
+                if let Some(value) = value {
+                    config.workspace = Some(value.to_owned());
+                }
+            }
+            "--account" => {
+                slot_taken = config.account.is_some();
+                if let Some(value) = value {
+                    config.account = Some(value.to_owned());
+                }
+            }
+            _ => {
+                eprintln!("Unexpected argument {arg:?}.\n\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        }
+        if slot_taken {
+            eprintln!("{arg} was given more than once.\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        if value.is_none() {
+            eprintln!("{arg} needs a non-empty value.\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        index += 2;
+    }
+    let _ = DEFAULT_STORE;
+
+    match serve(&config) {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(failure) => {
+            eprintln!("molly-mcp stdio failed: {failure}");
+            ExitCode::from(1)
+        }
+    }
+}

@@ -52,6 +52,8 @@ php artisan mcp:start molly
 
 It is registered only in the `local` and `testing` environments and has no HTTP route.
 
+For read-only three-graph engineering answers, the Rust `molly-mcp` server offers an opt-in Amp skill. See [Amp engineering skill](amp-engineering-skill.md).
+
 ## MCP tools
 
 | Tool | What it does |

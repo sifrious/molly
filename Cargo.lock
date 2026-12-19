@@ -570,7 +570,11 @@ dependencies = [
 name = "molly-mcp"
 version = "0.1.0"
 dependencies = [
+ "molly-knowledge",
+ "molly-redaction",
+ "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -9,3 +9,6 @@ pub mod knowledge_input;
 pub mod plan_input;
 pub mod tool_descriptors;
 pub mod verify_input;
+
+pub mod engineering;
+pub mod stdio;

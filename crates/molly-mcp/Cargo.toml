@@ -9,7 +9,19 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+molly-knowledge = { path = "../molly-knowledge" }
+molly-redaction = { path = "../molly-redaction" }
 serde_json.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+molly-knowledge = { path = "../molly-knowledge" }
+serde_json.workspace = true
+sha2.workspace = true
+
+[[bin]]
+name = "molly-mcp"
+path = "src/main.rs"
 
 [lints]
 workspace = true
