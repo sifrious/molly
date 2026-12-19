@@ -1,63 +1,129 @@
 //! Graph cache entries, ported from `GraphCache::get` and `GraphCache::put` in
-//! `src/Knowledge/GraphCache.php`. The functions are pure: the caller reads and writes the file
-//! at `graph_cache::cache_path(...)`, and passes its contents in.
+//! `src/Knowledge/GraphCache.php`.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+use crate::graph_snapshot::GraphSnapshot;
 
 /// The cache schema version, `GraphCache::SCHEMA_VERSION`.
 pub const SCHEMA_VERSION: u64 = 2;
 
-/// Mirrors `GraphCache::get` on the contents of the cache file (`None` when the file does not
-/// exist or cannot be read). It returns `None` (a cache miss) when:
-///
-/// - `contents` is `None`;
-/// - the contents are not valid JSON;
-/// - the decoded JSON is a top-level scalar or null (`null`, `5`, `"str"`, `true`): a miss, and
-///   it does not throw. A top-level JSON array (`[]`) is a miss as well;
-/// - `schema_version` is not the integer 2 (the string `"2"` and `2.0` do not match, PHP uses
-///   `!==`);
-/// - `namespace`, `package` or `exact_version` differs from the arguments (strict comparison);
-/// - the snapshot inside is malformed (see `entry_is_valid`).
-///
-/// Otherwise it returns the decoded payload unchanged, keys in file order.
-#[allow(unused_variables)]
+fn hydrate_snapshot_value(namespace: &str, payload: &Value) -> Option<Value> {
+    let obj = payload.as_object()?;
+    let version = obj
+        .get("graph_version_key")
+        .filter(|v| !v.is_null())
+        .or_else(|| obj.get("exact_version"))
+        .and_then(Value::as_str)?;
+    if version.is_empty() {
+        return None;
+    }
+
+    let sources = match obj.get("sources") {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .map(|r| {
+                if matches!(r, Value::Array(_) | Value::Object(_)) {
+                    r.clone()
+                } else {
+                    Value::Array(Vec::new())
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    let fix_row = |r: &Value| -> Value {
+        let Some(m) = r.as_object() else {
+            return if matches!(r, Value::Array(_)) {
+                r.clone()
+            } else {
+                Value::Array(Vec::new())
+            };
+        };
+        let mut out = m.clone();
+        if !out.contains_key("source_ids")
+            && let Some(camel) = out.get("sourceIds").cloned()
+        {
+            out.insert("source_ids".to_string(), camel);
+        }
+        Value::Object(out)
+    };
+
+    let nodes = match obj.get("nodes") {
+        Some(Value::Array(arr)) => arr.iter().map(fix_row).collect(),
+        _ => Vec::new(),
+    };
+    let edges = match obj.get("edges") {
+        Some(Value::Array(arr)) => arr.iter().map(fix_row).collect(),
+        _ => Vec::new(),
+    };
+
+    let mut snap = Map::new();
+    snap.insert(
+        "namespace".to_string(),
+        Value::String(namespace.to_string()),
+    );
+    snap.insert("version".to_string(), Value::String(version.to_string()));
+    snap.insert("sources".to_string(), Value::Array(sources));
+    snap.insert("nodes".to_string(), Value::Array(nodes));
+    snap.insert("edges".to_string(), Value::Array(edges));
+    Some(Value::Object(snap))
+}
+
+/// Mirrors `GraphCache::get` on the contents of the cache file.
 pub fn read_entry(
     contents: Option<&str>,
     namespace: &str,
     package: &str,
     exact_version: &str,
 ) -> Option<Value> {
-    todo!("MME-9513: port GraphCache::get")
+    let raw = contents?;
+    let payload: Value = serde_json::from_str(raw).ok()?;
+    let obj = payload.as_object()?;
+    let sv = obj.get("schema_version")?;
+    if sv.as_u64() != Some(SCHEMA_VERSION) || sv.is_f64() {
+        return None;
+    }
+    if obj.get("namespace").and_then(Value::as_str) != Some(namespace) {
+        return None;
+    }
+    if obj.get("package").and_then(Value::as_str) != Some(package) {
+        return None;
+    }
+    if obj.get("exact_version").and_then(Value::as_str) != Some(exact_version) {
+        return None;
+    }
+    if !entry_is_valid(namespace, &payload) {
+        return None;
+    }
+    Some(payload)
 }
 
 /// Mirrors the validation in `GraphCache::hydrateSnapshot`, used by `get` and `put`.
-///
-/// The snapshot version is `graph_version_key` when present and not null, else `exact_version`
-/// (PHP `??`, so a key that is present but null also falls back); it must be a non-empty string. The snapshot is checked as `GraphSnapshot::fromArray` does, with this
-/// namespace and that version, except that `sources`, `nodes` and `edges` that are missing or not
-/// arrays become empty lists, rows that are not arrays become empty rows, and a node or edge row
-/// that has `sourceIds` but no `source_ids` uses `sourceIds` as its `source_ids`.
-#[allow(unused_variables)]
 pub fn entry_is_valid(namespace: &str, payload: &Value) -> bool {
-    todo!("MME-9513: port GraphCache::hydrateSnapshot")
+    let Some(hydrated) = hydrate_snapshot_value(namespace, payload) else {
+        return false;
+    };
+    GraphSnapshot::from_value(&hydrated).is_ok()
+}
+
+fn escape_non_ascii_json(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else {
+            let mut buf = [0u16; 2];
+            for unit in ch.encode_utf16(&mut buf) {
+                out.push_str(&format!("\\u{:04x}", unit));
+            }
+        }
+    }
+    out
 }
 
 /// Mirrors the part of `GraphCache::put` that builds the file contents, before writing.
-///
-/// `Ok` is the exact text written to the file: the JSON object with keys in this order
-/// `schema_version` (2), `namespace`, `package`, `exact_version`, `graph_version_key`
-/// (`snapshot.graph_version_key` when present and not null, else `exact_version`, PHP `??`),
-/// `built_at` (the given timestamp; PHP uses `gmdate('c')`, which always ends in `+00:00`, never
-/// `Z`), `sources`, `nodes`, `edges` (from `snapshot`), pretty printed with 4-space indentation, `/` not escaped, non-ASCII
-/// escaped as `\uXXXX`, and a trailing newline. Extra keys of `snapshot` are dropped.
-///
-/// A `sources`, `nodes` or `edges` key that is missing from `snapshot` is only a PHP 8 warning,
-/// and the written file has `null` for it (for example `"sources": null`); a key that is present
-/// but null, or a string, is written as is. This is not an error.
-///
-/// `Err("KNOWLEDGE_SNAPSHOT_INVALID: Cache put rejected a malformed graph snapshot.")` when the
-/// candidate is malformed (see `entry_is_valid`).
-#[allow(unused_variables)]
 pub fn build_entry(
     namespace: &str,
     package: &str,
@@ -65,5 +131,60 @@ pub fn build_entry(
     snapshot: &Value,
     built_at: &str,
 ) -> Result<String, String> {
-    todo!("MME-9513: port GraphCache::put (file contents)")
+    let snap_obj = snapshot.as_object();
+    let graph_version_key = snap_obj
+        .and_then(|m| m.get("graph_version_key"))
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or_else(|| Value::String(exact_version.to_string()));
+
+    let sources = snap_obj
+        .and_then(|m| m.get("sources"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let nodes = snap_obj
+        .and_then(|m| m.get("nodes"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let edges = snap_obj
+        .and_then(|m| m.get("edges"))
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    let mut candidate = Map::new();
+    candidate.insert(
+        "schema_version".to_string(),
+        Value::Number(SCHEMA_VERSION.into()),
+    );
+    candidate.insert(
+        "namespace".to_string(),
+        Value::String(namespace.to_string()),
+    );
+    candidate.insert("package".to_string(), Value::String(package.to_string()));
+    candidate.insert(
+        "exact_version".to_string(),
+        Value::String(exact_version.to_string()),
+    );
+    candidate.insert("graph_version_key".to_string(), graph_version_key);
+    candidate.insert("built_at".to_string(), Value::String(built_at.to_string()));
+    candidate.insert("sources".to_string(), sources);
+    candidate.insert("nodes".to_string(), nodes);
+    candidate.insert("edges".to_string(), edges);
+
+    let candidate_val = Value::Object(candidate);
+    if !entry_is_valid(namespace, &candidate_val) {
+        return Err(
+            "KNOWLEDGE_SNAPSHOT_INVALID: Cache put rejected a malformed graph snapshot."
+                .to_string(),
+        );
+    }
+
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut buf = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buf, formatter);
+    serde::Serialize::serialize(&candidate_val, &mut serializer)
+        .map_err(|e| format!("KNOWLEDGE_SNAPSHOT_INVALID: {e}"))?;
+    let json_str =
+        String::from_utf8(buf).map_err(|e| format!("KNOWLEDGE_SNAPSHOT_INVALID: {e}"))?;
+    Ok(format!("{}\n", escape_non_ascii_json(&json_str)))
 }
