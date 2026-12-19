@@ -97,6 +97,7 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
         dropped: Vec::new(),
         missing_tests: Vec::new(),
         vendor_from_folder: false,
+        evidence_pack: None,
     }
 }
 

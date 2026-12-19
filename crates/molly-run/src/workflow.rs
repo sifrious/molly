@@ -203,8 +203,12 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
     {
         return policy("workspace isolation, protected tests and a frozen base are mandatory");
     }
-    if workflow.retrieval.strategy != "lexical" || !workflow.retrieval.require_provenance {
-        return policy("Milestone 1 supports lexical retrieval with provenance only");
+    if !matches!(
+        workflow.retrieval.strategy.as_str(),
+        "lexical" | "three_graph"
+    ) || !workflow.retrieval.require_provenance
+    {
+        return policy("retrieval must use lexical or three_graph strategy with provenance");
     }
     if workflow.retrieval.max_context_tokens == 0 {
         return policy("retrieval.max_context_tokens must be at least 1");

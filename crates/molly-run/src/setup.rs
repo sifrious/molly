@@ -8,6 +8,8 @@ use std::path::Path;
 use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
+use crate::knowledge::{self, ThreeGraphConfig};
+use crate::pack;
 use crate::packages;
 use crate::plan::{Inputs, Plan};
 use crate::revision;
@@ -97,11 +99,24 @@ pub(crate) fn leased(lease: &Lease, previous: &Previous) -> Value {
 ///
 /// Returns [`RunError::Lease`] when the lease is lost, and [`RunError::Io`] when a file
 /// cannot be written or Git fails.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn prepare(
     options: &Options,
     found: &Found,
     inputs: Inputs,
     epoch: u64,
+    journal: &mut Journal,
+) -> Result<(Plan, Workspace), RunError> {
+    prepare_with_knowledge(options, None, found, inputs, epoch, None, journal)
+}
+
+pub(crate) fn prepare_with_knowledge(
+    options: &Options,
+    knowledge: Option<&ThreeGraphConfig>,
+    found: &Found,
+    inputs: Inputs,
+    epoch: u64,
+    lease: Option<&Lease>,
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
     freeze_inputs(&found.dir, &inputs, journal)?;
@@ -111,7 +126,15 @@ pub(crate) fn prepare(
     };
     let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
-    let plan = plan(&found.run_id, inputs, &workspace)?;
+    let plan = plan_with_knowledge(
+        &found.run_id,
+        &found.dir,
+        inputs,
+        &workspace,
+        knowledge,
+        lease,
+        journal,
+    )?;
     Ok((plan, workspace))
 }
 
@@ -119,8 +142,18 @@ pub(crate) fn prepare(
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Io`] when Git cannot list the base.
-fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, RunError> {
+/// Returns [`RunError::Io`] when Git cannot list the base or frozen evidence fails verification,
+/// [`RunError::Lease`] if the lease is lost before committing the frozen evidence pack, or
+/// [`RunError::Task`] when a `three_graph` workflow lacks knowledge store configuration.
+fn plan_with_knowledge(
+    run_id: &str,
+    dir: &Path,
+    inputs: Inputs,
+    workspace: &Workspace,
+    knowledge: Option<&ThreeGraphConfig>,
+    lease: Option<&Lease>,
+    journal: &mut Journal,
+) -> Result<Plan, RunError> {
     let base = base_files(&workspace.trusted, &workspace.base).map_err(io("list the base"))?;
     let vendor_from_folder = packages::from_folder(&inputs.task, &base).is_some();
     let required = required(
@@ -128,13 +161,33 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         inputs.task.required_tests.as_deref(),
         &base,
     );
-    let (pack, dropped) = retrieve(
-        &workspace.candidate(),
-        &workspace.trusted,
+    let evidence_pack = knowledge::freeze_or_load_evidence_pack(
+        dir,
+        workspace,
         &base,
-        &inputs.task,
-        inputs.workflow.retrieval.max_context_tokens,
-    );
+        &inputs,
+        knowledge,
+        workspace.epoch,
+        lease,
+        journal,
+    )?;
+    let (pack, dropped) = match &evidence_pack {
+        Some(frozen) => pack::project_from_evidence_pack(
+            &workspace.candidate(),
+            &workspace.trusted,
+            &base,
+            &inputs.task,
+            &frozen.pack,
+            inputs.workflow.retrieval.max_context_tokens,
+        ),
+        None => retrieve(
+            &workspace.candidate(),
+            &workspace.trusted,
+            &base,
+            &inputs.task,
+            inputs.workflow.retrieval.max_context_tokens,
+        ),
+    };
     Ok(Plan {
         run_id: run_id.to_owned(),
         epoch: workspace.epoch,
@@ -144,6 +197,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         dropped,
         missing_tests: required.blockers,
         vendor_from_folder,
+        evidence_pack,
     })
 }
 
@@ -311,6 +365,35 @@ fn is_there(root: &Path, file: &str) -> bool {
 /// another one, and without any, git takes the next one in the directories above.
 fn has_own_repository(copy: &Path) -> bool {
     std::fs::symlink_metadata(copy.join(".git")).is_ok_and(|metadata| metadata.is_dir())
+}
+
+#[cfg(test)]
+fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, RunError> {
+    let base = base_files(&workspace.trusted, &workspace.base).map_err(io("list the base"))?;
+    let vendor_from_folder = packages::from_folder(&inputs.task, &base).is_some();
+    let required = required(
+        &inputs.task.protected,
+        inputs.task.required_tests.as_deref(),
+        &base,
+    );
+    let (pack, dropped) = retrieve(
+        &workspace.candidate(),
+        &workspace.trusted,
+        &base,
+        &inputs.task,
+        inputs.workflow.retrieval.max_context_tokens,
+    );
+    Ok(Plan {
+        run_id: run_id.to_owned(),
+        epoch: workspace.epoch,
+        inputs,
+        base: workspace.base.clone(),
+        pack,
+        dropped,
+        missing_tests: required.blockers,
+        vendor_from_folder,
+        evidence_pack: None,
+    })
 }
 
 #[cfg(test)]

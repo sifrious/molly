@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::knowledge::FrozenEvidencePack;
 use crate::{PackItem, Task, Workflow};
 
 /// The task and the workflow, as the caller gave them and as Molly reads them.
@@ -31,4 +32,6 @@ pub struct Plan {
     /// Whether `vendor/` came from the folder of the repository, and not from the commit that the
     /// task names. Each process works it out again.
     pub vendor_from_folder: bool,
+    /// Frozen three-graph evidence pack when native three-graph retrieval is enabled.
+    pub evidence_pack: Option<FrozenEvidencePack>,
 }

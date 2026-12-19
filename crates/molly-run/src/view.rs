@@ -38,6 +38,18 @@ pub fn verify_dir(name: &str, epoch: u64) -> String {
     format!("work/{name}-e{epoch}")
 }
 
+/// The filename, relative to the run directory, of the frozen v2 evidence pack for an epoch.
+#[must_use]
+pub fn evidence_pack_file(epoch: u64) -> String {
+    format!("work/evidence-pack-e{epoch}.v2.json")
+}
+
+/// The last `evidence_pack_frozen` entry, if three-graph evidence was frozen for this run.
+#[must_use]
+pub fn evidence_pack(entries: &[Value]) -> Option<&Value> {
+    phase(entries, "evidence_pack_frozen").last()
+}
+
 /// The revision in the last `base_frozen` entry, with the trusted directory of
 /// that entry's epoch.
 #[must_use]

@@ -12,6 +12,7 @@ use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
 use crate::journal::Journal;
+use crate::knowledge::ThreeGraphConfig;
 use crate::next::{Action, next};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
@@ -30,6 +31,22 @@ use crate::{
 /// [`RunError::Lease`] when another live process holds the run or this process loses
 /// its lease. Model and verification problems are not errors; they end in a verdict.
 pub fn run(options: &Options) -> Result<Summary, RunError> {
+    run_with_knowledge(options, None)
+}
+
+/// Run a task end to end with optional native three-graph knowledge retrieval (MME-9525).
+///
+/// When `knowledge` is `None`, behaves identically to [`run`] unless the resumed journal
+/// already contains a committed `evidence_pack_frozen` entry (in which case the frozen pack
+/// is loaded and verified fail-closed without querying any external store).
+///
+/// # Errors
+///
+/// Returns [`RunError`] when setup, lease acquisition/renewal, or frozen pack verification fails.
+pub fn run_with_knowledge(
+    options: &Options,
+    knowledge: Option<&ThreeGraphConfig>,
+) -> Result<Summary, RunError> {
     let started = Instant::now();
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
@@ -48,7 +65,21 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;
-    let (plan, workspace) = setup::prepare(options, &found, inputs, lease.epoch, &mut journal)?;
+    let (plan, workspace) = match setup::prepare_with_knowledge(
+        options,
+        knowledge,
+        &found,
+        inputs,
+        lease.epoch,
+        Some(&lease),
+        &mut journal,
+    ) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            let _ = lease.release();
+            return Err(error);
+        }
+    };
     let mut applied: Option<String> = None;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;

@@ -10,6 +10,7 @@ use crate::accounting::{accounting, attempts, summary};
 use crate::command::Command;
 use crate::entry::{result, seal};
 use crate::events;
+use crate::knowledge::per_source_stats;
 use crate::next::Conclusion;
 use crate::plan::Plan;
 use crate::view;
@@ -172,7 +173,48 @@ fn pack(plan: &Plan) -> Value {
             entry
         })
         .collect();
-    json!({"strategy": "lexical", "items": items, "dropped": plan.dropped})
+    let Some(frozen) = &plan.evidence_pack else {
+        return json!({"strategy": "lexical", "items": items, "dropped": plan.dropped});
+    };
+    let evidence_items: Vec<Value> = frozen
+        .pack
+        .items
+        .iter()
+        .map(|item| {
+            json!({
+                "id": item.id,
+                "namespace": item.namespace.as_str(),
+                "kind": item.kind,
+                "mandatory": item.mandatory,
+                "selection_reason": item.selection_reason,
+                "source": {
+                    "id": item.source.id,
+                    "revision": item.source.revision,
+                    "span": item.source.span,
+                    "sha256": item.source.sha256,
+                },
+                "bytes": item.content.len(),
+            })
+        })
+        .collect();
+    json!({
+        "strategy": "three_graph",
+        "schema": frozen.pack.schema,
+        "canonical_pack_sha256": frozen.pack.pack_sha256,
+        "canonical_bytes_sha256": frozen.canonical_bytes_sha256,
+        "policy_sha256": frozen.policy_sha256,
+        "reused_from_freeze": frozen.reused_from_freeze,
+        "scope": frozen.pack.scope,
+        "sources": frozen.pack.sources,
+        "manifest_digests": frozen.manifest_digests,
+        "budget": frozen.pack.budget,
+        "per_source_stats": per_source_stats(&frozen.pack),
+        "items": items,
+        "evidence_items": evidence_items,
+        "omissions": frozen.pack.omissions,
+        "blockers": frozen.pack.blockers,
+        "dropped": plan.dropped,
+    })
 }
 
 /// Every verified diff with its verdict.

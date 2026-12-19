@@ -135,6 +135,7 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         | "lease_recovered"
         | "started"
         | "base_frozen"
+        | "evidence_pack_frozen"
         | "warmup"
         | "tracker"
         | "tracker_failed"

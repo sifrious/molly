@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use molly_knowledge::evidence::EvidencePack;
 use molly_verify::has_to_run;
 use serde_json::{Value, json};
 
@@ -104,7 +105,7 @@ pub(crate) fn choose(
 ) -> (Vec<PackItem>, Vec<Value>) {
     let mut pack = Vec::new();
     let mut dropped = Vec::new();
-    let mut used = 0;
+    let mut used: usize = 0;
 
     for (file, content) in files {
         let Some(reason) = reason(task, &file, content.as_deref().unwrap_or("")) else {
@@ -122,12 +123,12 @@ pub(crate) fn choose(
         // Rough budget: four bytes per token.
         let tokens = content.len().div_ceil(4);
 
-        if used + tokens > max_tokens {
+        if used.saturating_add(tokens) > max_tokens {
             dropped.push(too_large(task, &file, tokens, used));
             continue;
         }
 
-        used += tokens;
+        used = used.saturating_add(tokens);
         pack.push(PackItem {
             path: file.path,
             lines: file.lines,
@@ -190,6 +191,55 @@ pub(crate) fn unseen_tests<'a>(task: &Task, dropped: &'a [Value]) -> Vec<&'a str
         .filter_map(|entry| entry["path"].as_str())
         .filter(|path| is_protected_test(task, path))
         .collect()
+}
+
+/// Derive the single `PackItem` compatibility projection from a canonical frozen
+/// [`EvidencePack`] and the frozen base checkout.
+///
+/// Retains authorized target full text (required for full-file replacement / `new_contents()`)
+/// and explicit task references within `max_tokens`, and projects three-graph omissions into
+/// `dropped` without running a competing retrieval engine.
+#[must_use]
+pub(crate) fn project_from_evidence_pack(
+    repo: &Path,
+    copy: &Path,
+    base: &[String],
+    task: &Task,
+    evidence: &EvidencePack,
+    max_tokens: usize,
+) -> (Vec<PackItem>, Vec<Value>) {
+    let whole = |path: &String| Reference {
+        path: path.clone(),
+        lines: None,
+    };
+    let mut files: Vec<Reference> = task.authorized_files.iter().map(whole).collect();
+    files.extend(task.references.iter().cloned());
+
+    let loaded = files
+        .into_iter()
+        .map(|file| {
+            let text = if task.references.contains(&file) && !base.contains(&file.path) {
+                Err("not in the frozen base".to_owned())
+            } else {
+                content(repo, copy, &file.path)
+                    .map_err(str::to_owned)
+                    .and_then(|text| file.excerpt(text))
+            };
+            (file, text)
+        })
+        .collect();
+
+    let (pack, mut dropped) = choose(task, loaded, max_tokens);
+    for omission in &evidence.omissions {
+        dropped.push(json!({
+            "id": omission.id,
+            "namespace": omission.namespace.as_str(),
+            "path": omission.referent,
+            "reason": omission.reason,
+            "tokens": omission.estimated_tokens,
+        }));
+    }
+    (pack, dropped)
 }
 
 #[cfg(test)]

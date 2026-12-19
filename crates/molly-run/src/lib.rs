@@ -23,6 +23,7 @@ pub mod events;
 pub mod feedback;
 mod found;
 pub mod journal;
+pub mod knowledge;
 pub mod legacy;
 mod local_url;
 mod model;
@@ -55,10 +56,11 @@ use molly_verify::{
 use reference::Reference;
 use serde::Deserialize;
 
+pub use knowledge::{FrozenEvidencePack, ThreeGraphConfig};
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
 pub use prompt::extract_code;
-pub use run::run;
+pub use run::{run, run_with_knowledge};
 pub use workflow::{Workflow, WorkflowError, load_workflow};
 pub use workspace::materialize;
 

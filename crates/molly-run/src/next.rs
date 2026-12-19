@@ -7,7 +7,7 @@
 use crate::command::Command;
 use crate::feedback;
 use crate::plan::Plan;
-use crate::prompt::{new_contents, no_code_block, prompt};
+use crate::prompt::{new_contents, no_code_block, prompt_with_evidence};
 use crate::reply::Reply;
 use crate::view;
 use molly_verify::sha256_hex;
@@ -128,7 +128,13 @@ fn after(
 
 /// The request of an attempt, and the prompt that it sends.
 fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, String) {
-    let prompt = prompt(&plan.inputs.task, &plan.pack, &plan.dropped, feedback);
+    let prompt = prompt_with_evidence(
+        &plan.inputs.task,
+        &plan.pack,
+        &plan.dropped,
+        plan.evidence_pack.as_ref().map(|frozen| &frozen.pack),
+        feedback,
+    );
     let stage = if feedback.is_none() {
         "implement"
     } else {
@@ -155,6 +161,21 @@ fn warms_up(plan: &Plan, entries: &[Value]) -> bool {
 /// Why no patch can pass, whatever the model writes. Empty when the model can be asked.
 fn hopeless(plan: &Plan) -> Vec<String> {
     let mut blockers = plan.missing_tests.clone();
+    if let Some(frozen) = &plan.evidence_pack {
+        for blocker in &frozen.pack.blockers {
+            let referent = blocker
+                .referent
+                .as_deref()
+                .map(|r| format!(" ({r})"))
+                .unwrap_or_default();
+            blockers.push(format!(
+                "evidence_blocker:{}:{}{referent}: {}",
+                blocker.namespace.as_str(),
+                blocker.code,
+                blocker.message
+            ));
+        }
+    }
     if let Some(shown) = not_shown(plan) {
         blockers.push(shown);
     }
@@ -181,7 +202,7 @@ fn why(plan: &Plan, entry: &Value) -> String {
     if let Some(tokens) = entry["tokens"].as_u64() {
         let used = entry["used"].as_u64().unwrap_or_default();
         let budget = plan.inputs.workflow.retrieval.max_context_tokens;
-        let total = used + tokens;
+        let total = used.saturating_add(tokens);
         size = format!(": {total} of {budget} tokens");
     }
     format!("{reason}{size}")

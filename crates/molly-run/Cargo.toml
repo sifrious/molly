@@ -9,6 +9,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+molly-knowledge = { path = "../molly-knowledge" }
 molly-redaction.workspace = true
 molly-verify.workspace = true
 serde.workspace = true

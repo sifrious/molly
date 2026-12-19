@@ -87,6 +87,20 @@ impl Timeline<'_> {
                 );
             }
             Some("base_frozen") => self.add(entry, "base.frozen", json!({ "base": entry["base"] })),
+            Some("evidence_pack_frozen") => self.add(
+                entry,
+                "evidence_pack.frozen",
+                json!({
+                    "schema": entry["schema"],
+                    "pack_sha256": entry["pack_sha256"],
+                    "canonical_bytes_sha256": entry["canonical_bytes_sha256"],
+                    "policy_sha256": entry["policy_sha256"],
+                    "base": entry["base"],
+                    "items": entry["items"],
+                    "omissions": entry["omissions"],
+                    "blockers": entry["blockers"],
+                }),
+            ),
             Some("torn_tail_discarded") => self.add(
                 entry,
                 "checkpoint.torn_tail_discarded",
