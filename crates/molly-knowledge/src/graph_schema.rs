@@ -52,7 +52,9 @@ pub const DDL: &str = concat!(
     ");",
 );
 
-/// Additive DDL for independently versioned, authorized, immutable source manifests
+/// Additive DDL for independently versioned, authorized, content-addressed source manifests
+/// (one latest-pointer row per `workspace_id`, `namespace`, `scope_version`; republishing a scope
+/// replaces that row)
 /// across the three graph namespaces (`framework`, `application`, `work`).
 /// Compatible with `schema_version = 1` readers.
 pub const MANIFEST_DDL: &str = concat!(

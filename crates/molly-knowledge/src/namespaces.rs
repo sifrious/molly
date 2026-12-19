@@ -1,5 +1,5 @@
 //! Three independently versioned, authorized graph namespaces (`framework`, `application`, `work`)
-//! and immutable source manifests for `.molly/knowledge.sqlite` (MME-9513 / MME-9525).
+//! and content-addressed source manifests for `.molly/knowledge.sqlite` (MME-9513 / MME-9525).
 
 use std::collections::BTreeMap;
 
@@ -117,17 +117,22 @@ impl VersionCompatibility {
     }
 }
 
-/// Workspace-scoped SQLite `namespace` string for private graphs (`application` and `work`),
-/// ensuring same-named symbols and issues in two separate projects/workspaces never collide.
+/// Workspace-scoped SQLite `namespace` string for graph rows in all three namespaces
+/// (`framework`, `application`, `work`), ensuring same-named symbols, docs, and issues in two
+/// separate projects/workspaces never collide or overwrite each other in a shared store.
 pub fn scoped_namespace(workspace_id: &str, namespace: GraphNamespace) -> String {
     match namespace {
-        GraphNamespace::Framework => "framework".to_string(),
+        GraphNamespace::Framework => format!("framework:{workspace_id}"),
         GraphNamespace::Application => format!("application:{workspace_id}"),
         GraphNamespace::Work => format!("work:{workspace_id}"),
     }
 }
 
-/// Immutable, independently versioned manifest for one namespace snapshot.
+/// Content-addressed, independently versioned manifest for one namespace snapshot.
+///
+/// Each manifest value is pinned by its canonical `manifest_sha256`. The store keeps one row per
+/// `(workspace_id, namespace, scope_version)`, so publishing again for the same key replaces the
+/// latest pointer for that scope instead of keeping a manifest history.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceManifest {
     pub workspace_id: String,

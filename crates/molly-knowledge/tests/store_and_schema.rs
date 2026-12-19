@@ -283,8 +283,9 @@ fn atomic_snapshot_digest_determinism_and_roundtrip() {
             .nodes,
         0
     );
+    // delete_scope removes the matching manifest in the same transaction.
     assert!(
-        store
+        !store
             .invalidate_manifest("ws-1", GraphNamespace::Application, "1832c23a")
             .expect("invalidate")
     );

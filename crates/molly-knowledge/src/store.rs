@@ -294,8 +294,10 @@ impl KnowledgeStore {
         })
     }
 
-    /// Atomically publishes both a validated `GraphSnapshot` and its immutable `SourceManifest`
-    /// in one `BEGIN IMMEDIATE` transaction.
+    /// Atomically publishes both a validated `GraphSnapshot` and its content-addressed
+    /// `SourceManifest` in one `BEGIN IMMEDIATE` transaction. The manifest becomes the latest
+    /// pointer for its `(workspace_id, namespace, scope_version)`; an earlier manifest for the
+    /// same key is replaced.
     pub fn publish_snapshot_with_manifest(
         &mut self,
         snapshot: &GraphSnapshot,
@@ -335,7 +337,14 @@ impl KnowledgeStore {
         })
     }
 
-    /// Atomically deletes all sources, nodes, and edges for a `(namespace, version)` scope.
+    /// Atomically deletes all sources, nodes, and edges for a `(namespace, version)` scope,
+    /// together with the `source_manifests` rows that point at that scope, in one
+    /// `BEGIN IMMEDIATE` transaction.
+    ///
+    /// `namespace` is the workspace-scoped SQLite namespace (`framework:<ws>`,
+    /// `application:<ws>`, `work:<ws>`), so only that workspace's manifest is removed. A legacy
+    /// unscoped namespace (`framework`, `application`, `work`) removes that namespace's manifests
+    /// for `version` in every workspace, matching the unscoped rows being deleted.
     pub fn delete_scope(
         &mut self,
         namespace: &str,
@@ -350,6 +359,23 @@ impl KnowledgeStore {
                 &format!("DELETE FROM {table} WHERE namespace = ?1 AND version = ?2"),
                 [namespace, version],
             )?;
+        }
+        if let Some((graph_ns, workspace)) = split_scoped_namespace(namespace) {
+            match workspace {
+                Some(ws) => {
+                    tx.execute(
+                        "DELETE FROM source_manifests
+                         WHERE workspace_id = ?1 AND namespace = ?2 AND scope_version = ?3",
+                        [ws, graph_ns, version],
+                    )?;
+                }
+                None => {
+                    tx.execute(
+                        "DELETE FROM source_manifests WHERE namespace = ?1 AND scope_version = ?2",
+                        [graph_ns, version],
+                    )?;
+                }
+            }
         }
         tx.commit()?;
         Ok(before)
@@ -1006,6 +1032,23 @@ fn make_placeholders(start_idx: usize, count: usize) -> String {
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Splits a SQLite graph namespace into its manifest namespace name and optional workspace.
+/// Returns `None` for namespaces outside the three graph namespaces.
+fn split_scoped_namespace(namespace: &str) -> Option<(&'static str, Option<&str>)> {
+    for name in ["framework", "application", "work"] {
+        if namespace == name {
+            return Some((name, None));
+        }
+        if let Some(ws) = namespace
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            return Some((name, Some(ws)));
+        }
+    }
+    None
 }
 
 fn write_snapshot_in_tx(

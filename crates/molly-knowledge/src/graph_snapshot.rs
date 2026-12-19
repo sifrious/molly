@@ -71,6 +71,18 @@ fn record_edge_id(row: &Value) -> String {
     edge_id(ns, ver, rel, from, to)
 }
 
+/// Canonical form of one record for digest purposes: object keys sorted, and `source_ids`
+/// sorted and de-duplicated. The store keeps provenance links as an unordered set and loads
+/// them ordered by source id, so the digest must not depend on `source_ids` order.
+fn canonicalize_record(v: &Value) -> Value {
+    let mut out = canonicalize_value(v);
+    if let Some(Value::Array(ids)) = out.get_mut("source_ids") {
+        ids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        ids.dedup();
+    }
+    out
+}
+
 fn canonicalize_value(v: &Value) -> Value {
     match v {
         Value::Object(map) => {
@@ -435,15 +447,15 @@ impl GraphSnapshot {
     pub fn snapshot_digest(&self) -> String {
         let mut sources_by_id: BTreeMap<String, Value> = BTreeMap::new();
         for s in &self.sources {
-            sources_by_id.insert(record_source_id(s), canonicalize_value(s));
+            sources_by_id.insert(record_source_id(s), canonicalize_record(s));
         }
         let mut nodes_by_id: BTreeMap<String, Value> = BTreeMap::new();
         for n in &self.nodes {
-            nodes_by_id.insert(record_node_id(n), canonicalize_value(n));
+            nodes_by_id.insert(record_node_id(n), canonicalize_record(n));
         }
         let mut edges_by_id: BTreeMap<String, Value> = BTreeMap::new();
         for e in &self.edges {
-            edges_by_id.insert(record_edge_id(e), canonicalize_value(e));
+            edges_by_id.insert(record_edge_id(e), canonicalize_record(e));
         }
 
         let mut canonical = Map::new();

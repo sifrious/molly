@@ -13,7 +13,9 @@ use crate::evidence::{EvidenceItem, EvidenceSourceRef};
 use crate::graph_query::GraphQuery;
 use crate::graph_snapshot::GraphSnapshot;
 use crate::laravel_version::major_from_version;
-use crate::namespaces::{GraphNamespace, SourceManifest, SourceStatus, VersionCompatibility};
+use crate::namespaces::{
+    GraphNamespace, SourceManifest, SourceStatus, VersionCompatibility, scoped_namespace,
+};
 use crate::record_ids::{node_id, source_id};
 use crate::store::{KnowledgeStore, StoreError};
 
@@ -100,6 +102,30 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
+fn invalid_content(
+    manifest: &SourceManifest,
+    package_name: &str,
+    installed_version: &str,
+    lock: &DetailedLockSummary,
+    workspace_id: &str,
+    detail: String,
+) -> FrameworkRetrievalResult {
+    FrameworkRetrievalResult {
+        status: SourceStatus::Invalid,
+        compatibility: VersionCompatibility::Unknown,
+        package_name: package_name.to_string(),
+        installed_version: Some(installed_version.to_string()),
+        lock_hash: lock.lock_hash.clone(),
+        docs_revision: manifest.docs_revision.clone(),
+        manifest_sha256: Some(manifest.manifest_sha256.clone()),
+        items: Vec::new(),
+        truncated: false,
+        reason: format!(
+            "Stored framework evidence for '{package_name}@{installed_version}' in workspace '{workspace_id}' failed content verification: {detail}."
+        ),
+    }
+}
+
 /// Canonical SQLite `version` key for a locked package in the `framework` namespace.
 pub fn framework_scope_version(package_name: &str, exact_version: &str) -> String {
     format!("{package_name}@{exact_version}")
@@ -115,9 +141,18 @@ pub fn check_docs_compatibility(
     if compatible_versions.is_empty() {
         return VersionCompatibility::Unknown;
     }
+    // A missing or unversioned docs release cannot establish compatibility; never skip the
+    // major-version check and fall through to pattern matching.
+    if docs_release.trim().is_empty() {
+        return VersionCompatibility::Unknown;
+    }
     let installed_major = major_from_version(installed_version);
-    let docs_major = major_from_version(docs_release);
-    if installed_major.is_some() && docs_major.is_some() && installed_major != docs_major {
+    let Some(docs_major) = major_from_version(docs_release) else {
+        return VersionCompatibility::Unknown;
+    };
+    if let Some(installed_major) = installed_major
+        && installed_major != docs_major
+    {
         return VersionCompatibility::Incompatible;
     }
 
@@ -181,7 +216,13 @@ pub fn index_framework_docs(
         }
     }
 
-    let ns = GraphNamespace::Framework.as_str();
+    if workspace_id.trim().is_empty() {
+        return Err(StoreError::from(
+            "KNOWLEDGE_SCOPE_INVALID: Framework docs indexing requires a workspace id.".to_string(),
+        ));
+    }
+    let ns_owned = scoped_namespace(workspace_id, GraphNamespace::Framework);
+    let ns = ns_owned.as_str();
     let scope_version = framework_scope_version(package_name, &locked.version);
 
     let mut sources: Vec<Value> = Vec::new();
@@ -388,6 +429,21 @@ pub fn retrieve_framework_docs(
         });
     };
 
+    if workspace_id.trim().is_empty() {
+        return Ok(FrameworkRetrievalResult {
+            status: SourceStatus::Unauthorized,
+            compatibility: VersionCompatibility::Unknown,
+            package_name: package_name.to_string(),
+            installed_version: Some(locked.version.clone()),
+            lock_hash: lock.lock_hash.clone(),
+            docs_revision: None,
+            manifest_sha256: None,
+            items: Vec::new(),
+            truncated: false,
+            reason: "Framework docs retrieval requires a workspace id.".to_string(),
+        });
+    }
+    let graph_namespace = scoped_namespace(workspace_id, GraphNamespace::Framework);
     let scope_version = framework_scope_version(package_name, &locked.version);
     let Some(manifest) =
         store.get_manifest(workspace_id, GraphNamespace::Framework, &scope_version)?
@@ -461,14 +517,65 @@ pub fn retrieve_framework_docs(
         });
     }
 
-    let query = GraphQuery::new(
-        GraphNamespace::Framework.as_str(),
-        &scope_version,
-        concept,
-        depth,
-        limit,
-        &[],
-    )?;
+    // Verify the stored snapshot still matches the digest pinned by this workspace's manifest.
+    // A manifest whose snapshot rows are gone reads as Missing; any digest mismatch is Invalid.
+    let live_snapshot = match store.load_snapshot(&graph_namespace, &scope_version) {
+        Ok(snapshot) => snapshot,
+        Err(err) => {
+            return Ok(FrameworkRetrievalResult {
+                status: SourceStatus::Invalid,
+                compatibility: VersionCompatibility::Unknown,
+                package_name: package_name.to_string(),
+                installed_version: Some(locked.version.clone()),
+                lock_hash: lock.lock_hash.clone(),
+                docs_revision: manifest.docs_revision.clone(),
+                manifest_sha256: Some(manifest.manifest_sha256.clone()),
+                items: Vec::new(),
+                truncated: false,
+                reason: format!(
+                    "Stored framework snapshot for '{package_name}@{}' in workspace '{workspace_id}' could not be validated: {}",
+                    locked.version, err.message
+                ),
+            });
+        }
+    };
+    let Some(live_snapshot) = live_snapshot else {
+        return Ok(FrameworkRetrievalResult {
+            status: SourceStatus::Missing,
+            compatibility: VersionCompatibility::MissingDocs,
+            package_name: package_name.to_string(),
+            installed_version: Some(locked.version.clone()),
+            lock_hash: lock.lock_hash.clone(),
+            docs_revision: manifest.docs_revision.clone(),
+            manifest_sha256: Some(manifest.manifest_sha256.clone()),
+            items: Vec::new(),
+            truncated: false,
+            reason: format!(
+                "Framework docs manifest for '{package_name}@{}' in workspace '{workspace_id}' has no stored snapshot; source is missing.",
+                locked.version
+            ),
+        });
+    };
+    let live_digest = live_snapshot.snapshot_digest();
+    if live_digest != manifest.snapshot_sha256 {
+        return Ok(FrameworkRetrievalResult {
+            status: SourceStatus::Invalid,
+            compatibility: VersionCompatibility::Unknown,
+            package_name: package_name.to_string(),
+            installed_version: Some(locked.version.clone()),
+            lock_hash: lock.lock_hash.clone(),
+            docs_revision: manifest.docs_revision.clone(),
+            manifest_sha256: Some(manifest.manifest_sha256.clone()),
+            items: Vec::new(),
+            truncated: false,
+            reason: format!(
+                "Stored framework snapshot digest '{live_digest}' does not match manifest snapshot_sha256 '{}' for '{package_name}@{}' in workspace '{workspace_id}'.",
+                manifest.snapshot_sha256, locked.version
+            ),
+        });
+    }
+
+    let query = GraphQuery::new(&graph_namespace, &scope_version, concept, depth, limit, &[])?;
     let result = store.query(&query)?;
 
     let mut items = Vec::new();
@@ -478,8 +585,43 @@ pub fn retrieve_framework_docs(
         }
         let meta = node.get("metadata").and_then(Value::as_object);
         let Some(meta) = meta else {
-            continue;
+            return Ok(invalid_content(
+                &manifest,
+                package_name,
+                &locked.version,
+                lock,
+                workspace_id,
+                "doc_span node has no metadata object".to_string(),
+            ));
         };
+        let doc_key = node["key"].as_str().unwrap_or_default();
+        let Some(content) = meta.get("content").and_then(Value::as_str) else {
+            return Ok(invalid_content(
+                &manifest,
+                package_name,
+                &locked.version,
+                lock,
+                workspace_id,
+                format!("doc '{doc_key}' has no stored content"),
+            ));
+        };
+        let stored_sha = meta
+            .get("content_sha256")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let actual_sha = sha256_hex(content.as_bytes());
+        if stored_sha != actual_sha {
+            return Ok(invalid_content(
+                &manifest,
+                package_name,
+                &locked.version,
+                lock,
+                workspace_id,
+                format!(
+                    "doc '{doc_key}' content_sha256 '{stored_sha}' does not match recomputed content digest '{actual_sha}'"
+                ),
+            ));
+        }
         items.push(FrameworkEvidence {
             node_id: node["id"].as_str().unwrap_or_default().to_string(),
             doc_key: node["key"].as_str().unwrap_or_default().to_string(),
