@@ -804,3 +804,125 @@ class AuditService {}
 
     let _ = fs::remove_file(&db);
 }
+
+#[test]
+fn multibyte_utf8_after_punctuation_indexes_without_panic() {
+    // Gage QA on #234: `&src[i..i + 2]` in tokenize_php panicked when ASCII punctuation
+    // was immediately followed by a 3- or 4-byte UTF-8 character.
+    let blade = "<div>\n    <h1>Caf\u{e9} \u{2014} Men\u{fc}</h1>\u{2014}dash\n    <p>Price: 5\u{20ac}; \u{1f600} done</p>;\u{20ac}\n    <span>;\u{1f600}</span>\n    <?php $label = \"a\\\u{20ac}b\"; ?>\u{2014}\n</div>\n";
+    let php = "<?php\n\nnamespace App\\Services;\n\nclass UtfPunctService\n{\n    public function label(): string\n    {\n        $s = 'x\\\u{1f600}y';\n        return $s;\n    }\n}\u{2014}\n;\u{20ac}\n";
+    let rust = "pub struct UtfPunctWorker {\n    pub size: usize,\n}\u{2014}\n\npub fn run_utf_punct() -> bool {\n    true\n}\n;\u{1f600}\n";
+
+    // index_application with caller-supplied files, including uppercase extensions.
+    let db = temp_path("utf8-punct", ".sqlite");
+    let mut store = KnowledgeStore::open(&db).expect("open");
+    let files = vec![
+        AppSourceFile {
+            path: "resources/views/welcome.blade.php".to_string(),
+            content: blade.to_string(),
+        },
+        AppSourceFile {
+            path: "app/Services/UtfPunctService.PHP".to_string(),
+            content: php.to_string(),
+        },
+        AppSourceFile {
+            path: "src/utf_punct.RS".to_string(),
+            content: rust.to_string(),
+        },
+    ];
+    let report =
+        index_application(&mut store, "ws-utf8", "rev-utf8-1", &files, "t1").expect("idx utf8");
+    assert_eq!(report.stats.files_indexed, 3);
+
+    let res = retrieve_application_evidence(
+        &store,
+        "ws-utf8",
+        "rev-utf8-1",
+        "UtfPunctService",
+        2,
+        20,
+        &[],
+    )
+    .expect("retrieve php");
+    assert_eq!(res.status, SourceStatus::Available);
+    assert!(
+        res.items
+            .iter()
+            .any(|i| i.symbol == r"App\Services\UtfPunctService" && i.kind == "class"),
+        "uppercase .PHP must still be extracted as PHP: {:?}",
+        res.items.iter().map(|i| &i.symbol).collect::<Vec<_>>()
+    );
+
+    let res = retrieve_application_evidence(
+        &store,
+        "ws-utf8",
+        "rev-utf8-1",
+        "UtfPunctWorker",
+        2,
+        20,
+        &[],
+    )
+    .expect("retrieve rust");
+    assert_eq!(res.status, SourceStatus::Available);
+    assert!(
+        res.items
+            .iter()
+            .any(|i| i.label == "UtfPunctWorker" && i.kind == "struct"),
+        "uppercase .RS must still be extracted as Rust"
+    );
+    let _ = fs::remove_file(&db);
+
+    // index_workspace_directory over real files on disk.
+    let dir = temp_path("utf8-punct-dir", "");
+    let db = temp_path("utf8-punct-dir-db", ".sqlite");
+    fs::create_dir_all(dir.join("resources/views")).expect("mkdir views");
+    fs::create_dir_all(dir.join("app/Services")).expect("mkdir app");
+    fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    fs::write(dir.join("resources/views/welcome.blade.php"), blade).expect("write blade");
+    fs::write(dir.join("app/Services/UtfPunctService.php"), php).expect("write php");
+    fs::write(dir.join("src/utf_punct.rs"), rust).expect("write rust");
+
+    let mut store = KnowledgeStore::open(&db).expect("open");
+    let (report, _skipped) = index_workspace_directory(
+        &mut store,
+        "ws-utf8-dir",
+        "rev-utf8-dir-1",
+        &dir,
+        &AppIndexConfig::default(),
+        "t1",
+    )
+    .expect("index dir utf8");
+    assert_eq!(report.stats.files_indexed, 3);
+
+    let res = retrieve_application_evidence(
+        &store,
+        "ws-utf8-dir",
+        "rev-utf8-dir-1",
+        "UtfPunctService",
+        2,
+        20,
+        &[],
+    )
+    .expect("retrieve dir php");
+    assert_eq!(res.status, SourceStatus::Available);
+    assert!(
+        res.items
+            .iter()
+            .any(|i| i.symbol == r"App\Services\UtfPunctService")
+    );
+    let res = retrieve_application_evidence(
+        &store,
+        "ws-utf8-dir",
+        "rev-utf8-dir-1",
+        "UtfPunctWorker",
+        2,
+        20,
+        &[],
+    )
+    .expect("retrieve dir rust");
+    assert_eq!(res.status, SourceStatus::Available);
+    assert!(res.items.iter().any(|i| i.label == "UtfPunctWorker"));
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_file(&db);
+}

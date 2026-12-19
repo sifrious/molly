@@ -529,7 +529,44 @@ fn slice_lines(
         src.len()
     };
     let end_byte = end_byte.min(src.len());
-    (src[start_byte..end_byte].to_string(), start_byte, end_byte)
+    (
+        safe_slice(src, start_byte, end_byte).to_string(),
+        start_byte,
+        end_byte,
+    )
+}
+
+/// Byte length of the UTF-8 scalar starting with lead byte `b` (invalid leads count as 1).
+fn utf8_scalar_len(b: u8) -> usize {
+    match b {
+        0x00..=0x7F => 1,
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => 1,
+    }
+}
+
+/// Returns `src[start..end]` without panicking: out-of-range or non-char-boundary
+/// indices are clamped to the nearest valid boundaries (fail-safe for snippets).
+fn safe_slice(src: &str, start: usize, end: usize) -> &str {
+    let len = src.len();
+    let mut start = start.min(len);
+    let mut end = end.min(len).max(start);
+    while start > 0 && !src.is_char_boundary(start) {
+        start -= 1;
+    }
+    while end < len && !src.is_char_boundary(end) {
+        end += 1;
+    }
+    &src[start..end]
+}
+
+fn has_extension_ignore_case(path: &str, ext: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
 fn is_ident_start(b: u8) -> bool {
@@ -554,11 +591,11 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             continue;
         }
         // PHP open/close tags
-        if b == b'<' && src[i..].starts_with("<?php") {
+        if b == b'<' && bytes[i..].starts_with(b"<?php") {
             i += 5;
             continue;
         }
-        if b == b'<' && src[i..].starts_with("<?=") {
+        if b == b'<' && bytes[i..].starts_with(b"<?=") {
             i += 3;
             continue;
         }
@@ -597,7 +634,10 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             i += 1;
             while i < n {
                 if bytes[i] == b'\\' && i + 1 < n {
-                    i += 2;
+                    // Skip the backslash plus one full (possibly multibyte) character.
+                    i += 1;
+                    i += utf8_scalar_len(bytes[i]);
+                    i = i.min(n);
                     continue;
                 }
                 if bytes[i] == quote {
@@ -608,7 +648,7 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             }
             tokens.push(Token {
                 kind: TokKind::Str,
-                text: src[start..i].to_string(),
+                text: safe_slice(src, start, i).to_string(),
                 start_byte: start,
                 end_byte: i,
                 start_line: byte_to_line(&starts, start),
@@ -625,7 +665,7 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             }
             tokens.push(Token {
                 kind: TokKind::Var,
-                text: src[start..i].to_string(),
+                text: safe_slice(src, start, i).to_string(),
                 start_byte: start,
                 end_byte: i,
                 start_line: byte_to_line(&starts, start),
@@ -642,7 +682,7 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             }
             tokens.push(Token {
                 kind: TokKind::Ident,
-                text: src[start..i].to_string(),
+                text: safe_slice(src, start, i).to_string(),
                 start_byte: start,
                 end_byte: i,
                 start_line: byte_to_line(&starts, start),
@@ -659,7 +699,7 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             }
             tokens.push(Token {
                 kind: TokKind::Number,
-                text: src[start..i].to_string(),
+                text: safe_slice(src, start, i).to_string(),
                 start_byte: start,
                 end_byte: i,
                 start_line: byte_to_line(&starts, start),
@@ -669,15 +709,19 @@ fn tokenize_php(src: &str) -> Vec<Token> {
         }
         // Multi-char punctuation: ::, ->, =>, #[
         let start = i;
-        let two = if i + 1 < n { &src[i..i + 2] } else { "" };
-        if matches!(two, "::" | "->" | "=>" | "#[") {
+        // Compare bytes so a multibyte character right after punctuation can never
+        // make the two-byte window land inside a UTF-8 scalar.
+        let two = bytes.get(i..i + 2).unwrap_or(&[]);
+        if matches!(two, b"::" | b"->" | b"=>" | b"#[") {
             i += 2;
+        } else if b >= 0x80 {
+            i = (i + utf8_scalar_len(b)).min(n);
         } else {
             i += 1;
         }
         tokens.push(Token {
             kind: TokKind::Punct,
-            text: src[start..i].to_string(),
+            text: safe_slice(src, start, i).to_string(),
             start_byte: start,
             end_byte: i,
             start_line: byte_to_line(&starts, start),
@@ -693,7 +737,7 @@ fn unquote_str(raw: &str) -> String {
         && ((raw.starts_with('\'') && raw.ends_with('\''))
             || (raw.starts_with('"') && raw.ends_with('"')))
     {
-        raw[1..raw.len() - 1].to_string()
+        safe_slice(raw, 1, raw.len() - 1).to_string()
     } else {
         raw.to_string()
     }
@@ -2070,9 +2114,9 @@ pub fn index_application(
         );
         symbol_index.insert(file_key, (file_node_id, file_src_id.clone()));
 
-        let extraction = if path.ends_with(".php") {
+        let extraction = if has_extension_ignore_case(path, "php") {
             extract_php_file(path, content)
-        } else if path.ends_with(".rs") {
+        } else if has_extension_ignore_case(path, "rs") {
             extract_rust_file(path, content)
         } else {
             FileExtraction::default()
