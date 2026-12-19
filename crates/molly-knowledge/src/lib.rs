@@ -1,6 +1,8 @@
 //! Native Rust knowledge-graph store, three-graph namespaces, versioned evidence schema,
-//! and exact-version framework documentation retrieval for Molly (MME-9513 / MME-9525).
+//! exact-version framework documentation retrieval, and application source indexing for Molly
+//! (MME-9513 / MME-9363 / MME-9525).
 
+pub mod app_index;
 pub mod citation;
 pub mod composer_lock;
 pub mod context_pack;
