@@ -186,12 +186,28 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self, RunError> {
-        let path = scratch_dir("revision");
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&path)
-            .map_err(io("scratch directory"))?;
-        Ok(Scratch(path))
+        // The name carries the clock in nanoseconds, but parallel runs in one process can
+        // read the same instant, so a name that is taken gets a counter instead of failing.
+        let base = scratch_dir("revision");
+        for attempt in 0..1024u32 {
+            let path = if attempt == 0 {
+                base.clone()
+            } else {
+                let name = base
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                base.with_file_name(format!("{name}-{attempt}"))
+            };
+            match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => return Ok(Scratch(path)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(io("scratch directory")(err)),
+            }
+        }
+        Err(RunError::Io(
+            "scratch directory: every candidate name is taken".to_owned(),
+        ))
     }
 }
 
