@@ -69,7 +69,7 @@ impl Status {
 /// The `capabilities --json` document.
 #[must_use]
 pub fn capabilities() -> Value {
-    let capabilities: Vec<Value> = CAPABILITIES
+    let mut capabilities: Vec<Value> = CAPABILITIES
         .iter()
         .map(|capability| {
             json!({
@@ -79,6 +79,17 @@ pub fn capabilities() -> Value {
             })
         })
         .collect();
+
+    // Read-only commands served outside the call contract (MME-9853). They are listed in
+    // the same capability shape, naming the corpus that describes their request and output.
+    let corpus_sha256 = format!("{:x}", Sha256::digest(crate::knowledge_cli::CLI_CORPUS));
+    for id in ["knowledge.pack", "ask"] {
+        capabilities.push(json!({
+            "id": id,
+            "corpus": "crates/molly-core/contracts/knowledge-cli.json",
+            "corpus_sha256": corpus_sha256,
+        }));
+    }
 
     json!({
         "contract": CONTRACT,

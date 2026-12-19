@@ -546,9 +546,11 @@ dependencies = [
  "base64 0.23.1",
  "jsonschema",
  "molly-complexity",
+ "molly-knowledge",
  "molly-redaction",
  "molly-run",
  "molly-verify",
+ "serde",
  "serde_json",
  "sha2",
 ]

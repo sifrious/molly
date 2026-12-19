@@ -72,7 +72,9 @@ fn printed(command: &mut Command, environment: &[(&str, String)]) -> String {
 fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String> {
     match command {
         // These read no run. `verify` is the program that a run asks for a verdict.
-        "--version" | "capabilities" | "call" | "clever" | "verify" => Vec::new(),
+        "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask" => {
+            Vec::new()
+        }
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),

@@ -6,6 +6,7 @@
 
 mod contract;
 mod dashboard;
+mod knowledge_cli;
 mod runs;
 
 use std::io::{self, Read};
@@ -25,6 +26,11 @@ const USAGE: &str = "Usage:
                                                    One persisted run's stages, from its journal and evidence.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Read-only local dashboard of persisted runs (loopback only).
+  molly-core knowledge pack --request <request.json> [--store <path>] [--json]
+                                                   Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
+  molly-core ask --request <ask.json> [--store <path>] [--json]
+                                                   Read-only: compile the Ask pack, evaluate abstention, and check a
+                                                   supplied candidate answer's citations. Exit 0 grounded, 3 abstained/rejected.
   molly-core --version";
 
 enum Failure {
@@ -67,8 +73,18 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
+        ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
+        ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
+}
+
+/// Runs a read-only knowledge command, mapping its errors onto the usual exit codes.
+fn knowledge(command: knowledge_cli::CliCommand, args: &[&str]) -> Result<(String, u8), Failure> {
+    command(args).map_err(|error| match error {
+        knowledge_cli::CliError::Usage(message) => Failure::Usage(message),
+        knowledge_cli::CliError::Input(message) => Failure::Read(message),
+    })
 }
 
 fn read_stdin() -> Result<Vec<u8>, Failure> {

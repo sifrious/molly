@@ -1,0 +1,32 @@
+{
+  "schema": "molly.knowledge_cli_contract.v1",
+  "read_only": true,
+  "commands": {
+    "knowledge.pack": {
+      "usage": "molly-core knowledge pack --request <request.json> [--store <path>] [--json]",
+      "output_schema": "molly.knowledge_pack_cli.v1"
+    },
+    "ask": {
+      "usage": "molly-core ask --request <ask.json> [--store <path>] [--json]",
+      "output_schema": "molly.ask_cli.v1",
+      "citation_contract": "molly.citation_check.v1"
+    }
+  },
+  "request": {
+    "envelope": ["compile", "request", "policy", "store", "candidate", "answer"],
+    "bare": "a CompileRequest object, optionally with store, policy, candidate or answer",
+    "default_store": ".molly/knowledge.sqlite"
+  },
+  "exit_codes": {
+    "0": "pack compiled without blockers; ask grounded_allowed or citation_pass",
+    "1": "request file, request JSON or knowledge store cannot be used",
+    "2": "usage error",
+    "3": "pack blockers, ask no_answer_found, or candidate citation_fail"
+  },
+  "guarantees": [
+    "the knowledge store is read through a private temporary copy and never written",
+    "no execution lease, journal, checkout, test run or model call",
+    "both commands call molly_knowledge::compiler::compile_evidence",
+    "ask verifies citations with verify_item_content_sha256 true"
+  ]
+}
