@@ -1,27 +1,11 @@
 //! Manifest freshness, ported from `GraphManifest::freshness` in
-//! `src/Knowledge/GraphManifest.php`. The manifest is its normalized `toArray` JSON object.
+//! `src/Knowledge/GraphManifest.php`.
 
-use serde_json::Value;
+use std::collections::BTreeSet;
 
-/// Mirrors `GraphManifest::freshness`. `packages` is the current composer versions by package
-/// name (a JSON object, or an empty array); `unit_ids` limits the check to those unit ids.
-///
-/// Only units with a string `id`, status `"ready"` and (when `unit_ids` is given) an id in
-/// `unit_ids` are checked, in order. For each, `recorded_revision` and `recorded_lock` are the
-/// unit's `revision` and `lock_hash` when they are strings (the lock falls back to the manifest
-/// `lock_hash`), and `package` is the unit's `package` when it is a string. Its reasons, in this
-/// order: `revision_unrecorded` (no recorded revision) or `revision_changed` (different from
-/// `revision`); `lock_changed` (recorded lock differs from `lock_hash`); `version_changed`
-/// (package is set and not `"project"` and the current `packages[package]`, null when absent,
-/// differs from the unit's `exact_version`, null when absent).
-///
-/// The result has keys `status` (`"missing"` when no unit was checked, `"fresh"` when there are no
-/// reasons, else `"stale"`), `stale` (null for missing, else whether any reason exists),
-/// `reasons` (all unit reasons, unique, sorted), `units` (one object per checked unit with `id`,
-/// `stale`, `reasons`, `recorded` {`revision`, `lock_hash`, `exact_version`} and `current_version`:
-/// null for no package or `"project"`, else the current version or null), `current` {`revision`,
-/// `lock_hash`} and `fix` (null when fresh, else `"php artisan molly:graphs-bootstrap"`).
-#[allow(unused_variables)]
+use serde_json::{Map, Value};
+
+/// Mirrors `GraphManifest::freshness`.
 pub fn freshness(
     manifest: &Value,
     revision: &str,
@@ -29,5 +13,129 @@ pub fn freshness(
     packages: &Value,
     unit_ids: Option<&[&str]>,
 ) -> Value {
-    todo!("MME-9513: port GraphManifest::freshness")
+    let manifest_lock = manifest.get("lock_hash").and_then(Value::as_str);
+    let units_list = manifest
+        .get("units")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut checked_units = Vec::new();
+    let mut all_reasons: BTreeSet<String> = BTreeSet::new();
+
+    for unit in units_list {
+        let Some(obj) = unit.as_object() else {
+            continue;
+        };
+        let Some(id) = obj.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if obj.get("status").and_then(Value::as_str) != Some("ready") {
+            continue;
+        }
+        if let Some(filter) = unit_ids
+            && !filter.contains(&id)
+        {
+            continue;
+        }
+
+        let recorded_revision = obj.get("revision").and_then(Value::as_str);
+        let recorded_lock = obj
+            .get("lock_hash")
+            .and_then(Value::as_str)
+            .or(manifest_lock);
+        let package = obj.get("package").and_then(Value::as_str);
+        let exact_version = obj.get("exact_version").and_then(Value::as_str);
+
+        let mut reasons: Vec<String> = Vec::new();
+        match recorded_revision {
+            None => reasons.push("revision_unrecorded".to_string()),
+            Some(rev) if rev != revision => reasons.push("revision_changed".to_string()),
+            _ => {}
+        }
+        if recorded_lock != lock_hash {
+            reasons.push("lock_changed".to_string());
+        }
+
+        let current_version: Option<&str> = match package {
+            Some(pkg) if pkg != "project" => packages
+                .as_object()
+                .and_then(|m| m.get(pkg))
+                .and_then(Value::as_str),
+            _ => None,
+        };
+        if let Some(pkg) = package
+            && pkg != "project"
+            && current_version != exact_version
+        {
+            reasons.push("version_changed".to_string());
+        }
+
+        for r in &reasons {
+            all_reasons.insert(r.clone());
+        }
+
+        let mut recorded = Map::new();
+        recorded.insert(
+            "revision".to_string(),
+            recorded_revision.map_or(Value::Null, |s| Value::String(s.to_string())),
+        );
+        recorded.insert(
+            "lock_hash".to_string(),
+            recorded_lock.map_or(Value::Null, |s| Value::String(s.to_string())),
+        );
+        recorded.insert(
+            "exact_version".to_string(),
+            exact_version.map_or(Value::Null, |s| Value::String(s.to_string())),
+        );
+
+        let mut u = Map::new();
+        u.insert("id".to_string(), Value::String(id.to_string()));
+        u.insert("stale".to_string(), Value::Bool(!reasons.is_empty()));
+        u.insert(
+            "reasons".to_string(),
+            Value::Array(reasons.into_iter().map(Value::String).collect()),
+        );
+        u.insert("recorded".to_string(), Value::Object(recorded));
+        u.insert(
+            "current_version".to_string(),
+            current_version.map_or(Value::Null, |s| Value::String(s.to_string())),
+        );
+        checked_units.push(Value::Object(u));
+    }
+
+    let (status, stale, fix) = if checked_units.is_empty() {
+        (
+            "missing",
+            Value::Null,
+            Value::String("php artisan molly:graphs-bootstrap".to_string()),
+        )
+    } else if all_reasons.is_empty() {
+        ("fresh", Value::Bool(false), Value::Null)
+    } else {
+        (
+            "stale",
+            Value::Bool(true),
+            Value::String("php artisan molly:graphs-bootstrap".to_string()),
+        )
+    };
+
+    let mut current = Map::new();
+    current.insert("revision".to_string(), Value::String(revision.to_string()));
+    current.insert(
+        "lock_hash".to_string(),
+        lock_hash.map_or(Value::Null, |s| Value::String(s.to_string())),
+    );
+
+    let mut out = Map::new();
+    out.insert("status".to_string(), Value::String(status.to_string()));
+    out.insert("stale".to_string(), stale);
+    out.insert(
+        "reasons".to_string(),
+        Value::Array(all_reasons.into_iter().map(Value::String).collect()),
+    );
+    out.insert("units".to_string(), Value::Array(checked_units));
+    out.insert("current".to_string(), Value::Object(current));
+    out.insert("fix".to_string(), fix);
+    Value::Object(out)
 }
