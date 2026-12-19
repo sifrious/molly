@@ -4,6 +4,8 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 
 Molly runs from Artisan and has a local web page for the same records. You can use it without Bloom, the optional macOS app.
 
+The same repository also holds Molly's Rust workspace in `crates/`, with the `molly-core` command for a standalone task loop and an independent verifier. See [Rust workspace](#rust-workspace).
+
 ## Install and run the demo
 
 Molly needs PHP 8.3 or later with the DOM, PDO, and PDO SQLite extensions, a Laravel 12 or 13 application, Pest, Git, and a working database connection. Molly is a development dependency, so `composer install --no-dev` leaves it out of production. Molly is not on Packagist yet.
@@ -109,6 +111,37 @@ composer require --dev sifrious/molly:^0.2
 
 `php artisan molly:create` asks what should change, which Pest test must pass, and which files Molly may edit. Creating a task saves it and does not call the model. Start it with `php artisan molly:start TASK`.
 
+## Rust workspace
+
+The Rust workspace needs Rust 1.85 or later. It builds on its own; the Laravel package in `src/` does not need it.
+
+```bash
+cargo build --workspace
+```
+
+| Crate | What it is |
+| --- | --- |
+| `molly-core` | The `molly-core` command, which puts the capabilities below behind one binary. When `MOLLY_RUST_CORE` names this binary, the Laravel package calls `molly-core call` for those capabilities and falls back to its own PHP code otherwise. |
+| `molly-run` | The standalone task loop. One structured task runs end to end with no PHP: the task and workflow are frozen, a local Ollama model proposes the new contents of one authorized file, and the independent verifier decides. Runs are durable, so a run that is killed resumes, and `journal.jsonl` is the only record of a run. |
+| `molly-verify` | The independent verifier. It is a separate authority from the task loop, calls no model, and checks the candidate diff against the frozen base: a non-empty diff, the write scope, protected files, and the project's own test commands. On macOS its commands run under `sandbox-exec`. |
+| `molly-knowledge` | A library with a native SQLite knowledge store at `.molly/knowledge.sqlite`, three independently versioned graph namespaces (`framework`, `application`, and `work`), framework documentation pinned to the exact package version in `composer.lock`, and the versioned evidence pack `molly.evidence_pack.v2`. Framework documentation is kept per workspace, and retrieval checks the stored digests and reports stored content that no longer matches. No command exposes this store yet. |
+| `molly-bloom`, `molly-complexity`, `molly-mcp`, `molly-phpjson`, `molly-redaction`, `molly-seams`, `molly-settings` | Ports of Laravel-package capabilities: Bloom contract plumbing, complexity measurements, MCP server pieces, PHP-compatible JSON, secret redaction, the seam catalogue, and the settings store. |
+
+`molly-core` takes these commands:
+
+```text
+molly-core call                                  Read one molly-core/1 request on stdin, print one result.
+molly-core capabilities --json                   List the capabilities this binary serves.
+molly-core clever line-count --profile <profile> <path|->
+molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
+molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
+molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
+molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
+molly-core --version
+```
+
+`molly-core run` asks only a local Ollama on a loopback `http://` URL, and the same `--run-id` resumes a killed run or replays a finished one. `molly-core show` prints one persisted run's stages, and `molly-core serve` is a read-only local dashboard of persisted runs that listens on loopback only. [Molly first](docs/operating/molly-first.md) describes what the loop takes today, and [the Rust notes](docs/rust/README.md) index [the run journal](docs/rust/command-journal.md), [the dashboard](docs/rust/dashboard.md), and [how the verifier contains the commands of a task](docs/rust/verifier-isolation.md).
+
 ## Documentation
 
 Start with [Getting started](docs/getting-started.md). Then:
@@ -126,7 +159,7 @@ Maintainers routing a change through the local loop should start at [Molly first
 
 ## Status
 
-Molly 0.2 is in prelaunch. The latest tag is `v0.1.3`, and these pages describe the current source, which you install from the candidate zip above until `v0.2.0` is published. From Artisan, that source can ask a local model for a small change, run the Pest test you named, and save the run. The native Bloom checks (M04, the desktop app screens) passed 16 of 16 on release candidate 18, commit `6bb6fb26`. The Studio record is [pull request 130, comment 6161166682](https://github.com/sifrious/molly/pull/130#issuecomment-6161166682).
+Molly 0.2 is in prelaunch. The latest tag is `v0.1.3`, and these pages describe the current source, which you install from the candidate zip above until `v0.2.0` is published. From Artisan, that source can ask a local model for a small change, run the Pest test you named, and save the run. The Rust workspace on the same source adds the standalone `molly-core run` loop, the independent `molly-core verify` verifier, and the `molly-knowledge` SQLite store. The native Bloom checks (M04, the desktop app screens) passed 16 of 16 on release candidate 18, commit `6bb6fb26`. The Studio record is [pull request 130, comment 6161166682](https://github.com/sifrious/molly/pull/130#issuecomment-6161166682).
 
 ## Name and license
 
@@ -136,6 +169,6 @@ Molly is available under the [MIT license](LICENSE). See [SECURITY.md](SECURITY.
 
 ## Contributing
 
-This repository does not use GitHub Actions. `composer install` and `composer update` run `git config core.hooksPath .githooks`. The pre-commit hook validates `composer.json`, runs Pint on changed PHP files, checks documentation links, and runs Pest for staged test files. [Contributing](docs/contributing.md#run-the-checks) lists the full suite and the slower checks you run by hand.
+This repository does not use GitHub Actions. `composer install` and `composer update` run `git config core.hooksPath .githooks`. The pre-commit hook validates `composer.json`, runs Pint on changed PHP files, checks documentation links, and runs Pest for staged test files. The pre-push hook then runs the full local suite in `lefthook.yml`, including `cargo fmt`, `cargo clippy`, `cargo test --workspace`, and Pest `tests/Unit`. [Contributing](docs/contributing.md#run-the-checks) lists the full suite and the slower checks you run by hand.
 
 See [AI ownership](docs/reference/ai-ownership.md) for what Molly keeps when it uses Laravel AI, and the checks to run when that package changes.

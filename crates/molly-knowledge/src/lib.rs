@@ -21,3 +21,4 @@ pub mod manifest_units;
 pub mod namespaces;
 pub mod record_ids;
 pub mod store;
+pub mod work_graph;
