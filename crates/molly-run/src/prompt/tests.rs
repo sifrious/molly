@@ -270,3 +270,148 @@ fn a_file_that_ends_with_the_mark_keeps_it() {
     pack.remove(0);
     assert_eq!(new_contents(&task(), &pack, code.to_owned()), without);
 }
+
+fn sample_evidence_pack(estimator: &str) -> EvidencePack {
+    use molly_knowledge::evidence::{
+        ApplicationSourceState, EvidenceBudget, EvidenceItem, EvidenceMode, EvidenceScope,
+        EvidenceSourceRef, EvidenceSources, FrameworkSourceState, SCHEMA_V2, WorkSourceState,
+    };
+    use molly_knowledge::namespaces::{GraphNamespace, SourceStatus, VersionCompatibility};
+
+    let full_file = (0..12)
+        .map(|i| format!("pub fn helper_{i:02}(x: i32) -> i32 {{ x + {i} }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let nested_method = (2..9)
+        .map(|i| format!("pub fn helper_{i:02}(x: i32) -> i32 {{ x + {i} }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    EvidencePack {
+        schema: SCHEMA_V2.to_owned(),
+        mode: EvidenceMode::Execute,
+        scope: EvidenceScope {
+            workspace_id: "ws-prompt".to_owned(),
+            base_revision: "rev-prompt-1".to_owned(),
+            task_id: Some("t".to_owned()),
+            policy_version: "1".to_owned(),
+        },
+        sources: EvidenceSources {
+            framework: FrameworkSourceState {
+                status: SourceStatus::NotApplicable,
+                manifest_sha256: None,
+                package_version: None,
+                docs_revision: None,
+                compatibility: VersionCompatibility::Unknown,
+            },
+            application: ApplicationSourceState {
+                status: SourceStatus::Available,
+                manifest_sha256: None,
+                revision: Some("rev-prompt-1".to_owned()),
+            },
+            work: WorkSourceState {
+                status: SourceStatus::NotApplicable,
+                manifest_sha256: None,
+                observed_at: None,
+                watermark: None,
+            },
+        },
+        budget: EvidenceBudget {
+            max_context_tokens: 4096,
+            estimated_tokens: 512,
+            estimator: estimator.to_owned(),
+            provider_tokens: None,
+        },
+        items: vec![
+            EvidenceItem {
+                id: "application:file:file:src/other.rs".to_owned(),
+                namespace: GraphNamespace::Application,
+                kind: "file".to_owned(),
+                mandatory: true,
+                source: EvidenceSourceRef {
+                    id: "src-file".to_owned(),
+                    revision: "rev-prompt-1".to_owned(),
+                    span: "src/other.rs:L1-L12".to_owned(),
+                    sha256: "a".repeat(64),
+                },
+                selection_reason: "mandatory target".to_owned(),
+                content: full_file,
+            },
+            EvidenceItem {
+                id: "application:method:other::helper".to_owned(),
+                namespace: GraphNamespace::Application,
+                kind: "method".to_owned(),
+                mandatory: true,
+                source: EvidenceSourceRef {
+                    id: "src-method".to_owned(),
+                    revision: "rev-prompt-1".to_owned(),
+                    span: "src/other.rs:L3-L9".to_owned(),
+                    sha256: "b".repeat(64),
+                },
+                selection_reason: "mandatory method".to_owned(),
+                content: nested_method,
+            },
+        ],
+        omissions: vec![],
+        blockers: vec![],
+        pack_sha256: String::new(),
+    }
+    .freeze()
+    .expect("freeze sample pack")
+}
+
+#[test]
+fn v2_evidence_compacts_overlapping_spans_and_matches_projected_files() {
+    use molly_knowledge::compiler::ESTIMATOR_VERSION;
+
+    let evidence = sample_evidence_pack(ESTIMATOR_VERSION);
+    let rendered = prompt_with_evidence(&task(), &pack(), &[], Some(&evidence), None);
+    assert!(
+        rendered.contains(
+            "[compacted: identical source span already shown in evidence 'application:file:file:src/other.rs' (src/other.rs:L1-L12)]"
+        ),
+        "expected nested method span to compact against earlier file evidence:\n{rendered}"
+    );
+    // Exact verification: when revision mismatches, compaction must NOT occur.
+    let mut mismatched = evidence.clone();
+    mismatched.items[1].source.revision = "rev-different".to_owned();
+    let rendered_mismatch = prompt_with_evidence(&task(), &pack(), &[], Some(&mismatched), None);
+    assert!(
+        !rendered_mismatch.contains("[compacted:"),
+        "revision mismatch must refuse compaction"
+    );
+}
+
+#[test]
+fn legacy_v1_frozen_pack_retains_uncompacted_replay_rendering() {
+    use molly_knowledge::compiler::ESTIMATOR_VERSION_V1;
+
+    let legacy = sample_evidence_pack(ESTIMATOR_VERSION_V1);
+    let rendered = prompt_with_evidence(&task(), &pack(), &[], Some(&legacy), None);
+    assert!(
+        !rendered.contains("[compacted:"),
+        "previously frozen v1 packs must keep their exact original uncompacted rendering"
+    );
+    assert_eq!(
+        rendered
+            .matches("pub fn helper_02(x: i32) -> i32 { x + 2 }")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn base_prompt_framing_bytes_matches_rendered_prompt_framing() {
+    use molly_knowledge::compiler::ESTIMATOR_VERSION;
+
+    let evidence = sample_evidence_pack(ESTIMATOR_VERSION);
+    let framing_bytes = base_prompt_framing_bytes(&task(), &pack(), &[]);
+    let rendered = prompt_with_evidence(&task(), &pack(), &[], Some(&evidence), Some(""));
+    let evidence_only = three_graph_evidence(&evidence, &pack());
+    let header_len = render_evidence_section_header(&evidence.schema, &evidence.pack_sha256).len();
+    assert_eq!(
+        rendered.len(),
+        framing_bytes + (evidence_only.len() - header_len),
+        "base_prompt_framing_bytes must account for exact non-evidence framing plus evidence header"
+    );
+}

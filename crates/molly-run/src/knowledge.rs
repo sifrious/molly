@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use molly_knowledge::compiler::{
-    CompilePolicy, CompileRequest, ESTIMATOR_VERSION, ScopeGrant, compile_evidence,
+    CompilePolicy, CompileRequest, ESTIMATOR_VERSION, ScopeGrant, compile_evidence_with_projected,
 };
 use molly_knowledge::composer_lock::summarize_detailed;
 use molly_knowledge::evidence::{
@@ -205,6 +205,19 @@ fn compile_for_run(
         .max_context_tokens
         .min(inputs.workflow.retrieval.max_context_tokens);
 
+    let (projected_pack, projected_dropped) = crate::pack::project_base_files(
+        &workspace.candidate(),
+        &workspace.trusted,
+        base,
+        &inputs.task,
+        inputs.workflow.retrieval.max_context_tokens,
+    );
+    let prompt_framing_tokens =
+        crate::prompt::base_prompt_framing_bytes(&inputs.task, &projected_pack, &projected_dropped)
+            .div_ceil(4);
+    policy.reserved_overhead_tokens = policy.reserved_overhead_tokens.max(prompt_framing_tokens);
+    let projected_sources = crate::prompt::projected_source_files(&projected_pack, effective_base);
+
     let policy_bytes = serde_json::to_vec(&policy)
         .map_err(|err| RunError::Io(format!("serialize compile policy: {err}")))?;
     let policy_sha256 = sha256_hex(&policy_bytes);
@@ -314,7 +327,7 @@ fn compile_for_run(
         }
     };
 
-    match compile_evidence(&store, &request, &policy) {
+    match compile_evidence_with_projected(&store, &request, &policy, &projected_sources) {
         Ok(result) => Ok((result.pack, policy_sha256)),
         Err(err) => {
             let pack = blocked_pack(
@@ -569,18 +582,4 @@ pub(crate) fn per_source_stats(pack: &EvidencePack) -> BTreeMap<&'static str, Va
         );
     }
     stats
-}
-
-/// Sanitize an untrusted attribute value before embedding it inside XML-like prompt framing.
-#[must_use]
-pub(crate) fn sanitize_attr(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for ch in value.chars() {
-        if ch.is_control() || matches!(ch, '"' | '\'' | '<' | '>') {
-            out.push(' ');
-        } else {
-            out.push(ch);
-        }
-    }
-    out
 }

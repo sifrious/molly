@@ -199,13 +199,14 @@ pub(crate) fn unseen_tests<'a>(task: &Task, dropped: &'a [Value]) -> Vec<&'a str
 /// Retains authorized target full text (required for full-file replacement / `new_contents()`)
 /// and explicit task references within `max_tokens`, and projects three-graph omissions into
 /// `dropped` without running a competing retrieval engine.
+/// Load and choose the compatibility `PackItem` projection (authorized targets + explicit
+/// references) from the frozen base checkout.
 #[must_use]
-pub(crate) fn project_from_evidence_pack(
+pub(crate) fn project_base_files(
     repo: &Path,
     copy: &Path,
     base: &[String],
     task: &Task,
-    evidence: &EvidencePack,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
     let whole = |path: &String| Reference {
@@ -229,7 +230,19 @@ pub(crate) fn project_from_evidence_pack(
         })
         .collect();
 
-    let (pack, mut dropped) = choose(task, loaded, max_tokens);
+    choose(task, loaded, max_tokens)
+}
+
+#[must_use]
+pub(crate) fn project_from_evidence_pack(
+    repo: &Path,
+    copy: &Path,
+    base: &[String],
+    task: &Task,
+    evidence: &EvidencePack,
+    max_tokens: usize,
+) -> (Vec<PackItem>, Vec<Value>) {
+    let (pack, mut dropped) = project_base_files(repo, copy, base, task, max_tokens);
     for omission in &evidence.omissions {
         dropped.push(json!({
             "id": omission.id,

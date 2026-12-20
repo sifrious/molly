@@ -1762,3 +1762,427 @@ fn contains_unescaped(haystack: &str, needle: &str) -> bool {
     }
     false
 }
+
+#[test]
+fn overlapping_mandatory_source_spans_compact_within_default_budget() {
+    use molly_knowledge::compiler::{
+        DEFAULT_MAX_CONTEXT_TOKENS, ESTIMATOR_VERSION, ProjectedSourceFile,
+        compile_evidence_with_projected, render_evidence_pack_for_prompt,
+    };
+
+    let mut store = KnowledgeStore::open_in_memory().expect("store");
+    let lock_13 = lock_laravel("13.31.0");
+
+    let method_a = (0..18)
+        .map(|i| format!("        $lines[] = 'summarize_detail_{i:02}_' . $sha;"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let method_b = (0..18)
+        .map(|i| format!("        $schema[] = 'schema_field_{i:02}_description';"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let method_c = (0..18)
+        .map(|i| format!("        $prompt[] = 'prompt_segment_{i:02}_instruction';"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let target_php = format!(
+        "<?php\n\nnamespace App\\Services;\n\nuse Illuminate\\Support\\Str;\n\nclass CommitSummarizer\n{{\n    public function summarize(string $sha): string\n    {{\n        $lines = [];\n{method_a}\n        return implode(',', $lines);\n    }}\n\n    public function schema(): array\n    {{\n        $schema = [];\n{method_b}\n        return $schema;\n    }}\n\n    public function prompt(string $sha): string\n    {{\n        $prompt = [Str::substr($sha, 0, 12)];\n{method_c}\n        return implode(',', $prompt);\n    }}\n}}\n"
+    );
+
+    let test_body = (0..22)
+        .map(|i| format!("        $this->assertNotEmpty('deterministic_assertion_case_{i:02}');"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let test_php = format!(
+        "<?php\n\nnamespace Tests\\Feature;\n\nuse App\\Services\\CommitSummarizer;\n\nclass CommitSummarizerTest\n{{\n    public function test_deterministic_summary(): void\n    {{\n        $svc = new CommitSummarizer();\n{test_body}\n        $this->assertIsString($svc->summarize('abc1234'));\n    }}\n}}\n"
+    );
+
+    index_application(
+        &mut store,
+        "ws-compact",
+        "rev-compact-1",
+        &[
+            AppSourceFile {
+                path: "app/Services/CommitSummarizer.php".to_string(),
+                content: target_php.clone(),
+            },
+            AppSourceFile {
+                path: "tests/Feature/CommitSummarizerTest.php".to_string(),
+                content: test_php,
+            },
+        ],
+        "2026-12-20T10:00:00Z",
+    )
+    .expect("index app");
+
+    index_work_graph(
+        &mut store,
+        "ws-compact",
+        &WorkSnapshotInput {
+            scope_version: "workspace".to_string(),
+            revision: "rev-work-1".to_string(),
+            observed_at: "2026-12-20T10:00:00Z".to_string(),
+            watermark: Some("wm-1".to_string()),
+            work_items: vec![WorkItem {
+                id: "MME-9856-SYN".to_string(),
+                provider: "linear".to_string(),
+                external_ref: Some("MME-9856-SYN".to_string()),
+                title: "Compact overlapping mandatory spans".to_string(),
+                summary: "Add deterministicSummary to CommitSummarizer without changing summarize/schema/prompt.".to_string(),
+                status: WorkItemStatus::InProgress,
+                priority: Some(1),
+                parent_id: None,
+                blocked_by: vec![],
+                depends_on: vec![],
+                acceptance_criteria: vec!["Protected test passes unchanged.".to_string()],
+                affected_symbols: vec!["app/Services/CommitSummarizer.php".to_string()],
+                protected_tests: vec!["tests/Feature/CommitSummarizerTest.php".to_string()],
+                updated_at: "2026-12-20T10:00:00Z".to_string(),
+                source_location: "work://ws-compact/MME-9856-SYN".to_string(),
+            }],
+            decisions: vec![],
+            receipts: vec![],
+        },
+    )
+    .expect("index work");
+
+    let req = CompileRequest {
+        mode: EvidenceMode::Execute,
+        workspace_id: "ws-compact".to_string(),
+        account_id: "acct-compact".to_string(),
+        base_revision: "rev-compact-1".to_string(),
+        grant: ScopeGrant::active_all("ws-compact", "acct-compact"),
+        task_id: Some("MME-9856-SYN".to_string()),
+        work_scope_version: Some("workspace".to_string()),
+        expected_work_revision: None,
+        expected_work_watermark: None,
+        composer_lock: Some(lock_13),
+        framework_packages: vec![],
+        concept: "CommitSummarizer".to_string(),
+        explicit_targets: vec!["app/Services/CommitSummarizer.php".to_string()],
+        explicit_references: vec![],
+        required_tests: vec!["tests/Feature/CommitSummarizerTest.php".to_string()],
+        include_application: None,
+        include_work: None,
+    };
+
+    let policy = CompilePolicy::for_mode(EvidenceMode::Execute);
+    assert_eq!(policy.max_context_tokens, DEFAULT_MAX_CONTEXT_TOKENS);
+
+    let res = compile_evidence(&store, &req, &policy).expect("compile overlapping mandatory");
+    assert!(
+        res.pack.blockers.is_empty(),
+        "overlapping mandatory spans must compact cleanly at 4096 tokens: {:?}",
+        res.pack.blockers
+    );
+    assert_eq!(res.pack.budget.estimator, ESTIMATOR_VERSION);
+    assert!(res.pack.budget.estimated_tokens <= DEFAULT_MAX_CONTEXT_TOKENS);
+
+    // Uncompacted mandatory tokens alone exceed the 4096-token budget, proving compaction
+    // was required rather than a trivially small fixture.
+    let uncompacted_mandatory_tokens: usize = res
+        .pack
+        .items
+        .iter()
+        .filter(|it| it.mandatory)
+        .map(estimate_item_tokens)
+        .sum();
+    assert!(
+        uncompacted_mandatory_tokens > DEFAULT_MAX_CONTEXT_TOKENS,
+        "expected uncompacted mandatory tokens ({uncompacted_mandatory_tokens}) > {DEFAULT_MAX_CONTEXT_TOKENS}"
+    );
+
+    // Canonical pack retains full content, hashes, and every mandatory symbol record.
+    let mandatory_items: Vec<_> = res.pack.items.iter().filter(|it| it.mandatory).collect();
+    assert!(
+        mandatory_items.len() >= 6,
+        "all mandatory records (work, files, class, methods, test) must be preserved, got {}",
+        mandatory_items.len()
+    );
+    for item in &mandatory_items {
+        assert!(!item.content.is_empty());
+        assert!(!item.content.contains("[compacted:"));
+        assert_eq!(item.source.sha256.len(), 64);
+    }
+
+    // Rendered prompt compacts overlapping spans.
+    let rendered = render_evidence_pack_for_prompt(&res.pack, &[]);
+    assert!(
+        rendered.contains("[compacted: identical source span already shown in evidence 'application:file:file:app/Services/CommitSummarizer.php'"),
+        "expected nested symbols to compact against covering file span:\n{rendered}"
+    );
+
+    // Projected file compaction also avoids duplicating the authorized target file.
+    let projected = vec![ProjectedSourceFile {
+        path: "app/Services/CommitSummarizer.php".to_string(),
+        revision: "rev-compact-1".to_string(),
+        start_line: None,
+        end_line: None,
+        content: target_php,
+    }];
+    let res_proj = compile_evidence_with_projected(&store, &req, &policy, &projected)
+        .expect("compile with projected file");
+    assert!(res_proj.pack.blockers.is_empty());
+    assert!(res_proj.pack.budget.estimated_tokens < res.pack.budget.estimated_tokens);
+    let rendered_proj = render_evidence_pack_for_prompt(&res_proj.pack, &projected);
+    assert!(
+        rendered_proj.contains("[compacted: identical source span already shown in <file path=\"app/Services/CommitSummarizer.php\">]"),
+        "expected authorized file evidence to compact against projected <file>"
+    );
+
+    // Every mandatory record resolves cleanly under citation verification.
+    let claims: Vec<Claim> = mandatory_items
+        .iter()
+        .enumerate()
+        .map(|(idx, it)| {
+            let mut cite = CitationRef::item(it.id.clone());
+            cite.source_id = Some(it.source.id.clone());
+            cite.revision = Some(it.source.revision.clone());
+            cite.span = Some(it.source.span.clone());
+            cite.content_sha256 = Some(it.source.sha256.clone());
+            Claim::new(
+                format!("c{idx}"),
+                format!("Mandatory item {} is grounded.", it.id),
+                vec![cite],
+            )
+        })
+        .collect();
+    let check =
+        verify_citations(&res.pack, &StructuredResponse::answer(claims)).expect("verify citations");
+    assert_eq!(check.verdict, CheckVerdict::Pass, "{check:?}");
+}
+
+#[test]
+fn non_overlapping_mandatory_overflow_still_fails_closed() {
+    let mut store = KnowledgeStore::open_in_memory().expect("store");
+    let big_a = format!(
+        "<?php\nnamespace App\\Services;\nclass AlphaService {{\n{}\n}}\n",
+        (0..180)
+            .map(|i| format!("    // unique_alpha_payload_line_{i:03}_abcdefghijklmnopqrstuvwxyz"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let big_b = format!(
+        "<?php\nnamespace App\\Services;\nclass BetaService {{\n{}\n}}\n",
+        (0..180)
+            .map(|i| format!("    // unique_beta_payload_line_{i:03}_0123456789abcdefghijkl"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+
+    index_application(
+        &mut store,
+        "ws-overflow",
+        "rev-ovf-1",
+        &[
+            AppSourceFile {
+                path: "app/Services/AlphaService.php".to_string(),
+                content: big_a,
+            },
+            AppSourceFile {
+                path: "app/Services/BetaService.php".to_string(),
+                content: big_b,
+            },
+        ],
+        "2026-12-20T10:00:00Z",
+    )
+    .expect("index app");
+
+    let req = CompileRequest {
+        mode: EvidenceMode::Plan,
+        workspace_id: "ws-overflow".to_string(),
+        account_id: "acct-ovf".to_string(),
+        base_revision: "rev-ovf-1".to_string(),
+        grant: ScopeGrant::active_all("ws-overflow", "acct-ovf"),
+        task_id: None,
+        work_scope_version: None,
+        expected_work_revision: None,
+        expected_work_watermark: None,
+        composer_lock: None,
+        framework_packages: vec![],
+        concept: "AlphaService BetaService".to_string(),
+        explicit_targets: vec![
+            "app/Services/AlphaService.php".to_string(),
+            "app/Services/BetaService.php".to_string(),
+        ],
+        explicit_references: vec![],
+        required_tests: vec![],
+        include_application: Some(true),
+        include_work: Some(false),
+    };
+
+    let mut policy = CompilePolicy::for_mode(EvidenceMode::Plan);
+    policy.max_context_tokens = 2048;
+    let res = compile_evidence(&store, &req, &policy).expect("compile overflow");
+    assert!(
+        res.pack
+            .blockers
+            .iter()
+            .any(|b| b.code == "MANDATORY_OVER_BUDGET" && b.status == SourceStatus::OverBudget),
+        "non-overlapping mandatory overflow must still fail closed: {:?}",
+        res.pack.blockers
+    );
+    let abst = evaluate_abstention(&res.pack).expect("abstention");
+    assert!(abst.required);
+}
+
+#[test]
+fn bounded_framework_symbol_extraction_and_no_matching_doc_span_diagnostic() {
+    use molly_knowledge::compiler::extract_qualified_framework_symbols;
+
+    // Bounded deterministic extraction from combined concept strings.
+    let extracted = extract_qualified_framework_symbols(
+        "Update \\Illuminate\\Support\\Str::substr and Laravel\\Prompts\\text without touching Illuminate\\Database\\Eloquent\\Model",
+        10,
+    );
+    assert!(extracted.contains("Illuminate\\Support\\Str::substr"));
+    assert!(extracted.contains("Illuminate\\Support\\Str"));
+    assert!(extracted.contains("Laravel\\Prompts\\text"));
+    assert!(extracted.contains("Illuminate\\Database\\Eloquent\\Model"));
+
+    // Respects max_symbols bound.
+    let bounded = extract_qualified_framework_symbols(
+        "Illuminate\\A\\One Illuminate\\B\\Two Illuminate\\C\\Three Illuminate\\D\\Four",
+        2,
+    );
+    assert_eq!(bounded.len(), 2);
+
+    // End-to-end: exact-version docs matched via extracted qualified symbol from a combined concept.
+    let mut store = KnowledgeStore::open_in_memory().expect("store");
+    let lock_13 = lock_laravel("13.31.0");
+    let lock_11 = lock_laravel("11.0.0");
+
+    index_framework_docs(
+        &mut store,
+        "ws-fw",
+        &lock_13,
+        "laravel/framework",
+        "13.x",
+        "docs-13.31.0-r1",
+        &[FrameworkDocEntry {
+            doc_key: "illuminate-support-str".to_string(),
+            title: "Illuminate\\Support\\Str".to_string(),
+            url_or_path: "https://laravel.com/docs/13.x/strings".to_string(),
+            span: "L1-L20".to_string(),
+            content: "Use Illuminate\\Support\\Str::substr for multibyte-safe slicing.".to_string(),
+            license: "MIT".to_string(),
+            acquired_at: "2026-12-20T00:00:00Z".to_string(),
+            compatible_versions: vec!["13.31.0".to_string()],
+            symbols: vec!["Illuminate\\Support\\Str".to_string()],
+        }],
+        "2026-12-20T00:00:00Z",
+    )
+    .expect("index fw 13.31.0");
+
+    let req_match = CompileRequest {
+        mode: EvidenceMode::Ask,
+        workspace_id: "ws-fw".to_string(),
+        account_id: "acct-fw".to_string(),
+        base_revision: String::new(),
+        grant: ScopeGrant::active_all("ws-fw", "acct-fw"),
+        task_id: None,
+        work_scope_version: None,
+        expected_work_revision: None,
+        expected_work_watermark: None,
+        composer_lock: Some(lock_13.clone()),
+        framework_packages: vec!["laravel/framework".to_string()],
+        concept: "Make the locked tests pass using Illuminate\\Support\\Str::substr".to_string(),
+        explicit_targets: vec![],
+        explicit_references: vec![],
+        required_tests: vec![],
+        include_application: Some(false),
+        include_work: Some(false),
+    };
+    let matched = compile_evidence(
+        &store,
+        &req_match,
+        &CompilePolicy::for_mode(EvidenceMode::Ask),
+    )
+    .expect("matched fw");
+    assert!(matched.pack.blockers.is_empty());
+    assert!(
+        matched
+            .pack
+            .items
+            .iter()
+            .any(|it| it.namespace == GraphNamespace::Framework),
+        "qualified symbol extracted from combined concept must match exact-version doc span"
+    );
+    assert!(
+        !matched
+            .pack
+            .omissions
+            .iter()
+            .any(|o| o.reason == "exact_version_no_matching_doc_span")
+    );
+
+    // Exact-version compatible snapshot with no matching doc span emits explicit diagnostic
+    // without blocking or substituting unrelated docs.
+    let mut req_nomatch = req_match.clone();
+    req_nomatch.concept = "UnrelatedCustomService::computeHash".to_string();
+    let nomatch = compile_evidence(
+        &store,
+        &req_nomatch,
+        &CompilePolicy::for_mode(EvidenceMode::Ask),
+    )
+    .expect("no matching doc span");
+    assert!(nomatch.pack.blockers.is_empty());
+    assert_eq!(
+        nomatch.pack.sources.framework.status,
+        SourceStatus::Available
+    );
+    assert_eq!(
+        nomatch.pack.sources.framework.compatibility,
+        VersionCompatibility::Supported
+    );
+    assert!(
+        !nomatch
+            .pack
+            .items
+            .iter()
+            .any(|it| it.namespace == GraphNamespace::Framework)
+    );
+    assert!(
+        nomatch.pack.omissions.iter().any(|o| {
+            o.namespace == GraphNamespace::Framework
+                && o.reason == "exact_version_no_matching_doc_span"
+                && o.referent == "laravel/framework@13.31.0"
+        }),
+        "expected exact_version_no_matching_doc_span omission, got {:?}",
+        nomatch.pack.omissions
+    );
+    assert!(
+        nomatch
+            .trace
+            .iter()
+            .any(|t| t.contains("exact_version_no_matching_doc_span")),
+        "expected trace diagnostic, got {:?}",
+        nomatch.trace
+    );
+
+    // Wrong framework version still fails closed with FRAMEWORK_VERSION_INCOMPATIBLE
+    // and never emits exact_version_no_matching_doc_span.
+    let mut req_wrong = req_match;
+    req_wrong.composer_lock = Some(lock_11);
+    let wrong = compile_evidence(
+        &store,
+        &req_wrong,
+        &CompilePolicy::for_mode(EvidenceMode::Ask),
+    )
+    .expect("wrong version");
+    assert!(
+        wrong
+            .pack
+            .blockers
+            .iter()
+            .any(|b| b.code == "FRAMEWORK_VERSION_INCOMPATIBLE")
+    );
+    assert!(
+        !wrong
+            .pack
+            .omissions
+            .iter()
+            .any(|o| o.reason == "exact_version_no_matching_doc_span")
+    );
+}
