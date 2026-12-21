@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/agent-hub-forward.schema.json",
+  "title": "Agent Hub forward of one ask",
+  "description": "Decision 1: every Merry ask (person_asks row) is forwarded to Agent Hub's needs-you API (agent-hub docs/api.md, /api/v1) and its answer comes back from there. M4 keeps one of these records per ask. request is the exact body of POST /api/v1/items, with every limit from Agent Hub's App\\NeedsYou\\Intake\\ItemIntake::rules(). The machine token comes from MERRY_AGENT_HUB_TOKEN and is never stored here or logged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "ask", "request", "request_sha256", "state", "responses", "closed_from_merry"],
+  "properties": {
+    "schema_version": { "const": "agent-hub-forward.v1" },
+    "ask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["person_ask_id", "key", "repository", "requested_by"],
+      "properties": {
+        "person_ask_id": { "type": "integer", "minimum": 1 },
+        "key": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "repository": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/repository_name" }] },
+        "requested_by": { "type": "string", "minLength": 1, "maxLength": 80, "description": "person_asks.requested_by, such as mcp or loop.sweep." }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "body", "why", "agent", "model", "context", "source", "kind", "link", "idempotency_key", "run_id", "project", "suggestions", "session"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The ask's question, cut to 200 characters at a word with an ellipsis." },
+        "body": { "type": ["string", "null"], "maxLength": 20000, "description": "why, then the recommendation, then the choices and tickets, in Markdown." },
+        "why": { "type": ["string", "null"], "maxLength": 2000, "description": "The recommendation, cut to 2000." },
+        "agent": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$", "description": "merry for a Merry ask, molly for one Molly raised through Merry." },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120, "description": "The model that raised the ask, or none for code." },
+        "context": { "const": "work" },
+        "source": { "const": "merry", "description": "Matches ItemIntake's source rule ^[a-z0-9][a-z0-9._-]*$, max 40." },
+        "kind": { "const": "needs_you" },
+        "link": { "type": ["string", "null"], "maxLength": 2000, "pattern": "^https?://", "description": "Merry's page for the ask." },
+        "idempotency_key": { "type": "string", "pattern": "^merry-ask:[0-9]+$", "maxLength": 191, "description": "merry-ask:<person_asks.id>, so a retried forward returns the first item." },
+        "run_id": { "type": ["string", "null"], "maxLength": 191 },
+        "project": { "oneOf": [{ "type": "null" }, { "type": "string", "maxLength": 120 }] },
+        "suggestions": {
+          "description": "The ask's choices, each cut to 80 characters (Agent Hub's limit; Merry allows 200). The index is kept, so an answer maps back to choices[i].",
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 80 }
+        },
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "title"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^merry-[A-Za-z0-9._-]{1,180}$", "maxLength": 191, "description": "merry-<repository>, or merry-global for an ask with no repository." },
+            "title": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        }
+      }
+    },
+    "request_sha256": { "$ref": "common.schema.json#/$defs/sha256", "description": "sha256 of the request body as sent, so an edit to the ask is forwarded again with PATCH /items/{id}." },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "item_id", "http_status", "attempts", "forwarded_at", "last_error"],
+      "properties": {
+        "status": {
+          "description": "pending: not sent yet. created and replayed: Agent Hub's POST /items status. failed: last send failed, retried by M4. resolved: the ask is answered and the hub item is done.",
+          "type": "string",
+          "enum": ["pending", "created", "replayed", "failed", "resolved"]
+        },
+        "item_id": { "type": ["string", "null"], "maxLength": 64 },
+        "http_status": { "type": ["integer", "null"], "minimum": 100, "maximum": 599 },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "forwarded_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+        "last_error": { "type": ["string", "null"], "maxLength": 1000 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "enum": ["created", "replayed", "resolved"] } } },
+          "then": { "properties": { "item_id": { "type": "string", "minLength": 1 }, "forwarded_at": { "type": "string" } } }
+        }
+      ]
+    },
+    "responses": {
+      "description": "Answers Agent Hub queued for Merry's machine (GET /api/v1/responses), and what M4 did with each. M4 claims, applies, then acks.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["response_id", "action", "text", "status", "created_at", "claimed_at", "acked_at", "applied"],
+        "properties": {
+          "response_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "action": { "type": "string", "enum": ["approve", "reject", "retry", "snooze", "reply", "done"] },
+          "text": { "type": ["string", "null"], "maxLength": 20000 },
+          "status": { "type": "string", "enum": ["pending", "claimed", "delivered"] },
+          "created_at": { "$ref": "common.schema.json#/$defs/datetime" },
+          "claimed_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+          "acked_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+          "applied": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["as", "answer", "choice", "applied_at"],
+            "properties": {
+              "as": {
+                "description": "answer: NeedsYou::answer ran with answer. none: nothing to apply (snooze, or the ask was already answered). Mapping in README.md 'Agent Hub answers'.",
+                "type": "string",
+                "enum": ["answer", "none"]
+              },
+              "answer": { "type": ["string", "null"], "maxLength": 4000 },
+              "choice": { "type": ["integer", "null"], "minimum": 0, "maximum": 5 },
+              "applied_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] }
+            }
+          }
+        }
+      }
+    },
+    "closed_from_merry": {
+      "description": "Set when the ask was answered in Merry first: M4 then sent POST /items/{id}/actions {action: done} so the hub item closes.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["at", "action", "via"],
+          "properties": {
+            "at": { "$ref": "common.schema.json#/$defs/datetime" },
+            "action": { "const": "done" },
+            "via": { "type": "string", "enum": ["merry_queue", "space"] }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "schema_version": "routing-config.v1",
+  "models": {
+    "haiku": "claude-haiku-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "local": "qwen3-coder:30b"
+  },
+  "transport": {
+    "claude": "claude-code",
+    "fallback": "anthropic-api"
+  },
+  "opus": {
+    "min_authorized_files": 4,
+    "from_attempt": 3,
+    "on_sensitive_area": true,
+    "on_diverged": true,
+    "on_person_mapping": true,
+    "on_tarpit_accidental": true
+  },
+  "haiku": {
+    "enabled": true,
+    "max_authorized_files": 1,
+    "change_kinds": [
+      "copy",
+      "config",
+      "translation",
+      "validation_rule"
+    ],
+    "max_web_diff_lines": 40,
+    "require_one_to_one": true,
+    "require_clean_tarpit_baseline": true
+  },
+  "escalation": {
+    "haiku_fails_to_sonnet": 1,
+    "sonnet_fails_to_opus": 2,
+    "same_fingerprint_to_opus": 2,
+    "opus_fail": "ask"
+  },
+  "budget": {
+    "attempts_per_task": 3,
+    "attempts_per_fingerprint": 3
+  },
+  "sensitive_paths": [
+    {
+      "area": "auth",
+      "globs": [
+        "app/Http/Middleware/**",
+        "app/Auth/**",
+        "config/auth.php",
+        "routes/auth.php"
+      ]
+    },
+    {
+      "area": "payments",
+      "globs": [
+        "app/Services/Payments/**",
+        "app/Livewire/**/Checkout*.php"
+      ]
+    },
+    {
+      "area": "patient_data",
+      "globs": [
+        "app/Models/Patient*.php",
+        "app/Models/Medical*.php",
+        "app/Http/Resources/Patient*.php"
+      ]
+    },
+    {
+      "area": "migrations",
+      "globs": [
+        "database/migrations/**"
+      ]
+    },
+    {
+      "area": "production_guards",
+      "globs": [
+        "app/Support/ProductionGuard*.php",
+        "config/production.php"
+      ]
+    },
+    {
+      "area": "human_gates",
+      "globs": [
+        "app/Gates/**"
+      ]
+    },
+    {
+      "area": "sync",
+      "globs": [
+        "app/Native/Sync/**"
+      ]
+    },
+    {
+      "area": "app_state",
+      "globs": [
+        "app/Native/State/**"
+      ]
+    }
+  ],
+  "local": {
+    "enabled": true,
+    "change_kinds": [
+      "copy",
+      "translation"
+    ]
+  }
+}

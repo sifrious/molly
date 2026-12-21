@@ -1,0 +1,100 @@
+{
+    "schema_version": "list-error-handling.v1",
+    "list": "error-handling",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:error-handling",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "completed",
+    "source_files": [
+        {
+            "path": "app/Exceptions/Handler.php",
+            "sha256": "151ecdee47d1133fd9cf7814982ed7f5d1a5c2b2caf88473d98fbe3014918c0b"
+        },
+        {
+            "path": "app/Http/Requests/StoreWeightRequest.php",
+            "sha256": "b85f0a0d9e3517b3683f954555d561baceb452a5d60fde78e7be0e837a52b36e"
+        },
+        {
+            "path": "app/Services/ScaleSync.php",
+            "sha256": "094db5249842e390172340b793efb4274707310ef9026181c3f12723831724f9"
+        },
+        {
+            "path": "resources/views/errors/500.blade.php",
+            "sha256": "66941da8f1c9be5b3a9fd1df1f6121f2e4e2efcdd577aea5e0dcbfb1381da484"
+        }
+    ],
+    "content_sha256": "00e749ca8dabf59a5f27d3e62d1005b02baccd279ae1fcb8256f91abeaf72d23",
+    "previous": {
+        "commit": "355f28f2c0c387add6231fd1a568b9377fd2fb37",
+        "content_sha256": "39fe343a2d72b3f9ff55e413a6b4ef0ca55df0c7a5a80e2de7affbfdf9d3a230"
+    },
+    "items": [
+        {
+            "screen": "login",
+            "failure_paths": [],
+            "none_reason": "The page renders a static view; no handler, abort or outbound call is reached.",
+            "item_sha256": "b75ab4bac0cb6c0785351814d42b21caced6520f929e97766aa6971d6c78ea22"
+        },
+        {
+            "screen": "weight.log",
+            "failure_paths": [
+                {
+                    "id": "weight.log:validation:weight.max",
+                    "kind": "validation",
+                    "trigger": "A weight above 1000 lb is entered.",
+                    "ends_in": {
+                        "status": 422,
+                        "view": null,
+                        "redirect": null,
+                        "message": "validation.max.numeric"
+                    },
+                    "tests": [
+                        "tests/Feature/WeightLogTest.php"
+                    ],
+                    "shootable": true,
+                    "citations": [
+                        {
+                            "path": "app/Http/Requests/StoreWeightRequest.php",
+                            "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                            "lineStart": 21,
+                            "lineEnd": 21,
+                            "contentSha256": "88e701b9dc9e83480e5f1daa3749f44dd4d6dd174fd95beb3329716cf46cb788"
+                        }
+                    ]
+                },
+                {
+                    "id": "weight.log:http_call:scale-sync",
+                    "kind": "http_call",
+                    "trigger": "Http::get to the scale sync API fails.",
+                    "ends_in": {
+                        "status": null,
+                        "view": null,
+                        "redirect": null,
+                        "message": "weight.sync_failed"
+                    },
+                    "tests": [],
+                    "shootable": false,
+                    "citations": [
+                        {
+                            "path": "app/Services/ScaleSync.php",
+                            "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                            "lineStart": 40,
+                            "lineEnd": 52,
+                            "contentSha256": "66f6e44feac06b0c8dedd254ef796973653e0b75c575adff10f080b68bbd35fe"
+                        }
+                    ]
+                }
+            ],
+            "none_reason": null,
+            "item_sha256": "04ab57771ca04750d1920ddeb91b0235c991e2751659034b805f39e5d765deb9"
+        }
+    ],
+    "gaps": [],
+    "warnings": [],
+    "screens_content_sha256": "e0709cca0eb42b2da551bf448b8ce554546eb1b8a192ff56e94607cb42bdd007"
+}

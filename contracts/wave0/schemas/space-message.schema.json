@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/space-message.schema.json",
+  "title": "Message space envelope",
+  "description": "One message in Merry's message space (sources/message-space-design.md), as M3 stores it in the table agent_messages, appends it to storage/app/merry/space/YYYY-MM-DD.jsonl, returns it from merry_message_read and broadcasts it on the private channel space.{thread} as the event space.message. The names avoid Merry's existing /messages feed, App\\Support\\Messages, MessagesPage and messages-shell. Typed kinds are read by code; free text is kept for question, answer and note. Secrets are redacted before the row is written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "thread", "from", "to", "kind", "subject", "body", "payload", "refs", "reply_to", "created_at", "expires_at", "pinned", "pin_reason"],
+  "properties": {
+    "schema_version": { "const": "space-message.v1" },
+    "id": { "$ref": "common.schema.json#/$defs/ulid" },
+    "thread": {
+      "description": "work.<subject> for a work thread (Merry and Molly, the person may join), direct.merry and direct.molly for the person's own threads. Only [a-z0-9.-] so the Reverb channel name space.{thread} is valid.",
+      "type": "string",
+      "pattern": "^(work\\.[a-z0-9][a-z0-9-]{0,99}|direct\\.(merry|molly))$"
+    },
+    "from": { "type": "string", "enum": ["merry", "molly", "person"] },
+    "to": { "type": "string", "enum": ["merry", "molly", "person"] },
+    "kind": { "type": "string", "enum": ["handoff", "route", "verdict", "error", "question", "answer", "note", "ask", "decision", "shots"] },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "track", "task", "ticket"],
+      "properties": {
+        "repository": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/repository_name" }] },
+        "track": { "type": ["integer", "null"], "minimum": 1 },
+        "task": { "type": ["string", "null"], "maxLength": 100, "description": "A Molly task id." },
+        "ticket": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/ticket" }] }
+      }
+    },
+    "body": { "type": ["string", "null"], "maxLength": 4000, "description": "Markdown." },
+    "payload": { "type": "object" },
+    "refs": {
+      "description": "A message that states a result names the run, shot or file behind it (design rule 2).",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z_]+:.+$", "maxLength": 1000 }
+    },
+    "reply_to": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/ulid" }] },
+    "created_at": { "$ref": "common.schema.json#/$defs/datetime" },
+    "expires_at": {
+      "description": "created_at plus MERRY_MESSAGES_KEEP_DAYS (default 7). null while pinned.",
+      "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }]
+    },
+    "pinned": { "type": "boolean" },
+    "pin_reason": { "type": ["string", "null"], "enum": [null, "open_ask", "decision", "evidence"] }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "pinned": { "const": true } } },
+      "then": { "properties": { "expires_at": { "type": "null" }, "pin_reason": { "type": "string" } } },
+      "else": { "properties": { "expires_at": { "type": "string" }, "pin_reason": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "from": { "const": "person" } } },
+      "then": { "properties": { "kind": { "enum": ["question", "answer", "note", "decision"] } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "decision" } } },
+      "then": { "properties": { "from": { "const": "person" }, "pinned": { "const": true }, "pin_reason": { "const": "decision" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "enum": ["question", "answer", "note"] } } },
+      "then": { "properties": { "body": { "type": "string", "minLength": 1 }, "payload": { "type": "object", "maxProperties": 0 } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "handoff" } } },
+      "then": { "properties": { "from": { "const": "merry" }, "to": { "const": "molly" }, "payload": { "$ref": "#/$defs/handoff_card" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "route" } } },
+      "then": { "properties": { "from": { "const": "molly" }, "payload": { "$ref": "#/$defs/route_card" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "verdict" } } },
+      "then": { "properties": { "from": { "const": "molly" }, "payload": { "$ref": "#/$defs/verdict_card" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "error" } } },
+      "then": { "properties": { "from": { "enum": ["merry", "molly"] }, "payload": { "$ref": "#/$defs/error_card" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "shots" } } },
+      "then": { "properties": { "from": { "enum": ["merry", "molly"] }, "payload": { "$ref": "#/$defs/shots_card" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "ask" } } },
+      "then": { "properties": { "from": { "enum": ["merry", "molly"] }, "to": { "const": "person" }, "payload": { "$ref": "#/$defs/ask_card" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "decision" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/decision_card" } } }
+    }
+  ],
+  "$defs": {
+    "handoff_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handoff_id", "handoff_sha256", "handoff_path", "track_stage", "lifecycle_stage"],
+      "properties": {
+        "handoff_id": { "$ref": "common.schema.json#/$defs/ulid" },
+        "handoff_sha256": { "$ref": "common.schema.json#/$defs/sha256" },
+        "handoff_path": { "$ref": "common.schema.json#/$defs/absolute_path" },
+        "track_stage": { "$ref": "common.schema.json#/$defs/track_stage_key" },
+        "lifecycle_stage": { "const": "lock-the-test" }
+      }
+    },
+    "route_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handoff_id", "attempt", "route_sha256", "status", "tier", "model", "rule", "reason"],
+      "properties": {
+        "handoff_id": { "$ref": "common.schema.json#/$defs/ulid" },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "route_sha256": { "$ref": "common.schema.json#/$defs/sha256" },
+        "status": { "type": "string", "enum": ["routed", "refused"] },
+        "tier": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/tier" }] },
+        "model": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/model_id" }] },
+        "rule": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      }
+    },
+    "verdict_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "handoff_id", "attempt", "outcome", "exit_code", "tier", "blockers", "stop_reason", "evidence_path"],
+      "properties": {
+        "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
+        "handoff_id": { "$ref": "common.schema.json#/$defs/ulid" },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "outcome": { "$ref": "common.schema.json#/$defs/verdict_outcome" },
+        "exit_code": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "tier": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/tier" }] },
+        "blockers": { "type": "array", "items": { "type": "string" } },
+        "stop_reason": { "type": ["string", "null"], "description": "A budget or gate stop (exit 5 or 6), see exit-codes.json." },
+        "evidence_path": { "$ref": "common.schema.json#/$defs/absolute_path" }
+      }
+    },
+    "error_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "step", "error_code", "tried"],
+      "properties": {
+        "category": { "type": "string", "enum": ["timeout", "unavailable", "refused", "failed", "usage", "lease"] },
+        "step": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "error_code": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tried": { "type": "string", "minLength": 1, "maxLength": 2000 }
+      }
+    },
+    "shots_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "persona", "device", "before", "after", "diff_ratio", "check_cell"],
+      "properties": {
+        "page": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "persona": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/persona_ref" }] },
+        "device": { "$ref": "common.schema.json#/$defs/device" },
+        "before": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/absolute_path" } },
+        "after": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/absolute_path" } },
+        "diff_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "check_cell": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "ask_card": {
+      "description": "Decision 1: the ask is a person_asks row in Merry (NeedsYou::ask fields and merry_needs_you_ask limits), forwarded to Agent Hub (agent-hub-forward.schema.json); the answer may come from Merry's queue, this space, or Agent Hub, and answer.via says which.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "ask_kind", "repository", "question", "why", "recommendation", "choices", "tickets", "person_ask_id", "status", "hub", "answer"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "ask_kind": { "type": "string", "enum": ["decide", "device", "blocked"] },
+        "repository": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/repository_name" }] },
+        "question": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "why": { "type": ["string", "null"], "maxLength": 4000 },
+        "recommendation": { "type": ["string", "null"], "maxLength": 2000 },
+        "choices": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "tickets": { "type": "array", "maxItems": 30, "items": { "$ref": "common.schema.json#/$defs/ticket" } },
+        "person_ask_id": { "type": ["integer", "null"], "minimum": 1, "description": "person_asks.id once stored; null only in the instant before M4 stores it." },
+        "status": { "type": "string", "enum": ["open", "answered"] },
+        "hub": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "item_id", "forwarded_at", "last_error"],
+          "properties": {
+            "state": { "type": "string", "enum": ["not_forwarded", "pending", "forwarded", "failed", "resolved"] },
+            "item_id": { "type": ["string", "null"], "maxLength": 64 },
+            "forwarded_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+            "last_error": { "type": ["string", "null"], "maxLength": 1000 }
+          }
+        },
+        "answer": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/answer_provenance" }
+          ]
+        }
+      },
+      "if": { "properties": { "status": { "const": "answered" } } },
+      "then": { "properties": { "answer": { "type": "object" } } },
+      "else": { "properties": { "answer": { "type": "null" } } }
+    },
+    "answer_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "choice", "answered_at", "via", "hub_response_id", "hub_action"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "choice": { "type": ["integer", "null"], "minimum": 0, "maximum": 5, "description": "Index into choices when the answer is one of them." },
+        "answered_at": { "$ref": "common.schema.json#/$defs/datetime" },
+        "via": { "type": "string", "enum": ["merry_queue", "space", "agent_hub"] },
+        "hub_response_id": { "type": ["string", "null"], "maxLength": 64 },
+        "hub_action": { "type": ["string", "null"], "enum": [null, "approve", "reject", "retry", "reply", "done"] }
+      },
+      "if": { "properties": { "via": { "const": "agent_hub" } } },
+      "then": { "properties": { "hub_response_id": { "type": "string" }, "hub_action": { "type": "string" } } }
+    },
+    "decision_card": {
+      "description": "Only a person sends a decision. The MCP tools refuse this kind.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ask_key", "person_ask_id", "choice", "note", "via", "hub_response_id"],
+      "properties": {
+        "ask_key": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "person_ask_id": { "type": "integer", "minimum": 1 },
+        "choice": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "note": { "type": ["string", "null"], "maxLength": 4000 },
+        "via": { "type": "string", "enum": ["merry_queue", "space", "agent_hub"] },
+        "hub_response_id": { "type": ["string", "null"], "maxLength": 64 }
+      }
+    }
+  }
+}

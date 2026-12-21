@@ -1,0 +1,70 @@
+{
+  "schema_version": "exit-codes.v1",
+  "binary": "molly-core",
+  "source": "crates/molly-core/src/main.rs (main, run_task), crates/molly-core/src/contract.rs Status::exit_code, crates/molly-verify/src/outcome.rs Outcome::exit_code, at Molly 703ad8e0",
+  "command": "molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> --state <dir> --run-id <id> [--lease-ttl-ms <ms>]",
+  "rules": [
+    "Merry never passes --demo: it replaces the JSON on stdout with plain text.",
+    "stdout carries at most one JSON line (run-result.schema.json). stderr is text for a person and is never parsed.",
+    "Exit 1 means two different things. With a JSON document on stdout whose verdict is FAIL, it is a FAIL verdict. With nothing on stdout, it is Failure::Read (a task, workflow or IO error) and the message is on stderr.",
+    "A code not listed here, or a process killed by a signal, is molly_crashed. Rerunning with the same --run-id resumes or replays the run (durable journal)."
+  ],
+  "codes": [
+    {
+      "code": 0, "status": "existing", "name": "pass", "stdout": "summary", "verdict": "PASS",
+      "run_status": "succeeded", "merry_result": "met", "merry_gap": null,
+      "meaning": "molly-verify passed the candidate."
+    },
+    {
+      "code": 1, "status": "existing", "name": "fail", "stdout": "summary", "verdict": "FAIL",
+      "run_status": "failed", "merry_result": "blocked", "merry_gap": "molly_fail",
+      "meaning": "The verifier ran and the candidate failed. route.json for the next attempt reads the failure fingerprint."
+    },
+    {
+      "code": 1, "status": "existing", "name": "read_error", "stdout": "none", "verdict": null,
+      "run_status": "failed", "merry_result": "blocked", "merry_gap": "molly_error",
+      "meaning": "Failure::Read: the task, workflow, repository or state could not be read or is refused (bad workflow, protected path, unknown key). Nothing ran."
+    },
+    {
+      "code": 2, "status": "existing", "name": "usage", "stdout": "none", "verdict": null,
+      "run_status": "failed", "merry_result": "blocked", "merry_gap": "molly_usage",
+      "meaning": "Failure::Usage: bad arguments. stderr holds the message and the usage text. A bug in Merry's command line."
+    },
+    {
+      "code": 3, "status": "existing", "name": "not_run_or_review", "stdout": "summary", "verdict": "NOT_RUN | REVIEW_REQUIRED",
+      "run_status": "failed (NOT_RUN) or needs_input (REVIEW_REQUIRED)", "merry_result": "blocked",
+      "merry_gap": "molly_not_run:<first blocker> or molly_review_required",
+      "meaning": "The verifier could not decide (NOT_RUN: local_model_unavailable, warmup_failed, no_valid_patch, repair_no_progress, authorized_file_not_shown, reference_not_shown, reference_missing, evidence_blocker:...) or a person must review (REVIEW_REQUIRED). Blockers are in verdict.json in the evidence folder."
+    },
+    {
+      "code": 4, "status": "existing", "name": "lease", "stdout": "lease", "verdict": null,
+      "run_status": "failed", "merry_result": "blocked", "merry_gap": "molly_lease_held",
+      "meaning": "Another live process holds the run's lease (already_leased, with holder and expires_at_ms), or this process lost it (foreign_lease, lease_expired, lease_io_error). Merry waits until expires_at_ms and retries the same --run-id; it never deletes the lease."
+    },
+    {
+      "code": 5, "status": "new", "owner": "R6", "name": "budget_stop", "stdout": "summary with stop", "verdict": "NOT_RUN",
+      "run_status": "failed", "merry_result": "blocked", "merry_gap": "molly_budget_stop:<stop.reason>",
+      "reasons": ["task_attempts_exhausted", "fingerprint_attempts_exhausted", "escalation_exhausted", "token_cap_reached", "usage_window_exhausted", "metered_not_allowed", "route_refused"],
+      "meaning": "The run stopped before a request it is not allowed to send. stop.reason names which budget. escalation_exhausted and route_refused also raise a Needs-you ask through Merry. No model request was sent for the refused attempt."
+    },
+    {
+      "code": 6, "status": "new", "owner": "R5", "name": "gate_refused", "stdout": "gate_refusal", "verdict": null,
+      "run_status": "needs_input", "merry_result": "blocked", "merry_gap": "molly_gate_refused:<code>",
+      "codes": ["RED_BASELINE_MISSING", "RED_BASELINE_INVALID", "AUTHORED_TEST_BROKEN", "HUMAN_APPROVAL_REQUIRED", "TEST_NOT_LOCKED", "APPROVAL_DIGEST_MISMATCH"],
+      "meaning": "A human gate is not satisfied, so the run refused to start. command is what a person runs; Merry raises it as a Needs-you ask and never runs it."
+    },
+    {
+      "code": null, "status": "existing", "name": "crashed", "stdout": "any", "verdict": null,
+      "run_status": "failed", "merry_result": "blocked", "merry_gap": "molly_crashed",
+      "meaning": "Any other code, a signal, or stdout that is not valid run-result JSON when JSON is expected."
+    }
+  ],
+  "other_commands": {
+    "verify": "0 PASS, 1 FAIL, 3 NOT_RUN or REVIEW_REQUIRED; writes verdict.json to --out.",
+    "call": "0 ok, 1 error, 3 unsupported (molly-core/1 contract).",
+    "knowledge pack": "0 ok, 3 blockers.",
+    "ask": "0 grounded, 3 abstained or rejected.",
+    "show --json": "0 with the run's stages; 1 with nothing on stdout when the run is unknown.",
+    "molly-mcp": "The MCP server exits 2 on a bad argument and 1 on an IO failure at start; tool errors come back as molly.engineering_error.v1 results, not exit codes."
+  }
+}

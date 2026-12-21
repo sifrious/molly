@@ -1,0 +1,22 @@
+{
+  "schema_version": "space-message.v1",
+  "id": "01KD3Q0A1B2C3D4E5F6G7H8J9K",
+  "thread": "direct.merry",
+  "from": "merry",
+  "to": "person",
+  "kind": "note",
+  "subject": {
+    "repository": null,
+    "track": null,
+    "task": null,
+    "ticket": null
+  },
+  "body": "Sweep is paused while the devices VM restarts.",
+  "payload": {},
+  "refs": [],
+  "reply_to": null,
+  "created_at": "2026-12-21T19:00:00Z",
+  "expires_at": "2026-12-28T19:00:00Z",
+  "pinned": false,
+  "pin_reason": null
+}

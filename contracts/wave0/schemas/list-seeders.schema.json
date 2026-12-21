@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/list-seeders.schema.json",
+  "title": "Seeder list snapshot",
+  "description": "List 1 of sources/graph-generated-lists-plan.md, built by M5 from the seeder classes read as syntax, with no AI, one snapshot per repository and commit. The sweep uses it to know which persona puts a screen in which state, and to reseed on local or test when a persona is missing. Never run on production.",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/list_snapshot_header" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "schema_version": { "const": "list-seeders.v1" },
+    "list": { "const": "seeders" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["class", "path", "line", "command", "calls", "creates", "personas", "environments", "citations", "item_sha256"],
+        "properties": {
+          "class": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "description": "Short class name, as TestPersonas::add accepts it." },
+          "path": { "$ref": "common.schema.json#/$defs/repo_path" },
+          "line": { "type": "integer", "minimum": 1 },
+          "command": { "type": "string", "pattern": "^php artisan db:seed --class=[A-Z][A-Za-z0-9]*$" },
+          "calls": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" }, "description": "Seeder classes this one calls with $this->call()." },
+          "creates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["model", "factory_states", "count"],
+              "properties": {
+                "model": { "type": "string", "minLength": 1, "description": "Model class, such as App\\Models\\Patient." },
+                "factory_states": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                "count": { "type": ["integer", "null"], "minimum": 0, "description": "null when the count is not a literal." }
+              }
+            }
+          },
+          "personas": {
+            "description": "Personas this seeder writes, found by email literal. persona_repository is where the test_personas row lives (portal for patient-portal today).",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["persona", "email", "state", "facts"],
+              "properties": {
+                "persona": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/persona_ref" }], "description": "null when no test_personas row has this email yet." },
+                "email": { "type": "string", "format": "email", "maxLength": 254 },
+                "state": { "type": ["string", "null"], "maxLength": 2000, "description": "The state the persona is left in, as text." },
+                "facts": { "type": "object", "description": "PersonaFacts-style facts the seeder sets literally, such as {\"journey_phase\": \"phase2\"}." }
+              }
+            }
+          },
+          "environments": {
+            "description": "Where the seeder may run, read from its environment guard. production is never valid: the snapshot refuses it.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "enum": ["local", "testing", "unguarded"] }
+          },
+          "citations": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/citation" } },
+          "item_sha256": { "$ref": "common.schema.json#/$defs/sha256" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": "space-message.v1",
+  "id": "01KD3Q2A1B2C3D4E5F6G7H8J9K",
+  "thread": "work.track-412",
+  "from": "molly",
+  "to": "merry",
+  "kind": "verdict",
+  "subject": {
+    "repository": "patient-portal",
+    "track": 412,
+    "task": "mob-412-weight-log",
+    "ticket": "MOB-412"
+  },
+  "body": "molly-verify says PASS for the weight log rule.",
+  "payload": {
+    "run_id": "mob-412-weight-log-z6a",
+    "handoff_id": "01KD3P2Q3R4S5T6V7W8X9Y0Z1A",
+    "attempt": 1,
+    "outcome": "PASS",
+    "exit_code": 0,
+    "tier": "opus",
+    "blockers": [],
+    "stop_reason": null,
+    "evidence_path": "/Users/mme/tools/merry/storage/app/merry/loop/track-412/v4-code/molly/evidence/mob-412-weight-log-z6a"
+  },
+  "refs": [
+    "run:mob-412-weight-log-z6a",
+    "file:/Users/mme/tools/merry/storage/app/merry/loop/track-412/v4-code/molly/evidence/mob-412-weight-log-z6a/verdict.json"
+  ],
+  "reply_to": null,
+  "created_at": "2026-12-21T19:00:00Z",
+  "expires_at": null,
+  "pinned": true,
+  "pin_reason": "evidence"
+}

@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/sweep-run.schema.json",
+  "title": "One sweep run over the list snapshots",
+  "description": "What a half-hour sweep (merry:loop:arrival --step=sweep, app/Loop/Sweep) records once it reads the lists (sources/graph-generated-lists-plan.md, phase 5): the snapshot hashes it read, the matrix mode, the budget per cell class, and every cell with its outcome or named gap. Decision 6 (sweep size) is open, so matrix.mode carries either answer: default_persona shoots each screen once with personas.default, full_matrix shoots every capable persona. Decision 5 is open, so production cells and their budget exist in the type and are 0 until it is answered. A cell keeps SweepMatrix's fields (key, behavior, route, path, persona, email, device, requirement) and adds the screen key and class.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "operation", "repository", "started_at", "finished_at", "snapshots", "matrix", "budget", "cells", "gaps"],
+  "properties": {
+    "schema_version": { "const": "sweep-run.v1" },
+    "operation": { "$ref": "common.schema.json#/$defs/ulid" },
+    "repository": { "$ref": "common.schema.json#/$defs/repository_name" },
+    "started_at": { "$ref": "common.schema.json#/$defs/datetime" },
+    "finished_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+    "snapshots": {
+      "description": "content_sha256 of each list snapshot the sweep read, all at one commit. null when the list was not read (production while decision 5 is pending; error-handling outside the daily run).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "seeders", "screens", "error_handling", "production_users"],
+      "properties": {
+        "commit": { "$ref": "common.schema.json#/$defs/commit" },
+        "seeders": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] },
+        "screens": { "$ref": "common.schema.json#/$defs/sha256" },
+        "error_handling": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] },
+        "production_users": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] }
+      }
+    },
+    "matrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "mode_source", "devices"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["default_persona", "full_matrix"] },
+        "mode_source": { "type": "string", "enum": ["config", "pending_decision_6"], "description": "pending_decision_6 while Mary has not answered; the default is then default_persona (today's 40-cell budget)." },
+        "devices": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/device" }, "description": "Decision 8: web and the iOS simulator." }
+      }
+    },
+    "budget": {
+      "description": "Cells allowed per class this run. Today MERRY_SWEEP_MAX_CELLS (40) covers screens; error and production budgets are separate so lists plan open question 4 can be answered either way.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["screens", "errors", "production", "max_age_hours"],
+      "properties": {
+        "screens": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "integer", "minimum": 0 },
+        "production": { "type": "integer", "minimum": 0, "description": "Pending decision 5: 0 until answered." },
+        "max_age_hours": { "type": "integer", "minimum": 1, "description": "MERRY_SWEEP_MAX_AGE_HOURS." }
+      }
+    },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "class", "screen", "behavior", "route", "path", "persona", "email", "device", "requirement", "environment", "outcome", "gap", "shots", "diff_ratio", "failure_path"],
+        "properties": {
+          "key": { "type": "string", "minLength": 1, "description": "screen|persona|device, or behavior|persona|device for a behavior cell (SweepMatrix today)." },
+          "class": { "type": "string", "enum": ["screen", "error", "production"] },
+          "screen": { "type": "string", "minLength": 1, "description": "A key of the screen list." },
+          "behavior": { "type": ["string", "null"] },
+          "route": { "type": ["string", "null"] },
+          "path": { "type": ["string", "null"] },
+          "persona": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/persona_ref" }] },
+          "email": { "type": ["string", "null"], "maxLength": 254 },
+          "device": { "$ref": "common.schema.json#/$defs/device" },
+          "requirement": { "type": "string" },
+          "environment": { "type": "string", "enum": ["local", "test", "production"] },
+          "outcome": { "type": "string", "enum": ["shot", "unchanged", "changed", "missed", "gap", "skipped"] },
+          "gap": {
+            "description": "Set when outcome is gap or skipped. Lists plan gaps plus the sweep's existing ones.",
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "string",
+                "enum": [
+                  "persona_login_failed", "persona_missing", "persona_drift", "cell_timeout", "cell_http_error", "snap_unavailable",
+                  "cell_quarantined", "prod_user_unverified", "sweep_budget", "ios_unavailable", "ios_needs_track", "no_capable_persona",
+                  "snap_pending", "snap_no_manifest", "data_changing_route"
+                ]
+              }
+            ]
+          },
+          "shots": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/absolute_path" }, "description": "Files from the shooter's manifest.json (SnapTools, or V2 writing the same output)." },
+          "diff_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "failure_path": { "type": ["string", "null"], "description": "Error cells: the failure path id from the error-handling list." }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "outcome": { "enum": ["gap", "skipped"] } } },
+            "then": { "properties": { "gap": { "type": "string" } } },
+            "else": { "properties": { "gap": { "type": "null" } } }
+          },
+          {
+            "if": { "properties": { "class": { "const": "error" } } },
+            "then": { "properties": { "failure_path": { "type": "string" } } }
+          },
+          {
+            "if": { "properties": { "class": { "const": "production" } } },
+            "then": { "properties": { "environment": { "const": "production" } } }
+          },
+          {
+            "if": { "properties": { "environment": { "const": "production" } } },
+            "then": { "properties": { "class": { "const": "production" } } }
+          }
+        ]
+      }
+    },
+    "gaps": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/gap" } }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/list-error-handling.schema.json",
+  "title": "Error handling list snapshot",
+  "description": "List 4 of sources/graph-generated-lists-plan.md, built by M6 with no AI: per screen, each failure path, the status or view it ends in, and whether a test covers it. A screen with no failure path says why. The sweep shoots these states once a day and names what failed when a cell breaks.",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/list_snapshot_header" }],
+  "unevaluatedProperties": false,
+  "required": ["screens_content_sha256"],
+  "properties": {
+    "schema_version": { "const": "list-error-handling.v1" },
+    "list": { "const": "error-handling" },
+    "screens_content_sha256": { "$ref": "common.schema.json#/$defs/sha256", "description": "The screen list snapshot (same commit) whose keys this list uses." },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["screen", "failure_paths", "none_reason", "item_sha256"],
+        "properties": {
+          "screen": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A key of the screen list." },
+          "failure_paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "kind", "trigger", "ends_in", "tests", "shootable", "citations"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]{0,199}$" },
+                "kind": { "type": "string", "enum": ["exception_handler", "abort", "validation", "authorization", "try_catch", "http_call", "error_view", "empty_state", "not_found"] },
+                "trigger": { "type": "string", "minLength": 1, "maxLength": 1000, "description": "What makes the path run, such as 'Http::post to the pharmacy API fails'." },
+                "ends_in": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "view", "redirect", "message"],
+                  "properties": {
+                    "status": { "type": ["integer", "null"], "minimum": 100, "maximum": 599 },
+                    "view": { "type": ["string", "null"] },
+                    "redirect": { "type": ["string", "null"] },
+                    "message": { "type": ["string", "null"], "maxLength": 1000, "description": "A literal or translation key, never runtime data." }
+                  }
+                },
+                "tests": { "type": "array", "items": { "type": "string" }, "description": "Test files or test names that reach the path; empty means not covered." },
+                "shootable": { "type": "boolean", "description": "Whether the daily error-state sweep can bring the state about without changing data." },
+                "citations": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/citation" } }
+              }
+            }
+          },
+          "none_reason": { "type": ["string", "null"], "maxLength": 1000 },
+          "item_sha256": { "$ref": "common.schema.json#/$defs/sha256" }
+        },
+        "if": { "properties": { "failure_paths": { "maxItems": 0 } } },
+        "then": { "properties": { "none_reason": { "type": "string", "minLength": 1 } } },
+        "else": { "properties": { "none_reason": { "type": "null" } } }
+      }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/list-production-users.schema.json",
+  "title": "Production test user registry snapshot",
+  "description": "List 2 of sources/graph-generated-lists-plan.md, PENDING DECISION 5 (whether a production test account list exists, and which repositories get a production sweep). The registry is kept by a person; the graph links each account to the seeder persona it mirrors. Identifiers only: no password, token or session ever appears, and additionalProperties false keeps them out. Until decision 5 is answered, production_sweep is false and items is empty in every real snapshot; M6 builds and tests against fixtures only.",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/list_snapshot_header" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "schema_version": { "const": "list-production-users.v1" },
+    "list": { "const": "production-users" },
+    "decision_5": { "type": "string", "enum": ["pending", "answered"], "description": "pending until Mary answers decision 5." },
+    "production_sweep": { "type": "boolean", "description": "Pending decision 5. Must be false while decision_5 is pending." },
+    "registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "owner"],
+      "properties": {
+        "path": { "type": ["string", "null"], "description": "Pending decision 5: where the person-kept registry lives." },
+        "owner": { "type": ["string", "null"], "maxLength": 120 }
+      }
+    },
+    "guard": {
+      "description": "The read-only guard (M6): a production cell may only load pages.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowed_methods", "excluded_routes", "seeding"],
+      "properties": {
+        "allowed_methods": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "enum": ["GET", "HEAD"] } },
+        "excluded_routes": {
+          "description": "GET routes that still change data (a logout link, a one-time token page), named by a person.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["route", "reason"],
+            "properties": {
+              "route": { "type": "string", "minLength": 1 },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "seeding": { "const": "never" }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "email", "tenant", "state", "mirrors", "owner", "approved_by", "approved_at", "last_verified_at", "verification"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "email": { "type": ["string", "null"], "format": "email", "maxLength": 254 },
+          "tenant": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "state": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "mirrors": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["persona", "seeder"],
+                "properties": {
+                  "persona": { "$ref": "common.schema.json#/$defs/persona_ref" },
+                  "seeder": { "type": ["string", "null"], "pattern": "^[A-Z][A-Za-z0-9]*$" }
+                }
+              }
+            ]
+          },
+          "owner": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "approved_by": { "type": ["string", "null"], "maxLength": 120, "description": "A person. An account joins the matrix only once this is set." },
+          "approved_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+          "last_verified_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+          "verification": { "type": "string", "enum": ["verified", "unverified", "drifted"], "description": "unverified and drifted raise prod_user_unverified and an ask, never a repair." }
+        }
+      }
+    }
+  },
+  "required": ["decision_5", "production_sweep", "registry", "guard"],
+  "if": { "properties": { "decision_5": { "const": "pending" } } },
+  "then": { "properties": { "production_sweep": { "const": false } } }
+}

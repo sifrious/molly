@@ -1,0 +1,29 @@
+{
+  "schema_version": "space-message.v1",
+  "id": "01KD3Q3A1B2C3D4E5F6G7H8J9K",
+  "thread": "work.track-412",
+  "from": "merry",
+  "to": "molly",
+  "kind": "decision",
+  "subject": {
+    "repository": "patient-portal",
+    "track": 412,
+    "task": "mob-412-weight-log",
+    "ticket": "MOB-412"
+  },
+  "body": null,
+  "payload": {
+    "ask_key": "k",
+    "person_ask_id": 1,
+    "choice": "Ship it",
+    "note": null,
+    "via": "space",
+    "hub_response_id": null
+  },
+  "refs": [],
+  "reply_to": null,
+  "created_at": "2026-12-21T19:00:00Z",
+  "expires_at": null,
+  "pinned": true,
+  "pin_reason": "decision"
+}

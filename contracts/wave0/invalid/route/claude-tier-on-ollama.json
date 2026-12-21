@@ -1,0 +1,46 @@
+{
+  "schema_version": "route.v1",
+  "handoff_id": "01KD3M7Q8R9S0T1V2W3X4Y5Z6A",
+  "handoff_sha256": "e822730fd7fac2f053c8b10d1acea930c9d8be99e1b7419be682fa8e810c6f20",
+  "routing_config_sha256": "94a05a557c68c809473e64b4f386a515ebd1b0656fbf3579b926d35fa5718dcd",
+  "routed_at": "2026-12-21T19:02:00Z",
+  "lifecycle_stage": "route",
+  "attempt": {
+    "number": 1,
+    "previous": []
+  },
+  "inputs": {
+    "verdict": "missing",
+    "change_kind": "validation_rule",
+    "authorized_files": 1,
+    "mapping_confirmed_by": "rule",
+    "one_to_one": false,
+    "web_diff_lines": 21,
+    "sensitive_areas": [],
+    "sensitive_matches": [],
+    "tarpit_baseline": {
+      "status": "clean",
+      "receipt_sha256": "74809f1e5395b027ea1cbe22b8ef215afd9f6f929c3e1c2d798702269d94dcc9",
+      "accidental": []
+    },
+    "pinned_tier": null,
+    "same_fingerprint_count": 0,
+    "fails_by_tier": {
+      "local": 0,
+      "haiku": 0,
+      "sonnet": 0,
+      "opus": 0
+    }
+  },
+  "decision": {
+    "status": "routed",
+    "tier": "haiku",
+    "provider": "ollama",
+    "model": "claude-haiku-5-5",
+    "rule": "haiku.small",
+    "rules_matched": [
+      "haiku.small"
+    ],
+    "reason": "x"
+  }
+}

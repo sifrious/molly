@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/run-result.schema.json",
+  "title": "molly-core run stdout",
+  "description": "The one JSON line `molly-core run` prints on stdout, by exit code (exit-codes.json). Exit 0, 1, 3 and the new 5 print a run summary; 4 prints a lease document; the new 6 prints a gate refusal. Exit 1 with nothing on stdout and a message on stderr is a Failure::Read, not a FAIL verdict, and exit 2 is a usage error with nothing on stdout. Fields marked new are added by wave 1; output from Molly 703ad8e0 has none of them and still validates.",
+  "oneOf": [
+    { "$ref": "#/$defs/summary" },
+    { "$ref": "#/$defs/lease" },
+    { "$ref": "#/$defs/gate_refusal" }
+  ],
+  "$defs": {
+    "summary": {
+      "description": "crates/molly-core/src/main.rs run_task document.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "verdict", "evidence", "attempts", "failed_attempts", "model_requests", "prompt_tokens", "completion_tokens", "wall_ms", "epoch", "resumed", "replayed", "state"],
+      "properties": {
+        "schema_version": { "const": "run-result.v1", "description": "New (R6 adds it with stop)." },
+        "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
+        "verdict": { "$ref": "common.schema.json#/$defs/verdict_outcome" },
+        "evidence": { "type": "string", "minLength": 1, "description": "The evidence directory of the run." },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "failed_attempts": { "type": "integer", "minimum": 0 },
+        "model_requests": { "type": "integer", "minimum": 0 },
+        "prompt_tokens": { "type": "integer", "minimum": 0 },
+        "completion_tokens": { "type": "integer", "minimum": 0 },
+        "wall_ms": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "resumed": { "type": "boolean" },
+        "replayed": { "type": "boolean" },
+        "state": { "type": "string", "minLength": 1 },
+        "handoff_id": { "$ref": "common.schema.json#/$defs/ulid", "description": "New (R2/R7): set when the task came with a hand-off." },
+        "tiers": {
+          "description": "New (R7): tier, provider and model of every attempt of this run, in order. accounting.json holds the full attempt records (attempt.schema.json).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["attempt", "tier", "provider", "model"],
+            "properties": {
+              "attempt": { "type": "integer", "minimum": 1 },
+              "tier": { "$ref": "common.schema.json#/$defs/tier" },
+              "provider": { "$ref": "common.schema.json#/$defs/provider" },
+              "model": { "$ref": "common.schema.json#/$defs/model_id" }
+            }
+          }
+        },
+        "stop": {
+          "description": "New (R6): why the run stopped before the verifier could decide. Non-null only with exit 5, and then verdict is NOT_RUN.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason", "detail"],
+              "properties": {
+                "reason": { "$ref": "#/$defs/stop_reason" },
+                "detail": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                "fingerprint": { "$ref": "common.schema.json#/$defs/fingerprint" }
+              }
+            }
+          ]
+        }
+      },
+      "if": { "properties": { "stop": { "type": "object" } }, "required": ["stop"] },
+      "then": { "properties": { "verdict": { "const": "NOT_RUN" } } }
+    },
+    "stop_reason": {
+      "description": "Named budget stops (exit 5). task_attempts_exhausted: 3 attempts per task across runs. fingerprint_attempts_exhausted: 3 per failure fingerprint. escalation_exhausted: a FAIL on Opus. token_cap_reached: a stage profile's token_cap. usage_window_exhausted: the Claude Code usage block is spent and transport.fallback is none. metered_not_allowed: anthropic-api was routed but usage.allow_metered is off. route_refused: route.json refused (missing field or no rule).",
+      "type": "string",
+      "enum": ["task_attempts_exhausted", "fingerprint_attempts_exhausted", "escalation_exhausted", "token_cap_reached", "usage_window_exhausted", "metered_not_allowed", "route_refused"]
+    },
+    "lease": {
+      "description": "Exit 4 (existing): another live process holds the run's lease, or this one lost it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error", "message"],
+      "properties": {
+        "error": { "type": "string", "enum": ["already_leased", "foreign_lease", "lease_expired", "lease_io_error"] },
+        "message": { "type": "string" },
+        "holder": {},
+        "expires_at_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "gate_refusal": {
+      "description": "Exit 6 (new, R5): the run refused to start because a human gate is not satisfied. Nothing was sent to a model. command is what a person runs; Molly never runs it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "error", "code", "message", "command"],
+      "properties": {
+        "schema_version": { "const": "run-result.v1" },
+        "error": { "const": "gate_refused" },
+        "code": {
+          "description": "The first four are Molly PHP's codes (docs/verification.md, docs/AGENTS.md); TEST_NOT_LOCKED and APPROVAL_DIGEST_MISMATCH are new.",
+          "type": "string",
+          "enum": ["RED_BASELINE_MISSING", "RED_BASELINE_INVALID", "AUTHORED_TEST_BROKEN", "HUMAN_APPROVAL_REQUIRED", "TEST_NOT_LOCKED", "APPROVAL_DIGEST_MISMATCH"]
+        },
+        "message": { "type": "string", "minLength": 1 },
+        "command": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

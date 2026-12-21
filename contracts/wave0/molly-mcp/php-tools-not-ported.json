@@ -1,0 +1,281 @@
+{
+  "schema_version": "molly-mcp-tools.v1",
+  "source": "src/Mcp/MollyKnowledge.php, MollyPlan.php and MollyVerify.php at Molly 703ad8e0: the advertised schema() plus the limits each handle() enforces. These are the answer key for the Rust port.",
+  "status": "not yet ported in Rust (MME-9516): crates/molly-mcp/src/tool_descriptors.rs input_schema() and knowledge_input.rs, plan_input.rs, verify_input.rs are todo!(). Merry cannot call these through the molly-mcp binary until the port lands; see README.md 'molly-mcp' for the owner.",
+  "tools": [
+    {
+      "name": "molly_knowledge",
+      "annotation": "IsReadOnly",
+      "merry_uses": "all of it",
+      "description": "Read a small, version-matched neighborhood from Molly's local Laravel, NativePHP, or tarpit knowledge graph. Results contain source provenance for every node and relationship. Index with molly:knowledge:index laravel, nativephp, or tarpit. NativePHP Desktop v2 and Mobile v4 stay separate. Tarpit notes are not a quality score. Project graphs are separate and use molly:project:index.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "concept"
+        ],
+        "properties": {
+          "concept": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Concept or symbol, such as Queue, Desktop, Mobile, or Tarpit."
+          },
+          "namespace": {
+            "type": "string",
+            "enum": [
+              "laravel",
+              "nativephp",
+              "tarpit"
+            ],
+            "description": "Defaults to laravel."
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^(?:\\d+|desktop-2|mobile-4|notes-\\d{4}-\\d{2}-\\d{2})$",
+            "description": "Laravel major version, NativePHP desktop-2 or mobile-4, or tarpit notes-YYYY-MM-DD. Detected when omitted."
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3,
+            "description": "Defaults to 2."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40,
+            "description": "Defaults to 20."
+          },
+          "relations": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,49}$"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "molly_plan",
+      "annotation": "IsDestructive",
+      "merry_uses": "operation show only. create, answer and suggest write plans and belong to the retired Molly plans flow (decision 1); Merry must not call them.",
+      "description": "Create, read, answer, or request a TypeSafe suggestion for a saved plan. A suggestion records advice and does not answer a question. Guided plans ask five ordered questions before tasks can be created. guided=false explicitly skips that review. Responses include the next question and cited offline passages. No task runs.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "create",
+              "show",
+              "answer",
+              "suggest"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1500,
+            "description": "Required for create; at most 1500 UTF-8 bytes."
+          },
+          "guided": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Required for show, answer and suggest."
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "outcome",
+              "state",
+              "laravel",
+              "boundaries",
+              "verification"
+            ],
+            "description": "Required for answer."
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "Required for answer; at most 600 UTF-8 bytes."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "create"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "description"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "show",
+                    "answer",
+                    "suggest"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "id"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "answer"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "step",
+                "answer"
+              ]
+            }
+          }
+        ]
+      },
+      "merry_subset": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "id"
+        ],
+        "properties": {
+          "operation": {
+            "const": "show"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "molly_verify",
+      "annotation": "IsDestructive",
+      "merry_uses": "operations latest, check_evidence and inspect_permissions only, and only for Bloom M04 macOS acceptance evidence. This is not the run verifier: a parity run's verdict comes from molly-core run's exit code and stdout, verdict.json in the evidence folder, or molly-core show <run-id> --json.",
+      "description": "Inspect Screen Recording and Accessibility, run the M04 Bloom verification, run it without those permissions, retry checks blocked only by a verifier permission, or read saved evidence. A missing permission is BLOCKED_VERIFIER_PERMISSION. It is not a Molly product failure. This tool does not grant macOS permissions.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "inspect_permissions",
+              "run",
+              "run_permissionless",
+              "retry_native_ui",
+              "latest",
+              "check_evidence"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Evidence directory. Defaults to storage/molly/acceptance."
+          },
+          "candidate": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "40-character candidate SHA. Must match the installed package commit."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "run": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "check_id": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Required for check_evidence. Example: M04.2."
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "if": {
+          "properties": {
+            "operation": {
+              "const": "check_evidence"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "check_id"
+          ]
+        }
+      },
+      "merry_subset": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "latest",
+              "check_evidence",
+              "inspect_permissions"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "check_id": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  ]
+}
