@@ -556,6 +556,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "molly-gate"
+version = "0.1.0"
+dependencies = [
+ "molly-phpjson",
+ "molly-redaction",
+ "regex",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "molly-knowledge"
 version = "0.1.0"
 dependencies = [

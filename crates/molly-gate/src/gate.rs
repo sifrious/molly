@@ -1,0 +1,431 @@
+//! The checks a run makes before it may start or land. Read only: nothing here writes.
+//!
+//! A refusal is exit 6 of `molly-core run` (`contracts/wave0/exit-codes.md`), printed as
+//! `run-result.v1` `gate_refusal`: `{schema_version, error: "gate_refused", code, message,
+//! command}`. `command` is for a person to run; Merry raises it as an ask and never runs it.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::digest::{file_sha256, task_files};
+use crate::log::{GateHome, Log, LogError, read};
+use crate::red::MISSING_BEHAVIOR;
+
+/// The exit code of a gate refusal.
+pub const EXIT_GATE_REFUSED: i32 = 6;
+
+/// The six codes `run-result.schema.json` allows, in its order.
+pub const CODES: [&str; 6] = [
+    "RED_BASELINE_MISSING",
+    "RED_BASELINE_INVALID",
+    "AUTHORED_TEST_BROKEN",
+    "HUMAN_APPROVAL_REQUIRED",
+    "TEST_NOT_LOCKED",
+    "APPROVAL_DIGEST_MISMATCH",
+];
+
+/// A human gate that is not satisfied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub message: String,
+    pub command: String,
+}
+
+impl Refusal {
+    /// The `gate_refusal` document of `run-result.v1`.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "schema_version": "run-result.v1",
+            "error": "gate_refused",
+            "code": self.code,
+            "message": self.message,
+            "command": self.command,
+        })
+    }
+
+    /// The gap Merry files: `molly_gate_refused:<code>`.
+    pub fn merry_gap(&self) -> String {
+        format!("molly_gate_refused:{}", self.code)
+    }
+}
+
+/// What a satisfied gate saw, for the run's evidence: the log head it read and the decisions
+/// it relied on. A run that records these lets a later audit tell whether the log was
+/// rewritten after the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pass {
+    pub head: Option<(u64, String)>,
+    pub decisions: Vec<String>,
+}
+
+impl Pass {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "head": self.head.as_ref().map(|(seq, sha)| json!({"seq": seq, "sha256": sha})),
+            "decisions": self.decisions,
+        })
+    }
+}
+
+/// The task fields the gate reads. Other fields are ignored, as `molly_verify::Task` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskFacts {
+    pub id: String,
+    /// The repository directory, resolved against the task file's folder.
+    pub repo: PathBuf,
+    pub authorized_files: Vec<String>,
+    pub protected: Vec<String>,
+    pub required_tests: Option<Vec<String>>,
+}
+
+fn strings(value: Option<&Value>) -> Option<Vec<String>> {
+    value?
+        .as_array()?
+        .iter()
+        .map(|item| item.as_str().map(str::to_owned))
+        .collect()
+}
+
+impl TaskFacts {
+    /// Read a Molly `task.json`.
+    pub fn read(task_file: &Path) -> Result<TaskFacts, String> {
+        let bytes = std::fs::read(task_file)
+            .map_err(|error| format!("TASK_UNREADABLE: {}: {error}", task_file.display()))?;
+        let task: Value =
+            serde_json::from_slice(&bytes).map_err(|error| format!("TASK_INVALID: {error}"))?;
+        Self::from_value(&task, task_file.parent().unwrap_or(Path::new(".")))
+    }
+
+    /// The facts of a task document whose `repo` is relative to `base`.
+    pub fn from_value(task: &Value, base: &Path) -> Result<TaskFacts, String> {
+        let text = |name: &str| {
+            task.get(name)
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| format!("TASK_INVALID: the task has no {name}."))
+        };
+        let required_tests = match task.get("required_tests") {
+            None | Some(Value::Null) => None,
+            value => Some(strings(value).ok_or("TASK_INVALID: required_tests is not a list.")?),
+        };
+        Ok(TaskFacts {
+            id: text("id")?,
+            repo: base.join(text("repo")?),
+            authorized_files: strings(task.get("authorized_files"))
+                .ok_or("TASK_INVALID: authorized_files is not a list.")?,
+            protected: strings(task.get("protected"))
+                .ok_or("TASK_INVALID: protected is not a list.")?,
+            required_tests,
+        })
+    }
+
+    /// The tests a run needs locked: `required_tests`, or every protected entry that names one
+    /// file (no `*`).
+    pub fn locked_tests(&self) -> Vec<String> {
+        match &self.required_tests {
+            Some(tests) => tests.clone(),
+            None => self
+                .protected
+                .iter()
+                .filter(|entry| !entry.contains('*'))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// Whether a protected entry covers `path` (`path` itself, or `dir/**`).
+    pub fn protects(&self, path: &str) -> bool {
+        self.protected.iter().any(|entry| {
+            entry == path
+                || entry
+                    .strip_suffix("/**")
+                    .is_some_and(|dir| path.starts_with(&format!("{dir}/")))
+        })
+    }
+}
+
+fn lock_command(task_file: &Path, test: &str) -> String {
+    format!(
+        "molly-gate lock-test --task {} --test {test} -- <the command that runs this test, with {{junit}} where the JUnit report goes>",
+        task_file.display()
+    )
+}
+
+fn approve_command(task_file: &Path, run_id: &str) -> String {
+    format!(
+        "molly-gate approve --task {} --run-id {run_id}",
+        task_file.display()
+    )
+}
+
+/// Refuse a gate folder inside the repository the run changes: whatever the run's code can
+/// write, it could write a decision into.
+fn outside_repo(home: &GateHome, repo: &Path) -> Result<(), String> {
+    let repo = repo
+        .canonicalize()
+        .map_err(|error| format!("The repository cannot be read ({error})."))?;
+    let mut probe = home.dir().to_path_buf();
+    // The folder may not exist yet; check the nearest ancestor that does.
+    let resolved = loop {
+        if let Ok(path) = probe.canonicalize() {
+            break path;
+        }
+        if !probe.pop() {
+            break PathBuf::new();
+        }
+    };
+    if resolved.starts_with(&repo) {
+        return Err(
+            "The decisions log is inside the repository the run changes, so the run could write its own decisions."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn read_log(home: &GateHome, repo: &Path, code: &'static str) -> Result<Log, Refusal> {
+    outside_repo(home, repo).map_err(|message| Refusal {
+        code,
+        message: format!("DECISION_LOG_INVALID: {message}"),
+        command: "molly-gate audit".to_owned(),
+    })?;
+    read(home).map_err(|error| Refusal {
+        code,
+        message: error.to_string(),
+        command: match error {
+            LogError::Tampered(_) => "molly-gate audit".to_owned(),
+            LogError::Io(_) => "molly-gate audit".to_owned(),
+        },
+    })
+}
+
+fn check_locks(
+    log: &Log,
+    task: &TaskFacts,
+    task_file: &Path,
+    decisions: &mut Vec<String>,
+) -> Result<(), Refusal> {
+    let tests = task.locked_tests();
+    if tests.is_empty() {
+        return Err(Refusal {
+            code: "TEST_NOT_LOCKED",
+            message: format!(
+                "TEST_NOT_LOCKED: Task {} names no required test, so there is no test a person locked.",
+                task.id
+            ),
+            command: lock_command(task_file, "<tests/...>"),
+        });
+    }
+    for test in &tests {
+        let Some(lock) = log.latest("test_lock", |body| {
+            body["task_id"] == json!(task.id) && body["test_path"] == json!(test)
+        }) else {
+            return Err(Refusal {
+                code: "TEST_NOT_LOCKED",
+                message: format!(
+                    "TEST_NOT_LOCKED: No person has locked {test} for task {}.",
+                    task.id
+                ),
+                command: lock_command(task_file, test),
+            });
+        };
+        let baseline = &lock.body["red_baseline"];
+        if !baseline.is_object() {
+            return Err(Refusal {
+                code: "RED_BASELINE_MISSING",
+                message: format!(
+                    "RED_BASELINE_MISSING: The lock {} of {test} has no RED baseline.",
+                    lock.id
+                ),
+                command: lock_command(task_file, test),
+            });
+        }
+        if baseline["classification"] != json!(MISSING_BEHAVIOR) {
+            return Err(Refusal {
+                code: "RED_BASELINE_INVALID",
+                message: format!(
+                    "RED_BASELINE_INVALID: The RED baseline of {test} is {}, not missing_behavior.",
+                    baseline["classification"]
+                ),
+                command: lock_command(task_file, test),
+            });
+        }
+        let locked = lock.body["digest"].as_str().unwrap_or_default();
+        let now = file_sha256(&task.repo, test);
+        match now {
+            Ok(Some(now)) if now == locked => {}
+            Ok(Some(now)) => {
+                return Err(Refusal {
+                    code: "APPROVAL_DIGEST_MISMATCH",
+                    message: format!(
+                        "APPROVAL_DIGEST_MISMATCH: {test} changed after it was locked ({} locked {locked}, the file is now {now}). Lock it again after you read the change.",
+                        lock.id
+                    ),
+                    command: lock_command(task_file, test),
+                });
+            }
+            Ok(None) => {
+                return Err(Refusal {
+                    code: "APPROVAL_DIGEST_MISMATCH",
+                    message: format!(
+                        "APPROVAL_DIGEST_MISMATCH: {test} was locked by {} and no longer exists.",
+                        lock.id
+                    ),
+                    command: lock_command(task_file, test),
+                });
+            }
+            Err(error) => {
+                return Err(Refusal {
+                    code: "APPROVAL_DIGEST_MISMATCH",
+                    message: format!("APPROVAL_DIGEST_MISMATCH: {error}"),
+                    command: lock_command(task_file, test),
+                });
+            }
+        }
+        decisions.push(lock.id.clone());
+    }
+    Ok(())
+}
+
+/// Before a run: every test the task needs is locked by a person, with a `missing_behavior`
+/// RED baseline, and is byte for byte the file that was locked.
+pub fn check_before_run(
+    home: &GateHome,
+    task: &TaskFacts,
+    task_file: &Path,
+) -> Result<Pass, Refusal> {
+    let log = read_log(home, &task.repo, "TEST_NOT_LOCKED")?;
+    let mut decisions = Vec::new();
+    check_locks(&log, task, task_file, &mut decisions)?;
+    Ok(Pass {
+        head: log.head.clone(),
+        decisions,
+    })
+}
+
+/// Before a run from a hand-off: [`check_before_run`], and the hand-off's `test_lock` must be
+/// the decision it names, field for field. A hand-off cannot carry a lock no person made.
+pub fn check_handoff(home: &GateHome, handoff: &Value, task_file: &Path) -> Result<Pass, Refusal> {
+    let refuse = |message: String| Refusal {
+        code: "TEST_NOT_LOCKED",
+        message: format!("TEST_NOT_LOCKED: {message}"),
+        command: "molly-gate audit".to_owned(),
+    };
+    let task = TaskFacts::from_value(
+        &handoff["task"],
+        task_file.parent().unwrap_or(Path::new(".")),
+    )
+    .map_err(refuse)?;
+    let log = read_log(home, &task.repo, "TEST_NOT_LOCKED")?;
+    let claimed = &handoff["test_lock"];
+    let id = claimed["decision_id"].as_str().unwrap_or_default();
+    let Some(record) = log.find(id).filter(|record| record.kind == "test_lock") else {
+        return Err(refuse(format!(
+            "The hand-off names lock decision {id:?}, which is not in the decisions log."
+        )));
+    };
+    let body = &record.body;
+    let same = body["task_id"] == json!(task.id)
+        && body["test_path"] == claimed["test_path"]
+        && body["digest"] == claimed["digest"]
+        && body["red_baseline"] == claimed["red_baseline"]
+        && record.by["name"] == claimed["locked_by"]
+        && json!(record.at) == claimed["locked_at"];
+    if !same {
+        return Err(refuse(format!(
+            "The hand-off's test_lock does not match decision {id} in the decisions log."
+        )));
+    }
+    let mut decisions = Vec::new();
+    check_locks(&log, &task, task_file, &mut decisions)?;
+    if !decisions.contains(&record.id) {
+        return Err(refuse(format!(
+            "Decision {id} is not the latest lock of its test."
+        )));
+    }
+    Ok(Pass {
+        head: log.head.clone(),
+        decisions,
+    })
+}
+
+/// Before a change lands: a person approved exactly these bytes for this run. The approval
+/// names the run, every file it covers and their digest; any later change to any of them, a
+/// different run, or a task that now names other files voids it.
+pub fn check_approval(
+    home: &GateHome,
+    task: &TaskFacts,
+    task_file: &Path,
+    run_id: &str,
+) -> Result<Pass, Refusal> {
+    let log = read_log(home, &task.repo, "HUMAN_APPROVAL_REQUIRED")?;
+    let mut decisions = Vec::new();
+    check_locks(&log, task, task_file, &mut decisions)?;
+    let command = approve_command(task_file, run_id);
+    let Some(approval) = log.latest("approval", |body| {
+        body["task_id"] == json!(task.id) && body["run_id"] == json!(run_id)
+    }) else {
+        return Err(Refusal {
+            code: "HUMAN_APPROVAL_REQUIRED",
+            message: format!(
+                "HUMAN_APPROVAL_REQUIRED: No person has approved run {run_id} of task {}.",
+                task.id
+            ),
+            command,
+        });
+    };
+    let (test, paths) = approval_scope(task);
+    if approval.body["test_path"] != json!(test) || approval.body["paths"] != json!(paths) {
+        return Err(Refusal {
+            code: "APPROVAL_DIGEST_MISMATCH",
+            message: format!(
+                "APPROVAL_DIGEST_MISMATCH: Approval {} covers other files than the task names now.",
+                approval.id
+            ),
+            command,
+        });
+    }
+    let (hashes, digest) = task_files(&task.repo, &test, &paths).map_err(|error| Refusal {
+        code: "APPROVAL_DIGEST_MISMATCH",
+        message: format!("APPROVAL_DIGEST_MISMATCH: {error}"),
+        command: command.clone(),
+    })?;
+    if approval.body["digest"] != json!(digest) {
+        let changed: Vec<String> = hashes
+            .iter()
+            .filter(|(path, hash)| approval.body["files"][path.as_str()] != json!(hash))
+            .map(|(path, _)| path.clone())
+            .collect();
+        return Err(Refusal {
+            code: "APPROVAL_DIGEST_MISMATCH",
+            message: format!(
+                "APPROVAL_DIGEST_MISMATCH: {} changed after approval {}. Approve the files as they are now.",
+                changed.join(", "),
+                approval.id
+            ),
+            command,
+        });
+    }
+    decisions.push(approval.id.clone());
+    Ok(Pass {
+        head: log.head.clone(),
+        decisions,
+    })
+}
+
+/// What an approval covers: the first locked test, then the other locked tests and every
+/// authorized file (`DigestTaskFiles::handle`: the test, then the task's paths).
+pub fn approval_scope(task: &TaskFacts) -> (String, Vec<String>) {
+    let tests = task.locked_tests();
+    let test = tests.first().cloned().unwrap_or_default();
+    let mut paths: Vec<String> = tests.iter().skip(1).cloned().collect();
+    for path in &task.authorized_files {
+        if !paths.contains(path) && *path != test {
+            paths.push(path.clone());
+        }
+    }
+    (test, paths)
+}

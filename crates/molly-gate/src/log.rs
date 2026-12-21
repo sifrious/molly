@@ -1,0 +1,497 @@
+//! The decisions log: one JSON line per decision a person made, hash-chained.
+//!
+//! The log lives outside every workspace, in `~/.molly/gate/decisions.jsonl` of the account
+//! (the home directory comes from the user database, not from `$HOME`). Each line is a
+//! record:
+//!
+//! ```text
+//! {"schema_version":"molly-gate.decision.v1","seq":1,"id":"dec-000001-test_lock",
+//!  "prev":"000…0","at":"2026-12-21T18:55:00Z","at_ms":…,"kind":"test_lock",
+//!  "by":{"name","user","tty","ancestry","confirmation"},"body":{…}}
+//! ```
+//!
+//! `prev` is the SHA-256 of the previous line's bytes, so changing, removing, reordering or
+//! inserting a line breaks every later link. `head` holds the last `seq` and line hash, written
+//! after each append, so cutting lines off the end is caught too. Reading checks all of it and
+//! the files themselves (no symbolic link, no second hard link, not writable by group or
+//! others, the directory `0700`); a log that fails is never read as decisions and never
+//! extended. Only [`append`], which takes a [`Person`], writes a line.
+
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use crate::digest::sha256_hex;
+use crate::person::Person;
+use crate::time::{now_ms, rfc3339};
+
+/// The record schema.
+pub const SCHEMA_VERSION: &str = "molly-gate.decision.v1";
+/// `prev` of the first record.
+pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// What a record is about.
+pub const KINDS: &[&str] = &["test_lock", "approval", "choice", "project_decision"];
+
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW: i32 = 0x0100;
+#[cfg(not(target_os = "macos"))]
+const O_NOFOLLOW: i32 = 0o400_000;
+
+/// Where the gate keeps its files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateHome {
+    dir: PathBuf,
+}
+
+impl GateHome {
+    /// An explicit directory. Tests use it; so may a caller that already resolved one.
+    pub fn at(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// `~/.molly/gate` of the account running this process. The home directory is read from
+    /// the user database (`dscl` on macOS, `getent` elsewhere), so neither `$HOME` nor
+    /// `MOLLY_HOME` set by an agent can move the log somewhere it prepared.
+    pub fn for_this_user() -> Result<Self, LogError> {
+        let home = account_home().ok_or_else(|| {
+            LogError::Io("Molly could not read this account's home directory.".to_owned())
+        })?;
+        Ok(Self::at(home.join(".molly").join("gate")))
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn log_path(&self) -> PathBuf {
+        self.dir.join("decisions.jsonl")
+    }
+
+    pub fn head_path(&self) -> PathBuf {
+        self.dir.join("head")
+    }
+
+    fn lock_path(&self) -> PathBuf {
+        self.dir.join("decisions.lock")
+    }
+
+    /// Where a lock's JUnit report is kept, named by its SHA-256.
+    pub fn junit_path(&self, sha256: &str) -> PathBuf {
+        self.dir.join("junit").join(format!("{sha256}.xml"))
+    }
+}
+
+fn account_home() -> Option<PathBuf> {
+    let user = std::process::Command::new("/usr/bin/id")
+        .arg("-un")
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .filter(|user| !user.is_empty())?;
+    if cfg!(target_os = "macos") {
+        let output = std::process::Command::new("/usr/bin/dscl")
+            .args([".", "-read", &format!("/Users/{user}"), "NFSHomeDirectory"])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let home = text.split_once(':')?.1.trim();
+        (!home.is_empty()).then(|| PathBuf::from(home))
+    } else {
+        let output = std::process::Command::new("getent")
+            .args(["passwd", &user])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let home = text.trim().split(':').nth(5)?;
+        (!home.is_empty()).then(|| PathBuf::from(home))
+    }
+}
+
+/// Why the log could not be read or written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogError {
+    /// The log or its files fail a check: someone other than the gate changed them.
+    Tampered(String),
+    Io(String),
+}
+
+impl std::fmt::Display for LogError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LogError::Tampered(reason) => write!(
+                formatter,
+                "DECISION_LOG_INVALID: {reason} Molly reads no decision from this log and adds none to it until a person restores it. Run molly-gate audit."
+            ),
+            LogError::Io(reason) => write!(formatter, "DECISION_LOG_UNREADABLE: {reason}"),
+        }
+    }
+}
+
+fn tampered(reason: impl Into<String>) -> LogError {
+    LogError::Tampered(reason.into())
+}
+
+/// One decision as read back from a verified log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub seq: u64,
+    pub id: String,
+    pub at: String,
+    pub at_ms: i64,
+    pub kind: String,
+    pub by: Value,
+    pub body: Value,
+    /// SHA-256 of the record's line.
+    pub sha256: String,
+}
+
+/// A verified log: every record, and the hash of the last line (the head).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Log {
+    pub records: Vec<Record>,
+    pub head: Option<(u64, String)>,
+}
+
+impl Log {
+    /// The latest record of `kind` for which `matches` holds.
+    pub fn latest(&self, kind: &str, matches: impl Fn(&Value) -> bool) -> Option<&Record> {
+        self.records
+            .iter()
+            .rev()
+            .find(|record| record.kind == kind && matches(&record.body))
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Record> {
+        self.records.iter().find(|record| record.id == id)
+    }
+}
+
+fn record_id(seq: u64, kind: &str) -> String {
+    format!("dec-{seq:06}-{kind}")
+}
+
+/// The line of a record, exactly as written.
+fn line(
+    seq: u64,
+    prev: &str,
+    at_ms: i64,
+    kind: &str,
+    by: &Value,
+    body: &Value,
+) -> Result<String, LogError> {
+    let mut record = Map::new();
+    record.insert("schema_version".into(), json!(SCHEMA_VERSION));
+    record.insert("seq".into(), json!(seq));
+    record.insert("id".into(), json!(record_id(seq, kind)));
+    record.insert("prev".into(), json!(prev));
+    record.insert("at".into(), json!(rfc3339(at_ms)));
+    record.insert("at_ms".into(), json!(at_ms));
+    record.insert("kind".into(), json!(kind));
+    record.insert("by".into(), by.clone());
+    record.insert("body".into(), body.clone());
+    serde_json::to_string(&Value::Object(record))
+        .map_err(|error| LogError::Io(format!("encode: {error}")))
+}
+
+/// Check a file the gate reads: a regular file, no link of either kind, owned like the
+/// directory, and not writable by anyone but the owner.
+fn check_file(path: &Path, owner: u32) -> Result<std::fs::Metadata, LogError> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|error| LogError::Io(format!("{name}: {error}")))?;
+    if meta.file_type().is_symlink() {
+        return Err(tampered(format!("{name} is a symbolic link.")));
+    }
+    if !meta.file_type().is_file() {
+        return Err(tampered(format!("{name} is not a regular file.")));
+    }
+    if meta.nlink() != 1 {
+        return Err(tampered(format!(
+            "{name} has {} hard links, so it can be changed under another name.",
+            meta.nlink()
+        )));
+    }
+    if meta.uid() != owner {
+        return Err(tampered(format!(
+            "{name} belongs to another user than its folder."
+        )));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(tampered(format!(
+            "{name} is writable by group or others (mode {:o}).",
+            meta.mode() & 0o777
+        )));
+    }
+    Ok(meta)
+}
+
+/// Open a file without following a symbolic link, and make sure it is the file just checked.
+fn open_checked(path: &Path, meta: &std::fs::Metadata) -> Result<File, LogError> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW)
+        .open(path)
+        .map_err(|error| tampered(format!("{} cannot be opened ({error}).", path.display())))?;
+    let opened = file
+        .metadata()
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    if opened.ino() != meta.ino() || opened.dev() != meta.dev() {
+        return Err(tampered(format!(
+            "{} was replaced while Molly read it.",
+            path.display()
+        )));
+    }
+    Ok(file)
+}
+
+/// Check the gate folder: a real directory only its owner can enter.
+fn check_dir(home: &GateHome) -> Result<Option<u32>, LogError> {
+    match std::fs::symlink_metadata(home.dir()) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err(tampered("The gate folder is a symbolic link."))
+        }
+        Ok(meta) if !meta.is_dir() => Err(tampered("The gate folder is not a directory.")),
+        Ok(meta) if meta.mode() & 0o077 != 0 => Err(tampered(format!(
+            "The gate folder is open to group or others (mode {:o}).",
+            meta.mode() & 0o777
+        ))),
+        Ok(meta) => Ok(Some(meta.uid())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(LogError::Io(error.to_string())),
+    }
+}
+
+fn read_head(home: &GateHome, owner: u32) -> Result<Option<(u64, String)>, LogError> {
+    let path = home.head_path();
+    if !path.exists() && std::fs::symlink_metadata(&path).is_err() {
+        return Ok(None);
+    }
+    let meta = check_file(&path, owner)?;
+    let mut text = String::new();
+    open_checked(&path, &meta)?
+        .read_to_string(&mut text)
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    let head: Value =
+        serde_json::from_str(&text).map_err(|_| tampered("head is not valid JSON."))?;
+    let seq = head.get("seq").and_then(Value::as_u64);
+    let sha = head.get("sha256").and_then(Value::as_str);
+    match (seq, sha) {
+        (Some(seq), Some(sha)) if head.as_object().is_some_and(|map| map.len() == 2) => {
+            Ok(Some((seq, sha.to_owned())))
+        }
+        _ => Err(tampered("head is not {seq, sha256}.")),
+    }
+}
+
+/// Read and verify the whole log. See the module header for every check.
+pub fn read(home: &GateHome) -> Result<Log, LogError> {
+    let Some(owner) = check_dir(home)? else {
+        return Ok(Log::default());
+    };
+    let head = read_head(home, owner)?;
+    let path = home.log_path();
+    if std::fs::symlink_metadata(&path).is_err() {
+        return match head {
+            None | Some((0, _)) => Ok(Log::default()),
+            Some((seq, _)) => Err(tampered(format!(
+                "decisions.jsonl is gone, but head records {seq} decisions."
+            ))),
+        };
+    }
+    let meta = check_file(&path, owner)?;
+    let mut bytes = Vec::new();
+    open_checked(&path, &meta)?
+        .read_to_end(&mut bytes)
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    let text = String::from_utf8(bytes).map_err(|_| tampered("The log is not UTF-8."))?;
+    if !text.is_empty() && !text.ends_with('\n') {
+        return Err(tampered("The last line of the log is cut off."));
+    }
+    let mut log = Log::default();
+    let mut prev = GENESIS.to_owned();
+    let mut last_ms = i64::MIN;
+    for (index, raw) in text.lines().enumerate() {
+        let number = index as u64 + 1;
+        let record = parse_line(raw, number, &prev)?;
+        if record.at_ms < last_ms {
+            return Err(tampered(format!(
+                "Decision {number} is dated before decision {}.",
+                number - 1
+            )));
+        }
+        last_ms = record.at_ms;
+        prev = record.sha256.clone();
+        log.records.push(record);
+    }
+    let last = log
+        .records
+        .last()
+        .map(|record| (record.seq, record.sha256.clone()));
+    match (&head, &last) {
+        (None, None) => {}
+        (Some((0, _)), None) => {}
+        (Some(head), Some(last)) if head == last => {}
+        (None, Some(_)) => return Err(tampered("The log has decisions but no head.")),
+        (Some((seq, _)), _) => {
+            return Err(tampered(format!(
+                "head records decision {seq}, but the log ends at {}.",
+                last.as_ref().map_or(0, |last| last.0)
+            )));
+        }
+    }
+    log.head = last;
+    Ok(log)
+}
+
+fn parse_line(raw: &str, seq: u64, prev: &str) -> Result<Record, LogError> {
+    let bad = |reason: &str| tampered(format!("Line {seq}: {reason}"));
+    let value: Value = serde_json::from_str(raw).map_err(|_| bad("not valid JSON."))?;
+    let field = |name: &str| value.get(name).cloned().unwrap_or(Value::Null);
+    if field("schema_version") != json!(SCHEMA_VERSION) {
+        return Err(bad("unknown schema_version."));
+    }
+    if field("seq").as_u64() != Some(seq) {
+        return Err(bad("out of sequence (a line was removed, added or moved)."));
+    }
+    if field("prev").as_str() != Some(prev) {
+        return Err(bad(
+            "its prev hash does not match the line before it (a line before it changed).",
+        ));
+    }
+    let kind = field("kind").as_str().unwrap_or_default().to_owned();
+    if !KINDS.contains(&kind.as_str()) {
+        return Err(bad("unknown kind."));
+    }
+    let at_ms = field("at_ms").as_i64().ok_or_else(|| bad("no at_ms."))?;
+    let by = field("by");
+    let body = field("body");
+    if !by.is_object() || !body.is_object() {
+        return Err(bad("by and body must be objects."));
+    }
+    // The line must be exactly what the gate writes for these values.
+    if line(seq, prev, at_ms, &kind, &by, &body)? != raw {
+        return Err(bad("it is not in the form Molly writes (edited by hand)."));
+    }
+    Ok(Record {
+        seq,
+        id: record_id(seq, &kind),
+        at: rfc3339(at_ms),
+        at_ms,
+        kind,
+        by,
+        body,
+        sha256: sha256_hex(raw.as_bytes()),
+    })
+}
+
+/// Create the gate folder `0700`, refusing a symbolic link in its place.
+fn ensure_dir(home: &GateHome) -> Result<(), LogError> {
+    if check_dir(home)?.is_some() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(home.dir()).map_err(|error| LogError::Io(error.to_string()))?;
+    std::fs::set_permissions(home.dir(), std::fs::Permissions::from_mode(0o700))
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    check_dir(home)?;
+    Ok(())
+}
+
+/// Append one decision. Only a [`Person`] can call this. The log is verified first, under an
+/// exclusive lock, and a log that fails is never extended.
+pub(crate) fn append(
+    home: &GateHome,
+    person: &Person,
+    kind: &str,
+    body: Value,
+) -> Result<Record, LogError> {
+    if !KINDS.contains(&kind) {
+        return Err(LogError::Io(format!("unknown kind {kind}")));
+    }
+    ensure_dir(home)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(O_NOFOLLOW)
+        .open(home.lock_path())
+        .map_err(|error| LogError::Io(format!("decisions.lock: {error}")))?;
+    lock.lock()
+        .map_err(|error| LogError::Io(format!("decisions.lock: {error}")))?;
+
+    let log = read(home)?;
+    let (seq, prev) = log
+        .head
+        .as_ref()
+        .map_or((1, GENESIS.to_owned()), |(seq, sha)| (seq + 1, sha.clone()));
+    let at_ms = now_ms().max(log.records.last().map_or(i64::MIN, |last| last.at_ms));
+    let by = person.evidence();
+    let text = line(seq, &prev, at_ms, kind, &by, &body)?;
+    let sha256 = sha256_hex(text.as_bytes());
+
+    let path = home.log_path();
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(O_NOFOLLOW)
+        .open(&path)
+        .map_err(|error| LogError::Io(format!("decisions.jsonl: {error}")))?;
+    file.write_all(format!("{text}\n").as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|error| LogError::Io(format!("decisions.jsonl: {error}")))?;
+    write_head(home, seq, &sha256)?;
+    drop(lock);
+
+    Ok(Record {
+        seq,
+        id: record_id(seq, kind),
+        at: rfc3339(at_ms),
+        at_ms,
+        kind: kind.to_owned(),
+        by,
+        body,
+        sha256,
+    })
+}
+
+fn write_head(home: &GateHome, seq: u64, sha256: &str) -> Result<(), LogError> {
+    let temporary = home.dir().join(format!("head.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&temporary);
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temporary)
+        .map_err(|error| LogError::Io(format!("head: {error}")))?;
+    file.write_all(json!({"seq": seq, "sha256": sha256}).to_string().as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|error| LogError::Io(format!("head: {error}")))?;
+    std::fs::rename(&temporary, home.head_path())
+        .map_err(|error| LogError::Io(format!("head: {error}")))?;
+    Ok(())
+}
+
+/// Send the record's hash to the system log, best effort. The system stamps the entry with
+/// its own clock, and an agent running as the user can add entries there but not remove or
+/// predate them, so a record whose witness is missing or later than its `at` was written by
+/// something other than this command (see `molly-gate audit`).
+pub(crate) fn witness(record: &Record) {
+    let _ = std::process::Command::new("/usr/bin/logger")
+        .args([
+            "-t",
+            "molly-gate",
+            &format!(
+                "decision {} seq={} kind={} at={} sha256={}",
+                record.id, record.seq, record.kind, record.at, record.sha256
+            ),
+        ])
+        .status();
+}
