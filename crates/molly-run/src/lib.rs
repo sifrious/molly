@@ -3,7 +3,7 @@
 //! One structured task runs end to end with no PHP: the task and workflow are frozen,
 //! the fixture is committed into a fresh repository (the base revision), a candidate
 //! workspace is checked out, a bounded context pack is retrieved lexically, a local
-//! Ollama model proposes the new contents of one authorized file, and the independent
+//! Ollama model proposes new contents for the authorized files, and the independent
 //! verifier (`molly-core verify`, a separate process) decides. The loop never decides
 //! PASS. Everything is written to an evidence bundle.
 //!

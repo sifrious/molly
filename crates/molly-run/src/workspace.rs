@@ -4,11 +4,23 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use molly_verify::git;
+use molly_verify::{git, git_bytes};
 use serde_json::{Value, json};
 
 use crate::command::Command as Step;
-use crate::{Options, RunError, io, view};
+use crate::reply::FileEdit;
+use crate::{Options, RunError, Task, io, view};
+
+pub(crate) mod scope;
+
+/// What [`Workspace::apply`] made of a candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Applied {
+    /// The candidate holds the edits; this is its diff against the base.
+    Diff(String),
+    /// Nothing was written, for these reasons.
+    Refused(Vec<String>),
+}
 
 /// Where one process works on a run.
 #[derive(Debug)]
@@ -50,21 +62,110 @@ impl Workspace {
         Ok(())
     }
 
-    /// Write `code` to `file` in the candidate, and give the diff against the base.
-    /// The file and its directory can be new.
-    pub fn apply(&self, file: &str, code: &str) -> Result<String, RunError> {
+    /// Make the candidate hold exactly these edits on top of the base, and give the diff against
+    /// the base. Every authorized file that `edits` does not name goes back to the base, so an
+    /// attempt never carries a file of the attempt before it. A file and its directory can be new.
+    ///
+    /// All or nothing: when one edit may not be written, nothing is, and the answer is
+    /// [`Applied::Refused`] with a blocker for each reason. When the disk fails halfway, what was
+    /// written is put back before the error returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunError::Io`] when the disk or Git fails.
+    pub fn apply(&self, task: &Task, edits: &[FileEdit]) -> Result<Applied, RunError> {
         let candidate = self.candidate();
-        if let Some(parent) = Path::new(file).parent() {
-            std::fs::create_dir_all(candidate.join(parent)).map_err(io("write candidate"))?;
+        let mut refused = scope::refusals(task, edits);
+        if refused.is_empty() {
+            let base =
+                molly_verify::base_files(&self.trusted, &self.base).map_err(io("git ls-tree"))?;
+            let protected = scope::protected_files(&candidate, task, &base);
+            for path in &task.authorized_files {
+                refused.extend(scope::on_disk(&candidate, path, &protected));
+            }
         }
-        std::fs::write(candidate.join(file), code).map_err(io("write candidate"))?;
-        // Without this, git diff leaves out a file that the index does not have.
-        git(
-            &candidate,
-            &["add", "--intent-to-add", "--force", "--", file],
+        if !refused.is_empty() {
+            return Ok(Applied::Refused(refused));
+        }
+
+        let mut wanted: Vec<(&str, Option<Vec<u8>>)> = Vec::new();
+        for path in &task.authorized_files {
+            let content = match edits.iter().find(|edit| &edit.path == path) {
+                Some(edit) => Some(edit.content.clone().into_bytes()),
+                None => self.at_base(path)?,
+            };
+            wanted.push((path, content));
+        }
+
+        // The index of the candidate is put back too when something fails.
+        let index_file = self.index_file(&candidate)?;
+        let index_before = std::fs::read(&index_file).ok();
+        let mut undo = scope::Undo::default();
+        let written = (|| {
+            for (path, content) in &wanted {
+                undo.set(&candidate, path, content.as_deref())?;
+            }
+            self.index(&candidate, &wanted)?;
+            git(&candidate, &["diff", &self.base]).map_err(io("git diff"))
+        })();
+        match written {
+            Ok(diff) => Ok(Applied::Diff(diff)),
+            Err(error) => {
+                undo.roll_back();
+                if let Some(bytes) = index_before {
+                    let _ = std::fs::write(&index_file, bytes);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// The index file of the checkout `candidate`.
+    fn index_file(&self, candidate: &Path) -> Result<PathBuf, RunError> {
+        let path =
+            git(candidate, &["rev-parse", "--git-path", "index"]).map_err(io("git rev-parse"))?;
+        let path = PathBuf::from(path.trim_end());
+        Ok(if path.is_absolute() {
+            path
+        } else {
+            candidate.join(path)
+        })
+    }
+
+    /// The bytes of `path` in the base, or `None` when the base has no such file.
+    fn at_base(&self, path: &str) -> Result<Option<Vec<u8>>, RunError> {
+        let listed = git_bytes(
+            &self.trusted,
+            &["ls-tree", "-z", "--name-only", &self.base, "--", path],
         )
-        .map_err(io("git add"))?;
-        git(&candidate, &["diff", &self.base]).map_err(io("git diff"))
+        .map_err(io("git ls-tree"))?;
+        if listed.is_empty() {
+            return Ok(None);
+        }
+        git_bytes(&self.trusted, &["show", &format!("{}:{path}", self.base)])
+            .map(Some)
+            .map_err(io("git show"))
+    }
+
+    /// Tell the index of the candidate about the files that are new, and forget the ones that are
+    /// gone. Without this, git diff leaves out a file that the index does not have.
+    fn index(&self, candidate: &Path, files: &[(&str, Option<Vec<u8>>)]) -> Result<(), RunError> {
+        for (path, content) in files {
+            if content.is_some() {
+                git(
+                    candidate,
+                    &["add", "--intent-to-add", "--force", "--", path],
+                )
+                .map_err(io("git add"))?;
+            } else {
+                git(
+                    candidate,
+                    &["rm", "--cached", "-q", "--ignore-unmatch", "--", path],
+                )
+                .map_err(io("git rm"))?;
+            }
+        }
+        Ok(())
     }
 
     /// The verdict of the independent verifier about `diff`.

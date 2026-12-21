@@ -4,7 +4,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use molly_redaction::Redactor;
-use serde_json::json;
+use molly_verify::sha256_hex;
+use serde_json::{Value, json};
 
 use crate::accounting::{attempts, summary};
 use crate::bundle::bundle;
@@ -16,9 +17,11 @@ use crate::knowledge::ThreeGraphConfig;
 use crate::next::{Action, next};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
+use crate::reply::{FileEdit, edits, wants_files};
+use crate::workspace::{Applied, Workspace};
 use crate::{
-    Options, RunError, Summary, check_local_model_url, entry, io, model, runid, setup, tracker,
-    view,
+    Options, RunError, Summary, Task, check_local_model_url, entry, io, model, runid, setup,
+    tracker, view,
 };
 
 /// Run a task end to end, durably. A run with an existing state directory resumes:
@@ -80,10 +83,15 @@ pub fn run_with_knowledge(
             return Err(error);
         }
     };
-    let mut applied: Option<String> = None;
+    let mut applied: Option<Candidate> = None;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
-        match next(&plan, journal.entries(), applied.take().as_deref()) {
+        let candidate = applied.take();
+        match next(
+            &plan,
+            journal.entries(),
+            candidate.as_ref().map(|candidate| candidate.diff.as_str()),
+        ) {
             Action::Warm => {
                 journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;
             }
@@ -100,15 +108,31 @@ pub fn run_with_knowledge(
                 journal.append(entry::result(&command, &reply))?;
             }
             Action::Apply { code } => {
-                applied = Some(workspace.apply(&plan.inputs.task.authorized_files[0], &code)?);
+                applied = Some(apply(&workspace, &plan.inputs.task, &code)?);
             }
             Action::Verify { command, diff } => {
                 journal.append(entry::intent(&command))?;
-                let verdict = workspace.verify(options, &command, &diff)?;
-                journal.append(entry::result(
-                    &command,
-                    &json!({"diff": diff, "verdict": verdict}),
-                ))?;
+                // A candidate that was refused is never written, so there is nothing to verify:
+                // its verdict is a FAIL with the reasons, and the next attempt hears them.
+                let (verdict, files) = match candidate {
+                    Some(Candidate {
+                        refused: Some(blockers),
+                        files,
+                        ..
+                    }) if diff.is_empty() => (refused_verdict(&blockers), files),
+                    candidate => (
+                        workspace.verify(options, &command, &diff)?,
+                        candidate
+                            .map(|candidate| candidate.files)
+                            .unwrap_or_default(),
+                    ),
+                };
+                let mut result = json!({"diff": diff, "verdict": verdict});
+                // A run of one file keeps the journal it always had: the diff names the file.
+                if wants_files(&plan.inputs.task) && !files.is_empty() {
+                    result["files"] = Value::Array(files);
+                }
+                journal.append(entry::result(&command, &result))?;
                 post(options, &plan, &mut journal, &lease)?;
             }
             Action::Conclude(conclusion) => {
@@ -148,6 +172,61 @@ pub fn run_with_knowledge(
         &options.evidence_root,
         false,
     ))
+}
+
+/// What the apply step made of a reply, for the verify step that follows it.
+#[derive(Debug, Default)]
+struct Candidate {
+    /// The diff against the base; empty when the candidate was refused.
+    diff: String,
+    /// Why nothing was written, when nothing was.
+    refused: Option<Vec<String>>,
+    /// Each file that the reply named, for the journal.
+    files: Vec<Value>,
+}
+
+/// Read the files out of `code`, and write them to the candidate when every one may be written.
+fn apply(workspace: &Workspace, task: &Task, code: &str) -> Result<Candidate, RunError> {
+    let named = match edits(task, code) {
+        Ok(named) => named,
+        Err(blockers) => {
+            return Ok(Candidate {
+                refused: Some(blockers),
+                ..Candidate::default()
+            });
+        }
+    };
+    let files = named.iter().map(file_record).collect();
+    Ok(match workspace.apply(task, &named)? {
+        Applied::Diff(diff) => Candidate {
+            diff,
+            refused: None,
+            files,
+        },
+        Applied::Refused(blockers) => Candidate {
+            diff: String::new(),
+            refused: Some(blockers),
+            files,
+        },
+    })
+}
+
+/// What the journal says about one file of a reply: its path, and the digest and size of what
+/// the reply has for it. The contents are in the reply already, and the change in the diff.
+fn file_record(edit: &FileEdit) -> Value {
+    json!({
+        "path": edit.path,
+        "sha256": sha256_hex(edit.content.as_bytes()),
+        "bytes": edit.content.len(),
+    })
+}
+
+/// The verdict of a candidate that the run refused to write. It is a FAIL, never a PASS: only the
+/// verifier passes a candidate.
+fn refused_verdict(blockers: &[String]) -> Value {
+    let mut all = vec![Value::from("candidate_refused")];
+    all.extend(blockers.iter().cloned().map(Value::from));
+    json!({"outcome": "FAIL", "blockers": all, "refused_by": "molly-run"})
 }
 
 fn post(
