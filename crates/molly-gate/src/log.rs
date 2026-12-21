@@ -170,12 +170,12 @@ impl Log {
     }
 }
 
-fn record_id(seq: u64, kind: &str) -> String {
+pub(crate) fn record_id(seq: u64, kind: &str) -> String {
     format!("dec-{seq:06}-{kind}")
 }
 
 /// The line of a record, exactly as written.
-fn line(
+pub(crate) fn line(
     seq: u64,
     prev: &str,
     at_ms: i64,
@@ -415,16 +415,7 @@ pub(crate) fn append(
         return Err(LogError::Io(format!("unknown kind {kind}")));
     }
     ensure_dir(home)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .custom_flags(O_NOFOLLOW)
-        .open(home.lock_path())
-        .map_err(|error| LogError::Io(format!("decisions.lock: {error}")))?;
-    lock.lock()
-        .map_err(|error| LogError::Io(format!("decisions.lock: {error}")))?;
+    let lock = Lock::take(home)?;
 
     let log = read(home)?;
     let (seq, prev) = log
@@ -460,6 +451,48 @@ pub(crate) fn append(
         body,
         sha256,
     })
+}
+
+/// An exclusive lock on the log: `decisions.lock`, created with `O_EXCL` and removed when
+/// dropped. `File::lock` is newer than the workspace's minimum Rust version.
+struct Lock(PathBuf);
+
+impl Lock {
+    fn take(home: &GateHome) -> Result<Lock, LogError> {
+        let path = home.lock_path();
+        let started = std::time::Instant::now();
+        loop {
+            match OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    let _ = write!(file, "{}", std::process::id());
+                    return Ok(Lock(path));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if started.elapsed() > std::time::Duration::from_secs(10) {
+                        return Err(LogError::Io(format!(
+                            "{} is held by another molly-gate. If none is running, remove that file.",
+                            path.display()
+                        )));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(error) => {
+                    return Err(LogError::Io(format!("decisions.lock: {error}")));
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 fn write_head(home: &GateHome, seq: u64, sha256: &str) -> Result<(), LogError> {

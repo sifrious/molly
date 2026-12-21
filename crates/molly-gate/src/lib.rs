@@ -38,6 +38,8 @@
 //! Why each forgery an agent with a shell could try is refused or detected, and which ones a
 //! single-user machine cannot prevent, is in `docs/rust/wave1/decisions/r5.md`.
 
+#[cfg(test)]
+mod adversarial;
 pub mod choice;
 pub mod cli;
 pub mod commands;

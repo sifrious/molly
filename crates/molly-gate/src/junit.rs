@@ -215,7 +215,7 @@ fn identifies(cases: &[&Element], test_path: &str) -> bool {
         } else {
             node.attribute("class")
         };
-        let class = class.replace('.', "/").replace('\\', "/");
+        let class = class.replace(['.', '\\'], "/");
         let by_class = !class.is_empty()
             && names
                 .iter()
