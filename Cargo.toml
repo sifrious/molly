@@ -9,6 +9,7 @@ members = [
     "crates/molly-mcp",
     "crates/molly-phpjson",
     "crates/molly-redaction",
+    "crates/molly-route",
     "crates/molly-run",
     "crates/molly-seams",
     "crates/molly-settings",
