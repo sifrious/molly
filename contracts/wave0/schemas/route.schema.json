@@ -2,35 +2,89 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/route.schema.json",
   "title": "route.json",
+  "x-revision": "1.1",
   "description": "The router's answer for one attempt (lifecycle stage 9, Route), written by R2 into the run's evidence folder before any model call. The router reads handoff.json, the routing config, the Tarpit baseline result (R4) and the attempt history (R6's budget ledger), applies the rules in README.md 'Routing rules' top down, and writes one file per attempt: <evidence>/<run_id>/route-<attempt>.json. No model is called. A refused route sends no request and becomes a Needs-you ask.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "handoff_id", "handoff_sha256", "routing_config_sha256", "routed_at", "lifecycle_stage", "attempt", "inputs", "decision"],
+  "required": [
+    "schema_version",
+    "handoff_id",
+    "handoff_sha256",
+    "routing_config_sha256",
+    "routed_at",
+    "lifecycle_stage",
+    "attempt",
+    "inputs",
+    "decision"
+  ],
   "properties": {
-    "schema_version": { "const": "route.v1" },
-    "handoff_id": { "$ref": "common.schema.json#/$defs/ulid" },
-    "handoff_sha256": { "$ref": "common.schema.json#/$defs/sha256" },
-    "routing_config_sha256": { "$ref": "common.schema.json#/$defs/sha256" },
-    "routed_at": { "$ref": "common.schema.json#/$defs/datetime" },
-    "lifecycle_stage": { "const": "route" },
+    "schema_version": {
+      "const": "route.v1"
+    },
+    "handoff_id": {
+      "$ref": "common.schema.json#/$defs/ulid"
+    },
+    "handoff_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "routing_config_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "routed_at": {
+      "$ref": "common.schema.json#/$defs/datetime"
+    },
+    "lifecycle_stage": {
+      "const": "route"
+    },
     "attempt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["number", "previous"],
+      "required": [
+        "number",
+        "previous"
+      ],
       "properties": {
-        "number": { "type": "integer", "minimum": 1, "description": "This attempt, counted across runs of the task (R6)." },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "This attempt, counted across runs of the task (R6). Always previous.length + 1 (README.md)."
+        },
         "previous": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["attempt", "run_id", "tier", "outcome", "fingerprint"],
+            "required": [
+              "attempt",
+              "run_id",
+              "tier",
+              "outcome",
+              "fingerprint"
+            ],
             "properties": {
-              "attempt": { "type": "integer", "minimum": 1 },
-              "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
-              "tier": { "$ref": "common.schema.json#/$defs/tier" },
-              "outcome": { "$ref": "common.schema.json#/$defs/verdict_outcome" },
-              "fingerprint": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/fingerprint" }] }
+              "attempt": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "run_id": {
+                "$ref": "common.schema.json#/$defs/run_id"
+              },
+              "tier": {
+                "$ref": "common.schema.json#/$defs/tier"
+              },
+              "outcome": {
+                "$ref": "common.schema.json#/$defs/verdict_outcome"
+              },
+              "fingerprint": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "common.schema.json#/$defs/fingerprint"
+                  }
+                ]
+              }
             }
           }
         }
@@ -40,50 +94,190 @@
       "description": "Every fact a rule looked at, copied so the decision can be checked by reading this file alone.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["verdict", "change_kind", "authorized_files", "mapping_confirmed_by", "one_to_one", "web_diff_lines", "sensitive_areas", "sensitive_matches", "tarpit_baseline", "pinned_tier", "same_fingerprint_count", "fails_by_tier"],
+      "required": [
+        "verdict",
+        "change_kind",
+        "authorized_files",
+        "mapping_confirmed_by",
+        "one_to_one",
+        "web_diff_lines",
+        "sensitive_areas",
+        "sensitive_matches",
+        "tarpit_baseline",
+        "pinned_tier",
+        "same_fingerprint_count",
+        "fails_by_tier"
+      ],
       "properties": {
-        "verdict": { "type": "string", "enum": ["diverged", "missing"] },
-        "change_kind": { "$ref": "common.schema.json#/$defs/change_kind" },
-        "authorized_files": { "type": "integer", "minimum": 1 },
-        "mapping_confirmed_by": { "type": "string", "enum": ["rule", "person"] },
-        "one_to_one": { "type": "boolean" },
-        "web_diff_lines": { "type": "integer", "minimum": 0 },
-        "sensitive_areas": { "type": "array", "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/sensitive_area" } },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "diverged",
+            "missing"
+          ]
+        },
+        "change_kind": {
+          "$ref": "common.schema.json#/$defs/change_kind"
+        },
+        "authorized_files": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mapping_confirmed_by": {
+          "type": "string",
+          "enum": [
+            "rule",
+            "person"
+          ]
+        },
+        "one_to_one": {
+          "type": "boolean"
+        },
+        "web_diff_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sensitive_areas": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/sensitive_area"
+          }
+        },
         "sensitive_matches": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["path", "area", "source"],
+            "required": [
+              "path",
+              "area",
+              "source"
+            ],
             "properties": {
-              "path": { "$ref": "common.schema.json#/$defs/repo_path" },
-              "area": { "$ref": "common.schema.json#/$defs/sensitive_area" },
-              "source": { "type": "string", "description": "glob:<the matching glob> from routing config, or handoff for Merry's facts", "pattern": "^(glob:.+|handoff)$" }
+              "path": {
+                "$ref": "common.schema.json#/$defs/repo_path"
+              },
+              "area": {
+                "$ref": "common.schema.json#/$defs/sensitive_area"
+              },
+              "source": {
+                "type": "string",
+                "description": "glob:<the matching glob> from routing config, or handoff for Merry's facts",
+                "pattern": "^(glob:.+|handoff)$"
+              }
+            }
+          },
+          "description": "1.1: one entry per (authorized file, area) pair, in authorized_files order, then area in the routing config's sensitive_paths order. source is handoff when a hand-off sensitive fact names that path and area, otherwise glob:<the first matching glob in sensitive_paths order>. Hand-off facts without a path add only to sensitive_areas."
+        },
+        "tarpit_baseline": {
+          "description": "Stage 8 result from R4. missing means R4 wrote no baseline; a missing baseline always refuses the route with refuse.missing_field (README rule 1), whatever rule would match. 1.1: handoff_sha256 and files let the router see a stale baseline: a baseline whose handoff_sha256 differs from this route's, or whose files differ from the hand-off's authorized files or their current content, counts as missing.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "receipt_sha256",
+            "accidental"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "clean",
+                "accidental_found",
+                "missing"
+              ]
+            },
+            "receipt_sha256": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/sha256"
+                }
+              ]
+            },
+            "accidental": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/tarpit_finding"
+              }
+            },
+            "handoff_sha256": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/sha256"
+                }
+              ],
+              "description": "1.1. The hand-off the baseline was taken for."
+            },
+            "files": {
+              "type": "array",
+              "description": "1.1. The target files the baseline reviewed, with the SHA-256 of their content at review time.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "sha256"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "common.schema.json#/$defs/repo_path"
+                  },
+                  "sha256": {
+                    "$ref": "common.schema.json#/$defs/sha256"
+                  }
+                }
+              }
             }
           }
         },
-        "tarpit_baseline": {
-          "description": "Stage 8 result from R4. missing means R4 wrote no baseline, which refuses the route when a rule needs it.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["status", "receipt_sha256", "accidental"],
-          "properties": {
-            "status": { "type": "string", "enum": ["clean", "accidental_found", "missing"] },
-            "receipt_sha256": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] },
-            "accidental": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/tarpit_finding" } }
-          }
+        "pinned_tier": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/tier"
+            }
+          ]
         },
-        "pinned_tier": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/tier" }] },
-        "same_fingerprint_count": { "type": "integer", "minimum": 0, "description": "How many previous attempts share the last attempt's fingerprint digest." },
+        "same_fingerprint_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many previous attempts share the last attempt's fingerprint digest."
+        },
         "fails_by_tier": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["local", "haiku", "sonnet", "opus"],
+          "required": [
+            "local",
+            "haiku",
+            "sonnet",
+            "opus"
+          ],
           "properties": {
-            "local": { "type": "integer", "minimum": 0 },
-            "haiku": { "type": "integer", "minimum": 0 },
-            "sonnet": { "type": "integer", "minimum": 0 },
-            "opus": { "type": "integer", "minimum": 0 }
+            "local": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "haiku": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sonnet": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "opus": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         }
       }
@@ -93,34 +287,119 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["status", "tier", "provider", "model", "rule", "rules_matched", "reason"],
+          "required": [
+            "status",
+            "tier",
+            "provider",
+            "model",
+            "rule",
+            "rules_matched",
+            "reason"
+          ],
           "properties": {
-            "status": { "const": "routed" },
-            "tier": { "$ref": "common.schema.json#/$defs/tier" },
-            "provider": { "$ref": "common.schema.json#/$defs/provider" },
-            "model": { "$ref": "common.schema.json#/$defs/model_id" },
-            "rule": { "$ref": "#/$defs/routed_rule", "description": "The first rule that matched; it chose the tier." },
-            "rules_matched": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/rule_id" }, "description": "Every rule whose condition held, in rule order. The first is rule." },
-            "reason": { "type": "string", "minLength": 1, "maxLength": 1000 }
+            "status": {
+              "const": "routed"
+            },
+            "tier": {
+              "$ref": "common.schema.json#/$defs/tier"
+            },
+            "provider": {
+              "$ref": "common.schema.json#/$defs/provider"
+            },
+            "model": {
+              "$ref": "common.schema.json#/$defs/model_id"
+            },
+            "rule": {
+              "$ref": "#/$defs/routed_rule",
+              "description": "The first rule that matched; it chose the tier."
+            },
+            "rules_matched": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/rule_id"
+              },
+              "description": "Every rule whose condition holds, in rule order, except sonnet.default, which appears only when it is the chosen rule (it is the fallback). The first entry is rule."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
           },
           "allOf": [
             {
-              "if": { "properties": { "tier": { "const": "local" } } },
-              "then": { "properties": { "provider": { "const": "ollama" } } },
-              "else": { "properties": { "provider": { "enum": ["claude-code", "anthropic-api"] } } }
+              "if": {
+                "properties": {
+                  "tier": {
+                    "const": "local"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "provider": {
+                    "const": "ollama"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "provider": {
+                    "enum": [
+                      "claude-code",
+                      "anthropic-api"
+                    ]
+                  }
+                }
+              }
             }
           ]
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["status", "rule", "code", "missing", "reason"],
+          "required": [
+            "status",
+            "rule",
+            "code",
+            "missing",
+            "reason"
+          ],
           "properties": {
-            "status": { "const": "refused" },
-            "rule": { "type": "string", "enum": ["refuse.missing_field", "refuse.budget", "refuse.opus_failed", "refuse.no_rule"] },
-            "code": { "type": "string", "enum": ["missing_field", "budget_exhausted", "escalation_exhausted", "no_rule_matched"] },
-            "missing": { "type": "array", "items": { "type": "string" }, "description": "Field paths that were missing or invalid; empty for other codes." },
-            "reason": { "type": "string", "minLength": 1, "maxLength": 1000 }
+            "status": {
+              "const": "refused"
+            },
+            "rule": {
+              "type": "string",
+              "enum": [
+                "refuse.missing_field",
+                "refuse.budget",
+                "refuse.opus_failed",
+                "refuse.no_rule"
+              ]
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "missing_field",
+                "budget_exhausted",
+                "escalation_exhausted",
+                "no_rule_matched"
+              ]
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Field paths that were missing or invalid; empty for other codes."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
           }
         }
       ]
@@ -130,16 +409,39 @@
     "routed_rule": {
       "type": "string",
       "enum": [
-        "pinned", "opus.attempt", "escalate.sonnet_to_opus", "opus.files", "opus.sensitive", "opus.diverged",
-        "opus.person_mapping", "opus.tarpit_accidental", "escalate.haiku_to_sonnet", "local.tier_zero", "haiku.small", "sonnet.default"
+        "pinned",
+        "opus.attempt",
+        "escalate.sonnet_to_opus",
+        "opus.files",
+        "opus.sensitive",
+        "opus.diverged",
+        "opus.person_mapping",
+        "opus.tarpit_accidental",
+        "escalate.haiku_to_sonnet",
+        "local.tier_zero",
+        "haiku.small",
+        "sonnet.default"
       ]
     },
     "rule_id": {
       "type": "string",
       "enum": [
-        "refuse.missing_field", "refuse.budget", "refuse.opus_failed", "pinned", "opus.attempt", "escalate.sonnet_to_opus",
-        "opus.files", "opus.sensitive", "opus.diverged", "opus.person_mapping", "opus.tarpit_accidental",
-        "escalate.haiku_to_sonnet", "local.tier_zero", "haiku.small", "sonnet.default", "refuse.no_rule"
+        "refuse.missing_field",
+        "refuse.budget",
+        "refuse.opus_failed",
+        "pinned",
+        "opus.attempt",
+        "escalate.sonnet_to_opus",
+        "opus.files",
+        "opus.sensitive",
+        "opus.diverged",
+        "opus.person_mapping",
+        "opus.tarpit_accidental",
+        "escalate.haiku_to_sonnet",
+        "local.tier_zero",
+        "haiku.small",
+        "sonnet.default",
+        "refuse.no_rule"
       ]
     }
   }

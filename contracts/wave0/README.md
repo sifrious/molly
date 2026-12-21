@@ -30,10 +30,10 @@ Decisions and rulings behind these files: [DECISIONS.md](DECISIONS.md). Everythi
 | `schemas/workflow.schema.json` | The Molly workflow file as `load_workflow` reads it today, plus the new inference values, providers, stage types and the per-stage agent profile | R7 (owns the `workflow.rs` edit), with R1 for inference and providers | molly-run; R2, R4, R6 |
 | `schemas/run-result.schema.json` | What `molly-core run` prints on stdout, by exit code, including the new budget stop and gate refusal | R6 (stop), R5 (gate refusal), R7 (tiers) | M2 |
 | `schemas/attempt.schema.json` | One attempt record in `accounting.json`, with tier, provider and usage | R7 (from R1's `AttemptUsage`) | M2, Clever reports |
-| `rust/provider.rs` | The provider trait, std only: Ollama, the Claude Code subscription, the metered API; tier and usage per attempt; secrets that never print | R1 (moves it into the new crate `molly-provider`) | R2, R4, R6, R7 |
+| `rust/provider.rs` | The provider trait, std only: Ollama, the Claude Code subscription, the metered API; tier and usage per attempt; secrets that never print | R1 (copied it into the new crate `molly-provider`; since wave 1 the crate is the source of truth and this file is a snapshot of the frozen contract) | R2, R4, R6, R7 |
 | `exit-codes.json`, `exit-codes.md` | `molly-core run` exit codes, existing and new, with the gap string and `result.json` verdict Merry files for each | R5, R6 (new codes) | M2, J2 |
-| `molly-mcp/engineering-tools.json` | The three tools the Rust `molly-mcp` serves today, copied from `tool_list()` | Molly (existing) | M2 |
-| `molly-mcp/php-tools-not-ported.json` | `molly_knowledge`, `molly_plan` (show only) and `molly_verify` (read operations only) from PHP: the answer key for the Rust port. **Not yet ported in Rust (MME-9516)** | R8 (proposed, below) | M2 |
+| `molly-mcp/engineering-tools.json` | The three tools the Rust `molly-mcp` serves by default, copied from `tool_list()` | Molly (existing) | M2 |
+| `molly-mcp/php-tools-not-ported.json` | `molly_knowledge`, `molly_plan` (show) and `molly_verify` (latest, check_evidence): the schema PHP publishes, the stricter one its `handle()` enforces, and Merry's subset. **Ported behind `molly-mcp --read-tools` (R8)**; `inspect_permissions` is not ported | R8 | M2 |
 | `fixtures/<schema>/` | `minimal.json`, `full.json`, `parity.json` (a realistic parity change: MOB-412's weight-log rule and its checkout consent sibling), plus extra cases | 0A | every agent's tests |
 | `invalid/<schema>/` | At least two documents each schema must reject | 0A | every agent's tests |
 
@@ -44,6 +44,7 @@ Every document carries `schema_version`, a string `<contract>.v<major>`: `handof
 Three documents exist today without one, and stay valid without it: a workflow file with no profile (`schema_version` becomes required once any stage has a profile), the run summary `molly-core run` prints at 703ad8e0, and the lease document of exit 4.
 
 - A reader refuses a `schema_version` it does not know, and names it in the gap.
+- Every schema has a revision, `major.minor`: 1.0 unless the schema file says otherwise in `x-revision`. An additive change (a new optional field, a new enum value, a new rule on a new field only) bumps the minor revision, keeps `schema_version` as it is, keeps every earlier fixture valid, and gets a CHANGELOG entry below. Readers built against an earlier revision keep working on documents that do not use the new fields.
 - Adding an optional field is not a new version. Removing a field, renaming it, narrowing an enum, or making a field required is `v2`, and both versions are read until every producer moves.
 - Schemas use `additionalProperties: false`, so a field not written here is a validation error, not a silent extra.
 
@@ -95,11 +96,11 @@ Always pass `--evidence`, `--state` and `--run-id` (defaults are relative to the
 
 ## Routing rules
 
-R2 checks these top down; the first match chooses the tier, and every rule whose condition holds is listed in `rules_matched`. Values in `code` come from `routing-config.json`; the defaults are in `fixtures/routing-config/parity.json`.
+R2 checks these top down; the first match chooses the tier. `rules_matched` lists every rule whose condition holds, in this order, except `sonnet.default`, which is listed only when it is the chosen rule (it is the fallback). Values in `code` come from `routing-config.json`; the defaults are in `fixtures/routing-config/parity.json`.
 
 | Order | Rule id | Condition | Result |
 | --- | --- | --- | --- |
-| 1 | `refuse.missing_field` | A hand-off field a later rule reads is missing or invalid, or the Tarpit baseline is `missing` | Refused, `missing_field`; ask, no model call |
+| 1 | `refuse.missing_field` | A hand-off field a later rule reads is missing or invalid, or the Tarpit baseline is `missing` or stale (always, whatever rule would match; stale: its `handoff_sha256` is not this hand-off's, or its `files` are not the hand-off's authorized files at their current content) | Refused, `missing_field`; ask, no model call |
 | 2 | `refuse.budget` | `budget.attempts_per_task` or `budget.attempts_per_fingerprint` is spent | Refused, `budget_exhausted` |
 | 3 | `refuse.opus_failed` | The previous attempt ran on Opus and failed (`escalation.opus_fail: ask`) | Refused, `escalation_exhausted` |
 | 4 | `pinned` | `pinned_tier` is set (a person's decision) | That tier |
@@ -111,10 +112,18 @@ R2 checks these top down; the first match chooses the tier, and every rule whose
 | 10 | `opus.person_mapping` | A person confirmed the mapping | Opus |
 | 11 | `opus.tarpit_accidental` | The baseline found accidental complexity in a target file | Opus (stage 8 has already asked the person) |
 | 12 | `escalate.haiku_to_sonnet` | Haiku failed `escalation.haiku_fails_to_sonnet` times (1) | Sonnet |
-| 13 | `local.tier_zero` | `local.enabled`, `models.local` set, change kind in `local.change_kinds`, no sensitive area, attempt 1 | Local (Ollama) |
+| 13 | `local.tier_zero` | `local.enabled`, `models.local` set, change kind in `local.change_kinds`, verdict `missing`, mapping confirmed by rule, no sensitive area, attempt 1, and the 1.1 limits: at most `local.max_authorized_files` files (default 1), at most `local.max_web_diff_lines` web diff lines (default `haiku.max_web_diff_lines`), a clean baseline unless `local.require_clean_tarpit_baseline` is false | Local (Ollama) |
 | 14 | `haiku.small` | Every `haiku.*` condition: missing, 1 file mapped 1:1, Haiku change kind, web diff at most `max_web_diff_lines`, no sensitive area, clean baseline | Haiku |
 | 15 | `sonnet.default` | Verdict `missing` and mapping confirmed by rule | Sonnet |
 | 16 | `refuse.no_rule` | Nothing matched (possible only when a config turns an Opus rule off) | Refused, `no_rule_matched` |
+
+**Attempts.** `attempt.number` is always `attempt.previous.length + 1`; `previous` lists every earlier attempt of the task, across runs, oldest first.
+
+**Sensitive matches.** `inputs.sensitive_matches` has one entry per (authorized file, area) pair, in `authorized_files` order, then area in the routing config's `sensitive_paths` order. A hand-off sensitive fact that names the path and area comes first: its `source` is `handoff`. Otherwise `source` is `glob:<g>`, where `g` is the first glob of that area, in config order, that matches the path. Globs match ASCII case-insensitively; `**` matches zero or more whole segments and `*` any characters inside one segment. A hand-off fact with no path adds only to `inputs.sensitive_areas`, which is the union of the hand-off's areas and every matched area, in `sensitive_paths` order.
+
+**Prices.** `routing-config` `prices` (1.1, optional) holds metered prices per model in US dollars per million tokens. R1 multiplies an `anthropic-api` reply's usage by them for `cost_usd`; a model with no entry has `cost_usd` null. `claude-code` never has a `cost_usd`; its CLI estimate goes in `usage.estimated_cost_usd`.
+
+**Fixture pairs.** Every `fixtures/route/*.json` names a `fixtures/handoff/*.json` by `handoff_id`, and its `handoff_sha256` and `routing_config_sha256` are the SHA-256 of the bytes of that hand-off file and of `fixtures/routing-config/parity.json`. `validate.php` checks both.
 
 With the defaults: 3 files route to Sonnet, 4 and 5 files to Opus (`fixtures/route/minimal.json`, `parity.json`, `five-files.json`). The provider for a Claude tier is `transport.claude` (`claude-code` by default); `local` is always Ollama.
 
@@ -141,8 +150,8 @@ With the defaults: 3 files route to Sonnet, 4 and 5 files to Opus (`fixtures/rou
 Merry reads plans, knowledge and verify evidence through molly-mcp's read-only tools.
 
 - **Ported today** (`molly-mcp/engineering-tools.json`): `molly_engineering_retrieve`, `molly_engineering_check`, `molly_engineering_read_source`, server `molly-engineering-readonly`, results `molly.engineering_*.v1`.
-- **Not yet ported in Rust (MME-9516)** (`molly-mcp/php-tools-not-ported.json`): `molly_knowledge` (read-only, all of it), `molly_plan` (Merry uses `show` only), `molly_verify` (Merry uses `latest`, `check_evidence`, `inspect_permissions` only; it is Bloom M04 macOS evidence, not a parity run's verdict). `tool_descriptors.rs:44` and the `*_input.rs` validators are `todo!()`.
-- **Proposed owner, an addition to the plan: a new wave 1 agent R8 "molly-mcp read tools"** (Sonnet, size S, owns `crates/molly-mcp/src/{tool_descriptors,knowledge_input,plan_input,verify_input}.rs`). It ports these three tools' input schemas and validation to match the PHP answer key here, read operations only. If the plan keeps 23 agents, R7 takes it after its own work.
+- **Ported behind `molly-mcp --read-tools` (R8, MME-9516)** (`molly-mcp/php-tools-not-ported.json`; the name is kept so references do not break): `molly_knowledge` (all of it), `molly_plan` (`show`; `create`, `answer` and `suggest` are refused with `TOOL_NOT_ALLOWED`), `molly_verify` (`latest`, `check_evidence`; the run operations are refused). `molly_verify` `inspect_permissions` is **not ported**, so Merry's subset is `latest` and `check_evidence`. `molly_verify` is Bloom M04 macOS evidence, not a parity run's verdict. Without `--read-tools` the server lists only the three engineering tools.
+- Each read tool has `inputSchema`, exactly what PHP's Laravel MCP publishes, and `enforced_input_schema`, the stricter limits each PHP `handle()` enforces and R8's validators port. A client that follows `enforced_input_schema` is never refused for its shape. `read_tools_error_codes` lists the `molly.engineering_error.v1` codes the read tools add (`PLAN_NOT_FOUND`, `VERIFICATION_NOT_FOUND`, `CHECK_EVIDENCE_NOT_FOUND`, `GRAPH_STALE`, `KNOWLEDGE_*`, `GUIDE_SOURCE_*`); success results are PHP's arrays with no `schema` field.
 - A parity run's verdict never comes from `molly_verify`: it comes from the exit code and stdout, `verdict.json` in the evidence folder, or `molly-core show <run-id> --json`.
 
 ## Names (no collisions with Merry today)
@@ -176,3 +185,109 @@ Merry already has `/messages` (a read-only feed), `App\Support\Messages`, `Messa
 ## The fast shooter (decision 7)
 
 V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` with its own `Cargo.toml` (not a Cargo workspace member of Molly). It writes exactly what SnapTools' run directory holds: `manifest.json` `{"shots": [{"name", "file", "ok", "error", "platform"}]}` and the image files it names. `sweep-run.v1` cells point at those files.
+
+## CHANGELOG
+
+Newest first. Each entry is additive unless it says a fixture was wrong.
+
+### Wave 1 contract issues (2026-12-21)
+
+From `contract-issues/r1.md`, `r2.md`, `r5.md`, `r6.md`, `r8.md` (Molly) and `m6.md` (Merry), and their reviewers.
+
+**common 1.1**
+- `repo_path` and `repo_glob` refuse a backslash and every control character (U+0000 to U+001F, U+007F). This narrows the type, as asked; no fixture used either.
+- The `repo_glob` description now says how `**` and `*` match, and that sensitive-path globs match ASCII case-insensitively.
+- `model_id` accepts one bracketed variant at the end, such as `claude-opus-5-5[1m]`.
+
+**routing-config 1.1**
+- `local` gains optional `max_authorized_files`, `max_web_diff_lines` and `require_clean_tarpit_baseline`, with defaults (README "Routing rules", rule 13).
+- New optional `prices`, keyed by model id: `{input_per_mtok, output_per_mtok, cache_read_per_mtok?, cache_write_per_mtok?, as_of?}`.
+- `sensitive_paths` text: case-insensitive match and the match precedence.
+- New fixture `prices-and-limits.json`. New rejected examples: `negative-price`, `tier-zero-no-files`.
+
+**route 1.1**
+- `inputs.tarpit_baseline` gains optional `handoff_sha256` and `files [{path, sha256}]`. Its text now says a missing baseline always refuses, and a stale one counts as missing (README rule 1).
+- Descriptions now state:
+  - `attempt.number == previous.length + 1`
+  - the `sensitive_matches` precedence: a hand-off fact first, then the first matching glob in config order
+  - `rules_matched` lists `sonnet.default` only when it is the chosen rule
+- **Fixtures that were wrong, now fixed:**
+  - Every `fixtures/route/*.json` now carries the real SHA-256 of its paired hand-off file and of `routing-config/parity.json`.
+  - `route/full.json` `sensitive_matches` follows the precedence and now includes `app/Livewire/Native/Checkout.php` (payments, `glob:app/Livewire/**/Checkout*.php`). The middleware and the migration are sourced `handoff`.
+  - `route/five-files.json` and `route/refused-missing-baseline.json` now pair with the new `handoff/five-files.json` and `handoff/refused-missing-baseline.json`.
+  - Each route's baseline carries `handoff_sha256` and `files`.
+  - The fingerprint digest in `route/full.json` is the real one (below).
+- `validate.php` now checks every route fixture's pairing and both hashes.
+- New rejected example: `baseline-file-backslash`.
+
+**handoff**: no schema change beyond common.
+- New fixtures `five-files.json` and `refused-missing-baseline.json`.
+- New rejected examples `backslash-path` and `control-character-glob`.
+- R5 note: `test_lock.decision_id` in the fixtures (`dec-0412-lock`) is illustrative. M2 copies `test_lock` from `molly-gate lock-test` output unchanged, whose ids look like `dec-000001-test_lock`.
+
+**Fingerprint (all schemas)**
+- The digest in `run-result/full.json`, `route/full.json` and `invalid/run-result/stop-with-pass.json` was a placeholder. It is now `376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a`, PHP's `hash('sha256', json_encode($inputs, JSON_UNESCAPED_SLASHES))`, which agrees with R6's parity corpus.
+- `validate.php` now checks every fingerprint in every valid fixture.
+
+**run-result 1.1, exit-codes 1.1**
+- Exit 6 gains gate code `DECISION_LOG_INVALID` (R5): the decisions log failed `molly-gate`'s checks; the command is `molly-gate audit`. New fixture `gate-decision-log.json`.
+- Provider errors have no exit code of their own (exit-codes.md):
+  - `rate_limited` with no fallback is exit 5 `usage_window_exhausted`; `token_cap` is exit 5 `token_cap_reached`.
+  - `unavailable` and `timeout` end the run `NOT_RUN`, exit 3, with blocker `local_model_unavailable`.
+  - `invalid` and `unsupported` are `invalid_output`, and the verdict decides the code.
+  - `interrupted` resumes under the same `--run-id`.
+
+**attempt 1.1**
+- `usage` gains optional `estimated_cost_usd`: the `claude-code` CLI's `total_cost_usd`, never counted as spend.
+- New fixture `estimated-cost.json` (with model `claude-opus-5-5[1m]`). New rejected example `model-two-variants`.
+
+**list-production-users 1.1**
+- Items gain optional `key` and `item_sha256`; drift is then a diff of item hashes by key.
+- New fixture `keyed.json`. New rejected example `key-with-spaces`.
+- `minimal.json` is byte for byte unchanged.
+
+**list-error-handling** (no schema change)
+- **Fixture that was wrong:** the Livewire validation path of `weight.log` in `full.json` and `parity.json` ends in `status: null`, not 422; a browser sees a re-render. Item and content hashes are recomputed.
+
+**sweep-run 1.2**
+- The cell `gap` enum gains `production_refused`, `snap_run_died`, `snap_run_stopped`, `snap_run_failed`, `no_behaviors` and `no_personas`.
+- A `production_refused` entry in cell `gaps` must name the read-only guard's verdict code in `subject` (`#/$defs/production_guard_code`, the 29 codes of M6's `ProductionReadOnlyGuard`). A cell whose `gap` is `production_refused` must carry such an entry.
+- New fixture `production-refused.json`. New rejected examples: `production-refused-without-verdict`, `production-refused-unknown-verdict`, `production-refused-no-gaps`.
+
+**molly-mcp-tools 1.1** (`php-tools-not-ported.json`)
+- `molly_knowledge`, `molly_plan` (show) and `molly_verify` (latest, check_evidence) are marked ported behind `molly-mcp --read-tools` (R8); `inspect_permissions` is not ported.
+- `inputSchema` is now exactly PHP's published schema. The stricter limits moved to `enforced_input_schema`, and `annotations` is what PHP publishes.
+- Merry's `molly_verify` subset drops `inspect_permissions`.
+- New `read_tools_flag` and `read_tools_error_codes`.
+
+**rust/provider.rs**: unchanged. Since wave 1 it is a snapshot; `crates/molly-provider` is the source of truth (R1).
+
+### sweep-run 1.1 (2026-12-21, additive; `schema_version` stays `sweep-run.v1`)
+
+Asked for by J3b (`docs/loop/wave1/contract-issues/j3b.md`), V1 (`docs/loop/wave1/contract-issues/v1.md`) and the Opus reviewer of V1. Every 1.0 fixture is unchanged and still valid.
+
+- **Cell `outcome`**: the description now says `shot` means taken and not compared; `unchanged` and `changed` mean compared against the baseline. No enum change.
+- **Cell `gaps`** (new, optional): an array of `common.schema.json#/$defs/gap` (`code`, `message`, optional `count` and `subject`), allowed on every outcome, so a `shot` can carry `baseline_missing` and `code_changes_unknown` and a `changed` cell can carry `code_changes_unknown`. The single `gap` field is unchanged: required for `gap` and `skipped`, null otherwise.
+- **Cell `gap` enum**, new values:
+  - V1: `baseline_missing`, `shot_missing`, `page_unreachable_by_graph`, `code_changes_unknown`, `images_unreadable`, `images_too_large`, `code_range_mismatch`
+  - J3b: `ios_build_missing`, `ios_build_failed`, `ios_portal_unreachable` (`persona_login_failed` and `persona_missing` were already in 1.0)
+  - J3: `persona_repository_mismatch`, `behaviors_unapproved`, `default_persona_unknown`, `default_persona_fallback` (`snap_pending` was already in 1.0), plus the codes J3's branch also emits: `snap_run_missing`, `sweep_shooter_missing`, `sweep_shooter_unknown`, `pages_need_parameters`, `graph_missing`, `diff_unavailable`, `tip_unavailable`
+- **Cell `baseline_commit`** (new, optional): the commit the baseline shot was taken at, or null.
+- **Cell `compare`** (new, optional, `#/$defs/compare`): V1's record, tag `schema: "merry-compare-1"`.
+  - `space {scale, width, height}`: the coordinate space of the regions (ImageDiff's scaled width and height; `scale` is scaled width over the shot's width).
+  - `regions [{x, y, width, height, changed, ratio}]`
+  - `code {from_commit, to_commit, baseline_commit, known, why?, paths, global_only, reaches_page}`; `known: false` requires empty `paths`, and `known: true` requires both commits.
+  - `findings [{code, message, subject}]`, where `code` is `visual_change_without_code_change` or `code_change_without_visual_change`.
+  - Optional `threshold` and `sizes_differ`.
+  - The cell's `diff_ratio`, `baseline_commit` and `gaps` carry the ratio, the baseline and the compare gaps; V1's `key`, `page`, `persona`, `device`, `shot` and `baseline` are not repeated inside `compare`.
+- **`budget`** gains optional `seconds_available`, `seconds_per_screen` and `seconds_used` (numbers, at least 0, or null) for the iOS time budget; `screens` still counts cells.
+- New fixtures: `fixtures/sweep-run/first-sweep-gaps.json`, `compare-v1.json`, `ios-time-budget.json`.
+- New rejected examples:
+  - `invalid/sweep-run/skipped-with-gaps-array-only.json`
+  - `shot-with-stopping-gap.json`
+  - `cell-gap-without-message.json`
+  - `compare-wrong-tag.json`
+  - `unknown-code-with-paths.json`
+  - `unknown-finding-code.json`
+  - `regions-without-space.json`
+  - `negative-seconds.json`

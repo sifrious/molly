@@ -20,7 +20,7 @@
             "sha256": "094db5249842e390172340b793efb4274707310ef9026181c3f12723831724f9"
         }
     ],
-    "content_sha256": "009483966b52b3cccdf9acb72a22e7725a54f8a88db9ff469e662ab331aeeac3",
+    "content_sha256": "0c7bebbea0cbbb4949b94706f5687dcfddb487dbdbf20c1d8ffc12b5b25620af",
     "previous": null,
     "items": [
         {
@@ -31,7 +31,7 @@
                     "kind": "validation",
                     "trigger": "A weight above 1000 lb is entered.",
                     "ends_in": {
-                        "status": 422,
+                        "status": null,
                         "view": null,
                         "redirect": null,
                         "message": "validation.max.numeric"
@@ -74,7 +74,7 @@
                 }
             ],
             "none_reason": null,
-            "item_sha256": "04ab57771ca04750d1920ddeb91b0235c991e2751659034b805f39e5d765deb9"
+            "item_sha256": "bb84ac3f4408bf694a37cc6df1f78365cf89c78a085059188dc6bb43603df902"
         }
     ],
     "gaps": [],

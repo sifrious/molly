@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/common.schema.json",
   "title": "Wave 0 shared definitions",
+  "x-revision": "1.1",
   "description": "Types every wave 0 contract reuses. Nothing validates against this file directly; other schemas point at its $defs.",
   "$defs": {
     "sha256": {
@@ -34,21 +35,21 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
     },
     "repo_path": {
-      "description": "A file path from the top of the repository, like src/lib.rs: no leading slash, no empty, '.' or '..' segment. Molly's run refuses the same paths (molly-run lib.rs wrong_path).",
+      "description": "A file path from the top of the repository, like src/lib.rs: no leading slash, no empty, '.' or '..' segment, no backslash and no control character (1.1). Molly's run refuses the same paths (molly-run lib.rs wrong_path).",
       "type": "string",
       "minLength": 1,
       "maxLength": 1000,
-      "pattern": "^(?:[^/\\x00]+/)*[^/\\x00]+$",
+      "pattern": "^(?:[^/\\\\\\x00-\\x1f\\x7f]+/)*[^/\\\\\\x00-\\x1f\\x7f]+$",
       "not": {
         "pattern": "(^|/)\\.\\.?(/|$)"
       }
     },
     "repo_glob": {
-      "description": "A repository path glob: a repo_path that may use * and ** segments, matched like Molly's protected entries ('dir/**').",
+      "description": "A repository path glob: a repo_path that may use * and ** segments, matched like Molly's protected entries ('dir/**'). ** matches zero or more whole segments, * any run of characters inside one segment. Sensitive-path globs (routing-config) match ASCII case-insensitively (1.1).",
       "type": "string",
       "minLength": 1,
       "maxLength": 500,
-      "pattern": "^(?:[^/\\x00]+/)*[^/\\x00]+$",
+      "pattern": "^(?:[^/\\\\\\x00-\\x1f\\x7f]+/)*[^/\\\\\\x00-\\x1f\\x7f]+$",
       "not": {
         "pattern": "(^|/)\\.\\.?(/|$)"
       }
@@ -74,11 +75,11 @@
       "enum": ["ollama", "claude-code", "anthropic-api"]
     },
     "model_id": {
-      "description": "The model name sent to the provider, such as claude-sonnet-5-5 or an Ollama tag like qwen3-coder:30b.",
+      "description": "The model name sent to the provider, such as claude-sonnet-5-5 or an Ollama tag like qwen3-coder:30b. 1.1: may end in one bracketed variant, such as claude-opus-5-5[1m], as Claude Code reports it.",
       "type": "string",
       "minLength": 1,
       "maxLength": 120,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$"
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*(\\[[A-Za-z0-9]+\\])?$"
     },
     "verdict_outcome": {
       "description": "molly_verify::Outcome as_str values.",

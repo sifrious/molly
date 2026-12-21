@@ -2,49 +2,182 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/sweep-run.schema.json",
   "title": "One sweep run over the list snapshots",
-  "description": "What a half-hour sweep (merry:loop:arrival --step=sweep, app/Loop/Sweep) records once it reads the lists (sources/graph-generated-lists-plan.md, phase 5): the snapshot hashes it read, the matrix mode, the budget per cell class, and every cell with its outcome or named gap. Decision 6 (sweep size) is open, so matrix.mode carries either answer: default_persona shoots each screen once with personas.default, full_matrix shoots every capable persona. Decision 5 is open, so production cells and their budget exist in the type and are 0 until it is answered. A cell keeps SweepMatrix's fields (key, behavior, route, path, persona, email, device, requirement) and adds the screen key and class.",
+  "x-revision": "1.2",
+  "description": "What a half-hour sweep (merry:loop:arrival --step=sweep, app/Loop/Sweep) records once it reads the lists (sources/graph-generated-lists-plan.md, phase 5): the snapshot hashes it read, the matrix mode, the budget per cell class, and every cell with its outcome or named gap. Decision 6 (sweep size) is open, so matrix.mode carries either answer: default_persona shoots each screen once with personas.default, full_matrix shoots every capable persona. Decision 5 is open, so production cells and their budget exist in the type and are 0 until it is answered. A cell keeps SweepMatrix's fields (key, behavior, route, path, persona, email, device, requirement) and adds the screen key and class. Revisions 1.1 and 1.2 (additive, schema_version stays sweep-run.v1): per-cell gaps, more gap codes, the V1 compare record, baseline_commit, and time budgets; README.md CHANGELOG.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "operation", "repository", "started_at", "finished_at", "snapshots", "matrix", "budget", "cells", "gaps"],
+  "required": [
+    "schema_version",
+    "operation",
+    "repository",
+    "started_at",
+    "finished_at",
+    "snapshots",
+    "matrix",
+    "budget",
+    "cells",
+    "gaps"
+  ],
   "properties": {
-    "schema_version": { "const": "sweep-run.v1" },
-    "operation": { "$ref": "common.schema.json#/$defs/ulid" },
-    "repository": { "$ref": "common.schema.json#/$defs/repository_name" },
-    "started_at": { "$ref": "common.schema.json#/$defs/datetime" },
-    "finished_at": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/datetime" }] },
+    "schema_version": {
+      "const": "sweep-run.v1"
+    },
+    "operation": {
+      "$ref": "common.schema.json#/$defs/ulid"
+    },
+    "repository": {
+      "$ref": "common.schema.json#/$defs/repository_name"
+    },
+    "started_at": {
+      "$ref": "common.schema.json#/$defs/datetime"
+    },
+    "finished_at": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/datetime"
+        }
+      ]
+    },
     "snapshots": {
       "description": "content_sha256 of each list snapshot the sweep read, all at one commit. null when the list was not read (production while decision 5 is pending; error-handling outside the daily run).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["commit", "seeders", "screens", "error_handling", "production_users"],
+      "required": [
+        "commit",
+        "seeders",
+        "screens",
+        "error_handling",
+        "production_users"
+      ],
       "properties": {
-        "commit": { "$ref": "common.schema.json#/$defs/commit" },
-        "seeders": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] },
-        "screens": { "$ref": "common.schema.json#/$defs/sha256" },
-        "error_handling": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] },
-        "production_users": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/sha256" }] }
+        "commit": {
+          "$ref": "common.schema.json#/$defs/commit"
+        },
+        "seeders": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/sha256"
+            }
+          ]
+        },
+        "screens": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "error_handling": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/sha256"
+            }
+          ]
+        },
+        "production_users": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/sha256"
+            }
+          ]
+        }
       }
     },
     "matrix": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode", "mode_source", "devices"],
+      "required": [
+        "mode",
+        "mode_source",
+        "devices"
+      ],
       "properties": {
-        "mode": { "type": "string", "enum": ["default_persona", "full_matrix"] },
-        "mode_source": { "type": "string", "enum": ["config", "pending_decision_6"], "description": "pending_decision_6 while Mary has not answered; the default is then default_persona (today's 40-cell budget)." },
-        "devices": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/device" }, "description": "Decision 8: web and the iOS simulator." }
+        "mode": {
+          "type": "string",
+          "enum": [
+            "default_persona",
+            "full_matrix"
+          ]
+        },
+        "mode_source": {
+          "type": "string",
+          "enum": [
+            "config",
+            "pending_decision_6"
+          ],
+          "description": "pending_decision_6 while Mary has not answered; the default is then default_persona (today's 40-cell budget)."
+        },
+        "devices": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "common.schema.json#/$defs/device"
+          },
+          "description": "Decision 8: web and the iOS simulator."
+        }
       }
     },
     "budget": {
       "description": "Cells allowed per class this run. Today MERRY_SWEEP_MAX_CELLS (40) covers screens; error and production budgets are separate so lists plan open question 4 can be answered either way.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["screens", "errors", "production", "max_age_hours"],
+      "required": [
+        "screens",
+        "errors",
+        "production",
+        "max_age_hours"
+      ],
       "properties": {
-        "screens": { "type": "integer", "minimum": 0 },
-        "errors": { "type": "integer", "minimum": 0 },
-        "production": { "type": "integer", "minimum": 0, "description": "Pending decision 5: 0 until answered." },
-        "max_age_hours": { "type": "integer", "minimum": 1, "description": "MERRY_SWEEP_MAX_AGE_HOURS." }
+        "screens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "production": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Pending decision 5: 0 until answered."
+        },
+        "max_age_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "MERRY_SWEEP_MAX_AGE_HOURS."
+        },
+        "seconds_available": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "1.1. The time budget, for a sweep selected by estimated seconds (the iOS path, J3b): seconds the run may spend shooting. screens still counts the cells chosen."
+        },
+        "seconds_per_screen": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "1.1. The estimate the selection used for one screen, in seconds."
+        },
+        "seconds_used": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "1.1. Seconds the run spent shooting; null while it runs."
+        }
       }
     },
     "cells": {
@@ -52,59 +185,622 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["key", "class", "screen", "behavior", "route", "path", "persona", "email", "device", "requirement", "environment", "outcome", "gap", "shots", "diff_ratio", "failure_path"],
+        "required": [
+          "key",
+          "class",
+          "screen",
+          "behavior",
+          "route",
+          "path",
+          "persona",
+          "email",
+          "device",
+          "requirement",
+          "environment",
+          "outcome",
+          "gap",
+          "shots",
+          "diff_ratio",
+          "failure_path"
+        ],
         "properties": {
-          "key": { "type": "string", "minLength": 1, "description": "screen|persona|device, or behavior|persona|device for a behavior cell (SweepMatrix today)." },
-          "class": { "type": "string", "enum": ["screen", "error", "production"] },
-          "screen": { "type": "string", "minLength": 1, "description": "A key of the screen list." },
-          "behavior": { "type": ["string", "null"] },
-          "route": { "type": ["string", "null"] },
-          "path": { "type": ["string", "null"] },
-          "persona": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/persona_ref" }] },
-          "email": { "type": ["string", "null"], "maxLength": 254 },
-          "device": { "$ref": "common.schema.json#/$defs/device" },
-          "requirement": { "type": "string" },
-          "environment": { "type": "string", "enum": ["local", "test", "production"] },
-          "outcome": { "type": "string", "enum": ["shot", "unchanged", "changed", "missed", "gap", "skipped"] },
-          "gap": {
-            "description": "Set when outcome is gap or skipped. Lists plan gaps plus the sweep's existing ones.",
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "screen|persona|device, or behavior|persona|device for a behavior cell (SweepMatrix today)."
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "screen",
+              "error",
+              "production"
+            ]
+          },
+          "screen": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A key of the screen list."
+          },
+          "behavior": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "persona": {
             "oneOf": [
-              { "type": "null" },
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "common.schema.json#/$defs/persona_ref"
+              }
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 254
+          },
+          "device": {
+            "$ref": "common.schema.json#/$defs/device"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "local",
+              "test",
+              "production"
+            ]
+          },
+          "outcome": {
+            "description": "shot: taken and not compared (no baseline, or the images could not be compared); unchanged and changed: compared against the baseline; missed: a check on the shot failed; gap and skipped: no usable shot, gap names why.",
+            "type": "string",
+            "enum": [
+              "shot",
+              "unchanged",
+              "changed",
+              "missed",
+              "gap",
+              "skipped"
+            ]
+          },
+          "gap": {
+            "description": "The one gap that stopped the cell: set when outcome is gap or skipped, null otherwise. Lists plan gaps plus the sweep's own; 1.1 added the J3, J3b and V1 codes. Gaps that did not stop the cell go in gaps. 1.2 added production_refused, snap_run_died, snap_run_stopped, snap_run_failed, no_behaviors and no_personas.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
               {
                 "type": "string",
                 "enum": [
-                  "persona_login_failed", "persona_missing", "persona_drift", "cell_timeout", "cell_http_error", "snap_unavailable",
-                  "cell_quarantined", "prod_user_unverified", "sweep_budget", "ios_unavailable", "ios_needs_track", "no_capable_persona",
-                  "snap_pending", "snap_no_manifest", "data_changing_route"
+                  "persona_login_failed",
+                  "persona_missing",
+                  "persona_drift",
+                  "cell_timeout",
+                  "cell_http_error",
+                  "snap_unavailable",
+                  "cell_quarantined",
+                  "prod_user_unverified",
+                  "sweep_budget",
+                  "ios_unavailable",
+                  "ios_needs_track",
+                  "no_capable_persona",
+                  "snap_pending",
+                  "snap_no_manifest",
+                  "data_changing_route",
+                  "baseline_missing",
+                  "shot_missing",
+                  "page_unreachable_by_graph",
+                  "code_changes_unknown",
+                  "images_unreadable",
+                  "images_too_large",
+                  "code_range_mismatch",
+                  "ios_build_missing",
+                  "ios_build_failed",
+                  "ios_portal_unreachable",
+                  "persona_repository_mismatch",
+                  "behaviors_unapproved",
+                  "default_persona_unknown",
+                  "default_persona_fallback",
+                  "snap_run_missing",
+                  "sweep_shooter_missing",
+                  "sweep_shooter_unknown",
+                  "pages_need_parameters",
+                  "graph_missing",
+                  "diff_unavailable",
+                  "tip_unavailable",
+                  "production_refused",
+                  "snap_run_died",
+                  "snap_run_stopped",
+                  "snap_run_failed",
+                  "no_behaviors",
+                  "no_personas"
                 ]
               }
             ]
           },
-          "shots": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/absolute_path" }, "description": "Files from the shooter's manifest.json (SnapTools, or V2 writing the same output)." },
-          "diff_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-          "failure_path": { "type": ["string", "null"], "description": "Error cells: the failure path id from the error-handling list." }
+          "gaps": {
+            "description": "1.1. Every named gap on the cell, including ones that did not stop it: a first sweep's shot has baseline_missing and code_changes_unknown; a changed cell can carry code_changes_unknown. subject is the cell key. 1.2: a production_refused entry names the guard's verdict code in subject.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "common.schema.json#/$defs/gap"
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "code": {
+                        "const": "production_refused"
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "subject"
+                    ],
+                    "properties": {
+                      "subject": {
+                        "$ref": "#/$defs/production_guard_code"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "shots": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/absolute_path"
+            },
+            "description": "Files from the shooter's manifest.json (SnapTools, or V2 writing the same output)."
+          },
+          "diff_ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "baseline_commit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "common.schema.json#/$defs/commit"
+              }
+            ],
+            "description": "1.1. The commit the baseline shot was taken at; null when there is no baseline."
+          },
+          "failure_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Error cells: the failure path id from the error-handling list."
+          },
+          "compare": {
+            "$ref": "#/$defs/compare"
+          }
         },
         "allOf": [
           {
-            "if": { "properties": { "outcome": { "enum": ["gap", "skipped"] } } },
-            "then": { "properties": { "gap": { "type": "string" } } },
-            "else": { "properties": { "gap": { "type": "null" } } }
+            "if": {
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "gap",
+                    "skipped"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "gap": {
+                  "type": "string"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "gap": {
+                  "type": "null"
+                }
+              }
+            }
           },
           {
-            "if": { "properties": { "class": { "const": "error" } } },
-            "then": { "properties": { "failure_path": { "type": "string" } } }
+            "if": {
+              "properties": {
+                "class": {
+                  "const": "error"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "failure_path": {
+                  "type": "string"
+                }
+              }
+            }
           },
           {
-            "if": { "properties": { "class": { "const": "production" } } },
-            "then": { "properties": { "environment": { "const": "production" } } }
+            "if": {
+              "properties": {
+                "class": {
+                  "const": "production"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "environment": {
+                  "const": "production"
+                }
+              }
+            }
           },
           {
-            "if": { "properties": { "environment": { "const": "production" } } },
-            "then": { "properties": { "class": { "const": "production" } } }
+            "if": {
+              "properties": {
+                "environment": {
+                  "const": "production"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "class": {
+                  "const": "production"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "gap": {
+                  "const": "production_refused"
+                }
+              },
+              "required": [
+                "gap"
+              ]
+            },
+            "then": {
+              "required": [
+                "gaps"
+              ],
+              "properties": {
+                "gaps": {
+                  "contains": {
+                    "properties": {
+                      "code": {
+                        "const": "production_refused"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "subject"
+                    ]
+                  }
+                }
+              }
+            }
           }
         ]
       }
     },
-    "gaps": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/gap" } }
+    "gaps": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/gap"
+      }
+    }
+  },
+  "$defs": {
+    "compare": {
+      "description": "1.1. V1's comparison of the cell (App\\Loop\\Compare\\Compare, tag merry-compare-1): the changed regions, the code changes that reach the page, and the findings. The cell's diff_ratio, baseline_commit and gaps carry the ratio, the baseline and the compare gaps.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "regions",
+        "space",
+        "code",
+        "findings"
+      ],
+      "properties": {
+        "schema": {
+          "const": "merry-compare-1"
+        },
+        "threshold": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "merry.loop.sweep_change_ratio used to call the cell changed."
+        },
+        "sizes_differ": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "space": {
+          "description": "The coordinate space of regions: ImageDiff scales both images to a fixed width. scale is scaled width over the shot's own width.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scale",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "regions": {
+          "description": "ImageDiff::regions: changed blocks, largest first, in space coordinates.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height",
+              "changed",
+              "ratio"
+            ],
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "changed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Changed pixels in the region."
+              },
+              "ratio": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "code": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from_commit",
+            "to_commit",
+            "baseline_commit",
+            "known",
+            "paths",
+            "global_only",
+            "reaches_page"
+          ],
+          "properties": {
+            "from_commit": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/commit"
+                }
+              ]
+            },
+            "to_commit": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/commit"
+                }
+              ]
+            },
+            "baseline_commit": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/commit"
+                }
+              ]
+            },
+            "known": {
+              "type": "boolean",
+              "description": "Whether git could diff from_commit to to_commit. false raises code_changes_unknown."
+            },
+            "why": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Why the code changes are unknown."
+            },
+            "paths": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "common.schema.json#/$defs/repo_path"
+              },
+              "description": "Changed files that reach the page."
+            },
+            "global_only": {
+              "type": "boolean",
+              "description": "Every path came from a change that reaches all pages (drift's '*'), none from this page's own graph."
+            },
+            "reaches_page": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "Whether the code graph reaches the page at all; false raises page_unreachable_by_graph."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "known": {
+                    "const": false
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "paths": {
+                    "maxItems": 0
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "known": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "from_commit": {
+                    "type": "string"
+                  },
+                  "to_commit": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "subject"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "visual_change_without_code_change",
+                  "code_change_without_visual_change"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "subject": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "production_guard_code": {
+      "description": "1.2. The read-only guard's verdict codes (Merry App\\Analysis\\Lists\\ProductionReadOnlyGuard, M6 decision 11). The verdict's first refusal is its code.",
+      "type": "string",
+      "enum": [
+        "registry_unknown",
+        "repository_unknown",
+        "decision_5_pending",
+        "production_sweep_off",
+        "seeding_not_never",
+        "prod_user_unverified",
+        "method_invalid",
+        "method_not_allowed",
+        "any_method_route",
+        "not_a_path",
+        "path_not_normal",
+        "method_override",
+        "signed_url",
+        "query_carries_token",
+        "framework_endpoint",
+        "name_suggests_change",
+        "route_unknown",
+        "signed_route",
+        "excluded_route",
+        "screen_data_changing",
+        "handler_unclassified",
+        "handler_not_found",
+        "handler_changes_data",
+        "handler_too_deep",
+        "view_runs_code",
+        "redirect_to_unsafe",
+        "redirect_unresolved",
+        "redirect_loop",
+        "not_allow_listed"
+      ]
+    }
   }
 }
