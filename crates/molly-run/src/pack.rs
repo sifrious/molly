@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use crate::Task;
 use crate::reference::{Lines, Reference};
 
+pub mod tier_zero;
+
 /// One item in the bounded context pack, with the reason it was chosen.
 #[derive(Debug, Clone)]
 pub struct PackItem {
