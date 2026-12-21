@@ -11,15 +11,22 @@
 use std::process::ExitCode;
 
 use molly_mcp::engineering::{DEFAULT_STORE, ServerConfig, TOOLS};
+use molly_mcp::readonly::ReadToolsConfig;
 use molly_mcp::stdio::serve;
 
 const USAGE: &str = "Usage:
   molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--disclose-source]
+            [--read-tools [--project <dir>] [--plans-db <path>] [--evidence <dir>]]
       Serve the read-only three-graph engineering tools over stdio MCP (newline-delimited JSON-RPC).
       --store             Knowledge store to read through a private copy (default .molly/knowledge.sqlite).
       --workspace         Bind the server to one workspace; other workspaces are refused with SCOPE_UNAUTHORIZED.
       --account           Bind the server to one account.
       --disclose-source   Opt in to returning source text (after secret redaction). Off by default.
+      --read-tools        Also serve the read-only molly_knowledge, molly_plan (show) and molly_verify
+                          (latest, check_evidence). Their writes are refused.
+      --project           The Laravel project for --read-tools: composer.lock, .molly/graphs, Git (default .).
+      --plans-db          The SQLite database with the molly_plans table, for molly_plan.
+      --evidence          The directory molly_verify reads evidence from (default <project>/storage/molly/acceptance).
   molly-mcp tools --json    List the tools this server exposes.
   molly-mcp --version";
 
@@ -50,11 +57,24 @@ fn main() -> ExitCode {
         ..ServerConfig::default()
     };
     let mut store_set = false;
+    let mut read_tools = false;
+    let mut project: Option<String> = None;
+    let mut plans_db: Option<String> = None;
+    let mut evidence: Option<String> = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index];
         if arg == "--disclose-source" {
             config.disclose_source = true;
+            index += 1;
+            continue;
+        }
+        if arg == "--read-tools" {
+            if read_tools {
+                eprintln!("{arg} was given more than once.\n\n{USAGE}");
+                return ExitCode::from(2);
+            }
+            read_tools = true;
             index += 1;
             continue;
         }
@@ -83,6 +103,18 @@ fn main() -> ExitCode {
                     config.account = Some(value.to_owned());
                 }
             }
+            "--project" => {
+                slot_taken = project.is_some();
+                project = value.map(str::to_owned).or(project);
+            }
+            "--plans-db" => {
+                slot_taken = plans_db.is_some();
+                plans_db = value.map(str::to_owned).or(plans_db);
+            }
+            "--evidence" => {
+                slot_taken = evidence.is_some();
+                evidence = value.map(str::to_owned).or(evidence);
+            }
             _ => {
                 eprintln!("Unexpected argument {arg:?}.\n\n{USAGE}");
                 return ExitCode::from(2);
@@ -99,6 +131,18 @@ fn main() -> ExitCode {
         index += 2;
     }
     let _ = DEFAULT_STORE;
+    if !read_tools && (project.is_some() || plans_db.is_some() || evidence.is_some()) {
+        eprintln!("--project, --plans-db and --evidence only apply with --read-tools.\n\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    if read_tools {
+        let mut tools = ReadToolsConfig::new(project.unwrap_or_else(|| ".".to_owned()));
+        tools.plans_db = plans_db.map(Into::into);
+        if let Some(evidence) = evidence {
+            tools.evidence_root = evidence.into();
+        }
+        config.read_tools = Some(tools);
+    }
 
     match serve(&config) {
         Ok(code) => ExitCode::from(code as u8),
