@@ -547,6 +547,7 @@ dependencies = [
  "base64 0.23.1",
  "jsonschema",
  "molly-complexity",
+ "molly-gate",
  "molly-knowledge",
  "molly-redaction",
  "molly-run",

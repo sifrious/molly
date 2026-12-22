@@ -291,6 +291,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--tracker-issue",
             "--tracker-url",
             "--tracker-token-env",
+            "--handoff",
         ],
     )?;
     let optional = |name: &str| {
@@ -332,9 +333,19 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         lease_ttl_ms,
         tracker: tracker_config(&pairs)?,
     };
-    // INTEGRATION (R5, docs/rust/wave1/decisions/r6.md decision 11): the `--handoff` gate goes
-    // here, before the run: refuse with the gate_refusal document and exit 6, as exit 4 and
-    // exit 5 below return `Ok((document, code))`.
+    // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
+    // file and its test lock is a person's decision in the decisions log. A refusal is the
+    // `gate_refusal` document of run-result.v1 and exit 6, before any model call.
+    if let Some(handoff) = optional("--handoff") {
+        let path = absolute(handoff)?;
+        let handoff: serde_json::Value = std::fs::read(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
+            .map_err(|error| Failure::Read(format!("{}: {error}", path.display())))?;
+        if let Err(refusal) = molly_gate::gate::check_handoff(&handoff, &options.task) {
+            return Ok((refusal.to_json().to_string(), 6));
+        }
+    }
     let summary = match molly_run::run(&options) {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
