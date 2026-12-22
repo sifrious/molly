@@ -409,8 +409,14 @@ fn project_decision(args: &Args) -> Result<Outcome, Outcome> {
 fn check(args: &Args) -> Result<Outcome, Outcome> {
     args.only(&["--task", "--handoff", "--approval", "--run-id"])
         .map_err(bad)?;
+    check_in(args, &user_home()?)
+}
+
+/// `molly-gate check` over `home`. The command passes the account's own gate folder and takes
+/// none from its caller; tests pass a scratch one.
+pub(crate) fn check_in(args: &Args, home: &GateHome) -> Result<Outcome, Outcome> {
+    let home = home.clone();
     let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
-    let home = user_home()?;
     let task = TaskFacts::read(&task_file).map_err(|text| Outcome {
         code: 1,
         stdout: Some(json!({"status": "error", "code": "TASK_INVALID", "message": text})),
@@ -553,7 +559,7 @@ fn audit(args: &Args) -> Result<Outcome, Outcome> {
     };
     let mut document = json!({
         "status": "ok",
-        "gate_home": home.dir().to_string_lossy(),
+        "gate_home": home.real_dir().to_string_lossy(),
         "decisions": log.records.len(),
         "head": log.head.as_ref().map(|(seq, sha)| json!({"seq": seq, "sha256": sha})),
     });

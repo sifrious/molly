@@ -1751,3 +1751,36 @@ fn every_file_the_verifier_protects_is_part_of_the_lock() {
         refusal.message
     );
 }
+
+/// `check` over a scratch gate folder, reached through a linked folder above it: the refusal for an unlocked
+/// test names the folder's real path, and so does `audit`.
+#[test]
+fn check_and_audit_name_the_real_gate_folder() {
+    let fixture = fixture("check-real-dir");
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    // The gate folder itself may not be a link; a folder above it may.
+    let above = fixture.root.join("above-link");
+    std::os::unix::fs::symlink(fixture.home.dir().parent().unwrap(), &above).unwrap();
+    let link = above.join(fixture.home.dir().file_name().unwrap());
+    let real = std::fs::canonicalize(fixture.home.dir()).unwrap();
+    let args = crate::cli::parse(&[
+        "--task".to_owned(),
+        fixture.task_file.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    let outcome = crate::cli::check_in(&args, &crate::log::GateHome::at(&link)).unwrap();
+    assert_eq!(outcome.code, 6);
+    let document = outcome.stdout.unwrap();
+    assert_eq!(document["code"], "TEST_NOT_LOCKED", "{document}");
+    assert_eq!(document["gate_home"], real.to_string_lossy().as_ref());
+    let audit = crate::cli::run(&[
+        "audit".to_owned(),
+        "--gate-home".to_owned(),
+        link.to_string_lossy().into_owned(),
+    ]);
+    assert_eq!(
+        audit.stdout.unwrap()["gate_home"],
+        real.to_string_lossy().as_ref()
+    );
+}
