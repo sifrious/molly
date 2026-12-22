@@ -75,16 +75,18 @@ fn merry_subsets_are_accepted_and_their_limits_hold() {
         .iter()
         .map(|operation| operation.as_str().unwrap())
         .collect();
-    // The contract's subset also names inspect_permissions; it is not ported (contract issue 5).
-    let mut served_and_not_ported: Vec<&str> = VERIFY_READ_OPERATIONS
-        .iter()
-        .chain(VERIFY_NOT_PORTED_OPERATIONS.iter())
-        .copied()
-        .collect();
+    // molly-mcp-tools 1.1 dropped inspect_permissions from Merry's subset (contract issue 5):
+    // the subset is exactly the operations served, and none of it is a not-ported one.
+    let mut served: Vec<&str> = VERIFY_READ_OPERATIONS.to_vec();
     let mut want = allowed.clone();
-    served_and_not_ported.sort_unstable();
+    served.sort_unstable();
     want.sort_unstable();
-    assert_eq!(served_and_not_ported, want);
+    assert_eq!(served, want);
+    assert!(
+        allowed
+            .iter()
+            .all(|operation| !VERIFY_NOT_PORTED_OPERATIONS.contains(operation))
+    );
     for operation in allowed {
         let arguments =
             json!({"operation": operation, "check_id": "M04.2", "evidence": "x", "attempt": 1});

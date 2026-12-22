@@ -93,13 +93,21 @@ fn schemas_agree_with_the_contract_where_php_advertises() {
             "{name} description"
         );
     }
-    gaps.sort();
-    assert_eq!(
-        gaps,
-        [
-            "molly_knowledge.namespace.enum",
-            "molly_verify.attempt.minimum",
-        ],
-        "limits the contract has and PHP does not advertise"
+    // molly-mcp-tools 1.1: `inputSchema` is exactly what PHP publishes, and the stricter limits
+    // the validators enforce moved to `enforced_input_schema`.
+    assert!(
+        gaps.is_empty(),
+        "inputSchema limits PHP does not advertise: {gaps:?}"
     );
+    let enforced = |name: &str| {
+        contract["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap()["enforced_input_schema"]["properties"]
+            .clone()
+    };
+    assert!(enforced("molly_knowledge")["namespace"]["enum"].is_array());
+    assert_eq!(enforced("molly_verify")["attempt"]["minimum"], 1);
 }
