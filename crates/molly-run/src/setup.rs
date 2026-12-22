@@ -126,7 +126,7 @@ pub(crate) fn prepare_with_knowledge(
     lease: Option<&Lease>,
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
-    freeze_inputs(&found.dir, &inputs, journal)?;
+    freeze_inputs(&found.dir, &options.task, &inputs, journal)?;
     let fixture = match options.task.parent() {
         Some(dir) => dir.join(&inputs.task.repo),
         None => Path::new(".").join(&inputs.task.repo),
@@ -211,7 +211,12 @@ fn plan_with_knowledge(
 /// Freeze the task and workflow files once, recording their digests in the journal.
 ///
 /// The files come first, so a journal that says started has them.
-fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(), RunError> {
+fn freeze_inputs(
+    dir: &Path,
+    task_file: &Path,
+    inputs: &Inputs,
+    journal: &mut Journal,
+) -> Result<(), RunError> {
     if view::started(journal.entries()).is_some() {
         return Ok(());
     }
@@ -220,7 +225,7 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
     journal.append(json!({
         "phase": "started",
         "task_sha256": sha256_hex(&inputs.task_file),
-        "task_key": crate::budget::TaskKey::of_task(&inputs.task, None).to_value(),
+        "task_key": crate::budget::TaskKey::of_task_at(&inputs.task, task_file, None).to_value(),
         "workflow_sha256": sha256_hex(&inputs.workflow_file),
     }))?;
     Ok(())

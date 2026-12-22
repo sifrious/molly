@@ -307,8 +307,9 @@ fn a_second_run_of_a_task_waits_for_the_live_one() {
         url,
         verifier(&root.0, &log, "PASS"),
     );
-    // The task key as the task file writes it: id, repo, revision (none).
-    let key = "wiring\0repo\0";
+    // The task key: id, the repository's real path, revision (none).
+    let repo = std::fs::canonicalize(options.task.with_file_name("repo")).expect("repo");
+    let key = format!("wiring\0{}\0", repo.display());
     let dir = options
         .state_root
         .join(".task-leases")

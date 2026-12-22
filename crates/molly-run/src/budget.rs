@@ -204,12 +204,18 @@ impl Attempts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskKey {
     pub id: String,
+    /// The repository's real path when the key was made from a task file
+    /// ([`TaskKey::of_task_at`]), so `repo`, `./repo` and a link to it are one task.
     pub repo: String,
     pub revision: Option<String>,
     pub handoff_id: Option<String>,
+    /// `repo` as the task file writes it, for runs from before the journal named its task:
+    /// their frozen task.json has only this.
+    pub given_repo: String,
 }
 
 impl TaskKey {
+    /// The key with `repo` as the task writes it.
     #[must_use]
     pub fn of_task(task: &crate::Task, handoff_id: Option<&str>) -> Self {
         Self {
@@ -217,7 +223,52 @@ impl TaskKey {
             repo: task.repo.clone(),
             revision: task.revision.clone(),
             handoff_id: handoff_id.map(str::to_owned),
+            given_repo: task.repo.clone(),
         }
+    }
+
+    /// The key of the task in `task_file`: its repository resolved against the task file's
+    /// folder, with every link and `..` resolved. A repository that is not there keeps the
+    /// joined path.
+    #[must_use]
+    pub fn of_task_at(task: &crate::Task, task_file: &Path, handoff_id: Option<&str>) -> Self {
+        let joined = task_file
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(&task.repo);
+        let real = std::fs::canonicalize(&joined).unwrap_or(joined);
+        Self {
+            repo: real.to_string_lossy().into_owned(),
+            ..Self::of_task(task, handoff_id)
+        }
+    }
+
+    /// The same task: id, repository and revision.
+    #[must_use]
+    pub fn same_task(&self, other: &Self) -> bool {
+        self.id == other.id && self.repo == other.repo && self.revision == other.revision
+    }
+
+    /// A frozen task.json of a run from before `task_key` names this task: compared with the
+    /// repository as the task writes it.
+    fn named_by_old_task_json(&self, found: &Self) -> bool {
+        self.id == found.id
+            && self.given_repo == found.given_repo
+            && self.revision == found.revision
+    }
+
+    /// The digest that names this task's lease and ledger binding.
+    #[must_use]
+    pub fn digest(&self) -> String {
+        molly_verify::sha256_hex(
+            format!(
+                "{}\0{}\0{}",
+                self.id,
+                self.repo,
+                self.revision.as_deref().unwrap_or_default()
+            )
+            .as_bytes(),
+        )
     }
 
     /// The `task_key` of a run's `started` entry: id, repository and revision.
@@ -230,11 +281,13 @@ impl TaskKey {
     fn from_task_json(dir: &Path) -> Option<Self> {
         let task: Value =
             serde_json::from_slice(&std::fs::read(dir.join("task.json")).ok()?).ok()?;
+        let repo = task["repo"].as_str()?.to_owned();
         Some(Self {
             id: task["id"].as_str()?.to_owned(),
-            repo: task["repo"].as_str()?.to_owned(),
+            repo: repo.clone(),
             revision: task["revision"].as_str().map(str::to_owned),
             handoff_id: None,
+            given_repo: repo,
         })
     }
 }
@@ -294,11 +347,13 @@ fn task_file_matches(dir: &Path, entries: &[Value]) -> bool {
 /// the entry carried it name none.
 fn started_key(entries: &[Value]) -> Option<TaskKey> {
     let key = &crate::view::started(entries)?["task_key"];
+    let repo = key["repo"].as_str()?.to_owned();
     Some(TaskKey {
         id: key["id"].as_str()?.to_owned(),
-        repo: key["repo"].as_str()?.to_owned(),
+        repo: repo.clone(),
         revision: key["revision"].as_str().map(str::to_owned),
         handoff_id: None,
+        given_repo: repo,
     })
 }
 
@@ -311,17 +366,17 @@ fn classify(dir: &Path, run_id: &str, key: &TaskKey) -> Folder {
         // of task.json. A task.json that was changed afterwards cannot move a run to another
         // task; the key in the journal still says whose attempts these are.
         Ok(entries) => match started_key(&entries) {
-            Some(found) if found == *key => Folder::Run(entries),
+            Some(found) if found.same_task(key) => Folder::Run(entries),
             Some(_) => Folder::Skip,
             None if !task_file_matches(dir, &entries) => Folder::Unidentified,
             None => match named {
-                Some(found) if found == *key => Folder::Run(entries),
+                Some(found) if key.named_by_old_task_json(&found) => Folder::Run(entries),
                 Some(_) => Folder::Skip,
                 None => Folder::Unidentified,
             },
         },
         Err(_) => match named {
-            Some(found) if found != *key => Folder::Skip,
+            Some(found) if !key.named_by_old_task_json(&found) => Folder::Skip,
             Some(_) => Folder::Unreadable,
             None => {
                 let text = std::fs::read(dir.join("journal.jsonl")).unwrap_or_default();

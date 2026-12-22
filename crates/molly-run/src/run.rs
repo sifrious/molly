@@ -107,7 +107,13 @@ pub fn run_wired(
     // One live run per task (R6 decision 24): the ledger is read once, so a second run of the
     // same task started now would not see this one's attempts. It waits for this lease like
     // a second process on one run does (exit 4).
-    let key = TaskKey::of_task(&plan.inputs.task, None);
+    let key = TaskKey::of_task_at(&plan.inputs.task, &options.task, None);
+    if let Some(index) = &wiring.ledger_index {
+        if let Err(error) = bind_state(index, &key, &options.state_root) {
+            let _ = lease.release();
+            return Err(error);
+        }
+    }
     let task_lease = match task_lease(options, &key, &plan.run_id) {
         Ok(task_lease) => task_lease,
         Err(error) => {
@@ -311,19 +317,61 @@ struct Candidate {
 /// It lives under the state root in a folder named after the task key's digest, which
 /// `budget::Prior::from_state` skips: it has no journal.
 fn task_lease(options: &crate::Options, key: &TaskKey, run_id: &str) -> Result<Lease, RunError> {
-    let digest = sha256_hex(
-        format!(
-            "{}\0{}\0{}",
-            key.id,
-            key.repo,
-            key.revision.as_deref().unwrap_or_default()
-        )
-        .as_bytes(),
-    );
-    let dir = options.state_root.join(".task-leases").join(digest);
+    let dir = options.state_root.join(".task-leases").join(key.digest());
     std::fs::create_dir_all(&dir).map_err(io("mkdir task lease"))?;
     let (lease, _) = Lease::acquire_for_task(&dir, run_id, options.lease_ttl_ms)?;
     Ok(lease)
+}
+
+/// Bind the task to one state root: the first run of `key` writes `<index>/<digest>.json` with
+/// the state root's real path, and a later run with another state root is refused, so a fresh
+/// `--state` cannot give a task a fresh budget. Nothing is changed when the binding holds.
+///
+/// # Errors
+///
+/// [`RunError::Task`] (`ledger_bound`) when the task is bound to another state root, and
+/// [`RunError::Io`] when the binding cannot be read or written.
+pub(crate) fn bind_state(index: &Path, key: &TaskKey, state_root: &Path) -> Result<(), RunError> {
+    std::fs::create_dir_all(state_root).map_err(io("mkdir state root"))?;
+    let state = std::fs::canonicalize(state_root).map_err(io("state root"))?;
+    let file = index.join(format!("{}.json", key.digest()));
+    let bound = |text: &[u8]| -> Result<(), RunError> {
+        let binding: Value = serde_json::from_slice(text)
+            .map_err(|error| RunError::Io(format!("{}: {error}", file.display())))?;
+        let held = binding["state_root"].as_str().unwrap_or_default();
+        if held == state.to_string_lossy() {
+            Ok(())
+        } else {
+            Err(RunError::Task(format!(
+                "ledger_bound: task {} in {} keeps its attempts in {held}, so its budget is counted there. Run it with --state {held}. {} binds it; a person who wants a fresh budget gives the task a new id.",
+                key.id,
+                key.repo,
+                file.display()
+            )))
+        }
+    };
+    match std::fs::read(&file) {
+        Ok(text) => return bound(&text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(io("ledger binding")(error)),
+    }
+    std::fs::create_dir_all(index).map_err(io("mkdir ledger index"))?;
+    let binding = json!({"task_key": key.to_value(), "state_root": state.to_string_lossy()});
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file)
+        .and_then(|mut handle| {
+            std::io::Write::write_all(&mut handle, binding.to_string().as_bytes())
+        });
+    match written {
+        Ok(()) => Ok(()),
+        // Another run bound it first.
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            bound(&std::fs::read(&file).map_err(io("ledger binding"))?)
+        }
+        Err(error) => Err(io("ledger binding")(error)),
+    }
 }
 
 /// The profile of the stage whose reply is being applied: the last model request says which
@@ -440,4 +488,41 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
         std::fs::create_dir_all(parent).map_err(io("mkdir"))?;
     }
     std::fs::write(path, bytes).map_err(io("write"))
+}
+
+#[cfg(test)]
+mod binding_tests {
+    use super::{RunError, TaskKey, bind_state};
+
+    #[test]
+    fn a_task_is_bound_to_the_first_state_root_it_ran_in() {
+        let root = std::env::temp_dir().join(format!("molly-bind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let key = TaskKey {
+            id: "task".to_owned(),
+            repo: "/repo".to_owned(),
+            revision: None,
+            handoff_id: None,
+            given_repo: "repo".to_owned(),
+        };
+        let index = root.join("home/task-ledgers");
+        assert!(bind_state(&index, &key, &root.join("a")).is_ok());
+        assert!(
+            bind_state(&index, &key, &root.join("a")).is_ok(),
+            "the same root again"
+        );
+        match bind_state(&index, &key, &root.join("b")) {
+            Err(RunError::Task(message)) => {
+                assert!(message.starts_with("ledger_bound:"), "{message}");
+                assert!(message.contains("--state"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let other = TaskKey {
+            id: "another".to_owned(),
+            ..key
+        };
+        assert!(bind_state(&index, &other, &root.join("b")).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

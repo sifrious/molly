@@ -314,6 +314,25 @@ fn allow_metered() -> bool {
         .is_some_and(|settings| molly_settings::allow_metered(&settings))
 }
 
+/// The Molly home (`MOLLY_HOME`, else `~/.molly`): the folder of `settings.json`. Nothing is
+/// created.
+fn molly_home() -> Option<std::path::PathBuf> {
+    let molly_home = std::env::var("MOLLY_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let userprofile = std::env::var("USERPROFILE").ok();
+    let temp_dir = std::env::temp_dir();
+    let temp_dir = temp_dir.to_string_lossy();
+    let path = molly_settings::settings_path(&molly_settings::HomeEnv {
+        molly_home: molly_home.as_deref(),
+        home: home.as_deref(),
+        userprofile: userprofile.as_deref(),
+        temp_dir: &temp_dir,
+    });
+    std::path::Path::new(&path)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+}
+
 /// The text of `settings.json` in the Molly home (`MOLLY_HOME`, else `~/.molly`), or `None`
 /// when there is none. Read only: nothing is created.
 fn settings_text() -> Option<String> {
@@ -438,6 +457,9 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         },
         allow_metered: gated && providers.allow_metered,
         resolve_pin: &molly_gate::gate::resolve_pin,
+        ledger_index: molly_home()
+            .filter(|home| home.is_dir())
+            .map(|home| home.join("task-ledgers")),
     };
     let summary = match molly_run::run_wired(&options, None, &wiring) {
         Ok(summary) => summary,

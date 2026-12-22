@@ -379,6 +379,7 @@ impl Setup {
             providers: &self.fakes,
             allow_metered,
             resolve_pin: &resolve,
+            ledger_index: None,
         };
         run_wired(&self.options(), None, &wiring)
     }
@@ -745,6 +746,7 @@ fn a_routed_workflow_without_a_hand_off_is_refused_before_any_request() {
         providers: &setup.fakes,
         allow_metered: false,
         resolve_pin: &|_: &Value, _: &Path, _: &str| Err("none".to_owned()),
+        ledger_index: None,
     };
     let error = run_wired(&setup.options(), None, &wiring).expect_err("refused");
     assert!(

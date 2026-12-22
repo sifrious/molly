@@ -873,3 +873,34 @@ fn a_stray_folder_stops_only_a_task_it_could_belong_to() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The reviewer's probe: `repo`, `./repo`, `../tasks/../repo` and a link to the repository were
+/// four tasks, each with its own budget. The key of a task file is the repository's real path.
+#[test]
+fn one_repository_named_four_ways_is_one_task() {
+    let root = std::env::temp_dir().join(format!("molly-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("repo")).expect("repo");
+    std::fs::create_dir_all(root.join("tasks")).expect("tasks");
+    std::os::unix::fs::symlink(root.join("repo"), root.join("tasks/link")).expect("link");
+    let (task, _) = molly_run::load_task(&fixtures().join("m1/task.json")).expect("task");
+    let keys: Vec<TaskKey> = [
+        ("t.json", "repo"),
+        ("t.json", "./repo"),
+        ("tasks/t.json", "../tasks/../repo"),
+        ("tasks/t.json", "link"),
+    ]
+    .iter()
+    .map(|(file, repo)| {
+        let mut task = task.clone();
+        task.repo = (*repo).to_owned();
+        TaskKey::of_task_at(&task, &root.join(file), None)
+    })
+    .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    for key in &keys[1..] {
+        assert!(key.same_task(&keys[0]), "{key:?} {:?}", keys[0]);
+        assert_eq!(key.digest(), keys[0].digest());
+    }
+    assert!(!keys[0].repo.contains(".."), "{}", keys[0].repo);
+}

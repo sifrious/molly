@@ -149,6 +149,9 @@ pub struct Wiring<'a> {
     /// molly-settings `usage.allow_metered` is JSON `true`.
     pub allow_metered: bool,
     pub resolve_pin: ResolvePin<'a>,
+    /// Where each task's state root is bound (`run::bind_state`): `molly-core run` gives
+    /// `<Molly home>/task-ledgers` when the Molly home exists. `None` binds nothing.
+    pub ledger_index: Option<PathBuf>,
 }
 
 fn no_pin(_pin: &Value, _repo: &Path, _task: &str) -> Result<String, String> {
@@ -165,6 +168,7 @@ impl Wiring<'static> {
             providers: &NoProviders,
             allow_metered: false,
             resolve_pin: &no_pin,
+            ledger_index: None,
         }
     }
 }

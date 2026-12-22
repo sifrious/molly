@@ -408,6 +408,7 @@ impl Handoff {
             providers: &fakes,
             allow_metered: false,
             resolve_pin: &resolve,
+            ledger_index: None,
         };
         match run_wired(&self.options(run_id), None, &wiring) {
             Ok(summary) => molly_run::result::run_result(&summary),
@@ -646,6 +647,45 @@ fn molly_core(run: &Handoff, extra: &[&str]) -> (i32, String) {
         String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr),
     )
+}
+
+/// The reviewer's probe: a fresh `--state` gave a task a fresh budget. With a Molly home, the
+/// first run binds the task to its state root, and a run with another one is refused before
+/// anything else; without a Molly home nothing is created and nothing is bound.
+#[test]
+fn a_task_keeps_its_attempts_in_the_state_root_it_started_in() {
+    let run = Handoff::new("bound", WORKFLOW);
+    let home = run.root.join("molly-home");
+    let in_state = |state: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .arg("run")
+            .arg("--task")
+            .arg(&run.task)
+            .arg("--workflow")
+            .arg(&run.workflow)
+            .arg("--evidence")
+            .arg(run.root.join("evidence"))
+            .arg("--state")
+            .arg(run.root.join(state))
+            .args(["--ollama", "http://127.0.0.1:9", "--run-id", "e2e-bound"])
+            .env("MOLLY_HOME", &home)
+            .output()
+            .expect("molly-core");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr)
+    };
+    let output = in_state("state-a");
+    assert!(output.contains("route_inputs_missing"), "{output}");
+    assert!(!home.exists(), "no Molly home is created");
+
+    std::fs::create_dir_all(&home).expect("home");
+    let output = in_state("state-a");
+    assert!(output.contains("route_inputs_missing"), "{output}");
+    let output = in_state("state-b");
+    assert!(output.contains("ledger_bound"), "{output}");
+    assert!(output.contains("state-a"), "{output}");
+    let output = in_state("state-a");
+    assert!(!output.contains("ledger_bound"), "{output}");
 }
 
 #[test]
