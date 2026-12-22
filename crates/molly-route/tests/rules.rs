@@ -407,7 +407,8 @@ fn a_pin_must_be_structurally_complete() {
         json!({"tier": "haiku", "pinned_by": "Mary", "decision_id": "d1", "reason": "cheap", "extra": 1}),
         json!({"tier": "gold", "pinned_by": "Mary", "decision_id": "d1", "reason": "cheap"}),
     ];
-    let mut doc = handoff(&["app/Http/Middleware/Auth.php"]);
+    // No sensitive area, so the haiku pin is the route (a pin never lowers a sensitive change).
+    let mut doc = handoff(TWO);
     doc["pinned_tier"] = good;
     assert_eq!(decide(&doc, &config(), clean(), &[])["rule"], "pinned");
     for pin in bad_pins {
