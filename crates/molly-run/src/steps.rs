@@ -349,9 +349,7 @@ pub fn ask(
         ));
     };
     let decision = &route["decision"];
-    if decision["tier"] == "zero" {
-        // Tier zero is a deterministic step with no model (provider `none`, model `tier-zero`).
-        // Its edit has no field in any contract yet, so the loop does not run it.
+    if is_tier_zero(decision) {
         return Ok(refused(
             "provider_refused",
             "tier_zero_not_wired: the route chose tier zero, a deterministic step this loop does not run".to_owned(),
@@ -692,3 +690,13 @@ pub fn unwired(workflow: &Workflow) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Tier zero is a deterministic step with no model: provider `none`, model `tier-zero` (common
+/// 1.2, attempt.v1). No contract field carries the edit such a step makes, so the loop refuses
+/// it (`docs/rust/wave2/decisions/molly-join.md`).
+fn is_tier_zero(decision: &Value) -> bool {
+    decision["provider"] == "none" || decision["model"] == "tier-zero"
+}
+
+#[cfg(test)]
+mod tests;
