@@ -131,7 +131,7 @@ impl Verdict {
 }
 
 /// The `uncertainty` line of every PASS: what a PASS says and what it does not.
-pub const PASS_MEANS: &str = "pass_means: the test programs reported success for the required tests on this candidate. The candidate ran inside them, so a PASS does not show the code is correct; read the diff (docs/rust/verifier-isolation.md, What it does not stop).";
+pub const PASS_MEANS: &str = "pass_means: the test programs reported success for the required tests on this candidate. The candidate ran inside them, so a PASS does not show the code is correct. The output_forgery check is a tripwire, not a proof: text built at run time or code read from a data file still passes it. Read the diff (docs/rust/verifier-isolation.md, What it does not stop).";
 
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
