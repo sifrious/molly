@@ -365,6 +365,37 @@ fn a_pinned_tier_beats_the_rules_but_not_the_budget() {
 }
 
 #[test]
+fn a_pin_never_lowers_a_change_in_a_sensitive_area() {
+    let mut doc = handoff(&["app/Http/Controllers/Auth/LoginController.php"]);
+    doc["sensitive"]["areas"] = json!(["auth"]);
+    doc["pinned_tier"] =
+        json!({"tier": "haiku", "pinned_by": "Mary", "decision_id": "d1", "reason": "cheap"});
+    let d = decide(&doc, &config(), clean(), &[]);
+    assert_eq!(rule(&d), (Some("opus"), Some("opus.sensitive")));
+    assert_eq!(d["rules_matched"][0], "pinned");
+    assert!(
+        d["reason"]
+            .as_str()
+            .unwrap()
+            .contains("A pin does not lower a change in a sensitive area")
+    );
+    // A pin to the same tier or higher still wins.
+    doc["pinned_tier"]["tier"] = json!("opus");
+    assert_eq!(
+        rule(&decide(&doc, &config(), clean(), &[])),
+        (Some("opus"), Some("pinned"))
+    );
+    // Without a sensitive area a lower pin wins, as before.
+    let mut plain = handoff(TWO);
+    plain["pinned_tier"] =
+        json!({"tier": "haiku", "pinned_by": "Mary", "decision_id": "d1", "reason": "cheap"});
+    assert_eq!(
+        rule(&decide(&plain, &config(), clean(), &[])),
+        (Some("haiku"), Some("pinned"))
+    );
+}
+
+#[test]
 fn a_pin_must_be_structurally_complete() {
     let good =
         json!({"tier": "haiku", "pinned_by": "Mary", "decision_id": "d1", "reason": "cheap"});

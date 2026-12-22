@@ -161,6 +161,11 @@ impl Facts {
     }
 }
 
+/// Tiers from cheapest to strongest.
+fn rank(tier: Tier) -> usize {
+    tier_index(tier)
+}
+
 fn tier_index(tier: Tier) -> usize {
     match tier {
         Tier::Local => 0,
@@ -402,8 +407,26 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
         );
     }
 
+    // A pin never lowers the route of a change in a sensitive area (owner decision 2026-12-21):
+    // when a later rule chooses a higher tier for a sensitive change, the first such rule is
+    // chosen; `rules_matched` keeps every rule in order, the pin included.
+    let mut chosen = 0;
+    if sensitive
+        && let Some((_, pinned_tier, _)) = matched.first().filter(|(rule, _, _)| *rule == "pinned")
+        && let Some(higher) = matched
+            .iter()
+            .position(|(_, tier, _)| rank(*tier) > rank(*pinned_tier))
+    {
+        chosen = higher;
+        let pin_reason = matched[0].2.clone();
+        matched[higher].2 = format!(
+            "{} A pin does not lower a change in a sensitive area ({pin_reason})",
+            matched[higher].2
+        );
+    }
+
     // 16. refuse.no_rule
-    let Some((rule, tier, reason)) = matched.first().cloned() else {
+    let Some((rule, tier, reason)) = matched.get(chosen).cloned() else {
         let reason = "No routing rule matched; a config that turns an Opus rule off leaves this change without a tier.";
         return refused(
             "refuse.no_rule",
@@ -427,10 +450,16 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
     };
 
     let rules_matched: Vec<&str> = matched.iter().map(|(rule, _, _)| *rule).collect();
-    let reason = if rules_matched.len() > 1 {
-        format!("{reason} Also matched: {}.", rules_matched[1..].join(", "))
-    } else {
+    let others: Vec<&str> = rules_matched
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != chosen)
+        .map(|(_, rule)| *rule)
+        .collect();
+    let reason = if others.is_empty() {
         reason
+    } else {
+        format!("{reason} Also matched: {}.", others.join(", "))
     };
     json!({
         "status": "routed",
