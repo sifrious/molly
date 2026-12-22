@@ -423,6 +423,40 @@ pub(crate) fn check_handoff_in(
     })
 }
 
+/// A hand-off's `pinned_tier` is a person's decision only when the decisions log holds it: a
+/// `choice` record with the pin's `decision_id`, whose `choice` is the pinned tier and whose
+/// person is `pinned_by`. Read only; the router (R2) cannot check this itself, so the run's
+/// route step calls it before a pinned hand-off is routed, and stops `route_refused` on `Err`.
+/// Returns the decision id.
+pub fn resolve_pin(pin: &Value, repo: &Path) -> Result<String, String> {
+    let home = this_users_home("HUMAN_APPROVAL_REQUIRED").map_err(|refusal| refusal.message)?;
+    resolve_pin_in(&home, pin, repo)
+}
+
+pub(crate) fn resolve_pin_in(home: &GateHome, pin: &Value, repo: &Path) -> Result<String, String> {
+    let id = pin["decision_id"].as_str().unwrap_or_default();
+    let tier = pin["tier"].as_str().unwrap_or_default();
+    let by = pin["pinned_by"].as_str().unwrap_or_default();
+    if id.is_empty() || tier.is_empty() || by.is_empty() {
+        return Err("The pin names no decision, tier or person.".to_owned());
+    }
+    let log = read_log(home, repo, "HUMAN_APPROVAL_REQUIRED").map_err(|refusal| refusal.message)?;
+    let Some(record) = log.find(id) else {
+        return Err(format!(
+            "The pin names decision {id:?}, which is not in the decisions log."
+        ));
+    };
+    if record.kind != "choice"
+        || record.body["choice"] != json!(tier)
+        || record.by["name"] != json!(by)
+    {
+        return Err(format!(
+            "Decision {id} is not {by}'s choice of the {tier} tier, so the pin is not a person's decision."
+        ));
+    }
+    Ok(record.id.clone())
+}
+
 /// Before a change lands: a person approved exactly these bytes for this run. The approval
 /// names the run, every file it covers and their digest; any later change to any of them, a
 /// different run, or a task that now names other files voids it.

@@ -16,7 +16,9 @@ use crate::commands::{
     LockRequest, lock_output, prepare_approval, prepare_choice, prepare_lock, record,
 };
 use crate::digest::sha256_hex;
-use crate::gate::{TaskFacts, check_approval_in, check_before_run_in, check_handoff_in};
+use crate::gate::{
+    TaskFacts, check_approval_in, check_before_run_in, check_handoff_in, resolve_pin_in,
+};
 use crate::log::{GENESIS, GateHome, LogError, append, line, read};
 use crate::person::Person;
 use crate::witness::{Entry, compare};
@@ -881,4 +883,39 @@ fn an_approval_records_what_landing_needs() {
     let greeting = files["app/Greeting.php"].as_ref().unwrap();
     assert_eq!(greeting.mode, "100644");
     assert_eq!(greeting.sha256, sha256_hex(b"<?php\n"));
+}
+
+#[test]
+fn a_pin_resolves_only_to_a_persons_choice_of_that_tier() {
+    let fixture = fixture("pin");
+    let chosen = append(
+        &fixture.home,
+        &Person::for_tests("Mary"),
+        "choice",
+        json!({"item": "route MOB-412", "choice": "opus", "note": null}),
+    )
+    .unwrap();
+    let pin = |tier: &str, by: &str, id: &str| json!({"tier": tier, "pinned_by": by, "decision_id": id, "reason": "r"});
+    assert_eq!(
+        resolve_pin_in(
+            &fixture.home,
+            &pin("opus", "Mary", &chosen.id),
+            &fixture.repo
+        ),
+        Ok(chosen.id.clone())
+    );
+    // Another tier, another person, an id that is not there, or a lock record: refused.
+    for refused in [
+        pin("haiku", "Mary", &chosen.id),
+        pin("opus", "Mallory", &chosen.id),
+        pin("opus", "Mary", "dec-000999-choice"),
+        pin("opus", "Mary", ""),
+    ] {
+        assert!(
+            resolve_pin_in(&fixture.home, &refused, &fixture.repo).is_err(),
+            "{refused}"
+        );
+    }
+    let lock = fixture.lock();
+    assert!(resolve_pin_in(&fixture.home, &pin("opus", "Mary", &lock.id), &fixture.repo).is_err());
 }
