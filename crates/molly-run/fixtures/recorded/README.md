@@ -31,4 +31,6 @@ A verdict has no list of paths at `write_scope` any more (MME-9754), because tha
 
 The isolation text was updated for MME-9798 and MME-9801. Recorded limited verdicts name those controls, and `workspace.acquired` points readers to the command containment in `verdict.json`. The journal chains and bundle manifests include the resulting digests.
 
+A verdict names its run since the second re-review of wave 2 (`run_id`, which `molly-gate approve` requires to match `--run-id`). Each `evidence/verdict.json` got that line last, with its digest in `bundle.sha256`; the verdicts under `verify/` and the journals are as they were written.
+
 Do not edit the files. Their digests are part of what the tests check.

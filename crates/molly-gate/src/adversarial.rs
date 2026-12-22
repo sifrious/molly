@@ -747,7 +747,7 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
         path
     };
     let verdict = |outcome: &str, task: &str, diff: &[u8]| {
-        json!({"verifier": "molly-verify", "task": task, "outcome": outcome,
+        json!({"verifier": "molly-verify", "task": task, "outcome": outcome, "run_id": "run-1",
             "diff_sha256": sha256_hex(diff), "source_revision": revision})
     };
     fn at<'a>(evidence: &'a std::path::Path, file: &'a std::path::Path) -> VerdictAt<'a> {
@@ -780,6 +780,34 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
     assert!(prepared.summary.contains(crate::commands::PASS_MEANS));
     assert_eq!(prepared.bodies[0]["without_pass"], false);
     assert_eq!(prepared.bodies[0]["diff_sha256"], json!(sha256_hex(&diff)));
+    // A verdict that does not name its run, and a run id that is not one folder name.
+    let unnamed_root = fixture.root.join("unnamed-evidence");
+    let unnamed = unnamed_root.join("run-1");
+    std::fs::create_dir_all(&unnamed).unwrap();
+    std::fs::write(unnamed.join("candidate.diff"), &diff).unwrap();
+    let mut document = verdict("PASS", "MOB-412-weight-log", &diff);
+    document.as_object_mut().unwrap().remove("run_id");
+    std::fs::write(unnamed.join("verdict.json"), document.to_string()).unwrap();
+    let refusal = prepare_approval(
+        &fixture.home,
+        &fixture.task_file,
+        "run-1",
+        Some(at(&unnamed_root, &unnamed.join("verdict.json"))),
+    )
+    .map(|_| ())
+    .unwrap_err();
+    assert_eq!(refusal.code, "VERDICT_INVALID", "{}", refusal.message);
+    for bad in ["run-1/../run-1", "a/b", "..", "."] {
+        let refusal = prepare_approval(
+            &fixture.home,
+            &fixture.task_file,
+            bad,
+            Some(at(&evidence, &own)),
+        )
+        .map(|_| ())
+        .unwrap_err();
+        assert_eq!(refusal.code, "RUN_ID_INVALID", "{bad}");
+    }
     // The verdict the run writes says outcome, never verdict.
     let failed_root = fixture.root.join("failed-evidence");
     let failed_dir = failed_root.join("run-1");
@@ -897,7 +925,7 @@ fn an_approval_binds_the_mode_the_diff_sets() {
     std::fs::write(dir.join("candidate.diff"), &diff).unwrap();
     std::fs::write(
         dir.join("verdict.json"),
-        json!({"task": "MOB-412-weight-log", "outcome": "PASS",
+        json!({"task": "MOB-412-weight-log", "outcome": "PASS", "run_id": "run-1",
             "diff_sha256": sha256_hex(&diff), "source_revision": revision})
         .to_string(),
     )

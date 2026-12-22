@@ -266,7 +266,7 @@
           "minLength": 1
         },
         "gate_home": {
-          "description": "New (1.4): the real path of the gate folder the check read, ~/.molly/gate of the account (null when the user database cannot be read). molly-core capabilities --json prints the same path. A caller that audits the log in another folder must not hand off.",
+          "description": "New (1.4): the real path of the gate folder the check read, ~/.molly/gate of the account (null when the user database cannot be read). molly-core capabilities --json prints the same path. A caller that audits the log in another folder must not hand off, and a gate_home that is missing (a binary before 1.4) or null counts as a different folder: hand nothing off.",
           "type": ["string", "null"]
         }
       }

@@ -141,6 +141,8 @@ fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
             lines.push(json!(FROM_FOLDER));
         }
     }
+    // The run the verdict belongs to: `molly-gate approve` requires it to match --run-id.
+    object.insert("run_id".to_string(), json!(plan.run_id));
     if let Some(revision) = &plan.inputs.task.revision {
         object.insert("source_revision".to_string(), json!(revision));
     }

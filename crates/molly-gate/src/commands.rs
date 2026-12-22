@@ -470,10 +470,6 @@ fn regular_file(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|failure| failure.to_string())
 }
 
-/// Read the verdict of `run_id`: `verdict.json` directly in the run's evidence folder
-/// (`<evidence>/<run_id>/verdict.json`, as `molly-core run` writes it), no symbolic link, with
-/// `outcome` `PASS`, the `task` it verified, and the `diff_sha256` of the `candidate.diff` that
-/// sits beside it.
 /// A run's verdict as a person names it: the evidence root the run wrote to (`molly-core run
 /// --evidence`) and the `verdict.json` in it.
 #[derive(Clone, Copy, Debug)]
@@ -482,6 +478,10 @@ pub struct VerdictAt<'a> {
     pub file: &'a Path,
 }
 
+/// Read the verdict of `run_id`: `verdict.json` directly in the run's evidence folder
+/// (`<evidence>/<run_id>/verdict.json`, as `molly-core run` writes it), no symbolic link, with
+/// `outcome` `PASS`, the `task` it verified, and the `diff_sha256` of the `candidate.diff` that
+/// sits beside it, naming `run_id` itself.
 fn read_verdict(at: VerdictAt<'_>, run_id: &str) -> Result<RunVerdict, CommandError> {
     let path = at.file;
     let unreadable = |failure: String| {
@@ -511,12 +511,9 @@ fn read_verdict(at: VerdictAt<'_>, run_id: &str) -> Result<RunVerdict, CommandEr
     }
     let document: Value = serde_json::from_slice(&bytes)
         .map_err(|_| invalid("The verdict file is not JSON.".to_owned()))?;
-    if document
-        .get("run_id")
-        .is_some_and(|named| named != &json!(run_id))
-    {
+    if document["run_id"] != json!(run_id) {
         return Err(invalid(format!(
-            "The verdict names run {}, not {run_id}.",
+            "The verdict names run {}, not {run_id}. A verdict written before runs named themselves in it is approved with --without-pass.",
             document["run_id"]
         )));
     }
@@ -658,8 +655,16 @@ pub fn prepare_approval(
     verdict: Option<VerdictAt<'_>>,
 ) -> Result<Prepared, CommandError> {
     let task = TaskFacts::read(task_file).map_err(|text| error("TASK_INVALID", text))?;
-    if run_id.trim().is_empty() || run_id.len() > 200 {
-        return Err(error("RUN_ID_INVALID", "Name the run to approve."));
+    if run_id.trim().is_empty()
+        || run_id.len() > 200
+        || run_id.contains(['/', '\\', '\0'])
+        || run_id == "."
+        || run_id == ".."
+    {
+        return Err(error(
+            "RUN_ID_INVALID",
+            "Name the run to approve: one folder name, as molly-core run --run-id gave it.",
+        ));
     }
     check_before_run_in(home, &task, task_file)?;
     let verdict = match verdict {

@@ -196,10 +196,13 @@ Newest first. Each entry is additive unless it says a fixture was wrong.
 
 Built on revision 8. Every earlier fixture is unchanged and still valid.
 
-Changed files: `schemas/gate-show.schema.json`, new `fixtures/gate-show/witness.json`, new `invalid/gate-show/unknown-witness-finding.json`, `README.md`.
+Changed files: `schemas/gate-show.schema.json`, new `fixtures/gate-show/witness.json`, new `invalid/gate-show/unknown-witness-finding.json`, `schemas/run-result.schema.json` (description of `gate_refusal.gate_home` only), `README.md`.
 
 **gate-show 1.1**
 - `molly-gate show --witness` compares the log with its witness in the system log, as `audit --witness` does. A record the witness does not confirm is flagged `witness_mismatch`, a witness that cannot be read flags the document, the findings are listed in `witness`, and show exits 7. Without `--witness`, show does not read the witness and its `ok` says nothing about it: a consumer that needs the witness runs `audit --witness` or `show --witness`.
+
+**run-result 1.4 (text only)**
+- `gate_refusal.gate_home` that is missing (a binary before 1.4) or `null` counts as a different folder: hand nothing off. `molly-core capabilities` says the same of its `gate_home`.
 
 ### Revision 8: Merry's real-binary smoke test (2026-12-22)
 

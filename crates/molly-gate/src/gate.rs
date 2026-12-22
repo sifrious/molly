@@ -410,9 +410,6 @@ fn check_revision(
     Ok(())
 }
 
-/// The gate home of the account running this process, or the refusal a check gives when it
-/// cannot be read. Every public check resolves it itself: no caller can point a check at a log
-/// it prepared.
 /// The real path of the gate folder that [`check_before_run`], [`check_handoff`] and
 /// [`check_approval`] read: `~/.molly/gate` of this account, its home taken from the user
 /// database. `None` when that database cannot be read. Printed by `molly-core capabilities`
@@ -424,6 +421,9 @@ pub fn this_users_gate_home() -> Option<PathBuf> {
     GateHome::for_this_user().ok().map(|home| home.real_dir())
 }
 
+/// The gate home of the account running this process, or the refusal a check gives when it
+/// cannot be read. Every public check resolves it itself: no caller can point a check at a log
+/// it prepared.
 fn this_users_home(code: &'static str) -> Result<GateHome, Refusal> {
     GateHome::for_this_user().map_err(|error| Refusal {
         code,
