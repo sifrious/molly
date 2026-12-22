@@ -67,4 +67,4 @@ Molly still refuses a route to tier zero with `tier_zero_not_wired`. No contract
 * A hand-off's `pinned_tier` must name a `tier_pin` record made with `molly-gate pin-tier --task <task.json> --tier <tier>` for this task; a `choice` record no longer pins.
 * A hand-off with `mapping.confirmed_by: "person"` needs a `mapping_confirmation` record (`molly-gate confirm-mapping --task <task.json>`) by that person for these native files.
 * The hash-chained decisions log has two new kinds, `tier_pin` and `mapping_confirmation`. A reader that refuses unknown kinds must accept them.
-* Contracts revision 6 (`contracts/wave0/README.md`): run-result 1.2 adds the exit 5 reason `state_folder_unidentified`, and routing rule 4 names `tier_pin` records. Merry's copy of `contracts/wave0` and its gap `molly_budget_stop:<stop.reason>` should take the new reason.
+* Contracts revisions 6 and 7 (`contracts/wave0/README.md`): routing rule 4 names `tier_pin` records, and run-result 1.3 adds `warnings` with `state_folder_unidentified` (a folder Merry can show and clear with `molly-core state quarantine`). The 1.2 stop reason of that name is never written.

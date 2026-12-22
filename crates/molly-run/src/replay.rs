@@ -87,6 +87,7 @@ pub(crate) fn summary_from(
         replayed,
         state: dir.to_owned(),
         stop: crate::budget::stop_of(conclusion).cloned(),
+        warnings: Vec::new(),
     }
 }
 

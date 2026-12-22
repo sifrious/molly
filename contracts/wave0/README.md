@@ -192,6 +192,16 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
 
+### Revision 7: Molly second cold review (2026-12-22)
+
+Built on revision 6. Every earlier fixture is unchanged and still valid.
+
+Changed files: `schemas/run-result.schema.json`, `exit-codes.md`, `README.md`, new `fixtures/run-result/state-warning.json`.
+
+**run-result 1.3**
+- The summary gains optional `warnings`, a list of `{code, folder, detail}`. Its one code, `state_folder_unidentified`, names a folder in the state root that holds model requests and cannot say which task it belongs to. Anybody who can write the state root can make one, so it is counted against no task and stops nothing; `molly-core state quarantine <folder>` moves it to `<state>/.quarantine/`.
+- The stop reason `state_folder_unidentified` (1.2) stays in the enum for readers but is no longer written.
+
 ### Revision 6: Molly cold review (2026-12-22)
 
 Built on revision 5 unchanged. Every earlier fixture is unchanged and still valid.

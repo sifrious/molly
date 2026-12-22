@@ -261,13 +261,15 @@ pub fn run_wired(
     task_lease.release()?;
     workspace.remove();
     let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
-    Ok(summary_from(
+    let mut summary = summary_from(
         &plan.run_id,
         &found.dir,
         &conclusion,
         &options.evidence_root,
         false,
-    ))
+    );
+    summary.warnings = budget.warnings();
+    Ok(summary)
 }
 
 /// The files the route and Tarpit steps wrote in the run folder (`route-<n>.json`,

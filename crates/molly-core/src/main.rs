@@ -25,6 +25,9 @@ const USAGE: &str = "Usage:
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
+  molly-core state quarantine <folder> [--state <dir>]
+                                                   Move a folder of the state root to <state>/.quarantine/, so no
+                                                   run reads it. Refuses anything not directly in the state root.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Read-only local dashboard of persisted runs (loopback only).
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
@@ -75,6 +78,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
+        ["state", "quarantine", folder, rest @ ..] => quarantine(folder, rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         ["turn", ..] => Ok((
@@ -297,6 +301,56 @@ fn tracker_config(
             "Unknown tracker {other:?}; only linear is supported."
         ))),
     }
+}
+
+/// `molly-core state quarantine <folder>`: move a run folder out of the ledger, to
+/// `<state>/.quarantine/<name>` (with `-2`, `-3`... when that is taken). Only a real folder
+/// directly in the state root is moved: no link, no hidden folder of Molly's own, nothing
+/// deeper or elsewhere.
+fn quarantine(folder: &str, args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--state"])?;
+    let state_arg = pairs
+        .iter()
+        .find(|(name, _)| *name == "--state")
+        .map_or(".molly/runs", |(_, value)| *value);
+    let refuse = |why: String| Failure::Read(format!("state quarantine: {why}"));
+    let state = std::fs::canonicalize(state_arg)
+        .map_err(|error| refuse(format!("the state root {state_arg}: {error}")))?;
+    let given =
+        std::path::absolute(folder).map_err(|error| refuse(format!("{folder}: {error}")))?;
+    let metadata =
+        std::fs::symlink_metadata(&given).map_err(|error| refuse(format!("{folder}: {error}")))?;
+    if !metadata.is_dir() {
+        return Err(refuse(format!(
+            "{folder} is not a folder (a link is not moved)"
+        )));
+    }
+    let name = given
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parent = given
+        .parent()
+        .and_then(|parent| std::fs::canonicalize(parent).ok());
+    if parent.as_deref() != Some(state.as_path()) || name.is_empty() || name.starts_with('.') {
+        return Err(refuse(format!(
+            "{folder} is not a run folder directly in the state root {}",
+            state.display()
+        )));
+    }
+    let aside = state.join(".quarantine");
+    std::fs::create_dir_all(&aside).map_err(|error| refuse(error.to_string()))?;
+    let mut target = aside.join(&name);
+    let mut number = 2;
+    while std::fs::symlink_metadata(&target).is_ok() {
+        target = aside.join(format!("{name}-{number}"));
+        number += 1;
+    }
+    std::fs::rename(state.join(&name), &target).map_err(|error| refuse(error.to_string()))?;
+    Ok((
+        serde_json::json!({"quarantined": state.join(&name), "to": target}).to_string(),
+        0,
+    ))
 }
 
 /// What `molly-core run` says on stderr when it runs without `--handoff`.

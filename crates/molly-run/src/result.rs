@@ -27,6 +27,9 @@ pub fn run_result(summary: &Summary) -> (Value, u8) {
         "replayed": summary.replayed,
         "state": summary.state,
     });
+    if !summary.warnings.is_empty() {
+        document["warnings"] = json!(summary.warnings);
+    }
     let code = match &summary.stop {
         Some(stop) => {
             document["stop"] = stop.clone();

@@ -859,17 +859,19 @@ fn a_stray_folder_stops_only_a_task_it_could_belong_to() {
         Prior::default()
     );
 
-    // A folder whose task cannot be told apart stops the run by its own reason, naming it.
+    // A folder whose task cannot be told apart counts against no task and stops nothing; the
+    // run names it in a warning.
     let root = state("stray-unknown", Some(changed), None);
     let prior = Prior::from_state(&root, &the_key(), "now");
-    let stop = budget(10, 10, prior).refuse(0, &[]).expect("stop");
-    assert_eq!(stop.reason, Reason::StateFolderUnidentified);
-    assert_eq!(stop.reason.as_str(), "state_folder_unidentified");
-    assert!(
-        stop.detail
-            .contains(&root.join("out-of-attempts").display().to_string()),
-        "{}",
-        stop.detail
+    assert_eq!((prior.attempts, prior.unidentified.len()), (0, 1));
+    let budget = budget(10, 10, prior);
+    assert!(budget.refuse(0, &[]).is_none());
+    let warnings = budget.warnings();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0]["code"], "state_folder_unidentified");
+    assert_eq!(
+        warnings[0]["folder"],
+        root.join("out-of-attempts").display().to_string()
     );
     let _ = std::fs::remove_dir_all(&root);
 }

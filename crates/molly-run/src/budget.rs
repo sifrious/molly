@@ -41,7 +41,6 @@ pub enum Reason {
     UsageWindowExhausted,
     MeteredNotAllowed,
     RouteRefused,
-    StateFolderUnidentified,
 }
 
 impl Reason {
@@ -55,7 +54,6 @@ impl Reason {
             Reason::UsageWindowExhausted => "usage_window_exhausted",
             Reason::MeteredNotAllowed => "metered_not_allowed",
             Reason::RouteRefused => "route_refused",
-            Reason::StateFolderUnidentified => "state_folder_unidentified",
         }
     }
 }
@@ -307,10 +305,12 @@ pub struct Prior {
     /// Each counts as one attempt with an unknown outcome, and while there is one no request
     /// is sent: a ledger that may be missing attempts must not read as an empty one.
     pub unreadable: Vec<std::path::PathBuf>,
-    /// Run folders that hold model requests and cannot say which task they belong to, so this
-    /// task's key cannot be excluded: a task.json that is not the one the run started with, in
-    /// a run from before the journal named its task, or a damaged journal without a task.json.
-    /// While there is one no request is sent; the stop names the folder.
+    /// Run folders that hold model requests and cannot say which task they belong to: a
+    /// task.json that is not the one the run started with, in a run from before the journal
+    /// named its task, or a damaged journal without a task.json. Anybody who can write the
+    /// state root can make one, so it counts against no task and stops nothing: the run-result
+    /// names each in a `state_folder_unidentified` warning, and `molly-core state quarantine`
+    /// moves it aside.
     pub unidentified: Vec<std::path::PathBuf>,
 }
 
@@ -540,6 +540,27 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// The run-result `warnings` about the state root: one `state_folder_unidentified` per
+    /// folder that cannot say which task it belongs to.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<Value> {
+        self.prior
+            .unidentified
+            .iter()
+            .map(|folder| {
+                json!({
+                    "code": "state_folder_unidentified",
+                    "folder": folder.to_string_lossy(),
+                    "detail": format!(
+                        "{} holds model requests and cannot say which task it belongs to, so it was counted against no task. If it is not yours, move it aside: molly-core state quarantine {}",
+                        folder.display(),
+                        folder.display()
+                    ),
+                })
+            })
+            .collect()
+    }
+
     /// No budget: only the workflow's own attempt limit applies.
     #[must_use]
     pub fn unbounded() -> Self {
@@ -590,17 +611,6 @@ impl Budget {
                     "{} run folder(s) of this task cannot be read, or cannot say which task they belong to (first: {}), so its attempts cannot be counted. Move it out of the state root to clear. No request was sent.",
                     self.prior.unreadable.len(),
                     first.display()
-                ),
-                fingerprint: None,
-            });
-        }
-        if let Some(first) = self.prior.unidentified.first() {
-            return Some(Stop {
-                reason: Reason::StateFolderUnidentified,
-                detail: format!(
-                    "The run folder {} holds model requests and cannot say which task it belongs to ({} such folder(s)), so it may hold attempts of this task. Move it out of the state root, or put back the task.json it started with. No request was sent.",
-                    first.display(),
-                    self.prior.unidentified.len()
                 ),
                 fingerprint: None,
             });

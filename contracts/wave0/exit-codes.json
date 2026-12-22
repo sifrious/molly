@@ -95,8 +95,7 @@
         "token_cap_reached",
         "usage_window_exhausted",
         "metered_not_allowed",
-        "route_refused",
-        "state_folder_unidentified"
+        "route_refused"
       ],
       "meaning": "The run stopped before a request it is not allowed to send. stop.reason names which budget. escalation_exhausted and route_refused also raise a Needs-you ask through Merry. No model request was sent for the refused attempt."
     },

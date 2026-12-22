@@ -139,6 +139,8 @@ pub struct Summary {
     pub state: PathBuf,
     /// Why the run stopped on a budget (exit code 5), as `run-result.v1` `stop`.
     pub stop: Option<serde_json::Value>,
+    /// What the run noticed and did not stop for, as `run-result.v1` `warnings`.
+    pub warnings: Vec<serde_json::Value>,
 }
 
 /// Errors that stop a run before the verifier can be asked.
