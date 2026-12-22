@@ -363,6 +363,24 @@ public enum WorkspaceSourceReader {
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false).prefix(maxLines)
         return lines.enumerated().map { idx, line in String(format: "%4d | %@", idx + 1, String(line)) }.joined(separator: "\n")
     }
+
+    /// Source preview for a node returned by the indexed project graph. The node must carry
+    /// its stored id, and only file nodes (or nodes that record a file_path) disclose a file.
+    static func readIndexedNodeExcerpt(workspace: String, node: JSONValue, maxLines: Int = 45) -> String? {
+        guard let id = node["id"]?.string, !id.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let type = node["type"]?.string ?? ""
+        let path: String?
+        if let filePath = node["metadata"]?["file_path"]?.string, !filePath.isEmpty {
+            path = filePath
+        } else if ["file", "test", "required_test"].contains(type) {
+            path = node["key"]?.string
+        } else {
+            path = nil
+        }
+        guard let path else { return nil }
+        return readExcerpt(workspace: workspace, filePath: path, maxLines: maxLines)
+    }
+
 }
 
 public enum AskModelEndpointPolicy {

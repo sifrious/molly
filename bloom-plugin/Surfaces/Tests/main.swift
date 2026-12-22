@@ -128,6 +128,13 @@ do {
     check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: ".env") == nil, "WorkspaceSourceReader refuses .env")
     check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: "big.swift") == nil, "WorkspaceSourceReader refuses oversized files")
     check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: "ok.swift")?.contains("let ok = 42") == true, "WorkspaceSourceReader reads normal workspace file")
+    let indexedFile = JSONValue.object(["id": .string("node-ok"), "type": .string("file"), "key": .string("ok.swift")])
+    let unindexedNode = JSONValue.object(["type": .string("file"), "key": .string("ok.swift")])
+    let taskNode = JSONValue.object(["id": .string("node-task"), "type": .string("task"), "key": .string("ok.swift"), "label": .string("ok.swift")])
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: indexedFile)?.contains("let ok = 42") == true, "indexed file node shows its live preview")
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: unindexedNode) == nil, "node without an indexed id is refused")
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: taskNode) == nil, "non-file node does not turn its label into a file read")
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: JSONValue.object(["id": .string("node-env"), "type": .string("file"), "key": .string(".env")])) == nil, "indexed secret path is refused")
 
     // Security regressions: AskModelEndpointPolicy never sends keys to loopback or unapproved hosts
     let lbDec = AskModelEndpointPolicy.evaluate(endpoint: "http://127.0.0.1:11434/v1/chat/completions", apiKey: "sk-secret")

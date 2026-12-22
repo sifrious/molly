@@ -337,6 +337,13 @@ class ProjectGraphController
     /** @return array{path: string, lines: string, source_kind: string, content_sha256?: string}|null */
     public function readNodeSource(string $workspace, array $node): ?array
     {
+        // Only a node that is stored in the indexed graph may disclose source. The stored
+        // row, not the caller's array, decides the path and the frozen content.
+        $indexed = $this->loadIndexedNode($node);
+        if ($indexed === null) {
+            return null;
+        }
+        $node = $indexed;
         $meta = is_array($node['metadata'] ?? null) ? $node['metadata'] : [];
 
         // Prefer verified frozen content stored on the indexed node itself.
@@ -370,12 +377,19 @@ class ProjectGraphController
         if ($realRoot === false || ! is_dir($realRoot)) {
             return null;
         }
-        $candidates = array_filter([
-            is_string($meta['file_path'] ?? null) ? $meta['file_path'] : null,
-            is_string($meta['path'] ?? null) ? $meta['path'] : null,
-            is_string($node['key'] ?? null) ? $node['key'] : null,
-            is_string($node['label'] ?? null) ? $node['label'] : null,
-        ]);
+        // Live preview is limited to file nodes of the project graph (or nodes that record
+        // a file_path). Other node types never turn their key or label into a file read.
+        $type = (string) ($node['type'] ?? '');
+        $candidates = [];
+        if (is_string($meta['file_path'] ?? null)) {
+            $candidates[] = $meta['file_path'];
+        } elseif (in_array($type, ['file', 'test', 'required_test'], true) && is_string($node['key'] ?? null)) {
+            $candidates[] = $node['key'];
+        }
+        $candidates = array_filter($candidates);
+        if ($candidates !== [] && ! $this->workspaceInsideConfiguredRoot($realRoot)) {
+            return null;
+        }
         foreach ($candidates as $rel) {
             $rel = trim($rel);
             if ($rel === '' || str_contains($rel, '..') || self::isSecretOrSensitivePath($rel)) {
@@ -418,6 +432,62 @@ class ProjectGraphController
         }
 
         return null;
+    }
+
+    /**
+     * Load the stored graph row for a node id. Returns null when the node has no id or is
+     * not present in the knowledge store, so an arbitrary path is never a source grant.
+     *
+     * @param  array<string, mixed>  $node
+     * @return array{id: string, type: string, key: string, label: string, metadata: array<string, mixed>}|null
+     */
+    private function loadIndexedNode(array $node): ?array
+    {
+        $id = is_string($node['id'] ?? null) ? trim($node['id']) : '';
+        if ($id === '') {
+            return null;
+        }
+        $databases = array_values(array_unique(array_filter([
+            getenv('MOLLY_KNOWLEDGE_STORE') ?: null,
+            $this->knowledgeStorePath(''),
+        ])));
+        foreach ($databases as $db) {
+            if (! is_string($db) || ! is_file($db)) {
+                continue;
+            }
+            try {
+                $pdo = new PDO('sqlite:'.$db);
+                $statement = $pdo->prepare('SELECT id, type, node_key, label, metadata FROM nodes WHERE id = :id LIMIT 1');
+                $statement->execute(['id' => $id]);
+                $row = $statement->fetch(PDO::FETCH_ASSOC);
+            } catch (Throwable) {
+                continue;
+            }
+            if (! is_array($row)) {
+                continue;
+            }
+            $metadata = json_decode((string) ($row['metadata'] ?? ''), true);
+
+            return [
+                'id' => (string) $row['id'],
+                'type' => (string) $row['type'],
+                'key' => (string) $row['node_key'],
+                'label' => (string) $row['label'],
+                'metadata' => is_array($metadata) ? $metadata : [],
+            ];
+        }
+
+        return null;
+    }
+
+    private function workspaceInsideConfiguredRoot(string $realWorkspace): bool
+    {
+        $configured = realpath((string) (config('molly.workspace') ?: base_path()));
+        if ($configured === false) {
+            return false;
+        }
+
+        return $realWorkspace === $configured || str_starts_with($realWorkspace, $configured.DIRECTORY_SEPARATOR);
     }
 
     private function formatNumberedSnippet(string $raw, int $maxLines): string

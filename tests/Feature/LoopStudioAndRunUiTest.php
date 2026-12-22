@@ -335,48 +335,78 @@ it('refuses unapproved api_key_env and unapproved remote destinations in RunCont
     }
 });
 
-it('refuses secret files, symlinks, and oversized files in ProjectGraphController::readNodeSource', function () {
+it('refuses secret files, symlinks, oversized files, and non-indexed paths in ProjectGraphController::readNodeSource', function () {
     $ws = sys_get_temp_dir().'/molly-node-src-'.bin2hex(random_bytes(4));
     mkdir($ws.'/src', 0755, true);
     file_put_contents($ws.'/.env', "APP_SECRET=super-secret-value\n");
     file_put_contents($ws.'/src/ok.php', "<?php\n// clean code\n");
+    file_put_contents($ws.'/src/unindexed.php', "<?php\n// never indexed\n");
     file_put_contents($ws.'/src/big.php', str_repeat('a', 300000));
     file_put_contents($ws.'/src/leaked.php', "OPENAI_API_KEY=sk-1234567890123456789012345\n");
     symlink($ws.'/.env', $ws.'/src/link.php');
 
-    $controller = app(ProjectGraphController::class);
-
-    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => '.env']]))->toBeNull();
-    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/link.php']]))->toBeNull();
-    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/big.php']]))->toBeNull();
-    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/leaked.php']]))->toBeNull();
-
-    $ok = $controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/ok.php']]);
-    expect($ok)->not->toBeNull();
-    expect($ok['source_kind'])->toBe('live_preview');
-    expect($ok['lines'])->toContain('clean code');
-
-    // Frozen indexed node with valid content_sha256 succeeds and is labeled frozen_indexed_node
+    $store = $ws.'/knowledge.sqlite';
+    $pdo = new PDO('sqlite:'.$store);
+    $pdo->exec('CREATE TABLE nodes (id TEXT PRIMARY KEY, namespace TEXT NOT NULL, version TEXT NOT NULL, type TEXT NOT NULL, node_key TEXT NOT NULL, label TEXT NOT NULL, metadata TEXT NOT NULL)');
+    $insert = $pdo->prepare('INSERT INTO nodes (id, namespace, version, type, node_key, label, metadata) VALUES (?, ?, ?, ?, ?, ?, ?)');
     $frozenText = "<?php\n// frozen indexed\n";
-    $frozen = $controller->readNodeSource($ws, [
-        'metadata' => [
-            'file_path' => 'src/ok.php',
-            'content' => $frozenText,
-            'content_sha256' => hash('sha256', $frozenText),
-        ],
-    ]);
-    expect($frozen)->not->toBeNull();
-    expect($frozen['source_kind'])->toBe('frozen_indexed_node');
-    expect($frozen['lines'])->toContain('frozen indexed');
+    $rows = [
+        ['n-env', 'file', '.env', []],
+        ['n-link', 'file', 'src/link.php', []],
+        ['n-big', 'file', 'src/big.php', []],
+        ['n-leaked', 'file', 'src/leaked.php', []],
+        ['n-ok', 'file', 'src/ok.php', []],
+        ['n-task', 'task', 'src/unindexed.php', []],
+        ['n-frozen', 'file', 'src/ok.php', ['file_path' => 'src/ok.php', 'content' => $frozenText, 'content_sha256' => hash('sha256', $frozenText)]],
+        ['n-stale', 'file', 'src/ok.php', ['file_path' => 'src/ok.php', 'content' => $frozenText, 'content_sha256' => 'deadbeef']],
+    ];
+    foreach ($rows as [$id, $type, $key, $meta]) {
+        $insert->execute([$id, 'project', 'v1', $type, $key, $key, json_encode((object) $meta)]);
+    }
+    $pdo = null;
+    config()->set('molly.workspace', $ws);
+    putenv('MOLLY_KNOWLEDGE_STORE='.$store);
 
-    // Mismatched content_sha256 rejected
-    expect($controller->readNodeSource($ws, [
-        'metadata' => [
-            'file_path' => 'src/ok.php',
-            'content' => $frozenText,
-            'content_sha256' => 'deadbeef',
-        ],
-    ]))->toBeNull();
+    try {
+        $controller = app(ProjectGraphController::class);
+
+        // A path that is not an indexed node is refused, even when the file exists in the workspace.
+        expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/unindexed.php']]))->toBeNull();
+        expect($controller->readNodeSource($ws, ['id' => 'n-missing', 'type' => 'file', 'key' => 'src/unindexed.php']))->toBeNull();
+        // A caller cannot swap the path of an indexed node, and non-file nodes do not read files.
+        expect($controller->readNodeSource($ws, ['id' => 'n-task', 'metadata' => ['file_path' => 'src/ok.php']]))->toBeNull();
+        $swapped = $controller->readNodeSource($ws, ['id' => 'n-ok', 'metadata' => ['file_path' => 'src/unindexed.php']]);
+        expect($swapped)->not->toBeNull();
+        expect($swapped['path'])->toBe('src/ok.php');
+
+        expect($controller->readNodeSource($ws, ['id' => 'n-env']))->toBeNull();
+        expect($controller->readNodeSource($ws, ['id' => 'n-link']))->toBeNull();
+        expect($controller->readNodeSource($ws, ['id' => 'n-big']))->toBeNull();
+        expect($controller->readNodeSource($ws, ['id' => 'n-leaked']))->toBeNull();
+
+        $ok = $controller->readNodeSource($ws, ['id' => 'n-ok']);
+        expect($ok)->not->toBeNull();
+        expect($ok['source_kind'])->toBe('live_preview');
+        expect($ok['lines'])->toContain('clean code');
+
+        // Frozen indexed node with valid content_sha256 succeeds and is labeled frozen_indexed_node
+        $frozen = $controller->readNodeSource($ws, ['id' => 'n-frozen']);
+        expect($frozen)->not->toBeNull();
+        expect($frozen['source_kind'])->toBe('frozen_indexed_node');
+        expect($frozen['lines'])->toContain('frozen indexed');
+
+        // Mismatched content_sha256 rejected
+        expect($controller->readNodeSource($ws, ['id' => 'n-stale']))->toBeNull();
+
+        // A workspace outside the configured workspace gets no live preview.
+        $outside = sys_get_temp_dir().'/molly-node-src-outside-'.bin2hex(random_bytes(4));
+        mkdir($outside, 0755, true);
+        file_put_contents($outside.'/ok.php', "<?php\n// outside\n");
+        config()->set('molly.workspace', $outside.'-other');
+        expect($controller->readNodeSource($outside, ['id' => 'n-ok']))->toBeNull();
+    } finally {
+        putenv('MOLLY_KNOWLEDGE_STORE');
+    }
 });
 
 it('refuses indexing directories outside the configured workspace in ProjectGraphController::index', function () {

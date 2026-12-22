@@ -141,9 +141,9 @@ struct GraphResultView: View {
                                 NavigationLink("Open \(node["type"]?.string ?? "record")", value: route).font(.caption)
                             }
                             ProvenanceList(sources: node["sources"]?.array ?? [])
-                            if let path = node["metadata"]?["file_path"]?.string ?? node["key"]?.string ?? node["label"]?.string,
-                               let ws = MollyModel.shared.projectPath,
-                               let snippet = WorkspaceSourceReader.readExcerpt(workspace: ws, filePath: path, maxLines: 30) {
+                            if let ws = MollyModel.shared.projectPath,
+                               let snippet = WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: ws, node: node, maxLines: 30) {
+                                let path = node["metadata"]?["file_path"]?.string ?? node["key"]?.string ?? ""
                                 DisclosureGroup("Live workspace preview (\(path)) — not citation evidence") {
                                     Text(snippet).font(.caption.monospaced()).textSelection(.enabled)
                                 }
