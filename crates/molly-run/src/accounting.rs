@@ -41,7 +41,7 @@ pub fn attempts(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Vec<
                     Some(n) => &entries[..index + 1 + n],
                     None => entries,
                 };
-                let verified = view::verified(slice, attempt);
+                let verified = view::judged(slice, attempt);
                 out.push(answered(model, entry, verified, unchanged));
             }
             _ => {}

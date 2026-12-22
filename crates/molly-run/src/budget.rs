@@ -415,7 +415,7 @@ impl Prior {
             if no_response {
                 continue;
             }
-            let verified = crate::view::verified(entries, attempt);
+            let verified = crate::view::judged(entries, attempt);
             let verdict = verified.as_ref().map(|verified| &verified["verdict"]);
             let outcome = verdict
                 .and_then(|verdict| verdict["outcome"].as_str())

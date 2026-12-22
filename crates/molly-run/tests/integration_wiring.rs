@@ -183,21 +183,21 @@ fn a_workflow_the_loop_cannot_run_is_refused_before_any_request() {
             ),
             "stage_not_wired:route.select",
         ),
-        // Tarpit's stage types are known to workflow.v1 (R7 KNOWN_STAGES), and the loop refuses
-        // them until the baseline and the delta are wired into it (R4, integration item 7).
+        // A Tarpit stage reviews with the model it names (`profile.model_source: stage`); one
+        // that names none is refused before any request.
         (
             (
                 "  - { id: verify, uses: verification.independent }",
                 "  - { id: baseline, uses: tarpit.baseline }\n  - { id: verify, uses: verification.independent }",
             ),
-            "stage_not_wired:tarpit.baseline",
+            "profile_not_wired:baseline",
         ),
         (
             (
                 "  - { id: verify, uses: verification.independent }",
                 "  - { id: verify, uses: verification.independent }\n  - { id: critique, uses: tarpit.delta }",
             ),
-            "stage_not_wired:tarpit.delta",
+            "profile_not_wired:critique",
         ),
     ] {
         let root = TempDir::new("refused");

@@ -86,13 +86,18 @@ impl LoopCaps<'static> {
 }
 
 impl LoopCaps<'static> {
-    /// The loop after wave 1 integration: the five original stage types, local Ollama only, no
-    /// routed models and no stage profiles. Multi-file apply, `runtime.max_file_bytes`, budgets,
-    /// `when` and `retry_to` are wired; `route.select`, the Tarpit stages, the Claude providers
-    /// and profiles are not, so a workflow that names one is refused before the run starts.
+    /// The loop after wave 2: every stage type of `workflow.v1` (`route.select`,
+    /// `tarpit.baseline` and `tarpit.delta` included), every inference mode, routed models and
+    /// stage profiles. What it still does not run (a profile that names tools, a Claude patch
+    /// stage without a route) setup refuses by name (`steps::unwired`).
     #[must_use]
     pub fn integrated() -> Self {
-        Self::today()
+        Self {
+            stages: KNOWN_STAGES,
+            inferences: &[Inference::LocalOnly, Inference::Claude, Inference::Mixed],
+            route: true,
+            profiles: true,
+        }
     }
 }
 

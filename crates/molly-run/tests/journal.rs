@@ -50,6 +50,7 @@ fn model(attempt: usize) -> Command {
         attempt,
         stage: "implement".to_owned(),
         prompt_sha256: "ab".repeat(32),
+        tier: None,
     }
 }
 

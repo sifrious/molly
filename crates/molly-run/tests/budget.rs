@@ -69,6 +69,7 @@ fn play(plan: &Plan, budget: &Budget, verdicts: &[Value]) -> Played {
                     attempt,
                     stage,
                     prompt_sha256,
+                    ..
                 } = &command
                 else {
                     panic!("{command:?}");
@@ -96,6 +97,7 @@ fn play(plan: &Plan, budget: &Budget, verdicts: &[Value]) -> Played {
             }
             Action::Conclude(end) => return Played { names, end },
             Action::Settle { .. } => panic!("nothing was lost"),
+            other => panic!("a workflow without route or Tarpit stages: {other:?}"),
         }
     }
     panic!("the run does not end: {names:?}");
@@ -686,7 +688,7 @@ fn a_state_root_or_entry_that_cannot_be_read_stops_the_task() {
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o300)).expect("chmod");
     let prior = Prior::from_state(&root, &the_key(), "now");
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    assert_eq!(prior.unreadable, [root.clone()]);
+    assert_eq!(prior.unreadable, std::slice::from_ref(&root));
     let stop = budget(10, 10, prior).refuse(0, &[]).expect("stop");
     assert!(
         stop.detail.contains(&root.display().to_string()),
@@ -702,6 +704,7 @@ fn a_request_that_got_no_response_is_not_an_attempt() {
         attempt,
         stage: "implement".to_owned(),
         prompt_sha256: "0".repeat(64),
+        tier: None,
     };
     let mut entries: Vec<Value> = Vec::new();
     let mut add = |body: Value| {

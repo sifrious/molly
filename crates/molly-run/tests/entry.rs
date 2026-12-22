@@ -13,6 +13,7 @@ fn model() -> Command {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "ab".repeat(32),
+        tier: None,
     }
 }
 

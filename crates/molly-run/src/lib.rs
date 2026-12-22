@@ -36,14 +36,17 @@ mod prompt;
 pub mod reference;
 mod replay;
 pub mod reply;
+pub mod result;
 mod revision;
 mod run;
 pub mod runid;
 mod setup;
+pub mod steps;
 #[cfg(test)]
 mod testing;
 pub mod tracker;
 pub mod view;
+pub mod wiring;
 pub mod workflow;
 mod workspace;
 
@@ -61,7 +64,8 @@ pub use knowledge::{FrozenEvidencePack, ThreeGraphConfig};
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
 pub use prompt::extract_code;
-pub use run::{run, run_with_knowledge};
+pub use run::{run, run_wired, run_with_knowledge};
+pub use wiring::Wiring;
 pub use workflow::{Workflow, WorkflowError, load_workflow};
 pub use workspace::materialize;
 

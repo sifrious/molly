@@ -47,6 +47,7 @@ pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
     let workflow = load_workflow_v1(&workflow_file).map_err(RunError::Workflow)?;
     workflow
         .require_supported(&LoopCaps::integrated())
+        .and_then(|()| crate::steps::unwired(&workflow))
         .map_err(|refusal| RunError::Workflow(WorkflowError::Policy(refusal)))?;
     if workflow.stage("agent.patch").is_none() {
         return Err(RunError::Workflow(WorkflowError::Policy(

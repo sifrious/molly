@@ -551,6 +551,7 @@ dependencies = [
  "molly-knowledge",
  "molly-redaction",
  "molly-run",
+ "molly-settings",
  "molly-verify",
  "serde",
  "serde_json",
@@ -630,9 +631,13 @@ name = "molly-run"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
+ "molly-gate",
  "molly-knowledge",
  "molly-phpjson",
+ "molly-provider",
  "molly-redaction",
+ "molly-route",
+ "molly-tarpit",
  "molly-verify",
  "serde",
  "serde_json",

@@ -143,6 +143,7 @@ fn request(prompt: &str) -> Command {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: prompt.to_owned(),
+        tier: None,
     }
 }
 

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::accounting::{attempts, summary};
 use crate::budget::{Budget, Limits, TaskKey};
-use crate::bundle::bundle;
+use crate::bundle::bundle_with;
 use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
@@ -19,6 +19,8 @@ use crate::next::{Action, next_with};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
 use crate::reply::{FileEdit, edits_within, wants_files};
+use crate::steps;
+use crate::wiring::Wiring;
 use crate::workflow::{Profile, Workflow};
 use crate::workspace::{Applied, Workspace};
 use crate::{
@@ -51,6 +53,23 @@ pub fn run(options: &Options) -> Result<Summary, RunError> {
 pub fn run_with_knowledge(
     options: &Options,
     knowledge: Option<&ThreeGraphConfig>,
+) -> Result<Summary, RunError> {
+    run_wired(options, knowledge, &Wiring::local())
+}
+
+/// Run a task end to end from a hand-off: [`run_with_knowledge`] with the hand-off, routing
+/// config, providers and pin check of `wiring`. A workflow with `route.select`,
+/// `tarpit.baseline` or `tarpit.delta` stages runs them (lifecycle stages 8, 9 and 12); a
+/// routed attempt asks the provider its `route.json` chose.
+///
+/// # Errors
+///
+/// As [`run`], and [`RunError::Task`] when a routed workflow has no hand-off or routing config,
+/// or a resumed run is given other ones than it froze.
+pub fn run_wired(
+    options: &Options,
+    knowledge: Option<&ThreeGraphConfig>,
+    wiring: &Wiring<'_>,
 ) -> Result<Summary, RunError> {
     let started = Instant::now();
     let options = &setup::absolute(options)?;
@@ -96,11 +115,27 @@ pub fn run_with_knowledge(
             return Err(error);
         }
     };
+    let route_inputs = match steps::route_inputs(&plan, wiring, &options.task, &found.dir) {
+        Ok(route_inputs) => route_inputs,
+        Err(error) => {
+            let _ = lease.release();
+            let _ = task_lease.release();
+            return Err(error);
+        }
+    };
     let limits = plan.inputs.workflow.budget_limits();
     let budget = Budget::of_task(&options.state_root, &key, &plan.run_id).with_limits(Limits {
         attempts_per_task: limits.attempts_per_task,
         attempts_per_fingerprint: limits.attempts_per_fingerprint,
     });
+    let step = || steps::Step {
+        plan: &plan,
+        wiring,
+        route: route_inputs.as_ref(),
+        run_dir: &found.dir,
+        trusted: &workspace.trusted,
+        state_root: &options.state_root,
+    };
     let mut applied: Option<Candidate> = None;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
@@ -124,8 +159,34 @@ pub fn run_with_knowledge(
             Action::Ask { command, prompt } => {
                 journal.append(entry::intent(&command))?;
                 post(options, &plan, &mut journal, &lease)?;
-                let reply = model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt);
+                let reply = match &command {
+                    Command::ModelRequest { tier: Some(_), .. } => {
+                        steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
+                    }
+                    _ => model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt),
+                };
                 journal.append(entry::result(&command, &reply))?;
+            }
+            Action::Baseline { command } => {
+                journal.append(entry::intent(&command))?;
+                let result = steps::baseline(&step());
+                journal.append(entry::result(&command, &result))?;
+            }
+            Action::Route { command } => {
+                journal.append(entry::intent(&command))?;
+                let Command::Route { attempt } = command else {
+                    return Err(RunError::Io("a route needs a route command".to_owned()));
+                };
+                let result = steps::route(&step(), &budget, journal.entries(), attempt);
+                journal.append(entry::result(&command, &result))?;
+            }
+            Action::Delta { command, code } => {
+                journal.append(entry::intent(&command))?;
+                let Command::TarpitDelta { attempt, .. } = command else {
+                    return Err(RunError::Io("a delta needs a delta command".to_owned()));
+                };
+                let result = steps::delta(&step(), journal.entries(), &code, attempt);
+                journal.append(entry::result(&command, &result))?;
             }
             Action::Apply { code } => {
                 let profile = writing_profile(&plan.inputs.workflow, journal.entries());
@@ -172,13 +233,14 @@ pub fn run_with_knowledge(
                 )?;
                 // The bundle has to be complete before the journal says that the run is
                 // concluded.
-                for (path, bytes) in bundle(
+                for (path, bytes) in bundle_with(
                     &plan,
                     journal.entries(),
                     &conclusion,
                     wall_ms,
                     now_ms(),
                     &Redactor::of_process(),
+                    stage_files(&found.dir, journal.entries()),
                 ) {
                     write(&evidence.join(path), &bytes)?;
                 }
@@ -200,6 +262,38 @@ pub fn run_with_knowledge(
         &options.evidence_root,
         false,
     ))
+}
+
+/// The files the route and Tarpit steps wrote in the run folder (`route-<n>.json`,
+/// `tarpit-baseline.json`, `tarpit-delta-<n>.json`), by the name their journal result gives,
+/// for the evidence bundle. A name that is not a plain file name is left out.
+fn stage_files(dir: &Path, entries: &[Value]) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for entry in entries {
+        if entry["phase"].as_str() != Some("result")
+            || !matches!(
+                Command::parse(entry),
+                Some(Command::Route { .. } | Command::TarpitBaseline | Command::TarpitDelta { .. })
+            )
+        {
+            continue;
+        }
+        let Some(name) = entry["result"]["file"].as_str() else {
+            continue;
+        };
+        let plain = !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+            && !name.starts_with('.');
+        if !plain || files.iter().any(|(known, _)| known == name) {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(dir.join(name)) {
+            files.push((name.to_owned(), bytes));
+        }
+    }
+    files
 }
 
 /// What the apply step made of a reply, for the verify step that follows it.

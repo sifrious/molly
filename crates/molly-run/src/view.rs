@@ -203,6 +203,61 @@ pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
         .map(receipt_of)
 }
 
+/// The verification of `attempt` as the run judges it: the verifier's verdict, unless the
+/// verifier passed the candidate and the Tarpit delta of it did not come back clean. Then a
+/// delta that found new accidental complexity makes the attempt a `FAIL` (blockers
+/// `tarpit_new_accidental: <path> <code> line <n>`, `refused_by: tarpit`), and a delta that
+/// failed or is missing makes it `NOT_RUN` (`tarpit_delta:<outcome>`). A Tarpit review never
+/// makes anything pass.
+#[must_use]
+pub fn judged(entries: &[Value], attempt: usize) -> Option<Value> {
+    let mut verified = verified(entries, attempt)?;
+    if verified["verdict"]["outcome"] != "PASS" {
+        return Some(verified);
+    }
+    let delta = entries.iter().rev().find(|entry| {
+        entry["phase"].as_str() == Some("result")
+            && matches!(
+                Command::parse(entry),
+                Some(Command::TarpitDelta { attempt: reviewed, .. }) if reviewed == attempt
+            )
+    });
+    if let Some(delta) = delta {
+        if delta["result"]["outcome"] != "no_new_accidental" {
+            verified["verdict"] = delta_verdict(&delta["result"]);
+        }
+    }
+    Some(verified)
+}
+
+/// The verdict a Tarpit delta result stands for, given that the verifier passed the candidate.
+#[must_use]
+pub fn delta_verdict(result: &Value) -> Value {
+    match result["outcome"].as_str() {
+        Some("no_new_accidental") => serde_json::json!({"outcome": "PASS", "blockers": []}),
+        Some("new_accidental_found") => {
+            let blockers: Vec<String> = result["new_accidental"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|finding| {
+                    format!(
+                        "tarpit_new_accidental: {} {} line {}",
+                        finding["path"].as_str().unwrap_or("?"),
+                        finding["code"].as_str().unwrap_or("?"),
+                        finding["line"]
+                    )
+                })
+                .collect();
+            serde_json::json!({"outcome": "FAIL", "blockers": blockers, "refused_by": "tarpit"})
+        }
+        other => serde_json::json!({
+            "outcome": "NOT_RUN",
+            "blockers": [format!("tarpit_delta:{}", other.unwrap_or("missing"))],
+        }),
+    }
+}
+
 /// The results of earlier processes that the process of `epoch` went on from, in the order of the
 /// journal. Its first command says how far they had brought the run, and everything from there on
 /// is new. A result no longer counts when a later one is about the same or an earlier place.
@@ -253,7 +308,11 @@ fn place(entry: &Value) -> Option<Place> {
     let command = Command::parse(entry)?;
     match command {
         Command::ModelRequest { attempt, .. } => Some((attempt, false)),
-        Command::Verify { attempt, .. } => Some((attempt, true)),
+        Command::Verify { attempt, .. } | Command::TarpitDelta { attempt, .. } => {
+            Some((attempt, true))
+        }
+        Command::TarpitBaseline => Some((0, false)),
+        Command::Route { attempt } => Some((attempt, false)),
         Command::Conclude => Some(CONCLUSION),
     }
 }

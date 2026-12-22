@@ -186,6 +186,9 @@ fn work(
                 names.push(format!("settle {attempt} of {lost_epoch}"));
                 append(entries, epoch, entry::interrupted(&command, lost_epoch));
             }
+            other @ (Action::Baseline { .. } | Action::Route { .. } | Action::Delta { .. }) => {
+                panic!("a workflow without route or Tarpit stages: {other:?}")
+            }
             Action::Conclude(conclusion) => {
                 names.push("conclude".to_owned());
                 return (names, Some(conclusion));

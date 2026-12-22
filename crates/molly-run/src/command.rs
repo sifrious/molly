@@ -9,14 +9,24 @@ use serde_json::{Value, json};
 /// One typed, idempotent step of a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Ask the local model for a patch. `prompt_sha256` pins exactly what is asked.
+    /// Ask the model for a patch. `prompt_sha256` pins exactly what is asked. `tier` is the
+    /// tier `route.json` chose for a routed attempt; `None` for the stage model of a workflow
+    /// without a route, whose journal keeps the shape it always had.
     ModelRequest {
         attempt: usize,
         stage: String,
         prompt_sha256: String,
+        tier: Option<String>,
     },
     /// Run the independent verifier over one exact diff.
     Verify { attempt: usize, diff_sha256: String },
+    /// Review every authorized file at the base before the first attempt (Tarpit baseline,
+    /// lifecycle stage 8).
+    TarpitBaseline,
+    /// Route one attempt (lifecycle stage 9): write `route-<attempt>.json`.
+    Route { attempt: usize },
+    /// Review the change of a verified candidate against the baseline (Tarpit delta, stage 12).
+    TarpitDelta { attempt: usize, diff_sha256: String },
     /// Conclude the run and write its final receipt.
     Conclude,
 }
@@ -27,6 +37,9 @@ impl Command {
         match self {
             Command::ModelRequest { .. } => "model_request",
             Command::Verify { .. } => "verify",
+            Command::TarpitBaseline => "tarpit_baseline",
+            Command::Route { .. } => "route",
+            Command::TarpitDelta { .. } => "tarpit_delta",
             Command::Conclude => "conclude",
         }
     }
@@ -39,11 +52,25 @@ impl Command {
                 attempt,
                 stage,
                 prompt_sha256,
-            } => json!({"attempt": attempt, "stage": stage, "prompt_sha256": prompt_sha256}),
+                tier,
+            } => {
+                let mut inputs =
+                    json!({"attempt": attempt, "stage": stage, "prompt_sha256": prompt_sha256});
+                if let Some(tier) = tier {
+                    inputs["tier"] = json!(tier);
+                }
+                inputs
+            }
             Command::Verify {
                 attempt,
                 diff_sha256,
+            }
+            | Command::TarpitDelta {
+                attempt,
+                diff_sha256,
             } => json!({"attempt": attempt, "diff_sha256": diff_sha256}),
+            Command::TarpitBaseline => json!({}),
+            Command::Route { attempt } => json!({"attempt": attempt}),
             Command::Conclude => json!({}),
         }
     }
@@ -63,8 +90,17 @@ impl Command {
                 attempt: attempt()?,
                 stage: text("stage")?,
                 prompt_sha256: text("prompt_sha256")?,
+                tier: text("tier"),
             }),
             "verify" => Some(Command::Verify {
+                attempt: attempt()?,
+                diff_sha256: text("diff_sha256")?,
+            }),
+            "tarpit_baseline" => Some(Command::TarpitBaseline),
+            "route" => Some(Command::Route {
+                attempt: attempt()?,
+            }),
+            "tarpit_delta" => Some(Command::TarpitDelta {
                 attempt: attempt()?,
                 diff_sha256: text("diff_sha256")?,
             }),
@@ -90,6 +126,9 @@ impl Command {
         match self {
             Command::ModelRequest { attempt, .. } => format!("model-{attempt:03}"),
             Command::Verify { attempt, .. } => format!("verify-{attempt:03}"),
+            Command::TarpitBaseline => "tarpit-baseline".to_owned(),
+            Command::Route { attempt } => format!("route-{attempt:03}"),
+            Command::TarpitDelta { attempt, .. } => format!("tarpit-delta-{attempt:03}"),
             Command::Conclude => "finalize".to_owned(),
         }
     }
@@ -110,7 +149,10 @@ impl Command {
             Command::ModelRequest { attempt, .. } | Command::Verify { attempt, .. } => {
                 Some(*attempt)
             }
-            Command::Conclude => None,
+            Command::TarpitBaseline
+            | Command::Route { .. }
+            | Command::TarpitDelta { .. }
+            | Command::Conclude => None,
         }
     }
 }
