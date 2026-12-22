@@ -1,8 +1,8 @@
 {
   "schema_version": "route.v1",
-  "handoff_id": "01KD3M7Q8R9S0T1V2W3X4Y5Z6A",
-  "handoff_sha256": "e822730fd7fac2f053c8b10d1acea930c9d8be99e1b7419be682fa8e810c6f20",
-  "routing_config_sha256": "94a05a557c68c809473e64b4f386a515ebd1b0656fbf3579b926d35fa5718dcd",
+  "handoff_id": "01KD3V1A1B2C3D4E5F6G7H8J9K",
+  "handoff_sha256": "04d16cdf64957ba4e620e9399cd4004a29d0d1d22f97d27f80083b8441548437",
+  "routing_config_sha256": "99976c74838450454de0a7363c8305f4c6fff2a0778968747aea2bdace527df0",
   "routed_at": "2026-12-21T19:02:00Z",
   "lifecycle_stage": "route",
   "attempt": {

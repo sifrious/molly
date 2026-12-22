@@ -1,8 +1,8 @@
 {
   "schema_version": "route.v1",
   "handoff_id": "01KD3N0A1B2C3D4E5F6G7H8J9K",
-  "handoff_sha256": "a8c8c57a01498eb2abc89c26797a6c29c49435f0852d96148feca6dccf6cbac1",
-  "routing_config_sha256": "94a05a557c68c809473e64b4f386a515ebd1b0656fbf3579b926d35fa5718dcd",
+  "handoff_sha256": "9e1d8de23af50c6ccf693016c4565a74072c259e91accfe5ceb79c4a2485e670",
+  "routing_config_sha256": "99976c74838450454de0a7363c8305f4c6fff2a0778968747aea2bdace527df0",
   "routed_at": "2026-12-21T19:02:00Z",
   "lifecycle_stage": "route",
   "attempt": {
@@ -14,7 +14,7 @@
         "tier": "sonnet",
         "outcome": "FAIL",
         "fingerprint": {
-          "digest": "00ec66d305a5f7c6c0eeb4956a7588d16e6327ca65eec0507cba714cbb53a2f0",
+          "digest": "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a",
           "inputs": {
             "verifiers": [
               "pest:FAIL"
@@ -37,7 +37,7 @@
         "tier": "sonnet",
         "outcome": "FAIL",
         "fingerprint": {
-          "digest": "00ec66d305a5f7c6c0eeb4956a7588d16e6327ca65eec0507cba714cbb53a2f0",
+          "digest": "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a",
           "inputs": {
             "verifiers": [
               "pest:FAIL"
@@ -73,7 +73,12 @@
       {
         "path": "app/Http/Middleware/EnsurePatientConsent.php",
         "area": "auth",
-        "source": "glob:app/Http/Middleware/**"
+        "source": "handoff"
+      },
+      {
+        "path": "app/Livewire/Native/Checkout.php",
+        "area": "payments",
+        "source": "glob:app/Livewire/**/Checkout*.php"
       },
       {
         "path": "app/Services/Payments/ChargeCard.php",
@@ -98,6 +103,29 @@
           "line": 88,
           "problem": "render() is 112 lines with nesting 5.",
           "recommendation": "Split the payment summary into its own component before porting."
+        }
+      ],
+      "handoff_sha256": "9e1d8de23af50c6ccf693016c4565a74072c259e91accfe5ceb79c4a2485e670",
+      "files": [
+        {
+          "path": "app/Http/Middleware/EnsurePatientConsent.php",
+          "sha256": "2cdf950c74fce997b9b6112febcf8b1ac1f04c5e4b595fbde4bdb4438d9e2ef9"
+        },
+        {
+          "path": "app/Livewire/Native/Checkout.php",
+          "sha256": "be877e0482053389a1d9721781e71d183adbca2d641e175fc7ef912083ab1587"
+        },
+        {
+          "path": "resources/views/livewire/native/checkout.blade.php",
+          "sha256": "05aa88ec5bc3847b465be9e70c520c2229a982e762a2cc17caf1b91300f74716"
+        },
+        {
+          "path": "app/Services/Payments/ChargeCard.php",
+          "sha256": "8113fac9ad60522c80b8cae3edb2019aff94bf17264cd66ec67e4f45da112d83"
+        },
+        {
+          "path": "database/migrations/2026_12_20_000001_add_consent_to_orders.php",
+          "sha256": "4e5a6c1ed7cf3cef6687ed697b03a85654684b6e1172d11f10c9cbf3bffc427a"
         }
       ]
     },

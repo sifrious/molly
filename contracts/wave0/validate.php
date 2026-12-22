@@ -168,6 +168,55 @@ foreach ($schemas as $schemaFile) {
     }
 }
 
+// Every failure fingerprint in a valid fixture must have the digest of its inputs, as PHP computes it.
+$fingerprints = function (mixed $value, string $label) use (&$fingerprints, &$failures, &$checked): void {
+    if ($value instanceof stdClass) {
+        if (isset($value->digest, $value->inputs) && is_string($value->digest)) {
+            $checked++;
+            $expected = hash('sha256', json_encode($value->inputs, JSON_UNESCAPED_SLASHES));
+            if ($value->digest === $expected) {
+                echo "ok    {$label} fingerprint digest matches its inputs\n";
+            } else {
+                $failures++;
+                echo "FAIL  {$label} fingerprint digest should be {$expected}\n";
+            }
+        }
+        foreach (get_object_vars($value) as $item) {
+            $fingerprints($item, $label);
+        }
+    } elseif (is_array($value)) {
+        foreach ($value as $item) {
+            $fingerprints($item, $label);
+        }
+    }
+};
+foreach (glob($root.'/fixtures/*/*.json') ?: [] as $fixture) {
+    $fingerprints(json_decode((string) file_get_contents($fixture)), 'fixtures/'.basename(dirname($fixture)).'/'.basename($fixture));
+}
+
+// Every route fixture names a hand-off fixture by id, and both hashes are the SHA-256 of the paired files' bytes.
+$handoffs = [];
+foreach (glob($root.'/fixtures/handoff/*.json') ?: [] as $fixture) {
+    $handoffs[json_decode((string) file_get_contents($fixture))->handoff_id] = $fixture;
+}
+$config = hash_file('sha256', $root.'/fixtures/routing-config/parity.json');
+foreach (glob($root.'/fixtures/route/*.json') ?: [] as $fixture) {
+    $checked++;
+    $label = 'fixtures/route/'.basename($fixture);
+    $route = json_decode((string) file_get_contents($fixture));
+    $paired = $handoffs[$route->handoff_id] ?? null;
+    $problems = [];
+    $paired === null && $problems[] = "no fixtures/handoff file has handoff_id {$route->handoff_id}";
+    $paired !== null && $route->handoff_sha256 !== hash_file('sha256', $paired) && $problems[] = 'handoff_sha256 should be '.hash_file('sha256', $paired).' ('.basename($paired).')';
+    $route->routing_config_sha256 !== $config && $problems[] = "routing_config_sha256 should be {$config} (routing-config/parity.json)";
+    if ($problems === []) {
+        echo "ok    {$label} pairs with handoff/".basename($paired)." and routing-config/parity.json\n";
+    } else {
+        $failures++;
+        echo "FAIL  {$label}\n        ".implode("\n        ", $problems)."\n";
+    }
+}
+
 // molly-mcp: every frozen inputSchema (and Merry's subset) must compile, and a sample call must pass.
 $samples = [
     'molly_engineering_retrieve' => ['compile' => ['workspace_id' => 'patient-portal', 'account_id' => 'mary', 'base_revision' => str_repeat('a', 40), 'grant' => new stdClass]],
@@ -180,7 +229,7 @@ $samples = [
 foreach (['engineering-tools.json', 'php-tools-not-ported.json'] as $file) {
     $document = json_decode((string) file_get_contents("{$root}/molly-mcp/{$file}"));
     foreach ($document->tools as $tool) {
-        foreach (['inputSchema', 'merry_subset'] as $field) {
+        foreach (['inputSchema', 'enforced_input_schema', 'merry_subset'] as $field) {
             if (! isset($tool->{$field})) {
                 continue;
             }

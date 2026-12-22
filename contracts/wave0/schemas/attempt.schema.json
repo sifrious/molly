@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/attempt.schema.json",
   "title": "Attempt record in accounting.json",
+  "x-revision": "1.1",
   "description": "One entry of accounting.json 'attempts' (crates/molly-run/src/accounting.rs answered()), extended by R7 so tier and token usage are recorded per attempt, as the provider trait (rust/provider.rs) reports them. Existing fields keep their names and meaning; schema_version, tier, provider, usage and route_sha256 are new. prompt_tokens and completion_tokens stay, equal to usage.input_tokens and usage.output_tokens, so today's totals do not change. An interrupted record (view.rs lost_request) has no token counts or request_ms, and carries epoch and note; R7 still adds tier, provider and usage (all counts null).",
   "type": "object",
   "additionalProperties": false,
@@ -151,6 +152,14 @@
           ],
           "minimum": 0,
           "description": "Metered only; null for local and subscription."
+        },
+        "estimated_cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "1.1, optional. claude-code only: the CLI's total_cost_usd, an estimate at API rates for a request the subscription paid for. Never added to cost_usd or a dollar budget."
         }
       }
     },

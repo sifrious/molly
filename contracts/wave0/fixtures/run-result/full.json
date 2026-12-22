@@ -38,7 +38,7 @@
     "reason": "escalation_exhausted",
     "detail": "Opus returned FAIL on attempt 3; a Needs-you ask is raised.",
     "fingerprint": {
-      "digest": "00ec66d305a5f7c6c0eeb4956a7588d16e6327ca65eec0507cba714cbb53a2f0",
+      "digest": "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a",
       "inputs": {
         "verifiers": [
           "pest:FAIL"
