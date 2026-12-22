@@ -113,5 +113,6 @@ fn the_inputs_of_the_wave_zero_fixture_are_made_from_this_report() {
         got.digest,
         "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a"
     );
-    assert_ne!(got.digest, fingerprint["digest"].as_str().expect("digest"));
+    // Contracts revision 3 replaced the fixture's placeholder digest with the real one.
+    assert_eq!(got.digest, fingerprint["digest"].as_str().expect("digest"));
 }

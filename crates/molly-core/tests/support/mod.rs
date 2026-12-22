@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 pub const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// `FIXED` as the files envelope a task with two or more authorized files must reply with.
+pub const FIXED_FILES: &str = "```json\n{\"summary\": \"Subtract in sub.\", \"files\": [{\"path\": \"src/lib.rs\", \"content\": \"/// Returns the sum of `a` and `b`.\\npub fn add(a: i64, b: i64) -> i64 {\\n    a + b\\n}\\n\\n/// Returns `a` minus `b`.\\npub fn sub(a: i64, b: i64) -> i64 {\\n    a - b\\n}\\n\"}]}\n```\n";
 pub const WRONG: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
 
 #[derive(Clone)]
