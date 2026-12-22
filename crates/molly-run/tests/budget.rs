@@ -663,6 +663,40 @@ fn a_folder_that_cannot_say_which_task_counts_only_when_it_holds_a_request() {
 }
 
 #[test]
+fn a_state_root_or_entry_that_cannot_be_read_stops_the_task() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // A state root that does not exist holds no attempts.
+    let root = state("missing-root", Some(&m1_task()), None);
+    assert_eq!(
+        Prior::from_state(&root.join("not-there"), &the_key(), "now"),
+        Prior::default()
+    );
+    // A dangling link may be a run folder whose target is gone: it counts and stops the task.
+    let root = state("dangling", Some(&m1_task()), None);
+    std::os::unix::fs::symlink(root.join("gone"), root.join("moved-run")).expect("link");
+    let prior = Prior::from_state(&root, &the_key(), "now");
+    assert!(
+        prior.unreadable.contains(&root.join("moved-run")),
+        "{prior:?}"
+    );
+    let stop = budget(10, 10, prior).refuse(0, &[]).expect("stop");
+    assert_eq!(stop.reason, Reason::TaskAttemptsExhausted);
+    // A state root that cannot be listed hides every run: it stops the task, named.
+    let root = state("unlisted", Some(&m1_task()), None);
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+    let prior = Prior::from_state(&root, &the_key(), "now");
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert_eq!(prior.unreadable, [root.clone()]);
+    let stop = budget(10, 10, prior).refuse(0, &[]).expect("stop");
+    assert!(
+        stop.detail.contains(&root.display().to_string()),
+        "{}",
+        stop.detail
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_request_that_got_no_response_is_not_an_attempt() {
     let ask = |attempt: usize| Command::ModelRequest {
         attempt,

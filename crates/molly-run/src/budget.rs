@@ -313,15 +313,35 @@ impl Prior {
     pub fn from_state(state_root: &Path, key: &TaskKey, current_run: &str) -> Self {
         let mut runs: Vec<(u64, String, Vec<Value>)> = Vec::new();
         let mut unreadable: Vec<std::path::PathBuf> = Vec::new();
-        for found in std::fs::read_dir(state_root)
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
+        // A state root that cannot be listed, or an entry of it that cannot be read, may hide
+        // attempts of this task: it counts as unreadable and stops the run, as a damaged journal
+        // does. A state root that does not exist yet holds no attempts.
+        let listing = match std::fs::read_dir(state_root) {
+            Ok(listing) => listing.collect::<Vec<_>>(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(_) => {
+                unreadable.push(state_root.to_path_buf());
+                Vec::new()
+            }
+        };
+        for found in listing {
+            let Ok(found) = found else {
+                unreadable.push(state_root.to_path_buf());
+                continue;
+            };
             let run_id = found.file_name().to_string_lossy().into_owned();
             let dir = found.path();
-            if run_id == current_run || !dir.is_dir() {
+            if run_id == current_run {
                 continue;
+            }
+            match std::fs::metadata(&dir) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => continue,
+                // A dangling link or an entry whose type cannot be read: it may be a run folder.
+                Err(_) => {
+                    unreadable.push(dir);
+                    continue;
+                }
             }
             match classify(&dir, &run_id, key) {
                 Folder::Skip => {}
