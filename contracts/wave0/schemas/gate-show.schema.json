@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/gate-show.schema.json",
   "title": "molly-gate show stdout",
-  "x-revision": "1.0",
-  "description": "New in contracts revision 8. What `molly-gate show [--gate-home <dir>] [--id <decision>]` prints. show runs the same per-record checks as `molly-gate audit`: a record it flags carries its findings in `flags`, the document's status is `flagged`, and show exits 7, as audit does. Exit 0 with status ok means no record shown is flagged. A log that fails the chain checks prints `tampered` with exit 7; an unknown --id prints `not_found` with exit 1.",
+  "x-revision": "1.1",
+  "description": "New in contracts revision 8. What `molly-gate show [--gate-home <dir>] [--id <decision>]` prints. show runs the same per-record checks as `molly-gate audit`: a record it flags carries its findings in `flags`, the document's status is `flagged`, and show exits 7, as audit does. Exit 0 with status ok means no record shown is flagged. A log that fails the chain checks prints `tampered` with exit 7; an unknown --id prints `not_found` with exit 1. 1.1 (contracts revision 9): `show --witness` also compares the log with its witness in the system log, as `audit --witness` does: a record the witness does not confirm is flagged `witness_mismatch`, a witness that cannot be read flags the document, and the findings are in `witness`. Without --witness, show does not read the witness, and `ok` says nothing about it: a consumer that needs the witness must run `audit --witness` (or `show --witness`).",
   "oneOf": [
     { "$ref": "#/$defs/list" },
     { "$ref": "#/$defs/one" },
@@ -12,9 +12,9 @@
   ],
   "$defs": {
     "flags": {
-      "description": "audit's findings for this record. not_attested: the record has no `by.ancestry` or no `by.confirmation` of tty_code or tty_code_relaxed, so molly-gate as released did not write it.",
+      "description": "audit's findings for this record. not_attested: the record has no `by.ancestry` or no `by.confirmation` of tty_code or tty_code_relaxed, so molly-gate as released did not write it. witness_mismatch (1.1, only with --witness): the system log has no witness for the record, names another line, or logged it too long before or after its `at`.",
       "type": "array",
-      "items": { "enum": ["not_attested"] }
+      "items": { "enum": ["not_attested", "witness_mismatch"] }
     },
     "kind": {
       "enum": ["test_lock", "approval", "choice", "project_decision", "tier_pin", "mapping_confirmation"]
@@ -42,7 +42,21 @@
             }
           }
         },
-        "choices": { "type": "array", "items": { "type": "object" } }
+        "choices": { "type": "array", "items": { "type": "object" } },
+        "witness": { "$ref": "#/$defs/witness" }
+      }
+    },
+    "witness": {
+      "description": "1.1, only with --witness: audit's witness findings, one per record the witness does not confirm, or one witness_unreadable.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding"],
+        "properties": {
+          "decision_id": { "type": "string", "minLength": 1 },
+          "finding": { "enum": ["no_witness", "witness_names_another_line", "backdated", "postdated", "witness_unreadable"] },
+          "at": { "type": "string" }
+        }
       }
     },
     "one": {
@@ -67,7 +81,8 @@
             "flags": { "$ref": "#/$defs/flags" }
           }
         },
-        "test_lock": { "description": "For a test_lock record: the handoff's test_lock shape (handoff.schema.json).", "type": "object" }
+        "test_lock": { "description": "For a test_lock record: the handoff's test_lock shape (handoff.schema.json).", "type": "object" },
+        "witness": { "$ref": "#/$defs/witness" }
       }
     },
     "tampered": {

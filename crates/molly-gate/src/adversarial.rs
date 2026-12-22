@@ -1156,6 +1156,75 @@ fn show_flags_what_audit_flags() {
     }
 }
 
+/// The reviewer's finding: `show` said ok for a record `audit --witness` flags.
+#[test]
+fn show_with_the_witness_flags_what_audit_witness_flags() {
+    let fixture = fixture("showwitness");
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let attested = json!({"name": "Mary", "user": "mme", "tty": "/dev/ttys001",
+        "ancestry": ["zsh"], "confirmation": "tty_code"});
+    let body = json!({"task_id": "MOB-412-weight-log", "run_id": "run-1"});
+    forge_chain(&fixture, &[(1_797_885_954_989, "approval", attested, body)]);
+    let gate = fixture.home.dir().to_string_lossy().into_owned();
+    let args = |extra: &[&str]| {
+        let mut args = vec!["--gate-home".to_owned(), gate.clone()];
+        args.extend(extra.iter().map(|arg| (*arg).to_owned()));
+        crate::cli::parse(&args).unwrap()
+    };
+    let rewritten = |log: &crate::log::Log| {
+        vec![
+            json!({"decision_id": log.records[0].id, "finding": "witness_names_another_line",
+            "at": log.records[0].at}),
+        ]
+    };
+    let unread = |_: &crate::log::Log| vec![json!({"finding": "witness_unreadable"})];
+    let clean = |_: &crate::log::Log| Vec::new();
+
+    // Without --witness the witness is not read, as before.
+    let outcome = crate::cli::show(&args(&[]), rewritten).unwrap();
+    assert_eq!(outcome.code, 0);
+    let outcome = crate::cli::show(&args(&["--witness"]), clean).unwrap();
+    assert_eq!(outcome.code, 0);
+    assert_eq!(outcome.stdout.unwrap()["witness"], json!([]));
+
+    let outcome = crate::cli::show(&args(&["--witness"]), rewritten).unwrap();
+    assert_eq!(outcome.code, 7);
+    let document = outcome.stdout.unwrap();
+    assert_eq!(document["status"], "flagged", "{document}");
+    assert_eq!(
+        document["decisions"][0]["flags"],
+        json!(["witness_mismatch"])
+    );
+    let id = document["decisions"][0]["id"].as_str().unwrap().to_owned();
+    let one = crate::cli::show(&args(&["--id", &id, "--witness"]), rewritten).unwrap();
+    assert_eq!(one.code, 7);
+    let one = one.stdout.unwrap();
+    assert_eq!(one["decision"]["flags"], json!(["witness_mismatch"]));
+
+    let outcome = crate::cli::show(&args(&["--witness"]), unread).unwrap();
+    assert_eq!(outcome.code, 7);
+    let unread_document = outcome.stdout.unwrap();
+    assert_eq!(unread_document["status"], "flagged");
+
+    let schema: Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../contracts/wave0/schemas/gate-show.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for document in [document, one, unread_document] {
+        let errors: Vec<String> = validator
+            .iter_errors(&document)
+            .map(|error| format!("{error} at {}", error.instance_path()))
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}\n{document}");
+    }
+}
+
 #[test]
 fn an_approval_records_what_landing_needs() {
     let fixture = fixture("landingfiles");

@@ -14,7 +14,7 @@
 //! molly-gate approve-and-land --task <task.json> --run-id <id> --message <text>
 //!                             --author-name <name> --author-email <email> [--by <name>]
 //! molly-gate audit [--gate-home <dir>] [--witness]
-//! molly-gate show [--gate-home <dir>] [--id <decision_id>]
+//! molly-gate show [--gate-home <dir>] [--id <decision_id>] [--witness] [--witness]
 //! ```
 //!
 //! Exit codes: 0 done; 1 the command refused or failed (JSON `{status: "error", code,
@@ -88,14 +88,14 @@ molly-gate show [--gate-home <dir>] [--id <decision_id>]
 ";
 
 /// Options before `--`, and the words after it.
-struct Args {
+pub(crate) struct Args {
     options: Vec<(String, Option<String>)>,
     rest: Vec<String>,
 }
 
 const FLAGS: &[&str] = &["--approval", "--witness", "--without-pass"];
 
-fn parse(words: &[String]) -> Result<Args, String> {
+pub(crate) fn parse(words: &[String]) -> Result<Args, String> {
     let mut options = Vec::new();
     let mut index = 0;
     while index < words.len() {
@@ -211,7 +211,7 @@ pub fn run(words: &[String]) -> Outcome {
         "check" => check(&args),
         "approve-and-land" => approve_and_land(&args),
         "audit" => audit(&args),
-        "show" => show(&args),
+        "show" => show(&args, crate::witness::check),
         _ => Err(usage(&format!("Unknown command {command}."))),
     };
     result.unwrap_or_else(|outcome| outcome)
@@ -594,14 +594,51 @@ fn audit(args: &Args) -> Result<Outcome, Outcome> {
     })
 }
 
-fn show(args: &Args) -> Result<Outcome, Outcome> {
-    args.only(&["--gate-home", "--id"]).map_err(bad)?;
+/// `molly-gate show`. With `--witness`, `witness` compares the log with the system log, as
+/// `audit --witness` does, and each record it names gets the flag `witness_mismatch`; a finding
+/// that names no record (`witness_unreadable`) flags the whole document. Without `--witness`
+/// the witness is not read: a reader that needs it runs `audit --witness`.
+pub(crate) fn show(
+    args: &Args,
+    witness: impl Fn(&crate::log::Log) -> Vec<Value>,
+) -> Result<Outcome, Outcome> {
+    args.only(&["--gate-home", "--id", "--witness"])
+        .map_err(bad)?;
     let home = read_only_home(args)?;
     let log = read(&home).map_err(|failure| Outcome {
         code: EXIT_TAMPERED,
         stdout: Some(json!({"status": "tampered", "message": failure.to_string()})),
         stderr: format!("{failure}\n"),
     })?;
+    let witnessed: Option<Vec<Value>> = args.flag("--witness").then(|| witness(&log));
+    let unreadable = witnessed.as_ref().is_some_and(|found| {
+        found
+            .iter()
+            .any(|finding| finding.get("decision_id").is_none())
+    });
+    let findings = |record: &crate::log::Record| {
+        let mut flags = findings(record);
+        if witnessed.as_ref().is_some_and(|found| {
+            found
+                .iter()
+                .any(|finding| finding["decision_id"] == json!(record.id))
+        }) {
+            flags.push("witness_mismatch");
+        }
+        flags
+    };
+    let with_witness = |mut document: Value, flagged: &mut Vec<&'static str>| {
+        if let Some(found) = &witnessed {
+            document["witness"] = json!(found);
+            if unreadable {
+                flagged.push("witness_mismatch");
+            }
+        }
+        if !flagged.is_empty() {
+            document["status"] = json!("flagged");
+        }
+        document
+    };
     // One verified record, for a reader (Merry) that should not parse the log itself.
     if let Some(id) = args.one("--id") {
         let Some(record) = log.find(id) else {
@@ -624,6 +661,8 @@ fn show(args: &Args) -> Result<Outcome, Outcome> {
         if record.kind == "test_lock" {
             document["test_lock"] = crate::commands::lock_output(record);
         }
+        let mut flags = flags;
+        let document = with_witness(document, &mut flags);
         return Ok(flagged_or_ok(document, &flags));
     }
     // The same findings as audit, on each record listed: a reader that runs only show is told.
@@ -646,6 +685,7 @@ fn show(args: &Args) -> Result<Outcome, Outcome> {
         "decisions": decisions,
         "choices": crate::choice::latest(&log).into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
     });
+    let document = with_witness(document, &mut flagged);
     Ok(flagged_or_ok(document, &flagged))
 }
 
@@ -661,6 +701,9 @@ fn flagged_or_ok(document: Value, flags: &[&str]) -> Outcome {
     Outcome {
         code: EXIT_TAMPERED,
         stdout: Some(document),
-        stderr: "A decision shown is flagged (not_attested): it was not written by a person through molly-gate. Run molly-gate audit.\n".to_owned(),
+        stderr: format!(
+            "A decision shown is flagged ({}). Run molly-gate audit --witness.\n",
+            flags.join(", ")
+        ),
     }
 }

@@ -192,6 +192,15 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
 
+### Revision 9: independent re-review of revision 8 (2026-12-22)
+
+Built on revision 8. Every earlier fixture is unchanged and still valid.
+
+Changed files: `schemas/gate-show.schema.json`, new `fixtures/gate-show/witness.json`, new `invalid/gate-show/unknown-witness-finding.json`, `README.md`.
+
+**gate-show 1.1**
+- `molly-gate show --witness` compares the log with its witness in the system log, as `audit --witness` does. A record the witness does not confirm is flagged `witness_mismatch`, a witness that cannot be read flags the document, the findings are listed in `witness`, and show exits 7. Without `--witness`, show does not read the witness and its `ok` says nothing about it: a consumer that needs the witness runs `audit --witness` or `show --witness`.
+
 ### Revision 8: Merry's real-binary smoke test (2026-12-22)
 
 Built on revision 7. Every earlier fixture is unchanged and still valid.
