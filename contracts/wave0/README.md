@@ -192,6 +192,15 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
 
+### Revision 8: Merry's real-binary smoke test (2026-12-22)
+
+Built on revision 7. Every earlier fixture is unchanged and still valid.
+
+Changed files: new `schemas/gate-show.schema.json` with `fixtures/gate-show/` and `invalid/gate-show/`, `README.md`.
+
+**gate-show 1.0 (new)**
+- `molly-gate show` runs the same per-record checks as `molly-gate audit`. Each record carries `flags` (`not_attested` when it has no `by.ancestry` or no tty confirmation); the document says `status: flagged` and show exits 7 when any record shown is flagged, as audit does. A reader that runs only `show` is no longer told `ok` about a log audit flags.
+
 ### Revision 7: Molly second cold review (2026-12-22)
 
 Built on revision 6. Every earlier fixture is unchanged and still valid.

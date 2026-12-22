@@ -518,6 +518,22 @@ fn read_only_home(args: &Args) -> Result<GateHome, Outcome> {
     }
 }
 
+/// What `audit` finds wrong with one record that the chain itself does not show: a person
+/// command always records an ancestry and a terminal code, so a record without them was not
+/// written by molly-gate as released. `show` reports the same findings.
+fn findings(record: &crate::log::Record) -> Vec<&'static str> {
+    let unattested = record.by["ancestry"].as_array().is_none_or(Vec::is_empty)
+        || !matches!(
+            record.by["confirmation"].as_str(),
+            Some("tty_code" | "tty_code_relaxed")
+        );
+    if unattested {
+        vec!["not_attested"]
+    } else {
+        Vec::new()
+    }
+}
+
 fn audit(args: &Args) -> Result<Outcome, Outcome> {
     args.only(&["--gate-home", "--witness"]).map_err(bad)?;
     let home = read_only_home(args)?;
@@ -538,19 +554,14 @@ fn audit(args: &Args) -> Result<Outcome, Outcome> {
         "head": log.head.as_ref().map(|(seq, sha)| json!({"seq": seq, "sha256": sha})),
     });
     let mut code = 0;
-    // A person command always records an ancestry and a terminal code. A record without them
-    // was not written by molly-gate as released.
     let flags: Vec<Value> = log
         .records
         .iter()
-        .filter(|record| {
-            record.by["ancestry"].as_array().is_none_or(Vec::is_empty)
-                || !matches!(
-                    record.by["confirmation"].as_str(),
-                    Some("tty_code" | "tty_code_relaxed")
-                )
+        .flat_map(|record| {
+            findings(record)
+                .into_iter()
+                .map(|finding| json!({"decision_id": record.id, "finding": finding}))
         })
-        .map(|record| json!({"decision_id": record.id, "finding": "not_attested"}))
         .collect();
     if !flags.is_empty() {
         code = EXIT_TAMPERED;
@@ -596,33 +607,56 @@ fn show(args: &Args) -> Result<Outcome, Outcome> {
                 stderr: format!("No decision {id} in the verified log.\n"),
             });
         };
+        let flags = findings(record);
         let mut document = json!({
-            "status": "ok",
+            "status": if flags.is_empty() { "ok" } else { "flagged" },
             "decision": {
                 "id": record.id, "seq": record.seq, "kind": record.kind, "at": record.at,
                 "by": record.by, "body": record.body, "sha256": record.sha256,
                 "relaxed_person_check": record.by["confirmation"] == json!("tty_code_relaxed"),
+                "flags": flags,
             },
         });
         if record.kind == "test_lock" {
             document["test_lock"] = crate::commands::lock_output(record);
         }
-        return Ok(Outcome {
+        return Ok(flagged_or_ok(document, &flags));
+    }
+    // The same findings as audit, on each record listed: a reader that runs only show is told.
+    let mut flagged: Vec<&'static str> = Vec::new();
+    let decisions: Vec<Value> = log
+        .records
+        .iter()
+        .map(|record| {
+            let flags = findings(record);
+            flagged.extend(&flags);
+            json!({
+                "id": record.id, "kind": record.kind, "at": record.at,
+                "by": record.by["name"], "confirmation": record.by["confirmation"],
+                "body": record.body, "flags": flags,
+            })
+        })
+        .collect();
+    let document = json!({
+        "status": if flagged.is_empty() { "ok" } else { "flagged" },
+        "decisions": decisions,
+        "choices": crate::choice::latest(&log).into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
+    });
+    Ok(flagged_or_ok(document, &flagged))
+}
+
+/// Exit 7 with the document when any record shown is flagged, as `audit` exits; 0 otherwise.
+fn flagged_or_ok(document: Value, flags: &[&str]) -> Outcome {
+    if flags.is_empty() {
+        return Outcome {
             code: 0,
             stdout: Some(document),
             stderr: String::new(),
-        });
+        };
     }
-    Ok(Outcome {
-        code: 0,
-        stdout: Some(json!({
-            "decisions": log.records.iter().map(|record| json!({
-                "id": record.id, "kind": record.kind, "at": record.at,
-                "by": record.by["name"], "confirmation": record.by["confirmation"],
-                "body": record.body,
-            })).collect::<Vec<_>>(),
-            "choices": crate::choice::latest(&log).into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
-        })),
-        stderr: String::new(),
-    })
+    Outcome {
+        code: EXIT_TAMPERED,
+        stdout: Some(document),
+        stderr: "A decision shown is flagged (not_attested): it was not written by a person through molly-gate. Run molly-gate audit.\n".to_owned(),
+    }
 }

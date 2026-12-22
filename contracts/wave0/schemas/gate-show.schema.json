@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/gate-show.schema.json",
+  "title": "molly-gate show stdout",
+  "x-revision": "1.0",
+  "description": "New in contracts revision 8. What `molly-gate show [--gate-home <dir>] [--id <decision>]` prints. show runs the same per-record checks as `molly-gate audit`: a record it flags carries its findings in `flags`, the document's status is `flagged`, and show exits 7, as audit does. Exit 0 with status ok means no record shown is flagged. A log that fails the chain checks prints `tampered` with exit 7; an unknown --id prints `not_found` with exit 1.",
+  "oneOf": [
+    { "$ref": "#/$defs/list" },
+    { "$ref": "#/$defs/one" },
+    { "$ref": "#/$defs/tampered" },
+    { "$ref": "#/$defs/not_found" }
+  ],
+  "$defs": {
+    "flags": {
+      "description": "audit's findings for this record. not_attested: the record has no `by.ancestry` or no `by.confirmation` of tty_code or tty_code_relaxed, so molly-gate as released did not write it.",
+      "type": "array",
+      "items": { "enum": ["not_attested"] }
+    },
+    "kind": {
+      "enum": ["test_lock", "approval", "choice", "project_decision", "tier_pin", "mapping_confirmation"]
+    },
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "decisions", "choices"],
+      "properties": {
+        "status": { "enum": ["ok", "flagged"] },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "at", "by", "confirmation", "body", "flags"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "$ref": "#/$defs/kind" },
+              "at": { "type": "string", "minLength": 1 },
+              "by": { "type": ["string", "null"] },
+              "confirmation": { "type": ["string", "null"] },
+              "body": { "type": "object" },
+              "flags": { "$ref": "#/$defs/flags" }
+            }
+          }
+        },
+        "choices": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "one": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "decision"],
+      "properties": {
+        "status": { "enum": ["ok", "flagged"] },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "seq", "kind", "at", "by", "body", "sha256", "relaxed_person_check", "flags"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "seq": { "type": "integer", "minimum": 1 },
+            "kind": { "$ref": "#/$defs/kind" },
+            "at": { "type": "string", "minLength": 1 },
+            "by": { "type": "object" },
+            "body": { "type": "object" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "relaxed_person_check": { "type": "boolean" },
+            "flags": { "$ref": "#/$defs/flags" }
+          }
+        },
+        "test_lock": { "description": "For a test_lock record: the handoff's test_lock shape (handoff.schema.json).", "type": "object" }
+      }
+    },
+    "tampered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "message"],
+      "properties": {
+        "status": { "const": "tampered" },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
+    "not_found": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "decision_id"],
+      "properties": {
+        "status": { "const": "not_found" },
+        "decision_id": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

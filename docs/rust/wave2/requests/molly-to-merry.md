@@ -68,3 +68,7 @@ Molly still refuses a route to tier zero with `tier_zero_not_wired`. No contract
 * A hand-off with `mapping.confirmed_by: "person"` needs a `mapping_confirmation` record (`molly-gate confirm-mapping --task <task.json>`) by that person for these native files.
 * The hash-chained decisions log has two new kinds, `tier_pin` and `mapping_confirmation`. A reader that refuses unknown kinds must accept them.
 * Contracts revisions 6 and 7 (`contracts/wave0/README.md`): routing rule 4 names `tier_pin` records, and run-result 1.3 adds `warnings` with `state_folder_unidentified` (a folder Merry can show and clear with `molly-core state quarantine`). The 1.2 stop reason of that name is never written.
+
+## After Merry's real-binary smoke test (cad2378d)
+
+* `molly-gate show` now runs audit's per-record checks (`contracts/wave0/schemas/gate-show.schema.json`, revision 8). Exit 7 with `status: flagged` when any record shown is `not_attested`; each record has `flags`. Merry may keep running `audit` first; a `show` that exits 7 must be read as flagged, never as a list to trust.

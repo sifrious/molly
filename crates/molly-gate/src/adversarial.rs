@@ -1068,15 +1068,92 @@ fn show_prints_one_verified_record_by_id() {
             id.to_owned(),
         ])
     };
+    // A lock recorded by a test person carries no terminal code, so show flags it as audit does.
     let outcome = run(&lock.id);
-    assert_eq!(outcome.code, 0);
+    assert_eq!(outcome.code, 7);
     let document = outcome.stdout.unwrap();
-    assert_eq!(document["status"], "ok");
+    assert_eq!(document["status"], "flagged");
+    assert_eq!(document["decision"]["flags"], json!(["not_attested"]));
     assert_eq!(document["decision"]["id"], json!(lock.id));
     assert_eq!(document["test_lock"], lock_output(&lock));
     let missing = run("dec-999999-test_lock");
     assert_eq!(missing.code, 1);
     assert_eq!(missing.stdout.unwrap()["status"], "not_found");
+}
+
+/// The reviewer's finding: `show` listed a record that `audit` flags, with exit 0.
+#[test]
+fn show_flags_what_audit_flags() {
+    let fixture = fixture("showflags");
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let attested = json!({"name": "Mary", "user": "mme", "tty": "/dev/ttys001",
+        "ancestry": ["zsh"], "confirmation": "tty_code"});
+    let bare = json!({"name": "Mary", "user": "mme", "tty": "/dev/ttys001"});
+    let body = json!({"task_id": "MOB-412-weight-log", "run_id": "run-1"});
+    let gate = fixture.home.dir().to_string_lossy().into_owned();
+    let show = |extra: &[&str]| {
+        let mut args = vec!["show".to_owned(), "--gate-home".to_owned(), gate.clone()];
+        args.extend(extra.iter().map(|arg| (*arg).to_owned()));
+        crate::cli::run(&args)
+    };
+
+    forge_chain(
+        &fixture,
+        &[(
+            1_797_885_954_989,
+            "approval",
+            attested.clone(),
+            body.clone(),
+        )],
+    );
+    let outcome = show(&[]);
+    assert_eq!(outcome.code, 0);
+    let document = outcome.stdout.unwrap();
+    assert_eq!(document["status"], "ok");
+    assert_eq!(document["decisions"][0]["flags"], json!([]));
+
+    forge_chain(
+        &fixture,
+        &[
+            (1_797_885_954_989, "approval", attested, body.clone()),
+            (1_797_885_954_990, "approval", bare, body),
+        ],
+    );
+    let outcome = show(&[]);
+    assert_eq!(outcome.code, 7);
+    let document = outcome.stdout.unwrap();
+    assert_eq!(document["status"], "flagged", "{document}");
+    assert_eq!(document["decisions"][0]["flags"], json!([]));
+    assert_eq!(document["decisions"][1]["flags"], json!(["not_attested"]));
+    let second = document["decisions"][1]["id"].as_str().unwrap().to_owned();
+    let one = show(&["--id", &second]);
+    assert_eq!(one.code, 7);
+    assert_eq!(one.stdout.unwrap()["status"], "flagged");
+    let audit = crate::cli::run(&["audit".to_owned(), "--gate-home".to_owned(), gate.clone()]);
+    assert_eq!(audit.code, 7);
+
+    // Every form validates against contracts/wave0/schemas/gate-show.schema.json.
+    let schema: Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../contracts/wave0/schemas/gate-show.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for document in [
+        show(&[]).stdout.unwrap(),
+        show(&["--id", &second]).stdout.unwrap(),
+        show(&["--id", "dec-999999-approval"]).stdout.unwrap(),
+    ] {
+        let errors: Vec<String> = validator
+            .iter_errors(&document)
+            .map(|error| format!("{error} at {}", error.instance_path()))
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}\n{document}");
+    }
 }
 
 #[test]
