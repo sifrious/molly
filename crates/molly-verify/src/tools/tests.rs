@@ -89,9 +89,15 @@ fn every_entry_that_could_open_too_much_is_refused() {
     ];
     let home = temp.dir("home", 0o755);
     let in_home = temp.dir("home/tools/bin", 0o755);
+    let tool = in_home.join("tool");
+    std::fs::write(&tool, "#!/bin/sh\n").expect("write");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("mode");
     assert_eq!(
         checked(&settings(&[&in_home]), &[], Some(&home), me(&temp)),
-        Ok(only(&[&in_home]))
+        Ok(Tools {
+            path: vec![in_home.clone()],
+            reads: vec![tool]
+        })
     );
     assert!(
         checked(&settings(&[&temp.0]), &[], Some(&home), me(&temp))
@@ -176,6 +182,32 @@ fn the_home_folders_children_its_keys_and_its_library_are_refused() {
             .expect_err("no program")
             .contains("holds no program")
     );
+}
+
+/// The reviewer's probe: `~/.config/gh`, `~/.claude/projects` and `~/mme/Journal` were opened
+/// whole. Under the home folder only the programs directly in a folder are opened.
+#[test]
+fn a_folder_under_the_home_folder_opens_only_its_programs() {
+    let temp = Temp::new("home-programs");
+    let home = temp.dir("home", 0o750);
+    for name in [
+        "home/.config/gh",
+        "home/.claude/projects",
+        "home/mme/Journal",
+    ] {
+        let dir = temp.dir(name, 0o700);
+        std::fs::write(dir.join("hosts.yml"), "token: secret\n").expect("write");
+        temp.dir(&format!("{name}/sub"), 0o700);
+        let error = checked(&settings(&[&dir]), &[], Some(&home), me(&temp)).expect_err(name);
+        assert!(error.contains("holds no program"), "{name}: {error}");
+
+        let program = dir.join("tool");
+        std::fs::write(&program, "#!/bin/sh\n").expect("write");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("mode");
+        let tools = checked(&settings(&[&dir]), &[], Some(&home), me(&temp)).expect(name);
+        assert_eq!(tools.reads, vec![program], "{name}");
+        assert_eq!(tools.path, vec![dir.clone()], "{name}");
+    }
 }
 
 #[test]

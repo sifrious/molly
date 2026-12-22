@@ -24,8 +24,8 @@ pub struct ToolSettings {
 }
 
 /// The tool directories that passed: `path` goes first on the commands' `PATH`, `reads` is what
-/// the sandbox lets them read and execute. For a directory under `~/Library` `reads` names only
-/// its programs, so the other files there stay denied.
+/// the sandbox lets them read and execute. For a directory under the home folder `reads` names
+/// only its programs, so the other files and folders there stay denied.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tools {
     pub path: Vec<PathBuf>,
@@ -55,10 +55,12 @@ fn refuse(entry: &str, why: &str) -> String {
 ///   [`ToolSettings::fenced`]);
 /// * does not hold the home directory, is not a direct child of it (`~/tools`, `~/Library`,
 ///   `~/.ssh` would open every project, key or keychain in it), and is not under `~/.ssh`;
-/// * under `~/Library`, is a directory named `bin` with at least one program in it. Only its
-///   programs are opened: regular files with an execute bit, and links in it to such a file in
-///   the same directory. Laravel Herd's `bin` also holds nginx's log and pid files and temp
-///   folders, which stay denied.
+/// * under the home folder, holds at least one program, and only its programs are opened:
+///   regular files with an execute bit directly in it, and links in it to such a file in the
+///   same directory. No other file and no folder in it is opened, so `~/.config/gh` or a
+///   notes folder named here opens nothing but programs. Laravel Herd's `bin` also holds
+///   nginx's log and pid files and temp folders, which stay denied. Under `~/Library` the
+///   folder must also be named `bin`.
 ///
 /// # Errors
 ///
@@ -136,8 +138,16 @@ pub fn checked(
             if real.starts_with(home.join(".ssh")) {
                 return Err(refuse(entry, "under ~/.ssh"));
             }
-            if real.starts_with(home.join("Library")) {
-                reads = library_programs(&real).map_err(|why| refuse(entry, &why))?;
+            if real.starts_with(home.join("Library"))
+                && real.file_name().is_none_or(|name| name != "bin")
+            {
+                return Err(refuse(
+                    entry,
+                    "under ~/Library and not a directory named bin",
+                ));
+            }
+            if real.starts_with(home) {
+                reads = programs_in(&real).map_err(|why| refuse(entry, &why))?;
             }
         }
         if !tools.path.contains(&real) {
@@ -152,11 +162,9 @@ pub fn checked(
     Ok(tools)
 }
 
-/// The programs of a `bin` directory under `~/Library`, and the files its links point to.
-fn library_programs(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    if dir.file_name().is_none_or(|name| name != "bin") {
-        return Err("under ~/Library and not a directory named bin".to_owned());
-    }
+/// The programs directly in a directory under the home folder, and the files its links point
+/// to in the same directory.
+fn programs_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let is_program = |metadata: &std::fs::Metadata| {
         metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
     };
@@ -184,7 +192,7 @@ fn library_programs(dir: &Path) -> Result<Vec<PathBuf>, String> {
     programs.sort();
     programs.dedup();
     if programs.is_empty() {
-        return Err("under ~/Library and holds no program".to_owned());
+        return Err("under the home folder and holds no program".to_owned());
     }
     Ok(programs)
 }
