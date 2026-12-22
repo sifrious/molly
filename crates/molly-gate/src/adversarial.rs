@@ -1664,7 +1664,89 @@ fn a_revision_that_adds_test_configuration_is_refused() {
         refusal.message
     );
     assert!(
-        refusal.message.contains("phpunit.dist.xml, composer.json"),
+        refusal.message.contains("composer.json, phpunit.dist.xml"),
+        "{}",
+        refusal.message
+    );
+}
+
+/// The reviewer's list: toolchain files, `.cargo/config` and a member's or package's files
+/// change how the locked test runs. The work tree and the revision are both compared, and a
+/// lock made before this list is refused with a reason.
+#[test]
+fn every_file_the_verifier_protects_is_part_of_the_lock() {
+    for (index, extra) in [
+        "rust-toolchain.toml",
+        ".cargo/config",
+        "crates/a/build.rs",
+        "packages/p/phpunit.xml",
+        "packages/p/tests/Pest.php",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let fixture = fixture(&format!("bootstrap-depth-{index}"));
+        fixture.lock();
+        assert!(check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).is_ok());
+        let file = fixture.repo.join(extra);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "x\n").unwrap();
+        let refusal =
+            check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+        assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH", "{extra}");
+        assert!(refusal.message.contains(extra), "{}", refusal.message);
+    }
+
+    // At the revision: a commit that adds a package's phpunit.xml.
+    let fixture = fixture("bootstrap-depth-revision");
+    let first = commit_all_first(&fixture.repo);
+    let set_revision = |revision: &str| {
+        let mut task: Value =
+            serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+        task["revision"] = json!(revision);
+        std::fs::write(&fixture.task_file, task.to_string()).unwrap();
+    };
+    set_revision(&first);
+    fixture.lock();
+    let nested = fixture.repo.join("packages/p/phpunit.xml");
+    std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
+    std::fs::write(&nested, "<phpunit/>\n").unwrap();
+    git(&fixture.repo, &["add", "-A"]);
+    let tree = git(&fixture.repo, &["write-tree"]);
+    let second = git(
+        &fixture.repo,
+        &["commit-tree", &tree, "-p", &first, "-m", "two"],
+    );
+    git(&fixture.repo, &["read-tree", &first]);
+    std::fs::remove_file(&nested).unwrap();
+    set_revision(&second);
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(
+        refusal.code, "APPROVAL_DIGEST_MISMATCH",
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("packages/p/phpunit.xml"),
+        "{}",
+        refusal.message
+    );
+
+    // A lock from before the list: its body has no bootstrap_version.
+    let old = self::fixture("bootstrap-old-lock");
+    let mut prepared = prepare_lock(&old.home, &old.request("fail")).unwrap();
+    prepared.bodies[0]
+        .as_object_mut()
+        .unwrap()
+        .remove("bootstrap_version");
+    record(&old.home, &Person::for_tests("Mary"), prepared).unwrap();
+    let refusal = check_before_run_in(&old.home, &old.task(), &old.task_file).unwrap_err();
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    assert!(
+        refusal
+            .message
+            .contains("before the current list of bootstrap files"),
         "{}",
         refusal.message
     );

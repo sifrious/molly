@@ -153,39 +153,123 @@ pub fn task_files(
     Ok((hashes, digest))
 }
 
-/// Files outside the test that decide how it runs: Pest's bootstrap, PHPUnit's configuration
-/// under each name PHPUnit reads, Composer's autoload (`autoload-dev` can load any file before a
-/// test), the base test case, and Cargo's manifest, lock, settings and build script. A lock
-/// records each, `null` for one that is not there, so a run cannot change how the locked test
-/// behaves without touching the test itself: a file that appears, changes or goes away after
-/// the lock is refused, and one absent at both times is fine.
-pub const TEST_BOOTSTRAP: &[&str] = &[
-    "tests/Pest.php",
-    "tests/TestCase.php",
-    "phpunit.xml",
-    "phpunit.xml.dist",
-    "phpunit.dist.xml",
-    "composer.json",
-    "composer.lock",
-    "Cargo.toml",
-    "Cargo.lock",
-    ".cargo/config.toml",
-    "build.rs",
-];
+/// The version of the bootstrap rule a lock records as `bootstrap_version`. A lock without it
+/// recorded an older, shorter list and must be made again.
+pub const BOOTSTRAP_VERSION: u64 = 2;
 
-/// The sha256 of each [`TEST_BOOTSTRAP`] file, `null` for a file that does not exist.
+/// Folders the bootstrap does not walk into: git's own data, and what tools install or build
+/// (`vendor` follows `composer.lock`, `target` and `node_modules` are build output).
+const NOT_WALKED: &[&str] = &[".git", "vendor", "node_modules", "target"];
+
+/// A file outside the test that decides how it runs: exactly the files the verifier refuses a
+/// candidate to change ([`molly_verify::is_build_control`]), at any depth, outside
+/// [`NOT_WALKED`]. That covers Pest's bootstrap, PHPUnit's configuration under each name,
+/// Composer's manifest and lock, Cargo's manifests, locks, settings, toolchain files and build
+/// scripts, in the root and in every member or package folder.
+#[must_use]
+pub fn is_bootstrap(path: &str) -> bool {
+    !path.split('/').any(|part| NOT_WALKED.contains(&part))
+        && (molly_verify::is_build_control(path)
+            || path == "tests/TestCase.php"
+            || path.ends_with("/tests/TestCase.php"))
+}
+
+/// The sha256 of every [`is_bootstrap`] file of the work tree, by path. A lock records this
+/// map, and a run is refused when a file of it appears, changes or goes away.
 pub fn bootstrap_hashes(repo: &Path) -> Result<serde_json::Value, FileError> {
+    let top = std::fs::canonicalize(repo)
+        .map_err(|error| FileError::Unreadable(repo.display().to_string(), error.to_string()))?;
+    let mut found = Vec::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        let dir = if folder.is_empty() {
+            top.clone()
+        } else {
+            top.join(&folder)
+        };
+        let listing = std::fs::read_dir(&dir)
+            .map_err(|error| FileError::Unreadable(folder.clone(), error.to_string()))?;
+        for entry in listing {
+            let entry =
+                entry.map_err(|error| FileError::Unreadable(folder.clone(), error.to_string()))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = if folder.is_empty() {
+                name.clone()
+            } else {
+                format!("{folder}/{name}")
+            };
+            let kind = entry
+                .file_type()
+                .map_err(|error| FileError::Unreadable(path.clone(), error.to_string()))?;
+            if kind.is_dir() {
+                if !NOT_WALKED.contains(&name.as_str()) {
+                    folders.push(path);
+                }
+            } else if is_bootstrap(&path) {
+                found.push(path);
+            }
+        }
+    }
     let mut hashes = serde_json::Map::new();
-    for path in TEST_BOOTSTRAP {
-        let hash = file_sha256(repo, path)?;
-        hashes.insert((*path).to_owned(), serde_json::json!(hash));
+    found.sort();
+    for path in found {
+        let hash = file_sha256(repo, &path)?;
+        hashes.insert(path, serde_json::json!(hash));
     }
     Ok(serde_json::Value::Object(hashes))
+}
+
+/// The paths whose hash differs between two bootstrap maps, a path in one and not the other
+/// included.
+#[must_use]
+pub fn bootstrap_changes(locked: &serde_json::Value, now: &serde_json::Value) -> Vec<String> {
+    let empty = serde_json::Map::new();
+    let locked = locked.as_object().unwrap_or(&empty);
+    let now = now.as_object().unwrap_or(&empty);
+    let mut paths: Vec<&String> = locked.keys().chain(now.keys()).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .filter(|path| locked.get(*path) != now.get(*path))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reviewer's list: every file the verifier protects is part of the bootstrap, at any
+    /// depth; what tools install or build is not walked.
+    #[test]
+    fn the_bootstrap_is_what_the_verifier_protects() {
+        for path in [
+            "rust-toolchain",
+            "rust-toolchain.toml",
+            ".cargo/config",
+            ".cargo/config.toml",
+            "crates/a/Cargo.toml",
+            "crates/a/build.rs",
+            "packages/p/phpunit.xml",
+            "packages/p/tests/Pest.php",
+            "tests/TestCase.php",
+            "composer.lock",
+        ] {
+            assert!(is_bootstrap(path), "{path}");
+            assert!(
+                molly_verify::is_build_control(path) || path.ends_with("TestCase.php"),
+                "{path}"
+            );
+        }
+        for path in [
+            "src/lib.rs",
+            "vendor/a/b/composer.json",
+            "target/debug/build.rs",
+        ] {
+            assert!(!is_bootstrap(path), "{path}");
+        }
+    }
 
     #[test]
     fn empty_input_hashes_the_empty_string() {

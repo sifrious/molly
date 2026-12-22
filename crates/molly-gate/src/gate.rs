@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::digest::{TEST_BOOTSTRAP, bootstrap_hashes, file_sha256, sha256_hex, task_files};
+use crate::digest::{
+    BOOTSTRAP_VERSION, bootstrap_changes, bootstrap_hashes, file_sha256, is_bootstrap, sha256_hex,
+    task_files,
+};
 use crate::log::{GateHome, Log, LogError, Record, read};
 use crate::red::MISSING_BEHAVIOR;
 
@@ -310,26 +313,28 @@ fn check_locks(
                 });
             }
         }
+        if lock.body["bootstrap_version"] != json!(BOOTSTRAP_VERSION) {
+            return Err(Refusal {
+                code: "APPROVAL_DIGEST_MISMATCH",
+                message: format!(
+                    "APPROVAL_DIGEST_MISMATCH: {} locked {test} before the current list of bootstrap files (every file the verifier protects, at any depth), so it cannot say whether they changed. Lock the test again.",
+                    lock.id
+                ),
+                command: lock_command(task_file, test),
+            });
+        }
         let bootstrap = bootstrap_hashes(&task.repo).map_err(|error| Refusal {
             code: "APPROVAL_DIGEST_MISMATCH",
             message: format!("APPROVAL_DIGEST_MISMATCH: {error}"),
             command: lock_command(task_file, test),
         })?;
-        if lock.body["bootstrap"] != bootstrap {
-            let changed: Vec<&str> = TEST_BOOTSTRAP
-                .iter()
-                .copied()
-                .filter(|path| lock.body["bootstrap"][*path] != bootstrap[*path])
-                .collect();
+        let changed = bootstrap_changes(&lock.body["bootstrap"], &bootstrap);
+        if !changed.is_empty() {
             return Err(Refusal {
                 code: "APPROVAL_DIGEST_MISMATCH",
                 message: format!(
                     "APPROVAL_DIGEST_MISMATCH: {} changed after {test} was locked ({}), so the locked test may no longer run as it did. Lock it again after you read the change.",
-                    if changed.is_empty() {
-                        "The test bootstrap".to_owned()
-                    } else {
-                        changed.join(", ")
-                    },
+                    changed.join(", "),
                     lock.id
                 ),
                 command: lock_command(task_file, test),
@@ -385,12 +390,13 @@ fn check_revision(
             ));
         }
     }
-    let mut changed = Vec::new();
-    for path in TEST_BOOTSTRAP {
-        if lock.body["bootstrap"][*path] != json!(hash(path)?) {
-            changed.push(*path);
-        }
+    let mut at_revision = serde_json::Map::new();
+    let listed = crate::worktree::paths_at(&task.repo, revision)
+        .map_err(|error| refuse("APPROVAL_DIGEST_MISMATCH", error))?;
+    for path in listed.iter().filter(|path| is_bootstrap(path)) {
+        at_revision.insert(path.clone(), json!(hash(path)?));
     }
+    let changed = bootstrap_changes(&lock.body["bootstrap"], &Value::Object(at_revision));
     if !changed.is_empty() {
         return Err(refuse(
             "APPROVAL_DIGEST_MISMATCH",

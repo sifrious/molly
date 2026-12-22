@@ -13,7 +13,10 @@ use molly_redaction::Redactor;
 use serde_json::{Value, json};
 
 use crate::choice::{CHOICES, redacted_note};
-use crate::digest::{bootstrap_hashes, check_repo_path, file_sha256, sha256_hex, task_files};
+use crate::digest::{
+    BOOTSTRAP_VERSION, bootstrap_changes, bootstrap_hashes, check_repo_path, file_sha256,
+    sha256_hex, task_files,
+};
 use crate::gate::{Refusal, TaskFacts, approval_scope, check_before_run_in};
 use crate::junit::{scope, verification};
 use crate::log::{GateHome, LogError, Record, append, read, witness};
@@ -308,10 +311,15 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
     let bootstrap_after = bootstrap_hashes(&task.repo)
         .map_err(|failure| error("TEST_PATH_INVALID", failure.to_string()))?;
     if after.as_deref() != Some(before.as_str()) || bootstrap_after != bootstrap {
+        let mut changed = bootstrap_changes(&bootstrap, &bootstrap_after);
+        if after.as_deref() != Some(before.as_str()) {
+            changed.insert(0, test.to_owned());
+        }
         return Err(error(
             "RED_BASELINE_INVALID",
             format!(
-                "{test} or its bootstrap (tests/Pest.php, phpunit.xml) changed while it ran, so this run is not a baseline of the files you would lock."
+                "{} changed while the test ran, so this run is not a baseline of the files you would lock.",
+                changed.join(", ")
             ),
         ));
     }
@@ -406,6 +414,7 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
         "test_path": test,
         "digest": before,
         "bootstrap": bootstrap,
+        "bootstrap_version": BOOTSTRAP_VERSION,
         "reason": reason,
         "red_baseline": {
             "classification": MISSING_BEHAVIOR,

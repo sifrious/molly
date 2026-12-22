@@ -697,6 +697,30 @@ pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>
     entry_at(repo, revision, path).map(|entry| entry.map(|(_, bytes)| bytes))
 }
 
+/// Every file path in the commit `revision` of `repo` (`git ls-tree -r`), links and
+/// submodules included.
+pub fn paths_at(repo: &Path, revision: &str) -> Result<Vec<String>, String> {
+    let top =
+        std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
+    let dirs = git_dirs(&top)?;
+    let listing = git(
+        &dirs,
+        &top,
+        &[
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--end-of-options",
+            revision,
+        ],
+    )?;
+    Ok(String::from_utf8_lossy(&listing)
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Like [`blob_at`], with the file's mode in the commit: `100644` or `100755`.
 pub fn entry_at(
     repo: &Path,
