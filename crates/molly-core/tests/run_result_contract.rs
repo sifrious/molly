@@ -103,6 +103,9 @@ fn a_handoff_for_another_task_is_refused_with_exit_six() {
     assert_eq!(code, 6, "{document}");
     assert_eq!(document["error"], "gate_refused");
     assert_eq!(document["code"], "TEST_NOT_LOCKED");
+    // The refusal names the gate folder the run reads, the same real path capabilities prints.
+    let gate_home = molly_gate::gate::this_users_gate_home().expect("the account's home");
+    assert_eq!(document["gate_home"], gate_home.to_string_lossy().as_ref());
     assert_run_result(&document);
     assert_eq!(model.hits(), 0);
     assert!(!run.root.join("state").exists());

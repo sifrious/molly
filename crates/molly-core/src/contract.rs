@@ -98,6 +98,10 @@ pub fn capabilities() -> Value {
         "core_version": CORE_VERSION,
         "capabilities": capabilities,
         "message_turn": 0,
+        // The real path of the gate folder `run` reads (`~/.molly/gate` of this account).
+        // Merry compares it with the folder it audits and hands nothing off when they differ.
+        "gate_home": molly_gate::gate::this_users_gate_home()
+            .map(|home| home.to_string_lossy().into_owned()),
         "unsupported": {"message_turn": TURN_UNSUPPORTED},
     })
 }

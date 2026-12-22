@@ -76,6 +76,20 @@ impl GateHome {
         &self.dir
     }
 
+    /// The folder's real path, links resolved, for a caller that must compare it with the
+    /// folder it reads. When the folder does not exist yet, its parent's real path with the
+    /// folder's name; when neither exists, the path as it is.
+    pub fn real_dir(&self) -> PathBuf {
+        if let Ok(real) = std::fs::canonicalize(&self.dir) {
+            return real;
+        }
+        match (self.dir.parent(), self.dir.file_name()) {
+            (Some(parent), Some(name)) => std::fs::canonicalize(parent)
+                .map_or_else(|_| self.dir.clone(), |real| real.join(name)),
+            _ => self.dir.clone(),
+        }
+    }
+
     pub fn log_path(&self) -> PathBuf {
         self.dir.join("decisions.jsonl")
     }

@@ -485,7 +485,13 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
             .map_err(|error| Failure::Read(format!("{}: {error}", path.display())))?;
         if let Err(refusal) = molly_gate::gate::check_handoff(&handoff, &options.task) {
-            return Ok((refusal.to_json().to_string(), 6));
+            // The folder the gate read, so Merry can tell it from the one it audits.
+            let mut document = refusal.to_json();
+            document["gate_home"] = serde_json::json!(
+                molly_gate::gate::this_users_gate_home()
+                    .map(|home| home.to_string_lossy().into_owned())
+            );
+            return Ok((document.to_string(), 6));
         }
     }
     // A run from a hand-off asks the providers the route chooses. A metered one is used only

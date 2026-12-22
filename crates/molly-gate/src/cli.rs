@@ -434,11 +434,15 @@ fn check(args: &Args) -> Result<Outcome, Outcome> {
             stdout: Some(pass.to_json()),
             stderr: String::new(),
         },
-        Err(refusal) => Outcome {
-            code: EXIT_GATE_REFUSED,
-            stderr: format!("{}\n", refusal.message),
-            stdout: Some(refusal.to_json()),
-        },
+        Err(refusal) => {
+            let mut document = refusal.to_json();
+            document["gate_home"] = json!(home.real_dir().to_string_lossy());
+            Outcome {
+                code: EXIT_GATE_REFUSED,
+                stderr: format!("{}\n", refusal.message),
+                stdout: Some(document),
+            }
+        }
     })
 }
 

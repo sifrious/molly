@@ -72,6 +72,14 @@ fn capabilities_match_the_schema_and_name_the_corpus_digest() {
 
     assert_eq!(output.status.code(), Some(0));
     assert!(schema("capabilities.schema.json").is_valid(&document));
+    // The gate folder `run` reads, as a real path, for Merry to compare with the one it audits.
+    let gate_home = molly_gate::gate::this_users_gate_home().expect("the account's home");
+    assert_eq!(document["gate_home"], gate_home.to_string_lossy().as_ref());
+    assert!(
+        gate_home.ends_with(".molly/gate"),
+        "{}",
+        gate_home.display()
+    );
     assert_eq!(document["capabilities"][0]["id"], "clever.line-count");
 
     let corpus = std::fs::read(root().join("resources/parity/line-classifier/expected.json"))
