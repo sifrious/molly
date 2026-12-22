@@ -85,6 +85,17 @@ impl LoopCaps<'static> {
     }
 }
 
+impl LoopCaps<'static> {
+    /// The loop after wave 1 integration: the five original stage types, local Ollama only, no
+    /// routed models and no stage profiles. Multi-file apply, `runtime.max_file_bytes`, budgets,
+    /// `when` and `retry_to` are wired; `route.select`, the Tarpit stages, the Claude providers
+    /// and profiles are not, so a workflow that names one is refused before the run starts.
+    #[must_use]
+    pub fn integrated() -> Self {
+        Self::today()
+    }
+}
+
 /// PHP's `molly.max_file_bytes`: the default size limit of one file in a reply.
 pub const DEFAULT_MAX_FILE_BYTES: usize = 65_536;
 

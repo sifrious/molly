@@ -13,8 +13,9 @@ use crate::pack;
 use crate::packages;
 use crate::plan::{Inputs, Plan};
 use crate::revision;
+use crate::workflow::{LoopCaps, load_workflow_v1};
 use crate::workspace::{Workspace, materialize, test_left_out};
-use crate::{Options, RunError, Task, WorkflowError, io, load_task, load_workflow, retrieve, view};
+use crate::{Options, RunError, Task, WorkflowError, io, load_task, retrieve, view};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
 /// would mean another place there.
@@ -41,7 +42,12 @@ pub(crate) fn absolute(options: &Options) -> Result<Options, RunError> {
 pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
     let (task, task_file) = load_task(&options.task)?;
     let workflow_file = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
-    let workflow = load_workflow(&workflow_file).map_err(RunError::Workflow)?;
+    // workflow.v1 is read only together with the check that refuses what the loop cannot run
+    // yet (R7 decision 12): the refusal comes before any run starts, the "nothing ran" exit 1.
+    let workflow = load_workflow_v1(&workflow_file).map_err(RunError::Workflow)?;
+    workflow
+        .require_supported(&LoopCaps::integrated())
+        .map_err(|refusal| RunError::Workflow(WorkflowError::Policy(refusal)))?;
     if workflow.stage("agent.patch").is_none() {
         return Err(RunError::Workflow(WorkflowError::Policy(
             "no agent.patch stage".to_owned(),

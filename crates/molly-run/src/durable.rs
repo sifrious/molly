@@ -288,6 +288,31 @@ impl Lease {
     ///
     /// Returns [`LeaseError::AlreadyLeased`] while another holder's lease is live.
     pub fn acquire(dir: &Path, run_id: &str, ttl_ms: u64) -> Result<(Self, Previous), LeaseError> {
+        Self::acquire_as(dir, run_id, ttl_ms, false)
+    }
+
+    /// Acquire a task's lease for the run `run_id`, which already holds its own run lease.
+    /// A live lease of another run is refused as in [`Lease::acquire`]; a live lease of this same
+    /// run is taken over, because its holder cannot still be running: the run lease the caller
+    /// holds would have refused the caller. A resumed run then waits for one lease, not two.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LeaseError::AlreadyLeased`] while another run's lease is live.
+    pub fn acquire_for_task(
+        dir: &Path,
+        run_id: &str,
+        ttl_ms: u64,
+    ) -> Result<(Self, Previous), LeaseError> {
+        Self::acquire_as(dir, run_id, ttl_ms, true)
+    }
+
+    fn acquire_as(
+        dir: &Path,
+        run_id: &str,
+        ttl_ms: u64,
+        same_run_takes_over: bool,
+    ) -> Result<(Self, Previous), LeaseError> {
         let path = dir.join("lease.json");
         let token = unpredictable_token();
         let (epoch, previous) = with_lock(dir, || {
@@ -295,7 +320,13 @@ impl Lease {
             let previous = read_lease(&path)?;
 
             if let Some(previous) = &previous {
-                if live(previous, now) {
+                let same_run = same_run_takes_over
+                    && previous["lease_id"]
+                        .as_str()
+                        .and_then(|id| id.strip_prefix("lease:"))
+                        .and_then(|rest| rest.rsplit_once(':'))
+                        .is_some_and(|(id, _)| id == run_id);
+                if live(previous, now) && !same_run {
                     return Err(LeaseError::AlreadyLeased {
                         holder: previous["holder"].clone(),
                         expires_at_ms: previous["renewed_at_ms"].as_u64().unwrap_or(0)

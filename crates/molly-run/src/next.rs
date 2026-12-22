@@ -177,7 +177,8 @@ fn stage_of(workflow: &Workflow, attempt: usize) -> Option<&Stage> {
 /// Does the `when` of the stage hold? No `when` always holds. `verification.failed` holds
 /// once an attempt of this run did not end in a pass: its verification failed, or its reply
 /// had no code to verify. `verification.passed` never holds here, because a pass ends the
-/// run. A condition that is not known does not hold.
+/// run. `none` never holds, and a condition that is not known does not hold. The values are
+/// `workflow::WHEN_VALUES`, the one list the loader and this loop share.
 fn runs(stage: &Stage, past: &Past) -> bool {
     match stage.when.as_deref().map(str::trim) {
         None | Some("always") => true,
@@ -231,16 +232,13 @@ fn warms_up(plan: &Plan, entries: &[Value]) -> bool {
     view::reply(entries, &command).is_none()
 }
 
-/// The `when` values that this loop understands.
-const WHEN_VALUES: [&str; 3] = ["always", "verification.failed", "verification.passed"];
-
 /// The blockers of a workflow whose `when` or `retry_to` this loop cannot follow. They are
 /// found before any request, so a run never spends one to find out.
 fn unfollowable(workflow: &Workflow) -> Vec<String> {
     let mut blockers = Vec::new();
     for stage in &workflow.stages {
         if let Some(when) = stage.when.as_deref() {
-            if !WHEN_VALUES.contains(&when.trim()) {
+            if !crate::workflow::WHEN_VALUES.contains(&when.trim()) {
                 blockers.push(format!("when_unknown: {when}"));
             }
         }
