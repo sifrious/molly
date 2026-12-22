@@ -442,63 +442,190 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
     })
 }
 
-/// Read a verdict for `run_id` and return its sha256. The file must sit in the run's evidence
-/// folder (a folder named after the run, `<evidence>/<run_id>/...`), must not be a symbolic
-/// link, must name this run when it names one, and must say `PASS`.
-fn verdict_sha256(path: &Path, run_id: &str) -> Result<String, CommandError> {
+/// What a run's `verdict.json` says, as an approval reads it, and the `candidate.diff` beside it.
+struct RunVerdict {
+    sha256: String,
+    outcome: String,
+    task: String,
+    diff: Vec<u8>,
+    diff_sha256: String,
+    source_revision: Option<String>,
+}
+
+/// Read a regular file that is no link.
+fn regular_file(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|failure| failure.to_string())?;
+    if !meta.is_file() {
+        return Err("not a regular file".to_owned());
+    }
+    std::fs::read(path).map_err(|failure| failure.to_string())
+}
+
+/// Read the verdict of `run_id`: `verdict.json` directly in the run's evidence folder
+/// (`<evidence>/<run_id>/verdict.json`, as `molly-core run` writes it), no symbolic link, with
+/// `outcome` `PASS`, the `task` it verified, and the `diff_sha256` of the `candidate.diff` that
+/// sits beside it.
+fn read_verdict(path: &Path, run_id: &str) -> Result<RunVerdict, CommandError> {
     let unreadable = |failure: String| {
         error(
             "VERDICT_UNREADABLE",
             format!("{}: {failure}", path.display()),
         )
     };
-    let meta =
-        std::fs::symlink_metadata(path).map_err(|failure| unreadable(failure.to_string()))?;
-    if !meta.is_file() {
-        return Err(unreadable("not a regular file".to_owned()));
-    }
+    let invalid = |text: String| error("VERDICT_INVALID", text);
+    let bytes = regular_file(path).map_err(unreadable)?;
     let real = std::fs::canonicalize(path).map_err(|failure| unreadable(failure.to_string()))?;
-    let in_run_folder = real
-        .parent()
-        .into_iter()
-        .flat_map(Path::ancestors)
-        .any(|folder| folder.file_name().is_some_and(|name| name == run_id));
-    if !in_run_folder {
-        return Err(error(
-            "VERDICT_INVALID",
-            format!(
-                "{} is not in the evidence folder of run {run_id}. Give the verdict.json that run wrote.",
-                path.display()
-            ),
-        ));
+    let folder = real.parent().unwrap_or(Path::new("/"));
+    if real.file_name().is_none_or(|name| name != "verdict.json")
+        || folder.file_name().is_none_or(|name| name != run_id)
+    {
+        return Err(invalid(format!(
+            "{} is not <evidence>/{run_id}/verdict.json. Give the verdict.json that run wrote.",
+            path.display()
+        )));
     }
-    let bytes = std::fs::read(&real).map_err(|failure| unreadable(failure.to_string()))?;
     let document: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| error("VERDICT_INVALID", "The verdict file is not JSON."))?;
+        .map_err(|_| invalid("The verdict file is not JSON.".to_owned()))?;
     if document
         .get("run_id")
         .is_some_and(|named| named != &json!(run_id))
     {
+        return Err(invalid(format!(
+            "The verdict names run {}, not {run_id}.",
+            document["run_id"]
+        )));
+    }
+    let outcome = document["outcome"].as_str().unwrap_or_default().to_owned();
+    if outcome != "PASS" {
         return Err(error(
-            "VERDICT_INVALID",
+            "APPROVAL_NOT_REQUESTED",
             format!(
-                "The verdict names run {}, not {run_id}.",
-                document["run_id"]
+                "Approve a run only after its verdict is PASS; run {run_id} says {}.",
+                if outcome.is_empty() {
+                    "nothing"
+                } else {
+                    &outcome
+                }
             ),
         ));
     }
-    if document["verdict"] != json!("PASS") {
-        return Err(error(
-            "APPROVAL_NOT_REQUESTED",
-            "Approve a run only after its verdict is PASS.",
-        ));
+    let text = |field: &str| {
+        document[field]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| invalid(format!("The verdict names no {field}.")))
+    };
+    let task = text("task")?;
+    let diff_sha256 = text("diff_sha256")?;
+    let diff = regular_file(&folder.join("candidate.diff")).map_err(|failure| {
+        invalid(format!(
+            "The candidate.diff of run {run_id} cannot be read ({failure})."
+        ))
+    })?;
+    if sha256_hex(&diff) != diff_sha256 {
+        return Err(invalid(format!(
+            "The candidate.diff of run {run_id} is not the diff its verdict names."
+        )));
     }
-    Ok(sha256_hex(&bytes))
+    Ok(RunVerdict {
+        sha256: sha256_hex(&bytes),
+        outcome,
+        task,
+        diff,
+        diff_sha256,
+        source_revision: document["source_revision"].as_str().map(str::to_owned),
+    })
 }
 
+/// The paths a `git diff` changes, from its `diff --git a/<path> b/<path>` lines.
+fn diff_paths(diff: &[u8]) -> Result<Vec<String>, CommandError> {
+    let text = String::from_utf8_lossy(diff);
+    let mut paths = Vec::new();
+    for line in text.lines().filter(|line| line.starts_with("diff --git ")) {
+        let rest = &line["diff --git ".len()..];
+        let (old, new) = rest
+            .strip_prefix("a/")
+            .and_then(|rest| rest.split_once(" b/"))
+            .ok_or_else(|| error("VERDICT_INVALID", format!("candidate.diff says {line:?}")))?;
+        for path in [old, new] {
+            if !paths.iter().any(|seen| seen == path) {
+                paths.push(path.to_owned());
+            }
+        }
+    }
+    Ok(paths)
+}
+
+/// The authorized files as the run's `candidate.diff` makes them from the base the run worked
+/// on: the commit `source_revision` of the task's repository. The diff may touch authorized
+/// files only.
+fn candidate_files(
+    task: &TaskFacts,
+    verdict: &RunVerdict,
+    run_id: &str,
+) -> Result<BTreeMap<String, Option<String>>, CommandError> {
+    let revision = verdict.source_revision.as_deref().ok_or_else(|| {
+        error(
+            "APPROVAL_BASE_UNKNOWN",
+            format!(
+                "Run {run_id} names no source_revision, so the gate cannot rebuild what it verified. Give the task a revision and run it again, or approve with --without-pass."
+            ),
+        )
+    })?;
+    if task.revision.as_deref() != Some(revision) {
+        return Err(error(
+            "VERDICT_INVALID",
+            format!(
+                "Run {run_id} worked on {revision}, and the task names {}.",
+                task.revision.as_deref().unwrap_or("no revision")
+            ),
+        ));
+    }
+    let outside: Vec<String> = diff_paths(&verdict.diff)?
+        .into_iter()
+        .filter(|path| !task.authorized_files.contains(path))
+        .collect();
+    if !outside.is_empty() {
+        return Err(error(
+            "VERDICT_INVALID",
+            format!(
+                "The candidate.diff of run {run_id} changes files the task does not authorize: {}.",
+                outside.join(", ")
+            ),
+        ));
+    }
+    let base = task
+        .authorized_files
+        .iter()
+        .map(|path| {
+            worktree::blob_at(&task.repo, revision, path)
+                .map(|bytes| (path.clone(), bytes))
+                .map_err(|failure| error("APPROVAL_BASE_UNKNOWN", failure))
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+    let after = worktree::apply_to(&base, &verdict.diff)
+        .map_err(|failure| error("APPROVAL_DIGEST_MISMATCH", failure))?;
+    Ok(after
+        .into_iter()
+        .map(|(path, bytes)| (path, bytes.map(|bytes| sha256_hex(&bytes))))
+        .collect())
+}
+
+/// What the person reads of a diff: at most this many lines.
+const DIFF_LINES_SHOWN: usize = 400;
+
+/// What a PASS means, in every PASS verdict and in the approval prompt.
+pub const PASS_MEANS: &str = "A PASS means the test program reported success for the locked tests on this candidate. It does not mean the code is correct: read the diff.";
+
 /// Approve the files of one run as they are now: the locked tests and every authorized file.
-/// A verdict file, when given, must be the run's own and say `PASS` ([`verdict_sha256`]); its
-/// digest is recorded.
+///
+/// With a verdict ([`read_verdict`]), the approval is bound to that run: its verdict must be
+/// `PASS` for this task, and every authorized file in the work tree must be what the run's
+/// `candidate.diff` makes of the base it verified ([`candidate_files`]). The person reads the
+/// verdict's task, run and outcome and the diff itself, and the record keeps the verdict's
+/// digest. Without one, the record says `without_pass`, and `approve-and-land` lands it only
+/// when the person types `--without-pass`.
 pub fn prepare_approval(
     home: &GateHome,
     task_file: &Path,
@@ -510,13 +637,46 @@ pub fn prepare_approval(
         return Err(error("RUN_ID_INVALID", "Name the run to approve."));
     }
     check_before_run_in(home, &task, task_file)?;
-    let verdict_digest = match verdict {
-        Some(path) => Some(verdict_sha256(path, run_id)?),
+    let verdict = match verdict {
+        Some(path) => Some(read_verdict(path, run_id)?),
         None => None,
     };
+    if let Some(verdict) = &verdict
+        && verdict.task != task.id
+    {
+        return Err(error(
+            "VERDICT_INVALID",
+            format!(
+                "The verdict of run {run_id} is for task {}, not {}.",
+                verdict.task, task.id
+            ),
+        ));
+    }
     let (test, paths) = approval_scope(&task);
     let (hashes, digest) = task_files(&task.repo, &test, &paths)
         .map_err(|failure| error("FILE_UNREADABLE", failure.to_string()))?;
+    if let Some(verdict) = &verdict {
+        let made = candidate_files(&task, verdict, run_id)?;
+        let differ: Vec<&String> = made
+            .iter()
+            .filter(|(path, hash)| hashes.get(*path) != Some(*hash))
+            .map(|(path, _)| path)
+            .collect();
+        if !differ.is_empty() {
+            return Err(error(
+                "APPROVAL_DIGEST_MISMATCH",
+                format!(
+                    "The work tree is not what run {run_id} verified: {} differ from its candidate.diff applied to {}. Apply that diff to a clean checkout of the revision, then approve.",
+                    differ
+                        .iter()
+                        .map(|path| path.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    verdict.source_revision.as_deref().unwrap_or_default()
+                ),
+            ));
+        }
+    }
     let tree = worktree::snapshot(&task.repo).map_err(|failure| {
         error(
             "WORKTREE_UNREADABLE",
@@ -543,17 +703,34 @@ pub fn prepare_approval(
         .iter()
         .map(|(path, hash)| format!("  {path}  {}", hash.as_deref().unwrap_or("(missing)")))
         .collect();
+    let what = match &verdict {
+        Some(verdict) => {
+            let text = String::from_utf8_lossy(&verdict.diff);
+            let all: Vec<&str> = text.lines().collect();
+            let shown = all.iter().take(DIFF_LINES_SHOWN).copied().collect::<Vec<_>>();
+            let more = all.len().saturating_sub(DIFF_LINES_SHOWN);
+            format!(
+                "Run {run_id} verified task {} with outcome {} on revision {}.\n{PASS_MEANS}\nThe change it verified (candidate.diff, sha256 {}):\n{}{}",
+                verdict.task,
+                verdict.outcome,
+                verdict.source_revision.as_deref().unwrap_or_default(),
+                verdict.diff_sha256,
+                shown.join("\n"),
+                if more > 0 {
+                    format!("\n... {more} more lines: read the whole candidate.diff before you approve.")
+                } else {
+                    String::new()
+                }
+            )
+        }
+        None => "No verdict was given: you are approving WITHOUT MOLLY'S PASS. Nothing checked these files against a run; approve-and-land refuses this approval unless you type --without-pass there too.".to_owned(),
+    };
     let summary = format!(
-        "Approve run {run_id} of task {} with these files exactly as they are:\n{}\nDigest {digest}.\nHEAD {}. Molly hashed all {} files of the work tree, untracked and ignored ones included.{}\nAny change to any file of the work tree, a new file, a mode change, a git config or index flag change, or a new HEAD after this voids the approval. Approve right before landing.",
+        "{what}\n\nApprove run {run_id} of task {} with these files exactly as they are:\n{}\nDigest {digest}.\nHEAD {}. Molly hashed all {} files of the work tree, untracked and ignored ones included.\nAny change to any file of the work tree, a new file, a mode change, a git config or index flag change, or a new HEAD after this voids the approval. Approve right before landing.",
         task.id,
         lines.join("\n"),
         tree["head"].as_str().unwrap_or("(no commit)"),
         worktree::file_count(&tree),
-        if verdict_digest.is_none() {
-            "\nNo verdict file was given: you are approving without Molly's PASS."
-        } else {
-            ""
-        }
     );
     Ok(Prepared {
         kind: "approval",
@@ -565,7 +742,10 @@ pub fn prepare_approval(
             "files": files,
             "file_modes": file_modes,
             "digest": digest,
-            "verdict_sha256": verdict_digest,
+            "verdict_sha256": verdict.as_ref().map(|verdict| verdict.sha256.clone()),
+            "diff_sha256": verdict.as_ref().map(|verdict| verdict.diff_sha256.clone()),
+            "source_revision": verdict.as_ref().and_then(|verdict| verdict.source_revision.clone()),
+            "without_pass": verdict.is_none(),
             "worktree_sha256": tree_sha256,
             "worktree_files": worktree::file_count(&tree),
         })],
@@ -722,6 +902,7 @@ pub(crate) fn prepare_landing_in(
     run_id: &str,
     message: &str,
     author: (&str, &str),
+    without_pass: bool,
 ) -> Result<LandingPlan, LandingError> {
     let task = TaskFacts::read(task_file)
         .map_err(|text| LandingError::Failed(error("TASK_INVALID", text)))?;
@@ -729,6 +910,22 @@ pub(crate) fn prepare_landing_in(
     let approved = crate::gate::check_approval_record_in(home, &task, task_file, run_id)
         .map_err(LandingError::Refused)?;
     let approval = &approved.approval;
+    // An approval that no PASS of the run backs lands only when the person says so here too.
+    let unbound = approval.body["without_pass"] != json!(false)
+        || approval.body["verdict_sha256"].as_str().is_none();
+    if unbound && !without_pass {
+        return Err(LandingError::Refused(Refusal {
+            code: "HUMAN_APPROVAL_REQUIRED",
+            message: format!(
+                "HUMAN_APPROVAL_REQUIRED: Approval {} of run {run_id} was recorded without Molly's PASS. Land it only if you mean to: add --without-pass, or approve again with --verdict <evidence>/{run_id}/verdict.json.",
+                approval.id
+            ),
+            command: format!(
+                "molly-gate approve --task {} --run-id {run_id} --verdict <evidence>/{run_id}/verdict.json",
+                task_file.display()
+            ),
+        }));
+    }
     let branch = approved
         .head_ref
         .clone()

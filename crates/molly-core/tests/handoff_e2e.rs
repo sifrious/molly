@@ -680,3 +680,31 @@ fn a_revision_whose_test_is_not_the_locked_one_is_refused() {
     );
     assert_eq!(run.patches_sent(), 0);
 }
+
+/// The verdict a run writes is what `molly-gate approve --verdict` reads: a person applies the
+/// run's candidate.diff to the work tree and approves it against that verdict. Anything else in
+/// an authorized file is refused.
+#[test]
+fn a_real_runs_verdict_approves_exactly_the_change_it_verified() {
+    let run = Handoff::with_repo("approve", WORKFLOW, Repo::Committed);
+    run.patch(Ok(fixed()));
+    let (document, code) = run.run("e2e-approve");
+    assert_eq!(code, 0, "{document}");
+    let evidence = run.root.join("evidence/e2e-approve");
+    let repo = run.root.join("repo");
+    git(
+        &repo,
+        &["apply", &evidence.join("candidate.diff").to_string_lossy()],
+    );
+    let verdict = evidence.join("verdict.json");
+    run.gate
+        .approve(&run.task, "e2e-approve", Some(&verdict))
+        .expect("the run's own PASS approves the change it verified");
+
+    std::fs::write(repo.join("src/bye.rs"), format!("{BYE}// more\n")).expect("edit");
+    let refused = run
+        .gate
+        .approve(&run.task, "e2e-approve", Some(&verdict))
+        .expect_err("a change the run did not verify");
+    assert!(refused.starts_with("APPROVAL_DIGEST_MISMATCH"), "{refused}");
+}

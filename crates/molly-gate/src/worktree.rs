@@ -1225,3 +1225,64 @@ pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>
         )),
     }
 }
+
+/// Apply `diff` (a `git diff` with `a/` and `b/` prefixes) to `files` (path to bytes, `None`
+/// for a file the base lacks) in a fresh folder outside every repository, and give each path's
+/// bytes afterwards. Git runs with a cleared environment and no configuration but its own.
+pub fn apply_to(
+    files: &BTreeMap<String, Option<Vec<u8>>>,
+    diff: &[u8],
+) -> Result<BTreeMap<String, Option<Vec<u8>>>, String> {
+    let scratch = crate::commands::scratch().map_err(|failure| failure.message)?;
+    let result = (|| {
+        let tree = scratch.join("tree");
+        std::fs::create_dir(&tree).map_err(|error| error.to_string())?;
+        for (path, bytes) in files {
+            if let Some(bytes) = bytes {
+                let file = tree.join(path);
+                if let Some(parent) = file.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                }
+                std::fs::write(&file, bytes).map_err(|error| error.to_string())?;
+            }
+        }
+        let patch = scratch.join("candidate.diff");
+        std::fs::write(&patch, diff).map_err(|error| error.to_string())?;
+        let mut command = Command::new("git");
+        command.env_clear();
+        if let Some(path) = std::env::var_os("PATH") {
+            command.env("PATH", path);
+        }
+        let output = command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CEILING_DIRECTORIES", &scratch)
+            .current_dir(&tree)
+            .args(["apply", "--whitespace=nowarn"])
+            .arg(&patch)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("git did not start ({error})"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "the run's candidate.diff does not apply to the base: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        files
+            .keys()
+            .map(|path| {
+                let file = tree.join(path);
+                match std::fs::symlink_metadata(&file) {
+                    Ok(meta) if meta.is_file() => std::fs::read(&file)
+                        .map(|bytes| (path.clone(), Some(bytes)))
+                        .map_err(|error| error.to_string()),
+                    Ok(_) => Err(format!("{path} is not a regular file after the diff")),
+                    Err(_) => Ok((path.clone(), None)),
+                }
+            })
+            .collect()
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}

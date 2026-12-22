@@ -87,6 +87,28 @@ impl TestGate {
         .map_err(|error| error.to_string())
     }
 
+    /// Record Mary's approval of `run_id`, bound to the run's `verdict.json` when one is given
+    /// (as `molly-gate approve --verdict`), and give its decision id.
+    ///
+    /// # Errors
+    ///
+    /// The gate's refusal, as `CODE: message`.
+    pub fn approve(
+        &self,
+        task_file: &Path,
+        run_id: &str,
+        verdict: Option<&Path>,
+    ) -> Result<String, String> {
+        let prepared = crate::commands::prepare_approval(&self.home, task_file, run_id, verdict)
+            .map_err(|error| error.to_string())?;
+        let records = record(&self.home, &Person::for_tests("Mary"), prepared)
+            .map_err(|error| error.to_string())?;
+        records
+            .first()
+            .map(|record| record.id.clone())
+            .ok_or_else(|| "no approval was recorded".to_owned())
+    }
+
     /// [`crate::gate::check_handoff`] over this gate home.
     ///
     /// # Errors

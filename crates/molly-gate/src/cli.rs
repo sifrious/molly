@@ -3,7 +3,7 @@
 //! ```text
 //! molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>]
 //!                      [--timeout-s <n>] -- <command that runs the test, with {junit}>
-//! molly-gate approve --task <task.json> --run-id <id> [--verdict <verdict.json>] [--by <name>]
+//! molly-gate approve --task <task.json> --run-id <id> (--verdict <verdict.json> | --without-pass) [--by <name>]
 //! molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened
 //!                   [--note <text>] [--by <name>]
 //! molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>]
@@ -73,11 +73,11 @@ fn failed(error: &CommandError) -> Outcome {
 }
 
 const HELP: &str = "molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>] [--timeout-s <n>] -- <command with {junit}>
-molly-gate approve --task <task.json> --run-id <id> [--verdict <verdict.json>] [--by <name>]
+molly-gate approve --task <task.json> --run-id <id> (--verdict <evidence>/<id>/verdict.json | --without-pass) [--by <name>]
 molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened [--note <text>] [--by <name>]
 molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>] [--by <name>]
 molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
-molly-gate approve-and-land --task <task.json> --run-id <id> --message <text> --author-name <name> --author-email <email> [--by <name>]
+molly-gate approve-and-land --task <task.json> --run-id <id> --message <text> --author-name <name> --author-email <email> [--without-pass] [--by <name>]
 molly-gate audit [--gate-home <dir>] [--witness]
 molly-gate show [--gate-home <dir>] [--id <decision_id>]
 ";
@@ -88,7 +88,7 @@ struct Args {
     rest: Vec<String>,
 }
 
-const FLAGS: &[&str] = &["--approval", "--witness"];
+const FLAGS: &[&str] = &["--approval", "--witness", "--without-pass"];
 
 fn parse(words: &[String]) -> Result<Args, String> {
     let mut options = Vec::new();
@@ -251,10 +251,20 @@ fn lock_test(args: &Args) -> Result<Outcome, Outcome> {
 }
 
 fn approve(args: &Args) -> Result<Outcome, Outcome> {
-    args.only(&["--task", "--run-id", "--verdict", "--by"])
+    args.only(&["--task", "--run-id", "--verdict", "--without-pass", "--by"])
         .map_err(bad)?;
     let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
     let run_id = args.required("--run-id").map_err(bad)?;
+    // An approval is bound to the run's PASS, or says out loud that it is not.
+    match (args.one("--verdict").is_some(), args.flag("--without-pass")) {
+        (false, false) => {
+            return Err(usage(
+                "Give --verdict <evidence>/<run-id>/verdict.json, or --without-pass to approve without Molly's PASS.",
+            ));
+        }
+        (true, true) => return Err(usage("Give --verdict or --without-pass, not both.")),
+        _ => {}
+    }
     let home = user_home()?;
     let prepared = prepare_approval(
         &home,
@@ -397,6 +407,7 @@ fn approve_and_land(args: &Args) -> Result<Outcome, Outcome> {
         "--message",
         "--author-name",
         "--author-email",
+        "--without-pass",
         "--by",
     ])
     .map_err(bad)?;
@@ -411,8 +422,15 @@ fn approve_and_land(args: &Args) -> Result<Outcome, Outcome> {
     crate::person::refuse_agent_environment(std::env::vars_os().map(|(key, _)| key))
         .map_err(|refused| not_a_person(&refused))?;
     let home = user_home()?;
-    let plan =
-        prepare_landing_in(&home, &task_file, run_id, message, author).map_err(landing_failed)?;
+    let plan = prepare_landing_in(
+        &home,
+        &task_file,
+        run_id,
+        message,
+        author,
+        args.flag("--without-pass"),
+    )
+    .map_err(landing_failed)?;
     let relaxed = crate::log::person_check_relaxed(&home)
         .map_err(|failure| failed(&CommandError::from(failure)))?;
     let person = Person::confirm(args.one("--by"), &plan.summary, relaxed)

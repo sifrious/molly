@@ -726,44 +726,137 @@ fn the_red_run_does_not_inherit_the_callers_environment() {
 }
 
 #[test]
-fn a_verdict_must_be_the_runs_own_pass() {
+fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
     let fixture = fixture("verdict");
+    let revision = commit_all_first(&fixture.repo);
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+    task["revision"] = json!(revision);
+    std::fs::write(&fixture.task_file, task.to_string()).unwrap();
     fixture.lock();
+    // The change the run verified, applied to the work tree.
+    std::fs::write(fixture.repo.join("app/Greeting.php"), "<?php\n// Hello\n").unwrap();
+    let diff = git_raw(&fixture.repo, &["diff", &revision]);
     let evidence = fixture.root.join("evidence");
-    let write = |folder: &str, document: Value| {
+    let write = |folder: &str, document: Value, diff: &[u8]| {
         let dir = evidence.join(folder);
         std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("candidate.diff"), diff).unwrap();
         let path = dir.join("verdict.json");
         std::fs::write(&path, document.to_string()).unwrap();
         path
     };
-    let own = write("run-1", json!({"run_id": "run-1", "verdict": "PASS"}));
-    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&own)).is_ok());
-    // Another run's PASS, in another run's folder.
-    let other = write("run-2", json!({"run_id": "run-2", "verdict": "PASS"}));
-    let refused =
-        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&other)).unwrap_err();
-    assert_eq!(refused.code, "VERDICT_INVALID");
-    // A PASS written anywhere else, or one that names another run.
-    let loose = fixture.root.join("verdict.json");
-    std::fs::write(&loose, json!({"verdict": "PASS"}).to_string()).unwrap();
-    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&loose)).is_err());
-    let named = write(
-        "run-1/verify",
-        json!({"run_id": "run-9", "verdict": "PASS"}),
-    );
-    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&named)).is_err());
-    // A symbolic link in the run folder to a PASS elsewhere.
-    let link = evidence.join("run-1/linked.json");
-    std::os::unix::fs::symlink(&other, &link).unwrap();
-    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&link)).is_err());
-    let failed = write("run-1/again", json!({"run_id": "run-1", "verdict": "FAIL"}));
-    assert_eq!(
-        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&failed))
+    let verdict = |outcome: &str, task: &str, diff: &[u8]| {
+        json!({"verifier": "molly-verify", "task": task, "outcome": outcome,
+            "diff_sha256": sha256_hex(diff), "source_revision": revision})
+    };
+    let code = |path: &std::path::Path| {
+        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(path))
+            .map(|_| ())
             .unwrap_err()
-            .code,
-        "APPROVAL_NOT_REQUESTED"
+            .code
+    };
+    let own = write("run-1", verdict("PASS", "MOB-412-weight-log", &diff), &diff);
+    let prepared =
+        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&own)).unwrap();
+    assert!(
+        prepared.summary.contains("// Hello"),
+        "{}",
+        prepared.summary
     );
+    assert!(prepared.summary.contains(crate::commands::PASS_MEANS));
+    assert_eq!(prepared.bodies[0]["without_pass"], false);
+    assert_eq!(prepared.bodies[0]["diff_sha256"], json!(sha256_hex(&diff)));
+    // The verdict the run writes says outcome, never verdict.
+    let failed = write(
+        "again/run-1",
+        verdict("FAIL", "MOB-412-weight-log", &diff),
+        &diff,
+    );
+    assert_eq!(code(&failed), "APPROVAL_NOT_REQUESTED");
+    // Another run's PASS, a PASS anywhere else, a link, another task.
+    let other = write("run-2", verdict("PASS", "MOB-412-weight-log", &diff), &diff);
+    assert_eq!(code(&other), "VERDICT_INVALID");
+    let nested = write(
+        "run-1/verify",
+        verdict("PASS", "MOB-412-weight-log", &diff),
+        &diff,
+    );
+    assert_eq!(code(&nested), "VERDICT_INVALID");
+    let link = evidence.join("linked/run-1");
+    std::fs::create_dir_all(&link).unwrap();
+    std::os::unix::fs::symlink(&other, link.join("verdict.json")).unwrap();
+    assert!(
+        prepare_approval(
+            &fixture.home,
+            &fixture.task_file,
+            "run-1",
+            Some(&link.join("verdict.json"))
+        )
+        .is_err()
+    );
+    let foreign = write("t/run-1", verdict("PASS", "another-task", &diff), &diff);
+    assert_eq!(code(&foreign), "VERDICT_INVALID");
+    // A diff that is not the one the verdict names.
+    let swapped = write(
+        "s/run-1",
+        verdict("PASS", "MOB-412-weight-log", &diff),
+        b"other",
+    );
+    assert_eq!(code(&swapped), "VERDICT_INVALID");
+    // The work tree holds more than the run verified.
+    std::fs::write(
+        fixture.repo.join("app/Greeting.php"),
+        "<?php\n// Hello\nevil();\n",
+    )
+    .unwrap();
+    assert_eq!(code(&own), "APPROVAL_DIGEST_MISMATCH");
+}
+
+#[test]
+fn an_approval_without_a_pass_lands_only_when_the_person_says_so() {
+    let (fixture, branch, first) = approved_change("withoutpass");
+    let refusal = refused(prepare_landing_in(
+        &fixture.home,
+        &fixture.task_file,
+        "run-1",
+        "Greet the patient",
+        AUTHOR,
+        false,
+    ));
+    assert_eq!(refusal.code, "HUMAN_APPROVAL_REQUIRED");
+    assert!(
+        refusal.message.contains("without Molly's PASS"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
+    assert!(plan(&fixture).is_ok());
+}
+
+/// Commit the whole work tree as the first commit, with plumbing; give its id.
+fn commit_all_first(dir: &std::path::Path) -> String {
+    git(dir, &["add", "-A"]);
+    let tree = git(dir, &["write-tree"]);
+    let first = git(dir, &["commit-tree", &tree, "-m", "one"]);
+    git(dir, &["update-ref", "HEAD", &first]);
+    first
+}
+
+/// Git's stdout as bytes, untrimmed.
+fn git_raw(dir: &std::path::Path, args: &[&str]) -> Vec<u8> {
+    let output = std::process::Command::new("git")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    output.stdout
 }
 
 #[test]
@@ -1007,6 +1100,7 @@ fn plan(fixture: &Fixture) -> Result<LandingPlan, LandingError> {
         "run-1",
         "Greet the patient",
         AUTHOR,
+        true,
     )
 }
 
@@ -1206,7 +1300,14 @@ fn a_land_needs_a_message_and_an_author() {
         ("Greet", ("Mary\nEvil", "mary@example.invalid")),
         ("Greet", ("Mary", "<x>")),
     ] {
-        match prepare_landing_in(&fixture.home, &fixture.task_file, "run-1", message, author) {
+        match prepare_landing_in(
+            &fixture.home,
+            &fixture.task_file,
+            "run-1",
+            message,
+            author,
+            true,
+        ) {
             Err(LandingError::Failed(failure)) => assert_eq!(failure.code, "LANDING_INVALID"),
             other => panic!("expected a failure for {message:?} {author:?}, got {other:?}"),
         }
