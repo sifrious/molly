@@ -21,6 +21,7 @@ pub(super) fn workspace(dir: &Dir, epoch: u64) -> Workspace {
     Workspace {
         dir: dir.0.clone(),
         trusted,
+        origin: dir.0.join("repo"),
         base,
         epoch,
     }
@@ -189,12 +190,13 @@ fn the_verifier_gets_the_trusted_copy_the_base_and_the_diff() {
     assert_eq!(
         verdict["arguments"],
         format!(
-            "verify --repo {} --base {base} --candidate-base {base} --task {} --diff {} --out {} --state {}",
+            "verify --repo {} --base {base} --candidate-base {base} --task {} --diff {} --out {} --state {} --origin {}",
             workspace.trusted.display(),
             dir.0.join("task.json").display(),
             out.join("candidate.diff").display(),
             out.display(),
-            options.state_root.display()
+            options.state_root.display(),
+            workspace.origin.display()
         )
     );
 }

@@ -78,7 +78,7 @@ pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
 pub use task::{Kind, Task, VerificationCommand};
-pub use tools::{NO_TOOLS, ToolSettings, found_dirs, path_dirs_of_settings};
+pub use tools::{NO_TOOLS, ToolSettings, Tools, found_dirs, path_dirs_of_settings};
 
 /// What the verifier was asked to check.
 #[derive(Debug, Clone)]
@@ -282,14 +282,17 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
         request.repo,
         temp.as_path(),
     ];
-    let held: Vec<&Path> = home.iter().map(PathBuf::as_path).collect();
-    let tool_dirs = match tools::checked(request.tools, &fenced, &held) {
-        Ok(dirs) => dirs,
+    // The scratch directory is the verifier's own, so its owner is the user it runs as.
+    let owner = std::fs::metadata(request.scratch)
+        .map_or(0, |metadata| std::os::unix::fs::MetadataExt::uid(&metadata));
+    let tools = match tools::checked(request.tools, &fenced, home.as_deref(), owner) {
+        Ok(tools) => tools,
         Err(refusal) => return run.finish(Outcome::NotRun, "path_dirs", vec![refusal]),
     };
-    if !tool_dirs.is_empty() {
+    if !tools.path.is_empty() {
         let scrubber = Scrubber::new(request.scratch, workspace.path());
-        let shown: Vec<String> = tool_dirs
+        let shown: Vec<String> = tools
+            .path
             .iter()
             .map(|dir| scrubber.clean(dir.as_os_str().as_encoded_bytes()))
             .collect();
@@ -315,7 +318,7 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
         request.repo,
         workspace.path(),
         &protected,
-        &tool_dirs,
+        &tools,
     ) {
         Ok(contain) => contain,
         Err(error) => {

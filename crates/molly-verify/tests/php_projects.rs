@@ -21,6 +21,7 @@ fn tools() -> &'static molly_verify::ToolSettings {
         molly_verify::ToolSettings {
             path_dirs: dirs.iter().map(|dir| dir.display().to_string()).collect(),
             state_root: None,
+            fenced: Vec::new(),
         }
     })
 }

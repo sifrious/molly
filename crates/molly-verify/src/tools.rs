@@ -8,7 +8,7 @@
 //! verifier starts. The task, the workflow and the model cannot name one. The default is empty:
 //! commands see what they saw before.
 
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
 /// What the verifier is told about tool directories, and where the run keeps its state.
@@ -18,12 +18,25 @@ pub struct ToolSettings {
     pub path_dirs: Vec<String>,
     /// Molly's state root, when the caller knows it. No tool directory may be in it.
     pub state_root: Option<PathBuf>,
+    /// Other directories no tool directory may be in or hold: the repository a run started
+    /// from, when the verifier is given a frozen copy of it (`--origin`).
+    pub fenced: Vec<PathBuf>,
+}
+
+/// The tool directories that passed: `path` goes first on the commands' `PATH`, `reads` is what
+/// the sandbox lets them read and execute. For a directory under `~/Library` `reads` names only
+/// its programs, so the other files there stay denied.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tools {
+    pub path: Vec<PathBuf>,
+    pub reads: Vec<PathBuf>,
 }
 
 /// No tool directory: commands see only what they saw before.
 pub static NO_TOOLS: ToolSettings = ToolSettings {
     path_dirs: Vec::new(),
     state_root: None,
+    fenced: Vec::new(),
 };
 
 /// Why the settings name a tool directory that the verifier will not open.
@@ -31,11 +44,21 @@ fn refuse(entry: &str, why: &str) -> String {
     format!("path_dirs_refused: {entry}: {why}")
 }
 
-/// The tool directories, resolved, after every check: each entry is an absolute path without
-/// `..`, is a directory that exists, is not writable by group or others, neither is in nor holds
-/// any of `fenced` (the workspace, the scratch directory, the given repository, the state root
-/// and the temp directory), and does not hold any of `held` (the home directory). An entry may be
-/// inside the home directory, as long as it does not hold it.
+/// The tool directories, resolved, after every check. Each entry:
+///
+/// * is an absolute path without `.` or `..`, and an existing directory after its links;
+/// * is owned by root or by `owner` (the user the verifier runs as), and neither it nor any
+///   directory above it is writable by group or others, unless that directory is sticky
+///   (`/tmp`), where nobody else can replace what is in it;
+/// * is not `/`, and neither is in nor holds any of `fenced` (the workspace, the scratch
+///   directory, the given repository, the temp directory, the state root and
+///   [`ToolSettings::fenced`]);
+/// * does not hold the home directory, is not a direct child of it (`~/tools`, `~/Library`,
+///   `~/.ssh` would open every project, key or keychain in it), and is not under `~/.ssh`;
+/// * under `~/Library`, is a directory named `bin` with at least one program in it. Only its
+///   programs are opened: regular files with an execute bit, and links in it to such a file in
+///   the same directory. Laravel Herd's `bin` also holds nginx's log and pid files and temp
+///   folders, which stay denied.
 ///
 /// # Errors
 ///
@@ -43,16 +66,18 @@ fn refuse(entry: &str, why: &str) -> String {
 pub fn checked(
     settings: &ToolSettings,
     fenced: &[&Path],
-    held: &[&Path],
-) -> Result<Vec<PathBuf>, String> {
-    let real_of = |paths: &mut dyn Iterator<Item = &Path>| -> Vec<PathBuf> {
-        paths
-            .filter_map(|path| std::fs::canonicalize(path).ok())
-            .collect()
-    };
-    let fenced = real_of(&mut fenced.iter().copied().chain(settings.state_root.as_deref()));
-    let held = real_of(&mut held.iter().copied());
-    let mut dirs: Vec<PathBuf> = Vec::new();
+    home: Option<&Path>,
+    owner: u32,
+) -> Result<Tools, String> {
+    let fenced: Vec<PathBuf> = fenced
+        .iter()
+        .copied()
+        .chain(settings.state_root.as_deref())
+        .chain(settings.fenced.iter().map(PathBuf::as_path))
+        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .collect();
+    let home = home.and_then(|home| std::fs::canonicalize(home).ok());
+    let mut tools = Tools::default();
     for entry in &settings.path_dirs {
         let path = Path::new(entry);
         if !path.is_absolute() {
@@ -71,11 +96,26 @@ pub fn checked(
         if !metadata.is_dir() {
             return Err(refuse(entry, "not a directory"));
         }
+        if real.parent().is_none() {
+            return Err(refuse(entry, "the root directory"));
+        }
+        if metadata.uid() != 0 && metadata.uid() != owner {
+            return Err(refuse(entry, "owned by another user"));
+        }
         if metadata.permissions().mode() & 0o022 != 0 {
             return Err(refuse(entry, "writable by group or others"));
         }
-        if real.parent().is_none() {
-            return Err(refuse(entry, "the root directory"));
+        for up in real.ancestors().skip(1) {
+            let mode = std::fs::metadata(up)
+                .map_err(|error| refuse(entry, &error.to_string()))?
+                .permissions()
+                .mode();
+            if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+                return Err(refuse(
+                    entry,
+                    &format!("{} above it is writable by group or others", up.display()),
+                ));
+            }
         }
         for fence in &fenced {
             if real.starts_with(fence) || fence.starts_with(&real) {
@@ -85,16 +125,68 @@ pub fn checked(
                 ));
             }
         }
-        for fence in &held {
-            if fence.starts_with(&real) {
+        let mut reads = vec![real.clone()];
+        if let Some(home) = &home {
+            if home.starts_with(&real) {
                 return Err(refuse(entry, "holds the home directory"));
             }
+            if real.parent() == Some(home.as_path()) {
+                return Err(refuse(entry, "a direct child of the home directory"));
+            }
+            if real.starts_with(home.join(".ssh")) {
+                return Err(refuse(entry, "under ~/.ssh"));
+            }
+            if real.starts_with(home.join("Library")) {
+                reads = library_programs(&real).map_err(|why| refuse(entry, &why))?;
+            }
         }
-        if !dirs.contains(&real) {
-            dirs.push(real);
+        if !tools.path.contains(&real) {
+            tools.path.push(real);
+        }
+        for read in reads {
+            if !tools.reads.contains(&read) {
+                tools.reads.push(read);
+            }
         }
     }
-    Ok(dirs)
+    Ok(tools)
+}
+
+/// The programs of a `bin` directory under `~/Library`, and the files its links point to.
+fn library_programs(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    if dir.file_name().is_none_or(|name| name != "bin") {
+        return Err("under ~/Library and not a directory named bin".to_owned());
+    }
+    let is_program = |metadata: &std::fs::Metadata| {
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    };
+    let mut programs = Vec::new();
+    let entries = std::fs::read_dir(dir).map_err(|error| error.to_string())?;
+    for entry in entries {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        let Ok(own) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if own.file_type().is_symlink() {
+            let Ok(target) = std::fs::canonicalize(&path) else {
+                continue;
+            };
+            if target.parent() == Some(dir)
+                && std::fs::metadata(&target).is_ok_and(|metadata| is_program(&metadata))
+            {
+                programs.push(path);
+                programs.push(target);
+            }
+        } else if is_program(&own) {
+            programs.push(path);
+        }
+    }
+    programs.sort();
+    programs.dedup();
+    if programs.is_empty() {
+        return Err("under ~/Library and holds no program".to_owned());
+    }
+    Ok(programs)
 }
 
 /// `verifier.path_dirs` of a settings file's text: a list of strings, or nothing when the file

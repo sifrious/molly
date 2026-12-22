@@ -425,6 +425,7 @@ fn the_tasks_of_the_handoff_contract_write_every_authorized_file_at_once() {
         let workspace = Workspace {
             dir: dir.0.clone(),
             trusted,
+            origin: dir.0.join("repo"),
             base,
             epoch: 1,
         };
@@ -565,6 +566,7 @@ fn checkout_of(dir: &Dir, files: &[&str]) -> Workspace {
     let workspace = Workspace {
         dir: dir.0.clone(),
         trusted,
+        origin: dir.0.join("repo"),
         base,
         epoch: 1,
     };

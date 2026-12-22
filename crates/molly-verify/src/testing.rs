@@ -191,8 +191,18 @@ pub(crate) fn contained(request: &Request<'_>, workspace: &Path) -> Containment 
         .map(|file| workspace.join(file))
         .filter(|file| file.exists())
         .collect::<Vec<_>>();
-    let dirs: Vec<PathBuf> = request.tools.path_dirs.iter().map(PathBuf::from).collect();
-    Containment::start(request.scratch, request.repo, workspace, &protected, &dirs)
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let owner = std::os::unix::fs::MetadataExt::uid(
+        &std::fs::metadata(request.scratch).expect("the scratch directory"),
+    );
+    let tools = crate::tools::checked(
+        request.tools,
+        &[request.scratch, request.repo, workspace],
+        home.as_deref(),
+        owner,
+    )
+    .expect("the tool directories pass their checks");
+    Containment::start(request.scratch, request.repo, workspace, &protected, &tools)
         .expect("the sandbox passes its self-test")
 }
 
@@ -209,6 +219,7 @@ pub(crate) fn tools() -> &'static crate::ToolSettings {
         crate::ToolSettings {
             path_dirs: dirs.iter().map(|dir| dir.display().to_string()).collect(),
             state_root: None,
+            fenced: Vec::new(),
         }
     })
 }

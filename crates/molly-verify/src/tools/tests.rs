@@ -1,7 +1,9 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use super::{ToolSettings, checked, found_dirs, path_dirs_of_settings};
+use std::os::unix::fs::MetadataExt as _;
+
+use super::{ToolSettings, Tools, checked, found_dirs, path_dirs_of_settings};
 
 struct Temp(PathBuf);
 
@@ -30,12 +32,28 @@ fn settings(dirs: &[&Path]) -> ToolSettings {
     ToolSettings {
         path_dirs: dirs.iter().map(|dir| dir.display().to_string()).collect(),
         state_root: None,
+        fenced: Vec::new(),
+    }
+}
+
+/// The user these tests run as: the owner of a directory they made.
+fn me(temp: &Temp) -> u32 {
+    std::fs::metadata(&temp.0).expect("temp").uid()
+}
+
+fn only(dirs: &[&Path]) -> Tools {
+    Tools {
+        path: dirs.iter().map(|dir| dir.to_path_buf()).collect(),
+        reads: dirs.iter().map(|dir| dir.to_path_buf()).collect(),
     }
 }
 
 #[test]
 fn no_entry_opens_nothing() {
-    assert_eq!(checked(&ToolSettings::default(), &[], &[]), Ok(Vec::new()));
+    assert_eq!(
+        checked(&ToolSettings::default(), &[], None, 0),
+        Ok(Tools::default())
+    );
 }
 
 #[test]
@@ -44,8 +62,8 @@ fn a_private_directory_outside_every_fence_is_taken() {
     let tools = temp.dir("tools", 0o755);
     let workspace = temp.dir("workspace", 0o755);
     assert_eq!(
-        checked(&settings(&[&tools]), &[&workspace], &[]),
-        Ok(vec![tools.clone()])
+        checked(&settings(&[&tools]), &[&workspace], None, me(&temp)),
+        Ok(only(&[&tools]))
     );
 }
 
@@ -70,21 +88,13 @@ fn every_entry_that_could_open_too_much_is_refused() {
         (temp.0.display().to_string(), "is in or holds"),
     ];
     let home = temp.dir("home", 0o755);
-    let in_home = temp.dir("home/tools", 0o755);
-    let only_home = ToolSettings {
-        path_dirs: vec![in_home.display().to_string()],
-        state_root: None,
-    };
+    let in_home = temp.dir("home/tools/bin", 0o755);
     assert_eq!(
-        checked(&only_home, &[], &[&home]),
-        Ok(vec![in_home.clone()])
+        checked(&settings(&[&in_home]), &[], Some(&home), me(&temp)),
+        Ok(only(&[&in_home]))
     );
-    let holds_home = ToolSettings {
-        path_dirs: vec![temp.0.display().to_string()],
-        state_root: None,
-    };
     assert!(
-        checked(&holds_home, &[], &[&home])
+        checked(&settings(&[&temp.0]), &[], Some(&home), me(&temp))
             .expect_err("holds")
             .contains("holds the home directory")
     );
@@ -92,8 +102,9 @@ fn every_entry_that_could_open_too_much_is_refused() {
         let settings = ToolSettings {
             path_dirs: vec![entry.clone()],
             state_root: Some(state.clone()),
+            fenced: Vec::new(),
         };
-        let error = checked(&settings, &[&workspace], &[]).expect_err(&entry);
+        let error = checked(&settings, &[&workspace], None, me(&temp)).expect_err(&entry);
         assert!(
             error.starts_with(&format!("path_dirs_refused: {entry}: ")) && error.contains(why),
             "{entry}: {error}"
@@ -118,4 +129,93 @@ fn a_program_is_found_by_its_real_directory() {
     let (dirs, missing) = found_dirs(&["sh", "no-such-program-zq"]);
     assert_eq!(missing, ["no-such-program-zq"]);
     assert!(dirs.iter().any(|dir| dir.join("sh").is_file()), "{dirs:?}");
+}
+
+/// The reviewer's probe: `~/.ssh`, `~/Library` and `~/tools` were all taken.
+#[test]
+fn the_home_folders_children_its_keys_and_its_library_are_refused() {
+    let temp = Temp::new("home-probe");
+    let home = temp.dir("home", 0o750);
+    let ssh = temp.dir("home/.ssh", 0o700);
+    let ssh_inside = temp.dir("home/.ssh/bin", 0o700);
+    let library = temp.dir("home/Library", 0o700);
+    let tools = temp.dir("home/tools", 0o755);
+    let support = temp.dir("home/Library/Application Support/Tool", 0o755);
+    let refused = [
+        (&ssh, "a direct child of the home directory"),
+        (&ssh_inside, "under ~/.ssh"),
+        (&library, "a direct child of the home directory"),
+        (&tools, "a direct child of the home directory"),
+        (&support, "not a directory named bin"),
+    ];
+    for (dir, why) in refused {
+        let error = checked(&settings(&[dir]), &[], Some(&home), me(&temp)).expect_err(why);
+        assert!(error.contains(why), "{}: {error}", dir.display());
+    }
+
+    // A bin directory in ~/Library opens its programs, not its logs or folders.
+    let bin = temp.dir("home/Library/Application Support/Tool/bin", 0o755);
+    let program = |name: &str, mode: u32| {
+        let path = bin.join(name);
+        std::fs::write(&path, "#!/bin/sh\n").expect("write");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("mode");
+        path
+    };
+    let php85 = program("php85", 0o755);
+    let log = program("access.log", 0o644);
+    std::os::unix::fs::symlink(&php85, bin.join("php")).expect("link");
+    std::os::unix::fs::symlink(&log, bin.join("log")).expect("link");
+    temp.dir("home/Library/Application Support/Tool/bin/temp", 0o700);
+    let tools = checked(&settings(&[&bin]), &[], Some(&home), me(&temp)).expect("taken");
+    assert_eq!(tools.path, vec![bin.clone()]);
+    assert_eq!(tools.reads, vec![bin.join("php"), php85.clone()]);
+
+    let empty = temp.dir("home/Library/Other/bin", 0o755);
+    assert!(
+        checked(&settings(&[&empty]), &[], Some(&home), me(&temp))
+            .expect_err("no program")
+            .contains("holds no program")
+    );
+}
+
+#[test]
+fn another_users_folder_or_an_open_folder_above_is_refused() {
+    let temp = Temp::new("owner");
+    let tools = temp.dir("tools", 0o755);
+    assert!(
+        checked(&settings(&[&tools]), &[], None, me(&temp) + 1)
+            .expect_err("owner")
+            .contains("owned by another user")
+    );
+    // Root's folders are taken.
+    assert!(
+        checked(
+            &settings(&[Path::new("/usr/bin")]),
+            &[],
+            None,
+            me(&temp) + 1
+        )
+        .is_ok()
+    );
+
+    let open = temp.dir("open", 0o777);
+    let below = temp.dir("open/bin", 0o755);
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).expect("mode");
+    let error = checked(&settings(&[&below]), &[], None, me(&temp)).expect_err("open above");
+    assert!(error.contains("above it is writable"), "{error}");
+}
+
+#[test]
+fn the_repository_a_run_started_from_is_fenced_too() {
+    let temp = Temp::new("origin");
+    let origin = temp.dir("origin", 0o755);
+    let inside = temp.dir("origin/vendor/bin", 0o755);
+    let mut fenced = settings(&[&inside]);
+    fenced.fenced = vec![origin.clone()];
+    assert!(
+        checked(&fenced, &[], None, me(&temp))
+            .expect_err("origin")
+            .contains("is in or holds")
+    );
+    assert!(checked(&settings(&[&inside]), &[], None, me(&temp)).is_ok());
 }

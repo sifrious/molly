@@ -29,6 +29,9 @@ pub(crate) struct Workspace {
     pub dir: PathBuf,
     /// The repository copy that the base was frozen in.
     pub trusted: PathBuf,
+    /// The repository the task names, which the copy was made from. No tool directory of the
+    /// verifier may be in it.
+    pub origin: PathBuf,
     /// The frozen revision.
     pub base: String,
     /// Which process this is.
@@ -180,6 +183,7 @@ impl Workspace {
         Ok(call_verifier(
             options,
             &self.trusted,
+            &self.origin,
             &self.base,
             &self.dir.join("task.json"),
             &out,
@@ -403,6 +407,7 @@ fn copy(from: &Path, to: &Path, files: &[PathBuf]) -> Result<(), RunError> {
 fn call_verifier(
     options: &Options,
     repo: &Path,
+    origin: &Path,
     base: &str,
     task: &Path,
     attempt_dir: &Path,
@@ -423,6 +428,8 @@ fn call_verifier(
         .arg(attempt_dir)
         .arg("--state")
         .arg(&options.state_root)
+        .arg("--origin")
+        .arg(origin)
         .output();
 
     match output {

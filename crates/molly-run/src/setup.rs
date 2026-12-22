@@ -264,6 +264,7 @@ fn freeze_base(
             return Ok(Workspace {
                 dir: dir.to_path_buf(),
                 trusted,
+                origin: fixture.to_path_buf(),
                 base: revision.to_owned(),
                 epoch,
             });
@@ -281,6 +282,7 @@ fn freeze_base(
     Ok(Workspace {
         dir: dir.to_path_buf(),
         trusted,
+        origin: fixture.to_path_buf(),
         base,
         epoch,
     })

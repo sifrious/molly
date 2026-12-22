@@ -17,6 +17,7 @@ const USAGE: &str = "Usage:
   molly-core capabilities --json                   List the capabilities this binary serves.
   molly-core clever line-count --profile <profile> <path|->
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
+                    [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
@@ -175,6 +176,7 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
             "--diff",
             "--out",
             "--state",
+            "--origin",
         ],
     )?;
     let task_path = required(&pairs, "--task")?;
@@ -199,6 +201,12 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
             .iter()
             .find(|(name, _)| *name == "--state")
             .map(|(_, value)| std::path::PathBuf::from(value)),
+        // The repository the run started from, when `--repo` is its frozen copy.
+        fenced: pairs
+            .iter()
+            .filter(|(name, _)| *name == "--origin")
+            .map(|(_, value)| std::path::PathBuf::from(value))
+            .collect(),
     };
     let scratch = molly_verify::scratch_dir("verify");
 

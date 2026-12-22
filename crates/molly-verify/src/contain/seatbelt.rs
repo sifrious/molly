@@ -83,7 +83,7 @@ struct Places {
 }
 
 impl Places {
-    fn of(scratch: &Path, given: &Path, tool_dirs: &[PathBuf]) -> Result<Self, String> {
+    fn of(scratch: &Path, given: &Path, tool_reads: &[PathBuf]) -> Result<Self, String> {
         let scratch = real(scratch)
             .ok_or_else(|| "the scratch directory of the verifier is not there".to_owned())?;
         let home = std::env::var_os("HOME").and_then(|home| real(Path::new(&home)));
@@ -111,7 +111,7 @@ impl Places {
         readable.extend(cargo_home.clone());
         readable.extend(rustup_home.clone());
         // Read and execute only: writes stay denied everywhere but the scratch directory.
-        readable.extend(tool_dirs.iter().cloned());
+        readable.extend(tool_reads.iter().cloned());
 
         let mut above = BTreeSet::new();
         for path in &readable {
@@ -245,13 +245,13 @@ impl Seatbelt {
         given: &Path,
         workspace: &Path,
         protected: &[PathBuf],
-        tool_dirs: &[PathBuf],
+        tools: &crate::Tools,
         limits: ResourceLimits,
     ) -> Result<Self, String> {
         if !program.is_file() {
             return Err(format!("{} is not there", program.display()));
         }
-        let places = Places::of(scratch, given, tool_dirs)?;
+        let places = Places::of(scratch, given, &tools.reads)?;
         let workspace = real(workspace)
             .ok_or_else(|| "the workspace of the verifier is not there".to_owned())?;
         let mut protected_paths = Vec::new();
@@ -329,7 +329,7 @@ impl Seatbelt {
             tmp,
             cargo_home: places.cargo_home.clone(),
             rustup_home: places.rustup_home.clone(),
-            tool_dirs: tool_dirs.to_vec(),
+            tool_dirs: tools.path.clone(),
             limits,
         };
         seatbelt.self_test(&places, &deny)?;

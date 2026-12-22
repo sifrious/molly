@@ -28,7 +28,7 @@ impl Place {
             &self.0.join("repo"),
             &self.scratch(),
             protected,
-            &[],
+            &crate::Tools::default(),
             ResourceLimits::default(),
         )
     }
