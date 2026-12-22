@@ -105,7 +105,7 @@ R2 checks these top down; the first match chooses the tier. `rules_matched` list
 | 1 | `refuse.missing_field` | A hand-off field a later rule reads is missing or invalid, or the Tarpit baseline is `missing` or stale (always, whatever rule would match; stale: its `handoff_sha256` is not this hand-off's, or its `files` are not the hand-off's authorized files at their current content) | Refused, `missing_field`; ask, no model call |
 | 2 | `refuse.budget` | `budget.attempts_per_task` or `budget.attempts_per_fingerprint` is spent | Refused, `budget_exhausted` |
 | 3 | `refuse.opus_failed` | The previous attempt ran on Opus and failed (`escalation.opus_fail: ask`) | Refused, `escalation_exhausted` |
-| 4 | `pinned` | `pinned_tier` is set (a person's decision). Revision 4: a pin never lowers the route of a change in a sensitive area (owner decision 2026-12-21). When rule 8 also holds, or any later rule that gives a higher tier, that tier is chosen, `rules_matched` still lists `pinned` first, and the reason names the pin. `decision_id` must name a `choice` record in the decisions log whose `choice` is the tier and whose `by.name` is `pinned_by` (`molly_gate::gate::resolve_pin`) | That tier, or the higher tier of a sensitive change |
+| 4 | `pinned` | `pinned_tier` is set (a person's decision). Revision 4: a pin never lowers the route of a change in a sensitive area (owner decision 2026-12-21). When rule 8 also holds, or any later rule that gives a higher tier, that tier is chosen, `rules_matched` still lists `pinned` first, and the reason names the pin. Revision 6: `decision_id` must name a `tier_pin` record in the decisions log (`molly-gate pin-tier`) whose `tier` is the tier, whose `task_id` and `repo` are the run's task, and whose `by.name` is `pinned_by` (`molly_gate::gate::resolve_pin`) | That tier, or the higher tier of a sensitive change |
 | 5 | `opus.attempt` | `attempt.number >= opus.from_attempt` (3) | Opus |
 | 6 | `escalate.sonnet_to_opus` | Sonnet failed `escalation.sonnet_fails_to_opus` times (2), or the last fingerprint repeated `escalation.same_fingerprint_to_opus` times (2) | Opus |
 | 7 | `opus.files` | `authorized_files >= opus.min_authorized_files` (4) | Opus |
@@ -191,6 +191,18 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 ## CHANGELOG
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
+
+### Revision 6: Molly cold review (2026-12-22)
+
+Built on revision 5 unchanged. Every earlier fixture is unchanged and still valid.
+
+Changed files: `schemas/run-result.schema.json`, `exit-codes.json`, `exit-codes.md`, `README.md`.
+
+**run-result 1.2**
+- `stop_reason` gains `state_folder_unidentified` (exit 5): a run folder in the state root holds model requests and cannot say which task it belongs to, so the run cannot count this task's attempts. The detail names the folder. Before, such a folder stopped every task as `task_attempts_exhausted`.
+
+**Routing rule 4**
+- A pin's `decision_id` names a `tier_pin` record bound to the task and repository (`molly-gate pin-tier`), no longer a `choice` record. A hand-off with `mapping.confirmed_by: "person"` needs a `mapping_confirmation` record (`molly-gate confirm-mapping`) by that person for its native files.
 
 ### Revision 5: Merry wave 2, I1 (2026-12-22)
 

@@ -41,6 +41,7 @@ pub enum Reason {
     UsageWindowExhausted,
     MeteredNotAllowed,
     RouteRefused,
+    StateFolderUnidentified,
 }
 
 impl Reason {
@@ -54,6 +55,7 @@ impl Reason {
             Reason::UsageWindowExhausted => "usage_window_exhausted",
             Reason::MeteredNotAllowed => "metered_not_allowed",
             Reason::RouteRefused => "route_refused",
+            Reason::StateFolderUnidentified => "state_folder_unidentified",
         }
     }
 }
@@ -218,6 +220,12 @@ impl TaskKey {
         }
     }
 
+    /// The `task_key` of a run's `started` entry: id, repository and revision.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        json!({"id": self.id, "repo": self.repo, "revision": self.revision})
+    }
+
     /// From the frozen `task.json`, which has no hand-off id.
     fn from_task_json(dir: &Path) -> Option<Self> {
         let task: Value =
@@ -246,6 +254,11 @@ pub struct Prior {
     /// Each counts as one attempt with an unknown outcome, and while there is one no request
     /// is sent: a ledger that may be missing attempts must not read as an empty one.
     pub unreadable: Vec<std::path::PathBuf>,
+    /// Run folders that hold model requests and cannot say which task they belong to, so this
+    /// task's key cannot be excluded: a task.json that is not the one the run started with, in
+    /// a run from before the journal named its task, or a damaged journal without a task.json.
+    /// While there is one no request is sent; the stop names the folder.
+    pub unidentified: Vec<std::path::PathBuf>,
 }
 
 /// What reading one run folder found.
@@ -253,7 +266,11 @@ enum Folder {
     /// Not this task's, or nothing in it that counts.
     Skip,
     Run(Vec<Value>),
+    /// This task's, and its attempts cannot be counted.
     Unreadable,
+    /// It holds model requests and cannot say which task it belongs to, so this task's key
+    /// cannot be excluded.
+    Unidentified,
 }
 
 fn has_request(entries: &[Value]) -> bool {
@@ -273,19 +290,35 @@ fn task_file_matches(dir: &Path, entries: &[Value]) -> bool {
     }
 }
 
+/// The task a run's `started` entry names (`task_key`), when it names one. Runs started before
+/// the entry carried it name none.
+fn started_key(entries: &[Value]) -> Option<TaskKey> {
+    let key = &crate::view::started(entries)?["task_key"];
+    Some(TaskKey {
+        id: key["id"].as_str()?.to_owned(),
+        repo: key["repo"].as_str()?.to_owned(),
+        revision: key["revision"].as_str().map(str::to_owned),
+        handoff_id: None,
+    })
+}
+
 fn classify(dir: &Path, run_id: &str, key: &TaskKey) -> Folder {
     let named = TaskKey::from_task_json(dir);
     match journal::read(dir, run_id) {
-        // The journal's `started` entry binds the run to its task.json by digest, so a
-        // task.json that was changed afterwards cannot move a run to another task.
-        Ok(entries) if !task_file_matches(dir, &entries) => Folder::Unreadable,
-        Ok(entries) => match named {
+        // A folder with no model request spent nothing, whatever task it belongs to.
+        Ok(entries) if !has_request(&entries) => Folder::Skip,
+        // The journal's `started` entry binds the run to its task: by key, and by the digest
+        // of task.json. A task.json that was changed afterwards cannot move a run to another
+        // task; the key in the journal still says whose attempts these are.
+        Ok(entries) => match started_key(&entries) {
             Some(found) if found == *key => Folder::Run(entries),
             Some(_) => Folder::Skip,
-            // A folder that cannot say which task it is counts only when it holds a
-            // request: a lease and no more (the run died before task.json) holds none.
-            None if has_request(&entries) => Folder::Unreadable,
-            None => Folder::Skip,
+            None if !task_file_matches(dir, &entries) => Folder::Unidentified,
+            None => match named {
+                Some(found) if found == *key => Folder::Run(entries),
+                Some(_) => Folder::Skip,
+                None => Folder::Unidentified,
+            },
         },
         Err(_) => match named {
             Some(found) if found != *key => Folder::Skip,
@@ -297,7 +330,7 @@ fn classify(dir: &Path, run_id: &str, key: &TaskKey) -> Folder {
                     .lines()
                     .any(|line| line.contains("\"model_request\"") && line.contains("\"intent\""));
                 if holds_request {
-                    Folder::Unreadable
+                    Folder::Unidentified
                 } else {
                     Folder::Skip
                 }
@@ -313,6 +346,7 @@ impl Prior {
     pub fn from_state(state_root: &Path, key: &TaskKey, current_run: &str) -> Self {
         let mut runs: Vec<(u64, String, Vec<Value>)> = Vec::new();
         let mut unreadable: Vec<std::path::PathBuf> = Vec::new();
+        let mut unidentified: Vec<std::path::PathBuf> = Vec::new();
         // A state root that cannot be listed, or an entry of it that cannot be read, may hide
         // attempts of this task: it counts as unreadable and stops the run, as a damaged journal
         // does. A state root that does not exist yet holds no attempts.
@@ -346,6 +380,7 @@ impl Prior {
             match classify(&dir, &run_id, key) {
                 Folder::Skip => {}
                 Folder::Unreadable => unreadable.push(dir),
+                Folder::Unidentified => unidentified.push(dir),
                 Folder::Run(entries) => {
                     let first = entries
                         .first()
@@ -357,6 +392,8 @@ impl Prior {
         }
         runs.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
         let mut prior = Self::from_runs(runs.iter().map(|run| (run.1.as_str(), run.2.as_slice())));
+        unidentified.sort();
+        prior.unidentified = unidentified;
         unreadable.sort();
         for dir in unreadable {
             prior.attempts += 1;
@@ -498,6 +535,17 @@ impl Budget {
                     "{} run folder(s) of this task cannot be read, or cannot say which task they belong to (first: {}), so its attempts cannot be counted. Move it out of the state root to clear. No request was sent.",
                     self.prior.unreadable.len(),
                     first.display()
+                ),
+                fingerprint: None,
+            });
+        }
+        if let Some(first) = self.prior.unidentified.first() {
+            return Some(Stop {
+                reason: Reason::StateFolderUnidentified,
+                detail: format!(
+                    "The run folder {} holds model requests and cannot say which task it belongs to ({} such folder(s)), so it may hold attempts of this task. Move it out of the state root, or put back the task.json it started with. No request was sent.",
+                    first.display(),
+                    self.prior.unidentified.len()
                 ),
                 fingerprint: None,
             });

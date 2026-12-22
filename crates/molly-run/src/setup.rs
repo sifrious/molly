@@ -220,6 +220,7 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
     journal.append(json!({
         "phase": "started",
         "task_sha256": sha256_hex(&inputs.task_file),
+        "task_key": crate::budget::TaskKey::of_task(&inputs.task, None).to_value(),
         "workflow_sha256": sha256_hex(&inputs.workflow_file),
     }))?;
     Ok(())

@@ -582,15 +582,14 @@ fn a_run_of_this_task_is_counted_and_other_tasks_and_repos_are_not() {
     let prior = Prior::from_state(&root, &the_key(), "now");
     assert_eq!((prior.attempts, prior.unreadable.len()), (3, 0));
     assert!(budget(10, 10, prior).refuse(0, &[]).is_none());
-    // A task.json changed after the run started no longer matches the digest in `started`:
-    // the folder cannot be trusted to be another task's, so it stops this one.
+    // A task.json changed after the run started no longer matches the digest in `started`,
+    // and this run's journal is older than `task_key`: the folder cannot be excluded, so it
+    // stops this task by its own reason, naming the folder.
     let mut edited: Value = serde_json::from_slice(&task).expect("json");
     edited["repo"] = json!("../somewhere-else");
     let root = state("edited", Some(edited.to_string().as_bytes()), None);
-    assert_eq!(
-        Prior::from_state(&root, &the_key(), "now").unreadable.len(),
-        1
-    );
+    let prior = Prior::from_state(&root, &the_key(), "now");
+    assert_eq!((prior.unreadable.len(), prior.unidentified.len()), (0, 1));
     // The same id on another repository, or another id, is another task, even with a journal
     // nobody can read.
     let mut other: Value = serde_json::from_slice(&task).expect("json");
@@ -634,7 +633,9 @@ fn a_folder_that_cannot_say_which_task_counts_only_when_it_holds_a_request() {
     // A readable journal with requests and no task.json: unknown, so it stops the task.
     let root = state("no-task", None, None);
     assert_eq!(
-        Prior::from_state(&root, &the_key(), "now").unreadable.len(),
+        Prior::from_state(&root, &the_key(), "now")
+            .unidentified
+            .len(),
         1
     );
     // A run that died after the lease and before task.json holds no request: it stops nothing.
@@ -654,7 +655,9 @@ fn a_folder_that_cannot_say_which_task_counts_only_when_it_holds_a_request() {
         Some(format!("{torn}\nnot json").as_bytes()),
     );
     assert_eq!(
-        Prior::from_state(&root, &the_key(), "now").unreadable.len(),
+        Prior::from_state(&root, &the_key(), "now")
+            .unidentified
+            .len(),
         1
     );
     let root = state("torn-lease", None, Some(b"not json"));
@@ -796,4 +799,77 @@ fn every_authorized_file_must_be_shown_to_the_model() {
             .len(),
         2
     );
+}
+
+/// The recorded journal with `task_key` in its `started` entry, chained again.
+fn journal_naming(key: &Value) -> Vec<u8> {
+    let good = std::fs::read_to_string(fixtures().join("recorded/out-of-attempts/journal.jsonl"))
+        .expect("journal");
+    let mut prev = String::new();
+    let mut text = String::new();
+    for line in good.lines() {
+        let mut entry: Value = serde_json::from_str(line).expect("entry");
+        if entry["phase"] == "started" {
+            entry["task_key"] = key.clone();
+        }
+        entry["prev_sha256"] = json!(prev);
+        let line = entry.to_string();
+        prev = molly_verify::sha256_hex(line.as_bytes());
+        text.push_str(&line);
+        text.push('\n');
+    }
+    text.into_bytes()
+}
+
+/// The reviewer's probe: one stray folder in the state root stopped every task. A folder the
+/// journal names as another task's never stops this one, whatever its task.json says; one it
+/// names as this task's is counted, even with its task.json changed; and a folder that holds
+/// no request stops nothing.
+#[test]
+fn a_stray_folder_stops_only_a_task_it_could_belong_to() {
+    let mut other = the_key().to_value();
+    other["id"] = json!("another-task");
+    let changed = br#"{"id": "edited"}"#;
+    let root = state("stray-other", Some(changed), Some(&journal_naming(&other)));
+    let prior = Prior::from_state(&root, &the_key(), "now");
+    assert_eq!(prior, Prior::default());
+    assert!(budget(10, 10, prior).refuse(0, &[]).is_none());
+
+    let root = state(
+        "stray-own",
+        Some(changed),
+        Some(&journal_naming(&the_key().to_value())),
+    );
+    let prior = Prior::from_state(&root, &the_key(), "now");
+    assert_eq!(
+        (
+            prior.attempts,
+            prior.unreadable.len(),
+            prior.unidentified.len()
+        ),
+        (3, 0, 0)
+    );
+
+    let good = std::fs::read_to_string(fixtures().join("recorded/out-of-attempts/journal.jsonl"))
+        .expect("journal");
+    let no_request = good.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
+    let root = state("stray-empty", Some(changed), Some(no_request.as_bytes()));
+    assert_eq!(
+        Prior::from_state(&root, &the_key(), "now"),
+        Prior::default()
+    );
+
+    // A folder whose task cannot be told apart stops the run by its own reason, naming it.
+    let root = state("stray-unknown", Some(changed), None);
+    let prior = Prior::from_state(&root, &the_key(), "now");
+    let stop = budget(10, 10, prior).refuse(0, &[]).expect("stop");
+    assert_eq!(stop.reason, Reason::StateFolderUnidentified);
+    assert_eq!(stop.reason.as_str(), "state_folder_unidentified");
+    assert!(
+        stop.detail
+            .contains(&root.join("out-of-attempts").display().to_string()),
+        "{}",
+        stop.detail
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

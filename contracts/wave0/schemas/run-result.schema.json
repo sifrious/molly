@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/run-result.schema.json",
   "title": "molly-core run stdout",
-  "x-revision": "1.1",
+  "x-revision": "1.2",
   "description": "The one JSON line `molly-core run` prints on stdout, by exit code (exit-codes.json). Exit 0, 1, 3 and the new 5 print a run summary; 4 prints a lease document; the new 6 prints a gate refusal. Exit 1 with nothing on stdout and a message on stderr is a Failure::Read, not a FAIL verdict, and exit 2 is a usage error with nothing on stdout. Fields marked new are added by wave 1; output from Molly 703ad8e0 has none of them and still validates.",
   "oneOf": [
     {
@@ -171,7 +171,7 @@
       }
     },
     "stop_reason": {
-      "description": "Named budget stops (exit 5). task_attempts_exhausted: 3 attempts per task across runs. fingerprint_attempts_exhausted: 3 per failure fingerprint. escalation_exhausted: a FAIL on Opus. token_cap_reached: a stage profile's token_cap. usage_window_exhausted: the Claude Code usage block is spent and transport.fallback is none. metered_not_allowed: anthropic-api was routed but usage.allow_metered is off. route_refused: route.json refused (missing field or no rule).",
+      "description": "Named budget stops (exit 5). task_attempts_exhausted: 3 attempts per task across runs. fingerprint_attempts_exhausted: 3 per failure fingerprint. escalation_exhausted: a FAIL on Opus. token_cap_reached: a stage profile's token_cap. usage_window_exhausted: the Claude Code usage block is spent and transport.fallback is none. metered_not_allowed: anthropic-api was routed but usage.allow_metered is off. route_refused: route.json refused (missing field or no rule). state_folder_unidentified (1.2): a run folder in the state root holds model requests and cannot say which task it belongs to, so this task's attempts cannot be counted; the detail names the folder.",
       "type": "string",
       "enum": [
         "task_attempts_exhausted",
@@ -180,7 +180,8 @@
         "token_cap_reached",
         "usage_window_exhausted",
         "metered_not_allowed",
-        "route_refused"
+        "route_refused",
+        "state_folder_unidentified"
       ]
     },
     "lease": {
