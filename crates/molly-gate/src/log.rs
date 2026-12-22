@@ -66,7 +66,7 @@ impl GateHome {
     /// the user database (`dscl` on macOS, `getent` elsewhere), so neither `$HOME` nor
     /// `MOLLY_HOME` set by an agent can move the log somewhere it prepared.
     pub fn for_this_user() -> Result<Self, LogError> {
-        let home = account_home().ok_or_else(|| {
+        let home = molly_verify::account_home().ok_or_else(|| {
             LogError::Io("Molly could not read this account's home directory.".to_owned())
         })?;
         Ok(Self::at(home.join(".molly").join("gate")))
@@ -110,32 +110,6 @@ impl GateHome {
     /// Where an approval's work-tree snapshot is kept, named by its sha256.
     pub fn snapshot_path(&self, sha256: &str) -> PathBuf {
         self.dir.join("snapshots").join(format!("{sha256}.json"))
-    }
-}
-
-fn account_home() -> Option<PathBuf> {
-    let user = std::process::Command::new("/usr/bin/id")
-        .arg("-un")
-        .output()
-        .ok()
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .filter(|user| !user.is_empty())?;
-    if cfg!(target_os = "macos") {
-        let output = std::process::Command::new("/usr/bin/dscl")
-            .args([".", "-read", &format!("/Users/{user}"), "NFSHomeDirectory"])
-            .output()
-            .ok()?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        let home = text.split_once(':')?.1.trim();
-        (!home.is_empty()).then(|| PathBuf::from(home))
-    } else {
-        let output = std::process::Command::new("getent")
-            .args(["passwd", &user])
-            .output()
-            .ok()?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        let home = text.trim().split(':').nth(5)?;
-        (!home.is_empty()).then(|| PathBuf::from(home))
     }
 }
 

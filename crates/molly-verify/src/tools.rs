@@ -79,6 +79,14 @@ pub fn checked(
         .filter_map(|path| std::fs::canonicalize(path).ok())
         .collect();
     let home = home.and_then(|home| std::fs::canonicalize(home).ok());
+    // Without the home folder the programs-only rule cannot tell which entries are under it,
+    // so no entry is taken.
+    if let (None, Some(entry)) = (&home, settings.path_dirs.first()) {
+        return Err(refuse(
+            entry,
+            "the account's home folder cannot be read from the user database, so which folders are under it is unknown",
+        ));
+    }
     let mut tools = Tools::default();
     for entry in &settings.path_dirs {
         let path = Path::new(entry);

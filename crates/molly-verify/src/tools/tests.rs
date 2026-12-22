@@ -14,6 +14,11 @@ impl Temp {
         Self(std::fs::canonicalize(&dir).expect("real"))
     }
 
+    /// A home folder for `checked` that holds none of the test's folders.
+    fn home(&self) -> PathBuf {
+        self.dir("account-home", 0o750)
+    }
+
     fn dir(&self, name: &str, mode: u32) -> PathBuf {
         let dir = self.0.join(name);
         std::fs::create_dir_all(&dir).expect("dir");
@@ -62,7 +67,12 @@ fn a_private_directory_outside_every_fence_is_taken() {
     let tools = temp.dir("tools", 0o755);
     let workspace = temp.dir("workspace", 0o755);
     assert_eq!(
-        checked(&settings(&[&tools]), &[&workspace], None, me(&temp)),
+        checked(
+            &settings(&[&tools]),
+            &[&workspace],
+            Some(&temp.home()),
+            me(&temp)
+        ),
         Ok(only(&[&tools]))
     );
 }
@@ -110,7 +120,8 @@ fn every_entry_that_could_open_too_much_is_refused() {
             state_root: Some(state.clone()),
             fenced: Vec::new(),
         };
-        let error = checked(&settings, &[&workspace], None, me(&temp)).expect_err(&entry);
+        let error =
+            checked(&settings, &[&workspace], Some(&temp.home()), me(&temp)).expect_err(&entry);
         assert!(
             error.starts_with(&format!("path_dirs_refused: {entry}: ")) && error.contains(why),
             "{entry}: {error}"
@@ -215,7 +226,7 @@ fn another_users_folder_or_an_open_folder_above_is_refused() {
     let temp = Temp::new("owner");
     let tools = temp.dir("tools", 0o755);
     assert!(
-        checked(&settings(&[&tools]), &[], None, me(&temp) + 1)
+        checked(&settings(&[&tools]), &[], Some(&temp.home()), me(&temp) + 1)
             .expect_err("owner")
             .contains("owned by another user")
     );
@@ -224,7 +235,7 @@ fn another_users_folder_or_an_open_folder_above_is_refused() {
         checked(
             &settings(&[Path::new("/usr/bin")]),
             &[],
-            None,
+            Some(&temp.home()),
             me(&temp) + 1
         )
         .is_ok()
@@ -233,7 +244,8 @@ fn another_users_folder_or_an_open_folder_above_is_refused() {
     let open = temp.dir("open", 0o777);
     let below = temp.dir("open/bin", 0o755);
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).expect("mode");
-    let error = checked(&settings(&[&below]), &[], None, me(&temp)).expect_err("open above");
+    let error =
+        checked(&settings(&[&below]), &[], Some(&temp.home()), me(&temp)).expect_err("open above");
     assert!(error.contains("above it is writable"), "{error}");
 }
 
@@ -245,9 +257,33 @@ fn the_repository_a_run_started_from_is_fenced_too() {
     let mut fenced = settings(&[&inside]);
     fenced.fenced = vec![origin.clone()];
     assert!(
-        checked(&fenced, &[], None, me(&temp))
+        checked(&fenced, &[], Some(&temp.home()), me(&temp))
             .expect_err("origin")
             .contains("is in or holds")
     );
-    assert!(checked(&settings(&[&inside]), &[], None, me(&temp)).is_ok());
+    assert!(checked(&settings(&[&inside]), &[], Some(&temp.home()), me(&temp)).is_ok());
+}
+
+/// The reviewer's probe: with no home folder (`$HOME` unset or wrong, the user database
+/// unreadable) an entry was opened whole. Now every entry is refused.
+#[test]
+fn without_the_home_folder_no_entry_is_taken() {
+    let temp = Temp::new("nohome");
+    let tools = temp.dir("tools", 0o755);
+    let error = checked(&settings(&[&tools]), &[], None, me(&temp)).expect_err("no home");
+    assert!(
+        error.contains("cannot be read from the user database"),
+        "{error}"
+    );
+    assert_eq!(
+        checked(&ToolSettings::default(), &[], None, 0),
+        Ok(Tools::default())
+    );
+}
+
+#[test]
+fn the_home_folder_is_the_user_databases() {
+    let home = crate::account_home().expect("this account's home");
+    assert!(home.is_absolute());
+    assert!(home.is_dir(), "{}", home.display());
 }

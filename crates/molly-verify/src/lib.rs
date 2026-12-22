@@ -23,6 +23,7 @@
 //! (`contain`). Elsewhere the commands run with `isolation: limited`. What each one stops, and
 //! what it does not, is written down in `docs/rust/verifier-isolation.md`.
 
+mod account;
 mod base;
 mod cargo;
 mod cases;
@@ -65,6 +66,7 @@ use scope::{
     does_not_apply, numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope,
 };
 
+pub use account::account_home;
 pub use base::Base;
 pub use contain::{
     ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, MAX_CPU_SECONDS, MAX_FILE_MB, MAX_MEMORY_MB,
@@ -273,8 +275,9 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
         return run.finish(stop.outcome, check, stop.blockers);
     }
 
-    // The tool directories of the settings, checked before anything runs.
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    // The tool directories of the settings, checked before anything runs. The home folder
+    // comes from the user database, never from $HOME.
+    let home = account_home();
     let temp = std::env::temp_dir();
     let fenced = [
         workspace.path(),
