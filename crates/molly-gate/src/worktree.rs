@@ -743,14 +743,14 @@ pub fn entry_at(
     }
 }
 
+/// Path to mode (`100644` or `100755`) and bytes, `None` for a file that is not there.
+pub type Files = BTreeMap<String, Option<(String, Vec<u8>)>>;
+
 /// Apply `diff` (a `git diff` with `a/` and `b/` prefixes) to `files` (path to mode and bytes,
 /// `None` for a file the base lacks) in a fresh folder outside every repository, and give each
 /// path's mode and bytes afterwards, so a `new mode` or `new file mode` line of the diff is
 /// part of what it makes. Git runs with a cleared environment and no configuration but its own.
-pub fn apply_to(
-    files: &BTreeMap<String, Option<(String, Vec<u8>)>>,
-    diff: &[u8],
-) -> Result<BTreeMap<String, Option<(String, Vec<u8>)>>, String> {
+pub fn apply_to(files: &Files, diff: &[u8]) -> Result<Files, String> {
     let scratch = crate::commands::scratch().map_err(|failure| failure.message)?;
     let result = (|| {
         let tree = scratch.join("tree");
