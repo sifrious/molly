@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::digest::{TEST_BOOTSTRAP, bootstrap_hashes, file_sha256, task_files};
-use crate::log::{GateHome, Log, LogError, read};
+use crate::log::{GateHome, Log, LogError, Record, read};
 use crate::red::MISSING_BEHAVIOR;
 
 /// The exit code of a gate refusal.
@@ -475,6 +475,43 @@ pub(crate) fn check_approval_in(
     task_file: &Path,
     run_id: &str,
 ) -> Result<Pass, Refusal> {
+    check_approval_record_in(home, task, task_file, run_id).map(|approved| approved.pass)
+}
+
+/// What [`check_approval_record`] verified: the [`Pass`], the approval record it checked, and
+/// the `HEAD` and branch its work-tree snapshot recorded, which the work tree still matches.
+/// Landing builds its commit from these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Approved {
+    pub pass: Pass,
+    pub approval: Record,
+    /// The commit `HEAD` named at approval, `None` in a repository with no commit.
+    pub head: Option<String>,
+    /// The ref `HEAD` named at approval (`refs/heads/<branch>`), `None` for a detached `HEAD`.
+    pub head_ref: Option<String>,
+}
+
+/// [`check_approval`], returning the verified approval record and its snapshot's `HEAD` and
+/// branch as well. Read only.
+pub fn check_approval_record(
+    task: &TaskFacts,
+    task_file: &Path,
+    run_id: &str,
+) -> Result<Approved, Refusal> {
+    check_approval_record_in(
+        &this_users_home("HUMAN_APPROVAL_REQUIRED")?,
+        task,
+        task_file,
+        run_id,
+    )
+}
+
+pub(crate) fn check_approval_record_in(
+    home: &GateHome,
+    task: &TaskFacts,
+    task_file: &Path,
+    run_id: &str,
+) -> Result<Approved, Refusal> {
     let log = read_log(home, &task.repo, "HUMAN_APPROVAL_REQUIRED")?;
     let mut decisions = Vec::new();
     check_locks(&log, task, task_file, &mut decisions)?;
@@ -561,9 +598,15 @@ pub(crate) fn check_approval_in(
         });
     }
     decisions.push(approval.id.clone());
-    Ok(Pass {
-        head: log.head.clone(),
-        decisions,
+    let text = |field: &str| approved_tree[field].as_str().map(str::to_owned);
+    Ok(Approved {
+        pass: Pass {
+            head: log.head.clone(),
+            decisions,
+        },
+        approval: approval.clone(),
+        head: text("head"),
+        head_ref: text("head_ref"),
     })
 }
 

@@ -17,7 +17,8 @@ use crate::commands::{
 };
 use crate::digest::sha256_hex;
 use crate::gate::{
-    TaskFacts, check_approval_in, check_before_run_in, check_handoff_in, resolve_pin_in,
+    TaskFacts, check_approval_in, check_approval_record_in, check_before_run_in, check_handoff_in,
+    resolve_pin_in,
 };
 use crate::log::{GENESIS, GateHome, LogError, append, line, read};
 use crate::person::Person;
@@ -918,4 +919,29 @@ fn a_pin_resolves_only_to_a_persons_choice_of_that_tier() {
     }
     let lock = fixture.lock();
     assert!(resolve_pin_in(&fixture.home, &pin("opus", "Mary", &lock.id), &fixture.repo).is_err());
+}
+
+#[test]
+fn the_approval_check_returns_the_record_it_verified() {
+    let fixture = fixture("approvedrecord");
+    fixture.lock();
+    let approval = fixture.approve("run-1");
+    let approved =
+        check_approval_record_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1")
+            .unwrap();
+    assert_eq!(approved.approval, approval);
+    assert_eq!(approved.pass.decisions.last(), Some(&approval.id));
+    assert_eq!(
+        approved.pass,
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").unwrap()
+    );
+    // The fixture has no commit yet: HEAD names a branch with no commit on it.
+    assert_eq!(approved.head, None);
+    assert!(
+        approved
+            .head_ref
+            .as_deref()
+            .is_some_and(|name| name.starts_with("refs/heads/")),
+        "{approved:?}"
+    );
 }
