@@ -626,6 +626,7 @@ dependencies = [
 name = "molly-run"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
  "molly-knowledge",
  "molly-redaction",
  "molly-verify",

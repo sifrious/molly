@@ -28,7 +28,7 @@ pub mod legacy;
 mod local_url;
 mod model;
 pub mod next;
-mod pack;
+pub mod pack;
 mod packages;
 pub mod plan;
 mod prompt;
