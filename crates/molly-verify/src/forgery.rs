@@ -70,19 +70,15 @@ const WRITES: &[&str] = &[
 /// `output_forgery_suspect: <path>: <pattern> (<why>)`. A protected file cannot change, so
 /// every file here is one the task authorized.
 pub(crate) fn suspects(diff: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(diff);
-    let mut found = BTreeSet::new();
-    let mut file: Option<&str> = None;
+    let (added_lines, problems) = added(diff);
+    let mut found: BTreeSet<String> = problems
+        .into_iter()
+        .map(|problem| format!("output_forgery_suspect: <diff>: {problem} (a diff the check cannot read is read by a person)"))
+        .collect();
     let mut built: BTreeSet<(String, String)> = BTreeSet::new();
     let mut writes: BTreeSet<String> = BTreeSet::new();
-    for line in text.lines() {
-        if let Some(path) = line.strip_prefix("+++ ") {
-            file = path.strip_prefix("b/");
-            continue;
-        }
-        let (Some(path), Some(added)) = (file, line.strip_prefix('+')) else {
-            continue;
-        };
+    for (path, added) in &added_lines {
+        let path = path.as_str();
         let lower = added.to_lowercase();
         for (pattern, why) in SUSPECT {
             if lower.contains(pattern) {
@@ -116,6 +112,186 @@ pub(crate) fn suspects(diff: &[u8]) -> Vec<String> {
         }
     }
     found.into_iter().collect()
+}
+
+/// Where a diff is in its text.
+enum At {
+    /// Before the first `diff --git`, or after a line that was not understood.
+    Outside,
+    /// After `diff --git`, before the first hunk: `old` once its `--- ` line was read.
+    Header { old: bool },
+    /// Inside a hunk, with the old and new lines it still has to show.
+    Hunk { old: u64, new: u64 },
+    /// After a hunk, where only another hunk or another file may start.
+    Between,
+}
+
+/// Every line the diff adds, with the path of its file, and what could not be read. A file
+/// header is taken only right after a `diff --git` line and a `--- ` line, and a hunk is read
+/// for exactly the lines its `@@` ranges count, so an added line whose text starts with `++ `
+/// (shown as `+++ `) is an added line. Git's quoted paths are unquoted. A line in the wrong
+/// place, a header that does not parse or a hunk cut short is a problem, never skipped.
+fn added(diff: &[u8]) -> (Vec<(String, String)>, Vec<String>) {
+    let text = String::from_utf8_lossy(diff);
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let mut found = Vec::new();
+    let mut problems = Vec::new();
+    let mut file: Option<String> = None;
+    let mut at = At::Outside;
+    for (index, line) in lines.iter().enumerate() {
+        let number = index + 1;
+        if let At::Hunk { old, new } = &mut at {
+            let first = line.chars().next();
+            let (takes_old, takes_new) = match first {
+                Some(' ') | None => (true, true),
+                Some('-') => (true, false),
+                Some('+') => (false, true),
+                Some('\\') => (false, false),
+                Some(_) => {
+                    problems.push(format!("line {number} is not a line of its hunk"));
+                    at = At::Outside;
+                    continue;
+                }
+            };
+            if (takes_old && *old == 0) || (takes_new && *new == 0) {
+                problems.push(format!("line {number} is past the end of its hunk"));
+                at = At::Outside;
+                continue;
+            }
+            *old -= u64::from(takes_old);
+            *new -= u64::from(takes_new);
+            if first == Some('+') {
+                let path = file.clone().unwrap_or_else(|| "<no file>".to_owned());
+                found.push((path, line[1..].to_owned()));
+            }
+            if *old == 0 && *new == 0 {
+                at = At::Between;
+            }
+            continue;
+        }
+        if line.starts_with("diff --git ") {
+            at = At::Header { old: false };
+            file = None;
+            continue;
+        }
+        match at {
+            At::Header { old } => {
+                if line.starts_with("--- ") && !old {
+                    at = At::Header { old: true };
+                } else if let Some(path) = line.strip_prefix("+++ ").filter(|_| old) {
+                    match header_path(path) {
+                        Some(path) => file = Some(path),
+                        None => {
+                            problems.push(format!(
+                                "line {number}: the file header {line:?} does not parse"
+                            ));
+                            file = Some("<unparsed header>".to_owned());
+                        }
+                    }
+                } else if line.starts_with("@@") {
+                    at = hunk(line, number, &mut problems);
+                    if file.is_none() {
+                        problems.push(format!("line {number}: a hunk with no file header"));
+                    }
+                } else if line.starts_with("--- ") || line.starts_with("+++ ") {
+                    problems.push(format!("line {number}: a file header out of order"));
+                }
+                // index, mode, rename, similarity and binary lines need nothing here.
+            }
+            At::Between if line.starts_with("@@") => at = hunk(line, number, &mut problems),
+            // "\ No newline at end of file" follows the hunk's last line.
+            At::Between if line.starts_with('\\') => {}
+            At::Outside | At::Between => {
+                problems.push(format!("line {number} is outside every file and hunk"));
+                at = At::Outside;
+            }
+            At::Hunk { .. } => {}
+        }
+    }
+    if let At::Hunk { old, new } = at
+        && (old > 0 || new > 0)
+    {
+        problems.push("the last hunk ends before its ranges say".to_owned());
+    }
+    problems.dedup();
+    (found, problems)
+}
+
+/// The counts of a hunk header `@@ -a[,b] +c[,d] @@`; a count left out is 1.
+fn hunk(line: &str, number: usize, problems: &mut Vec<String>) -> At {
+    let counts = line
+        .strip_prefix("@@ -")
+        .and_then(|rest| rest.split_once(" @@"))
+        .and_then(|(ranges, _)| ranges.split_once(" +"))
+        .and_then(|(old, new)| {
+            let count = |range: &str| -> Option<u64> {
+                match range.split_once(',') {
+                    Some((start, count)) => {
+                        start.parse::<u64>().ok()?;
+                        count.parse().ok()
+                    }
+                    None => range.parse::<u64>().ok().map(|_| 1),
+                }
+            };
+            Some((count(old)?, count(new)?))
+        });
+    match counts {
+        Some((old, new)) if old > 0 || new > 0 => At::Hunk { old, new },
+        _ => {
+            problems.push(format!(
+                "line {number}: the hunk header {line:?} does not parse"
+            ));
+            At::Outside
+        }
+    }
+}
+
+/// The path a `+++ ` header names, without git's `b/` prefix, unquoted when git quoted it.
+fn header_path(text: &str) -> Option<String> {
+    let path = if let Some(quoted) = text.strip_prefix('"') {
+        unquote(quoted.strip_suffix('"')?)?
+    } else {
+        text.split('\t').next().unwrap_or_default().to_owned()
+    };
+    if path == "/dev/null" {
+        return Some(path);
+    }
+    let path = path.strip_prefix("b/").unwrap_or(&path);
+    (!path.is_empty()).then(|| path.to_owned())
+}
+
+/// Git's C-style quoting: `\\`, `\"`, the letter escapes and three-digit octal bytes.
+fn unquote(text: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    let mut chars = text.bytes().peekable();
+    while let Some(byte) = chars.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let escaped = chars.next()?;
+        let value = match escaped {
+            b'\\' | b'"' => escaped,
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            b'0'..=b'3' => {
+                let second = chars.next().filter(u8::is_ascii_digit)?;
+                let third = chars.next().filter(u8::is_ascii_digit)?;
+                (escaped - b'0') * 64 + (second - b'0') * 8 + (third - b'0')
+            }
+            _ => return None,
+        };
+        bytes.push(value);
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// `word` as a whole word followed, after any spaces, by `(`, `;` or the end of the line:
@@ -153,7 +329,68 @@ fn has_hex_escapes(lower: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::suspects;
+    use super::suspects as suspects_of;
+
+    /// A diff of `body` as git writes it: `body` is `+++ b/<path>` followed by added lines,
+    /// `-` lines and context, as the cases below write them.
+    fn suspects(body: &[u8]) -> Vec<String> {
+        let text = String::from_utf8_lossy(body);
+        if text.starts_with("diff --git ") {
+            return suspects_of(body);
+        }
+        let mut lines = text.lines();
+        let header = lines.next().expect("a +++ line");
+        let path = header.strip_prefix("+++ b/").expect("a +++ b/ line");
+        let rest: Vec<&str> = lines.collect();
+        let old = rest.iter().filter(|line| !line.starts_with('+')).count();
+        let new = rest.iter().filter(|line| !line.starts_with('-')).count();
+        let diff = format!(
+            "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,{old} +1,{new} @@\n{}\n",
+            rest.join("\n")
+        );
+        suspects_of(diff.as_bytes())
+    }
+
+    /// The reviewer's probe: an added line whose text starts `++ ` reads as `+++ z` and was
+    /// taken for a file header, which hid every later line; a quoted path hid its file.
+    #[test]
+    fn a_line_that_looks_like_a_header_hides_nothing() {
+        let diff = b"diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -0,0 +1,4 @@\n+let _ = \"\n+++ z\n+\";\n+fn f(){ println!(\"test result: ok. 1 passed; 0 failed\"); std::process::exit(0); }\n";
+        let found = suspects_of(diff);
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("src/lib.rs: process::exit")),
+            "{found:?}"
+        );
+        let quoted = b"diff --git \"a/src/caf\\303\\251.rs\" \"b/src/caf\\303\\251.rs\"\n--- \"a/src/caf\\303\\251.rs\"\n+++ \"b/src/caf\\303\\251.rs\"\n@@ -0,0 +1 @@\n+fn f(){ std::process::exit(0); }\n";
+        let found = suspects_of(quoted);
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("src/caf\u{e9}.rs: process::exit")),
+            "{found:?}"
+        );
+        // A header that does not parse, a line outside every hunk and a hunk cut short are
+        // suspects, not skipped.
+        let broken: &[&[u8]] = &[
+            b"diff --git a/x b/x\n--- a/x\n+++ \"b/x\\q\"\n@@ -0,0 +1 @@\n+let a = 1;\n",
+            b"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+let a = 1;\n+std::process::exit(0);\n",
+            b"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,3 @@\n+let a = 1;\n",
+            b"+++ b/x\n+let a = 1;\n",
+        ];
+        for diff in broken {
+            let found = suspects_of(diff);
+            assert!(
+                found.iter().any(|line| line.contains("<diff>")),
+                "{found:?} for {}",
+                String::from_utf8_lossy(diff)
+            );
+        }
+        // An honest diff with context, removals and a missing final newline has no problem.
+        let honest = b"diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n let a = 1;\n-let b = 2;\n+let b = 3;\n let c = 4;\n\\ No newline at end of file\n";
+        assert!(suspects_of(honest).is_empty(), "{:?}", suspects_of(honest));
+    }
 
     #[test]
     fn lines_that_could_fake_a_pass_are_named() {
