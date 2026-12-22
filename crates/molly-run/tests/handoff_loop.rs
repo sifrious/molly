@@ -462,6 +462,38 @@ fn a_hand_off_is_routed_patched_verified_and_reviewed_to_a_pass() {
         ]
     );
 
+    // Merry's `Lifecycle::journalEntry` judges stages 8, 9 and 12 from the first result entry
+    // whose `command`, `stage`, `uses`, `inputs.stage` or `inputs.uses` is one of these names.
+    let journal = setup.journal();
+    for (names, command) in [
+        (["tarpit.baseline", "tarpit_baseline"], "tarpit_baseline"),
+        (["route.select", "route_select"], "route"),
+        (["tarpit.delta", "tarpit_delta"], "tarpit_delta"),
+    ] {
+        let found = journal.iter().find(|entry| {
+            let said = [
+                &entry["command"],
+                &entry["stage"],
+                &entry["uses"],
+                &entry["inputs"]["stage"],
+                &entry["inputs"]["uses"],
+            ];
+            entry["phase"] == "result"
+                && said
+                    .iter()
+                    .any(|value| value.as_str().is_some_and(|name| names.contains(&name)))
+        });
+        assert_eq!(
+            found.map(|entry| &entry["command"]),
+            Some(&Value::from(command)),
+            "{names:?}"
+        );
+        assert_eq!(
+            found.map(|entry| &entry["uses"]),
+            Some(&Value::from(names[0]))
+        );
+    }
+
     let baseline = &setup.results("tarpit_baseline")[0];
     assert_eq!(baseline["status"], "clean");
     let route = &setup.results("route")[0];

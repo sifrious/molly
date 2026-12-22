@@ -19,13 +19,19 @@ pub struct Read {
     pub torn_bytes: usize,
 }
 
-/// The shared fields of an entry: its phase, its command and its inputs.
+/// The shared fields of an entry: its phase, its command and its inputs, and for a loop
+/// stage the workflow stage type it carries out (`uses`), which Merry's `Lifecycle` reads to
+/// judge stages 8, 9 and 12. `uses` is not an input, so it changes no idempotency key.
 fn body(phase: &str, command: &Command) -> Value {
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "phase": phase,
         "command": command.kind(),
         "inputs": command.inputs(),
-    })
+    });
+    if let Some(uses) = command.uses() {
+        body["uses"] = Value::from(uses);
+    }
+    body
 }
 
 /// Written before the command runs.

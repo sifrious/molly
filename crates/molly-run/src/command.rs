@@ -44,6 +44,18 @@ impl Command {
         }
     }
 
+    /// The workflow stage type a loop command carries out: `tarpit.baseline` (lifecycle stage
+    /// 8), `route.select` (9) or `tarpit.delta` (12). `None` for the others.
+    #[must_use]
+    pub fn uses(&self) -> Option<&'static str> {
+        match self {
+            Command::TarpitBaseline => Some("tarpit.baseline"),
+            Command::Route { .. } => Some("route.select"),
+            Command::TarpitDelta { .. } => Some("tarpit.delta"),
+            Command::ModelRequest { .. } | Command::Verify { .. } | Command::Conclude => None,
+        }
+    }
+
     /// The typed inputs; they are what the idempotency key is made from.
     #[must_use]
     pub fn inputs(&self) -> Value {
