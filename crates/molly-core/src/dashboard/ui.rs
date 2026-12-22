@@ -320,11 +320,11 @@ pub fn run_html(view: &Value) -> String {
       <div><label for="ask-step-select">Target Step / Scope</label><select id="ask-step-select"></select></div>
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
         <div><label for="ask-provider">Provider</label><select id="ask-provider"><option value="ollama">Local Ollama</option><option value="openai_compat">Other (OpenAI-compat)</option></select></div>
-        <div><label for="ask-model">Model</label><select id="ask-model"></select></div>
+        <div id="ollama-model-field"><label for="ask-model">Local Model</label><select id="ask-model"></select></div>
       </div>
       <div id="custom-model-fields" style="display:none" class="grid">
-        <div><label for="ask-model-custom">Model Name</label><input id="ask-model-custom" placeholder="e.g. gpt-4o-mini or llama3.3"></div>
-        <div><label for="ask-endpoint">Endpoint URL</label><input id="ask-endpoint" placeholder="https://api.example.com"></div>
+        <div><label for="ask-model-custom">OpenAI-Compatible Model</label><input id="ask-model-custom" placeholder="e.g. qwen3-vl:2b-instruct or llama3.3"></div>
+        <div><label for="ask-endpoint">Endpoint URL (defaults to local Ollama /v1)</label><input id="ask-endpoint" placeholder="http://127.0.0.1:11434/v1/chat/completions"></div>
         <div><label for="ask-key-env">API Key Env Var (optional)</label><input id="ask-key-env" placeholder="OPENAI_API_KEY"></div>
       </div>
       <div>
@@ -366,7 +366,8 @@ pub fn run_html(view: &Value) -> String {
 }
 
 #[must_use]
-pub fn graph_html(default_workspace: &str, store_path: &str) -> String {
+pub fn graph_html(default_workspace: &str, store_path: &str, initial_overview: &Value) -> String {
+    let initial_json = safe_json_script(initial_overview);
     let body = format!(
         r#"<div class="space-between">
   <div>
@@ -426,22 +427,26 @@ pub fn graph_html(default_workspace: &str, store_path: &str) -> String {
   </div>
   <div class="row mt-12"><button id="pack-run" class="btn btn-primary" type="button">Compile Evidence Pack</button><span id="pack-status" class="muted" style="font-size:12px"></span></div>
   <div id="pack-result" class="mt-16"></div>
-</section>"#,
+</section>
+<script id="graph-data" type="application/json">{initial_json}<\/script>"#,
         ws_e = escape_html(default_workspace),
         store_e = escape_html(store_path),
+        initial_json = initial_json,
     );
 
     shell_page(
         "Molly · Three-Graph & Code Explorer",
         "graph",
         &body,
-        GRAPH_JS,
+        "graph.js",
     )
 }
 
 #[must_use]
-pub fn loop_studio_html() -> String {
-    let body = r#"<div class="space-between">
+pub fn loop_studio_html(initial_steps: &Value) -> String {
+    let initial_json = safe_json_script(initial_steps);
+    let body = format!(
+        r#"<div class="space-between">
   <div>
     <h1>Agentic Loop Customization Studio</h1>
     <p class="subtitle">Add, edit, reorder, and scope custom loop steps with specific instructions per <b>Install</b>, <b>Project</b>, or <b>Subset</b> (path glob or task prefix). Saved to <code>&lt;state&gt;/loop-steps.json</code> and automatically applied by <code>molly-core run</code>.</p>
@@ -490,7 +495,10 @@ pub fn loop_studio_html() -> String {
 <section class="card mt-16">
   <div class="space-between"><h2>Configured Custom Steps</h2><span id="steps-count" class="muted" style="font-size:12px"></span></div>
   <div id="steps-list" class="mt-12"></div>
-</section>"#;
+</section>
+<script id="loop-steps-data" type="application/json">{initial_json}<\/script>"#,
+        initial_json = initial_json,
+    );
 
-    shell_page("Molly · Agentic Loop Studio", "loop", body, LOOP_JS)
+    shell_page("Molly · Agentic Loop Studio", "loop", &body, "loop.js")
 }

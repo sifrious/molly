@@ -166,15 +166,25 @@ document.querySelectorAll('#turn-filters .chip').forEach(btn => {
   });
 });
 
+function syncAskProvider() {
+  const provider = document.getElementById('ask-provider').value;
+  const isExternal = provider === 'openai_compat';
+  document.getElementById('custom-model-fields').style.display = isExternal ? 'grid' : 'none';
+  const ollamaField = document.getElementById('ollama-model-field');
+  if (ollamaField) ollamaField.style.display = isExternal ? 'none' : 'block';
+}
 async function initAskPanel() {
+  syncAskProvider();
   const modelSel = document.getElementById('ask-model');
   try {
     const res = await fetch('/api/models');
     const data = await res.json();
-    const models = data.models || [];
-    modelSel.innerHTML = models.length
-      ? models.map(m => '<option value="' + esc(m.name) + '">' + esc(m.name) + '</option>').join('')
-      : '<option value="qwen3-vl:2b-instruct">qwen3-vl:2b-instruct (default)</option>';
+    const raw = (data.models || []).filter(m => m && m.name);
+    const chatModels = raw.filter(m => !m.is_embedding).map(m => m.name);
+    const list = chatModels.length ? chatModels : (raw.length ? raw.map(m => m.name) : ['qwen3-vl:2b-instruct']);
+    modelSel.innerHTML = list.map(m => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
+    const customInp = document.getElementById('ask-model-custom');
+    if (customInp && !customInp.value) customInp.placeholder = list[0] + ' (or external model)';
   } catch (_) {
     modelSel.innerHTML = '<option value="qwen3-vl:2b-instruct">qwen3-vl:2b-instruct</option>';
   }
@@ -188,9 +198,7 @@ function renderQa(turns) {
 async function loadQa() {
   try { const r = await fetch('/api/runs/' + encodeURIComponent(runId) + '/qa'); const d = await r.json(); renderQa(d.turns || []); } catch (_) {}
 }
-document.getElementById('ask-provider').addEventListener('change', e => {
-  document.getElementById('custom-model-fields').style.display = e.target.value === 'openai_compat' ? 'grid' : 'none';
-});
+document.getElementById('ask-provider').addEventListener('change', syncAskProvider);
 document.querySelectorAll('.quick-q').forEach(btn => {
   btn.addEventListener('click', () => { document.getElementById('ask-question').value = btn.textContent; });
 });
@@ -199,9 +207,10 @@ document.getElementById('ask-submit').addEventListener('click', async () => {
   const statusEl = document.getElementById('ask-status');
   if (!question) { statusEl.innerHTML = '<div class="notice err">Enter a question first.</div>'; return; }
   const provider = document.getElementById('ask-provider').value;
+  const localDefault = (document.getElementById('ask-model').value || 'qwen3-vl:2b-instruct').trim();
   const model = provider === 'openai_compat'
-    ? (document.getElementById('ask-model-custom').value.trim() || 'gpt-4o-mini')
-    : document.getElementById('ask-model').value;
+    ? (document.getElementById('ask-model-custom').value.trim() || localDefault)
+    : localDefault;
   const payload = {
     step_key: document.getElementById('ask-step-select').value,
     provider, model,

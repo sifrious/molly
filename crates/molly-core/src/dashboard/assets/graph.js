@@ -5,22 +5,43 @@ let zoom = 1;
 function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-async function loadGraph() {
-  const r = await fetch('/api/graph/overview');
-  graphData = await r.json();
+function applyGraphData(data) {
+  graphData = data || { nodes: [], edges: [], namespaces: {}, symbol_kinds: {} };
   const ns = graphData.namespaces || {};
-  document.getElementById('ns-fw-nodes').textContent = (ns.framework && ns.framework.nodes) || 0;
-  document.getElementById('ns-fw-edges').textContent = ((ns.framework && ns.framework.edges) || 0) + ' edges';
-  document.getElementById('ns-app-nodes').textContent = (ns.application && ns.application.nodes) || 0;
-  document.getElementById('ns-app-edges').textContent = ((ns.application && ns.application.edges) || 0) + ' dependency edges';
-  document.getElementById('ns-work-nodes').textContent = (ns.work && ns.work.nodes) || 0;
-  document.getElementById('ns-work-edges').textContent = ((ns.work && ns.work.edges) || 0) + ' work edges';
+  const fwN = (ns.framework && ns.framework.nodes) || 0;
+  const fwE = (ns.framework && ns.framework.edges) || 0;
+  const appN = (ns.application && ns.application.nodes) || 0;
+  const appE = (ns.application && ns.application.edges) || 0;
+  const wkN = (ns.work && ns.work.nodes) || 0;
+  const wkE = (ns.work && ns.work.edges) || 0;
+  document.getElementById('ns-fw-nodes').textContent = fwN;
+  document.getElementById('ns-fw-edges').textContent = fwN ? (fwE + ' edges') : '0 indexed · load framework docs via molly-core knowledge';
+  document.getElementById('ns-app-nodes').textContent = appN;
+  document.getElementById('ns-app-edges').textContent = appN ? (appE + ' dependency edges') : '0 indexed · click Index Workspace Code below';
+  document.getElementById('ns-work-nodes').textContent = wkN;
+  document.getElementById('ns-work-edges').textContent = wkN ? (wkE + ' work edges') : '0 indexed · tasks & runs populate this graph';
   const kinds = graphData.symbol_kinds || {};
   const breakdown = Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,v]) =>
     '<div class="space-between" style="padding:4px 0;border-bottom:1px solid var(--border)"><code>' + esc(k) + '</code><span class="badge neutral">' + v + '</span></div>'
   ).join('');
   document.getElementById('symbol-breakdown').innerHTML = breakdown || '<p class="muted">No nodes indexed yet.</p>';
   renderGraph();
+  const edgeIds = new Set();
+  (graphData.edges || []).forEach(e => { edgeIds.add(e.from); edgeIds.add(e.to); });
+  const hasFile = n => (n.metadata && (n.metadata.file_path || n.metadata.path)) || n.type === 'file';
+  const firstCode = (graphData.nodes || []).find(n => edgeIds.has(n.id) && hasFile(n))
+    || (graphData.nodes || []).find(n => edgeIds.has(n.id))
+    || (graphData.nodes || []).find(hasFile)
+    || (graphData.nodes || [])[0];
+  if (firstCode) inspectNode(firstCode.id);
+}
+async function loadGraph() {
+  try {
+    const r = await fetch('/api/graph/overview');
+    applyGraphData(await r.json());
+  } catch (err) {
+    document.getElementById('graph-canvas').innerHTML = '<div class="notice err" style="margin:16px">Could not load graph overview: ' + esc(err.message) + '</div>';
+  }
 }
 function renderGraph() {
   const el = document.getElementById('graph-canvas');
@@ -81,15 +102,35 @@ window.inspectNode = function(id) {
   const outEdges = (graphData.edges || []).filter(e => e.from === id);
   const inEdges = (graphData.edges || []).filter(e => e.to === id);
   const labelOf = nid => ((graphData.nodes || []).find(x => x.id === nid) || {}).label || nid;
+  const meta = n.metadata || {};
+  const filePath = meta.file_path || meta.path || (n.type === 'file' ? n.label : '');
+  const lineStart = meta.line_start || meta.start_line || meta.line || null;
+  const lineEnd = meta.line_end || meta.end_line || null;
   document.getElementById('node-inspector').innerHTML =
     '<div class="row"><span class="badge purple">' + esc(n.graph_namespace) + '</span><span class="badge info">' + esc(n.type) + '</span></div>' +
     '<h3 class="mt-12">' + esc(n.label) + '</h3>' +
-    '<div class="muted" style="font-size:12px">Key: <code>' + esc(n.node_key || n.id) + '</code></div>' +
+    '<div class="muted" style="font-size:12px;word-break:break-all">Key: <code>' + esc(n.node_key || n.id) + '</code>' + (filePath ? '<br>File: <code>' + esc(filePath) + (lineStart ? ':' + lineStart : '') + '</code>' : '') + '</div>' +
+    '<div id="node-source-box"></div>' +
     '<div class="mt-12"><strong style="font-size:12px">Outgoing (' + outEdges.length + ')</strong>' +
       (outEdges.slice(0,8).map(e => '<div style="font-size:12px;margin-top:3px"><span class="badge neutral">' + esc(e.relation) + '</span> <a href="javascript:inspectNode(\'' + esc(e.to) + '\')">' + esc(labelOf(e.to)) + '</a></div>').join('') || '<div class="muted" style="font-size:12px">None</div>') +
     '</div><div class="mt-12"><strong style="font-size:12px">Incoming (' + inEdges.length + ')</strong>' +
       (inEdges.slice(0,8).map(e => '<div style="font-size:12px;margin-top:3px"><a href="javascript:inspectNode(\'' + esc(e.from) + '\')">' + esc(labelOf(e.from)) + '</a> <span class="badge neutral">' + esc(e.relation) + '</span></div>').join('') || '<div class="muted" style="font-size:12px">None</div>') +
-    '</div><details class="mt-12"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Metadata JSON</summary><pre class="code mt-12">' + esc(JSON.stringify(n.metadata || {}, null, 2)) + '</pre></details>';
+    '</div><details class="mt-12"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Metadata JSON</summary><pre class="code mt-12">' + esc(JSON.stringify(meta, null, 2)) + '</pre></details>';
+  if (filePath) {
+    const box = document.getElementById('node-source-box');
+    box.innerHTML = '<div class="muted" style="font-size:12px;margin-top:8px">Loading source code…</div>';
+    fetch('/api/graph/node-source', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_path: filePath, line_start: lineStart, line_end: lineEnd })
+    }).then(r => r.json()).then(d => {
+      if (d.ok && d.snippet) {
+        box.innerHTML = '<div class="mt-12"><strong style="font-size:12px">Source Code (' + esc(d.path) + ':' + d.line_start + '-' + d.line_end + ')</strong><pre class="code mt-12" style="max-height:240px">' + esc(d.snippet) + '</pre></div>';
+      } else {
+        box.innerHTML = '';
+      }
+    }).catch(() => { box.innerHTML = ''; });
+  }
 };
 document.querySelectorAll('#ns-filters .chip').forEach(b => {
   b.addEventListener('click', () => {
@@ -136,4 +177,5 @@ document.getElementById('pack-run').addEventListener('click', async () => {
     outEl.innerHTML = '<div class="space-between"><strong>Token Budget: ' + (b.used_tokens || 0) + ' / ' + (b.max_context_tokens || 0) + ' tokens (' + pct + '%)</strong><span class="muted">' + items.length + ' item(s) · ' + (pack.omissions||[]).length + ' omitted · ' + blockers.length + ' blocker(s)</span></div><div class="budget-bar mt-12"><div class="budget-fill" style="width:' + pct + '%"></div></div>' + (blockers.length ? '<div class="notice err mt-12"><strong>Blockers:</strong> ' + blockers.map(x=>esc(x.code + ': ' + x.message)).join(' · ') + '</div>' : '') + '<div class="mt-12">' + itemsHtml + '</div>';
   } catch (err) { statusEl.textContent = ''; outEl.innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
 });
+try { const el = document.getElementById('graph-data'); if (el && el.textContent) applyGraphData(JSON.parse(el.textContent)); } catch (_) {}
 loadGraph();

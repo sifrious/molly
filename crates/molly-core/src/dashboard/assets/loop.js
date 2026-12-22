@@ -133,6 +133,7 @@ document.getElementById('prev-run').addEventListener('click', previewResolve);
     document.getElementById('step-name').value = 'Rule from Run Q&A';
     document.getElementById('step-instructions').value = params.get('prefill');
   }
+  try { const el = document.getElementById('loop-steps-data'); if (el && el.textContent) { steps = JSON.parse(el.textContent) || []; renderSteps(); } } catch (_) {}
   syncScopeInput();
   await loadSteps();
 })();

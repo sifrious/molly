@@ -410,16 +410,19 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
             return not_found("asset not found");
         }
         if path == "/graph" {
+            let overview = graph_api::overview(&config.knowledge, None, 120);
             return ok_answer(
                 HTML,
                 ui::graph_html(
                     &config.workspace.display().to_string(),
                     &config.knowledge.display().to_string(),
+                    &overview,
                 ),
             );
         }
         if path == "/loop" {
-            return ok_answer(HTML, ui::loop_studio_html());
+            let steps = load_steps(&sources.state).unwrap_or_default();
+            return ok_answer(HTML, ui::loop_studio_html(&json!(steps)));
         }
         if path == "/api/runs" {
             let scrubbed =
@@ -461,6 +464,24 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
     }
 
     // Mutating JSON API endpoints (POST / PUT / DELETE)
+    if method == "POST" && path == "/api/graph/node-source" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let file_path = body["file_path"].as_str().unwrap_or_default();
+        let line_start = body["line_start"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        let line_end = body["line_end"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        return match graph_api::node_source(&config.workspace, file_path, line_start, line_end) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
     if method == "POST" && path == "/api/graph/index" {
         let body = match parse_json_body(&req.body) {
             Ok(v) => v,

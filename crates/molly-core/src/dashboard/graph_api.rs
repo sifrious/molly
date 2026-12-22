@@ -5,8 +5,9 @@
 //! - `POST /api/graph/index` — runs `molly_knowledge::app_index::index_workspace_directory` on a workspace
 //! - `POST /api/graph/pack` — compiles a live three-graph `EvidencePack` via `molly_knowledge::compiler::compile_evidence`
 
+use molly_redaction::Redactor;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use molly_knowledge::app_index::{AppIndexConfig, index_workspace_directory};
 use molly_knowledge::compiler::{CompilePolicy, CompileRequest, ScopeGrant, compile_evidence};
@@ -185,10 +186,10 @@ pub fn overview(store_path: &Path, workspace_filter: Option<&str>, limit: usize)
 fn node_priority(ty: &str) -> u8 {
     match ty {
         "blocker" | "task" => 0,
-        "controller" | "model" | "struct" | "enum" | "trait" | "class" | "interface" => 1,
-        "route" | "framework_seam" | "binding" => 2,
-        "function" | "method" => 3,
-        "file" => 4,
+        "file" => 1,
+        "controller" | "model" | "struct" | "enum" | "trait" | "class" | "interface" => 2,
+        "route" | "framework_seam" | "binding" => 3,
+        "function" | "method" => 4,
         "run" | "verifier_evidence" => 5,
         _ => 6,
     }
@@ -414,4 +415,76 @@ fn str_list(value: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Return a redacted source code excerpt for a workspace file referenced by a graph node.
+///
+/// # Errors
+///
+/// Returns an error if the path is empty, escapes the workspace directory, or cannot be read.
+pub fn node_source(
+    workspace_dir: &Path,
+    file_path: &str,
+    line_start: Option<usize>,
+    line_end: Option<usize>,
+) -> Result<Value, String> {
+    let trimmed = file_path.trim();
+    if trimmed.is_empty() {
+        return Err("file_path is required.".to_owned());
+    }
+    let root = workspace_dir
+        .canonicalize()
+        .map_err(|e| format!("workspace directory unavailable: {e}"))?;
+    let mut candidates = Vec::new();
+    if Path::new(trimmed).is_absolute() {
+        candidates.push(PathBuf::from(trimmed));
+    } else {
+        candidates.push(root.join(trimmed));
+        if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
+            for entry in entries.flatten() {
+                let p = entry.path().join(trimmed);
+                if p.is_file() {
+                    candidates.push(p);
+                }
+            }
+        }
+    }
+    let resolved = candidates
+        .into_iter()
+        .find_map(|c| c.canonicalize().ok())
+        .ok_or_else(|| format!("source file not found ({trimmed})"))?;
+    if !resolved.starts_with(&root) {
+        return Err("source path escapes the configured workspace directory.".to_owned());
+    }
+    let raw = std::fs::read_to_string(&resolved)
+        .map_err(|e| format!("could not read source file: {e}"))?;
+    let lines: Vec<&str> = raw.lines().collect();
+    let total = lines.len();
+    let start = line_start.unwrap_or(1).max(1);
+    let end = line_end
+        .unwrap_or_else(|| (start + 45).min(total.max(1)))
+        .min(start + 80)
+        .min(total.max(1));
+    let mut numbered = String::new();
+    for idx in start..=end {
+        if let Some(line) = lines.get(idx.saturating_sub(1)) {
+            use std::fmt::Write as _;
+            let _ = writeln!(numbered, "{idx:>4} | {line}");
+        }
+    }
+    let redactor = Redactor::of_process();
+    let redacted = String::from_utf8_lossy(&redactor.text(numbered.as_bytes())).into_owned();
+    let rel = resolved
+        .strip_prefix(&root)
+        .unwrap_or(&resolved)
+        .display()
+        .to_string();
+    Ok(json!({
+        "ok": true,
+        "path": rel,
+        "line_start": start,
+        "line_end": end,
+        "total_lines": total,
+        "snippet": redacted,
+    }))
 }

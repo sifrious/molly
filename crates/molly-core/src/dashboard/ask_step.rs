@@ -75,19 +75,28 @@ pub fn list_models(ollama_url: &str) -> Value {
     match agent.get(&url).call() {
         Ok(resp) => match resp.into_json::<Value>() {
             Ok(body) => {
-                let models: Vec<Value> = body["models"]
+                let mut models: Vec<Value> = body["models"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .map(|m| {
+                        let name = m["name"].as_str().unwrap_or_default();
+                        let lower = name.to_ascii_lowercase();
+                        let is_embedding = lower.contains("embed");
                         json!({
                             "name": m["name"],
                             "size": m["size"],
                             "modified_at": m["modified_at"],
-                            "provider": "ollama"
+                            "provider": "ollama",
+                            "is_embedding": is_embedding
                         })
                     })
                     .collect();
+                models.sort_by_key(|m| {
+                    let is_emb = m["is_embedding"].as_bool().unwrap_or(false);
+                    let size = m["size"].as_u64().unwrap_or(u64::MAX);
+                    (is_emb, size)
+                });
                 json!({
                     "ollama_url": base,
                     "status": "online",
@@ -260,9 +269,11 @@ pub fn ask_about_step(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("qwen3-vl:2b-instruct")
         .to_owned();
-    let endpoint = body["endpoint"]
+    let raw_endpoint = body["endpoint"]
         .as_str()
-        .filter(|s| !s.trim().is_empty())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let endpoint = raw_endpoint
         .unwrap_or(default_ollama_url)
         .trim_end_matches('/');
 
@@ -284,7 +295,27 @@ pub fn ask_about_step(
             api_key_env,
         )
     } else {
-        call_ollama(endpoint, &model, &full_prompt)
+        call_ollama(endpoint, &model, &full_prompt).map_err(|err| {
+            if err.contains("404") {
+                let installed: Vec<String> = list_models(endpoint)["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|m| !m["is_embedding"].as_bool().unwrap_or(false))
+                    .filter_map(|m| m["name"].as_str().map(str::to_owned))
+                    .collect();
+                if installed.is_empty() {
+                    err
+                } else {
+                    format!(
+                        "{err}. Model '{model}' is not installed in Local Ollama. Installed chat models: {}. Switch Provider to 'Other (OpenAI-compat)' for external models.",
+                        installed.join(", ")
+                    )
+                }
+            } else {
+                err
+            }
+        })
     };
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 

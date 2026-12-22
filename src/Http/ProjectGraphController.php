@@ -11,7 +11,7 @@ class ProjectGraphController
 {
     public function show(Request $request, InspectProjectGraph $inspect): View
     {
-        $workspace = (string) $request->query('workspace', base_path());
+        $workspace = (string) $request->query('workspace', config('molly.workspace') ?: base_path());
         $query = trim((string) $request->query('q', ''));
         $typeFilter = trim((string) $request->query('type', ''));
 
