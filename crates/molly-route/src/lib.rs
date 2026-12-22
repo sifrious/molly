@@ -54,13 +54,26 @@ impl Attempts {
     }
 }
 
-/// The Tarpit baseline result (R4, stage 8).
+/// The Tarpit baseline result (R4, stage 8). `handoff_sha256` and `files` (route 1.1) say which
+/// hand-off and which file contents the baseline reviewed, so a stale one can be told apart.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Baseline {
     pub status: String,
     pub receipt_sha256: Option<String>,
     pub accidental: Vec<Finding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<FileHash>>,
+}
+
+/// One file and the SHA-256 of its content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileHash {
+    pub path: String,
+    pub sha256: String,
 }
 
 /// One Tarpit finding, field for field as `common.schema.json` `tarpit_finding`.
@@ -97,6 +110,8 @@ impl Baseline {
             status: "missing".into(),
             receipt_sha256: None,
             accidental: Vec::new(),
+            handoff_sha256: None,
+            files: None,
         }
     }
 
@@ -104,9 +119,62 @@ impl Baseline {
         self.accidental.iter().all(Finding::valid)
     }
 
-    /// The `inputs.tarpit_baseline` path that makes the baseline unusable, or `None`.
-    /// `clean` with a finding, or `accidental_found` with none, contradict themselves.
-    pub(crate) fn problem(&self) -> Option<&'static str> {
+    /// The `inputs.tarpit_baseline` path that makes the baseline unusable, or `None`: a broken
+    /// baseline, or a stale one (README rule 1, route 1.1). Stale means its `handoff_sha256` is
+    /// not this hand-off's, its `files` are not the authorized files, or a file's content is not
+    /// the one the caller reads now. When the caller passes `current` (the run loop does), both
+    /// `handoff_sha256` and `files` are required, so freshness is proved, never assumed.
+    pub(crate) fn problem(
+        &self,
+        handoff_sha256: &str,
+        authorized: &[String],
+        current: Option<&[FileHash]>,
+    ) -> Option<&'static str> {
+        if let Some(path) = self.shape_problem() {
+            return Some(path);
+        }
+        match &self.handoff_sha256 {
+            Some(sha) if sha != handoff_sha256 => {
+                return Some("inputs.tarpit_baseline.handoff_sha256");
+            }
+            None if current.is_some() => return Some("inputs.tarpit_baseline.handoff_sha256"),
+            _ => {}
+        }
+        match &self.files {
+            Some(files) => {
+                let mut paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+                paths.sort_unstable();
+                let before = paths.len();
+                paths.dedup();
+                let mut wanted: Vec<&str> = authorized.iter().map(String::as_str).collect();
+                wanted.sort_unstable();
+                wanted.dedup();
+                if before != paths.len()
+                    || paths != wanted
+                    || files.iter().any(|f| !vocab::sha256(&f.sha256))
+                {
+                    return Some("inputs.tarpit_baseline.files");
+                }
+                if let Some(current) = current {
+                    let fresh = files.iter().all(|f| {
+                        current
+                            .iter()
+                            .any(|c| c.path == f.path && c.sha256 == f.sha256)
+                    });
+                    if !fresh {
+                        return Some("inputs.tarpit_baseline.files");
+                    }
+                }
+            }
+            None if current.is_some() => return Some("inputs.tarpit_baseline.files"),
+            None => {}
+        }
+        None
+    }
+
+    /// The broken-shape part of [`Baseline::problem`]: wrong status, no receipt, a bad finding,
+    /// or `clean` with a finding and `accidental_found` with none.
+    fn shape_problem(&self) -> Option<&'static str> {
         const BASE: &str = "inputs.tarpit_baseline";
         match self.status.as_str() {
             "clean" | "accidental_found" => {}
@@ -135,6 +203,9 @@ pub struct Request<'a> {
     pub attempts: Attempts,
     /// RFC 3339 UTC time written to `routed_at`; the current time when `None`.
     pub routed_at: Option<String>,
+    /// The SHA-256 of each authorized file's content as the caller reads it now. `Some` makes
+    /// the baseline's `handoff_sha256` and `files` required and checked against it (rule 1).
+    pub current_files: Option<Vec<FileHash>>,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -214,14 +285,26 @@ pub fn route(request: &Request) -> Result<Value, String> {
         ));
     }
 
-    let facts = rules::Facts::gather(&handoff, &config, &request.baseline, attempts);
+    let handoff_sha256 = sha256_hex(request.handoff_bytes);
+    let baseline_problem = request.baseline.problem(
+        &handoff_sha256,
+        &handoff.authorized_files,
+        request.current_files.as_deref(),
+    );
+    let facts = rules::Facts::gather(
+        &handoff,
+        &config,
+        &request.baseline,
+        baseline_problem,
+        attempts,
+    );
     let decision = rules::decide(&facts, &handoff, &config, attempts);
 
     let routed_at = request.routed_at.clone().unwrap_or_else(time::now_utc);
     Ok(json!({
         "schema_version": "route.v1",
         "handoff_id": handoff.id,
-        "handoff_sha256": sha256_hex(request.handoff_bytes),
+        "handoff_sha256": handoff_sha256,
         "routing_config_sha256": sha256_hex(request.config_bytes),
         "routed_at": routed_at,
         "lifecycle_stage": "route",

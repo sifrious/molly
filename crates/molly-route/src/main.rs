@@ -86,6 +86,7 @@ fn run(args: &[String]) -> Result<u8, (String, u8)> {
         baseline,
         attempts,
         routed_at: flags.get("routed-at").cloned(),
+        current_files: None,
     })
     .map_err(read_err)?;
 

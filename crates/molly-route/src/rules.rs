@@ -32,16 +32,36 @@ impl Facts {
         handoff: &Handoff,
         config: &Config,
         baseline: &Baseline,
+        baseline_problem: Option<&'static str>,
         attempts: &Attempts,
     ) -> Facts {
-        let mut areas = handoff.areas.clone();
+        // README "Sensitive matches" (route 1.1): one entry per (authorized file, area), files in
+        // order, areas in config order; a hand-off fact naming the pair comes first (`handoff`),
+        // else the first matching glob. A fact for a path or area the config does not list is
+        // kept after them, so no fact Merry sent is ever dropped.
+        let fact_names = |path: &str, area: &str| {
+            handoff
+                .facts
+                .iter()
+                .any(|f| f.path.as_deref() == Some(path) && f.area == area)
+        };
+        let mut matched_areas: Vec<String> = Vec::new();
         let mut matches: Vec<(String, String, String)> = Vec::new();
         for path in &handoff.authorized_files {
             for entry in &config.sensitive_paths {
-                if let Some(glob) = entry.globs.iter().find(|g| glob::matches(g, path)) {
-                    matches.push((path.clone(), entry.area.clone(), format!("glob:{glob}")));
-                    if !areas.contains(&entry.area) {
-                        areas.push(entry.area.clone());
+                let source = if fact_names(path, &entry.area) {
+                    Some("handoff".to_string())
+                } else {
+                    entry
+                        .globs
+                        .iter()
+                        .find(|g| glob::matches(g, path))
+                        .map(|g| format!("glob:{g}"))
+                };
+                if let Some(source) = source {
+                    matches.push((path.clone(), entry.area.clone(), source));
+                    if !matched_areas.contains(&entry.area) {
+                        matched_areas.push(entry.area.clone());
                     }
                 }
             }
@@ -51,6 +71,21 @@ impl Facts {
                 && !matches.iter().any(|(p, a, _)| p == path && *a == fact.area)
             {
                 matches.push((path.clone(), fact.area.clone(), "handoff".into()));
+            }
+        }
+        // The union of the hand-off's areas and every matched area, in config order; an area
+        // the config does not list keeps its hand-off order after them.
+        let mut wanted: Vec<&String> = handoff.areas.iter().chain(&matched_areas).collect();
+        wanted.extend(handoff.facts.iter().map(|f| &f.area));
+        let mut areas: Vec<String> = config
+            .sensitive_paths
+            .iter()
+            .filter(|entry| wanted.contains(&&entry.area))
+            .map(|entry| entry.area.clone())
+            .collect();
+        for area in wanted {
+            if !areas.contains(area) {
+                areas.push(area.clone());
             }
         }
 
@@ -81,12 +116,12 @@ impl Facts {
             web_diff_lines: handoff.web_diff_lines,
             sensitive_areas: areas,
             sensitive_matches: matches,
-            baseline_status: if baseline.problem().is_none() {
+            baseline_status: if baseline_problem.is_none() {
                 baseline.status.clone()
             } else {
                 "missing".to_string()
             },
-            baseline_problem: baseline.problem(),
+            baseline_problem,
             pinned: handoff.pinned.as_ref().map(|p| p.tier),
             same_fingerprint_count,
             fails,
@@ -94,6 +129,17 @@ impl Facts {
     }
 
     pub fn to_json(&self, baseline: &Baseline) -> Value {
+        let mut tarpit = json!({
+            "status": self.baseline_status,
+            "receipt_sha256": baseline.receipt_sha256,
+            "accidental": if baseline.findings_valid() { json!(baseline.accidental) } else { json!([]) },
+        });
+        if let Some(sha) = &baseline.handoff_sha256 {
+            tarpit["handoff_sha256"] = json!(sha);
+        }
+        if let Some(files) = &baseline.files {
+            tarpit["files"] = json!(files);
+        }
         json!({
             "verdict": self.verdict,
             "change_kind": self.change_kind,
@@ -105,11 +151,7 @@ impl Facts {
             "sensitive_matches": self.sensitive_matches.iter()
                 .map(|(path, area, source)| json!({"path": path, "area": area, "source": source}))
                 .collect::<Vec<_>>(),
-            "tarpit_baseline": {
-                "status": self.baseline_status,
-                "receipt_sha256": baseline.receipt_sha256,
-                "accidental": if baseline.findings_valid() { json!(baseline.accidental) } else { json!([]) },
-            },
+            "tarpit_baseline": tarpit,
             "pinned_tier": self.pinned.map(Tier::as_str),
             "same_fingerprint_count": self.same_fingerprint_count,
             "fails_by_tier": {
@@ -284,20 +326,32 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
             ),
         );
     }
+    // 13. local.tier_zero, with the routing-config 1.1 limits and their defaults.
     if let Some(local) = &config.local
         && local.enabled
         && local_model
         && local.change_kinds.contains(&facts.change_kind)
+        && facts.verdict == "missing"
+        && facts.mapping_confirmed_by == "rule"
         && !sensitive
         && number == 1
+        && facts.authorized_files <= local.max_authorized_files.unwrap_or(1)
+        && facts.web_diff_lines
+            <= u64::from(
+                local
+                    .max_web_diff_lines
+                    .unwrap_or(config.haiku.max_web_diff_lines),
+            )
+        && (!local.require_clean_tarpit_baseline.unwrap_or(true)
+            || facts.baseline_status == "clean")
     {
         hit(
             &mut matched,
             "local.tier_zero",
             Tier::Local,
             format!(
-                "Change kind {} is a local kind; attempt 1, no sensitive area.",
-                facts.change_kind
+                "Change kind {} is a local kind; attempt 1, {} authorized file, {} web diff lines, no sensitive area.",
+                facts.change_kind, facts.authorized_files, facts.web_diff_lines
             ),
         );
     }

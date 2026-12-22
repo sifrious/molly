@@ -60,6 +60,7 @@ fn try_route(
         baseline,
         attempts,
         routed_at: Some("2026-12-21T19:02:00Z".into()),
+        current_files: None,
     })
 }
 
@@ -476,8 +477,11 @@ fn diverged_with_the_opus_rules_off_has_no_rule() {
 fn the_local_tier_needs_a_model_and_a_local_kind_and_attempt_one() {
     let mut cfg = config();
     cfg["models"]["local"] = json!("qwen3-coder:30b");
+    // routing-config 1.1: without `max_authorized_files` the local tier takes one file.
     cfg["local"] = json!({"enabled": true, "change_kinds": ["validation_rule"]});
     let doc = handoff(TWO);
+    assert_eq!(decide(&doc, &cfg, clean(), &[])["tier"], "sonnet");
+    cfg["local"]["max_authorized_files"] = json!(2);
     let d = decide(&doc, &cfg, clean(), &[]);
     assert_eq!(
         (
@@ -491,6 +495,17 @@ fn the_local_tier_needs_a_model_and_a_local_kind_and_attempt_one() {
         decide(&doc, &cfg, clean(), &[previous("local", "FAIL", Some("a"))])["tier"],
         "sonnet"
     );
+    // The other 1.1 limits: web diff lines, a clean baseline, a person's mapping.
+    let mut long = doc.clone();
+    long["change"]["web"]["lines_added"] = json!(500);
+    assert_ne!(decide(&long, &cfg, clean(), &[])["tier"], "local");
+    let accidental: Baseline = serde_json::from_value(json!({"status": "accidental_found",
+        "receipt_sha256": sha256_hex(b"r"), "accidental": [finding()]}))
+    .unwrap();
+    cfg["opus"]["on_tarpit_accidental"] = json!(false);
+    assert_ne!(decide(&doc, &cfg, accidental.clone(), &[])["tier"], "local");
+    cfg["local"]["require_clean_tarpit_baseline"] = json!(false);
+    assert_eq!(decide(&doc, &cfg, accidental, &[])["tier"], "local");
     cfg["models"].as_object_mut().unwrap().remove("local");
     assert_eq!(decide(&doc, &cfg, clean(), &[])["tier"], "sonnet");
 }
@@ -642,6 +657,7 @@ fn a_bad_routed_at_or_hand_off_id_has_no_route() {
             baseline: clean(),
             attempts: Attempts::first(),
             routed_at: routed_at.map(String::from),
+            current_files: None,
         })
     };
     assert!(request(bad, None).is_err());

@@ -1,9 +1,10 @@
 //! Contract test: the wave 0 route fixtures are reproduced from their hand-off, the routing
 //! config and the recorded attempts, and every invalid fixture is rejected.
 //!
-//! The fixtures' `handoff_sha256` and `routing_config_sha256` are placeholders (they are not the
-//! SHA-256 of the fixture files next to them), so those two fields are compared by shape only.
-//! `docs/rust/wave1/contract-issues/r2.md` lists what else the fixtures do not pin.
+//! Since contracts revision 3 (route 1.1) every route fixture pairs with a hand-off of its own,
+//! carries the real SHA-256 of that hand-off and of `routing-config/parity.json`, and follows
+//! the `sensitive_matches` precedence, so every paired fixture is compared byte for byte except
+//! the `full` fixture's hand-written `reason`.
 
 use std::path::{Path, PathBuf};
 
@@ -58,24 +59,9 @@ fn request(handoff: &[u8], config: &[u8], fixture: &Value) -> Value {
         baseline,
         attempts,
         routed_at: Some(fixture["routed_at"].as_str().unwrap().to_string()),
+        current_files: None,
     })
     .expect("route")
-}
-
-/// The fixtures' two hash fields are placeholders; the produced ones must be the SHA-256 of the
-/// bytes that were read. Check that, then swap in the fixture's value for the comparison.
-fn with_fixture_hashes(
-    mut produced: Value,
-    fixture: &Value,
-    handoff: &[u8],
-    config: &[u8],
-) -> Value {
-    assert_eq!(produced["handoff_sha256"], sha256_hex(handoff));
-    assert_eq!(produced["routing_config_sha256"], sha256_hex(config));
-    for key in ["handoff_sha256", "routing_config_sha256"] {
-        produced[key] = fixture[key].clone();
-    }
-    produced
 }
 
 #[test]
@@ -101,21 +87,18 @@ fn every_route_fixture_is_valid_and_every_invalid_one_is_rejected() {
 #[test]
 fn fixtures_with_a_paired_handoff_are_reproduced_exactly() {
     let config = read("fixtures/routing-config/parity.json");
-    for (route_fixture, handoff_fixture) in [
-        (
-            "fixtures/route/minimal.json",
-            "fixtures/handoff/minimal.json",
-        ),
-        ("fixtures/route/parity.json", "fixtures/handoff/parity.json"),
+    for name in [
+        "minimal",
+        "parity",
+        "five-files",
+        "refused-missing-baseline",
     ] {
-        let expected = json_of(route_fixture);
-        let handoff = read(handoff_fixture);
-        let produced = with_fixture_hashes(
-            request(&handoff, &config, &expected),
-            &expected,
-            &handoff,
-            &config,
-        );
+        let route_fixture = format!("fixtures/route/{name}.json");
+        let expected = json_of(&route_fixture);
+        let handoff = read(&format!("fixtures/handoff/{name}.json"));
+        let produced = request(&handoff, &config, &expected);
+        assert_eq!(produced["handoff_sha256"], sha256_hex(&handoff));
+        assert_eq!(produced["routing_config_sha256"], sha256_hex(&config));
         assert_eq!(produced, expected, "{route_fixture}");
         // Key order is the schema's, so a diff of two route files reads top to bottom.
         assert_eq!(
@@ -123,37 +106,68 @@ fn fixtures_with_a_paired_handoff_are_reproduced_exactly() {
             serde_json::to_string(&expected).unwrap(),
             "{route_fixture} key order"
         );
+        assert!(validator("route").is_valid(&produced), "{route_fixture}");
     }
 }
 
 #[test]
-fn the_missing_baseline_refusal_is_reproduced() {
+fn a_stale_baseline_counts_as_missing() {
     let config = read("fixtures/routing-config/parity.json");
-    let expected = json_of("fixtures/route/refused-missing-baseline.json");
-    let produced = request(&read("fixtures/handoff/minimal.json"), &config, &expected);
-    // The fixture records 21 web diff lines for a hand-off that holds 14; the decision is the point.
-    assert_eq!(produced["decision"], expected["decision"]);
+    let expected = json_of("fixtures/route/minimal.json");
+    let handoff = read("fixtures/handoff/minimal.json");
+    let files: Vec<molly_route::FileHash> =
+        serde_json::from_value(expected["inputs"]["tarpit_baseline"]["files"].clone()).unwrap();
+    let run = |baseline: Value, current: Option<Vec<molly_route::FileHash>>| {
+        route(&Request {
+            handoff_bytes: &handoff,
+            config_bytes: &config,
+            baseline: serde_json::from_value(baseline).unwrap(),
+            attempts: Attempts::first(),
+            routed_at: Some("2026-12-21T19:02:00Z".into()),
+            current_files: current,
+        })
+        .unwrap()
+    };
+    let fresh = expected["inputs"]["tarpit_baseline"].clone();
     assert_eq!(
-        produced["inputs"]["tarpit_baseline"],
-        expected["inputs"]["tarpit_baseline"]
+        run(fresh.clone(), Some(files.clone()))["decision"]["status"],
+        "routed"
     );
-    assert!(validator("route").is_valid(&produced));
-}
 
-#[test]
-fn five_authorized_files_route_to_opus() {
-    let config = read("fixtures/routing-config/parity.json");
-    let expected = json_of("fixtures/route/five-files.json");
-    let mut handoff = json_of("fixtures/handoff/minimal.json");
-    let files: Vec<String> = (1..=5).map(|n| format!("app/Native/File{n}.php")).collect();
-    handoff["task"]["authorized_files"] = json!(files);
-    handoff["mapping"]["native_files"] = json!(files);
-    handoff["change"]["web"]["lines_added"] = json!(50);
-    handoff["change"]["web"]["lines_removed"] = json!(10);
-    let produced = request(&serde_json::to_vec(&handoff).unwrap(), &config, &expected);
-    assert_eq!(produced["inputs"]["authorized_files"], 5);
-    assert_eq!(produced["inputs"]["web_diff_lines"], 60);
-    assert_eq!(produced["decision"], expected["decision"]);
+    let mut other_handoff = fresh.clone();
+    other_handoff["handoff_sha256"] = json!(sha256_hex(b"another hand-off"));
+    let produced = run(other_handoff, None);
+    assert_eq!(produced["decision"]["code"], "missing_field");
+    assert_eq!(
+        produced["decision"]["missing"],
+        json!(["inputs.tarpit_baseline.handoff_sha256"])
+    );
+    assert_eq!(produced["inputs"]["tarpit_baseline"]["status"], "missing");
+
+    let mut changed = files.clone();
+    changed[0].sha256 = sha256_hex(b"edited since the baseline");
+    let produced = run(fresh.clone(), Some(changed));
+    assert_eq!(
+        produced["decision"]["missing"],
+        json!(["inputs.tarpit_baseline.files"])
+    );
+
+    let mut fewer = fresh.clone();
+    fewer["files"].as_array_mut().unwrap().pop();
+    assert_eq!(
+        run(fewer, None)["decision"]["missing"],
+        json!(["inputs.tarpit_baseline.files"])
+    );
+
+    // A caller that reads the files now (the run loop) needs a baseline that names them.
+    let mut old = fresh.clone();
+    old.as_object_mut().unwrap().remove("handoff_sha256");
+    old.as_object_mut().unwrap().remove("files");
+    assert_eq!(run(old.clone(), None)["decision"]["status"], "routed");
+    assert_eq!(
+        run(old, Some(files))["decision"]["missing"],
+        json!(["inputs.tarpit_baseline.handoff_sha256"])
+    );
 }
 
 #[test]
@@ -186,6 +200,7 @@ fn the_full_fixture_matches_the_same_rules_in_the_same_order() {
         "same_fingerprint_count",
         "fails_by_tier",
         "tarpit_baseline",
+        "sensitive_matches",
     ] {
         assert_eq!(
             produced["inputs"][key], expected["inputs"][key],
@@ -225,6 +240,7 @@ fn every_handoff_fixture_is_read_and_every_invalid_one_refuses() {
             baseline: baseline.clone(),
             attempts: Attempts::first(),
             routed_at: Some("2026-12-21T19:02:00Z".into()),
+            current_files: None,
         })
         .unwrap()
     };

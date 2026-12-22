@@ -181,6 +181,15 @@ pub fn read(doc: &Value) -> Result<Handoff, String> {
             Vec::new()
         }
     };
+    // `task.protected` holds repo globs (common 1.1): no backslash, no control character. The
+    // router does not match them, but a hand-off whose task is malformed is not routed.
+    if let Some(protected) = doc.pointer("/task/protected")
+        && !protected
+            .as_array()
+            .is_some_and(|a| a.iter().all(|g| g.as_str().is_some_and(vocab::repo_path)))
+    {
+        flag("task.protected");
+    }
     if !authorized_files.is_empty() {
         let mut unique = authorized_files.clone();
         unique.sort();

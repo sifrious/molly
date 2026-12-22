@@ -18,6 +18,9 @@ pub struct Config {
     pub escalation: Escalation,
     pub budget: Budget,
     pub sensitive_paths: Vec<SensitivePaths>,
+    /// 1.1, keyed by model id.
+    #[serde(default)]
+    pub prices: Option<std::collections::BTreeMap<String, Price>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -64,6 +67,29 @@ pub struct Haiku {
 pub struct Local {
     pub enabled: bool,
     pub change_kinds: Vec<String>,
+    /// 1.1. Default 1.
+    #[serde(default)]
+    pub max_authorized_files: Option<u32>,
+    /// 1.1. Default `haiku.max_web_diff_lines`.
+    #[serde(default)]
+    pub max_web_diff_lines: Option<u32>,
+    /// 1.1. Default true.
+    #[serde(default)]
+    pub require_clean_tarpit_baseline: Option<bool>,
+}
+
+/// 1.1. Metered prices of one model, in US dollars per million tokens.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Price {
+    pub input_per_mtok: f64,
+    pub output_per_mtok: f64,
+    #[serde(default)]
+    pub cache_read_per_mtok: Option<f64>,
+    #[serde(default)]
+    pub cache_write_per_mtok: Option<f64>,
+    #[serde(default)]
+    pub as_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -157,6 +183,34 @@ impl Config {
         }
         if self.budget.attempts_per_task < 1 || self.budget.attempts_per_fingerprint < 1 {
             return bad("budget counts must be at least 1");
+        }
+        if let Some(local) = &self.local {
+            if local.max_authorized_files == Some(0) {
+                return bad("local.max_authorized_files must be at least 1");
+            }
+            if local.max_web_diff_lines == Some(0) {
+                return bad("local.max_web_diff_lines must be at least 1");
+            }
+        }
+        for (model, price) in self.prices.iter().flatten() {
+            if !vocab::model_id(model) {
+                return bad(&format!("prices key {model:?} is not a model id"));
+            }
+            let amounts = [
+                Some(price.input_per_mtok),
+                Some(price.output_per_mtok),
+                price.cache_read_per_mtok,
+                price.cache_write_per_mtok,
+            ];
+            if amounts
+                .into_iter()
+                .flatten()
+                .any(|p| !p.is_finite() || p < 0.0)
+            {
+                return bad(&format!(
+                    "prices of {model} must be finite and not negative"
+                ));
+            }
         }
         for entry in &self.sensitive_paths {
             if !vocab::SENSITIVE_AREAS.contains(&entry.area.as_str()) {

@@ -72,8 +72,21 @@ pub fn repo_path(path: &str) -> bool {
             .all(|segment| !matches!(segment, "" | "." | ".."))
 }
 
-/// `common.schema.json` `model_id`.
+/// `common.schema.json` `model_id` (1.1): one bracketed variant may end it, such as
+/// `claude-opus-5-5[1m]`.
 pub fn model_id(model: &str) -> bool {
+    if model.len() > 120 {
+        return false;
+    }
+    let model = match model.strip_suffix(']').and_then(|m| m.rsplit_once('[')) {
+        Some((base, variant))
+            if !variant.is_empty() && variant.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+        {
+            base
+        }
+        Some(_) => return false,
+        None => model,
+    };
     let mut chars = model.chars();
     let Some(first) = chars.next() else {
         return false;
