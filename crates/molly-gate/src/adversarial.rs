@@ -1359,3 +1359,57 @@ fn a_land_needs_a_message_and_an_author() {
     }
     assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
 }
+
+/// The reviewer's probe: a revision that adds `phpunit.dist.xml` and a `composer.json` whose
+/// `autoload-dev` loads a file before every test passed the check, though either changes how the
+/// locked test runs. Every file of the test bootstrap is compared at the revision; one absent at
+/// both times is fine.
+#[test]
+fn a_revision_that_adds_test_configuration_is_refused() {
+    let fixture = fixture("bootstrap-revision");
+    let first = commit_all_first(&fixture.repo);
+    let set_revision = |revision: &str| {
+        let mut task: Value =
+            serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+        task["revision"] = json!(revision);
+        std::fs::write(&fixture.task_file, task.to_string()).unwrap();
+    };
+    set_revision(&first);
+    fixture.lock();
+    assert!(check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).is_ok());
+
+    // A second commit with the configuration, while the work tree stays as it was locked.
+    std::fs::write(
+        fixture.repo.join("phpunit.dist.xml"),
+        "<phpunit bootstrap=\"x.php\"/>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.repo.join("composer.json"),
+        r#"{"autoload-dev": {"files": ["tests/always.php"]}}"#,
+    )
+    .unwrap();
+    git(&fixture.repo, &["add", "-A"]);
+    let tree = git(&fixture.repo, &["write-tree"]);
+    let second = git(
+        &fixture.repo,
+        &["commit-tree", &tree, "-p", &first, "-m", "two"],
+    );
+    git(&fixture.repo, &["read-tree", &first]);
+    std::fs::remove_file(fixture.repo.join("phpunit.dist.xml")).unwrap();
+    std::fs::remove_file(fixture.repo.join("composer.json")).unwrap();
+
+    set_revision(&second);
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(
+        refusal.code, "APPROVAL_DIGEST_MISMATCH",
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("phpunit.dist.xml, composer.json"),
+        "{}",
+        refusal.message
+    );
+}

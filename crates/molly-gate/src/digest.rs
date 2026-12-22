@@ -153,10 +153,25 @@ pub fn task_files(
     Ok((hashes, digest))
 }
 
-/// Files outside the test that decide how it runs: Pest's bootstrap and PHPUnit's
-/// configuration. A lock records them so a run cannot change how the locked test behaves
-/// without touching the test itself.
-pub const TEST_BOOTSTRAP: &[&str] = &["tests/Pest.php", "phpunit.xml", "phpunit.xml.dist"];
+/// Files outside the test that decide how it runs: Pest's bootstrap, PHPUnit's configuration
+/// under each name PHPUnit reads, Composer's autoload (`autoload-dev` can load any file before a
+/// test), the base test case, and Cargo's manifest, lock, settings and build script. A lock
+/// records each, `null` for one that is not there, so a run cannot change how the locked test
+/// behaves without touching the test itself: a file that appears, changes or goes away after
+/// the lock is refused, and one absent at both times is fine.
+pub const TEST_BOOTSTRAP: &[&str] = &[
+    "tests/Pest.php",
+    "tests/TestCase.php",
+    "phpunit.xml",
+    "phpunit.xml.dist",
+    "phpunit.dist.xml",
+    "composer.json",
+    "composer.lock",
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/config.toml",
+    "build.rs",
+];
 
 /// The sha256 of each [`TEST_BOOTSTRAP`] file, `null` for a file that does not exist.
 pub fn bootstrap_hashes(repo: &Path) -> Result<serde_json::Value, FileError> {
