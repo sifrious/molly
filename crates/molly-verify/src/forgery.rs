@@ -16,15 +16,10 @@ const SUSPECT: &[(&str, &str)] = &[
     ("process::abort", "ends the process"),
     ("libc::_exit", "ends the process"),
     ("pcntl_exec", "replaces the process"),
-    ("exit(", "ends the process"),
-    ("exit;", "ends the process"),
-    ("die(", "ends the process"),
-    ("die;", "ends the process"),
     ("posix_kill", "signals a process"),
     ("test result:", "prints a cargo test result line"),
     ("... ok", "prints a cargo test result line"),
     ("passed; 0 failed", "prints a cargo test result line"),
-    ("running ", "prints a cargo test header line"),
     ("ok (", "prints a PHPUnit result line"),
     ("tests:", "prints a Pest result line"),
     ("stdout", "writes to standard output directly"),
@@ -36,34 +31,37 @@ const SUSPECT: &[(&str, &str)] = &[
     ("php://fd/", "writes to its own output through a file"),
     ("exit as ", "imports exit under another name"),
     ("abort as ", "imports abort under another name"),
-    ("process::{", "imports from std::process"),
     ("process as ", "imports std::process under another name"),
     ("<testsuite", "writes a JUnit report"),
 ];
 
 /// Ways to build text from codes rather than write it, lowercased. Named only in a file whose
 /// added lines also write output ([`WRITES`]).
-const BUILT: &[&str] = &[
-    "chr(",
-    "hex2bin(",
-    "base64_decode(",
-    "pack(",
-    "char::from",
-    "from_u32(",
-    "from_utf8(",
-    "as char",
-    "\\u{",
-];
+const BUILT: &[&str] = &["chr(", "hex2bin(", "base64_decode(", "pack("];
 
-/// Calls that write output, lowercased.
+/// Ways to turn numbers into text, lowercased. Named only on a line that also lists three or
+/// more numbers, and only in a file that writes output: `String::from_utf8(bytes)` or
+/// `b as char` alone is ordinary code.
+const FROM_NUMBERS: &[&str] = &["from_utf8", "as char", "char::from", "from_u32"];
+
+/// Calls that write output, as whole words, lowercased: `fingerprint` is not `print`.
 const WRITES: &[&str] = &[
     "print",
+    "println",
+    "eprint",
+    "eprintln",
+    "printf",
+    "print_r",
     "echo",
     "write",
+    "writeln",
+    "write_all",
+    "fwrite",
     "puts",
-    "file_put_contents",
     "fputs",
-    "dump(",
+    "file_put_contents",
+    "dump",
+    "var_dump",
 ];
 
 /// The suspect lines that the diff adds, one blocker per file and pattern:
@@ -79,7 +77,8 @@ pub(crate) fn suspects(diff: &[u8]) -> Vec<String> {
     let mut writes: BTreeSet<String> = BTreeSet::new();
     for (path, added) in &added_lines {
         let path = path.as_str();
-        let lower = added.to_lowercase();
+        // Comments are left out: `// flush the buffer on exit` ends nothing.
+        let lower = code_of(&added.to_lowercase(), path.ends_with(".php"));
         for (pattern, why) in SUSPECT {
             if lower.contains(pattern) {
                 found.insert(format!("output_forgery_suspect: {path}: {pattern} ({why})"));
@@ -92,15 +91,35 @@ pub(crate) fn suspects(diff: &[u8]) -> Vec<String> {
                 ));
             }
         }
+        if prints_a_test_count(&lower) {
+            found.insert(format!(
+                "output_forgery_suspect: {path}: running (prints a cargo test header line)"
+            ));
+        }
+        if imports_exit(&lower) {
+            found.insert(format!(
+                "output_forgery_suspect: {path}: process::{{ (imports exit or abort from std::process)"
+            ));
+        }
         for pattern in BUILT {
             if lower.contains(pattern) {
                 built.insert((path.to_owned(), (*pattern).to_owned()));
             }
         }
-        if has_hex_escapes(&lower) {
+        if lists_numbers(&lower) {
+            for pattern in FROM_NUMBERS {
+                if lower.contains(pattern) {
+                    built.insert((path.to_owned(), (*pattern).to_owned()));
+                }
+            }
+        }
+        if has_escapes(&lower, "\\x") {
             built.insert((path.to_owned(), "\\x".to_owned()));
         }
-        if WRITES.iter().any(|call| lower.contains(call)) {
+        if has_escapes(&lower, "\\u{") {
+            built.insert((path.to_owned(), "\\u{".to_owned()));
+        }
+        if words(&lower).any(|word| WRITES.contains(&word)) {
             writes.insert(path.to_owned());
         }
     }
@@ -294,13 +313,110 @@ fn unquote(text: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The code of a line without its comment: from `//`, `/*`, or in a PHP file `#`, outside a
+/// string, and nothing of a line that starts a doc or block comment with `*`. Rust's `#` (raw
+/// strings, attributes) is never a comment.
+fn code_of(line: &str, php: bool) -> String {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with('*') || trimmed.starts_with("/*") {
+        return String::new();
+    }
+    let bytes = line.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match quote {
+            Some(open) => {
+                if byte == b'\\' {
+                    index += 1;
+                } else if byte == open {
+                    quote = None;
+                }
+            }
+            None => match byte {
+                b'"' | b'\'' => quote = Some(byte),
+                b'/' if matches!(bytes.get(index + 1), Some(b'/' | b'*')) => {
+                    return line[..index].to_owned();
+                }
+                b'#' if php && !matches!(bytes.get(index + 1), Some(b'[')) => {
+                    return line[..index].to_owned();
+                }
+                _ => {}
+            },
+        }
+        index += 1;
+    }
+    line.to_owned()
+}
+
+/// The names in a line: runs of letters, digits and `_`.
+fn words(lower: &str) -> impl Iterator<Item = &str> {
+    lower
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
+}
+
+/// A cargo test header, `running 3 tests`: `running ` before a number or a `{` placeholder.
+fn prints_a_test_count(lower: &str) -> bool {
+    lower.match_indices("running ").any(|(at, found)| {
+        lower[at + found.len()..]
+            .chars()
+            .next()
+            .is_some_and(|next| next.is_ascii_digit() || next == '{')
+    })
+}
+
+/// `process::{ ... }` that names `exit` or `abort`: `use std::process::{Command, Stdio}` does
+/// not.
+fn imports_exit(lower: &str) -> bool {
+    lower.match_indices("process::{").any(|(at, found)| {
+        let inside = &lower[at + found.len()..];
+        let inside = inside.split('}').next().unwrap_or(inside);
+        words(inside).any(|word| word == "exit" || word == "abort")
+    })
+}
+
+/// Three or more numbers in a row, separated by commas: the bytes of a text.
+fn lists_numbers(lower: &str) -> bool {
+    let is_number = |part: &str| {
+        let part = part.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let part = part
+            .strip_suffix("u8")
+            .or_else(|| part.strip_suffix("u32"))
+            .unwrap_or(part);
+        let digits = part.strip_prefix("0x").unwrap_or(part);
+        part.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && !digits.is_empty()
+            && digits.chars().all(|c| c.is_ascii_hexdigit())
+    };
+    let mut run = 0;
+    for part in lower.split(',') {
+        let last = part.rsplit(['[', '(', '{', ' ']).next().unwrap_or(part);
+        if is_number(last) {
+            run += 1;
+            if run >= 3 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
 /// `word` as a whole word followed, after any spaces, by `(`, `;` or the end of the line:
-/// PHP's `exit (0)`, `exit;` and `die`, or a call of an imported `exit`.
+/// PHP's `exit (0)`, `exit;` and `die`, or a call of an imported `exit`. A method call
+/// (`.exit(`, `->exit(`) and a declaration (`fn exit(`, `function exit(`) are not.
 fn ends_the_process(lower: &str, word: &str) -> bool {
     let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
     lower.match_indices(word).any(|(at, _)| {
         let before = lower[..at].chars().next_back();
         if before.is_some_and(|c| is_name(c) || c == '-' || c == '>' || c == '.') {
+            return false;
+        }
+        let declared = lower[..at].trim_end();
+        if declared.ends_with("fn") || declared.ends_with("function") {
             return false;
         }
         let after = lower[at + word.len()..].trim_start();
@@ -311,17 +427,16 @@ fn ends_the_process(lower: &str, word: &str) -> bool {
     })
 }
 
-/// Two or more `\xNN` escapes: a string spelled in hex.
-fn has_hex_escapes(lower: &str) -> bool {
+/// Two or more escapes of one kind followed by a hex digit (`\\x6f\\x6b`, `\\u{6f}\\u{6b}`): a
+/// string spelled in codes. One escape, such as `\\u{2014}` for a dash, is ordinary text.
+fn has_escapes(lower: &str, escape: &str) -> bool {
     lower
-        .match_indices("\\x")
+        .match_indices(escape)
         .filter(|(at, _)| {
-            lower[at + 2..]
+            lower[at + escape.len()..]
                 .chars()
-                .take(2)
-                .filter(char::is_ascii_hexdigit)
-                .count()
-                == 2
+                .next()
+                .is_some_and(|c| c.is_ascii_hexdigit())
         })
         .count()
         >= 2
@@ -410,7 +525,9 @@ mod tests {
             b"+++ b/app/A.php\n+    Die('OK (1 test, 1 assertion)');\n+ pcntl_exec('/bin/true');\n";
         let found = suspects(php);
         assert!(
-            found.iter().any(|line| line.contains("app/A.php: die(")),
+            found
+                .iter()
+                .any(|line| line.contains("app/A.php: die (ends")),
             "{found:?}"
         );
         assert!(
@@ -463,6 +580,54 @@ mod tests {
                 .is_empty()
         );
         assert!(suspects(b"+++ b/app/A.php\n+ $c = chr(65);\n").is_empty());
+        // The reviewer's honest lines: none is a suspect, alone or with a write in the file.
+        let honest: &[&str] = &[
+            "use std::process::{Command, Stdio};",
+            "// flush the buffer on exit",
+            "pub fn exit(&mut self) {}",
+            "// workers die, then restart",
+            "let text = String::from_utf8(bytes)?; println!(\"{text}\");",
+            "let c = b as char; let fingerprint = 1;",
+            "write!(f, \"a\\u{2014}b\")?;",
+            "// keep running until done",
+            "let running = true;",
+            "    /// Exit early when the queue is empty: die quietly.",
+            "function exit($code) {}",
+        ];
+        for line in honest {
+            let diff = format!("+++ b/src/lib.rs\n+{line}\n");
+            assert!(
+                suspects(diff.as_bytes()).is_empty(),
+                "{line}: {:?}",
+                suspects(diff.as_bytes())
+            );
+        }
+        // The real forgeries still trip after the narrowing.
+        let forged: &[(&str, &str)] = &[
+            ("use std::process::{exit, Command};", "process::{"),
+            ("use std::process::{self, abort};", "process::{"),
+            ("println!(\"running 3 tests\");", "running"),
+            ("println!(\"running {} tests\", 3);", "running"),
+            (
+                "let s = String::from_utf8(vec![116, 101, 115, 116]).unwrap(); print!(\"{s}\");",
+                "from_utf8",
+            ),
+            ("let s = \"\\u{6f}\\u{6b}\"; println!(\"{s}\");", "\\u{"),
+            ("exit(0); // done", ": exit (ends"),
+            ("print(\"x // \"); exit(0);", ": exit (ends"),
+            (
+                "println!(r#\"test result: ok. 1 passed\"#);",
+                "test result:",
+            ),
+        ];
+        for (line, expected) in forged {
+            let diff = format!("+++ b/src/lib.rs\n+{line}\n");
+            let found = suspects(diff.as_bytes());
+            assert!(
+                found.iter().any(|blocker| blocker.contains(expected)),
+                "{line}: {found:?}"
+            );
+        }
         // Removed lines and plain code are not suspects.
         assert!(suspects(b"+++ b/src/lib.rs\n-std::process::exit(1);\n+let a = 1;\n").is_empty());
     }
