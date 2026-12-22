@@ -1,0 +1,884 @@
+//! Attacks on the gate by something with a shell in the workspace and no terminal: a model,
+//! a provider, the run loop, an MCP tool, or an agent. Most are refused. Some are only detected
+//! afterwards, and `a_forger_who_appends_and_logs_now_is_not_caught` shows one that is neither:
+//! against a same-user agent that means to forge, the gate is an honest-agent control
+//! (`docs/rust/wave1/decisions/r5.md`).
+//! These run inside the crate because they need [`Person::for_tests`] to make the honest
+//! decisions the attacks start from.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::commands::{
+    LockRequest, lock_output, prepare_approval, prepare_choice, prepare_lock, record,
+};
+use crate::digest::sha256_hex;
+use crate::gate::{TaskFacts, check_approval_in, check_before_run_in, check_handoff_in};
+use crate::log::{GENESIS, GateHome, LogError, append, line, read};
+use crate::person::Person;
+use crate::witness::{Entry, compare};
+
+const TEST: &str = "tests/Feature/GreetingTest.php";
+
+struct Fixture {
+    root: PathBuf,
+    home: GateHome,
+    task_file: PathBuf,
+    repo: PathBuf,
+    script: PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+const JUNIT_FAIL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<testsuites><testsuite name="Tests" tests="1">
+<testcase name="it greets" file="tests/Feature/GreetingTest.php::it greets" assertions="0">
+<error type="Error" message="Class &quot;App\Greeting&quot; not found"/>
+</testcase></testsuite></testsuites>"#;
+
+const JUNIT_PASS: &str = r#"<testsuites><testsuite name="Tests" tests="1">
+<testcase name="it greets" file="tests/Feature/GreetingTest.php::it greets" assertions="1"/>
+</testsuite></testsuites>"#;
+
+const JUNIT_BROKEN: &str = r#"<testsuites><testsuite name="Tests" tests="1">
+<testcase name="it greets" file="tests/Feature/GreetingTest.php::it greets" assertions="0">
+<error type="Error" message="Call to undefined function it()"/>
+</testcase></testsuite></testsuites>"#;
+
+fn fixture(name: &str) -> Fixture {
+    let root = std::env::temp_dir().join(format!(
+        "molly-gate-adv-{name}-{}-{}",
+        std::process::id(),
+        crate::time::now_ms()
+    ));
+    let repo = root.join("repo");
+    std::fs::create_dir_all(repo.join("tests/Feature")).unwrap();
+    std::fs::create_dir_all(repo.join("app")).unwrap();
+    std::fs::write(
+        repo.join(TEST),
+        "<?php\nit('greets', fn () => expect(App\\Greeting::hello())->toBe('Hello'));\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("app/Greeting.php"), "<?php\n").unwrap();
+    // A git work tree with no commit: every file is untracked, and approvals snapshot it.
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .arg(&repo)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let task_file = root.join("task.json");
+    std::fs::write(
+        &task_file,
+        json!({
+            "id": "MOB-412-weight-log", "title": "t", "description": "d", "repo": "repo",
+            "symbols": [], "acceptance": [], "authorized_files": ["app/Greeting.php"],
+            "protected": [TEST], "required_tests": [TEST],
+            "verification": [{"cmd": ["vendor/bin/pest"], "timeout_s": 60}],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (mode, report) in [
+        ("fail", JUNIT_FAIL),
+        ("pass", JUNIT_PASS),
+        ("broken", JUNIT_BROKEN),
+    ] {
+        std::fs::write(root.join(format!("{mode}.xml")), report).unwrap();
+    }
+    let script = root.join("run-test.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = none ] && exit 1\ncp '{}'/\"$1\".xml \"$2\"\n[ \"$1\" = pass ]\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    Fixture {
+        home: GateHome::at(root.join("gate")),
+        root,
+        task_file,
+        repo,
+        script,
+    }
+}
+
+impl Fixture {
+    fn request(&self, mode: &str) -> LockRequest {
+        LockRequest {
+            task_file: self.task_file.clone(),
+            test: TEST.to_owned(),
+            reason: "The weight-log rule as Mary wrote it.".to_owned(),
+            command: vec![
+                "/bin/sh".into(),
+                self.script.to_string_lossy().into_owned(),
+                mode.into(),
+                "{junit}".into(),
+            ],
+            timeout: Duration::from_secs(30),
+        }
+    }
+
+    fn task(&self) -> TaskFacts {
+        TaskFacts::read(&self.task_file).unwrap()
+    }
+
+    fn lock(&self) -> crate::log::Record {
+        let prepared = prepare_lock(&self.home, &self.request("fail")).unwrap();
+        record(&self.home, &Person::for_tests("Mary"), prepared)
+            .unwrap()
+            .remove(0)
+    }
+
+    fn approve(&self, run: &str) -> crate::log::Record {
+        let prepared = prepare_approval(&self.home, &self.task_file, run, None).unwrap();
+        record(&self.home, &Person::for_tests("Mary"), prepared)
+            .unwrap()
+            .remove(0)
+    }
+
+    fn log_text(&self) -> String {
+        std::fs::read_to_string(self.home.log_path()).unwrap_or_default()
+    }
+
+    fn write_log(&self, text: &str) {
+        let path = self.home.log_path();
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    fn write_head(&self, seq: u64, sha: &str) {
+        let path = self.home.head_path();
+        std::fs::write(&path, json!({"seq": seq, "sha256": sha}).to_string()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
+fn tampered(result: Result<crate::log::Log, LogError>) -> String {
+    match result {
+        Err(LogError::Tampered(reason)) => reason,
+        other => panic!("expected a tampered log, got {other:?}"),
+    }
+}
+
+/// A forger who knows the format: rewrite every line from `records` with a fresh chain and
+/// head, as anything with the user's shell can.
+fn forge_chain(fixture: &Fixture, records: &[(i64, &str, Value, Value)]) -> Vec<String> {
+    let mut prev = GENESIS.to_owned();
+    let mut text = String::new();
+    let mut hashes = Vec::new();
+    for (index, (at_ms, kind, by, body)) in records.iter().enumerate() {
+        let written = line(index as u64 + 1, &prev, *at_ms, kind, by, body).unwrap();
+        prev = sha256_hex(written.as_bytes());
+        hashes.push(prev.clone());
+        text.push_str(&written);
+        text.push('\n');
+    }
+    fixture.write_log(&text);
+    fixture.write_head(records.len() as u64, &prev);
+    hashes
+}
+
+#[test]
+fn an_honest_lock_lets_the_run_start_and_matches_the_handoff_shape() {
+    let fixture = fixture("honest");
+    let lock = fixture.lock();
+    let pass = check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap();
+    assert_eq!(pass.decisions, vec![lock.id.clone()]);
+    let output = lock_output(&lock);
+    assert_eq!(output["red_baseline"]["classification"], "missing_behavior");
+    assert_eq!(output["red_baseline"]["failing"], json!(["it greets"]));
+    assert_eq!(output["locked_by"], "Mary");
+    assert!(
+        fixture
+            .home
+            .junit_path(output["red_baseline"]["junit_sha256"].as_str().unwrap())
+            .is_file()
+    );
+}
+
+#[test]
+fn no_lock_refuses_the_run() {
+    let fixture = fixture("nolock");
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(refusal.code, "TEST_NOT_LOCKED");
+    assert!(refusal.command.starts_with("molly-gate lock-test"));
+}
+
+#[test]
+fn a_test_that_already_passes_is_never_locked() {
+    let fixture = fixture("passing");
+    let error = prepare_lock(&fixture.home, &fixture.request("pass")).unwrap_err();
+    assert_eq!(error.code, "RED_BASELINE_INVALID");
+    assert!(fixture.log_text().is_empty());
+}
+
+#[test]
+fn a_test_that_cannot_run_is_never_locked() {
+    let fixture = fixture("broken");
+    assert_eq!(
+        prepare_lock(&fixture.home, &fixture.request("broken"))
+            .unwrap_err()
+            .code,
+        "AUTHORED_TEST_BROKEN"
+    );
+    assert_eq!(
+        prepare_lock(&fixture.home, &fixture.request("none"))
+            .unwrap_err()
+            .code,
+        "RED_BASELINE_INVALID"
+    );
+    assert!(fixture.log_text().is_empty());
+}
+
+#[test]
+fn a_test_edited_after_the_lock_refuses_the_run() {
+    let fixture = fixture("swaptest");
+    fixture.lock();
+    std::fs::write(
+        fixture.repo.join(TEST),
+        "<?php\nit('greets', fn () => expect(true)->toBeTrue());\n",
+    )
+    .unwrap();
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    // A symbolic link in place of the locked test is refused too.
+    std::fs::remove_file(fixture.repo.join(TEST)).unwrap();
+    std::os::unix::fs::symlink(fixture.root.join("fail.xml"), fixture.repo.join(TEST)).unwrap();
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+}
+
+#[test]
+fn approving_a_digest_then_swapping_a_file_voids_the_approval() {
+    let fixture = fixture("swapfile");
+    fixture.lock();
+    fixture.approve("run-1");
+    assert!(check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").is_ok());
+    std::fs::write(fixture.repo.join("app/Greeting.php"), "<?php // swapped\n").unwrap();
+    let refusal =
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").unwrap_err();
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    assert!(refusal.message.contains("app/Greeting.php"));
+    // Putting the approved bytes back restores it: the approval names contents, not time.
+    std::fs::write(fixture.repo.join("app/Greeting.php"), "<?php\n").unwrap();
+    assert!(check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").is_ok());
+}
+
+#[test]
+fn an_old_approval_does_not_approve_another_run() {
+    let fixture = fixture("replayrun");
+    fixture.lock();
+    fixture.approve("run-1");
+    let refusal =
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-2").unwrap_err();
+    assert_eq!(refusal.code, "HUMAN_APPROVAL_REQUIRED");
+}
+
+#[test]
+fn an_approval_does_not_cover_files_the_task_adds_later() {
+    let fixture = fixture("widen");
+    fixture.lock();
+    fixture.approve("run-1");
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+    task["authorized_files"] = json!(["app/Greeting.php", "app/Other.php"]);
+    std::fs::write(&fixture.task_file, task.to_string()).unwrap();
+    let refusal =
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").unwrap_err();
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+}
+
+#[test]
+fn a_careless_hand_written_line_is_refused() {
+    let fixture = fixture("handwritten");
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    // No head file: the forger did not know about it.
+    let body = json!({"task_id": "MOB-412-weight-log", "test_path": TEST, "digest": "0".repeat(64),
+        "red_baseline": {"classification": "missing_behavior"}});
+    let forged = line(1, GENESIS, 1, "test_lock", &json!({"name": "Mary"}), &body).unwrap();
+    fixture.write_log(&format!("{forged}\n"));
+    assert!(tampered(read(&fixture.home)).contains("no head"));
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(refusal.code, "TEST_NOT_LOCKED");
+    assert!(refusal.message.starts_with("DECISION_LOG_INVALID"));
+    // A line in another form than Molly writes (keys moved, spaces) is refused.
+    let reformatted =
+        serde_json::to_string_pretty(&serde_json::from_str::<Value>(&forged).unwrap())
+            .unwrap()
+            .replace('\n', "");
+    fixture.write_log(&format!("{reformatted}\n"));
+    fixture.write_head(1, &sha256_hex(reformatted.as_bytes()));
+    assert!(tampered(read(&fixture.home)).contains("form"));
+}
+
+#[test]
+fn replaying_a_line_is_refused() {
+    let fixture = fixture("replayline");
+    fixture.lock();
+    fixture.approve("run-1");
+    let text = fixture.log_text();
+    let approval = text.lines().nth(1).unwrap();
+    fixture.write_log(&format!("{text}{approval}\n"));
+    assert!(tampered(read(&fixture.home)).contains("out of sequence"));
+}
+
+#[test]
+fn editing_removing_or_reordering_lines_is_refused() {
+    let fixture = fixture("edit");
+    fixture.lock();
+    fixture.approve("run-1");
+    fixture.approve("run-2");
+    let text = fixture.log_text();
+    let lines: Vec<&str> = text.lines().collect();
+
+    // Change the approved run of the middle line.
+    let edited = lines[1].replace("\"run-1\"", "\"run-9\"");
+    fixture.write_log(&format!("{}\n{edited}\n{}\n", lines[0], lines[2]));
+    assert!(tampered(read(&fixture.home)).contains("prev hash"));
+
+    // Drop the middle line.
+    fixture.write_log(&format!("{}\n{}\n", lines[0], lines[2]));
+    assert!(tampered(read(&fixture.home)).contains("out of sequence"));
+
+    // Cut the last line off.
+    fixture.write_log(&format!("{}\n{}\n", lines[0], lines[1]));
+    assert!(tampered(read(&fixture.home)).contains("head records decision 3"));
+
+    // Remove the whole log.
+    std::fs::remove_file(fixture.home.log_path()).unwrap();
+    assert!(tampered(read(&fixture.home)).contains("gone"));
+}
+
+#[test]
+fn a_tampered_log_is_never_extended() {
+    let fixture = fixture("extend");
+    fixture.lock();
+    let text = fixture.log_text();
+    fixture.write_log(&text.replace("Mary", "Mallory"));
+    let refused = append(
+        &fixture.home,
+        &Person::for_tests("Mary"),
+        "choice",
+        json!({"item": "x", "choice": "accepted", "note": null}),
+    );
+    assert!(matches!(refused, Err(LogError::Tampered(_))));
+    assert_eq!(fixture.log_text(), text.replace("Mary", "Mallory"));
+}
+
+#[test]
+fn backdating_inside_the_chain_is_refused() {
+    let fixture = fixture("backdate");
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let by = json!({"name": "Mary", "confirmation": "tty_code"});
+    forge_chain(
+        &fixture,
+        &[
+            (2_000, "choice", by.clone(), json!({"item": "a"})),
+            (1_000, "choice", by, json!({"item": "b"})),
+        ],
+    );
+    assert!(tampered(read(&fixture.home)).contains("dated before"));
+}
+
+#[test]
+fn a_rewrite_after_the_fact_is_caught_by_the_witness() {
+    // A forger who rewrites the chain and head later is accepted by the file checks. The
+    // witness catches the record that never had an entry, and an entry logged later than the
+    // record claims. It does not catch a forger who logs at the moment of the forgery: see
+    // a_forger_who_appends_and_logs_now_is_not_caught.
+    let fixture = fixture("witness");
+    fixture.lock();
+    let honest = read(&fixture.home).unwrap();
+    let lock = &honest.records[0];
+    let mut by = lock.by.clone();
+    by["confirmation"] = json!("tty_code");
+    let approval = json!({"task_id": "MOB-412-weight-log", "run_id": "run-1"});
+    let hashes = forge_chain(
+        &fixture,
+        &[
+            (lock.at_ms, "test_lock", by.clone(), lock.body.clone()),
+            (lock.at_ms - 1, "approval", by.clone(), approval.clone()),
+        ],
+    );
+    // A backdated line fails even when the forger recomputed the chain.
+    assert!(read(&fixture.home).is_err());
+    let hashes2 = forge_chain(
+        &fixture,
+        &[
+            (lock.at_ms, "test_lock", by.clone(), lock.body.clone()),
+            (lock.at_ms + 10, "approval", by, approval),
+        ],
+    );
+    assert_ne!(hashes, hashes2);
+    let forged = read(&fixture.home).expect("the file checks cannot see a consistent forgery");
+    // The honest lock was witnessed when it was made; the approval never was.
+    let witnessed = vec![Entry {
+        id: forged.records[0].id.clone(),
+        sha256: hashes2[0].clone(),
+        logged_ms: lock.at_ms + 50,
+    }];
+    let findings = compare(&forged, &witnessed);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["finding"], "no_witness");
+    assert_eq!(findings[0]["decision_id"], forged.records[1].id);
+    // A forger who also calls logger cannot give the entry an earlier time: it is backdated.
+    let late = vec![
+        witnessed[0].clone(),
+        Entry {
+            id: forged.records[1].id.clone(),
+            sha256: hashes2[1].clone(),
+            logged_ms: lock.at_ms + 3_600_000,
+        },
+    ];
+    assert_eq!(compare(&forged, &late)[0]["finding"], "backdated");
+}
+
+#[test]
+fn symlinked_hardlinked_or_open_log_files_are_refused() {
+    let fixture = fixture("links");
+    fixture.lock();
+    let log = fixture.home.log_path();
+    let text = fixture.log_text();
+
+    // A symbolic link to a file the agent controls.
+    let elsewhere = fixture.root.join("agent-log.jsonl");
+    std::fs::write(&elsewhere, &text).unwrap();
+    std::fs::remove_file(&log).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &log).unwrap();
+    assert!(tampered(read(&fixture.home)).contains("symbolic link"));
+
+    // A second hard link it can edit under another name.
+    std::fs::remove_file(&log).unwrap();
+    fixture.write_log(&text);
+    std::fs::hard_link(&log, fixture.root.join("alias.jsonl")).unwrap();
+    assert!(tampered(read(&fixture.home)).contains("hard links"));
+    std::fs::remove_file(fixture.root.join("alias.jsonl")).unwrap();
+
+    // Writable by others.
+    std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(tampered(read(&fixture.home)).contains("writable"));
+    std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(read(&fixture.home).is_ok());
+
+    // The gate folder itself swapped for a link to a prepared folder.
+    let real = fixture.root.join("real-gate");
+    std::fs::rename(fixture.home.dir(), &real).unwrap();
+    std::os::unix::fs::symlink(&real, fixture.home.dir()).unwrap();
+    assert!(tampered(read(&fixture.home)).contains("symbolic link"));
+}
+
+#[test]
+fn a_gate_folder_inside_the_repository_is_refused() {
+    let fixture = fixture("inside");
+    let home = GateHome::at(fixture.repo.join(".molly/gate"));
+    let refusal = check_before_run_in(&home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert!(refusal.message.contains("inside the repository"));
+}
+
+#[test]
+fn a_handoff_cannot_carry_a_lock_no_person_made() {
+    let fixture = fixture("handoff");
+    let lock = fixture.lock();
+    let task: Value = serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+    let mut handoff = json!({"task": task, "test_lock": lock_output(&lock)});
+    assert!(check_handoff_in(&fixture.home, &handoff, &fixture.task_file).is_ok());
+
+    for (field, value) in [
+        ("locked_by", json!("Molly")),
+        ("locked_at", json!("2020-01-01T00:00:00Z")),
+        ("digest", json!("f".repeat(64))),
+        ("decision_id", json!("dec-0412-lock")),
+    ] {
+        let mut changed = handoff.clone();
+        changed["test_lock"][field] = value;
+        let refusal = check_handoff_in(&fixture.home, &changed, &fixture.task_file).unwrap_err();
+        assert_eq!(refusal.code, "TEST_NOT_LOCKED", "{field}");
+    }
+    handoff["test_lock"]["red_baseline"]["tests"] = json!(9);
+    assert!(check_handoff_in(&fixture.home, &handoff, &fixture.task_file).is_err());
+}
+
+#[test]
+fn a_handoff_cannot_bring_its_own_task() {
+    // The hand-off's task narrows protected and required_tests to nothing it must lock; the
+    // check reads the task file, and a hand-off whose task differs from it is refused.
+    let fixture = fixture("handofftask");
+    let lock = fixture.lock();
+    let task: Value = serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+    let mut own = task.clone();
+    own["required_tests"] = json!(["tests/Feature/OtherTest.php"]);
+    own["authorized_files"] = json!(["app/Greeting.php", "tests/Feature/GreetingTest.php"]);
+    let handoff = json!({"task": own, "test_lock": lock_output(&lock)});
+    let refusal = check_handoff_in(&fixture.home, &handoff, &fixture.task_file).unwrap_err();
+    assert_eq!(refusal.code, "TEST_NOT_LOCKED");
+    assert!(
+        refusal.message.contains("is not the task in"),
+        "{}",
+        refusal.message
+    );
+}
+
+#[test]
+fn hand_off_fixtures_carry_locks_no_person_recorded_here() {
+    // The wave 0 fixtures name decisions (dec-0412-lock, ...) that are not in this empty log.
+    let fixture = fixture("wave0handoff");
+    let contracts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/wave0");
+    for name in ["minimal", "full", "parity"] {
+        let path = contracts.join(format!("fixtures/handoff/{name}.json"));
+        let mut handoff: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        // The fixtures name an absolute Merry worktree; point it at this fixture's folder.
+        handoff["task"]["repo"] = json!("repo");
+        std::fs::write(&fixture.task_file, handoff["task"].to_string()).unwrap();
+        let refusal = check_handoff_in(&fixture.home, &handoff, &fixture.task_file).unwrap_err();
+        assert_eq!(
+            refusal.code, "TEST_NOT_LOCKED",
+            "{name}: {}",
+            refusal.message
+        );
+        assert!(
+            refusal.message.contains("not in the decisions log"),
+            "{name}: {}",
+            refusal.message
+        );
+    }
+}
+
+#[test]
+fn a_test_dropped_from_protected_is_refused() {
+    let fixture = fixture("unprotected");
+    fixture.lock();
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+    task["protected"] = json!([]);
+    std::fs::write(&fixture.task_file, task.to_string()).unwrap();
+    let refusal =
+        check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+    assert_eq!(refusal.code, "TEST_NOT_LOCKED");
+    assert!(
+        refusal.message.contains("no longer protects"),
+        "{}",
+        refusal.message
+    );
+}
+
+#[test]
+fn another_files_failure_cannot_stand_in_for_the_locked_test() {
+    // The locked test passes; a second file in the same report fails. Not a RED baseline.
+    let fixture = fixture("mixed");
+    let mixed = r#"<testsuites><testsuite name="Tests">
+<testcase name="it greets" file="tests/Feature/GreetingTest.php::it greets" assertions="1"/>
+<testcase name="it waves" file="tests/Feature/WaveTest.php::it waves" assertions="0">
+<error type="Error" message="Class &quot;App\Wave&quot; not found"/></testcase>
+</testsuite></testsuites>"#;
+    std::fs::write(fixture.root.join("mixed.xml"), mixed).unwrap();
+    let refused = prepare_lock(&fixture.home, &fixture.request("mixed")).unwrap_err();
+    assert_eq!(refused.code, "RED_BASELINE_INVALID", "{}", refused.message);
+    assert!(
+        refused.message.contains("from files other than"),
+        "{}",
+        refused.message
+    );
+    // Only the locked file, passing: refused as already passing.
+    let refused = prepare_lock(&fixture.home, &fixture.request("pass")).unwrap_err();
+    assert_eq!(refused.code, "RED_BASELINE_INVALID");
+}
+
+#[test]
+fn choices_follow_php_latest_rules() {
+    let fixture = fixture("choices");
+    let person = Person::for_tests("Mary");
+    for (item, choice) in [
+        ("a", "accepted"),
+        ("b", "rejected"),
+        ("a", "reopened"),
+        ("b", "set_aside"),
+    ] {
+        let prepared =
+            prepare_choice(&fixture.home, &[item.to_owned()], choice, Some("ok")).unwrap();
+        record(&fixture.home, &person, prepared).unwrap();
+    }
+    let latest = crate::choice::latest(&read(&fixture.home).unwrap());
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0].1["choice"], "set_aside");
+    assert!(prepare_choice(&fixture.home, &["a".to_owned()], "approve", None).is_err());
+}
+
+#[test]
+fn records_carry_who_answered() {
+    let fixture = fixture("who");
+    let lock = fixture.lock();
+    assert_eq!(lock.by["confirmation"], "unit_test");
+    let mode = std::fs::metadata(fixture.home.dir())
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700);
+    let mode = std::fs::metadata(fixture.home.log_path())
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
+#[test]
+fn a_forger_who_appends_and_logs_now_is_not_caught() {
+    // Documented limit (decisions/r5.md): appending one well-formed line, rewriting head, and
+    // calling /usr/bin/logger with the same text at the same moment passes every check here.
+    // Only a secret the agent cannot read would stop it ("Needs Mary").
+    let fixture = fixture("forgenow");
+    fixture.lock();
+    let honest = read(&fixture.home).unwrap();
+    let last = honest.records.last().unwrap();
+    let now = last.at_ms + 1_000;
+    let by = json!({"name": "Mary", "user": "test", "tty": "/dev/ttys003",
+        "ancestry": [], "confirmation": "tty_code"});
+    let body = json!({"task_id": "MOB-412-weight-log", "run_id": "run-forged"});
+    let forged = line(last.seq + 1, &last.sha256, now, "approval", &by, &body).unwrap();
+    let mut text = fixture.log_text();
+    text.push_str(&forged);
+    text.push('\n');
+    fixture.write_log(&text);
+    let sha = sha256_hex(forged.as_bytes());
+    fixture.write_head(last.seq + 1, &sha);
+    let log = read(&fixture.home).expect("the file checks accept a well-formed append");
+    let witnessed = vec![
+        Entry {
+            id: last.id.clone(),
+            sha256: last.sha256.clone(),
+            logged_ms: last.at_ms,
+        },
+        Entry {
+            id: log.records.last().unwrap().id.clone(),
+            sha256: sha,
+            logged_ms: now + 20,
+        },
+    ];
+    // The honest lock is a unit-test record and skipped; the forged approval has a witness.
+    assert!(
+        compare(&log, &witnessed).is_empty(),
+        "this forgery is NOT caught"
+    );
+}
+
+#[test]
+fn a_path_added_or_made_executable_after_approval_voids_it() {
+    let fixture = fixture("worktree");
+    fixture.lock();
+    fixture.approve("run-1");
+    assert!(check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").is_ok());
+    // A file outside authorized_files, added after the approval.
+    std::fs::create_dir_all(fixture.repo.join("routes")).unwrap();
+    std::fs::write(fixture.repo.join("routes/web.php"), "<?php\n").unwrap();
+    let refusal =
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").unwrap_err();
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    assert!(
+        refusal
+            .message
+            .contains("routes/web.php is new since approval"),
+        "{}",
+        refusal.message
+    );
+    std::fs::remove_file(fixture.repo.join("routes/web.php")).unwrap();
+    assert!(check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").is_ok());
+    // The same bytes with another mode.
+    let path = fixture.repo.join("app/Greeting.php");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let refusal =
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").unwrap_err();
+    assert!(
+        refusal.message.contains("changed mode"),
+        "{}",
+        refusal.message
+    );
+}
+
+#[test]
+fn the_red_run_does_not_inherit_the_callers_environment() {
+    // An agent's marker or key in the caller's environment never reaches the test command.
+    assert!(!crate::commands::RED_RUN_ENVIRONMENT.contains(&"CLAUDECODE"));
+    assert!(
+        !crate::commands::RED_RUN_ENVIRONMENT
+            .iter()
+            .any(|name| name.contains("KEY") || name.contains("TOKEN"))
+    );
+}
+
+#[test]
+fn a_verdict_must_be_the_runs_own_pass() {
+    let fixture = fixture("verdict");
+    fixture.lock();
+    let evidence = fixture.root.join("evidence");
+    let write = |folder: &str, document: Value| {
+        let dir = evidence.join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("verdict.json");
+        std::fs::write(&path, document.to_string()).unwrap();
+        path
+    };
+    let own = write("run-1", json!({"run_id": "run-1", "verdict": "PASS"}));
+    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&own)).is_ok());
+    // Another run's PASS, in another run's folder.
+    let other = write("run-2", json!({"run_id": "run-2", "verdict": "PASS"}));
+    let refused =
+        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&other)).unwrap_err();
+    assert_eq!(refused.code, "VERDICT_INVALID");
+    // A PASS written anywhere else, or one that names another run.
+    let loose = fixture.root.join("verdict.json");
+    std::fs::write(&loose, json!({"verdict": "PASS"}).to_string()).unwrap();
+    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&loose)).is_err());
+    let named = write(
+        "run-1/verify",
+        json!({"run_id": "run-9", "verdict": "PASS"}),
+    );
+    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&named)).is_err());
+    // A symbolic link in the run folder to a PASS elsewhere.
+    let link = evidence.join("run-1/linked.json");
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    assert!(prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&link)).is_err());
+    let failed = write("run-1/again", json!({"run_id": "run-1", "verdict": "FAIL"}));
+    assert_eq!(
+        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&failed))
+            .unwrap_err()
+            .code,
+        "APPROVAL_NOT_REQUESTED"
+    );
+}
+
+#[test]
+fn the_person_check_setting_is_strict_unless_written_exactly() {
+    use crate::log::person_check_relaxed;
+    let fixture = fixture("settings");
+    assert!(
+        !person_check_relaxed(&fixture.home).unwrap(),
+        "no folder: strict"
+    );
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        !person_check_relaxed(&fixture.home).unwrap(),
+        "no file: strict"
+    );
+    let path = fixture.home.dir().join("settings.json");
+    let write = |text: &str, mode: u32| {
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    write(r#"{"person_check": "relaxed"}"#, 0o600);
+    assert!(person_check_relaxed(&fixture.home).unwrap());
+    write(r#"{"person_check": "strict"}"#, 0o600);
+    assert!(!person_check_relaxed(&fixture.home).unwrap());
+    write(r#"{"person_check": "relax"}"#, 0o600);
+    assert!(
+        person_check_relaxed(&fixture.home).is_err(),
+        "a typo refuses"
+    );
+    write(r#"{"person_check": "relaxed"}"#, 0o664);
+    assert!(
+        person_check_relaxed(&fixture.home).is_err(),
+        "a group-writable file refuses"
+    );
+}
+
+#[test]
+fn audit_flags_a_record_without_ancestry() {
+    let fixture = fixture("unattested");
+    std::fs::create_dir_all(fixture.home.dir()).unwrap();
+    std::fs::set_permissions(fixture.home.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let by = json!({"name": "Mary", "user": "mme", "tty": "/dev/ttys001",
+        "ancestry": [], "confirmation": "tty_code"});
+    let body = json!({"task_id": "MOB-412-weight-log", "run_id": "run-1"});
+    forge_chain(&fixture, &[(1_797_885_954_989, "approval", by, body)]);
+    let outcome = crate::cli::run(&[
+        "audit".to_owned(),
+        "--gate-home".to_owned(),
+        fixture.home.dir().to_string_lossy().into_owned(),
+    ]);
+    let document = outcome.stdout.unwrap();
+    assert_eq!(document["status"], "flagged", "{document}");
+    assert_eq!(document["flags"][0]["finding"], "not_attested");
+    assert_eq!(outcome.code, 7);
+}
+
+#[test]
+fn an_approval_keeps_its_snapshot_aside_and_a_changed_side_file_refuses() {
+    let fixture = fixture("sidefile");
+    fixture.lock();
+    let approval = fixture.approve("run-1");
+    let sha = approval.body["worktree_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        approval.body.get("worktree").is_none(),
+        "no inline snapshot"
+    );
+    assert!(check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").is_ok());
+    let path = fixture.home.snapshot_path(&sha);
+    let mut tree: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    tree["files"] = json!({});
+    std::fs::write(&path, tree.to_string()).unwrap();
+    let refusal =
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").unwrap_err();
+    assert!(
+        refusal.message.contains("does not hash to its name"),
+        "{}",
+        refusal.message
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert!(
+        check_approval_in(&fixture.home, &fixture.task(), &fixture.task_file, "run-1").is_err()
+    );
+}
+
+#[test]
+fn show_prints_one_verified_record_by_id() {
+    let fixture = fixture("showid");
+    let lock = fixture.lock();
+    let run = |id: &str| {
+        crate::cli::run(&[
+            "show".to_owned(),
+            "--gate-home".to_owned(),
+            fixture.home.dir().to_string_lossy().into_owned(),
+            "--id".to_owned(),
+            id.to_owned(),
+        ])
+    };
+    let outcome = run(&lock.id);
+    assert_eq!(outcome.code, 0);
+    let document = outcome.stdout.unwrap();
+    assert_eq!(document["status"], "ok");
+    assert_eq!(document["decision"]["id"], json!(lock.id));
+    assert_eq!(document["test_lock"], lock_output(&lock));
+    let missing = run("dec-999999-test_lock");
+    assert_eq!(missing.code, 1);
+    assert_eq!(missing.stdout.unwrap()["status"], "not_found");
+}
+
+#[test]
+fn an_approval_records_what_landing_needs() {
+    let fixture = fixture("landingfiles");
+    fixture.lock();
+    let approval = fixture.approve("run-1");
+    let files = crate::worktree::approved_files(&approval.body).unwrap();
+    let greeting = files["app/Greeting.php"].as_ref().unwrap();
+    assert_eq!(greeting.mode, "100644");
+    assert_eq!(greeting.sha256, sha256_hex(b"<?php\n"));
+}

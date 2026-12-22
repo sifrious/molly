@@ -1,0 +1,481 @@
+//! `molly-gate`, the command line. The person commands are the only way a decision is written.
+//!
+//! ```text
+//! molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>]
+//!                      [--timeout-s <n>] -- <command that runs the test, with {junit}>
+//! molly-gate approve --task <task.json> --run-id <id> [--verdict <verdict.json>] [--by <name>]
+//! molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened
+//!                   [--note <text>] [--by <name>]
+//! molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>]
+//!                             [--by <name>]
+//! molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
+//! molly-gate audit [--gate-home <dir>] [--witness]
+//! molly-gate show [--gate-home <dir>] [--id <decision_id>]
+//! ```
+//!
+//! Exit codes: 0 done; 1 the command refused or failed (JSON `{status: "error", code,
+//! message}` on stdout); 2 usage; 6 a gate refused (`run-result.v1` `gate_refusal` on stdout,
+//! the same document `molly-core run` prints with exit 6); 7 the audit found the log changed;
+//! 8 the command was not run by a person at a terminal, and nothing was recorded.
+//!
+//! The writing commands and `check` always use `~/.molly/gate` of the account
+//! ([`GateHome::for_this_user`]); only the read-only `audit` and `show` take `--gate-home`.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::commands::{
+    CommandError, LockRequest, Prepared, lock_output, prepare_approval, prepare_choice,
+    prepare_lock, prepare_project_decision, record,
+};
+use crate::gate::{
+    EXIT_GATE_REFUSED, TaskFacts, check_approval_in, check_before_run_in, check_handoff_in,
+};
+use crate::log::{GateHome, Record, read};
+use crate::person::Person;
+use crate::time::{date, now_ms};
+
+/// Exit code: the command was not run by a person, and nothing was recorded.
+pub const EXIT_NOT_A_PERSON: i32 = 8;
+/// Exit code: `audit` found the log changed by something other than the gate.
+pub const EXIT_TAMPERED: i32 = 7;
+
+/// What the process prints and exits with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    pub code: i32,
+    pub stdout: Option<Value>,
+    pub stderr: String,
+}
+
+fn usage(message: &str) -> Outcome {
+    Outcome {
+        code: 2,
+        stdout: None,
+        stderr: format!("{message}\nRun molly-gate with no arguments for its commands.\n"),
+    }
+}
+
+fn failed(error: &CommandError) -> Outcome {
+    Outcome {
+        code: 1,
+        stdout: Some(json!({"status": "error", "code": error.code, "message": error.message})),
+        stderr: format!("{error}\n"),
+    }
+}
+
+const HELP: &str = "molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>] [--timeout-s <n>] -- <command with {junit}>
+molly-gate approve --task <task.json> --run-id <id> [--verdict <verdict.json>] [--by <name>]
+molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened [--note <text>] [--by <name>]
+molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>] [--by <name>]
+molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
+molly-gate audit [--gate-home <dir>] [--witness]
+molly-gate show [--gate-home <dir>] [--id <decision_id>]
+";
+
+/// Options before `--`, and the words after it.
+struct Args {
+    options: Vec<(String, Option<String>)>,
+    rest: Vec<String>,
+}
+
+const FLAGS: &[&str] = &["--approval", "--witness"];
+
+fn parse(words: &[String]) -> Result<Args, String> {
+    let mut options = Vec::new();
+    let mut index = 0;
+    while index < words.len() {
+        let word = &words[index];
+        if word == "--" {
+            return Ok(Args {
+                options,
+                rest: words[index + 1..].to_vec(),
+            });
+        }
+        if !word.starts_with("--") {
+            return Err(format!("Unexpected argument {word}."));
+        }
+        if FLAGS.contains(&word.as_str()) {
+            options.push((word.clone(), None));
+            index += 1;
+            continue;
+        }
+        let value = words
+            .get(index + 1)
+            .ok_or_else(|| format!("{word} needs a value."))?;
+        options.push((word.clone(), Some(value.clone())));
+        index += 2;
+    }
+    Ok(Args {
+        options,
+        rest: Vec::new(),
+    })
+}
+
+impl Args {
+    fn one(&self, name: &str) -> Option<&str> {
+        self.options
+            .iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .and_then(|(_, value)| value.as_deref())
+    }
+
+    fn all(&self, name: &str) -> Vec<String> {
+        self.options
+            .iter()
+            .filter(|(key, _)| key == name)
+            .filter_map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    fn flag(&self, name: &str) -> bool {
+        self.options.iter().any(|(key, _)| key == name)
+    }
+
+    fn required(&self, name: &str) -> Result<&str, String> {
+        self.one(name)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("{name} is required."))
+    }
+
+    fn only(&self, allowed: &[&str]) -> Result<(), String> {
+        match self
+            .options
+            .iter()
+            .find(|(key, _)| !allowed.contains(&key.as_str()))
+        {
+            Some((key, _)) => Err(format!("Unknown option {key}.")),
+            None => Ok(()),
+        }
+    }
+}
+
+fn user_home() -> Result<GateHome, Outcome> {
+    GateHome::for_this_user().map_err(|failure| Outcome {
+        code: 1,
+        stdout: Some(
+            json!({"status": "error", "code": "GATE_HOME_UNKNOWN", "message": failure.to_string()}),
+        ),
+        stderr: format!("{failure}\n"),
+    })
+}
+
+/// Confirm with the person, then append. Nothing is written when the person is not there.
+fn confirm_and_record(
+    home: &GateHome,
+    by: Option<&str>,
+    prepared: Prepared,
+) -> Result<Vec<Record>, Outcome> {
+    let relaxed = crate::log::person_check_relaxed(home)
+        .map_err(|failure| failed(&CommandError::from(failure)))?;
+    let person = Person::confirm(by, &prepared.summary, relaxed).map_err(|refused| Outcome {
+        code: EXIT_NOT_A_PERSON,
+        stdout: Some(
+            json!({"status": "refused", "code": refused.code, "message": refused.message}),
+        ),
+        stderr: format!("{refused}\n"),
+    })?;
+    record(home, &person, prepared).map_err(|failure| failed(&failure))
+}
+
+/// Run one command line (without the program name).
+pub fn run(words: &[String]) -> Outcome {
+    let Some((command, words)) = words.split_first() else {
+        return Outcome {
+            code: 2,
+            stdout: None,
+            stderr: HELP.to_owned(),
+        };
+    };
+    let args = match parse(words) {
+        Ok(args) => args,
+        Err(message) => return usage(&message),
+    };
+    let result = match command.as_str() {
+        "lock-test" => lock_test(&args),
+        "approve" => approve(&args),
+        "decide" => decide(&args),
+        "project-decision" => project_decision(&args),
+        "check" => check(&args),
+        "audit" => audit(&args),
+        "show" => show(&args),
+        _ => Err(usage(&format!("Unknown command {command}."))),
+    };
+    result.unwrap_or_else(|outcome| outcome)
+}
+
+fn bad(message: String) -> Outcome {
+    usage(&message)
+}
+
+fn lock_test(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--task", "--test", "--reason", "--by", "--timeout-s"])
+        .map_err(bad)?;
+    let timeout = match args.one("--timeout-s") {
+        Some(text) => text
+            .parse::<u64>()
+            .ok()
+            .filter(|seconds| (1..=3600).contains(seconds))
+            .ok_or_else(|| usage("--timeout-s is 1 to 3600."))?,
+        None => 600,
+    };
+    let request = LockRequest {
+        task_file: PathBuf::from(args.required("--task").map_err(bad)?),
+        test: args.required("--test").map_err(bad)?.to_owned(),
+        reason: args
+            .one("--reason")
+            .unwrap_or("Human approved the Pest test as the locked acceptance test.")
+            .to_owned(),
+        command: args.rest.clone(),
+        timeout: Duration::from_secs(timeout),
+    };
+    let home = user_home()?;
+    let prepared = prepare_lock(&home, &request).map_err(|failure| failed(&failure))?;
+    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+    let lock = lock_output(&records[0]);
+    Ok(Outcome {
+        code: 0,
+        stderr: format!(
+            "Locked {} at {}. No run may change that file.\n",
+            lock["test_path"].as_str().unwrap_or_default(),
+            lock["digest"].as_str().unwrap_or_default()
+        ),
+        stdout: Some(lock),
+    })
+}
+
+fn approve(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--task", "--run-id", "--verdict", "--by"])
+        .map_err(bad)?;
+    let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
+    let run_id = args.required("--run-id").map_err(bad)?;
+    let home = user_home()?;
+    let prepared = prepare_approval(
+        &home,
+        &task_file,
+        run_id,
+        args.one("--verdict").map(Path::new),
+    )
+    .map_err(|failure| failed(&failure))?;
+    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+    let record = &records[0];
+    Ok(Outcome {
+        code: 0,
+        stdout: Some(json!({
+            "task_id": record.body["task_id"],
+            "run_id": record.body["run_id"],
+            "approved": true,
+            "digest": record.body["digest"],
+            "decision_id": record.id,
+            "approved_by": record.by["name"],
+            "approved_at": record.at,
+        })),
+        stderr: format!(
+            "Recorded approval {} for run {run_id}. Molly did not open a pull request.\n",
+            record.id
+        ),
+    })
+}
+
+fn decide(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--item", "--choice", "--note", "--by"])
+        .map_err(bad)?;
+    let choice = args.required("--choice").map_err(bad)?;
+    let home = user_home()?;
+    let prepared = prepare_choice(&home, &args.all("--item"), choice, args.one("--note"))
+        .map_err(|failure| failed(&failure))?;
+    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+    Ok(Outcome {
+        code: 0,
+        stdout: Some(json!({
+            "decisions": records.iter().map(|record| json!({
+                "decision_id": record.id,
+                "item": record.body["item"],
+                "choice": record.body["choice"],
+            })).collect::<Vec<_>>(),
+        })),
+        stderr: String::new(),
+    })
+}
+
+fn project_decision(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--workspace", "--title", "--body", "--task", "--by"])
+        .map_err(bad)?;
+    let workspace = PathBuf::from(args.required("--workspace").map_err(bad)?);
+    let home = user_home()?;
+    let prepared = prepare_project_decision(
+        &home,
+        &workspace,
+        args.one("--title").unwrap_or_default(),
+        args.one("--body").unwrap_or_default(),
+        args.one("--task"),
+        &date(now_ms()),
+    )
+    .map_err(|failure| failed(&failure))?;
+    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+    let record = &records[0];
+    Ok(Outcome {
+        code: 0,
+        stdout: Some(json!({
+            "path": workspace.join(record.body["file"].as_str().unwrap_or_default()).to_string_lossy(),
+            "title": record.body["title"],
+            "decision_id": record.id,
+        })),
+        stderr: "Decision saved. Commit that file if the project should keep it.\n".to_owned(),
+    })
+}
+
+fn check(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--task", "--handoff", "--approval", "--run-id"])
+        .map_err(bad)?;
+    let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
+    let home = user_home()?;
+    let task = TaskFacts::read(&task_file).map_err(|text| Outcome {
+        code: 1,
+        stdout: Some(json!({"status": "error", "code": "TASK_INVALID", "message": text})),
+        stderr: format!("{text}\n"),
+    })?;
+    let result = if args.flag("--approval") {
+        let run_id = args.required("--run-id").map_err(bad)?;
+        check_approval_in(&home, &task, &task_file, run_id)
+    } else if let Some(handoff) = args.one("--handoff") {
+        let document: Value = std::fs::read(handoff)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(|| usage("--handoff is not a readable JSON file."))?;
+        check_handoff_in(&home, &document, &task_file)
+    } else {
+        check_before_run_in(&home, &task, &task_file)
+    };
+    Ok(match result {
+        Ok(pass) => Outcome {
+            code: 0,
+            stdout: Some(pass.to_json()),
+            stderr: String::new(),
+        },
+        Err(refusal) => Outcome {
+            code: EXIT_GATE_REFUSED,
+            stderr: format!("{}\n", refusal.message),
+            stdout: Some(refusal.to_json()),
+        },
+    })
+}
+
+fn read_only_home(args: &Args) -> Result<GateHome, Outcome> {
+    match args.one("--gate-home") {
+        Some(dir) => Ok(GateHome::at(dir)),
+        None => user_home(),
+    }
+}
+
+fn audit(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--gate-home", "--witness"]).map_err(bad)?;
+    let home = read_only_home(args)?;
+    let log = match read(&home) {
+        Ok(log) => log,
+        Err(failure) => {
+            return Ok(Outcome {
+                code: EXIT_TAMPERED,
+                stdout: Some(json!({"status": "tampered", "message": failure.to_string()})),
+                stderr: format!("{failure}\n"),
+            });
+        }
+    };
+    let mut document = json!({
+        "status": "ok",
+        "gate_home": home.dir().to_string_lossy(),
+        "decisions": log.records.len(),
+        "head": log.head.as_ref().map(|(seq, sha)| json!({"seq": seq, "sha256": sha})),
+    });
+    let mut code = 0;
+    // A person command always records an ancestry and a terminal code. A record without them
+    // was not written by molly-gate as released.
+    let flags: Vec<Value> = log
+        .records
+        .iter()
+        .filter(|record| {
+            record.by["ancestry"].as_array().is_none_or(Vec::is_empty)
+                || !matches!(
+                    record.by["confirmation"].as_str(),
+                    Some("tty_code" | "tty_code_relaxed")
+                )
+        })
+        .map(|record| json!({"decision_id": record.id, "finding": "not_attested"}))
+        .collect();
+    if !flags.is_empty() {
+        code = EXIT_TAMPERED;
+        document["status"] = json!("flagged");
+    }
+    document["flags"] = json!(flags);
+    let relaxed: Vec<&str> = log
+        .records
+        .iter()
+        .filter(|record| record.by["confirmation"] == json!("tty_code_relaxed"))
+        .map(|record| record.id.as_str())
+        .collect();
+    document["relaxed_person_check"] = json!(relaxed);
+    if args.flag("--witness") {
+        let findings = crate::witness::check(&log);
+        if !findings.is_empty() {
+            code = EXIT_TAMPERED;
+            document["status"] = json!("witness_mismatch");
+        }
+        document["witness"] = json!(findings);
+    }
+    Ok(Outcome {
+        code,
+        stdout: Some(document),
+        stderr: String::new(),
+    })
+}
+
+fn show(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--gate-home", "--id"]).map_err(bad)?;
+    let home = read_only_home(args)?;
+    let log = read(&home).map_err(|failure| Outcome {
+        code: EXIT_TAMPERED,
+        stdout: Some(json!({"status": "tampered", "message": failure.to_string()})),
+        stderr: format!("{failure}\n"),
+    })?;
+    // One verified record, for a reader (Merry) that should not parse the log itself.
+    if let Some(id) = args.one("--id") {
+        let Some(record) = log.find(id) else {
+            return Ok(Outcome {
+                code: 1,
+                stdout: Some(json!({"status": "not_found", "decision_id": id})),
+                stderr: format!("No decision {id} in the verified log.\n"),
+            });
+        };
+        let mut document = json!({
+            "status": "ok",
+            "decision": {
+                "id": record.id, "seq": record.seq, "kind": record.kind, "at": record.at,
+                "by": record.by, "body": record.body, "sha256": record.sha256,
+                "relaxed_person_check": record.by["confirmation"] == json!("tty_code_relaxed"),
+            },
+        });
+        if record.kind == "test_lock" {
+            document["test_lock"] = crate::commands::lock_output(record);
+        }
+        return Ok(Outcome {
+            code: 0,
+            stdout: Some(document),
+            stderr: String::new(),
+        });
+    }
+    Ok(Outcome {
+        code: 0,
+        stdout: Some(json!({
+            "decisions": log.records.iter().map(|record| json!({
+                "id": record.id, "kind": record.kind, "at": record.at,
+                "by": record.by["name"], "confirmation": record.by["confirmation"],
+                "body": record.body,
+            })).collect::<Vec<_>>(),
+            "choices": crate::choice::latest(&log).into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
+        })),
+        stderr: String::new(),
+    })
+}
