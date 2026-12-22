@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::digest::{TEST_BOOTSTRAP, bootstrap_hashes, file_sha256, task_files};
+use crate::digest::{TEST_BOOTSTRAP, bootstrap_hashes, file_sha256, sha256_hex, task_files};
 use crate::log::{GateHome, Log, LogError, Record, read};
 use crate::red::MISSING_BEHAVIOR;
 
@@ -79,6 +79,8 @@ pub struct TaskFacts {
     pub authorized_files: Vec<String>,
     pub protected: Vec<String>,
     pub required_tests: Option<Vec<String>>,
+    /// The commit the run works on (`revision`), when the task names one.
+    pub revision: Option<String>,
 }
 
 fn strings(value: Option<&Value>) -> Option<Vec<String>> {
@@ -120,6 +122,13 @@ impl TaskFacts {
             protected: strings(task.get("protected"))
                 .ok_or("TASK_INVALID: protected is not a list.")?,
             required_tests,
+            revision: match task.get("revision") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(revision)) if !revision.is_empty() => Some(revision.clone()),
+                Some(_) => {
+                    return Err("TASK_INVALID: revision is not the id of a commit.".to_owned());
+                }
+            },
         })
     }
 
@@ -326,7 +335,71 @@ fn check_locks(
                 command: lock_command(task_file, test),
             });
         }
+        if let Some(revision) = &task.revision {
+            check_revision(task, task_file, test, revision, &lock)?;
+        }
         decisions.push(lock.id.clone());
+    }
+    Ok(())
+}
+
+/// A task with a `revision` runs on that commit, not on the work tree, so the locked test and
+/// the test bootstrap must be in the commit exactly as the person locked them. Otherwise the
+/// run would verify a test nobody locked.
+fn check_revision(
+    task: &TaskFacts,
+    task_file: &Path,
+    test: &str,
+    revision: &str,
+    lock: &Record,
+) -> Result<(), Refusal> {
+    let refuse = |code: &'static str, text: String| Refusal {
+        code,
+        message: format!("{code}: {text}"),
+        command: lock_command(task_file, test),
+    };
+    let hash = |path: &str| {
+        crate::worktree::blob_at(&task.repo, revision, path)
+            .map(|bytes| bytes.map(|bytes| sha256_hex(&bytes)))
+            .map_err(|error| refuse("APPROVAL_DIGEST_MISMATCH", error))
+    };
+    let locked = lock.body["digest"].as_str().unwrap_or_default();
+    match hash(test)? {
+        Some(at) if at == locked => {}
+        Some(at) => {
+            return Err(refuse(
+                "APPROVAL_DIGEST_MISMATCH",
+                format!(
+                    "{test} in revision {revision}, the commit the run works on, is not the locked test ({} locked {locked}, the commit has {at}). Commit the locked test and name that commit, or lock the committed one.",
+                    lock.id
+                ),
+            ));
+        }
+        None => {
+            return Err(refuse(
+                "TEST_NOT_LOCKED",
+                format!(
+                    "Revision {revision}, the commit the run works on, has no {test}, so the run could not run the test {} locked.",
+                    lock.id
+                ),
+            ));
+        }
+    }
+    let mut changed = Vec::new();
+    for path in TEST_BOOTSTRAP {
+        if lock.body["bootstrap"][*path] != json!(hash(path)?) {
+            changed.push(*path);
+        }
+    }
+    if !changed.is_empty() {
+        return Err(refuse(
+            "APPROVAL_DIGEST_MISMATCH",
+            format!(
+                "{} in revision {revision} differ from what {test} was locked with ({}), so the locked test would not run as it did.",
+                changed.join(", "),
+                lock.id
+            ),
+        ));
     }
     Ok(())
 }

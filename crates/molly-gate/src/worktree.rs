@@ -1182,3 +1182,46 @@ mod tests {
         assert!(refused.contains("link_into_excluded"), "{refused}");
     }
 }
+
+/// The bytes of `path` in the commit `revision` of `repo`, `None` when the commit has no such
+/// file. `revision` must be the full id of a commit, as a task names it. A link, a submodule or
+/// a folder at `path` is refused: a locked test or an approved file is a regular file.
+pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
+    crate::digest::check_repo_path(path).map_err(|error| error.to_string())?;
+    let top =
+        std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
+    let dirs = git_dirs(&top)?;
+    let commit = git(
+        &dirs,
+        &top,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{revision}^{{commit}}"),
+        ],
+    )?;
+    if String::from_utf8_lossy(&commit).trim() != revision {
+        return Err(format!(
+            "revision {revision} is not the full id of a commit of {}",
+            top.display()
+        ));
+    }
+    let listing = git(&dirs, &top, &["ls-tree", "-z", revision, "--", path])?;
+    let listing = String::from_utf8_lossy(&listing);
+    let Some(entry) = listing.split_terminator('\0').next() else {
+        return Ok(None);
+    };
+    let (meta, named) = entry
+        .split_once('\t')
+        .ok_or_else(|| format!("git ls-tree said {entry:?}"))?;
+    let fields: Vec<&str> = meta.split(' ').collect();
+    match fields.as_slice() {
+        [mode, "blob", id] if named == path && matches!(*mode, "100644" | "100755") => {
+            git(&dirs, &top, &["cat-file", "blob", id]).map(Some)
+        }
+        _ => Err(format!(
+            "{path} is not a regular file in commit {revision} ({meta})"
+        )),
+    }
+}

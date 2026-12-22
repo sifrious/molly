@@ -231,8 +231,48 @@ impl Drop for Handoff {
     }
 }
 
+/// How the task's repository is given to the run.
+#[derive(Clone, Copy, PartialEq)]
+enum Repo {
+    /// A folder with no git: the run copies it.
+    Plain,
+    /// A git repository whose commit the task names as `revision`.
+    Committed,
+    /// As `Committed`, but the commit holds a weak test and the work tree the strong test the
+    /// person locked.
+    WeakTestCommitted,
+}
+
+const STRONG_TEST: &str =
+    "#[test]\nfn it_greets() {\n    assert_eq!(greeting::hello(), \"Hello\");\n}\n";
+
+/// Run git in `dir` with no user or system configuration.
+fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
+    let output = std::process::Command::new("git")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
 impl Handoff {
     fn new(label: &str, workflow: &str) -> Self {
+        Self::with_repo(label, workflow, Repo::Plain)
+    }
+
+    fn with_repo(label: &str, workflow: &str, given: Repo) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
@@ -246,11 +286,12 @@ impl Handoff {
         std::fs::create_dir_all(repo.join("src")).expect("src");
         let root = root.canonicalize().expect("real path");
         let repo = root.join("repo");
-        std::fs::write(
-            repo.join(TEST),
-            "#[test]\nfn it_greets() {\n    assert_eq!(greeting::hello(), \"Hello\");\n}\n",
-        )
-        .expect("test");
+        let committed_test = if given == Repo::WeakTestCommitted {
+            "#[test]\nfn it_greets() {}\n"
+        } else {
+            STRONG_TEST
+        };
+        std::fs::write(repo.join(TEST), committed_test).expect("test");
         std::fs::write(
             repo.join("Cargo.toml"),
             "[package]\nname = \"greeting\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
@@ -258,13 +299,29 @@ impl Handoff {
         .expect("manifest");
         std::fs::write(repo.join("src/lib.rs"), LIB).expect("lib");
         std::fs::write(repo.join("src/bye.rs"), "").expect("bye");
-        let task = json!({
+        let revision = if given == Repo::Plain {
+            None
+        } else {
+            git(&repo, &["init", "-q"]);
+            git(&repo, &["add", "-A"]);
+            let tree = String::from_utf8(git(&repo, &["write-tree"])).expect("tree");
+            let commit = git(&repo, &["commit-tree", tree.trim(), "-m", "base"]);
+            let id = String::from_utf8(commit).expect("id");
+            git(&repo, &["update-ref", "HEAD", id.trim()]);
+            // The person locks the strong test, which the work tree now holds.
+            std::fs::write(repo.join(TEST), STRONG_TEST).expect("test");
+            Some(id.trim().to_owned())
+        };
+        let mut task = json!({
             "id": "greeting", "title": "Greet", "description": "Say hello and goodbye.",
             "repo": "repo", "symbols": [], "acceptance": ["the greeting test passes"],
             "authorized_files": ["src/lib.rs", "src/bye.rs"],
             "protected": [TEST],
             "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 300}],
         });
+        if let Some(revision) = revision {
+            task["revision"] = json!(revision);
+        }
         let task_file = root.join("task.json");
         std::fs::write(&task_file, task.to_string()).expect("task");
         let red = root.join("red.sh");
@@ -602,4 +659,24 @@ fn the_command_refuses_a_routed_workflow_without_a_hand_off() {
     assert_eq!(code, 2, "{output}");
     assert!(output.contains("give --handoff too"), "{output}");
     assert!(!run.root.join("molly-home").exists(), "nothing was created");
+}
+
+/// A task with a `revision` runs on the commit, so the commit must hold the test the person
+/// locked. A weak test in the commit and the strong one locked in the work tree is refused
+/// before any request; without the check, a wrong candidate passed the weak test.
+#[test]
+fn a_revision_whose_test_is_not_the_locked_one_is_refused() {
+    let run = Handoff::with_repo("weak-commit", WORKFLOW, Repo::WeakTestCommitted);
+    run.patch(Ok(wrong(1)));
+    let (document, code) = run.run("e2e-weak");
+    assert_eq!(code, 6, "{document}");
+    assert_eq!(document["code"], "APPROVAL_DIGEST_MISMATCH", "{document}");
+    assert!(
+        document["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("is not the locked test"),
+        "{document}"
+    );
+    assert_eq!(run.patches_sent(), 0);
 }
