@@ -95,6 +95,7 @@ pub fn run_with_knowledge(
             }
             Action::Ask { command, prompt } => {
                 journal.append(entry::intent(&command))?;
+                record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
                 let reply = model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt);
                 journal.append(entry::result(&command, &reply))?;
@@ -167,4 +168,31 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
         std::fs::create_dir_all(parent).map_err(io("mkdir"))?;
     }
     std::fs::write(path, bytes).map_err(io("write"))
+}
+
+fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
+    use std::io::Write as _;
+    let Command::ModelRequest {
+        attempt,
+        stage,
+        prompt_sha256,
+    } = command
+    else {
+        return;
+    };
+    let redactor = Redactor::of_process();
+    let redacted = String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
+    let line = json!({
+        "attempt": attempt,
+        "stage": stage,
+        "prompt_sha256": prompt_sha256,
+        "prompt": redacted,
+    });
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("prompts.jsonl"))
+    {
+        let _ = writeln!(file, "{line}");
+    }
 }

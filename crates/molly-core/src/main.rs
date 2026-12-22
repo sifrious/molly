@@ -436,7 +436,18 @@ fn show(id: &str, args: &[&str]) -> Result<(String, u8), Failure> {
 
 /// `molly-core serve`: the read-only dashboard. Loopback only; runs until killed.
 fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
-    let pairs = flags(args, &["--state", "--evidence", "--port", "--addr"])?;
+    let pairs = flags(
+        args,
+        &[
+            "--state",
+            "--evidence",
+            "--port",
+            "--addr",
+            "--knowledge",
+            "--workspace",
+            "--ollama",
+        ],
+    )?;
     let sources = dashboard_sources(&pairs);
     let optional = |name: &str| {
         pairs
@@ -444,6 +455,16 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
             .find(|(known, _)| *known == name)
             .map(|(_, value)| *value)
     };
+    let mut config = dashboard::ServeConfig::from_sources(sources);
+    if let Some(k) = optional("--knowledge") {
+        config.knowledge = k.into();
+    }
+    if let Some(w) = optional("--workspace") {
+        config.workspace = w.into();
+    }
+    if let Some(o) = optional("--ollama") {
+        config.ollama_url = o.to_owned();
+    }
     let address =
         dashboard::loopback(optional("--addr").unwrap_or("127.0.0.1")).ok_or_else(|| {
             Failure::Usage("--addr must be a loopback address such as 127.0.0.1 or ::1.".to_owned())
@@ -452,7 +473,7 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
         .unwrap_or("8790")
         .parse::<u16>()
         .map_err(|_| Failure::Usage("--port must be a number from 0 to 65535.".to_owned()))?;
-    dashboard::serve(std::net::SocketAddr::new(address, port), &sources)
+    dashboard::serve_with_config(std::net::SocketAddr::new(address, port), &config)
         .map_err(|error| Failure::Read(format!("serve: {error}")))?;
 
     Ok((String::new(), 0))

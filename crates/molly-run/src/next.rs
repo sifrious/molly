@@ -7,7 +7,7 @@
 use crate::command::Command;
 use crate::feedback;
 use crate::plan::Plan;
-use crate::prompt::{new_contents, no_code_block, prompt_with_evidence};
+use crate::prompt::{new_contents, no_code_block, prompt_with_evidence_and_steps};
 use crate::reply::Reply;
 use crate::view;
 use molly_verify::sha256_hex;
@@ -128,12 +128,21 @@ fn after(
 
 /// The request of an attempt, and the prompt that it sends.
 fn request(plan: &Plan, attempt: usize, feedback: Option<&str>) -> (Command, String) {
-    let prompt = prompt_with_evidence(
+    let is_repair = feedback.is_some();
+    let matched_steps = crate::custom_steps::resolve_steps(
+        &plan.custom_steps,
+        &plan.inputs.task.repo,
+        &plan.inputs.task.id,
+        &plan.inputs.task.authorized_files,
+        Some(is_repair),
+    );
+    let prompt = prompt_with_evidence_and_steps(
         &plan.inputs.task,
         &plan.pack,
         &plan.dropped,
         plan.evidence_pack.as_ref().map(|frozen| &frozen.pack),
         feedback,
+        &matched_steps,
     );
     let stage = if feedback.is_none() {
         "implement"

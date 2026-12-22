@@ -4,8 +4,11 @@ const HOST: &str = "Host: 127.0.0.1:8790\r\n";
 
 fn get(path: &str, head_only: bool) -> Option<Result<Request, Refusal>> {
     Some(Ok(Request {
+        method: if head_only { "HEAD" } else { "GET" }.to_owned(),
         path: path.to_owned(),
         head_only,
+        content_length: 0,
+        body: Vec::new(),
     }))
 }
 
@@ -194,4 +197,32 @@ fn only_a_loopback_host_is_accepted() {
     ] {
         assert!(!host_is_loopback(host), "{host}");
     }
+}
+
+#[test]
+fn api_mutations_accept_json_bodies_and_block_foreign_origins() {
+    let body = r#"{"name":"Test"}"#;
+    let raw = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://127.0.0.1:8790\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let parsed = parse(raw.as_bytes()).expect("complete").expect("ok");
+    assert_eq!(parsed.method, "POST");
+    assert_eq!(parsed.path, "/api/loop/steps");
+    assert_eq!(parsed.body, body.as_bytes());
+
+    let foreign = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: https://evil.example\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(
+        parse(foreign.as_bytes()),
+        refused("403 Forbidden", "loopback hosts only\n")
+    );
+
+    let non_api = format!("POST /runs/demo HTTP/1.1\r\n{HOST}\r\n");
+    assert_eq!(
+        parse(non_api.as_bytes()),
+        refused("405 Method Not Allowed", "read-only\n")
+    );
 }

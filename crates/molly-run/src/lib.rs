@@ -17,6 +17,7 @@
 pub mod accounting;
 pub mod bundle;
 pub mod command;
+pub mod custom_steps;
 pub mod durable;
 pub mod entry;
 pub mod events;

@@ -198,6 +198,10 @@ fn plan_with_knowledge(
         missing_tests: required.blockers,
         vendor_from_folder,
         evidence_pack,
+        custom_steps: dir
+            .parent()
+            .and_then(|root| crate::custom_steps::load_steps(root).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -393,6 +397,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         missing_tests: required.blockers,
         vendor_from_folder,
         evidence_pack: None,
+        custom_steps: Vec::new(),
     })
 }
 

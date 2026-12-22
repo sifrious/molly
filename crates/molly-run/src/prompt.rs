@@ -47,6 +47,17 @@ pub(crate) fn prompt_with_evidence(
     evidence: Option<&EvidencePack>,
     failure: Option<&str>,
 ) -> String {
+    prompt_with_evidence_and_steps(task, pack, dropped, evidence, failure, &[])
+}
+
+pub(crate) fn prompt_with_evidence_and_steps(
+    task: &Task,
+    pack: &[PackItem],
+    dropped: &[Value],
+    evidence: Option<&EvidencePack>,
+    failure: Option<&str>,
+    custom_steps: &[&crate::custom_steps::CustomStep],
+) -> String {
     let (project, block) = language(task);
     let target = &task.authorized_files[0];
     let mut text = format!(
@@ -66,6 +77,11 @@ pub(crate) fn prompt_with_evidence(
 
     if let Some(evidence) = evidence {
         text.push_str(&three_graph_evidence(evidence, pack));
+    }
+
+    let custom_block = crate::custom_steps::render_custom_instructions(custom_steps);
+    if !custom_block.is_empty() {
+        text.push_str(&custom_block);
     }
 
     if let Some(failure) = failure {

@@ -12,7 +12,10 @@ fn only_loopback_addresses_are_accepted() {
 
 #[test]
 fn html_is_escaped() {
-    assert_eq!(escape("<script>\"&'"), "&lt;script&gt;&quot;&amp;&#39;");
+    assert_eq!(
+        ui::escape_html("<script>\"&'"),
+        "&lt;script&gt;&quot;&amp;&#39;"
+    );
 }
 
 #[test]
@@ -87,7 +90,7 @@ fn an_answer_has_its_length_and_the_headers_that_keep_it_here() {
     let address = dashboard(PATIENCE);
     let expected = |status: &str, length: usize, body: &str| {
         format!(
-            "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {length}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}"
+            "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {length}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}"
         )
     };
     for (line, host, answer) in [
@@ -279,4 +282,329 @@ fn a_panic_does_not_end_a_thread() {
         assert_eq!(ask(address, "p"), "");
     }
     assert_eq!(ask(address, "x"), "answered");
+}
+
+#[test]
+fn ui_surfaces_and_interactive_apis_work_end_to_end() {
+    let base = std::env::temp_dir().join(format!(
+        "molly-ui-e2e-{}-{}",
+        std::process::id(),
+        molly_run::custom_steps::now_ms()
+    ));
+    let state = base.join("runs");
+    let evidence = base.join("evidence");
+    let ws = base.join("workspace");
+    let knowledge = base.join("knowledge.sqlite");
+    std::fs::create_dir_all(ws.join("src")).expect("ws");
+    std::fs::write(
+        ws.join("src/lib.rs"),
+        "pub struct Widget { pub count: usize }\npub fn make_widget() -> Widget { Widget { count: 1 } }\n",
+    )
+    .expect("write rust file");
+
+    let run_dir = state.join("demo-ui-1");
+    std::fs::create_dir_all(&run_dir).expect("run_dir");
+    std::fs::write(
+        run_dir.join("task.json"),
+        serde_json::to_vec(&json!({
+            "id": "MME-9527",
+            "title": "Fix widget counter",
+            "description": "Ensure make_widget initializes count to 2",
+            "repo": ws.display().to_string(),
+            "symbols": ["make_widget"],
+            "acceptance": ["make_widget returns count == 2"],
+            "authorized_files": ["src/lib.rs"],
+            "protected": ["tests/widget.rs"],
+            "verification": [{"cmd": "cargo test"}]
+        }))
+        .expect("task"),
+    )
+    .expect("write task");
+    {
+        use molly_run::{command::Command, entry};
+        let mut model_e = entry::result(
+            &Command::ModelRequest {
+                attempt: 1,
+                stage: "implement".to_owned(),
+                prompt_sha256: "abc123".to_owned(),
+            },
+            &json!({
+                "prompt": "Task: Fix widget counter",
+                "response": "pub fn make_widget() -> Widget { Widget { count: 2 } }",
+                "prompt_tokens": 120,
+                "completion_tokens": 42,
+                "request_ms": 210
+            }),
+        );
+        model_e["seq"] = json!(3);
+        model_e["at_ms"] = json!(1100);
+        model_e["epoch"] = json!(1);
+
+        let mut verify_e = entry::result(
+            &Command::Verify {
+                attempt: 1,
+                diff_sha256: "999".to_owned(),
+            },
+            &json!({
+                "diff": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-count: 1\n+count: 2\n",
+                "verdict": {
+                    "outcome": "PASS",
+                    "blockers": [],
+                    "checks": [{"check": "commands", "result": "pass", "detail": {"protected_tests_confirmed": ["tests/widget.rs"]}}],
+                    "commands": [{"cmd": "cargo test", "exit_code": 0, "timed_out": false, "duration_ms": 180}]
+                }
+            }),
+        );
+        verify_e["seq"] = json!(4);
+        verify_e["at_ms"] = json!(1400);
+        verify_e["epoch"] = json!(1);
+
+        let mut conclude_e = entry::result(
+            &Command::Conclude,
+            &json!({
+                "verdict": "PASS",
+                "attempts": 1,
+                "failed_attempts": 0,
+                "model_requests": 1,
+                "prompt_tokens": 120,
+                "completion_tokens": 42,
+                "wall_ms": 600,
+                "epoch": 1,
+                "resumed": false
+            }),
+        );
+        conclude_e["seq"] = json!(5);
+        conclude_e["at_ms"] = json!(1600);
+        conclude_e["epoch"] = json!(1);
+
+        let lines = [
+            json!({"phase": "started", "task_sha256": "abc", "workflow_sha256": "def"}),
+            json!({"phase": "warmup", "request_ms": 45}),
+            model_e,
+            verify_e,
+            conclude_e,
+        ];
+        let mut chain = String::new();
+        let mut prev = String::new();
+        for (idx, line) in lines.into_iter().enumerate() {
+            let sealed = entry::seal(line, idx, 1, 1000 + (idx as u64) * 100, &prev);
+            let text = sealed.to_string();
+            prev = molly_verify::sha256_hex(text.as_bytes());
+            chain.push_str(&text);
+            chain.push('\n');
+        }
+        std::fs::write(run_dir.join("journal.jsonl"), chain).expect("write journal");
+    }
+
+    let mock_ollama = TcpListener::bind("127.0.0.1:0").expect("bind mock ollama");
+    let mock_addr = mock_ollama.local_addr().expect("mock addr");
+    std::thread::spawn(move || {
+        for stream in mock_ollama.incoming().flatten().take(4) {
+            let mut stream = stream;
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+            let mut req_buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        req_buf.extend_from_slice(&chunk[..n]);
+                        if let Some(hdr_end) = req_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let hdrs = String::from_utf8_lossy(&req_buf[..hdr_end]);
+                            let content_len = hdrs
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.eq_ignore_ascii_case("content-length") {
+                                        v.trim().parse::<usize>().ok()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .unwrap_or(0);
+                            if req_buf.len() >= hdr_end + 4 + content_len {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let req_text = String::from_utf8_lossy(&req_buf);
+            let body = if req_text.contains("/api/tags") {
+                json!({"models": [{"name": "qwen3-vl:2b-instruct", "size": 1000}]}).to_string()
+            } else {
+                json!({"response": "Attempt 1 updated count from 1 to 2 and passed cargo test.", "prompt_eval_count": 88, "eval_count": 16}).to_string()
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+        }
+    });
+
+    let config = ServeConfig {
+        sources: Sources {
+            state: state.clone(),
+            evidence,
+        },
+        knowledge: knowledge.clone(),
+        workspace: ws.clone(),
+        ollama_url: format!("http://{mock_addr}"),
+    };
+
+    let call = |method: &str, path: &str, body: Option<Value>| -> Answer {
+        let bytes = body
+            .map(|v| serde_json::to_vec(&v).expect("json"))
+            .unwrap_or_default();
+        let req = Request {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            head_only: false,
+            content_length: bytes.len(),
+            body: bytes,
+        };
+        answer_request(&req, &config)
+    };
+
+    // 1. Data Visualization Overview (/)
+    let home = call("GET", "/", None);
+    assert_eq!(home.status, "200 OK");
+    assert!(home.body.contains("chart-verdicts"));
+    assert!(home.body.contains("chart-tokens"));
+    assert!(home.body.contains("demo-ui-1"));
+
+    // 2. Agentic Loop Customization (/loop + CRUD + resolve)
+    let loop_page = call("GET", "/loop", None);
+    assert_eq!(loop_page.status, "200 OK");
+    assert!(loop_page.body.contains("Agentic Loop Customization Studio"));
+
+    let created = call(
+        "POST",
+        "/api/loop/steps",
+        Some(json!({
+            "name": "Enforce Widget invariants",
+            "hook": "before_implement",
+            "scope_kind": "subset",
+            "scope_value": "src/**",
+            "instructions": "Always keep Widget::count >= 2."
+        })),
+    );
+    assert_eq!(created.status, "200 OK");
+    let created_json: Value = serde_json::from_str(&created.body).expect("json");
+    assert_eq!(created_json["ok"], true);
+    let step_id = created_json["step"]["id"].as_str().expect("id").to_owned();
+
+    let resolved = call(
+        "POST",
+        "/api/loop/resolve",
+        Some(json!({
+            "project": "molly",
+            "task_id": "MME-9527",
+            "files": ["src/lib.rs"],
+            "is_repair": false
+        })),
+    );
+    assert_eq!(resolved.status, "200 OK");
+    let resolved_json: Value = serde_json::from_str(&resolved.body).expect("json");
+    assert_eq!(resolved_json["matched"].as_array().map(Vec::len), Some(1));
+    assert!(
+        resolved_json["rendered"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Always keep Widget::count >= 2.")
+    );
+
+    // 3. Process Visualization & Conversation-Style Step I/O (/runs/<id> + /api/runs/<id>)
+    let run_page = call("GET", "/runs/demo-ui-1", None);
+    assert_eq!(run_page.status, "200 OK");
+    assert!(run_page.body.contains("pipeline-svg"));
+    assert!(run_page.body.contains("conversation-thread"));
+    assert!(run_page.body.contains("ask-panel"));
+
+    let run_api = call("GET", "/api/runs/demo-ui-1", None);
+    let run_json: Value = serde_json::from_str(&run_api.body).expect("json");
+    assert_eq!(
+        run_json["stages"]["model"]["attempts"][0]["prompt"],
+        "Task: Fix widget counter"
+    );
+    assert_eq!(
+        run_json["stages"]["custom_steps"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    // 4. Ask Local Model About Specific Step (/api/models + POST /api/runs/<id>/ask + GET /qa)
+    let models = call("GET", "/api/models", None);
+    let models_json: Value = serde_json::from_str(&models.body).expect("json");
+    assert_eq!(models_json["status"], "online");
+
+    let ask_res = call(
+        "POST",
+        "/api/runs/demo-ui-1/ask",
+        Some(json!({
+            "step_key": "attempt-1",
+            "provider": "ollama",
+            "model": "qwen3-vl:2b-instruct",
+            "question": "What did attempt 1 change?"
+        })),
+    );
+    assert_eq!(ask_res.status, "200 OK");
+    let ask_json: Value = serde_json::from_str(&ask_res.body).expect("json");
+    assert_eq!(ask_json["ok"], true);
+    assert!(
+        ask_json["turn"]["answer"]
+            .as_str()
+            .unwrap_or("")
+            .contains("count from 1 to 2")
+    );
+
+    let qa_list = call("GET", "/api/runs/demo-ui-1/qa", None);
+    let qa_json: Value = serde_json::from_str(&qa_list.body).expect("json");
+    assert_eq!(qa_json["turns"].as_array().map(Vec::len), Some(1));
+
+    // 5. Three-Graph Retrieval & Code Representation (/graph + index + overview + pack)
+    let graph_page = call("GET", "/graph", None);
+    assert_eq!(graph_page.status, "200 OK");
+    assert!(graph_page.body.contains("Three-Graph Retrieval"));
+
+    let idx = call(
+        "POST",
+        "/api/graph/index",
+        Some(json!({
+            "workspace_dir": ws.display().to_string(),
+            "workspace_id": "widget-demo"
+        })),
+    );
+    assert_eq!(idx.status, "200 OK");
+    let idx_json: Value = serde_json::from_str(&idx.body).expect("json");
+    assert_eq!(idx_json["ok"], true);
+    assert!(idx_json["stats"]["files_indexed"].as_u64().unwrap_or(0) >= 1);
+
+    let ov = call("GET", "/api/graph/overview", None);
+    let ov_json: Value = serde_json::from_str(&ov.body).expect("json");
+    assert_eq!(ov_json["exists"], true);
+    assert!(!ov_json["nodes"].as_array().unwrap().is_empty());
+
+    let pack = call(
+        "POST",
+        "/api/graph/pack",
+        Some(json!({
+            "workspace_id": "widget-demo",
+            "mode": "ask",
+            "concept": "make_widget",
+            "explicit_targets": ["src/lib.rs"],
+            "max_context_tokens": 4000
+        })),
+    );
+    assert_eq!(pack.status, "200 OK");
+    let pack_json: Value = serde_json::from_str(&pack.body).expect("json");
+    assert_eq!(pack_json["ok"], true);
+    assert!(pack_json["pack_sha256"].as_str().is_some());
+
+    let del = call("DELETE", &format!("/api/loop/steps/{step_id}"), None);
+    assert_eq!(del.status, "200 OK");
+
+    let _ = std::fs::remove_dir_all(&base);
 }

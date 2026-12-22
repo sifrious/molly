@@ -5,6 +5,7 @@ use Sifrious\Molly\Http\ChangeImpactController;
 use Sifrious\Molly\Http\HandleInertiaRequests;
 use Sifrious\Molly\Http\LearningPathController;
 use Sifrious\Molly\Http\LocalUi;
+use Sifrious\Molly\Http\LoopStudioController;
 use Sifrious\Molly\Http\NeedsYouController;
 use Sifrious\Molly\Http\PlanController;
 use Sifrious\Molly\Http\ProjectGraphController;
@@ -45,6 +46,13 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::post('/tasks/{task}/retry', [TaskController::class, 'retry'])->name('tasks.retry');
     Route::post('/tasks/{task}/stop', [TaskController::class, 'stop'])->name('tasks.stop');
     Route::get('/runs/{run}', [RunController::class, 'show'])->name('runs.show');
+    Route::post('/runs/{run}/ask', [RunController::class, 'ask'])->name('runs.ask');
+    Route::get('/loop', [LoopStudioController::class, 'index'])->name('loop.index');
+    Route::post('/loop/steps', [LoopStudioController::class, 'store'])->name('loop.store');
+    Route::post('/loop/steps/{id}', [LoopStudioController::class, 'update'])->name('loop.update');
+    Route::post('/loop/steps/{id}/toggle', [LoopStudioController::class, 'toggle'])->name('loop.toggle');
+    Route::post('/loop/steps/{id}/move', [LoopStudioController::class, 'move'])->name('loop.move');
+    Route::post('/loop/steps/{id}/delete', [LoopStudioController::class, 'destroy'])->name('loop.destroy');
     Route::get('/assets/{path}', [UiAssetController::class, 'show'])->where('path', '.*')->name('assets');
     Route::middleware(HandleInertiaRequests::class)->group(function (): void {
         Route::get('/needs-you', [NeedsYouController::class, 'index'])->name('needs-you');

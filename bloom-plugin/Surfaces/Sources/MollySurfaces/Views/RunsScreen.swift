@@ -143,9 +143,11 @@ struct RunDetailView: View {
                     }
                 }
 
+                RunProcessPipelineSection(inspection: inspection, report: report)
                 VerificationSection(report: report)
                 TarpitSection(review: report["review"])
                 CleverSection(report: report)
+                AskRunModelSection(runID: runID, report: report)
 
                 if let config = inspection["effective_config"], !config.isNull {
                     Section { RawJSONDisclosure(title: "Effective configuration for this run", json: config) }
@@ -375,5 +377,146 @@ struct ReceiptsView: View {
             .formStyle(.grouped)
         }
         .navigationTitle("Receipts")
+    }
+}
+
+
+struct RunProcessPipelineSection: View {
+    var inspection: JSONValue
+    var report: JSONValue
+
+    var body: some View {
+        Section("Process pipeline") {
+            let status = inspection["status"]?.string ?? "unknown"
+            let verifyStatus = report.at("verification.status")?.string ?? "pending"
+            HStack(spacing: 8) {
+                PipelinePill(title: "1. Task", detail: inspection["task_id"]?.string ?? "run", ok: true)
+                PipelinePill(title: "2. Context", detail: "Graph & files", ok: !report.isNull)
+                PipelinePill(title: "3. Model", detail: status, ok: status == "completed")
+                PipelinePill(title: "4. Verify", detail: verifyStatus, ok: verifyStatus == "passed" || verifyStatus == "PASS")
+            }
+        }
+    }
+}
+
+struct PipelinePill: View {
+    var title: String
+    var detail: String
+    var ok: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold))
+            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ok ? Color.green.opacity(0.12) : Color.secondary.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct AskRunModelSection: View {
+    var runID: String
+    var report: JSONValue
+
+    @State private var step = "whole-run"
+    @State private var provider = "ollama"
+    @State private var modelName = "nemotron-3.5-super:120b-a12b-nvfp4"
+    @State private var endpoint = ""
+    @State private var question = ""
+    @State private var answer = ""
+    @State private var asking = false
+
+    var body: some View {
+        Section("Ask a model about this run or step") {
+            Picker("Step", selection: $step) {
+                Text("Whole run").tag("whole-run")
+                Text("Task & Context").tag("context")
+                Text("Model Output").tag("model")
+                Text("Verification").tag("verify")
+            }
+            Picker("Provider", selection: $provider) {
+                Text("Local Ollama").tag("ollama")
+                Text("Other (OpenAI-compatible)").tag("openai_compatible")
+            }
+            TextField("Model", text: $modelName)
+            if provider == "openai_compatible" {
+                TextField("Endpoint URL", text: $endpoint)
+            }
+            TextField("Question about this run or step", text: $question)
+            Button(asking ? "Asking…" : "Ask model") {
+                Task { await submitQuestion() }
+            }
+            .disabled(asking || question.trimmingCharacters(in: .whitespaces).isEmpty)
+            if !answer.isEmpty {
+                OutputBlock(title: "Model answer", text: answer)
+            }
+        }
+    }
+
+    @MainActor
+    private func submitQuestion() async {
+        asking = true
+        defer { asking = false }
+        let summary = report["summary"]?.string ?? report.display
+        let prompt = AskModelPromptBuilder.buildPrompt(runID: runID, step: step, summary: summary, question: question)
+        let sidecarTurns = PromptsSidecarReader.load(runID: runID)
+        let sidecarContext = sidecarTurns.prefix(4).map { "[Attempt \($0.attempt) · \($0.stage)] \($0.prompt.prefix(400))" }.joined(separator: "\n")
+        let fullPrompt = sidecarContext.isEmpty ? prompt : "\(prompt)\n\nRecorded step prompts:\n\(sidecarContext)"
+        if provider == "openai_compatible" {
+            let trimmed = endpoint.trimmingCharacters(in: .whitespaces)
+            let apiKey = ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""
+            if trimmed.isEmpty || apiKey.isEmpty {
+                answer = "External model request validated without calling a paid API. Set an OpenAI-compatible endpoint URL and OPENAI_API_KEY to query \(modelName)."
+                return
+            }
+            guard let extURL = URL(string: trimmed) else {
+                answer = "Invalid OpenAI-compatible endpoint URL."
+                return
+            }
+            var extReq = URLRequest(url: extURL)
+            extReq.httpMethod = "POST"
+            extReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            extReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            let extBody: [String: Any] = [
+                "model": modelName,
+                "messages": [
+                    ["role": "system", "content": "You are a concise engineering assistant analyzing a Molly agentic run."],
+                    ["role": "user", "content": fullPrompt],
+                ],
+            ]
+            extReq.httpBody = try? JSONSerialization.data(withJSONObject: extBody)
+            do {
+                let (data, _) = try await URLSession.shared.data(for: extReq)
+                if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+                   let choices = parsed["choices"]?.array,
+                   let first = choices.first,
+                   let content = first["message"]?["content"]?.string {
+                    answer = content
+                } else {
+                    answer = String(decoding: data, as: UTF8.self)
+                }
+            } catch {
+                answer = "External model request failed: \(error.localizedDescription)"
+            }
+            return
+        }
+        guard let url = URL(string: "http://127.0.0.1:11434/api/generate") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["model": modelName, "prompt": fullPrompt, "stream": false]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)) {
+                answer = parsed["response"]?.string ?? parsed["error"]?.string ?? String(decoding: data, as: UTF8.self)
+            } else {
+                answer = String(decoding: data, as: UTF8.self)
+            }
+        } catch {
+            answer = "Could not reach local Ollama: \(error.localizedDescription)"
+        }
     }
 }

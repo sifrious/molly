@@ -18,6 +18,25 @@
         'blocker' => ['Blocked by '.($item['node']['metadata']['verifier'] ?? 'a check'), $item['node']['label']],
         default => [$types[$item['node']['type']] ?? $item['node']['type'], $item['node']['label']],
     };
+    $typeCounts = [];
+    foreach ($nodes as $n) {
+        $t = (string) ($n['type'] ?? 'other');
+        $typeCounts[$t] = ($typeCounts[$t] ?? 0) + 1;
+    }
+    arsort($typeCounts);
+    $maxTypeCount = $typeCounts === [] ? 1 : max($typeCounts);
+    $typeRows = [];
+    $rowIdx = 0;
+    foreach ($typeCounts as $typeKey => $cnt) {
+        $bw = max(8, (int) round(($cnt / $maxTypeCount) * 320));
+        $typeRows[] = [
+            'label' => $types[$typeKey] ?? $typeKey,
+            'count' => $cnt,
+            'bw' => $bw,
+            'y' => 8 + $rowIdx * 26,
+        ];
+        $rowIdx++;
+    }
 @endphp
 <div class="head">
     <p class="kicker">{{ count($board['lanes']) }} {{ count($board['lanes']) === 1 ? 'task' : 'tasks' }} · {{ count($nodes) }} records · {{ count($blockers) }} {{ count($blockers) === 1 ? 'blocker' : 'blockers' }}</p>
@@ -98,7 +117,60 @@
     </table></div>
     @endif
 </section>
-<details>
+<section class="plate" aria-label="Graph retrieval and code search">
+    <div class="plate-head"><h2 class="label">Graph retrieval &amp; code representation explorer</h2><a href="{{ route('molly.loop.index') }}">Customize agentic loop &rarr;</a></div>
+    <div class="plate-body">
+        <form method="get" action="{{ route('molly.graph') }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
+            <input type="hidden" name="workspace" value="{{ $workspace }}">
+            <label>Search nodes / code files / symbols<br><input type="text" name="q" value="{{ $query ?? '' }}" placeholder="e.g. RunController, file, blocker" style="min-width:240px"></label>
+            <label>Node type<br>
+                <select name="type">
+                    <option value="">All types</option>
+                    @foreach(array_keys($typeCounts) as $tk)
+                        <option value="{{ $tk }}" {{ ($typeFilter ?? '') === $tk ? 'selected' : '' }}>{{ $types[$tk] ?? $tk }} ({{ $typeCounts[$tk] }})</option>
+                    @endforeach
+                </select>
+            </label>
+            <button type="submit">Filter graph</button>
+            @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
+                <a href="{{ route('molly.graph', ['workspace' => $workspace]) }}">Clear</a>
+            @endif
+        </form>
+        @php($shownNodes = $matchedNodes ?? $nodes)
+        <p class="muted">Showing {{ count($shownNodes) }} of {{ count($nodes) }} indexed nodes · {{ count($edges) }} relationships.</p>
+        @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
+            <div class="table-wrap" style="margin-bottom:12px"><table class="ledger">
+                <thead><tr><th>Type</th><th>Label / Path</th><th>ID</th></tr></thead>
+                <tbody>
+                @forelse($shownNodes as $mn)
+                    <tr><td>{{ $types[$mn['type'] ?? ''] ?? ($mn['type'] ?? 'other') }}</td><td><code>{{ $mn['label'] ?? '' }}</code></td><td><small>{{ $mn['id'] ?? '' }}</small></td></tr>
+                @empty
+                    <tr><td colspan="3" class="muted">No nodes match that filter.</td></tr>
+                @endforelse
+                </tbody>
+            </table></div>
+        @endif
+    </div>
+</section>
+
+<section class="plate" aria-label="Graph and code representation summary">
+    <div class="plate-head"><h2 class="label">Graph &amp; code representation breakdown</h2><a href="{{ route('molly.loop.index') }}">Customize agentic loop &rarr;</a></div>
+    <div class="plate-body">
+        @if($typeRows === [])
+            <p class="muted">No indexed nodes yet. Run a task or index a workspace to populate code, verification, and task nodes.</p>
+        @else
+            <svg viewBox="0 0 560 {{ count($typeRows) * 26 + 12 }}" width="100%" style="max-width:560px;height:auto" role="img" aria-label="Node counts by type">
+                @foreach($typeRows as $row)
+                    <text x="0" y="{{ $row['y'] + 13 }}" font-size="12" fill="currentColor">{{ $row['label'] }}</text>
+                    <rect x="160" y="{{ $row['y'] + 2 }}" width="{{ $row['bw'] }}" height="14" rx="4" fill="#0969da" opacity="0.85"></rect>
+                    <text x="{{ 168 + $row['bw'] }}" y="{{ $row['y'] + 13 }}" font-size="12" fill="currentColor">{{ $row['count'] }}</text>
+                @endforeach
+            </svg>
+        @endif
+    </div>
+</section>
+
+<details {{ $edges === [] ? 'open' : '' }}>
     <summary>Every record and relationship</summary>
     <div class="columns">
         <div class="table-wrap"><table class="ledger">

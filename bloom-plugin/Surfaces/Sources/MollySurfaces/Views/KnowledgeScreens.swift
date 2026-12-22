@@ -127,6 +127,7 @@ struct GraphResultView: View {
                     FieldRow("Database", json["database"])
                     FieldRow("Truncated", json["truncated"])
                 }
+                GraphBreakdownSection(nodes: nodes)
                 Section("Nodes (\(nodes.count))") {
                     if nodes.isEmpty { Text("No nodes matched.").foregroundStyle(.secondary) }
                     ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
@@ -236,6 +237,35 @@ struct MollyGlossaryScreen: View {
                 .navigationTitle("Glossary")
             } else {
                 NoProjectView().navigationTitle("Glossary")
+            }
+        }
+    }
+}
+
+
+struct GraphBreakdownSection: View {
+    var nodes: [JSONValue]
+
+    var body: some View {
+        let counts = Dictionary(grouping: nodes, by: { $0["type"]?.string ?? "other" }).mapValues(\.count)
+        let sorted = counts.sorted { $0.value > $1.value }
+        let maxVal = max(1, sorted.first?.value ?? 1)
+        Section("Graph & code representation breakdown") {
+            if sorted.isEmpty {
+                Text("No indexed nodes yet.").foregroundStyle(.secondary)
+            } else {
+                ForEach(sorted, id: \.key) { kind, count in
+                    HStack {
+                        Text(kind).font(.caption).frame(width: 110, alignment: .leading)
+                        GeometryReader { geo in
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color.accentColor.opacity(0.75))
+                                .frame(width: max(8, geo.size.width * CGFloat(count) / CGFloat(maxVal)), height: 12)
+                        }
+                        .frame(height: 12)
+                        Text("\(count)").font(.caption.monospaced()).frame(width: 32, alignment: .trailing)
+                    }
+                }
             }
         }
     }

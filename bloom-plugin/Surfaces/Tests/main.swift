@@ -88,5 +88,39 @@ check(UsageFormat.route(usage["providers"]!.array![0]["routing"]) == "Not used: 
 check(UsageFormat.freshness(usage["providers"]!.array![2]) == "live (read 2026-12-07T04:00:00Z)", "freshness names when Molly read it")
 check(UsageFormat.cost("metered").contains("costs money"), "metered cost says it costs money")
 
+
+// CustomLoopStepStore (canonical loop-steps.json schema, resolution, reorder, PromptsSidecarReader)
+do {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("molly-bloom-steps-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    let tmp = tmpDir.appendingPathComponent(CustomLoopStepStore.filename)
+    check(CustomLoopStepStore.defaultURL(environment: ["MOLLY_STATE_DIR": tmpDir.path]).lastPathComponent == "loop-steps.json", "default store file is loop-steps.json")
+    var steps: [CustomLoopStep] = [
+        CustomLoopStep(id: "s-sub", name: "Subset", enabled: true, order: 30, hook: .beforeImplement, scopeKind: .subset, scopeValue: "resources/views/*", instructions: "Open empty details"),
+        CustomLoopStep(id: "s-proj", name: "Project", enabled: true, order: 20, hook: .duringImplement, scopeKind: .project, scopeValue: "molly", instructions: "Unset DB env vars"),
+        CustomLoopStep(id: "s-inst", name: "Install", enabled: true, order: 10, hook: .beforeImplement, scopeKind: .install, scopeValue: "", instructions: "Author as Mary Perry"),
+    ]
+    try CustomLoopStepStore.save(steps, to: tmp)
+    let rawJSON = try String(contentsOf: tmp, encoding: .utf8)
+    check(rawJSON.contains("\"scope_kind\"") && rawJSON.contains("\"scope_value\"") && rawJSON.contains("\"instructions\"") && rawJSON.contains("\"created_at_ms\""), "saved JSON uses canonical Rust CustomStep field names")
+    let reloaded = CustomLoopStepStore.load(from: tmp)
+    check(reloaded.count == 3, "custom steps round-trip through JSON")
+    let resolved = CustomLoopStepStore.resolve(reloaded, repo: "/Users/mme/gits/sifrious/molly", taskID: "MME-9834", files: ["resources/views/project-graph.blade.php"], isRepair: false)
+    check(resolved.map(\.id) == ["s-inst", "s-proj", "s-sub"], "custom steps resolve install -> project -> subset")
+    CustomLoopStepStore.move(&steps, id: "s-sub", direction: 1)
+    check(steps[1].id == "s-sub", "custom steps reorder cleanly")
+
+    let runDir = tmpDir.appendingPathComponent("run-demo")
+    try FileManager.default.createDirectory(at: runDir, withIntermediateDirectories: true)
+    try "{\"attempt\":1,\"stage\":\"implement\",\"prompt\":\"Hello sidecar\"}\n".write(to: runDir.appendingPathComponent("prompts.jsonl"), atomically: true, encoding: .utf8)
+    let turns = PromptsSidecarReader.load(runID: "run-demo", environment: ["MOLLY_STATE_DIR": tmpDir.path])
+    check(turns.count == 1 && turns[0].prompt == "Hello sidecar", "PromptsSidecarReader loads prompts.jsonl")
+
+    let askPrompt = AskModelPromptBuilder.buildPrompt(runID: "r1", step: "verify", summary: "PASS", question: "Why did it pass?")
+    check(askPrompt.contains("r1") && askPrompt.contains("verify"), "ask model prompt includes run and step")
+} catch {
+    check(false, "custom steps test threw: \(error)")
+}
+
 print("\(passed) passed, \(failures.count) failed")
 exit(failures.isEmpty ? 0 : 1)

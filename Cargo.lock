@@ -550,9 +550,11 @@ dependencies = [
  "molly-redaction",
  "molly-run",
  "molly-verify",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",
+ "ureq",
 ]
 
 [[package]]

@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::custom_steps::CustomStep;
 use crate::knowledge::FrozenEvidencePack;
 use crate::{PackItem, Task, Workflow};
 
@@ -34,4 +35,6 @@ pub struct Plan {
     pub vendor_from_folder: bool,
     /// Frozen three-graph evidence pack when native three-graph retrieval is enabled.
     pub evidence_pack: Option<FrozenEvidencePack>,
+    /// Scoped custom loop steps loaded from <state>/loop-steps.json.
+    pub custom_steps: Vec<CustomStep>,
 }

@@ -98,6 +98,7 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
         missing_tests: Vec::new(),
         vendor_from_folder: false,
         evidence_pack: None,
+        custom_steps: Vec::new(),
     }
 }
 

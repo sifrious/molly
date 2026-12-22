@@ -15,6 +15,7 @@ public final class MollySurfaceProvider: PluginSurfaceProvider {
         ("molly.home", { AnyView(MollyHomeScreen()) }),
         ("molly.tasks", { AnyView(MollyTasksScreen()) }),
         ("molly.runs", { AnyView(MollyRunsScreen()) }),
+        ("molly.loop", { AnyView(MollyLoopStudioScreen()) }),
         ("molly.conversations", { AnyView(MollyConversationsScreen()) }),
         ("molly.graph", { AnyView(MollyGraphScreen()) }),
         ("molly.glossary", { AnyView(MollyGlossaryScreen()) }),

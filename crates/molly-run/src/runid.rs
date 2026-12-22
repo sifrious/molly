@@ -182,8 +182,9 @@ fn is_write_atomic_tmp(name: &str) -> bool {
 /// Refused: a directory that holds only `task.json` and/or `workflow.yaml`, so
 /// those files are not overwritten.
 pub(crate) fn is_a_run_directory(dir: &Path) -> bool {
-    const KEPT: [&str; 6] = [
+    const KEPT: [&str; 7] = [
         "journal.jsonl",
+        "prompts.jsonl",
         "lease.json",
         "lease.lock",
         "work",

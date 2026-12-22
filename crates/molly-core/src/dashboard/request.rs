@@ -3,13 +3,19 @@
 
 use super::loopback;
 
-/// A request that the dashboard may answer: the path and whether it is a `HEAD`.
+/// A request that the dashboard may answer.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Request {
+    /// HTTP method (`GET`, `HEAD`, `POST`, `PUT`, `DELETE`).
+    pub method: String,
     /// The path without its query.
     pub path: String,
     /// Whether the client wants the answer without its body (`HEAD`).
     pub head_only: bool,
+    /// Parsed Content-Length for mutating requests.
+    pub content_length: usize,
+    /// Request body bytes (populated once `content_length` bytes have arrived).
+    pub body: Vec<u8>,
 }
 
 /// The answer to a request that gets no page.
@@ -27,15 +33,27 @@ const HEADER_LIMIT: usize = 16 * 1024;
 const LINE_LIMIT: usize = 2048;
 /// The most lines after the first one, without the empty line.
 const LINE_COUNT: usize = 100;
+/// Maximum JSON body size accepted on mutating API calls (512 KiB).
+pub const BODY_LIMIT: usize = 512 * 1024;
 
 const TOO_LARGE: Refusal = Refusal {
     status: "431 Request Header Fields Too Large",
     text: "request header too large\n",
 };
 
+const BODY_TOO_LARGE: Refusal = Refusal {
+    status: "413 Payload Too Large",
+    text: "request body too large\n",
+};
+
 const NOT_TEXT: Refusal = Refusal {
     status: "400 Bad Request",
     text: "the request is not text\n",
+};
+
+const BAD_LENGTH: Refusal = Refusal {
+    status: "400 Bad Request",
+    text: "invalid content-length\n",
 };
 
 const READ_ONLY: Refusal = Refusal {
@@ -55,8 +73,8 @@ const FOREIGN_HOST: Refusal = Refusal {
 
 /// Work out what a client asks the dashboard for from the bytes it has sent so far.
 ///
-/// Returns `None` while the empty line that ends the header has not come and no
-/// limit is passed. The caller passes all bytes from the first one on each time.
+/// Returns `None` while the empty line that ends the header (or the declared body) has not come
+/// and no limit is passed. The caller passes all bytes from the first one on each time.
 #[must_use]
 pub fn parse(bytes: &[u8]) -> Option<Result<Request, Refusal>> {
     let mut total = 0;
@@ -69,7 +87,16 @@ pub fn parse(bytes: &[u8]) -> Option<Result<Request, Refusal>> {
             return None;
         }
         if line == b"\r\n" || line == b"\n" {
-            return Some(decide(&bytes[..total]));
+            let mut req = match decide(&bytes[..total]) {
+                Ok(req) => req,
+                Err(refusal) => return Some(Err(refusal)),
+            };
+            let remaining = &bytes[total..];
+            if remaining.len() < req.content_length {
+                return None;
+            }
+            req.body = remaining[..req.content_length].to_vec();
+            return Some(Ok(req));
         }
         if index > LINE_COUNT {
             return Some(Err(TOO_LARGE));
@@ -89,13 +116,29 @@ fn decide(header: &[u8]) -> Result<Request, Refusal> {
     let method = words.next().unwrap_or_default();
     let target = words.next().unwrap_or_default();
 
-    let hosts: Vec<&str> = lines
-        .filter_map(|line| line.split_once(':'))
-        .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
-        .map(|(_, value)| value.trim())
-        .collect();
+    let mut hosts = Vec::new();
+    let mut origin: Option<&str> = None;
+    let mut content_length: usize = 0;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            let val = value.trim();
+            if name.eq_ignore_ascii_case("host") {
+                hosts.push(val);
+            } else if name.eq_ignore_ascii_case("origin") {
+                origin = Some(val);
+            } else if name.eq_ignore_ascii_case("content-length") {
+                content_length = val.parse::<usize>().map_err(|_| BAD_LENGTH)?;
+                if content_length > BODY_LIMIT {
+                    return Err(BODY_TOO_LARGE);
+                }
+            }
+        }
+    }
 
-    if method != "GET" && method != "HEAD" {
+    let path = target.split(['?', '#']).next().unwrap_or_default();
+
+    let is_mutation = matches!(method, "POST" | "PUT" | "DELETE");
+    if method != "GET" && method != "HEAD" && !(is_mutation && path.starts_with("/api/")) {
         return Err(READ_ONLY);
     }
     if hosts.len() > 1 {
@@ -104,11 +147,27 @@ fn decide(header: &[u8]) -> Result<Request, Refusal> {
     if !hosts.iter().any(|host| host_is_loopback(host)) {
         return Err(FOREIGN_HOST);
     }
+    if is_mutation {
+        if let Some(orig) = origin {
+            let orig_host = orig
+                .strip_prefix("http://")
+                .or_else(|| orig.strip_prefix("https://"))
+                .unwrap_or(orig)
+                .split('/')
+                .next()
+                .unwrap_or_default();
+            if !host_is_loopback(orig_host) {
+                return Err(FOREIGN_HOST);
+            }
+        }
+    }
 
-    let path = target.split(['?', '#']).next().unwrap_or_default();
     Ok(Request {
-        path: path.to_string(),
+        method: method.to_owned(),
+        path: path.to_owned(),
         head_only: method == "HEAD",
+        content_length,
+        body: Vec::new(),
     })
 }
 

@@ -120,4 +120,94 @@
 </tbody></table></div></details>
 @endif
 <details><summary>Full saved report as JSON</summary><pre>{{ json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) }}</pre></details>
+
+@if(!empty($pipeline ?? []))
+<section class="plate" aria-label="Process visualization">
+    <div class="plate-head rainbow"><h2 class="label">Process pipeline</h2></div>
+    <div class="plate-body">
+        <div class="row" style="gap:10px;flex-wrap:wrap;align-items:stretch">
+            @foreach($pipeline as $idx => $stage)
+                <div style="flex:1;min-width:150px;border:1px solid #d0d7de;border-radius:8px;padding:10px">
+                    <div style="font-weight:600">{{ $stage['label'] }}</div>
+                    <div class="muted" style="font-size:12px;margin-top:4px">{{ $stage['detail'] }}</div>
+                    <span class="chip" style="margin-top:6px;display:inline-block">{{ strtoupper($stage['status']) }}</span>
+                </div>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+<section class="plate" aria-label="Conversation step input and output">
+    <div class="plate-head"><h2 class="label">Step input &amp; output conversation</h2></div>
+    <div class="plate-body stack">
+        @forelse($conversation ?? [] as $turn)
+            <div style="border-left:4px solid {{ $turn['role'] === 'input' ? '#0969da' : ($turn['role'] === 'error' ? '#cf222e' : '#1a7f37') }};padding:8px 12px;background:#f6f8fa;border-radius:6px">
+                <div style="font-weight:600;font-size:12px;text-transform:uppercase">{{ $turn['label'] }}</div>
+                <pre style="white-space:pre-wrap;margin:6px 0 0">{{ $turn['content'] }}</pre>
+            </div>
+        @empty
+            <p class="muted">No step prompt/response transcript recorded for this run yet.</p>
+        @endforelse
+    </div>
+</section>
+
+<section class="plate" aria-label="Ask a model about this run or step">
+    <div class="plate-head"><h2 class="label">Ask a model about this run or step</h2></div>
+    <div class="plate-body stack">
+        @if(session('ask_result'))
+            @php($ask = session('ask_result'))
+            <div class="notice" role="status">
+                <strong>{{ $ask['provider'] }} · {{ $ask['model'] }} (step: {{ $ask['step'] }})</strong>
+                <div class="muted">Q: {{ $ask['question'] }}</div>
+                <pre style="white-space:pre-wrap;margin-top:6px">{{ $ask['answer'] }}</pre>
+            </div>
+        @endif
+        <form class="stack" method="post" action="{{ route('molly.runs.ask', $run->id) }}">
+            @csrf
+            <div class="field-row">
+                <div>
+                    <label for="ask-step">Target step</label>
+                    <select class="field" id="ask-step" name="step">
+                        <option value="whole-run">Whole run</option>
+                        <option value="task">1. Task &amp; Scope</option>
+                        <option value="context">2. Graph &amp; Context</option>
+                        <option value="model">3. Agentic Loop</option>
+                        <option value="verify">4. Verification &amp; Review</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="ask-provider">Model provider</label>
+                    <select class="field" id="ask-provider" name="provider">
+                        <option value="ollama">Local Ollama</option>
+                        <option value="openai_compatible">Other (OpenAI-compatible endpoint)</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="ask-model">Model</label>
+                    <input class="field" id="ask-model" name="model" list="molly-local-models" value="{{ ($localModels ?? [])[0] ?? 'nemotron-3.5-super:120b-a12b-nvfp4' }}" placeholder="Model name">
+                    <datalist id="molly-local-models">
+                        @foreach($localModels ?? [] as $m)<option value="{{ $m }}">@endforeach
+                    </datalist>
+                </div>
+            </div>
+            <div class="field-row">
+                <div>
+                    <label for="ask-endpoint">External endpoint (optional, for Other provider)</label>
+                    <input class="field" id="ask-endpoint" name="endpoint" placeholder="https://api.example.com/v1/chat/completions">
+                </div>
+                <div>
+                    <label for="ask-key-env">API key env var (optional, for Other provider)</label>
+                    <input class="field" id="ask-key-env" name="api_key_env" placeholder="OPENAI_API_KEY">
+                </div>
+            </div>
+            <div>
+                <label for="ask-question">Question about this run or step</label>
+                <textarea class="field" id="ask-question" name="question" rows="2" required placeholder="e.g. Why did verification fail, or what changed in the patch?"></textarea>
+            </div>
+            <div><button class="button" type="submit">Ask model</button></div>
+        </form>
+    </div>
+</section>
+
 @endsection
