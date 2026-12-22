@@ -394,6 +394,43 @@ fn classify(dir: &Path, run_id: &str, key: &TaskKey) -> Folder {
     }
 }
 
+/// Why `molly-core state quarantine` may not move `dir`, a folder of `state_root`, or `None`
+/// when it may. Only a folder the ledger cannot tie to any task ([`Prior::unidentified`]) is
+/// moved, and only while no live lease holds it: a counted run of a task
+/// (`state_folder_counted`) or a run in progress (`state_folder_in_use`) stays.
+#[must_use]
+pub fn quarantine_refusal(state_root: &Path, dir: &Path) -> Option<String> {
+    let run_id = dir.file_name()?.to_string_lossy().into_owned();
+    // A key no task has: a folder that is a run of some task reads as Skip, Run or Unreadable
+    // for it, and only one that cannot name its task reads as Unidentified.
+    let nobody = TaskKey {
+        id: String::new(),
+        repo: String::new(),
+        revision: None,
+        handoff_id: None,
+        given_repo: String::new(),
+    };
+    if !matches!(classify(dir, &run_id, &nobody), Folder::Unidentified) {
+        return Some(format!(
+            "state_folder_counted: {} is a run the ledger can tie to its task, or holds no model request, so it counts in that task's budget. Only a folder named in a state_folder_unidentified warning is quarantined.",
+            dir.display()
+        ));
+    }
+    let task_leases = state_root.join(".task-leases");
+    let task_held = std::fs::read_dir(&task_leases).ok().is_some_and(|listing| {
+        listing
+            .filter_map(Result::ok)
+            .any(|entry| crate::durable::held(&entry.path(), Some(&run_id)))
+    });
+    if crate::durable::held(dir, None) || task_held {
+        return Some(format!(
+            "state_folder_in_use: a live lease holds {}, so a run may be working in it. Wait until it ends.",
+            dir.display()
+        ));
+    }
+    None
+}
+
 impl Prior {
     /// Read the other runs of `key` under `state_root`; see [`Prior::unreadable`] for what a
     /// folder that cannot be read does.

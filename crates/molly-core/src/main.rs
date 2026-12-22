@@ -338,6 +338,9 @@ fn quarantine(folder: &str, args: &[&str]) -> Result<(String, u8), Failure> {
             state.display()
         )));
     }
+    if let Some(why) = molly_run::budget::quarantine_refusal(&state, &state.join(&name)) {
+        return Err(refuse(why));
+    }
     let aside = state.join(".quarantine");
     std::fs::create_dir_all(&aside).map_err(|error| refuse(error.to_string()))?;
     let mut target = aside.join(&name);

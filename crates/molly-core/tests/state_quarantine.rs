@@ -65,6 +65,39 @@ fn a_crafted_state_folder_is_a_warning_and_is_quarantined_with_one_command() {
     );
     std::fs::remove_file(state.join("link")).expect("unlink");
 
+    // The reviewer's probe: a counted run of a task is not moved, and neither is a folder a
+    // live lease holds, the run's own lease or a task lease naming it.
+    let output = quarantine(&state.join("quarantine"));
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("state_folder_counted"),
+        "{output:?}"
+    );
+    assert!(
+        state.join("quarantine/journal.jsonl").is_file(),
+        "the counted run stays"
+    );
+    let ttl = 600_000;
+    let (lease, _) =
+        molly_run::durable::Lease::acquire(&crafted, "crafted", ttl).expect("run lease");
+    let output = quarantine(&crafted);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("state_folder_in_use"),
+        "{output:?}"
+    );
+    lease.release().expect("release");
+    let task_lease = state.join(".task-leases/some-task");
+    std::fs::create_dir_all(&task_lease).expect("task lease folder");
+    let (lease, _) = molly_run::durable::Lease::acquire_for_task(&task_lease, "crafted", ttl)
+        .expect("task lease");
+    let output = quarantine(&crafted);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("state_folder_in_use"),
+        "{output:?}"
+    );
+    lease.release().expect("release");
+    assert!(crafted.join("journal.jsonl").is_file());
+
     let output = quarantine(&crafted);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(!crafted.exists());

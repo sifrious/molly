@@ -242,6 +242,26 @@ fn write_lease(path: &Path, lease: &Value) -> Result<(), LeaseError> {
     Ok(())
 }
 
+/// Whether `dir/lease.json` is a live lease, and if `run_id` is given, one held for that run.
+/// A lease file that cannot be read counts as live: it may belong to a working holder.
+#[must_use]
+pub fn held(dir: &Path, run_id: Option<&str>) -> bool {
+    match read_lease(&dir.join("lease.json")) {
+        Ok(None) => false,
+        Ok(Some(lease)) => {
+            live(&lease, now_ms())
+                && run_id.is_none_or(|run_id| {
+                    lease["lease_id"]
+                        .as_str()
+                        .and_then(|id| id.strip_prefix("lease:"))
+                        .and_then(|rest| rest.rsplit_once(':'))
+                        .is_some_and(|(id, _)| id == run_id)
+                })
+        }
+        Err(_) => true,
+    }
+}
+
 fn live(lease: &Value, now: u64) -> bool {
     lease["released"] != true
         && now
