@@ -15,11 +15,11 @@ function applyGraphData(data) {
   const wkN = (ns.work && ns.work.nodes) || 0;
   const wkE = (ns.work && ns.work.edges) || 0;
   document.getElementById('ns-fw-nodes').textContent = fwN;
-  document.getElementById('ns-fw-edges').textContent = fwN ? (fwE + ' edges') : '0 indexed · load framework docs via molly-core knowledge';
+  document.getElementById('ns-fw-edges').textContent = fwN ? (fwE + ' edges') : '0 indexed · click Index Framework Docs below';
   document.getElementById('ns-app-nodes').textContent = appN;
-  document.getElementById('ns-app-edges').textContent = appN ? (appE + ' dependency edges') : '0 indexed · click Index Workspace Code below';
+  document.getElementById('ns-app-edges').textContent = appN ? (appE + ' dependency edges') : '0 indexed · click Index Application Code below';
   document.getElementById('ns-work-nodes').textContent = wkN;
-  document.getElementById('ns-work-edges').textContent = wkN ? (wkE + ' work edges') : '0 indexed · tasks & runs populate this graph';
+  document.getElementById('ns-work-edges').textContent = wkN ? (wkE + ' work edges') : '0 indexed · click Index Work / Runs Graph below';
   const kinds = graphData.symbol_kinds || {};
   const breakdown = Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,v]) =>
     '<div class="space-between" style="padding:4px 0;border-bottom:1px solid var(--border)"><code>' + esc(k) + '</code><span class="badge neutral">' + v + '</span></div>'
@@ -103,14 +103,18 @@ window.inspectNode = function(id) {
   const inEdges = (graphData.edges || []).filter(e => e.to === id);
   const labelOf = nid => ((graphData.nodes || []).find(x => x.id === nid) || {}).label || nid;
   const meta = n.metadata || {};
-  const filePath = meta.file_path || meta.path || (n.type === 'file' ? n.label : '');
+  const filePath = meta.file_path || meta.path || meta.url_or_path || (n.type === 'file' ? n.label : '');
+  const contentText = meta.content || meta.summary || meta.rationale || '';
+  const contentBlock = contentText
+    ? '<div class="mt-12"><strong style="font-size:12px">Content / Summary</strong><pre class="code mt-12" style="max-height:200px">' + esc(String(contentText).slice(0, 1400)) + '</pre></div>'
+    : '';
   const lineStart = meta.line_start || meta.start_line || meta.line || null;
   const lineEnd = meta.line_end || meta.end_line || null;
   document.getElementById('node-inspector').innerHTML =
     '<div class="row"><span class="badge purple">' + esc(n.graph_namespace) + '</span><span class="badge info">' + esc(n.type) + '</span></div>' +
     '<h3 class="mt-12">' + esc(n.label) + '</h3>' +
     '<div class="muted" style="font-size:12px;word-break:break-all">Key: <code>' + esc(n.node_key || n.id) + '</code>' + (filePath ? '<br>File: <code>' + esc(filePath) + (lineStart ? ':' + lineStart : '') + '</code>' : '') + '</div>' +
-    '<div id="node-source-box"></div>' +
+    contentBlock + '<div id="node-source-box"></div>' +
     '<div class="mt-12"><strong style="font-size:12px">Outgoing (' + outEdges.length + ')</strong>' +
       (outEdges.slice(0,8).map(e => '<div style="font-size:12px;margin-top:3px"><span class="badge neutral">' + esc(e.relation) + '</span> <a href="javascript:inspectNode(\'' + esc(e.to) + '\')">' + esc(labelOf(e.to)) + '</a></div>').join('') || '<div class="muted" style="font-size:12px">None</div>') +
     '</div><div class="mt-12"><strong style="font-size:12px">Incoming (' + inEdges.length + ')</strong>' +
@@ -156,6 +160,52 @@ document.getElementById('idx-btn').addEventListener('click', async () => {
     }
   } catch (err) { st.innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
 });
+
+document.getElementById('idx-fw-btn').addEventListener('click', async () => {
+  const st = document.getElementById('idx-status');
+  st.innerHTML = '<div class="notice">Indexing exact-version framework documentation from composer.lock &amp; docs directory…</div>';
+  try {
+    const r = await fetch('/api/graph/index-framework-docs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_dir: document.getElementById('idx-dir').value.trim(),
+        workspace_id: document.getElementById('idx-ws').value.trim(),
+        package_name: document.getElementById('idx-fw-pkg').value.trim(),
+        docs_dir: document.getElementById('idx-fw-docs').value.trim()
+      })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      st.innerHTML = '<div class="notice ok">Indexed <b>' + d.docs_indexed + '</b> framework doc(s) for <code>' + esc(d.package_name) + '@' + esc(d.package_version) + '</code>.</div>';
+      await loadGraph();
+    } else {
+      st.innerHTML = '<div class="notice err">' + esc(d.error || 'Framework docs indexing failed') + '</div>';
+    }
+  } catch (err) { st.innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
+});
+document.getElementById('idx-work-btn').addEventListener('click', async () => {
+  const st = document.getElementById('idx-status');
+  st.innerHTML = '<div class="notice">Indexing persisted runs, tasks, and verification receipts into Work / TODO graph…</div>';
+  try {
+    const r = await fetch('/api/graph/index-work-graph', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_dir: document.getElementById('idx-dir').value.trim(),
+        workspace_id: document.getElementById('idx-ws').value.trim()
+      })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      st.innerHTML = '<div class="notice ok">Indexed <b>' + d.work_items + '</b> work item(s) and <b>' + d.receipts + '</b> verification receipt(s) into Work / TODO graph.</div>';
+      await loadGraph();
+    } else {
+      st.innerHTML = '<div class="notice err">' + esc(d.error || 'Work graph indexing failed') + '</div>';
+    }
+  } catch (err) { st.innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
+});
+
 document.getElementById('pack-run').addEventListener('click', async () => {
   const statusEl = document.getElementById('pack-status');
   const outEl = document.getElementById('pack-result');

@@ -69,6 +69,37 @@
                             </div>
                         </div>
                         <pre style="white-space:pre-wrap;margin:8px 0 0;font-family:inherit">{{ $step['instructions'] ?? '' }}</pre>
+                        <details style="margin-top:10px">
+                            <summary style="cursor:pointer;font-weight:600;font-size:13px">Edit step</summary>
+                            <form method="post" action="{{ route('molly.loop.update', $step['id']) }}" style="display:grid;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border,#d0d7de)">
+                                @csrf
+                                <input type="hidden" name="enabled" value="{{ ($step['enabled'] ?? true) ? '1' : '0' }}">
+                                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+                                    <label>Name<br><input type="text" name="name" required value="{{ $step['name'] ?? '' }}" style="width:100%"></label>
+                                    <label>Scope<br>
+                                        <select name="scope_kind" style="width:100%">
+                                            <option value="install" @selected(($step['scope_kind'] ?? 'install') === 'install')>Install (all runs)</option>
+                                            <option value="project" @selected(($step['scope_kind'] ?? '') === 'project')>Project (repo)</option>
+                                            <option value="subset" @selected(($step['scope_kind'] ?? '') === 'subset')>Subset (glob / task)</option>
+                                        </select>
+                                    </label>
+                                    <label>Scope value<br><input type="text" name="scope_value" value="{{ $step['scope_value'] ?? '' }}" style="width:100%"></label>
+                                    <label>Hook stage<br>
+                                        <select name="hook" style="width:100%">
+                                            <option value="before_implement" @selected(($step['hook'] ?? '') === 'before_implement')>Before Implement</option>
+                                            <option value="during_implement" @selected(($step['hook'] ?? '') === 'during_implement')>During Implement</option>
+                                            <option value="after_verify" @selected(($step['hook'] ?? '') === 'after_verify')>After Verify</option>
+                                            <option value="before_repair" @selected(($step['hook'] ?? '') === 'before_repair')>Before Repair</option>
+                                            <option value="custom_stage" @selected(($step['hook'] ?? '') === 'custom_stage')>Custom Stage</option>
+                                        </select>
+                                    </label>
+                                    <label>Order<br><input type="number" name="order" value="{{ $step['order'] ?? 0 }}" min="0" style="width:100%"></label>
+                                    <label>Model override<br><input type="text" name="model" value="{{ $step['model'] ?? '' }}" style="width:100%"></label>
+                                </div>
+                                <label>Instructions<br><textarea name="instructions" rows="3" required style="width:100%">{{ $step['instructions'] ?? '' }}</textarea></label>
+                                <div><button type="submit">Save changes</button></div>
+                            </form>
+                        </details>
                     </div>
                 @endforeach
             </div>

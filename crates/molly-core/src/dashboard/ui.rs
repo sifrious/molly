@@ -381,11 +381,17 @@ pub fn graph_html(default_workspace: &str, store_path: &str, initial_overview: &
   <div class="card"><div class="kpi-label">Work / TODO Graph</div><div class="kpi-value" id="ns-work-nodes" style="color:var(--accent)">—</div><div class="kpi-sub" id="ns-work-edges">tasks, runs &amp; blockers</div></div>
 </section>
 <section class="card mt-16">
-  <h2>Index Workspace Code into Application Graph</h2>
+  <h2>Populate Three-Graph Knowledge Store</h2>
   <div class="grid" style="grid-template-columns:2fr 1fr auto;gap:10px;align-items:end">
     <div><label for="idx-dir">Workspace Directory</label><input id="idx-dir" value="{ws_e}"></div>
     <div><label for="idx-ws">Workspace ID</label><input id="idx-ws" value="molly"></div>
-    <button id="idx-btn" class="btn btn-primary" type="button">Index Workspace Code</button>
+    <button id="idx-btn" class="btn btn-primary" type="button">Index Application Code</button>
+  </div>
+  <div class="grid mt-12" style="grid-template-columns:1.3fr 1.7fr auto auto;gap:10px;align-items:end">
+    <div><label for="idx-fw-pkg">Composer Package (optional, auto from composer.lock)</label><input id="idx-fw-pkg" placeholder="e.g. illuminate/support"></div>
+    <div><label for="idx-fw-docs">Framework Docs Directory</label><input id="idx-fw-docs" value="{ws_e}/docs"></div>
+    <button id="idx-fw-btn" class="btn" type="button">Index Framework Docs</button>
+    <button id="idx-work-btn" class="btn" type="button">Index Work / Runs Graph</button>
   </div>
   <div id="idx-status" class="mt-12"></div>
 </section>

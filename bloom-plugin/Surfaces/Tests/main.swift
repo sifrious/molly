@@ -122,5 +122,33 @@ do {
     check(false, "custom steps test threw: \(error)")
 }
 
+
+// Edit step, merged prompt+reply sidecar, and workspace-confined source reader tests
+do {
+    var steps = [
+        CustomLoopStep(id: "s-edit", name: "Old name", enabled: true, order: 10, hook: .beforeImplement, scopeKind: .install, scopeValue: "", instructions: "Old rule", model: nil, createdAtMs: 1, updatedAtMs: 1),
+    ]
+    let ok = CustomLoopStepStore.replaceStep(&steps, id: "s-edit", name: "New name", scopeKind: .subset, scopeValue: "src/**", hook: .beforeRepair, instructions: "New rule", model: "qwen3-vl:2b-instruct")
+    check(ok, "replaceStep returns true")
+    check(steps[0].name == "New name" && steps[0].scopeKind == .subset && steps[0].scopeValue == "src/**" && steps[0].hook == .beforeRepair && steps[0].model == "qwen3-vl:2b-instruct", "replaceStep updates fields")
+
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("molly-bloom-sidecar-\(UUID().uuidString)")
+    let runDir = tmpDir.appendingPathComponent("run-test-1")
+    try? FileManager.default.createDirectory(at: runDir, withIntermediateDirectories: true)
+    let jsonl = """
+    {"attempt":1,"stage":"implement","prompt":"Fix the bug"}
+    {"attempt":1,"stage":"implement","response":"Updated widget counter to 2"}
+    """
+    try? jsonl.write(to: runDir.appendingPathComponent("prompts.jsonl"), atomically: true, encoding: .utf8)
+    let turns = PromptsSidecarReader.load(runID: "run-test-1", environment: ["MOLLY_STATE_DIR": tmpDir.path])
+    check(turns.count == 1 && turns[0].prompt == "Fix the bug" && turns[0].response == "Updated widget counter to 2", "PromptsSidecarReader merges prompt and response")
+
+    let sampleFile = tmpDir.appendingPathComponent("hello.swift")
+    try? "let x = 1\nlet y = 2\n".write(to: sampleFile, atomically: true, encoding: .utf8)
+    let excerpt = WorkspaceSourceReader.readExcerpt(workspace: tmpDir.path, filePath: "hello.swift")
+    check(excerpt?.contains("1 | let x = 1") == true, "WorkspaceSourceReader reads line-numbered source")
+    check(WorkspaceSourceReader.readExcerpt(workspace: tmpDir.path, filePath: "../etc/passwd") == nil, "WorkspaceSourceReader rejects traversal")
+}
+
 print("\(passed) passed, \(failures.count) failed")
 exit(failures.isEmpty ? 0 : 1)

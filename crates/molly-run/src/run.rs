@@ -98,6 +98,7 @@ pub fn run_with_knowledge(
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
                 let reply = model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt);
+                record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
             }
             Action::Apply { code } => {
@@ -187,6 +188,42 @@ fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
         "stage": stage,
         "prompt_sha256": prompt_sha256,
         "prompt": redacted,
+    });
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("prompts.jsonl"))
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+fn record_model_reply(dir: &Path, command: &Command, reply: &serde_json::Value) {
+    use std::io::Write as _;
+    let Command::ModelRequest {
+        attempt,
+        stage,
+        prompt_sha256,
+    } = command
+    else {
+        return;
+    };
+    let redactor = Redactor::of_process();
+    let response = reply["response"]
+        .as_str()
+        .map(|s| String::from_utf8_lossy(&redactor.text(s.as_bytes())).into_owned());
+    let error = reply["error"]
+        .as_str()
+        .map(|s| String::from_utf8_lossy(&redactor.text(s.as_bytes())).into_owned());
+    if response.as_deref().unwrap_or("").is_empty() && error.as_deref().unwrap_or("").is_empty() {
+        return;
+    }
+    let line = json!({
+        "attempt": attempt,
+        "stage": stage,
+        "prompt_sha256": prompt_sha256,
+        "response": response,
+        "error": error,
     });
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

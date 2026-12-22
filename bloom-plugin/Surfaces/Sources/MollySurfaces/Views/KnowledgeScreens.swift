@@ -141,6 +141,17 @@ struct GraphResultView: View {
                                 NavigationLink("Open \(node["type"]?.string ?? "record")", value: route).font(.caption)
                             }
                             ProvenanceList(sources: node["sources"]?.array ?? [])
+                            if let path = node["metadata"]?["file_path"]?.string ?? node["key"]?.string ?? node["label"]?.string,
+                               let ws = MollyModel.shared.projectPath,
+                               let snippet = WorkspaceSourceReader.readExcerpt(workspace: ws, filePath: path, maxLines: 30) {
+                                DisclosureGroup("Source code (\(path))") {
+                                    Text(snippet).font(.caption.monospaced()).textSelection(.enabled)
+                                }
+                            } else if let content = node["metadata"]?["content"]?.string ?? node["metadata"]?["summary"]?.string, !content.isEmpty {
+                                DisclosureGroup("Node content") {
+                                    Text(content).font(.caption).textSelection(.enabled)
+                                }
+                            }
                         }
                     }
                 }

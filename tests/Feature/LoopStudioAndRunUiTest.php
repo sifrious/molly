@@ -63,6 +63,19 @@ it('creates, resolves, toggles, reorders, and deletes scoped custom loop steps i
     ]);
 
     $firstId = $steps[0]['id'];
+    $this->post("http://localhost/molly/loop/steps/{$firstId}", [
+        'name' => 'Install global rule (edited)',
+        'scope_kind' => 'install',
+        'scope_value' => '',
+        'hook' => 'before_implement',
+        'order' => 10,
+        'model' => 'qwen3-vl:2b-instruct',
+        'instructions' => 'Updated global rule instructions.',
+        'enabled' => true,
+    ])->assertRedirect('http://localhost/molly/loop');
+    expect($store->all()[0]['name'])->toBe('Install global rule (edited)');
+    expect($store->all()[0]['instructions'])->toBe('Updated global rule instructions.');
+
     $this->post("http://localhost/molly/loop/steps/{$firstId}/toggle")->assertRedirect();
     expect($store->all()[0]['enabled'])->toBeFalse();
 
@@ -108,12 +121,17 @@ it('renders process pipeline, prompts.jsonl conversation turns, and ask-model co
         'attempt' => 1,
         'stage' => 'implement',
         'prompt' => 'Sidecar recorded prompt for attempt 1',
+    ])."\n".json_encode([
+        'attempt' => 1,
+        'stage' => 'implement',
+        'response' => 'Sidecar recorded model output for attempt 1',
     ])."\n");
 
     $this->get("http://localhost/molly/runs/{$run->id}")
         ->assertOk()
         ->assertSee('Process pipeline')
         ->assertSee('Sidecar recorded prompt for attempt 1')
+        ->assertSee('Sidecar recorded model output for attempt 1')
         ->assertSee('Ask a model about this run or step');
 
     $this->post("http://localhost/molly/runs/{$run->id}/ask", [

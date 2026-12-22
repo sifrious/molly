@@ -51,9 +51,20 @@
     <div class="plate-head"><h2 class="label">Step input &amp; output conversation</h2></div>
     <div class="plate-body stack">
         @forelse($conversation ?? [] as $turn)
-            <div style="border-left:4px solid {{ $turn['role'] === 'input' ? '#0969da' : ($turn['role'] === 'error' ? '#cf222e' : '#1a7f37') }};padding:8px 12px;background:#f6f8fa;border-radius:6px">
-                <div style="font-weight:600;font-size:12px;text-transform:uppercase">{{ $turn['label'] }}</div>
-                <pre style="white-space:pre-wrap;margin:6px 0 0">{{ $turn['content'] }}</pre>
+            @php $isLongTurn = strlen((string) ($turn['content'] ?? '')) > 500; @endphp
+            <div style="border-left:4px solid {{ $turn['role'] === 'input' ? '#0969da' : ($turn['role'] === 'error' ? '#cf222e' : '#1a7f37') }};padding:10px 14px;background:#f6f8fa;border-radius:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                    <span style="font-weight:600;font-size:12px;text-transform:uppercase">{{ $turn['label'] }}</span>
+                    <span class="chip">{{ strtoupper((string) ($turn['role'] ?? 'output')) }}</span>
+                </div>
+                @if($isLongTurn)
+                    <details open style="margin-top:6px">
+                        <summary style="cursor:pointer;font-size:12px">Toggle full {{ $turn['role'] === 'input' ? 'prompt' : 'output' }} ({{ strlen((string) $turn['content']) }} chars)</summary>
+                        <pre style="white-space:pre-wrap;margin:6px 0 0;max-height:360px;overflow:auto">{{ $turn['content'] }}</pre>
+                    </details>
+                @else
+                    <pre style="white-space:pre-wrap;margin:6px 0 0">{{ $turn['content'] }}</pre>
+                @endif
             </div>
         @empty
             <p class="muted">No step prompt/response transcript recorded for this run yet.</p>

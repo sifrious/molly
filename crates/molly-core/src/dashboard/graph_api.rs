@@ -11,9 +11,16 @@ use std::path::{Path, PathBuf};
 
 use molly_knowledge::app_index::{AppIndexConfig, index_workspace_directory};
 use molly_knowledge::compiler::{CompilePolicy, CompileRequest, ScopeGrant, compile_evidence};
+use molly_knowledge::composer_lock::summarize_detailed;
 use molly_knowledge::evidence::EvidenceMode;
+use molly_knowledge::framework_docs::{FrameworkDocEntry, index_framework_docs};
 use molly_knowledge::namespaces::GraphNamespace;
 use molly_knowledge::store::KnowledgeStore;
+use molly_knowledge::work_graph::VerificationVerdict;
+use molly_knowledge::work_graph::{
+    CheckOutcome, VerificationReceipt, WorkItem, WorkItemStatus, WorkSnapshotInput,
+    index_work_graph,
+};
 use serde_json::{Value, json};
 
 /// Return a rich overview of all three graphs (`framework`, `application`, `work`) from the
@@ -486,5 +493,331 @@ pub fn node_source(
         "line_end": end,
         "total_lines": total,
         "snippet": redacted,
+    }))
+}
+
+/// Index framework documentation entries for a locked Composer package directly from the UI.
+///
+/// # Errors
+///
+/// Returns an error if composer.lock is missing/invalid, the package is not locked, or no Markdown docs are found.
+pub fn index_framework_docs_from_ui(
+    store_path: &Path,
+    workspace_dir: &Path,
+    workspace_id: &str,
+    package_name: &str,
+    docs_dir: &Path,
+) -> Result<Value, String> {
+    if !workspace_dir.is_dir() {
+        return Err(format!(
+            "Workspace directory does not exist: {}",
+            workspace_dir.display()
+        ));
+    }
+    let lock_path = workspace_dir.join("composer.lock");
+    let lock_contents = std::fs::read_to_string(&lock_path).map_err(|e| {
+        format!(
+            "Could not read composer.lock in {}: {e}",
+            workspace_dir.display()
+        )
+    })?;
+    let lock = summarize_detailed(&lock_contents)?;
+
+    let chosen_pkg = if package_name.trim().is_empty() {
+        [
+            "laravel/framework",
+            "illuminate/support",
+            "livewire/livewire",
+        ]
+        .into_iter()
+        .find(|p| lock.get(p).is_some())
+        .map(str::to_owned)
+        .or_else(|| lock.packages.first().map(|p| p.name.clone()))
+        .ok_or_else(|| "composer.lock contains no packages.".to_owned())?
+    } else {
+        package_name.trim().to_owned()
+    };
+
+    let locked = lock
+        .get(&chosen_pkg)
+        .ok_or_else(|| format!("Package '{chosen_pkg}' was not found in composer.lock."))?;
+    let version = locked.version.trim_start_matches('v');
+    let major = version.split('.').next().unwrap_or("1").to_owned();
+    let compat_prefix = format!("{major}.");
+    let docs_release = format!("{major}.x");
+    let docs_revision = git_head(workspace_dir).unwrap_or_else(|| "local-docs".to_owned());
+    let observed_at = format!("{}", molly_run::custom_steps::now_ms());
+
+    let mut md_files = Vec::new();
+    collect_markdown_files(docs_dir, &mut md_files, 24);
+    if md_files.is_empty() {
+        let readme = workspace_dir.join("README.md");
+        if readme.is_file() {
+            md_files.push(readme);
+        }
+    }
+    if md_files.is_empty() {
+        return Err(format!(
+            "No Markdown documentation files found in {}.",
+            docs_dir.display()
+        ));
+    }
+
+    let root_canon = workspace_dir
+        .canonicalize()
+        .unwrap_or_else(|_| workspace_dir.to_path_buf());
+    let mut entries = Vec::new();
+    for path in md_files {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let rel = path
+            .canonicalize()
+            .ok()
+            .and_then(|c| c.strip_prefix(&root_canon).ok().map(Path::to_path_buf))
+            .unwrap_or_else(|| path.clone());
+        let rel_str = rel.display().to_string();
+        let title = raw
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("# ").map(str::trim))
+            .unwrap_or(&rel_str)
+            .to_owned();
+        let excerpt: String = raw.chars().take(1800).collect();
+        let doc_key = rel_str.replace(['/', '\\', ' '], "_");
+        entries.push(FrameworkDocEntry {
+            doc_key,
+            title,
+            url_or_path: rel_str,
+            span: "lines:1-60".to_owned(),
+            content: excerpt,
+            license: "MIT".to_owned(),
+            acquired_at: observed_at.clone(),
+            compatible_versions: vec![compat_prefix.clone(), version.to_owned()],
+            symbols: vec![chosen_pkg.clone()],
+        });
+    }
+
+    let ws_id = if workspace_id.trim().is_empty() {
+        workspace_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("molly")
+            .to_owned()
+    } else {
+        workspace_id.trim().to_owned()
+    };
+
+    if let Some(parent) = store_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create store parent: {e}"))?;
+    }
+    let mut store = KnowledgeStore::open(store_path).map_err(|e| e.to_string())?;
+    let manifest = index_framework_docs(
+        &mut store,
+        &ws_id,
+        &lock,
+        &chosen_pkg,
+        &docs_release,
+        &docs_revision,
+        &entries,
+        &observed_at,
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(json!({
+        "ok": true,
+        "workspace_id": ws_id,
+        "package_name": chosen_pkg,
+        "package_version": locked.version,
+        "docs_indexed": entries.len(),
+        "manifest_sha256": manifest.manifest_sha256,
+    }))
+}
+
+fn collect_markdown_files(dir: &Path, out: &mut Vec<PathBuf>, limit: usize) {
+    if out.len() >= limit || !dir.is_dir() {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if out.len() >= limit {
+            break;
+        }
+        if p.is_dir() {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !name.starts_with('.')
+                && name != "vendor"
+                && name != "node_modules"
+                && name != "target"
+            {
+                collect_markdown_files(&p, out, limit);
+            }
+        } else if p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+        {
+            out.push(p);
+        }
+    }
+}
+
+/// Index persisted runs and tasks from sources into the Work / TODO Graph.
+///
+/// # Errors
+///
+/// Returns an error if no runs/tasks are available or the SQLite knowledge store cannot be updated.
+pub fn index_work_graph_from_ui(
+    store_path: &Path,
+    sources: &super::Sources,
+    workspace_dir: &Path,
+    workspace_id: &str,
+) -> Result<Value, String> {
+    let runs = crate::runs::list_runs_enriched(sources);
+    let now = format!("{}", molly_run::custom_steps::now_ms());
+    let revision = git_head(workspace_dir).unwrap_or_else(|| "local-state".to_owned());
+
+    let mut work_items = Vec::new();
+    let mut receipts = Vec::new();
+    let mut seen_tasks = BTreeSet::new();
+
+    for r in &runs {
+        let run_id = r["run_id"].as_str().unwrap_or_default();
+        if run_id.is_empty() {
+            continue;
+        }
+        let view = crate::runs::run_view(sources, run_id);
+        let task = view.as_ref().map(|v| &v["stages"]["task"]);
+        let task_id = task
+            .and_then(|t| t["id"].as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(run_id)
+            .to_owned();
+        let title = r["title"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&task_id)
+            .to_owned();
+        let summary = task
+            .and_then(|t| t["description"].as_str())
+            .unwrap_or("Persisted Molly run task")
+            .to_owned();
+        let verdict_str = r["verdict"].as_str().unwrap_or("");
+        let status = match verdict_str {
+            "PASS" => WorkItemStatus::Done,
+            "FAIL" => WorkItemStatus::Blocked,
+            _ => WorkItemStatus::InProgress,
+        };
+        let acceptance: Vec<String> = task
+            .and_then(|t| t["acceptance"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        let protected: Vec<String> = task
+            .and_then(|t| t["protected"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        let symbols: Vec<String> = task
+            .and_then(|t| t["symbols"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+
+        if seen_tasks.insert(task_id.clone()) {
+            work_items.push(WorkItem {
+                id: task_id.clone(),
+                provider: "local".to_owned(),
+                external_ref: Some(task_id.clone()),
+                title,
+                summary,
+                status,
+                priority: Some(2),
+                parent_id: None,
+                blocked_by: Vec::new(),
+                depends_on: Vec::new(),
+                acceptance_criteria: acceptance,
+                affected_symbols: symbols,
+                protected_tests: protected,
+                updated_at: now.clone(),
+                source_location: sources
+                    .state
+                    .join(run_id)
+                    .join("task.json")
+                    .display()
+                    .to_string(),
+            });
+        }
+
+        let v = match verdict_str {
+            "PASS" => VerificationVerdict::Pass,
+            "FAIL" => VerificationVerdict::Fail,
+            _ => VerificationVerdict::NotRun,
+        };
+        let attempts_n = u32::try_from(r["attempts"].as_u64().unwrap_or(1).max(1)).unwrap_or(1);
+        receipts.push(VerificationReceipt {
+            receipt_id: format!("receipt-{run_id}"),
+            work_item_id: task_id,
+            run_id: run_id.to_owned(),
+            attempt: attempts_n,
+            verdict: v,
+            commit_sha: revision.clone(),
+            recorded_at: now.clone(),
+            artifact_digest: molly_verify::sha256_hex(run_id.as_bytes()),
+            checks: vec![CheckOutcome {
+                name: "verifier".to_owned(),
+                passed: verdict_str == "PASS",
+                detail: format!("verdict={verdict_str}, attempts={attempts_n}"),
+            }],
+            source_location: sources
+                .state
+                .join(run_id)
+                .join("journal.jsonl")
+                .display()
+                .to_string(),
+        });
+    }
+
+    if work_items.is_empty() {
+        return Err("No persisted runs or tasks found in state directory to index into the Work / TODO graph.".to_owned());
+    }
+
+    let ws_id = if workspace_id.trim().is_empty() {
+        workspace_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("molly")
+            .to_owned()
+    } else {
+        workspace_id.trim().to_owned()
+    };
+
+    if let Some(parent) = store_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create store parent: {e}"))?;
+    }
+    let mut store = KnowledgeStore::open(store_path).map_err(|e| e.to_string())?;
+    let snapshot = WorkSnapshotInput {
+        scope_version: "current".to_owned(),
+        revision,
+        observed_at: now,
+        watermark: None,
+        work_items: work_items.clone(),
+        decisions: Vec::new(),
+        receipts: receipts.clone(),
+    };
+    let manifest = index_work_graph(&mut store, &ws_id, &snapshot).map_err(|e| e.to_string())?;
+
+    Ok(json!({
+        "ok": true,
+        "workspace_id": ws_id,
+        "work_items": work_items.len(),
+        "receipts": receipts.len(),
+        "manifest_sha256": manifest.manifest_sha256,
     }))
 }

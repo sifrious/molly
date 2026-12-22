@@ -223,6 +223,32 @@ public enum CustomLoopStepStore {
             steps[i].updatedAtMs = now
         }
     }
+
+    @discardableResult
+    public static func replaceStep(
+        _ steps: inout [CustomLoopStep],
+        id: String,
+        name: String,
+        scopeKind: StepScopeKind,
+        scopeValue: String,
+        hook: StepHook,
+        instructions: String,
+        model: String?
+    ) -> Bool {
+        guard let idx = steps.firstIndex(where: { $0.id == id }) else { return false }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedInst = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedInst.isEmpty else { return false }
+        steps[idx].name = trimmedName
+        steps[idx].scopeKind = scopeKind
+        steps[idx].scopeValue = scopeKind == .install ? "" : scopeValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        steps[idx].hook = hook
+        steps[idx].instructions = trimmedInst
+        let m = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        steps[idx].model = m.isEmpty ? nil : m
+        steps[idx].updatedAtMs = UInt64(Date().timeIntervalSince1970 * 1000)
+        return true
+    }
 }
 
 public struct RecordedPromptTurn: Equatable, Identifiable, Sendable {
@@ -231,6 +257,16 @@ public struct RecordedPromptTurn: Equatable, Identifiable, Sendable {
     public let stage: String
     public let prompt: String
     public let response: String?
+    public let error: String?
+
+    public init(id: String, attempt: Int, stage: String, prompt: String, response: String?, error: String? = nil) {
+        self.id = id
+        self.attempt = attempt
+        self.stage = stage
+        self.prompt = prompt
+        self.response = response
+        self.error = error
+    }
 }
 
 public enum PromptsSidecarReader {
@@ -244,18 +280,43 @@ public enum PromptsSidecarReader {
         }
         let path = stateDir.appendingPathComponent(runID).appendingPathComponent("prompts.jsonl")
         guard let raw = try? String(contentsOf: path, encoding: .utf8) else { return [] }
-        var turns: [RecordedPromptTurn] = []
-        for (idx, line) in raw.split(separator: "\n").enumerated() {
+        var byKey: [String: RecordedPromptTurn] = [:]
+        var order: [String] = []
+        for line in raw.split(separator: "\n") {
             guard let json = JSONValue.parse(String(line)) else { continue }
             let attempt = json["attempt"]?.int ?? 0
             let stage = json["stage"]?.string ?? "step"
-            let prompt = json["prompt"]?.string ?? ""
-            let response = json["response"]?.string
-            if !prompt.isEmpty || !(response ?? "").isEmpty {
-                turns.append(RecordedPromptTurn(id: "\(idx)-\(attempt)-\(stage)", attempt: attempt, stage: stage, prompt: prompt, response: response))
+            let key = "\(attempt)-\(stage)"
+            let prev = byKey[key]
+            let prompt = (json["prompt"]?.string).flatMap { $0.isEmpty ? nil : $0 } ?? prev?.prompt ?? ""
+            let response = (json["response"]?.string).flatMap { $0.isEmpty ? nil : $0 } ?? prev?.response
+            let error = (json["error"]?.string).flatMap { $0.isEmpty ? nil : $0 } ?? prev?.error
+            if !prompt.isEmpty || !(response ?? "").isEmpty || !(error ?? "").isEmpty {
+                if prev == nil { order.append(key) }
+                byKey[key] = RecordedPromptTurn(id: key, attempt: attempt, stage: stage, prompt: prompt, response: response, error: error)
             }
         }
-        return turns
+        return order.compactMap { byKey[$0] }
+    }
+}
+
+public enum WorkspaceSourceReader {
+    public static func readExcerpt(workspace: String, filePath: String, maxLines: Int = 45) -> String? {
+        let trimmed = filePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("..") else { return nil }
+        let rootURL = URL(fileURLWithPath: workspace).standardizedFileURL.resolvingSymlinksInPath()
+        let rootPath = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
+        let candidate = trimmed.hasPrefix("/")
+            ? URL(fileURLWithPath: trimmed)
+            : rootURL.appendingPathComponent(trimmed)
+        let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
+        guard resolved.path.hasPrefix(rootPath),
+              FileManager.default.fileExists(atPath: resolved.path),
+              let content = try? String(contentsOf: resolved, encoding: .utf8) else {
+            return nil
+        }
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: false).prefix(maxLines)
+        return lines.enumerated().map { idx, line in String(format: "%4d | %@", idx + 1, String(line)) }.joined(separator: "\n")
     }
 }
 

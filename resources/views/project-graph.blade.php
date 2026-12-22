@@ -137,7 +137,53 @@
             @endif
         </form>
         @php($shownNodes = $matchedNodes ?? $nodes)
-        <p class="muted">Showing {{ count($shownNodes) }} of {{ count($nodes) }} indexed nodes · {{ count($edges) }} relationships.</p>
+        @if(!empty($threeGraphCoverage ?? []))
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
+                @foreach(['framework' => 'Framework Docs Graph', 'application' => 'Application Code Graph', 'work' => 'Work / Project Graph'] as $k => $title)
+                    <div style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:10px">
+                        <div style="font-size:11px;text-transform:uppercase;opacity:0.75">{{ $title }}</div>
+                        <div style="font-size:20px;font-weight:700">{{ $threeGraphCoverage[$k]['nodes'] ?? 0 }} nodes</div>
+                        <div class="muted" style="font-size:12px">{{ $threeGraphCoverage[$k]['edges'] ?? 0 }} edges</div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+        <p class="muted">Showing {{ count($shownNodes) }} of {{ count($nodes) }} indexed nodes · {{ count($edges) }} relationships. Click any node below to inspect its source code and relationships.</p>
+        @if(!empty($selectedNode))
+            <div style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:12px;margin:12px 0;background:#f6f8fa">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <div>
+                        <span class="chip">{{ strtoupper((string) ($selectedNode['type'] ?? 'node')) }}</span>
+                        <strong style="margin-left:6px">{{ $selectedNode['label'] ?? $selectedNode['id'] }}</strong>
+                    </div>
+                    <small class="muted">ID: <code>{{ $selectedNode['id'] ?? '' }}</code></small>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px;font-size:12px">
+                    <div>
+                        <strong>Outgoing ({{ count($selectedOutgoing ?? []) }})</strong>
+                        @forelse($selectedOutgoing ?? [] as $oe)
+                            <div>&rarr; <code>{{ $oe['relation'] }}</code> <a href="{{ route('molly.graph', ['workspace' => $workspace, 'node' => $oe['to'], 'q' => $query ?? '', 'type' => $typeFilter ?? '']) }}">{{ $labels[$oe['to']] ?? $oe['to'] }}</a></div>
+                        @empty
+                            <div class="muted">None</div>
+                        @endforelse
+                    </div>
+                    <div>
+                        <strong>Incoming ({{ count($selectedIncoming ?? []) }})</strong>
+                        @forelse($selectedIncoming ?? [] as $ie)
+                            <div>&larr; <a href="{{ route('molly.graph', ['workspace' => $workspace, 'node' => $ie['from'], 'q' => $query ?? '', 'type' => $typeFilter ?? '']) }}">{{ $labels[$ie['from']] ?? $ie['from'] }}</a> <code>{{ $ie['relation'] }}</code></div>
+                        @empty
+                            <div class="muted">None</div>
+                        @endforelse
+                    </div>
+                </div>
+                @if(!empty($selectedSource))
+                    <div style="margin-top:10px">
+                        <strong style="font-size:12px">Source Code (<code>{{ $selectedSource['path'] }}</code>)</strong>
+                        <pre style="white-space:pre;overflow:auto;max-height:260px;margin:6px 0 0;padding:10px;background:#fff;border:1px solid #d0d7de;border-radius:6px;font-size:12px">{{ $selectedSource['lines'] }}</pre>
+                    </div>
+                @endif
+            </div>
+        @endif
         @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
             <div class="table-wrap" style="margin-bottom:12px"><table class="ledger">
                 <thead><tr><th>Type</th><th>Label / Path</th><th>ID</th></tr></thead>
@@ -189,7 +235,7 @@
             <thead><tr><th scope="col">Type</th><th scope="col">Name</th></tr></thead>
             <tbody>
             @foreach($nodes as $node)
-                <tr><th scope="row">{{ $node['type'] }}</th><td>{{ $node['label'] }}</td></tr>
+                <tr><th scope="row">{{ $node['type'] }}</th><td><a href="{{ route('molly.graph', ['workspace' => $workspace, 'node' => $node['id'], 'q' => $query ?? '', 'type' => $typeFilter ?? '']) }}">{{ $node['label'] }}</a></td></tr>
             @endforeach
             </tbody>
         </table></div>

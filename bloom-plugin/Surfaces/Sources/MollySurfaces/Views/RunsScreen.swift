@@ -429,6 +429,25 @@ struct AskRunModelSection: View {
     @State private var asking = false
 
     var body: some View {
+        let recordedTurns = PromptsSidecarReader.load(runID: runID)
+        if !recordedTurns.isEmpty {
+            Section("Step input & output conversation (\(recordedTurns.count))") {
+                ForEach(recordedTurns) { turn in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Attempt \(turn.attempt) · \(turn.stage)").font(.caption.weight(.semibold))
+                        if !turn.prompt.isEmpty {
+                            OutputBlock(title: "Prompt input", text: turn.prompt)
+                        }
+                        if let resp = turn.response, !resp.isEmpty {
+                            OutputBlock(title: "Model output", text: resp)
+                        }
+                        if let err = turn.error, !err.isEmpty {
+                            OutputBlock(title: "Model error", text: err)
+                        }
+                    }
+                }
+            }
+        }
         Section("Ask a model about this run or step") {
             Picker("Step", selection: $step) {
                 Text("Whole run").tag("whole-run")
@@ -467,8 +486,9 @@ struct AskRunModelSection: View {
         if provider == "openai_compatible" {
             let trimmed = endpoint.trimmingCharacters(in: .whitespaces)
             let apiKey = ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""
-            if trimmed.isEmpty || apiKey.isEmpty {
-                answer = "External model request validated without calling a paid API. Set an OpenAI-compatible endpoint URL and OPENAI_API_KEY to query \(modelName)."
+            let isLocalLoopback = trimmed.hasPrefix("http://127.0.0.1") || trimmed.hasPrefix("http://localhost")
+            if trimmed.isEmpty || (!isLocalLoopback && apiKey.isEmpty) {
+                answer = "External model request validated without calling a paid API. Set an OpenAI-compatible endpoint URL (and OPENAI_API_KEY for non-local endpoints) to query \(modelName)."
                 return
             }
             guard let extURL = URL(string: trimmed) else {
@@ -478,7 +498,7 @@ struct AskRunModelSection: View {
             var extReq = URLRequest(url: extURL)
             extReq.httpMethod = "POST"
             extReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            extReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            if !apiKey.isEmpty { extReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
             let extBody: [String: Any] = [
                 "model": modelName,
                 "messages": [

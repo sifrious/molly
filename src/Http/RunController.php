@@ -271,7 +271,8 @@ class RunController
             return [];
         }
         $turns = [];
-        foreach (preg_split('/?
+        foreach (preg_split('/
+?
 /', $raw) ?: [] as $line) {
             $line = trim($line);
             if ($line === '') {
@@ -295,6 +296,13 @@ class RunController
                     'role' => 'output',
                     'label' => "Attempt {$attempt} · {$stage} (Model Output)",
                     'content' => $row['response'],
+                ];
+            }
+            if (! empty($row['error']) && is_string($row['error'])) {
+                $turns[] = [
+                    'role' => 'error',
+                    'label' => "Attempt {$attempt} · {$stage} (Model Error)",
+                    'content' => $row['error'],
                 ];
             }
         }

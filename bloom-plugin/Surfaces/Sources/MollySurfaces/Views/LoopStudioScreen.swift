@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MollyLoopStudioScreen: View {
     @State private var steps: [CustomLoopStep] = CustomLoopStepStore.load()
+    @State private var editingStepID: String? = nil
     @State private var name = ""
     @State private var scopeKind: StepScopeKind = .install
     @State private var scopeValue = ""
@@ -16,7 +17,7 @@ struct MollyLoopStudioScreen: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Add custom step (saved to loop-steps.json)") {
+                Section(editingStepID == nil ? "Add custom step (saved to loop-steps.json)" : "Edit custom step") {
                     TextField("Step name", text: $name)
                     Picker("Scope", selection: $scopeKind) {
                         ForEach(StepScopeKind.allCases, id: \.self) { kind in
@@ -34,8 +35,13 @@ struct MollyLoopStudioScreen: View {
                     TextField("Model override (optional)", text: $modelOverride)
                     TextField("Instructions injected into agentic loop", text: $instructions, axis: .vertical)
                         .lineLimit(3...6)
-                    Button("Add step") { addStep() }
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || instructions.trimmingCharacters(in: .whitespaces).isEmpty)
+                    HStack {
+                        Button(editingStepID == nil ? "Add step" : "Save changes") { saveStep() }
+                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || instructions.trimmingCharacters(in: .whitespaces).isEmpty)
+                        if editingStepID != nil {
+                            Button("Cancel edit") { resetForm() }
+                        }
+                    }
                     if !statusMessage.isEmpty {
                         Text(statusMessage).font(.caption).foregroundStyle(.secondary)
                     }
@@ -55,6 +61,7 @@ struct MollyLoopStudioScreen: View {
                             }
                             Text(step.instructions).font(.callout).foregroundStyle(.secondary)
                             HStack(spacing: 8) {
+                                Button("Edit") { beginEdit(step) }
                                 Button(step.enabled ? "Disable" : "Enable") {
                                     steps[index].enabled.toggle()
                                     persist("Toggled \(step.name)")
@@ -99,6 +106,39 @@ struct MollyLoopStudioScreen: View {
             }
             .navigationTitle("Loop Studio")
         }
+    }
+
+    private func beginEdit(_ step: CustomLoopStep) {
+        editingStepID = step.id
+        name = step.name
+        scopeKind = step.scopeKind
+        scopeValue = step.scopeValue
+        hook = step.hook
+        modelOverride = step.model ?? ""
+        instructions = step.instructions
+        statusMessage = "Editing \(step.name)…"
+    }
+
+    private func resetForm() {
+        editingStepID = nil
+        name = ""
+        scopeKind = .install
+        scopeValue = ""
+        hook = .beforeImplement
+        modelOverride = ""
+        instructions = ""
+    }
+
+    private func saveStep() {
+        if let id = editingStepID {
+            if CustomLoopStepStore.replaceStep(&steps, id: id, name: name, scopeKind: scopeKind, scopeValue: scopeValue, hook: hook, instructions: instructions, model: modelOverride) {
+                CustomLoopStepStore.save(steps)
+                statusMessage = "Updated step \(name)."
+                resetForm()
+            }
+            return
+        }
+        addStep()
     }
 
     private func addStep() {

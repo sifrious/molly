@@ -482,6 +482,52 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
         };
     }
 
+    if method == "POST" && path == "/api/graph/index-framework-docs" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let dir = body["workspace_dir"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| config.workspace.clone());
+        let docs_dir = body["docs_dir"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dir.join("docs"));
+        let ws_id = body["workspace_id"].as_str().unwrap_or("molly");
+        let pkg = body["package_name"].as_str().unwrap_or("");
+        return match graph_api::index_framework_docs_from_ui(
+            &config.knowledge,
+            &dir,
+            ws_id,
+            pkg,
+            &docs_dir,
+        ) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    if method == "POST" && path == "/api/graph/index-work-graph" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let dir = body["workspace_dir"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| config.workspace.clone());
+        let ws_id = body["workspace_id"].as_str().unwrap_or("molly");
+        return match graph_api::index_work_graph_from_ui(&config.knowledge, sources, &dir, ws_id) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
     if method == "POST" && path == "/api/graph/index" {
         let body = match parse_json_body(&req.body) {
             Ok(v) => v,
