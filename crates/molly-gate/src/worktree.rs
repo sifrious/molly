@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -694,6 +694,15 @@ pub(crate) fn move_branch(
 /// file. `revision` must be the full id of a commit, as a task names it. A link, a submodule or
 /// a folder at `path` is refused: a locked test or an approved file is a regular file.
 pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
+    entry_at(repo, revision, path).map(|entry| entry.map(|(_, bytes)| bytes))
+}
+
+/// Like [`blob_at`], with the file's mode in the commit: `100644` or `100755`.
+pub fn entry_at(
+    repo: &Path,
+    revision: &str,
+    path: &str,
+) -> Result<Option<(String, Vec<u8>)>, String> {
     crate::digest::check_repo_path(path).map_err(|error| error.to_string())?;
     let top =
         std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
@@ -725,7 +734,8 @@ pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>
     let fields: Vec<&str> = meta.split(' ').collect();
     match fields.as_slice() {
         [mode, "blob", id] if named == path && matches!(*mode, "100644" | "100755") => {
-            git(&dirs, &top, &["cat-file", "blob", id]).map(Some)
+            git(&dirs, &top, &["cat-file", "blob", id])
+                .map(|bytes| Some(((*mode).to_owned(), bytes)))
         }
         _ => Err(format!(
             "{path} is not a regular file in commit {revision} ({meta})"
@@ -733,24 +743,28 @@ pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>
     }
 }
 
-/// Apply `diff` (a `git diff` with `a/` and `b/` prefixes) to `files` (path to bytes, `None`
-/// for a file the base lacks) in a fresh folder outside every repository, and give each path's
-/// bytes afterwards. Git runs with a cleared environment and no configuration but its own.
+/// Apply `diff` (a `git diff` with `a/` and `b/` prefixes) to `files` (path to mode and bytes,
+/// `None` for a file the base lacks) in a fresh folder outside every repository, and give each
+/// path's mode and bytes afterwards, so a `new mode` or `new file mode` line of the diff is
+/// part of what it makes. Git runs with a cleared environment and no configuration but its own.
 pub fn apply_to(
-    files: &BTreeMap<String, Option<Vec<u8>>>,
+    files: &BTreeMap<String, Option<(String, Vec<u8>)>>,
     diff: &[u8],
-) -> Result<BTreeMap<String, Option<Vec<u8>>>, String> {
+) -> Result<BTreeMap<String, Option<(String, Vec<u8>)>>, String> {
     let scratch = crate::commands::scratch().map_err(|failure| failure.message)?;
     let result = (|| {
         let tree = scratch.join("tree");
         std::fs::create_dir(&tree).map_err(|error| error.to_string())?;
-        for (path, bytes) in files {
-            if let Some(bytes) = bytes {
+        for (path, entry) in files {
+            if let Some((mode, bytes)) = entry {
                 let file = tree.join(path);
                 if let Some(parent) = file.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
                 std::fs::write(&file, bytes).map_err(|error| error.to_string())?;
+                let bits = if mode == "100755" { 0o755 } else { 0o644 };
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(bits))
+                    .map_err(|error| error.to_string())?;
             }
         }
         let patch = scratch.join("candidate.diff");
@@ -782,7 +796,7 @@ pub fn apply_to(
                 let file = tree.join(path);
                 match std::fs::symlink_metadata(&file) {
                     Ok(meta) if meta.is_file() => std::fs::read(&file)
-                        .map(|bytes| (path.clone(), Some(bytes)))
+                        .map(|bytes| (path.clone(), Some((git_mode(&meta).to_owned(), bytes))))
                         .map_err(|error| error.to_string()),
                     Ok(_) => Err(format!("{path} is not a regular file after the diff")),
                     Err(_) => Ok((path.clone(), None)),

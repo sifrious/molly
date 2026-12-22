@@ -13,8 +13,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::commands::{
-    LandingError, LandingPlan, LockRequest, land, lock_output, prepare_approval, prepare_choice,
-    prepare_landing_in, prepare_lock, record,
+    LandingError, LandingPlan, LockRequest, VerdictAt, land, lock_output, prepare_approval,
+    prepare_choice, prepare_landing_in, prepare_lock, record,
 };
 use crate::digest::sha256_hex;
 use crate::gate::{
@@ -750,15 +750,28 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
         json!({"verifier": "molly-verify", "task": task, "outcome": outcome,
             "diff_sha256": sha256_hex(diff), "source_revision": revision})
     };
+    fn at<'a>(evidence: &'a std::path::Path, file: &'a std::path::Path) -> VerdictAt<'a> {
+        VerdictAt { evidence, file }
+    }
     let code = |path: &std::path::Path| {
-        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(path))
-            .map(|_| ())
-            .unwrap_err()
-            .code
+        prepare_approval(
+            &fixture.home,
+            &fixture.task_file,
+            "run-1",
+            Some(at(&evidence, path)),
+        )
+        .map(|_| ())
+        .unwrap_err()
+        .code
     };
     let own = write("run-1", verdict("PASS", "MOB-412-weight-log", &diff), &diff);
-    let prepared =
-        prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(&own)).unwrap();
+    let prepared = prepare_approval(
+        &fixture.home,
+        &fixture.task_file,
+        "run-1",
+        Some(at(&evidence, &own)),
+    )
+    .unwrap();
     assert!(
         prepared.summary.contains("// Hello"),
         "{}",
@@ -768,15 +781,50 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
     assert_eq!(prepared.bodies[0]["without_pass"], false);
     assert_eq!(prepared.bodies[0]["diff_sha256"], json!(sha256_hex(&diff)));
     // The verdict the run writes says outcome, never verdict.
-    let failed = write(
-        "again/run-1",
-        verdict("FAIL", "MOB-412-weight-log", &diff),
-        &diff,
+    let failed_root = fixture.root.join("failed-evidence");
+    let failed_dir = failed_root.join("run-1");
+    std::fs::create_dir_all(&failed_dir).unwrap();
+    std::fs::write(failed_dir.join("candidate.diff"), &diff).unwrap();
+    std::fs::write(
+        failed_dir.join("verdict.json"),
+        verdict("FAIL", "MOB-412-weight-log", &diff).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        prepare_approval(
+            &fixture.home,
+            &fixture.task_file,
+            "run-1",
+            Some(VerdictAt {
+                evidence: &failed_root,
+                file: &failed_dir.join("verdict.json")
+            })
+        )
+        .map(|_| ())
+        .unwrap_err()
+        .code,
+        "APPROVAL_NOT_REQUESTED"
     );
-    assert_eq!(code(&failed), "APPROVAL_NOT_REQUESTED");
-    // Another run's PASS, a PASS anywhere else, a link, another task.
+    // Another run's PASS, a PASS in a folder named after the run anywhere but directly in the
+    // evidence root (the reviewer's probe), a link, another task.
     let other = write("run-2", verdict("PASS", "MOB-412-weight-log", &diff), &diff);
     assert_eq!(code(&other), "VERDICT_INVALID");
+    let again = write(
+        "again/run-1",
+        verdict("PASS", "MOB-412-weight-log", &diff),
+        &diff,
+    );
+    assert_eq!(code(&again), "VERDICT_INVALID");
+    let elsewhere_root = fixture.root.join("scratch");
+    let elsewhere = elsewhere_root.join("run-1");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("candidate.diff"), &diff).unwrap();
+    std::fs::write(
+        elsewhere.join("verdict.json"),
+        verdict("PASS", "MOB-412-weight-log", &diff).to_string(),
+    )
+    .unwrap();
+    assert_eq!(code(&elsewhere.join("verdict.json")), "VERDICT_INVALID");
     let nested = write(
         "run-1/verify",
         verdict("PASS", "MOB-412-weight-log", &diff),
@@ -786,15 +834,7 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
     let link = evidence.join("linked/run-1");
     std::fs::create_dir_all(&link).unwrap();
     std::os::unix::fs::symlink(&other, link.join("verdict.json")).unwrap();
-    assert!(
-        prepare_approval(
-            &fixture.home,
-            &fixture.task_file,
-            "run-1",
-            Some(&link.join("verdict.json"))
-        )
-        .is_err()
-    );
+    assert!(code(&link.join("verdict.json")).starts_with("VERDICT_"));
     let foreign = write("t/run-1", verdict("PASS", "another-task", &diff), &diff);
     assert_eq!(code(&foreign), "VERDICT_INVALID");
     // A diff that is not the one the verdict names.
@@ -804,6 +844,30 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
         b"other",
     );
     assert_eq!(code(&swapped), "VERDICT_INVALID");
+    // The same bytes with an execute bit the diff did not set (the reviewer's probe).
+    let greeting = fixture.repo.join("app/Greeting.php");
+    std::fs::set_permissions(&greeting, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let refusal = prepare_approval(
+        &fixture.home,
+        &fixture.task_file,
+        "run-1",
+        Some(at(&evidence, &own)),
+    )
+    .map(|_| ())
+    .unwrap_err();
+    assert_eq!(
+        refusal.code, "APPROVAL_DIGEST_MISMATCH",
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal
+            .message
+            .contains("app/Greeting.php (mode 100755, the diff makes 100644)"),
+        "{}",
+        refusal.message
+    );
+    std::fs::set_permissions(&greeting, std::fs::Permissions::from_mode(0o644)).unwrap();
     // The work tree holds more than the run verified.
     std::fs::write(
         fixture.repo.join("app/Greeting.php"),
@@ -811,6 +875,52 @@ fn a_verdict_must_be_the_runs_own_pass_of_this_task_and_diff() {
     )
     .unwrap();
     assert_eq!(code(&own), "APPROVAL_DIGEST_MISMATCH");
+}
+
+/// A diff that sets the execute bit is approved with that bit, and only with it.
+#[test]
+fn an_approval_binds_the_mode_the_diff_sets() {
+    let fixture = fixture("verdict-mode");
+    let revision = commit_all_first(&fixture.repo);
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&fixture.task_file).unwrap()).unwrap();
+    task["revision"] = json!(revision);
+    std::fs::write(&fixture.task_file, task.to_string()).unwrap();
+    fixture.lock();
+    let greeting = fixture.repo.join("app/Greeting.php");
+    std::fs::set_permissions(&greeting, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let diff = git_raw(&fixture.repo, &["diff", &revision]);
+    assert!(String::from_utf8_lossy(&diff).contains("new mode 100755"));
+    let evidence = fixture.root.join("evidence");
+    let dir = evidence.join("run-1");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("candidate.diff"), &diff).unwrap();
+    std::fs::write(
+        dir.join("verdict.json"),
+        json!({"task": "MOB-412-weight-log", "outcome": "PASS",
+            "diff_sha256": sha256_hex(&diff), "source_revision": revision})
+        .to_string(),
+    )
+    .unwrap();
+    let file = dir.join("verdict.json");
+    let at = VerdictAt {
+        evidence: &evidence,
+        file: &file,
+    };
+    let prepared = prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(at)).unwrap();
+    assert_eq!(
+        prepared.bodies[0]["file_modes"]["app/Greeting.php"],
+        "100755"
+    );
+    std::fs::set_permissions(&greeting, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let refusal = prepare_approval(&fixture.home, &fixture.task_file, "run-1", Some(at))
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(
+        refusal.code, "APPROVAL_DIGEST_MISMATCH",
+        "{}",
+        refusal.message
+    );
 }
 
 #[test]

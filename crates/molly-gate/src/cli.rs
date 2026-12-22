@@ -3,7 +3,7 @@
 //! ```text
 //! molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>]
 //!                      [--timeout-s <n>] -- <command that runs the test, with {junit}>
-//! molly-gate approve --task <task.json> --run-id <id> (--verdict <verdict.json> | --without-pass) [--by <name>]
+//! molly-gate approve --task <task.json> --run-id <id> (--verdict <verdict.json> --evidence <dir> | --without-pass) [--by <name>]
 //! molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened
 //!                   [--note <text>] [--by <name>]
 //! molly-gate pin-tier --task <task.json> --tier local|haiku|sonnet|opus [--reason <text>] [--by <name>]
@@ -35,8 +35,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::commands::{
-    CommandError, LandingError, LockRequest, Prepared, land, lock_output, prepare_approval,
-    prepare_choice, prepare_landing_in, prepare_lock, prepare_project_decision, record,
+    CommandError, LandingError, LockRequest, Prepared, VerdictAt, land, lock_output,
+    prepare_approval, prepare_choice, prepare_landing_in, prepare_lock, prepare_project_decision,
+    record,
 };
 use crate::gate::{
     EXIT_GATE_REFUSED, TaskFacts, check_approval_in, check_before_run_in, check_handoff_in,
@@ -75,7 +76,7 @@ fn failed(error: &CommandError) -> Outcome {
 }
 
 const HELP: &str = "molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>] [--timeout-s <n>] -- <command with {junit}>
-molly-gate approve --task <task.json> --run-id <id> (--verdict <evidence>/<id>/verdict.json | --without-pass) [--by <name>]
+molly-gate approve --task <task.json> --run-id <id> (--verdict <evidence>/<id>/verdict.json --evidence <evidence> | --without-pass) [--by <name>]
 molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened [--note <text>] [--by <name>]
 molly-gate pin-tier --task <task.json> --tier local|haiku|sonnet|opus [--reason <text>] [--by <name>]
 molly-gate confirm-mapping --task <task.json> [--by <name>]
@@ -257,8 +258,15 @@ fn lock_test(args: &Args) -> Result<Outcome, Outcome> {
 }
 
 fn approve(args: &Args) -> Result<Outcome, Outcome> {
-    args.only(&["--task", "--run-id", "--verdict", "--without-pass", "--by"])
-        .map_err(bad)?;
+    args.only(&[
+        "--task",
+        "--run-id",
+        "--verdict",
+        "--evidence",
+        "--without-pass",
+        "--by",
+    ])
+    .map_err(bad)?;
     let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
     let run_id = args.required("--run-id").map_err(bad)?;
     // An approval is bound to the run's PASS, or says out loud that it is not.
@@ -271,12 +279,22 @@ fn approve(args: &Args) -> Result<Outcome, Outcome> {
         (true, true) => return Err(usage("Give --verdict or --without-pass, not both.")),
         _ => {}
     }
+    if args.one("--verdict").is_some() != args.one("--evidence").is_some() {
+        return Err(usage(
+            "Give --evidence <dir> with --verdict: the evidence root the run wrote to, so the gate knows the verdict is the run's own.",
+        ));
+    }
     let home = user_home()?;
     let prepared = prepare_approval(
         &home,
         &task_file,
         run_id,
-        args.one("--verdict").map(Path::new),
+        args.one("--verdict")
+            .zip(args.one("--evidence"))
+            .map(|(file, evidence)| VerdictAt {
+                evidence: Path::new(evidence),
+                file: Path::new(file),
+            }),
     )
     .map_err(|failure| failed(&failure))?;
     let records = confirm_and_record(&home, args.one("--by"), prepared)?;

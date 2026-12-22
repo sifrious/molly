@@ -465,7 +465,16 @@ fn regular_file(path: &Path) -> Result<Vec<u8>, String> {
 /// (`<evidence>/<run_id>/verdict.json`, as `molly-core run` writes it), no symbolic link, with
 /// `outcome` `PASS`, the `task` it verified, and the `diff_sha256` of the `candidate.diff` that
 /// sits beside it.
-fn read_verdict(path: &Path, run_id: &str) -> Result<RunVerdict, CommandError> {
+/// A run's verdict as a person names it: the evidence root the run wrote to (`molly-core run
+/// --evidence`) and the `verdict.json` in it.
+#[derive(Clone, Copy, Debug)]
+pub struct VerdictAt<'a> {
+    pub evidence: &'a Path,
+    pub file: &'a Path,
+}
+
+fn read_verdict(at: VerdictAt<'_>, run_id: &str) -> Result<RunVerdict, CommandError> {
+    let path = at.file;
     let unreadable = |failure: String| {
         error(
             "VERDICT_UNREADABLE",
@@ -476,12 +485,19 @@ fn read_verdict(path: &Path, run_id: &str) -> Result<RunVerdict, CommandError> {
     let bytes = regular_file(path).map_err(unreadable)?;
     let real = std::fs::canonicalize(path).map_err(|failure| unreadable(failure.to_string()))?;
     let folder = real.parent().unwrap_or(Path::new("/"));
-    if real.file_name().is_none_or(|name| name != "verdict.json")
-        || folder.file_name().is_none_or(|name| name != run_id)
-    {
+    let root = std::fs::canonicalize(at.evidence).map_err(|failure| {
+        error(
+            "VERDICT_UNREADABLE",
+            format!("the evidence root {}: {failure}", at.evidence.display()),
+        )
+    })?;
+    // The real path, links resolved, must be the run's own folder directly in the evidence
+    // root: a folder named after the run anywhere else, or a link to one, is not the run's.
+    if real != root.join(run_id).join("verdict.json") {
         return Err(invalid(format!(
-            "{} is not <evidence>/{run_id}/verdict.json. Give the verdict.json that run wrote.",
-            path.display()
+            "{} is not <evidence>/{run_id}/verdict.json in the evidence root {}. Give the verdict.json that run wrote.",
+            path.display(),
+            root.display()
         )));
     }
     let document: Value = serde_json::from_slice(&bytes)
@@ -564,7 +580,7 @@ fn candidate_files(
     task: &TaskFacts,
     verdict: &RunVerdict,
     run_id: &str,
-) -> Result<BTreeMap<String, Option<String>>, CommandError> {
+) -> Result<BTreeMap<String, Option<(String, String)>>, CommandError> {
     let revision = verdict.source_revision.as_deref().ok_or_else(|| {
         error(
             "APPROVAL_BASE_UNKNOWN",
@@ -599,8 +615,8 @@ fn candidate_files(
         .authorized_files
         .iter()
         .map(|path| {
-            worktree::blob_at(&task.repo, revision, path)
-                .map(|bytes| (path.clone(), bytes))
+            worktree::entry_at(&task.repo, revision, path)
+                .map(|entry| (path.clone(), entry))
                 .map_err(|failure| error("APPROVAL_BASE_UNKNOWN", failure))
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
@@ -608,7 +624,7 @@ fn candidate_files(
         .map_err(|failure| error("APPROVAL_DIGEST_MISMATCH", failure))?;
     Ok(after
         .into_iter()
-        .map(|(path, bytes)| (path, bytes.map(|bytes| sha256_hex(&bytes))))
+        .map(|(path, entry)| (path, entry.map(|(mode, bytes)| (mode, sha256_hex(&bytes)))))
         .collect())
 }
 
@@ -630,7 +646,7 @@ pub fn prepare_approval(
     home: &GateHome,
     task_file: &Path,
     run_id: &str,
-    verdict: Option<&Path>,
+    verdict: Option<VerdictAt<'_>>,
 ) -> Result<Prepared, CommandError> {
     let task = TaskFacts::read(task_file).map_err(|text| error("TASK_INVALID", text))?;
     if run_id.trim().is_empty() || run_id.len() > 200 {
@@ -638,7 +654,7 @@ pub fn prepare_approval(
     }
     check_before_run_in(home, &task, task_file)?;
     let verdict = match verdict {
-        Some(path) => Some(read_verdict(path, run_id)?),
+        Some(at) => Some(read_verdict(at, run_id)?),
         None => None,
     };
     if let Some(verdict) = &verdict
@@ -657,21 +673,36 @@ pub fn prepare_approval(
         .map_err(|failure| error("FILE_UNREADABLE", failure.to_string()))?;
     if let Some(verdict) = &verdict {
         let made = candidate_files(&task, verdict, run_id)?;
-        let differ: Vec<&String> = made
+        // Bytes and mode both: an execute bit the diff did not set is not what the run verified.
+        let differ: Vec<String> = made
             .iter()
-            .filter(|(path, hash)| hashes.get(*path) != Some(*hash))
-            .map(|(path, _)| path)
+            .filter_map(|(path, expected)| {
+                let hash = hashes.get(path).cloned().flatten();
+                let mode = std::fs::symlink_metadata(task.repo.join(path))
+                    .ok()
+                    .map(|meta| worktree::git_mode(&meta).to_owned());
+                let found = hash.zip(mode).map(|(hash, mode)| (mode, hash));
+                match (expected, found) {
+                    (Some((mode, hash)), Some((found_mode, found_hash))) => {
+                        if *hash != found_hash {
+                            Some(path.clone())
+                        } else if *mode != found_mode {
+                            Some(format!("{path} (mode {found_mode}, the diff makes {mode})"))
+                        } else {
+                            None
+                        }
+                    }
+                    (None, None) => None,
+                    _ => Some(path.clone()),
+                }
+            })
             .collect();
         if !differ.is_empty() {
             return Err(error(
                 "APPROVAL_DIGEST_MISMATCH",
                 format!(
                     "The work tree is not what run {run_id} verified: {} differ from its candidate.diff applied to {}. Apply that diff to a clean checkout of the revision, then approve.",
-                    differ
-                        .iter()
-                        .map(|path| path.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", "),
+                    differ.join(", "),
                     verdict.source_revision.as_deref().unwrap_or_default()
                 ),
             ));

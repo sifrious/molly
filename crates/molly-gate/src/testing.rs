@@ -114,8 +114,9 @@ impl TestGate {
             .ok_or_else(|| "nothing was recorded".to_owned())
     }
 
-    /// Record Mary's approval of `run_id`, bound to the run's `verdict.json` when one is given
-    /// (as `molly-gate approve --verdict`), and give its decision id.
+    /// Record Mary's approval of `run_id`, bound to the run's `<evidence>/<run_id>/verdict.json`
+    /// when an evidence root is given (as `molly-gate approve --verdict --evidence`), and give
+    /// its decision id.
     ///
     /// # Errors
     ///
@@ -124,8 +125,12 @@ impl TestGate {
         &self,
         task_file: &Path,
         run_id: &str,
-        verdict: Option<&Path>,
+        evidence: Option<&Path>,
     ) -> Result<String, String> {
+        let file = evidence.map(|evidence| evidence.join(run_id).join("verdict.json"));
+        let verdict = evidence
+            .zip(file.as_deref())
+            .map(|(evidence, file)| crate::commands::VerdictAt { evidence, file });
         let prepared = crate::commands::prepare_approval(&self.home, task_file, run_id, verdict)
             .map_err(|error| error.to_string())?;
         let records = record(&self.home, &Person::for_tests("Mary"), prepared)

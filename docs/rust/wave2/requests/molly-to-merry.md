@@ -62,7 +62,7 @@ Molly still refuses a route to tier zero with `tier_zero_not_wired`. No contract
 
 ## Gate records and commands changed in the cold review
 
-* `molly-gate approve` needs `--verdict <evidence>/<run_id>/verdict.json` (the run's own PASS, with `candidate.diff` beside it) or `--without-pass`. Anything in Merry that prints the approve command for a person must print one of the two.
+* `molly-gate approve` needs `--verdict <evidence>/<run_id>/verdict.json --evidence <evidence>` (the run's own PASS, with `candidate.diff` beside it, in the evidence root Merry passed to `molly-core run --evidence`) or `--without-pass`. Anything in Merry that prints the approve command for a person must print one of the two. The work tree's authorized files must match the diff in bytes and in mode.
 * `molly-gate approve-and-land` refuses an approval recorded with `--without-pass` unless the person also types `--without-pass`.
 * A hand-off's `pinned_tier` must name a `tier_pin` record made with `molly-gate pin-tier --task <task.json> --tier <tier>` for this task; a `choice` record no longer pins.
 * A hand-off with `mapping.confirmed_by: "person"` needs a `mapping_confirmation` record (`molly-gate confirm-mapping --task <task.json>`) by that person for these native files.
