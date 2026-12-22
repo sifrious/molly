@@ -334,6 +334,15 @@ impl FakeLinear {
 /// Tests that need an expired lease call [`Run::expire_lease`] instead of waiting.
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 
+/// Stderr without the line a run without a hand-off starts it with (`molly-core run: no gate
+/// ran.`).
+pub fn after_notice(stderr: &str) -> String {
+    match stderr.split_once('\n') {
+        Some((first, rest)) if first.starts_with("molly-core run: no gate ran.") => rest.to_owned(),
+        _ => stderr.to_owned(),
+    }
+}
+
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
 }
@@ -425,7 +434,7 @@ impl Run {
     pub fn once(&self) -> (i32, Value) {
         let output = self.command().output().expect("molly-core runs");
         let document = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
-            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": String::from_utf8_lossy(&output.stderr)})
+            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": after_notice(&String::from_utf8_lossy(&output.stderr))})
         });
         (output.status.code().unwrap_or(-1), document)
     }

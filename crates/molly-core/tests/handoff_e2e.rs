@@ -610,11 +610,14 @@ fn replies_that_are_not_replies_are_invalid_output_and_never_pass() {
 fn a_task_another_run_holds_is_exit_4() {
     let run = Handoff::new("lease", WORKFLOW);
     run.patch(Ok(fixed()));
-    // The task key as the task file writes it: id, repo, revision (none).
+    // The task key: id, the repository's real path, revision (none).
+    let repo = std::fs::canonicalize(run.root.join("repo")).expect("repo");
     let dir = run
         .root
         .join("state/.task-leases")
-        .join(molly_verify::sha256_hex(b"greeting\0repo\0"));
+        .join(molly_verify::sha256_hex(
+            format!("greeting\0{}\0", repo.display()).as_bytes(),
+        ));
     std::fs::create_dir_all(&dir).expect("dir");
     let (held, _) = molly_run::durable::Lease::acquire(&dir, "another-run", 60_000).expect("lease");
     let (document, code) = run.run("e2e-lease");
