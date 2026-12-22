@@ -13,13 +13,12 @@
 
 ```rust
 if let Some(handoff) = optional("--handoff") {
-    let home = molly_gate::log::GateHome::for_this_user()
-        .map_err(|error| Failure::Read(error.to_string()))?;
     let document: serde_json::Value = std::fs::read(handoff)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .ok_or_else(|| Failure::Read(format!("{handoff}: not a readable hand-off")))?;
-    match molly_gate::gate::check_handoff(&home, &document, &options.task) {
+    // check_handoff reads the task file itself and refuses a hand-off whose `task` differs.
+    match molly_gate::gate::check_handoff(&document, &options.task) {
         // Keep pass.to_json() for the run's evidence (gate.json): the log head it read lets a
         // later `molly-gate audit` show whether the log was rewritten after the run.
         Ok(_pass) => {}
@@ -32,7 +31,7 @@ if let Some(handoff) = optional("--handoff") {
 
 ## Rules for the change
 
-- Always use `GateHome::for_this_user()`. Never read the gate folder from an argument or an environment variable: an agent that can start `molly-core` could point it at a log it wrote.
+- The checks take no gate home: each resolves `~/.molly/gate` from the user database itself, and `GateHome::at` is private to `molly-gate`. Do not add a way to pass one: an agent that can start `molly-core` could point it at a log it wrote.
 - No flag or variable may skip the check once `--handoff` is given.
-- Without `--handoff`, a run behaves as today. Merry's dispatch (M2) passes `--handoff` for every parity run, so every run that can lead to a landed change is gated. If the coordinator prefers to gate every run, call `molly_gate::gate::check_before_run(&home, &TaskFacts::read(&options.task)?, &options.task)` when `--handoff` is absent; the `molly-core` tests that run fixture tasks would then need locks written by a person, so that choice needs its own decision.
+- Without `--handoff`, a run behaves as today. Merry's dispatch (M2) passes `--handoff` for every parity run, so every run that can lead to a landed change is gated. If the coordinator prefers to gate every run, call `molly_gate::gate::check_before_run(&TaskFacts::read(&options.task)?, &options.task)` when `--handoff` is absent; the `molly-core` tests that run fixture tasks would then need locks written by a person, so that choice needs its own decision.
 - Landing (`approve-and-land`, stage 14) calls `molly_gate::gate::check_approval` with the run id; that belongs to whoever lands the change, not to `run`.

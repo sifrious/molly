@@ -37,9 +37,9 @@ pub const GENESIS: &str = "00000000000000000000000000000000000000000000000000000
 pub const KINDS: &[&str] = &["test_lock", "approval", "choice", "project_decision"];
 
 #[cfg(target_os = "macos")]
-const O_NOFOLLOW: i32 = 0x0100;
+pub(crate) const O_NOFOLLOW: i32 = 0x0100;
 #[cfg(not(target_os = "macos"))]
-const O_NOFOLLOW: i32 = 0o400_000;
+pub(crate) const O_NOFOLLOW: i32 = 0o400_000;
 
 /// Where the gate keeps its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +48,10 @@ pub struct GateHome {
 }
 
 impl GateHome {
-    /// An explicit directory. Tests use it; so may a caller that already resolved one.
-    pub fn at(dir: impl Into<PathBuf>) -> Self {
+    /// An explicit directory, for tests and the read-only `audit` and `show`. Crate-private:
+    /// another crate gets only [`GateHome::for_this_user`], and the public checks in
+    /// [`crate::gate`] resolve the home themselves.
+    pub(crate) fn at(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
     }
 
@@ -82,6 +84,11 @@ impl GateHome {
     /// Where a lock's JUnit report is kept, named by its SHA-256.
     pub fn junit_path(&self, sha256: &str) -> PathBuf {
         self.dir.join("junit").join(format!("{sha256}.xml"))
+    }
+
+    /// Where an approval's work-tree snapshot is kept, named by its sha256.
+    pub fn snapshot_path(&self, sha256: &str) -> PathBuf {
+        self.dir.join("snapshots").join(format!("{sha256}.json"))
     }
 }
 
@@ -251,6 +258,36 @@ fn open_checked(path: &Path, meta: &std::fs::Metadata) -> Result<File, LogError>
     Ok(file)
 }
 
+/// Whether `~/.molly/gate/settings.json` relaxes the person check: `{"person_check":
+/// "relaxed"}`. A missing file or folder means strict. The file is checked like the log; any
+/// other content refuses, so a typo never relaxes anything by accident.
+pub(crate) fn person_check_relaxed(home: &GateHome) -> Result<bool, LogError> {
+    let path = home.dir().join("settings.json");
+    let Some(owner) = check_dir(home)? else {
+        return Ok(false);
+    };
+    if std::fs::symlink_metadata(&path).is_err() {
+        return Ok(false);
+    }
+    let meta = check_file(&path, owner)?;
+    let mut text = String::new();
+    open_checked(&path, &meta)?
+        .read_to_string(&mut text)
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    let settings: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|error| LogError::Io(format!("settings.json is not JSON ({error}).")))?;
+    match settings
+        .get("person_check")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("relaxed") => Ok(true),
+        Some("strict") | None => Ok(false),
+        Some(other) => Err(LogError::Io(format!(
+            "settings.json: person_check is {other:?}; use \"strict\" or \"relaxed\"."
+        ))),
+    }
+}
+
 /// Check the gate folder: a real directory only its owner can enter.
 fn check_dir(home: &GateHome) -> Result<Option<u32>, LogError> {
     match std::fs::symlink_metadata(home.dir()) {
@@ -389,6 +426,68 @@ fn parse_line(raw: &str, seq: u64, prev: &str) -> Result<Record, LogError> {
         body,
         sha256: sha256_hex(raw.as_bytes()),
     })
+}
+
+/// Keep a work-tree snapshot before the approval that names it is appended. The file is
+/// created `0600` in a `0700` folder and never overwritten; one that exists must hold the same
+/// bytes.
+pub(crate) fn keep_snapshot(home: &GateHome, sha256: &str, bytes: &[u8]) -> Result<(), LogError> {
+    use std::io::Write;
+    use std::os::unix::fs::DirBuilderExt;
+    ensure_dir(home)?;
+    let path = home.snapshot_path(sha256);
+    let folder = path.parent().unwrap_or(home.dir());
+    if std::fs::symlink_metadata(folder).is_err() {
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(folder)
+            .map_err(|error| LogError::Io(error.to_string()))?;
+    }
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(O_NOFOLLOW)
+        .open(&path)
+    {
+        Ok(mut file) => file
+            .write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|error| LogError::Io(error.to_string())),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if read_snapshot(home, sha256).is_ok() {
+                Ok(())
+            } else {
+                Err(tampered(format!(
+                    "{} exists with other bytes.",
+                    path.display()
+                )))
+            }
+        }
+        Err(error) => Err(LogError::Io(error.to_string())),
+    }
+}
+
+/// Read an approval's snapshot side file, checked like the log, and refuse it unless its
+/// sha256 is the one the approval recorded.
+pub fn read_snapshot(home: &GateHome, sha256: &str) -> Result<Value, LogError> {
+    let Some(owner) = check_dir(home)? else {
+        return Err(tampered("The gate folder is missing."));
+    };
+    let path = home.snapshot_path(sha256);
+    let meta = check_file(&path, owner)?;
+    let mut bytes = Vec::new();
+    open_checked(&path, &meta)?
+        .read_to_end(&mut bytes)
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    if crate::digest::sha256_hex(&bytes) != sha256 {
+        return Err(tampered(format!(
+            "{} does not hash to its name.",
+            path.display()
+        )));
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|error| tampered(format!("{} is not JSON ({error}).", path.display())))
 }
 
 /// Create the gate folder `0700`, refusing a symbolic link in its place.

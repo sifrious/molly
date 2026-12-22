@@ -10,7 +10,7 @@
 //!                             [--by <name>]
 //! molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
 //! molly-gate audit [--gate-home <dir>] [--witness]
-//! molly-gate show [--gate-home <dir>]
+//! molly-gate show [--gate-home <dir>] [--id <decision_id>]
 //! ```
 //!
 //! Exit codes: 0 done; 1 the command refused or failed (JSON `{status: "error", code,
@@ -30,7 +30,9 @@ use crate::commands::{
     CommandError, LockRequest, Prepared, lock_output, prepare_approval, prepare_choice,
     prepare_lock, prepare_project_decision, record,
 };
-use crate::gate::{EXIT_GATE_REFUSED, TaskFacts, check_approval, check_before_run, check_handoff};
+use crate::gate::{
+    EXIT_GATE_REFUSED, TaskFacts, check_approval_in, check_before_run_in, check_handoff_in,
+};
 use crate::log::{GateHome, Record, read};
 use crate::person::Person;
 use crate::time::{date, now_ms};
@@ -70,7 +72,7 @@ molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_a
 molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>] [--by <name>]
 molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
 molly-gate audit [--gate-home <dir>] [--witness]
-molly-gate show [--gate-home <dir>]
+molly-gate show [--gate-home <dir>] [--id <decision_id>]
 ";
 
 /// Options before `--`, and the words after it.
@@ -167,7 +169,9 @@ fn confirm_and_record(
     by: Option<&str>,
     prepared: Prepared,
 ) -> Result<Vec<Record>, Outcome> {
-    let person = Person::confirm(by, &prepared.summary).map_err(|refused| Outcome {
+    let relaxed = crate::log::person_check_relaxed(home)
+        .map_err(|failure| failed(&CommandError::from(failure)))?;
+    let person = Person::confirm(by, &prepared.summary, relaxed).map_err(|refused| Outcome {
         code: EXIT_NOT_A_PERSON,
         stdout: Some(
             json!({"status": "refused", "code": refused.code, "message": refused.message}),
@@ -336,15 +340,15 @@ fn check(args: &Args) -> Result<Outcome, Outcome> {
     })?;
     let result = if args.flag("--approval") {
         let run_id = args.required("--run-id").map_err(bad)?;
-        check_approval(&home, &task, &task_file, run_id)
+        check_approval_in(&home, &task, &task_file, run_id)
     } else if let Some(handoff) = args.one("--handoff") {
         let document: Value = std::fs::read(handoff)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .ok_or_else(|| usage("--handoff is not a readable JSON file."))?;
-        check_handoff(&home, &document, &task_file)
+        check_handoff_in(&home, &document, &task_file)
     } else {
-        check_before_run(&home, &task, &task_file)
+        check_before_run_in(&home, &task, &task_file)
     };
     Ok(match result {
         Ok(pass) => Outcome {
@@ -387,6 +391,32 @@ fn audit(args: &Args) -> Result<Outcome, Outcome> {
         "head": log.head.as_ref().map(|(seq, sha)| json!({"seq": seq, "sha256": sha})),
     });
     let mut code = 0;
+    // A person command always records an ancestry and a terminal code. A record without them
+    // was not written by molly-gate as released.
+    let flags: Vec<Value> = log
+        .records
+        .iter()
+        .filter(|record| {
+            record.by["ancestry"].as_array().is_none_or(Vec::is_empty)
+                || !matches!(
+                    record.by["confirmation"].as_str(),
+                    Some("tty_code" | "tty_code_relaxed")
+                )
+        })
+        .map(|record| json!({"decision_id": record.id, "finding": "not_attested"}))
+        .collect();
+    if !flags.is_empty() {
+        code = EXIT_TAMPERED;
+        document["status"] = json!("flagged");
+    }
+    document["flags"] = json!(flags);
+    let relaxed: Vec<&str> = log
+        .records
+        .iter()
+        .filter(|record| record.by["confirmation"] == json!("tty_code_relaxed"))
+        .map(|record| record.id.as_str())
+        .collect();
+    document["relaxed_person_check"] = json!(relaxed);
     if args.flag("--witness") {
         let findings = crate::witness::check(&log);
         if !findings.is_empty() {
@@ -403,19 +433,46 @@ fn audit(args: &Args) -> Result<Outcome, Outcome> {
 }
 
 fn show(args: &Args) -> Result<Outcome, Outcome> {
-    args.only(&["--gate-home"]).map_err(bad)?;
+    args.only(&["--gate-home", "--id"]).map_err(bad)?;
     let home = read_only_home(args)?;
     let log = read(&home).map_err(|failure| Outcome {
         code: EXIT_TAMPERED,
         stdout: Some(json!({"status": "tampered", "message": failure.to_string()})),
         stderr: format!("{failure}\n"),
     })?;
+    // One verified record, for a reader (Merry) that should not parse the log itself.
+    if let Some(id) = args.one("--id") {
+        let Some(record) = log.find(id) else {
+            return Ok(Outcome {
+                code: 1,
+                stdout: Some(json!({"status": "not_found", "decision_id": id})),
+                stderr: format!("No decision {id} in the verified log.\n"),
+            });
+        };
+        let mut document = json!({
+            "status": "ok",
+            "decision": {
+                "id": record.id, "seq": record.seq, "kind": record.kind, "at": record.at,
+                "by": record.by, "body": record.body, "sha256": record.sha256,
+                "relaxed_person_check": record.by["confirmation"] == json!("tty_code_relaxed"),
+            },
+        });
+        if record.kind == "test_lock" {
+            document["test_lock"] = crate::commands::lock_output(record);
+        }
+        return Ok(Outcome {
+            code: 0,
+            stdout: Some(document),
+            stderr: String::new(),
+        });
+    }
     Ok(Outcome {
         code: 0,
         stdout: Some(json!({
             "decisions": log.records.iter().map(|record| json!({
                 "id": record.id, "kind": record.kind, "at": record.at,
-                "by": record.by["name"], "body": record.body,
+                "by": record.by["name"], "confirmation": record.by["confirmation"],
+                "body": record.body,
             })).collect::<Vec<_>>(),
             "choices": crate::choice::latest(&log).into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
         })),

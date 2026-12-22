@@ -153,6 +153,21 @@ pub fn task_files(
     Ok((hashes, digest))
 }
 
+/// Files outside the test that decide how it runs: Pest's bootstrap and PHPUnit's
+/// configuration. A lock records them so a run cannot change how the locked test behaves
+/// without touching the test itself.
+pub const TEST_BOOTSTRAP: &[&str] = &["tests/Pest.php", "phpunit.xml", "phpunit.xml.dist"];
+
+/// The sha256 of each [`TEST_BOOTSTRAP`] file, `null` for a file that does not exist.
+pub fn bootstrap_hashes(repo: &Path) -> Result<serde_json::Value, FileError> {
+    let mut hashes = serde_json::Map::new();
+    for path in TEST_BOOTSTRAP {
+        let hash = file_sha256(repo, path)?;
+        hashes.insert((*path).to_owned(), serde_json::json!(hash));
+    }
+    Ok(serde_json::Value::Object(hashes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

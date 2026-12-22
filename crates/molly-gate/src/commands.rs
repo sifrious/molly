@@ -13,12 +13,13 @@ use molly_redaction::Redactor;
 use serde_json::{Value, json};
 
 use crate::choice::{CHOICES, redacted_note};
-use crate::digest::{check_repo_path, file_sha256, sha256_hex, task_files};
-use crate::gate::{Refusal, TaskFacts, approval_scope, check_before_run};
-use crate::junit::verification;
+use crate::digest::{bootstrap_hashes, check_repo_path, file_sha256, sha256_hex, task_files};
+use crate::gate::{Refusal, TaskFacts, approval_scope, check_before_run_in};
+use crate::junit::{scope, verification};
 use crate::log::{GateHome, LogError, Record, append, read, witness};
 use crate::person::Person;
 use crate::red::{ALREADY_PASSING, MISSING_BEHAVIOR, WorkspaceProbe, classify};
+use crate::worktree;
 
 /// Why a person command stopped before anything was recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +69,7 @@ pub struct Prepared {
     pub bodies: Vec<Value>,
     pub summary: String,
     junit: Option<(String, Vec<u8>)>,
+    snapshot: Option<(String, Vec<u8>)>,
     project_file: Option<(PathBuf, String, String)>,
 }
 
@@ -78,6 +80,10 @@ pub(crate) fn record(
     prepared: Prepared,
 ) -> Result<Vec<Record>, CommandError> {
     let mut records = Vec::new();
+    // The snapshot goes first: an approval is never on record without the snapshot it names.
+    if let Some((sha, bytes)) = &prepared.snapshot {
+        crate::log::keep_snapshot(home, sha, bytes)?;
+    }
     if let Some((workspace, file, markdown)) = &prepared.project_file {
         crate::project::write(workspace, file, markdown)
             .map_err(|failure| error("DECISION_UNWRITABLE", failure.0))?;
@@ -122,7 +128,14 @@ pub struct LockRequest {
     pub timeout: Duration,
 }
 
-/// Run the command in `dir` with a deadline, returning exit success and the output.
+/// The only environment variables the RED run inherits. Anything else, an agent's markers and
+/// keys included, is cleared, so the run is the same command whoever starts it.
+pub const RED_RUN_ENVIRONMENT: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "SHELL",
+];
+
+/// Run the command in `dir` with a deadline and a cleared environment (only
+/// [`RED_RUN_ENVIRONMENT`]), returning exit success and the output.
 fn run_with_deadline(
     command: &[String],
     dir: &Path,
@@ -130,6 +143,12 @@ fn run_with_deadline(
 ) -> Result<(bool, String), CommandError> {
     let mut child = Command::new(&command[0])
         .args(&command[1..])
+        .env_clear()
+        .envs(
+            RED_RUN_ENVIRONMENT
+                .iter()
+                .filter_map(|name| std::env::var_os(name).map(|value| (*name, value))),
+        )
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -181,20 +200,42 @@ fn run_with_deadline(
     }
 }
 
-/// A fresh private folder for the JUnit report.
-fn scratch() -> Result<PathBuf, CommandError> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("molly-gate-{}-{nanos}", std::process::id()));
-    std::fs::create_dir(&dir)
-        .and_then(|()| {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
-        })
-        .map_err(|failure| error("RED_BASELINE_MISSING", failure.to_string()))?;
-    Ok(dir)
+/// A fresh private folder for the JUnit report: a name from 16 random bytes, created 0700 by
+/// this process and never reused. A folder that already exists is never taken over.
+pub(crate) fn scratch() -> Result<PathBuf, CommandError> {
+    use std::os::unix::fs::DirBuilderExt;
+    let failed = |failure: String| error("RED_BASELINE_MISSING", failure);
+    for _ in 0..8 {
+        let mut bytes = [0u8; 16];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut file| file.read_exact(&mut bytes))
+            .map_err(|failure| failed(format!("Molly could not read /dev/urandom ({failure}).")))?;
+        let dir = std::env::temp_dir().join(format!("molly-gate-{}", &sha256_hex(&bytes)[..32]));
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(failure) if failure.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(failure) => return Err(failed(failure.to_string())),
+        }
+    }
+    Err(failed(
+        "Molly could not create a fresh folder for the report.".to_owned(),
+    ))
+}
+
+/// Read the report only if it is what this run wrote: a regular file with one link, owned by
+/// the owner of the scratch folder, written after the run started.
+fn read_report(dir: &Path, junit: &Path, started: std::time::SystemTime) -> Option<Vec<u8>> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = std::fs::symlink_metadata(dir).ok()?;
+    let meta = std::fs::symlink_metadata(junit).ok()?;
+    let fits = meta.is_file()
+        && meta.nlink() == 1
+        && meta.uid() == folder.uid()
+        && meta.modified().is_ok_and(|written| written >= started);
+    if !fits {
+        return None;
+    }
+    std::fs::read(junit).ok()
 }
 
 /// Lock a test: run it once, refuse unless it fails for missing behavior, and prepare the
@@ -246,6 +287,8 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
             )
         })?;
 
+    let bootstrap = bootstrap_hashes(&task.repo)
+        .map_err(|failure| error("TEST_PATH_INVALID", failure.to_string()))?;
     let dir = scratch()?;
     let junit = dir.join("junit.xml");
     let junit_text = junit.to_string_lossy().into_owned();
@@ -254,25 +297,41 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
         .iter()
         .map(|arg| arg.replace("{junit}", &junit_text))
         .collect();
+    let started = std::time::SystemTime::now() - Duration::from_secs(1);
     let run = run_with_deadline(&command, &task.repo, request.timeout);
-    let report = std::fs::symlink_metadata(&junit)
-        .ok()
-        .filter(|meta| meta.is_file())
-        .and_then(|_| std::fs::read(&junit).ok());
+    let report = read_report(&dir, &junit, started);
     let _ = std::fs::remove_dir_all(&dir);
     let (successful, output) = run?;
 
     let after = file_sha256(&task.repo, test)
         .map_err(|failure| error("TEST_PATH_INVALID", failure.to_string()))?;
-    if after.as_deref() != Some(before.as_str()) {
+    let bootstrap_after = bootstrap_hashes(&task.repo)
+        .map_err(|failure| error("TEST_PATH_INVALID", failure.to_string()))?;
+    if after.as_deref() != Some(before.as_str()) || bootstrap_after != bootstrap {
         return Err(error(
             "RED_BASELINE_INVALID",
             format!(
-                "{test} changed while it ran, so this run is not a baseline of the file you would lock."
+                "{test} or its bootstrap (tests/Pest.php, phpunit.xml) changed while it ran, so this run is not a baseline of the files you would lock."
             ),
         ));
     }
 
+    // Only the locked file's cases count: another file's failure must not stand in for this
+    // file's RED run.
+    if let Some(found) = report
+        .as_deref()
+        .and_then(|bytes| scope(bytes, test, &task.repo))
+    {
+        if found.foreign > 0 {
+            return Err(error(
+                "RED_BASELINE_INVALID",
+                format!(
+                    "The report holds {} test cases from files other than {test}. Run only {test} so its own failure is the baseline.",
+                    found.foreign
+                ),
+            ));
+        }
+    }
     let document = verification(report.as_deref(), successful, &output, test);
     let probe = WorkspaceProbe::new(&task.repo, test);
     let classified = classify(&document, &probe);
@@ -309,6 +368,17 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
             ),
         ));
     }
+    let found = report
+        .as_deref()
+        .and_then(|bytes| scope(bytes, test, &task.repo));
+    if found.is_none_or(|found| found.own_failing == 0) {
+        return Err(error(
+            "RED_BASELINE_INVALID",
+            format!(
+                "No test case of {test} failed in the report, so there is no RED baseline for it."
+            ),
+        ));
+    }
     let mut failing: Vec<String> = Vec::new();
     for test in document["failing_tests"].as_array().into_iter().flatten() {
         if let Some(name) = test["name"].as_str().filter(|name| !name.is_empty()) {
@@ -335,6 +405,7 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
         "task_id": task.id,
         "test_path": test,
         "digest": before,
+        "bootstrap": bootstrap,
         "reason": reason,
         "red_baseline": {
             "classification": MISSING_BEHAVIOR,
@@ -354,8 +425,10 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
         },
     });
     let summary = format!(
-        "Lock {test} for task {} at sha256 {before}.\nThe RED run failed for missing behavior: {} of {tests} tests failed ({}).\nReason: {reason}\nAfter the lock, no run may change this file.",
+        "Lock {test} for task {} at sha256 {before}.\nRepository: {}\nRED command: {}\nThe RED run failed for missing behavior: {} of {tests} tests failed ({}).\nReason: {reason}\nAfter the lock, no run may change this file.",
         task.id,
+        task.repo.display(),
+        request.command.join(" "),
         failing.len(),
         failing.join("; "),
     );
@@ -364,12 +437,68 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
         bodies: vec![body],
         summary,
         junit: Some((junit_sha256, report)),
+        snapshot: None,
         project_file: None,
     })
 }
 
+/// Read a verdict for `run_id` and return its sha256. The file must sit in the run's evidence
+/// folder (a folder named after the run, `<evidence>/<run_id>/...`), must not be a symbolic
+/// link, must name this run when it names one, and must say `PASS`.
+fn verdict_sha256(path: &Path, run_id: &str) -> Result<String, CommandError> {
+    let unreadable = |failure: String| {
+        error(
+            "VERDICT_UNREADABLE",
+            format!("{}: {failure}", path.display()),
+        )
+    };
+    let meta =
+        std::fs::symlink_metadata(path).map_err(|failure| unreadable(failure.to_string()))?;
+    if !meta.is_file() {
+        return Err(unreadable("not a regular file".to_owned()));
+    }
+    let real = std::fs::canonicalize(path).map_err(|failure| unreadable(failure.to_string()))?;
+    let in_run_folder = real
+        .parent()
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .any(|folder| folder.file_name().is_some_and(|name| name == run_id));
+    if !in_run_folder {
+        return Err(error(
+            "VERDICT_INVALID",
+            format!(
+                "{} is not in the evidence folder of run {run_id}. Give the verdict.json that run wrote.",
+                path.display()
+            ),
+        ));
+    }
+    let bytes = std::fs::read(&real).map_err(|failure| unreadable(failure.to_string()))?;
+    let document: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| error("VERDICT_INVALID", "The verdict file is not JSON."))?;
+    if document
+        .get("run_id")
+        .is_some_and(|named| named != &json!(run_id))
+    {
+        return Err(error(
+            "VERDICT_INVALID",
+            format!(
+                "The verdict names run {}, not {run_id}.",
+                document["run_id"]
+            ),
+        ));
+    }
+    if document["verdict"] != json!("PASS") {
+        return Err(error(
+            "APPROVAL_NOT_REQUESTED",
+            "Approve a run only after its verdict is PASS.",
+        ));
+    }
+    Ok(sha256_hex(&bytes))
+}
+
 /// Approve the files of one run as they are now: the locked tests and every authorized file.
-/// A verdict file, when given, must say `PASS`; its digest is recorded.
+/// A verdict file, when given, must be the run's own and say `PASS` ([`verdict_sha256`]); its
+/// digest is recorded.
 pub fn prepare_approval(
     home: &GateHome,
     task_file: &Path,
@@ -380,30 +509,32 @@ pub fn prepare_approval(
     if run_id.trim().is_empty() || run_id.len() > 200 {
         return Err(error("RUN_ID_INVALID", "Name the run to approve."));
     }
-    check_before_run(home, &task, task_file)?;
+    check_before_run_in(home, &task, task_file)?;
     let verdict_digest = match verdict {
-        Some(path) => {
-            let bytes = std::fs::read(path).map_err(|failure| {
-                error(
-                    "VERDICT_UNREADABLE",
-                    format!("{}: {failure}", path.display()),
-                )
-            })?;
-            let document: Value = serde_json::from_slice(&bytes)
-                .map_err(|_| error("VERDICT_INVALID", "The verdict file is not JSON."))?;
-            if document["verdict"] != json!("PASS") {
-                return Err(error(
-                    "APPROVAL_NOT_REQUESTED",
-                    "Approve a run only after its verdict is PASS.",
-                ));
-            }
-            Some(sha256_hex(&bytes))
-        }
+        Some(path) => Some(verdict_sha256(path, run_id)?),
         None => None,
     };
     let (test, paths) = approval_scope(&task);
     let (hashes, digest) = task_files(&task.repo, &test, &paths)
         .map_err(|failure| error("FILE_UNREADABLE", failure.to_string()))?;
+    let tree = worktree::snapshot(&task.repo).map_err(|failure| {
+        error(
+            "WORKTREE_UNREADABLE",
+            format!("Molly approves only a git work tree it can read: {failure}"),
+        )
+    })?;
+    let (tree_sha256, tree_bytes) = worktree::stored(&tree);
+    // The mode each approved file lands with, so a later chmod cannot change what lands.
+    let file_modes: BTreeMap<String, Value> = hashes
+        .iter()
+        .filter(|(_, hash)| hash.is_some())
+        .map(|(path, _)| {
+            let mode = std::fs::symlink_metadata(task.repo.join(path))
+                .map(|meta| worktree::git_mode(&meta))
+                .map_err(|failure| error("FILE_UNREADABLE", format!("{path}: {failure}")))?;
+            Ok((path.clone(), json!(mode)))
+        })
+        .collect::<Result<_, CommandError>>()?;
     let files: BTreeMap<String, Value> = hashes
         .iter()
         .map(|(path, hash)| (path.clone(), json!(hash)))
@@ -413,9 +544,11 @@ pub fn prepare_approval(
         .map(|(path, hash)| format!("  {path}  {}", hash.as_deref().unwrap_or("(missing)")))
         .collect();
     let summary = format!(
-        "Approve run {run_id} of task {} with these files exactly as they are:\n{}\nDigest {digest}.{}\nAny change to these files after this voids the approval.",
+        "Approve run {run_id} of task {} with these files exactly as they are:\n{}\nDigest {digest}.\nHEAD {}. Molly hashed all {} files of the work tree, untracked and ignored ones included.{}\nAny change to any file of the work tree, a new file, a mode change, a git config or index flag change, or a new HEAD after this voids the approval. Approve right before landing.",
         task.id,
         lines.join("\n"),
+        tree["head"].as_str().unwrap_or("(no commit)"),
+        worktree::file_count(&tree),
         if verdict_digest.is_none() {
             "\nNo verdict file was given: you are approving without Molly's PASS."
         } else {
@@ -430,11 +563,15 @@ pub fn prepare_approval(
             "test_path": test,
             "paths": paths,
             "files": files,
+            "file_modes": file_modes,
             "digest": digest,
             "verdict_sha256": verdict_digest,
+            "worktree_sha256": tree_sha256,
+            "worktree_files": worktree::file_count(&tree),
         })],
         summary,
         junit: None,
+        snapshot: Some((tree_sha256, tree_bytes)),
         project_file: None,
     })
 }
@@ -477,6 +614,7 @@ pub fn prepare_choice(
                 .join(", ")
         ),
         junit: None,
+        snapshot: None,
         project_file: None,
     })
 }
@@ -515,6 +653,7 @@ pub fn prepare_project_decision(
         })],
         summary: format!("Write {file} in {}:\n\n{markdown}", workspace.display()),
         junit: None,
+        snapshot: None,
         project_file: Some((workspace, file, markdown)),
     })
 }

@@ -8,6 +8,8 @@
 //! `tests_failed`, `tests_skipped_or_incomplete`, `no_assertions`, `test_process_failed`,
 //! `false_green`; failing tests are capped at 50 with messages cut to 512 bytes.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Default)]
@@ -192,8 +194,7 @@ fn number(element: &Element, name: &str) -> i64 {
     element.attribute(name).trim().parse().unwrap_or(0)
 }
 
-/// `VerifyChanges::identifiesRequiredTest`, for a file test path (not a directory).
-fn identifies(cases: &[&Element], test_path: &str) -> bool {
+fn test_names(test_path: &str) -> Vec<String> {
     let base = test_path.rsplit('/').next().unwrap_or(test_path);
     let base = base
         .strip_suffix(".php")
@@ -203,25 +204,128 @@ fn identifies(cases: &[&Element], test_path: &str) -> bool {
     if base.len() > 4 && base.ends_with("Test") {
         names.push(base[..base.len() - 4].to_owned());
     }
-    cases.iter().any(|node| {
-        let file = node.attribute("file").replace('\\', "/");
-        let path = file.split("::").next().unwrap_or("");
-        let by_path = !path.is_empty()
-            && (path == test_path
-                || path.ends_with(&format!("/{test_path}"))
-                || (!path.contains('/') && names.iter().any(|name| name == path)));
-        let class = if node.attribute("class").is_empty() {
-            node.attribute("classname")
-        } else {
-            node.attribute("class")
-        };
-        let class = class.replace(['.', '\\'], "/");
-        let by_class = !class.is_empty()
-            && names
+    names
+}
+
+fn by_path(node: &Element, test_path: &str, names: &[String]) -> Option<bool> {
+    let file = node.attribute("file").replace('\\', "/");
+    let path = file.split("::").next().unwrap_or("");
+    if path.is_empty() {
+        return None;
+    }
+    Some(
+        path == test_path
+            || path.ends_with(&format!("/{test_path}"))
+            || (!path.contains('/') && names.iter().any(|name| name == path)),
+    )
+}
+
+fn by_class(node: &Element, names: &[String]) -> bool {
+    let class = if node.attribute("class").is_empty() {
+        node.attribute("classname")
+    } else {
+        node.attribute("class")
+    };
+    let class = class.replace(['.', '\\'], "/");
+    !class.is_empty()
+        && names
+            .iter()
+            .any(|name| class.rsplit('/').next() == Some(name.as_str()))
+}
+
+/// `VerifyChanges::identifiesRequiredTest`, for a file test path (not a directory).
+fn identifies(cases: &[&Element], test_path: &str) -> bool {
+    let names = test_names(test_path);
+    cases
+        .iter()
+        .any(|node| by_path(node, test_path, &names).unwrap_or(false) || by_class(node, &names))
+}
+
+/// The class a PSR-4 test file declares: `tests/Feature/GreetingTest.php` is
+/// `Tests\Feature\GreetingTest`.
+fn expected_class(test_path: &str) -> String {
+    let stem = test_path.strip_suffix(".php").unwrap_or(test_path);
+    let mut parts: Vec<String> = stem.split('/').map(str::to_owned).collect();
+    if let Some(first) = parts.first_mut() {
+        let mut chars = first.chars();
+        if let Some(initial) = chars.next() {
+            *first = initial.to_uppercase().chain(chars).collect();
+        }
+    }
+    parts.join("\\")
+}
+
+/// Whether one test case comes from the locked file, exactly. When any case of the report has
+/// a `file`, a case must have one too, and it must be `<repo>/<test_path>` (or `test_path`
+/// itself when the report writes relative paths). Only a report with no `file` anywhere falls
+/// back to the class, which must be the file's whole PSR-4 class name (Pest's `P\` prefix
+/// allowed), not just its last part.
+fn belongs(case: &Element, test_path: &str, repos: &[PathBuf], files_given: bool) -> bool {
+    let file = case.attribute("file").replace('\\', "/");
+    let path = file.split("::").next().unwrap_or("");
+    if files_given {
+        if path.is_empty() {
+            return false;
+        }
+        return path == test_path
+            || repos
                 .iter()
-                .any(|name| class.rsplit('/').next() == Some(name.as_str()));
-        by_path || by_class
-    })
+                .any(|repo| Path::new(path) == repo.join(test_path));
+    }
+    let class = if case.attribute("class").is_empty() {
+        case.attribute("classname")
+    } else {
+        case.attribute("class")
+    };
+    let class = class.replace('.', "\\");
+    let class = class.strip_prefix("P\\").unwrap_or(&class);
+    !class.is_empty() && class == expected_class(test_path)
+}
+
+/// What a RED report holds, split by the locked file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scope {
+    /// Test cases of the locked file.
+    pub own: usize,
+    /// Test cases of any other file.
+    pub foreign: usize,
+    /// Cases of the locked file with a failure or an error.
+    pub own_failing: usize,
+}
+
+/// Split a JUnit report's cases into the locked file's and the rest, for a test of the
+/// repository at `repo`. `None` when the report does not parse.
+pub fn scope(report: &[u8], test_path: &str, repo: &Path) -> Option<Scope> {
+    let root = parse(std::str::from_utf8(report).ok()?).ok()?;
+    let mut nodes = Vec::new();
+    root.walk(&mut nodes);
+    let mut repos = vec![repo.to_path_buf()];
+    if let Ok(real) = std::fs::canonicalize(repo) {
+        repos.push(real);
+    }
+    let files_given = nodes
+        .iter()
+        .any(|node| node.name == "testcase" && !node.attribute("file").is_empty());
+    let mut found = Scope {
+        own: 0,
+        foreign: 0,
+        own_failing: 0,
+    };
+    for case in nodes.iter().filter(|node| node.name == "testcase") {
+        if belongs(case, test_path, &repos, files_given) {
+            found.own += 1;
+            if case
+                .children
+                .iter()
+                .any(|child| child.name == "failure" || child.name == "error")
+            {
+                found.own_failing += 1;
+            }
+        } else {
+            found.foreign += 1;
+        }
+    }
+    Some(found)
 }
 
 /// Build the verification document from a run: the report (if any), the exit status and the
@@ -368,6 +472,56 @@ mod tests {
             "Class \"App\\Greeting\" not found"
         );
         assert_eq!(document["failing_tests"][1]["kind"], "error");
+    }
+
+    #[test]
+    fn scope_splits_the_locked_file_from_the_rest() {
+        let mixed = r#"<testsuites><testsuite name="T">
+<testcase name="a" file="tests/Feature/GreetingTest.php::a" assertions="1"/>
+<testcase name="b" file="tests/Feature/OtherTest.php::b" assertions="0"><failure>no</failure></testcase>
+<testcase name="c" class="Tests\Feature\GreetingTest" assertions="1"/>
+</testsuite></testsuites>"#;
+        let repo = Path::new("/r/app");
+        let test = "tests/Feature/GreetingTest.php";
+        // c has no file while others do: it is not counted as the locked file's.
+        let found = scope(mixed.as_bytes(), test, repo).unwrap();
+        assert_eq!(
+            found,
+            Scope {
+                own: 1,
+                foreign: 2,
+                own_failing: 0
+            }
+        );
+        let found = scope(FAILING.as_bytes(), test, repo).unwrap();
+        assert_eq!(found.own_failing, 2);
+        assert_eq!(found.foreign, 0);
+        assert!(scope(b"<!DOCTYPE x><testsuite/>", "tests/ATest.php", repo).is_none());
+    }
+
+    #[test]
+    fn a_file_of_the_same_name_elsewhere_is_not_the_locked_file() {
+        let repo = Path::new("/r/app");
+        let test = "tests/Feature/GreetingTest.php";
+        let report = r#"<testsuite name="T">
+<testcase name="a" file="/r/app/tests/Feature/GreetingTest.php::a" assertions="1"/>
+<testcase name="b" file="/r/packages/p/tests/Feature/GreetingTest.php::b" assertions="0"><failure>no</failure></testcase>
+</testsuite>"#;
+        let found = scope(report.as_bytes(), test, repo).unwrap();
+        assert_eq!((found.own, found.foreign, found.own_failing), (1, 1, 0));
+    }
+
+    #[test]
+    fn the_class_fallback_needs_the_whole_class_name() {
+        let repo = Path::new("/r/app");
+        let test = "tests/Feature/GreetingTest.php";
+        let report = r#"<testsuite name="T">
+<testcase name="a" class="Tests\Unit\GreetingTest" assertions="0"><failure>no</failure></testcase>
+<testcase name="b" class="P\Tests\Feature\GreetingTest" assertions="0"><failure>no</failure></testcase>
+<testcase name="c" classname="Tests.Feature.GreetingTest" assertions="1"/>
+</testsuite>"#;
+        let found = scope(report.as_bytes(), test, repo).unwrap();
+        assert_eq!((found.own, found.foreign, found.own_failing), (2, 1, 1));
     }
 
     #[test]

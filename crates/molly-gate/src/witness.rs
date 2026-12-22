@@ -1,12 +1,21 @@
 //! Compare the log with its witness in the macOS system log (`molly-gate audit --witness`).
 //!
-//! Every record a person command appends is also sent to `logger` with its id and line hash
-//! ([`crate::log::witness`]). The system log stamps each entry with the system clock, and a
-//! process running as the user can add entries but cannot remove one or give it an earlier
-//! time. So a record that was written into the file directly, or rewritten later with the chain
-//! recomputed, shows up here: its witness is missing, names another hash, or came later than
-//! the record's `at` claims (a backdated record). The system log keeps default-level entries
-//! for days to weeks, not forever: a record older than that reads as `no_witness`.
+//! Every record a person command appends is also sent to `/usr/bin/logger` with its id and line
+//! hash ([`crate::log::witness`]). The system stamps each entry with its own clock, and a
+//! process running as the user can add entries but cannot remove one or give it an earlier time.
+//!
+//! What this catches: a record **rewritten after the fact** (its witness names another hash or
+//! is missing), and a record **backdated** (its witness came later than the record's `at`).
+//!
+//! What it does not catch: a forger who appends a well-formed line and `head` now, and calls
+//! `/usr/bin/logger` with the same text now. The system log does not keep `logger`'s `-t` tag
+//! apart from the message, and the sender is the same `/usr/bin/logger` run by the same user, so
+//! that entry looks exactly like an honest one (`a_forger_who_appends_and_logs_now_is_not_caught`
+//! in `adversarial.rs`). The entries are filtered to the sender `/usr/bin/logger` and this
+//! account's user id, which is all the system log tells apart.
+//!
+//! The system log keeps default-level entries for days to weeks, not forever: a record older
+//! than that reads as `no_witness`.
 
 use serde_json::{Value, json};
 
@@ -24,15 +33,16 @@ pub struct Entry {
     pub logged_ms: i64,
 }
 
-/// Read `logger` entries of the gate from `log show --style ndjson` output.
-pub fn entries(ndjson: &str) -> Vec<Entry> {
+/// Read the gate's witness entries from `log show --style ndjson` output: sent by
+/// `/usr/bin/logger` itself, under `uid`.
+pub fn entries(ndjson: &str, uid: u32) -> Vec<Entry> {
     ndjson
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|event| {
-            event["processImagePath"]
-                .as_str()
-                .is_some_and(|path| path.ends_with("/logger"))
+            event["processImagePath"] == "/usr/bin/logger"
+                && event["senderImagePath"] == "/usr/bin/logger"
+                && event["userID"].as_u64() == Some(u64::from(uid))
         })
         .filter_map(|event| {
             let message = event["eventMessage"].as_str()?;
@@ -107,8 +117,49 @@ pub fn check(log: &Log) -> Vec<Value> {
         .output();
     match output {
         Ok(output) if output.status.success() => {
-            compare(log, &entries(&String::from_utf8_lossy(&output.stdout)))
+            let uid = std::process::Command::new("/usr/bin/id")
+                .arg("-u")
+                .output()
+                .ok()
+                .and_then(|out| {
+                    String::from_utf8_lossy(&out.stdout)
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                });
+            match uid {
+                Some(uid) => compare(log, &entries(&String::from_utf8_lossy(&output.stdout), uid)),
+                None => vec![json!({"finding": "witness_unreadable"})],
+            }
         }
         _ => vec![json!({"finding": "witness_unreadable"})],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fields of a line `log show --style ndjson` printed on this Mac (2026-12-21) for a
+    /// probe sent with `/usr/bin/logger`, with `eventMessage` replaced by a gate witness and the
+    /// fields the reader ignores left out. The `-t` tag of `logger` does not appear in it.
+    const REAL: &str = r#"{"timezoneName":"","messageType":"Default","eventType":"logEvent","source":null,"formatString":"%s","userID":501,"subsystem":"","category":"","processImagePath":"\/usr\/bin\/logger","senderImagePath":"\/usr\/bin\/logger","timestamp":"2026-12-21 15:45:54.989039-0500","eventMessage":"decision dec-000001-test_lock seq=1 kind=test_lock at=2026-12-21T20:45:54Z sha256=abc","processID":9294}"#;
+
+    #[test]
+    fn reads_real_log_show_output() {
+        let found = entries(REAL, 501);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "dec-000001-test_lock");
+        assert_eq!(found[0].sha256, "abc");
+        assert_eq!(found[0].logged_ms, 1_797_885_954_989);
+        assert!(
+            entries(REAL, 502).is_empty(),
+            "another user's entries do not count"
+        );
+        let other = REAL.replace("\\/usr\\/bin\\/logger", "\\/tmp\\/logger");
+        assert!(
+            entries(&other, 501).is_empty(),
+            "another sender does not count"
+        );
     }
 }

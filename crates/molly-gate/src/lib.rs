@@ -24,7 +24,7 @@
 //! ```
 //!
 //! ```compile_fail
-//! let person = molly_gate::Person::confirm(Some("agent"), "approve");
+//! let person = molly_gate::Person::confirm(Some("agent"), "approve", true);
 //! ```
 //!
 //! and nothing outside it can append to the log, even with a person in hand:
@@ -35,8 +35,10 @@
 //! # }
 //! ```
 //!
-//! Why each forgery an agent with a shell could try is refused or detected, and which ones a
-//! single-user machine cannot prevent, is in `docs/rust/wave1/decisions/r5.md`.
+//! These are API rules: they keep the run loop, a provider or molly-mcp from writing a
+//! decision. They do not stop a process that runs as the same user and writes the files
+//! itself. Which forgeries are refused, which are only detected, and which are neither is in
+//! `docs/rust/wave1/decisions/r5.md`.
 
 #[cfg(test)]
 mod adversarial;
@@ -54,6 +56,7 @@ pub mod project;
 pub mod red;
 pub mod time;
 pub mod witness;
+pub mod worktree;
 
 pub use gate::{EXIT_GATE_REFUSED, Pass, Refusal, TaskFacts};
 pub use person::Person;

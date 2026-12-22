@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::digest::{file_sha256, task_files};
+use crate::digest::{TEST_BOOTSTRAP, bootstrap_hashes, file_sha256, task_files};
 use crate::log::{GateHome, Log, LogError, read};
 use crate::red::MISSING_BEHAVIOR;
 
@@ -220,6 +220,16 @@ fn check_locks(
         });
     }
     for test in &tests {
+        if !task.protects(test) {
+            return Err(Refusal {
+                code: "TEST_NOT_LOCKED",
+                message: format!(
+                    "TEST_NOT_LOCKED: Task {} no longer protects {test}, so a run could change the locked test. Add it back to protected.",
+                    task.id
+                ),
+                command: lock_command(task_file, test),
+            });
+        }
         let Some(lock) = log.latest("test_lock", |body| {
             body["task_id"] == json!(task.id) && body["test_path"] == json!(test)
         }) else {
@@ -285,14 +295,54 @@ fn check_locks(
                 });
             }
         }
+        let bootstrap = bootstrap_hashes(&task.repo).map_err(|error| Refusal {
+            code: "APPROVAL_DIGEST_MISMATCH",
+            message: format!("APPROVAL_DIGEST_MISMATCH: {error}"),
+            command: lock_command(task_file, test),
+        })?;
+        if lock.body["bootstrap"] != bootstrap {
+            let changed: Vec<&str> = TEST_BOOTSTRAP
+                .iter()
+                .copied()
+                .filter(|path| lock.body["bootstrap"][*path] != bootstrap[*path])
+                .collect();
+            return Err(Refusal {
+                code: "APPROVAL_DIGEST_MISMATCH",
+                message: format!(
+                    "APPROVAL_DIGEST_MISMATCH: {} changed after {test} was locked ({}), so the locked test may no longer run as it did. Lock it again after you read the change.",
+                    if changed.is_empty() {
+                        "The test bootstrap".to_owned()
+                    } else {
+                        changed.join(", ")
+                    },
+                    lock.id
+                ),
+                command: lock_command(task_file, test),
+            });
+        }
         decisions.push(lock.id.clone());
     }
     Ok(())
 }
 
+/// The gate home of the account running this process, or the refusal a check gives when it
+/// cannot be read. Every public check resolves it itself: no caller can point a check at a log
+/// it prepared.
+fn this_users_home(code: &'static str) -> Result<GateHome, Refusal> {
+    GateHome::for_this_user().map_err(|error| Refusal {
+        code,
+        message: format!("{code}: {error}"),
+        command: "molly-gate audit".to_owned(),
+    })
+}
+
 /// Before a run: every test the task needs is locked by a person, with a `missing_behavior`
-/// RED baseline, and is byte for byte the file that was locked.
-pub fn check_before_run(
+/// RED baseline, is still protected by the task, and is byte for byte the file that was locked.
+pub fn check_before_run(task: &TaskFacts, task_file: &Path) -> Result<Pass, Refusal> {
+    check_before_run_in(&this_users_home("TEST_NOT_LOCKED")?, task, task_file)
+}
+
+pub(crate) fn check_before_run_in(
     home: &GateHome,
     task: &TaskFacts,
     task_file: &Path,
@@ -306,19 +356,34 @@ pub fn check_before_run(
     })
 }
 
-/// Before a run from a hand-off: [`check_before_run`], and the hand-off's `test_lock` must be
-/// the decision it names, field for field. A hand-off cannot carry a lock no person made.
-pub fn check_handoff(home: &GateHome, handoff: &Value, task_file: &Path) -> Result<Pass, Refusal> {
+/// Before a run from a hand-off: [`check_before_run`] on the task file, whose JSON the
+/// hand-off's `task` must equal, and the hand-off's `test_lock` must be the decision it names,
+/// field for field. A hand-off cannot carry a lock no person made, or a task of its own.
+pub fn check_handoff(handoff: &Value, task_file: &Path) -> Result<Pass, Refusal> {
+    check_handoff_in(&this_users_home("TEST_NOT_LOCKED")?, handoff, task_file)
+}
+
+pub(crate) fn check_handoff_in(
+    home: &GateHome,
+    handoff: &Value,
+    task_file: &Path,
+) -> Result<Pass, Refusal> {
     let refuse = |message: String| Refusal {
         code: "TEST_NOT_LOCKED",
         message: format!("TEST_NOT_LOCKED: {message}"),
         command: "molly-gate audit".to_owned(),
     };
-    let task = TaskFacts::from_value(
-        &handoff["task"],
-        task_file.parent().unwrap_or(Path::new(".")),
-    )
-    .map_err(refuse)?;
+    let task = TaskFacts::read(task_file).map_err(refuse)?;
+    let on_disk: Value = std::fs::read(task_file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null);
+    if handoff["task"] != on_disk {
+        return Err(refuse(format!(
+            "The hand-off's task is not the task in {}. A run checks the task file it was given.",
+            task_file.display()
+        )));
+    }
     let log = read_log(home, &task.repo, "TEST_NOT_LOCKED")?;
     let claimed = &handoff["test_lock"];
     let id = claimed["decision_id"].as_str().unwrap_or_default();
@@ -355,7 +420,16 @@ pub fn check_handoff(home: &GateHome, handoff: &Value, task_file: &Path) -> Resu
 /// Before a change lands: a person approved exactly these bytes for this run. The approval
 /// names the run, every file it covers and their digest; any later change to any of them, a
 /// different run, or a task that now names other files voids it.
-pub fn check_approval(
+pub fn check_approval(task: &TaskFacts, task_file: &Path, run_id: &str) -> Result<Pass, Refusal> {
+    check_approval_in(
+        &this_users_home("HUMAN_APPROVAL_REQUIRED")?,
+        task,
+        task_file,
+        run_id,
+    )
+}
+
+pub(crate) fn check_approval_in(
     home: &GateHome,
     task: &TaskFacts,
     task_file: &Path,
@@ -405,6 +479,43 @@ pub fn check_approval(
                 "APPROVAL_DIGEST_MISMATCH: {} changed after approval {}. Approve the files as they are now.",
                 changed.join(", "),
                 approval.id
+            ),
+            command,
+        });
+    }
+    let now = crate::worktree::snapshot(&task.repo).map_err(|error| Refusal {
+        code: "APPROVAL_DIGEST_MISMATCH",
+        message: format!("APPROVAL_DIGEST_MISMATCH: Molly could not read the work tree: {error}"),
+        command: command.clone(),
+    })?;
+    let approved_tree = approval.body["worktree_sha256"]
+        .as_str()
+        .ok_or_else(|| Refusal {
+            code: "APPROVAL_DIGEST_MISMATCH",
+            message: format!(
+                "APPROVAL_DIGEST_MISMATCH: Approval {} names no work-tree snapshot.",
+                approval.id
+            ),
+            command: command.clone(),
+        })
+        .and_then(|sha| {
+            crate::log::read_snapshot(home, sha).map_err(|error| Refusal {
+                code: "APPROVAL_DIGEST_MISMATCH",
+                message: format!(
+                    "APPROVAL_DIGEST_MISMATCH: The snapshot of approval {} cannot be used: {error}",
+                    approval.id
+                ),
+                command: command.clone(),
+            })
+        })?;
+    let moved = crate::worktree::differences(&approved_tree, &now);
+    if !moved.is_empty() {
+        return Err(Refusal {
+            code: "APPROVAL_DIGEST_MISMATCH",
+            message: format!(
+                "APPROVAL_DIGEST_MISMATCH: The work tree changed after approval {}: {}. Approve it as it is now.",
+                approval.id,
+                moved.join("; ")
             ),
             command,
         });

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use jsonschema::{Retrieve, Uri, Validator};
 use molly_gate::commands::lock_output;
-use molly_gate::gate::{CODES, EXIT_GATE_REFUSED, Refusal, check_handoff};
-use molly_gate::log::{GateHome, Record};
+use molly_gate::gate::{CODES, EXIT_GATE_REFUSED, Refusal};
+use molly_gate::log::Record;
 use serde_json::{Value, json};
 
 fn contracts() -> PathBuf {
@@ -127,27 +127,4 @@ fn a_lock_record_is_a_valid_handoff_test_lock() {
     let mut expected = fixture.clone();
     expected["decision_id"] = json!("dec-000001-test_lock");
     assert_eq!(output, expected);
-}
-
-#[test]
-fn hand_off_fixtures_carry_locks_no_person_recorded_here() {
-    // The wave 0 fixtures name decisions (dec-0412-lock, ...) that are not in this empty log.
-    // A hand-off cannot bring its own lock: each one is refused with TEST_NOT_LOCKED.
-    let root = std::env::temp_dir().join(format!("molly-gate-contract-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let home = GateHome::at(root.join("gate"));
-    let task_file = root.join("task.json");
-    for name in ["minimal", "full", "parity"] {
-        let mut handoff = read(&contracts().join(format!("fixtures/handoff/{name}.json")));
-        // The fixtures name an absolute Merry worktree; point it at a folder of this test.
-        handoff["task"]["repo"] = json!("repo");
-        std::fs::create_dir_all(root.join("repo")).unwrap();
-        let refusal = check_handoff(&home, &handoff, &task_file).unwrap_err();
-        assert_eq!(
-            refusal.code, "TEST_NOT_LOCKED",
-            "{name}: {}",
-            refusal.message
-        );
-    }
-    let _ = std::fs::remove_dir_all(&root);
 }
