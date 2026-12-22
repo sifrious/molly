@@ -21,6 +21,15 @@
           "corpus_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       }
+    },
+    "message_turn": {
+      "description": "1 when `molly-core turn` answers a Merry message turn (wave 2, I3); 0 when it refuses every request. Absent in binaries built before wave 2, which Merry treats as 0.",
+      "enum": [0, 1]
+    },
+    "unsupported": {
+      "description": "For each capability this binary does not serve, the named reason.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
     }
   }
 }

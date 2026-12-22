@@ -31,6 +31,7 @@ const USAGE: &str = "Usage:
   molly-core ask --request <ask.json> [--store <path>] [--json]
                                                    Read-only: compile the Ask pack, evaluate abstention, and check a
                                                    supplied candidate answer's citations. Exit 0 grounded, 3 abstained/rejected.
+  molly-core turn ...                              Refused: message turns are not built (stop refused, turn_not_built, exit 2).
   molly-core --version";
 
 enum Failure {
@@ -75,6 +76,15 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["serve", rest @ ..] => serve(rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
+        ["turn", ..] => Ok((
+            serde_json::json!({
+                "stop": "refused",
+                "reason": contract::TURN_UNSUPPORTED,
+                "message": "molly-core turn is not built: this binary answers no message turn. capabilities --json says message_turn 0.",
+            })
+            .to_string(),
+            2,
+        )),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }

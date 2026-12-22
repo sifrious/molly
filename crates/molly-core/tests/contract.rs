@@ -2,7 +2,7 @@
 //! `resources/contracts/molly-core/` and the shared line-classifier corpus.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use base64::Engine;
@@ -79,6 +79,34 @@ fn capabilities_match_the_schema_and_name_the_corpus_digest() {
     let digest = sha2_hex(&corpus);
 
     assert_eq!(document["capabilities"][0]["corpus_sha256"], digest);
+}
+
+/// Merry starts a message turn only when the probe says `message_turn` 1. `turn` is not built,
+/// so the probe says 0 with the reason, and `molly-core turn` refuses whatever it is given.
+#[test]
+fn message_turns_are_unsupported_by_name() {
+    let probe: Value =
+        serde_json::from_slice(&run(&["capabilities", "--json"], b"").stdout).expect("JSON");
+    assert_eq!(probe["message_turn"], 0);
+    assert_eq!(probe["unsupported"]["message_turn"], "turn_not_built");
+
+    let turn = run(
+        &[
+            "turn",
+            "--request",
+            "/nonexistent/request.json",
+            "--out",
+            "/nonexistent/out",
+        ],
+        b"",
+    );
+    assert_eq!(turn.status.code(), Some(2));
+    let stop: Value = serde_json::from_slice(&turn.stdout).expect("a JSON summary");
+    assert_eq!(
+        (stop["stop"].as_str(), stop["reason"].as_str()),
+        (Some("refused"), Some("turn_not_built"))
+    );
+    assert!(!Path::new("/nonexistent/out").exists());
 }
 
 fn sha2_hex(bytes: &[u8]) -> String {

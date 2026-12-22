@@ -71,10 +71,10 @@ fn printed(command: &mut Command, environment: &[(&str, String)]) -> String {
 /// What `command` prints about the run, in each of its forms.
 fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String> {
     match command {
-        // These read no run. `verify` is the program that a run asks for a verdict.
-        "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask" => {
-            Vec::new()
-        }
+        // These read no run. `verify` is the program that a run asks for a verdict; `turn`
+        // refuses every request.
+        "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
+        | "turn" => Vec::new(),
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),
