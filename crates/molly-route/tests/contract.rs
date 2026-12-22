@@ -250,6 +250,7 @@ fn every_handoff_fixture_is_read_and_every_invalid_one_refuses() {
             produced["decision"]["status"], "routed",
             "{name}: {produced}"
         );
+        assert!(validator("route").is_valid(&produced), "{name}: {produced}");
     }
     let invalid = files("invalid/handoff");
     assert!(invalid.len() >= 2);

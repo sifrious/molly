@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/handoff.schema.json",
   "title": "handoff.json",
+  "x-revision": "1.1",
   "description": "What Merry hands Molly for one change object, written by M2 after the test is locked (lifecycle stage 7, lock-the-test) and read by Molly's router (R2) and run (molly-core run). It is immutable: a later attempt reuses the same file, and its SHA-256 is quoted in route.json and in the handoff message. task is a complete Molly task.json (molly-run Task, deny_unknown_fields); M2 writes it byte for byte to dispatch.task_file as well.",
   "type": "object",
   "additionalProperties": false,
@@ -30,9 +31,9 @@
         "id": { "type": "integer", "minimum": 1, "description": "The track's goals.id." },
         "kind": { "$ref": "common.schema.json#/$defs/track_kind" },
         "stage": {
-          "description": "The TrackStages key whose work this hand-off does: the code-writing stage of the track kind (web-port v4-code, mobile fix, design build).",
+          "description": "The TrackStages key whose work this hand-off does: the code-writing stage of the track kind (web-port v4-code, mobile fix, design build; 1.1: parity generate).",
           "type": "string",
-          "enum": ["v4-code", "fix", "build"]
+          "enum": ["v4-code", "fix", "build", "generate"]
         },
         "repository": { "$ref": "common.schema.json#/$defs/repository_name", "description": "The repository Molly changes (the native side)." },
         "ticket": {
@@ -48,9 +49,9 @@
       "properties": {
         "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]{0,199}$" },
         "verdict": {
-          "description": "Only these two Classify verdicts reach a hand-off; ported, web_only and sync_carries stop at stage 4.",
+          "description": "Only these Classify verdicts reach a hand-off; ported, web_only and sync_carries stop at stage 4. 1.1: device_check (one-branch repository) reaches a hand-off only after a device run failed at prove-the-gap, which gap_proof records.",
           "type": "string",
-          "enum": ["diverged", "missing"]
+          "enum": ["diverged", "missing", "device_check"]
         },
         "kind": { "$ref": "common.schema.json#/$defs/change_kind" },
         "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },

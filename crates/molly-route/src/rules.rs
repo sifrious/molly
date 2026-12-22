@@ -9,7 +9,10 @@ use crate::{Attempts, Baseline, glob};
 
 /// Every fact a rule looks at, as `route.json` `inputs` records it.
 pub struct Facts {
+    /// `diverged` or `missing`. A `device_check` hand-off (handoff 1.1) is `missing` here,
+    /// because route.v1 `inputs.verdict` takes only those two; `device_check` says so.
     pub verdict: String,
+    pub device_check: bool,
     pub change_kind: String,
     pub authorized_files: u32,
     pub mapping_confirmed_by: String,
@@ -108,7 +111,12 @@ impl Facts {
         };
 
         Facts {
-            verdict: handoff.verdict.clone(),
+            verdict: if handoff.verdict == "device_check" {
+                "missing".to_owned()
+            } else {
+                handoff.verdict.clone()
+            },
+            device_check: handoff.verdict == "device_check",
             change_kind: handoff.change_kind.clone(),
             authorized_files: handoff.authorized_files.len().max(1) as u32,
             mapping_confirmed_by: handoff.confirmed_by.clone(),
@@ -125,6 +133,16 @@ impl Facts {
             pinned: handoff.pinned.as_ref().map(|p| p.tier),
             same_fingerprint_count,
             fails,
+        }
+    }
+
+    /// The verdict as a reason states it: `device_check (routed as missing)` for a device
+    /// check, so the route records what the hand-off said.
+    fn verdict_said(&self) -> String {
+        if self.device_check {
+            "device_check (routed as missing)".to_owned()
+        } else {
+            self.verdict.clone()
         }
     }
 
@@ -337,6 +355,7 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
         && local_model
         && local.change_kinds.contains(&facts.change_kind)
         && facts.verdict == "missing"
+        && !facts.device_check
         && facts.mapping_confirmed_by == "rule"
         && !sensitive
         && number == 1
@@ -378,7 +397,8 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
             "haiku.small",
             Tier::Haiku,
             format!(
-                "Verdict missing, {} authorized file, change kind {}, {} web diff lines (limit {}), no sensitive area, clean baseline: Haiku.",
+                "Verdict {}, {} authorized file, change kind {}, {} web diff lines (limit {}), no sensitive area, clean baseline: Haiku.",
+                facts.verdict_said(),
                 facts.authorized_files,
                 facts.change_kind,
                 facts.web_diff_lines,
@@ -401,8 +421,10 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
             "sonnet.default",
             Tier::Sonnet,
             format!(
-                "Verdict missing, mapping confirmed by rule, {} authorized files (under the Opus threshold of {}), {areas}: Sonnet.",
-                facts.authorized_files, config.opus.min_authorized_files
+                "Verdict {}, mapping confirmed by rule, {} authorized files (under the Opus threshold of {}), {areas}: Sonnet.",
+                facts.verdict_said(),
+                facts.authorized_files,
+                config.opus.min_authorized_files
             ),
         );
     }

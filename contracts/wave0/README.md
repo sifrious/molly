@@ -54,7 +54,7 @@ If a contract is wrong, missing a field, or cannot be built as written, the wave
 
 ## The 16 stages and today's `TrackStages` keys
 
-`handoff.json` and `route.json` name stages by the lifecycle's 16 (`common.schema.json#/$defs/lifecycle_stage`). Merry's tracks keep their 25 `TrackStages` keys (`#/$defs/track_stage_key`). This table is how they meet. I1 wires the new ones in wave 2.
+`handoff.json` and `route.json` name stages by the lifecycle's 16 (`common.schema.json#/$defs/lifecycle_stage`). Merry's tracks keep their 25 `TrackStages` keys (`#/$defs/track_stage_key`). This table is how they meet. Revision 5 (I1, wave 2) adds the track kind `parity`, whose 16 stages are the lifecycle stages by name, in order; the web-port, design and mobile kinds keep their keys and positions.
 
 | # | Lifecycle stage | Owner | `TrackStages` key today | New? |
 | --- | --- | --- | --- | --- |
@@ -75,7 +75,9 @@ If a contract is wrong, missing a field, or cannot be built as written, the wave
 | 15 | `watch` | Merry | `watch` (closing) | Existing key |
 | 16 | `carry-over` | Merry | `carry-over` (closing) | Existing key |
 
-Keys with no lifecycle stage: `spec`, `brand-rules`, `before` (design), `triage`, `cause` (mobile). They stay as they are. `handoff.json` `track.stage` is the key Molly's run is filed under: `v4-code`, `fix` or `build`.
+Keys with no lifecycle stage: `spec`, `brand-rules`, `before` (design), `triage`, `cause` (mobile). They stay as they are. `handoff.json` `track.stage` is the key Molly's run is filed under: `v4-code`, `fix`, `build` or (revision 5) `generate`.
+
+A `parity` track's hand-off is filed under `generate` (`handoff.json` `track.stage`), and Merry's Advance judges `tarpit-baseline`, `route` and `critique` from the journal entries of that one `molly-core run`, and `verify` from its `verdict.json`.
 
 ## How a parity change moves through these files
 
@@ -189,6 +191,35 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 ## CHANGELOG
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
+
+### Revision 5: Merry wave 2, I1 (2026-12-22)
+
+Built on Molly's revision 4 unchanged. Merry's wave 1 integration had numbered its Classify change common 1.2, independently of revision 4's common 1.2; it is folded in here as common 1.3, with the parity track kind I1 added. Every earlier fixture is unchanged and still valid.
+
+Changed files: `schemas/common.schema.json`, `schemas/handoff.schema.json`, `schemas/sweep-run.schema.json`, `README.md`, new `fixtures/handoff/device-check.json`, new `fixtures/sweep-run/status-and-window.json`, new `invalid/handoff/parity-stage-not-generate.json`, new `invalid/sweep-run/unknown-status.json`.
+
+**common 1.3** (Merry integration, I1)
+- `classify_verdict` gains `device_check` (Merry wave 1 integration, first written there as 1.2): in a repository whose web and native code share one branch, a change that reaches a native-rendered screen, or a web page the app shows in its `WebPageScreen`, goes on to device checks. It is neither a stop verdict nor, by itself, a hand-off verdict.
+- `track_kind` gains `parity`: a Merry track whose 16 stages are the lifecycle stages in order.
+- `track_stage_key` gains the parity kind's 14 opening keys: `arrive`, `ingest`, `analyze`, `classify`, `confirm-mapping`, `prove-the-gap`, `lock-the-test`, `tarpit-baseline`, `route`, `generate`, `verify`, `critique`, `after-evidence`, `approve-and-land`.
+
+**handoff 1.1** (I1)
+- `track.stage` gains `generate`, the stage a parity track's hand-off is filed under.
+- `change.verdict` gains `device_check`. Merry writes such a hand-off only after the device run at `prove-the-gap` failed with before shots, which `gap_proof` records. Molly's router (R2) has no rule that names `device_check`; until it adds one, such a hand-off falls to `refuse.no_rule` or `sonnet.default` depending on how R2 reads an unknown verdict (see `docs/loop/wave2/requests/i1-to-molly.md` in Merry).
+- New fixture `device-check.json`. New rejected example `parity-stage-not-generate`.
+
+**sweep-run 1.4** (I2, folded in by I1)
+- Optional top-level `status`, `complete` or `incomplete`. Merry records it in `sweeps.budget.status`: `complete` only when no gap is open and every selected cell was shot.
+- `snapshots.screens` may be null, for a sweep that planned from the route map because no screens list was stored (gap `screens_list_missing`).
+- The cell `gap` enum gains `sweep_window_exceeded`. Merry today records a cell the window did not reach as `snap_pending` with `sweep_window_exceeded` in the cell's `gaps`.
+- New fixture `status-and-window.json`. New rejected example `unknown-status`.
+
+### Merry wave 1 integration (2026-12-21), superseded by revision 5
+
+Kept as Merry wrote it on `wave1/integration`; its number clashed with revision 4's common 1.2, so revision 5 renumbers it common 1.3.
+
+**common 1.2 (Merry)**
+- `classify_verdict` gains `device_check`: in a repository whose web and native code share one branch, a change that reaches a native-rendered screen goes on to device checks. It is neither a stop nor a hand-off verdict; `handoff.schema.json` still takes only `diverged` and `missing`. (Revision 5 lets it reach a hand-off after a failed device run.)
 
 ### Revision 4: wave 1 integration (2026-12-21)
 

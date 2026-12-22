@@ -145,8 +145,18 @@ pub fn read(doc: &Value) -> Result<Handoff, String> {
         flag("schema_version");
     }
 
+    // handoff 1.1: the stage the run is filed under, the code-writing stage of the track kind.
+    if !matches!(
+        doc.pointer("/track/stage").and_then(Value::as_str),
+        Some("v4-code" | "fix" | "build" | "generate")
+    ) {
+        flag("track.stage");
+    }
+
     let verdict = match doc.pointer("/change/verdict").and_then(Value::as_str) {
-        Some(v @ ("diverged" | "missing")) => v.to_string(),
+        // handoff 1.1: `device_check` (a one-branch repository whose device run failed at
+        // prove-the-gap) is routed as `missing`, the native build lacking the behavior.
+        Some(v @ ("diverged" | "missing" | "device_check")) => v.to_string(),
         _ => {
             flag("change.verdict");
             "missing".into()

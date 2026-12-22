@@ -697,3 +697,43 @@ fn a_bad_routed_at_or_hand_off_id_has_no_route() {
     assert!(request(&good, Some("yesterday")).is_err());
     assert!(request(&good, Some("2026-12-21T19:02:00Z")).is_ok());
 }
+
+/// handoff 1.1: a `device_check` hand-off (a one-branch repository whose device run failed at
+/// prove-the-gap) is routed as `missing`: the native build lacks the behavior.
+#[test]
+fn a_device_check_hand_off_is_routed_like_missing() {
+    let device_check = fixture("fixtures/handoff/device-check.json");
+    let mut missing = device_check.clone();
+    missing["change"]["verdict"] = json!("missing");
+    let d = decide(&device_check, &config(), clean(), &[]);
+    let m = decide(&missing, &config(), clean(), &[]);
+    assert_eq!(rule(&d), (Some("sonnet"), Some("sonnet.default")), "{d}");
+    assert_eq!(rule(&d), rule(&m));
+    assert_eq!(d["rules_matched"], m["rules_matched"]);
+    assert!(
+        d["reason"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("Verdict device_check (routed as missing),"),
+        "{d}"
+    );
+
+    let mut small = small();
+    small["change"]["verdict"] = json!("device_check");
+    assert_eq!(
+        rule(&decide(&small, &config(), clean(), &[])),
+        (Some("haiku"), Some("haiku.small"))
+    );
+}
+
+/// Tier zero stays for `missing`: a device check is never routed to the local model.
+#[test]
+fn a_device_check_never_goes_to_the_local_tier() {
+    let mut cfg = config();
+    cfg["models"]["local"] = json!("qwen3-coder:30b");
+    cfg["local"] = json!({"enabled": true, "change_kinds": ["validation_rule"]});
+    let mut doc = handoff(ONE);
+    assert_eq!(decide(&doc, &cfg, clean(), &[])["tier"], "local");
+    doc["change"]["verdict"] = json!("device_check");
+    assert_ne!(decide(&doc, &cfg, clean(), &[])["tier"], "local");
+}
