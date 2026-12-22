@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 molly-complexity.workspace = true
 molly-phpjson = { path = "../molly-phpjson" }
+molly-provider = { path = "../molly-provider" }
 regex.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -20,3 +21,4 @@ workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
+molly-provider = { path = "../molly-provider", features = ["testing"] }

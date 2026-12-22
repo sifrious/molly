@@ -27,8 +27,9 @@
 //! approves a file or records a decision. Verification stays with `molly-verify` and the test
 //! suites; decisions stay with a person.
 //!
-//! The model call goes through the wave 0 provider trait ([`provider`], a copy of
-//! `contracts/wave0/rust/provider.rs` until R1's `molly-provider` merges).
+//! The model call goes through the provider trait of `molly-provider` (R1), re-exported here as
+//! [`provider`]. `Request.system` reaches the model as the system prompt unchanged, and
+//! `Reply.text` is the model's final answer only.
 
 pub mod baseline;
 pub mod cache;
@@ -37,7 +38,7 @@ pub mod delta;
 pub mod input;
 pub mod observations;
 pub mod prompt;
-pub mod provider;
+pub use molly_provider as provider;
 pub mod receipt;
 pub mod review;
 pub mod validate;

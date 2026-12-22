@@ -661,6 +661,7 @@ dependencies = [
  "jsonschema",
  "molly-complexity",
  "molly-phpjson",
+ "molly-provider",
  "regex",
  "serde_json",
  "sha2",
