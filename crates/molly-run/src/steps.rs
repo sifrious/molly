@@ -256,7 +256,9 @@ pub fn route(step: &Step<'_>, budget: &Budget, entries: &[Value], attempt: usize
     };
     let handoff = route.handoff_value();
     if !handoff["pinned_tier"].is_null() {
-        if let Err(error) = (wiring.resolve_pin)(&handoff["pinned_tier"], &route.repo) {
+        if let Err(error) =
+            (wiring.resolve_pin)(&handoff["pinned_tier"], &route.repo, &plan.inputs.task.id)
+        {
             return json!({"error": format!("pin_unresolved: {error}")});
         }
     }

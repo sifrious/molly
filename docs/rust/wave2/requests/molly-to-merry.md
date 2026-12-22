@@ -59,3 +59,11 @@ What a real turn still needs on Molly's side, each with fake-provider tests:
 ## Tier zero
 
 Molly still refuses a route to tier zero with `tier_zero_not_wired`. No contract field carries the deterministic step's edit, and no routing-config field chooses provider `none` (decision 26).
+
+## Gate records and commands changed in the cold review
+
+* `molly-gate approve` needs `--verdict <evidence>/<run_id>/verdict.json` (the run's own PASS, with `candidate.diff` beside it) or `--without-pass`. Anything in Merry that prints the approve command for a person must print one of the two.
+* `molly-gate approve-and-land` refuses an approval recorded with `--without-pass` unless the person also types `--without-pass`.
+* A hand-off's `pinned_tier` must name a `tier_pin` record made with `molly-gate pin-tier --task <task.json> --tier <tier>` for this task; a `choice` record no longer pins.
+* A hand-off with `mapping.confirmed_by: "person"` needs a `mapping_confirmation` record (`molly-gate confirm-mapping --task <task.json>`) by that person for these native files.
+* The hash-chained decisions log has two new kinds, `tier_pin` and `mapping_confirmation`. A reader that refuses unknown kinds must accept them.

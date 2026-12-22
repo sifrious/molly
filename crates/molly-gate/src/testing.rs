@@ -13,11 +13,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::commands::{LockRequest, lock_output, prepare_lock, record};
+use crate::commands::{
+    LockRequest, lock_output, prepare_choice, prepare_lock, prepare_mapping, prepare_pin, record,
+};
 use crate::gate::{Pass, Refusal, check_handoff_in, resolve_pin_in};
-use crate::log::{GateHome, append};
+use crate::log::GateHome;
 use crate::person::Person;
 
 /// A gate home in a folder of the test's own.
@@ -70,21 +72,46 @@ impl TestGate {
             .ok_or_else(|| "no lock was recorded".to_owned())
     }
 
-    /// Record Mary's `choice` about `item` (a pinned tier is a choice of that tier) and give its
-    /// decision id.
+    /// Record Mary's choice about `item`, through the same checks as `molly-gate decide`, and
+    /// give its decision id.
     ///
     /// # Errors
     ///
-    /// The log's refusal, as text.
+    /// The gate's refusal, as text.
     pub fn choose(&self, item: &str, choice: &str) -> Result<String, String> {
-        append(
-            &self.home,
-            &Person::for_tests("Mary"),
-            "choice",
-            json!({"item": item, "choice": choice, "note": null}),
-        )
-        .map(|record| record.id)
-        .map_err(|error| error.to_string())
+        let prepared = prepare_choice(&self.home, &[item.to_owned()], choice, None)
+            .map_err(|error| error.to_string())?;
+        self.recorded(prepared)
+    }
+
+    /// Record Mary's pin of the task in `task_file` to `tier`, through the same checks as
+    /// `molly-gate pin-tier`, and give its decision id.
+    ///
+    /// # Errors
+    ///
+    /// The gate's refusal, as text.
+    pub fn pin(&self, task_file: &Path, tier: &str) -> Result<String, String> {
+        let prepared =
+            prepare_pin(&self.home, task_file, tier, None).map_err(|error| error.to_string())?;
+        self.recorded(prepared)
+    }
+
+    /// Record Mary's confirmation of the task's mapping, as `molly-gate confirm-mapping`.
+    ///
+    /// # Errors
+    ///
+    /// The gate's refusal, as text.
+    pub fn confirm_mapping(&self, task_file: &Path) -> Result<String, String> {
+        let prepared = prepare_mapping(&self.home, task_file).map_err(|error| error.to_string())?;
+        self.recorded(prepared)
+    }
+
+    fn recorded(&self, prepared: crate::commands::Prepared) -> Result<String, String> {
+        record(&self.home, &Person::for_tests("Mary"), prepared)
+            .map_err(|error| error.to_string())?
+            .first()
+            .map(|record| record.id.clone())
+            .ok_or_else(|| "nothing was recorded".to_owned())
     }
 
     /// Record Mary's approval of `run_id`, bound to the run's `verdict.json` when one is given
@@ -123,7 +150,7 @@ impl TestGate {
     /// # Errors
     ///
     /// Why the pin is not a person's decision.
-    pub fn resolve_pin(&self, pin: &Value, repo: &Path) -> Result<String, String> {
-        resolve_pin_in(&self.home, pin, repo)
+    pub fn resolve_pin(&self, pin: &Value, repo: &Path, task_id: &str) -> Result<String, String> {
+        resolve_pin_in(&self.home, pin, repo, task_id)
     }
 }

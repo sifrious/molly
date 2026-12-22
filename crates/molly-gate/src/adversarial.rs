@@ -981,8 +981,49 @@ fn an_approval_records_what_landing_needs() {
 }
 
 #[test]
-fn a_pin_resolves_only_to_a_persons_choice_of_that_tier() {
+fn a_pin_resolves_only_to_a_persons_pin_of_this_task_and_tier() {
     let fixture = fixture("pin");
+    let task = "MOB-412-weight-log";
+    let pinned = record(
+        &fixture.home,
+        &Person::for_tests("Mary"),
+        crate::commands::prepare_pin(&fixture.home, &fixture.task_file, "opus", None).unwrap(),
+    )
+    .unwrap()
+    .remove(0);
+    let pin = |tier: &str, by: &str, id: &str| json!({"tier": tier, "pinned_by": by, "decision_id": id, "reason": "r"});
+    assert_eq!(
+        resolve_pin_in(
+            &fixture.home,
+            &pin("opus", "Mary", &pinned.id),
+            &fixture.repo,
+            task
+        ),
+        Ok(pinned.id.clone())
+    );
+    // Another tier, another person, an id that is not there, another task: refused.
+    for refused in [
+        pin("haiku", "Mary", &pinned.id),
+        pin("opus", "Mallory", &pinned.id),
+        pin("opus", "Mary", "dec-000999-choice"),
+        pin("opus", "Mary", ""),
+    ] {
+        assert!(
+            resolve_pin_in(&fixture.home, &refused, &fixture.repo, task).is_err(),
+            "{refused}"
+        );
+    }
+    assert!(
+        resolve_pin_in(
+            &fixture.home,
+            &pin("opus", "Mary", &pinned.id),
+            &fixture.repo,
+            "other"
+        )
+        .is_err()
+    );
+    // A choice record, even one written straight to the log with a tier as its choice, and a
+    // lock record are not pins.
     let chosen = append(
         &fixture.home,
         &Person::for_tests("Mary"),
@@ -990,29 +1031,33 @@ fn a_pin_resolves_only_to_a_persons_choice_of_that_tier() {
         json!({"item": "route MOB-412", "choice": "opus", "note": null}),
     )
     .unwrap();
-    let pin = |tier: &str, by: &str, id: &str| json!({"tier": tier, "pinned_by": by, "decision_id": id, "reason": "r"});
-    assert_eq!(
+    assert!(
         resolve_pin_in(
             &fixture.home,
             &pin("opus", "Mary", &chosen.id),
-            &fixture.repo
-        ),
-        Ok(chosen.id.clone())
+            &fixture.repo,
+            task
+        )
+        .is_err()
     );
-    // Another tier, another person, an id that is not there, or a lock record: refused.
-    for refused in [
-        pin("haiku", "Mary", &chosen.id),
-        pin("opus", "Mallory", &chosen.id),
-        pin("opus", "Mary", "dec-000999-choice"),
-        pin("opus", "Mary", ""),
-    ] {
-        assert!(
-            resolve_pin_in(&fixture.home, &refused, &fixture.repo).is_err(),
-            "{refused}"
-        );
-    }
     let lock = fixture.lock();
-    assert!(resolve_pin_in(&fixture.home, &pin("opus", "Mary", &lock.id), &fixture.repo).is_err());
+    assert!(
+        resolve_pin_in(
+            &fixture.home,
+            &pin("opus", "Mary", &lock.id),
+            &fixture.repo,
+            task
+        )
+        .is_err()
+    );
+    // The person command takes only a tier.
+    assert_eq!(
+        crate::commands::prepare_pin(&fixture.home, &fixture.task_file, "accepted", None)
+            .map(|_| ())
+            .unwrap_err()
+            .code,
+        "DECISION_INVALID"
+    );
 }
 
 #[test]

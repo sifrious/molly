@@ -134,9 +134,10 @@ impl Providers for NoProviders {
     }
 }
 
-/// Resolves a hand-off's `pinned_tier` against the decisions log: `Ok(decision_id)` only when a
-/// person's `choice` of that tier is on record (`molly_gate::gate::resolve_pin`).
-pub type ResolvePin<'a> = &'a dyn Fn(&Value, &Path) -> Result<String, String>;
+/// Resolves a hand-off's `pinned_tier` against the decisions log, given the repository and the
+/// task's id: `Ok(decision_id)` only when a person's `tier_pin` of that task to that tier is on
+/// record (`molly_gate::gate::resolve_pin`).
+pub type ResolvePin<'a> = &'a dyn Fn(&Value, &Path, &str) -> Result<String, String>;
 
 /// Everything a run from a hand-off needs beyond [`crate::Options`].
 pub struct Wiring<'a> {
@@ -150,7 +151,7 @@ pub struct Wiring<'a> {
     pub resolve_pin: ResolvePin<'a>,
 }
 
-fn no_pin(_pin: &Value, _repo: &Path) -> Result<String, String> {
+fn no_pin(_pin: &Value, _repo: &Path, _task: &str) -> Result<String, String> {
     Err("this run resolves no pin: it has no hand-off".to_owned())
 }
 

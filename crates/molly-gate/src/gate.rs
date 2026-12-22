@@ -483,6 +483,11 @@ pub(crate) fn check_handoff_in(
             "The hand-off's test_lock does not match decision {id} in the decisions log."
         )));
     }
+    check_mapping(&log, handoff, &task).map_err(|message| Refusal {
+        code: "HUMAN_APPROVAL_REQUIRED",
+        message: format!("HUMAN_APPROVAL_REQUIRED: {message}"),
+        command: "molly-gate confirm-mapping --task <task.json>".to_owned(),
+    })?;
     let mut decisions = Vec::new();
     check_locks(&log, &task, task_file, &mut decisions)?;
     if !decisions.contains(&record.id) {
@@ -497,37 +502,85 @@ pub(crate) fn check_handoff_in(
 }
 
 /// A hand-off's `pinned_tier` is a person's decision only when the decisions log holds it: a
-/// `choice` record with the pin's `decision_id`, whose `choice` is the pinned tier and whose
-/// person is `pinned_by`. Read only; the router (R2) cannot check this itself, so the run's
-/// route step calls it before a pinned hand-off is routed, and stops `route_refused` on `Err`.
-/// Returns the decision id.
-pub fn resolve_pin(pin: &Value, repo: &Path) -> Result<String, String> {
+/// `tier_pin` record (`molly-gate pin-tier`) with the pin's `decision_id`, whose tier is the
+/// pinned tier, whose task and repository are this run's, and whose person is `pinned_by`. Read
+/// only; the router (R2) cannot check this itself, so the run's route step calls it before a
+/// pinned hand-off is routed, and stops `route_refused` on `Err`. Returns the decision id.
+pub fn resolve_pin(pin: &Value, repo: &Path, task_id: &str) -> Result<String, String> {
     let home = this_users_home("HUMAN_APPROVAL_REQUIRED").map_err(|refusal| refusal.message)?;
-    resolve_pin_in(&home, pin, repo)
+    resolve_pin_in(&home, pin, repo, task_id)
 }
 
-pub(crate) fn resolve_pin_in(home: &GateHome, pin: &Value, repo: &Path) -> Result<String, String> {
+pub(crate) fn resolve_pin_in(
+    home: &GateHome,
+    pin: &Value,
+    repo: &Path,
+    task_id: &str,
+) -> Result<String, String> {
     let id = pin["decision_id"].as_str().unwrap_or_default();
     let tier = pin["tier"].as_str().unwrap_or_default();
     let by = pin["pinned_by"].as_str().unwrap_or_default();
     if id.is_empty() || tier.is_empty() || by.is_empty() {
         return Err("The pin names no decision, tier or person.".to_owned());
     }
+    let real = repo
+        .canonicalize()
+        .map_err(|error| format!("The repository cannot be read ({error})."))?;
     let log = read_log(home, repo, "HUMAN_APPROVAL_REQUIRED").map_err(|refusal| refusal.message)?;
     let Some(record) = log.find(id) else {
         return Err(format!(
             "The pin names decision {id:?}, which is not in the decisions log."
         ));
     };
-    if record.kind != "choice"
-        || record.body["choice"] != json!(tier)
+    if record.kind != "tier_pin"
+        || record.body["tier"] != json!(tier)
+        || record.body["task_id"] != json!(task_id)
+        || record.body["repo"] != json!(real.to_string_lossy())
         || record.by["name"] != json!(by)
     {
         return Err(format!(
-            "Decision {id} is not {by}'s choice of the {tier} tier, so the pin is not a person's decision."
+            "Decision {id} is not {by}'s pin of task {task_id} in {} to the {tier} tier, so the pin is not a person's decision.",
+            real.display()
         ));
     }
     Ok(record.id.clone())
+}
+
+/// A hand-off that says a person confirmed its mapping must name a `mapping_confirmation` of
+/// that person for this task, this repository and exactly these native files.
+fn check_mapping(log: &Log, handoff: &Value, task: &TaskFacts) -> Result<(), String> {
+    let mapping = &handoff["mapping"];
+    if mapping["confirmed_by"] != json!("person") {
+        return Ok(());
+    }
+    let person = mapping["person"].as_str().unwrap_or_default();
+    let mut files: Vec<String> = mapping["native_files"]
+        .as_array()
+        .map(|files| {
+            files
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    let real = task
+        .repo
+        .canonicalize()
+        .map_err(|error| format!("The repository cannot be read ({error})."))?;
+    let confirmed = log.latest("mapping_confirmation", |body| {
+        body["task_id"] == json!(task.id)
+            && body["repo"] == json!(real.to_string_lossy())
+            && body["native_files"] == json!(files)
+    });
+    match confirmed {
+        Some(record) if record.by["name"] == json!(person) => Ok(()),
+        _ => Err(format!(
+            "The hand-off says {person:?} confirmed the mapping of task {}, and the decisions log has no such confirmation of these native files. Run molly-gate confirm-mapping --task <task.json>.",
+            task.id
+        )),
+    }
 }
 
 /// Before a change lands: a person approved exactly these bytes for this run. The approval

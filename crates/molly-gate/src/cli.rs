@@ -6,6 +6,8 @@
 //! molly-gate approve --task <task.json> --run-id <id> (--verdict <verdict.json> | --without-pass) [--by <name>]
 //! molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened
 //!                   [--note <text>] [--by <name>]
+//! molly-gate pin-tier --task <task.json> --tier local|haiku|sonnet|opus [--reason <text>] [--by <name>]
+//! molly-gate confirm-mapping --task <task.json> [--by <name>]
 //! molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>]
 //!                             [--by <name>]
 //! molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
@@ -75,6 +77,8 @@ fn failed(error: &CommandError) -> Outcome {
 const HELP: &str = "molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>] [--timeout-s <n>] -- <command with {junit}>
 molly-gate approve --task <task.json> --run-id <id> (--verdict <evidence>/<id>/verdict.json | --without-pass) [--by <name>]
 molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened [--note <text>] [--by <name>]
+molly-gate pin-tier --task <task.json> --tier local|haiku|sonnet|opus [--reason <text>] [--by <name>]
+molly-gate confirm-mapping --task <task.json> [--by <name>]
 molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>] [--by <name>]
 molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
 molly-gate approve-and-land --task <task.json> --run-id <id> --message <text> --author-name <name> --author-email <email> [--without-pass] [--by <name>]
@@ -200,6 +204,8 @@ pub fn run(words: &[String]) -> Outcome {
         "lock-test" => lock_test(&args),
         "approve" => approve(&args),
         "decide" => decide(&args),
+        "pin-tier" => pin_tier(&args),
+        "confirm-mapping" => confirm_mapping(&args),
         "project-decision" => project_decision(&args),
         "check" => check(&args),
         "approve-and-land" => approve_and_land(&args),
@@ -309,6 +315,47 @@ fn decide(args: &Args) -> Result<Outcome, Outcome> {
                 "item": record.body["item"],
                 "choice": record.body["choice"],
             })).collect::<Vec<_>>(),
+        })),
+        stderr: String::new(),
+    })
+}
+
+fn pin_tier(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--task", "--tier", "--reason", "--by"])
+        .map_err(bad)?;
+    let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
+    let tier = args.required("--tier").map_err(bad)?;
+    let home = user_home()?;
+    let prepared = crate::commands::prepare_pin(&home, &task_file, tier, args.one("--reason"))
+        .map_err(|failure| failed(&failure))?;
+    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+    let record = &records[0];
+    Ok(Outcome {
+        code: 0,
+        stdout: Some(json!({
+            "tier": record.body["tier"],
+            "pinned_by": record.by["name"],
+            "decision_id": record.id,
+            "reason": record.body["reason"],
+        })),
+        stderr: "Put this object in the hand-off as pinned_tier.\n".to_owned(),
+    })
+}
+
+fn confirm_mapping(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--task", "--by"]).map_err(bad)?;
+    let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
+    let home = user_home()?;
+    let prepared =
+        crate::commands::prepare_mapping(&home, &task_file).map_err(|failure| failed(&failure))?;
+    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+    let record = &records[0];
+    Ok(Outcome {
+        code: 0,
+        stdout: Some(json!({
+            "decision_id": record.id,
+            "person": record.by["name"],
+            "native_files": record.body["native_files"],
         })),
         stderr: String::new(),
     })

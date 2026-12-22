@@ -34,7 +34,14 @@ pub const SCHEMA_VERSION: &str = "molly-gate.decision.v1";
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// What a record is about.
-pub const KINDS: &[&str] = &["test_lock", "approval", "choice", "project_decision"];
+pub const KINDS: &[&str] = &[
+    "test_lock",
+    "approval",
+    "choice",
+    "project_decision",
+    "tier_pin",
+    "mapping_confirmation",
+];
 
 #[cfg(target_os = "macos")]
 pub(crate) const O_NOFOLLOW: i32 = 0x0100;

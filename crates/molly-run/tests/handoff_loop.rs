@@ -372,7 +372,7 @@ impl Setup {
 
     fn run_with(&self, allow_metered: bool) -> Result<Summary, RunError> {
         let gate = &self.gate;
-        let resolve = move |pin: &Value, repo: &Path| gate.resolve_pin(pin, repo);
+        let resolve = move |pin: &Value, repo: &Path, task: &str| gate.resolve_pin(pin, repo, task);
         let wiring = Wiring {
             handoff: Some(self.handoff.clone()),
             routing: Some(self.routing.clone()),
@@ -635,7 +635,7 @@ fn a_baseline_that_did_not_complete_is_refused_by_the_route() {
 #[test]
 fn a_failed_opus_attempt_exhausts_escalation() {
     let setup = Setup::new("escalation", &["FAIL"]);
-    let decision = setup.gate.choose("tier", "opus").expect("choice");
+    let decision = setup.gate.pin(&setup.task, "opus").expect("pin");
     let pin = json!({"tier": "opus", "pinned_by": "Mary", "decision_id": decision, "reason": "A person said so."});
     let handoff: Value =
         serde_json::from_slice(&std::fs::read(&setup.handoff).expect("read")).expect("json");
@@ -744,7 +744,7 @@ fn a_routed_workflow_without_a_hand_off_is_refused_before_any_request() {
         routing: None,
         providers: &setup.fakes,
         allow_metered: false,
-        resolve_pin: &|_: &Value, _: &Path| Err("none".to_owned()),
+        resolve_pin: &|_: &Value, _: &Path, _: &str| Err("none".to_owned()),
     };
     let error = run_wired(&setup.options(), None, &wiring).expect_err("refused");
     assert!(
@@ -770,4 +770,42 @@ fn a_profile_that_names_tools_is_refused_before_any_request() {
         "{error}"
     );
     assert!(setup.script.sent().is_empty());
+}
+
+/// A pin is a `tier_pin` of this task by a person. A `choice` record, or a pin of another
+/// task, does not route; and a choice outside the person command's list is never recorded.
+#[test]
+fn only_a_persons_pin_of_this_task_routes() {
+    let setup = Setup::new("pin-kinds", &["PASS"]);
+    assert!(
+        setup.gate.choose("tier", "opus").is_err(),
+        "opus is no choice"
+    );
+    let choice = setup.gate.choose("tier", "accepted").expect("a choice");
+    let other_task = setup.root.0.join("other-task.json");
+    let mut other: Value =
+        serde_json::from_slice(&std::fs::read(&setup.task).expect("task")).expect("json");
+    other["id"] = json!("another-task");
+    std::fs::write(&other_task, other.to_string()).expect("write");
+    let other_pin = setup.gate.pin(&other_task, "opus").expect("pin");
+    let repo = setup.root.0.join("repo");
+    let task: Value =
+        serde_json::from_slice(&std::fs::read(&setup.task).expect("task")).expect("json");
+    let task_id = task["id"].as_str().expect("id");
+    for decision in [choice, other_pin] {
+        let pin =
+            json!({"tier": "opus", "pinned_by": "Mary", "decision_id": decision, "reason": "r"});
+        assert!(
+            setup.gate.resolve_pin(&pin, &repo, task_id).is_err(),
+            "{decision}"
+        );
+    }
+    let own = setup.gate.pin(&setup.task, "opus").expect("pin");
+    let pin = json!({"tier": "opus", "pinned_by": "Mary", "decision_id": own, "reason": "r"});
+    assert_eq!(
+        setup.gate.resolve_pin(&pin, &repo, task_id),
+        Ok(own.clone())
+    );
+    let lower = json!({"tier": "haiku", "pinned_by": "Mary", "decision_id": own, "reason": "r"});
+    assert!(setup.gate.resolve_pin(&lower, &repo, task_id).is_err());
 }

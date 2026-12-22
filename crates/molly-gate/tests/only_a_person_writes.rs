@@ -121,6 +121,8 @@ fn home_variables_do_not_move_the_decisions_log() {
 fn writing_commands_take_no_gate_home() {
     for command in [
         "decide",
+        "pin-tier",
+        "confirm-mapping",
         "approve",
         "lock-test",
         "project-decision",

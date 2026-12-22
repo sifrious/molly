@@ -756,6 +756,80 @@ pub fn prepare_approval(
     })
 }
 
+/// The tiers a person can pin a task to (`common.schema.json#/$defs/tier`).
+pub const TIERS: &[&str] = &["local", "haiku", "sonnet", "opus"];
+
+/// The repository of a task as the gate records it: its real path.
+fn real_repo(task: &TaskFacts) -> Result<String, CommandError> {
+    std::fs::canonicalize(&task.repo)
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|failure| {
+            error(
+                "TASK_INVALID",
+                format!("{}: {failure}", task.repo.display()),
+            )
+        })
+}
+
+/// Pin the task in `task_file` to `tier`: a `tier_pin` record bound to the task's id and its
+/// repository. A hand-off's `pinned_tier` routes only when it names such a record
+/// (`gate::resolve_pin`).
+pub fn prepare_pin(
+    home: &GateHome,
+    task_file: &Path,
+    tier: &str,
+    reason: Option<&str>,
+) -> Result<Prepared, CommandError> {
+    if !TIERS.contains(&tier) {
+        return Err(error(
+            "DECISION_INVALID",
+            format!("Pin one of {}.", TIERS.join(", ")),
+        ));
+    }
+    let task = TaskFacts::read(task_file).map_err(|text| error("TASK_INVALID", text))?;
+    let repo = real_repo(&task)?;
+    read(home)?;
+    let reason = redacted_note(reason, &Redactor::of_process());
+    Ok(Prepared {
+        kind: "tier_pin",
+        bodies: vec![json!({"task_id": task.id, "repo": repo, "tier": tier, "reason": reason})],
+        summary: format!(
+            "Pin task {} in {repo} to the {tier} tier. A run of this task routes to {tier} whatever the routing rules say, except that a change in a sensitive area is never routed lower.",
+            task.id
+        ),
+        junit: None,
+        snapshot: None,
+        project_file: None,
+    })
+}
+
+/// Confirm that the task's authorized files are the native side of its change: a
+/// `mapping_confirmation` record bound to the task's id, its repository and those files. A
+/// hand-off that says `mapping.confirmed_by: "person"` passes the gate only with one.
+pub fn prepare_mapping(home: &GateHome, task_file: &Path) -> Result<Prepared, CommandError> {
+    let task = TaskFacts::read(task_file).map_err(|text| error("TASK_INVALID", text))?;
+    let repo = real_repo(&task)?;
+    read(home)?;
+    let mut files = task.authorized_files.clone();
+    files.sort();
+    Ok(Prepared {
+        kind: "mapping_confirmation",
+        bodies: vec![json!({"task_id": task.id, "repo": repo, "native_files": files})],
+        summary: format!(
+            "Confirm that these files of {repo} are where task {} changes the native build:\n{}",
+            task.id,
+            files
+                .iter()
+                .map(|file| format!("  {file}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        junit: None,
+        snapshot: None,
+        project_file: None,
+    })
+}
+
 /// Choose about Needs-you items: one record per item, as `Decisions::record` writes a line each.
 pub fn prepare_choice(
     home: &GateHome,

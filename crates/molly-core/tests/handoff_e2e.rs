@@ -401,7 +401,7 @@ impl Handoff {
         }
         let fakes = Fakes(self.script.clone());
         let gate = &self.gate;
-        let resolve = move |pin: &Value, repo: &Path| gate.resolve_pin(pin, repo);
+        let resolve = move |pin: &Value, repo: &Path, task: &str| gate.resolve_pin(pin, repo, task);
         let wiring = Wiring {
             handoff: Some(self.handoff_file.clone()),
             routing: Some(self.routing.clone()),
@@ -549,7 +549,7 @@ fn a_task_whose_budget_is_spent_stops_with_exit_5() {
 #[test]
 fn a_failed_opus_attempt_stops_with_escalation_exhausted() {
     let mut run = Handoff::new("escalation", WORKFLOW);
-    let decision = run.gate.choose("tier", "opus").expect("choice");
+    let decision = run.gate.pin(&run.task, "opus").expect("pin");
     run.handoff["pinned_tier"] = json!({
         "tier": "opus", "pinned_by": "Mary", "decision_id": decision,
         "reason": "A person pinned Opus."
@@ -707,4 +707,27 @@ fn a_real_runs_verdict_approves_exactly_the_change_it_verified() {
         .approve(&run.task, "e2e-approve", Some(&verdict))
         .expect_err("a change the run did not verify");
     assert!(refused.starts_with("APPROVAL_DIGEST_MISMATCH"), "{refused}");
+}
+
+/// `mapping.confirmed_by: "person"` routes to Opus. The gate takes it only with a person's
+/// confirmation of these native files for this task in the decisions log.
+#[test]
+fn a_person_mapping_needs_the_persons_confirmation_on_record() {
+    let mut run = Handoff::new("mapping", WORKFLOW);
+    run.handoff["mapping"]["confirmed_by"] = json!("person");
+    run.handoff["mapping"]["person"] = json!("Mary");
+    std::fs::write(&run.handoff_file, run.handoff.to_string()).expect("handoff");
+    let (document, code) = run.run("e2e-mapping-claimed");
+    assert_eq!(code, 6, "{document}");
+    assert_eq!(document["code"], "HUMAN_APPROVAL_REQUIRED", "{document}");
+    assert_eq!(run.patches_sent(), 0);
+
+    run.gate.confirm_mapping(&run.task).expect("confirmed");
+    run.patch(Ok(fixed()));
+    let (document, code) = run.run("e2e-mapping");
+    assert_eq!(code, 0, "{document}");
+    assert_eq!(
+        run.evidence("e2e-mapping", "route-1.json")["decision"]["rule"],
+        "opus.person_mapping"
+    );
 }
