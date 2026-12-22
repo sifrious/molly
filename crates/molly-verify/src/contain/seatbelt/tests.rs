@@ -28,6 +28,7 @@ impl Place {
             &self.0.join("repo"),
             &self.scratch(),
             protected,
+            &[],
             ResourceLimits::default(),
         )
     }
@@ -268,7 +269,7 @@ fn a_profile_that_does_not_compile_fails_the_self_test() {
         .start(Path::new(SANDBOX_EXEC))
         .expect("the self-test passes");
     seatbelt.profile.push_str("(no-such-rule)\n");
-    let places = Places::of(&place.scratch(), &place.0.join("repo")).expect("places");
+    let places = Places::of(&place.scratch(), &place.0.join("repo"), &[]).expect("places");
     let deny = PathBuf::from(seatbelt.deny.to_string_lossy().into_owned());
 
     let error = seatbelt.self_test(&places, &deny).expect_err("no sandbox");

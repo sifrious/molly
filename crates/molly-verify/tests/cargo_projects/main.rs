@@ -90,6 +90,7 @@ impl Project {
             diff: diff.as_bytes(),
             task: &self.task,
             scratch: &scratch,
+            tools: &molly_verify::NO_TOOLS,
         })
     }
 

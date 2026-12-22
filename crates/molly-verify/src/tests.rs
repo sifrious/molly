@@ -48,6 +48,7 @@ fn a_protected_file_that_is_not_as_it_was_at_the_base_is_named() {
         diff: b"",
         task: &task,
         scratch: &scratch,
+        tools: &crate::NO_TOOLS,
     };
     assert_eq!(protected_changes(&request, &workspace), Ok(4));
 

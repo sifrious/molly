@@ -185,6 +185,7 @@ fn a_patch_that_makes_a_protected_dotenv_file_is_refused() {
         diff: b"diff --git a/.env b/.env\nnew file mode 100644\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+A=b\n",
         task: &task,
         scratch: &root,
+        tools: &molly_verify::NO_TOOLS,
     });
     assert_eq!(verdict.outcome, Outcome::Fail);
     assert_eq!(verdict.blockers, ["protected_path: .env"]);

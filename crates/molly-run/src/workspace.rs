@@ -421,6 +421,8 @@ fn call_verifier(
         .arg(attempt_dir.join("candidate.diff"))
         .arg("--out")
         .arg(attempt_dir)
+        .arg("--state")
+        .arg(&options.state_root)
         .output();
 
     match output {

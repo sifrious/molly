@@ -189,11 +189,12 @@ fn the_verifier_gets_the_trusted_copy_the_base_and_the_diff() {
     assert_eq!(
         verdict["arguments"],
         format!(
-            "verify --repo {} --base {base} --candidate-base {base} --task {} --diff {} --out {}",
+            "verify --repo {} --base {base} --candidate-base {base} --task {} --diff {} --out {} --state {}",
             workspace.trusted.display(),
             dir.0.join("task.json").display(),
             out.join("candidate.diff").display(),
-            out.display()
+            out.display(),
+            options.state_root.display()
         )
     );
 }

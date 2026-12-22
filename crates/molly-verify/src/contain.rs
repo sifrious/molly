@@ -150,6 +150,7 @@ impl Containment {
         given: &Path,
         workspace: &Path,
         protected: &[PathBuf],
+        tool_dirs: &[PathBuf],
     ) -> Result<Self, String> {
         if opted_out() {
             return Ok(Self::Limited(OPTED_OUT));
@@ -159,13 +160,15 @@ impl Containment {
             let program = std::env::var_os(SANDBOX_EXEC)
                 .map_or_else(|| seatbelt::SANDBOX_EXEC.into(), std::path::PathBuf::from);
             let limits = ResourceLimits::from_environment()?;
-            seatbelt::Seatbelt::start(&program, scratch, given, workspace, protected, limits)
-                .map(Box::new)
-                .map(Self::Seatbelt)
+            seatbelt::Seatbelt::start(
+                &program, scratch, given, workspace, protected, tool_dirs, limits,
+            )
+            .map(Box::new)
+            .map(Self::Seatbelt)
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (scratch, given, workspace, protected);
+            let _ = (scratch, given, workspace, protected, tool_dirs);
             Ok(Self::Limited(NO_SANDBOX))
         }
     }

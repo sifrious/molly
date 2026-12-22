@@ -164,6 +164,7 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
             "--task",
             "--diff",
             "--out",
+            "--state",
         ],
     )?;
     let task_path = required(&pairs, "--task")?;
@@ -176,6 +177,19 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     let diff =
         std::fs::read(diff_path).map_err(|error| Failure::Read(format!("{diff_path}: {error}")))?;
     let out = std::path::PathBuf::from(required(&pairs, "--out")?);
+    // The tool directories come from the settings of the person who runs Molly, never from
+    // the task: `verifier.path_dirs`, checked by the verifier before any command runs.
+    let tools = molly_verify::ToolSettings {
+        path_dirs: settings_text()
+            .map(|text| molly_verify::path_dirs_of_settings(&text))
+            .transpose()
+            .map_err(Failure::Read)?
+            .unwrap_or_default(),
+        state_root: pairs
+            .iter()
+            .find(|(name, _)| *name == "--state")
+            .map(|(_, value)| std::path::PathBuf::from(value)),
+    };
     let scratch = molly_verify::scratch_dir("verify");
 
     std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
@@ -187,6 +201,7 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
         diff: &diff,
         task: &task,
         scratch: &scratch,
+        tools: &tools,
     };
     let verdict = molly_verify::verify(&request);
     let document = verdict.to_json(&request);
@@ -273,6 +288,14 @@ fn tracker_config(
 /// (`MOLLY_HOME`, else `~/.molly`). Read only: nothing is created. False when the file is
 /// missing or is not settings.
 fn allow_metered() -> bool {
+    settings_text()
+        .and_then(|text| molly_settings::from_overrides_text(&text).ok())
+        .is_some_and(|settings| molly_settings::allow_metered(&settings))
+}
+
+/// The text of `settings.json` in the Molly home (`MOLLY_HOME`, else `~/.molly`), or `None`
+/// when there is none. Read only: nothing is created.
+fn settings_text() -> Option<String> {
     let molly_home = std::env::var("MOLLY_HOME").ok();
     let home = std::env::var("HOME").ok();
     let userprofile = std::env::var("USERPROFILE").ok();
@@ -284,10 +307,7 @@ fn allow_metered() -> bool {
         userprofile: userprofile.as_deref(),
         temp_dir: &temp_dir,
     });
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| molly_settings::from_overrides_text(&text).ok())
-        .is_some_and(|settings| molly_settings::allow_metered(&settings))
+    std::fs::read_to_string(path).ok()
 }
 
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {

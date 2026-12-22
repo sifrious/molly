@@ -137,6 +137,20 @@ With `MOLLY_VERIFY_ALLOW_UNISOLATED=1` in the environment of `molly-core`, the c
 
 `MOLLY_VERIFY_SANDBOX_EXEC` names another program in place of `/usr/bin/sandbox-exec`, for the tests. The self-test decides about it as about the real one. It cannot tell a program that puts only the probe in the sandbox, so a verdict whose commands ran under another program names it in `isolation.sandbox_exec`, and says so in `limits.open`.
 
+## Tools outside the system paths
+
+The sandbox denies reading `/Users`, the home directory and the temp directories, so a test runner that lives there cannot start. PHP from Laravel Herd is one: `~/Library/Application Support/Herd/bin/php`. A person names such directories in Molly's settings file, `settings.json` in the Molly home (`MOLLY_HOME`, else `~/.molly`):
+
+```json
+{"verifier": {"path_dirs": ["/Users/you/Library/Application Support/Herd/bin"]}}
+```
+
+`molly-core verify` reads the list when it starts, read only. The task, the workflow and the model cannot name a directory. Before any command runs, each entry must be an absolute path without `.` or `..`, a directory that exists, not writable by group or others, not the root directory, not in or holding the workspace, the scratch directory, the given repository, the state root (`--state`, which `molly-core run` passes) or the temp directory, and not holding the home directory. The first entry that fails stops the verification with `NOT_RUN` and `path_dirs_refused: <entry>: <why>`. The profile allows reading the directories that pass, which also lets their programs run; every write outside the scratch directory stays denied. They come first on the commands' `PATH`, and the verdict lists them in the check `path_dirs` (home directory shown as `<home>`). With no entry, which is the default, nothing changes and the check is not there.
+
+PHP's own `php.ini` under the home directory stays unreadable, so PHP runs with its built-in defaults.
+
+The verifier's tests find `php` themselves: `MOLLY_TEST_PATH_DIRS` (directories split by `:`) when it is set, else the test process's own `PATH`. A test that needs `php` and finds none prints `skipped: php is not on this machine` and passes.
+
 ## What the verifier enforces
 
 Nothing runs until all of these hold:

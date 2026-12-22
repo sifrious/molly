@@ -56,6 +56,9 @@ fn the_files_of_the_confirmed_tests_are_named() {
 /// The task protects both files and needs the tests of one.
 #[test]
 fn only_the_required_tests_have_to_pass() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-required", &[PEST]);
     let (outcome, says) = blocker(&repository, B_SKIPPED);
     assert_eq!(outcome, Outcome::Fail);
@@ -79,6 +82,9 @@ fn only_the_required_tests_have_to_pass() {
 /// An empty list requires nothing, so nothing is confirmed.
 #[test]
 fn a_task_that_requires_no_test_needs_a_review() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-empty", &[PEST]);
     repository.task.required_tests = Some(Vec::new());
     assert_eq!(
@@ -109,6 +115,9 @@ fn a_required_test_that_the_base_does_not_have_stops_the_verification() {
 /// Pest passes, and nobody has run the Rust test.
 #[test]
 fn a_protected_test_that_no_command_runs_needs_a_review() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-other-language", &[PEST]);
     repository.base = repository.commit(&[("tests/one.rs", GUARD)]);
     let not_run = "required_tests_not_run: tests/one.rs (no command runs the Rust tests)";
@@ -133,6 +142,9 @@ fn a_protected_test_that_no_command_runs_needs_a_review() {
 /// This program could have run it, so nobody says that no command did.
 #[test]
 fn a_command_that_nobody_can_read_is_the_only_reason_for_the_review() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-unread", &[PEST, "vendor/bin/other"]);
     repository.base = repository.commit(&[("tests/one.rs", GUARD)]);
     let (outcome, says) = blocker(&repository, RIGHT);
@@ -143,6 +155,9 @@ fn a_command_that_nobody_can_read_is_the_only_reason_for_the_review() {
 /// The program takes a file without a test and says nothing about it.
 #[test]
 fn an_entry_without_a_php_test_needs_a_review() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-no-test", &[PEST]);
     repository.base = repository.commit(&[("tests/Help/Empty.php", "")]);
     for (entries, left) in [

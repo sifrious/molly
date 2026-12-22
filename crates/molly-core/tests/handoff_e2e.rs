@@ -1,18 +1,16 @@
 //! A hand-off from Merry, end to end, as `molly-core run --handoff --routing` runs it: the gate
 //! check, then `molly_run::run_wired` with the route, the Tarpit baseline and delta, a patch from
 //! the provider the route chose and the real `molly-core verify` as verifier (its commands run
-//! with `PATH=/bin:/usr/bin`), and the run-result document and exit code the command prints.
+//! in the macOS sandbox, with `cargo test` on a small crate), and the run-result document and
+//! exit code the command prints.
 //!
 //! Two things differ from the command, and only these: the gate home is a temp folder
 //! (`molly_gate::testing::TestGate`; the command always reads the gate home of the account that
 //! runs it), and the provider is a fake in this process (`molly-core` builds the real ones).
 //! Nothing calls a model or the network, and no state is written outside temp folders.
 //!
-//! The real verifier confirms a test only from `cargo test`, `vendor/bin/pest` or
-//! `vendor/bin/phpunit`, and runs commands with `PATH=/bin:/usr/bin`, where none of them is.
-//! So with it a passing candidate is `REVIEW_REQUIRED` (`test_run_unconfirmed`), and a failing
-//! one is `FAIL`. The tests that need a `PASS` from the verifier use a stand-in that says
-//! `PASS`, as the run loop's own tests do; everything else uses the real one.
+//! The verifier confirms a test only from `cargo test`, `vendor/bin/pest` or
+//! `vendor/bin/phpunit`, so the task is a Rust crate whose locked test `cargo test` runs.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -141,10 +139,10 @@ impl Providers for Fakes {
     }
 }
 
-const TEST: &str = "tests/greeting.sh";
+const TEST: &str = "tests/greeting.rs";
 const JUNIT_FAIL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <testsuites><testsuite name="Tests" tests="1">
-<testcase name="it greets" file="tests/greeting.sh::it greets" assertions="0">
+<testcase name="it greets" file="tests/greeting.rs::it greets" assertions="0">
 <error type="Error" message="Class &quot;App\Greeting&quot; not found"/>
 </testcase></testsuite></testsuites>"#;
 
@@ -186,23 +184,33 @@ supervision: { mode: exception_only, report: [blocked, budget_exhausted, complet
 
 /// The reply that makes the verification command pass: both authorized files changed.
 fn fixed() -> String {
-    files("<?php\n// Hello\n", "<?php\n// Bye\n")
+    files(
+        "pub mod bye;\n\npub fn hello() -> &'static str {\n    \"Hello\"\n}\n",
+        BYE,
+    )
 }
+
+const BYE: &str = "pub fn bye() -> &'static str {\n    \"Bye\"\n}\n";
 
 /// A reply that changes both files and leaves the verification command failing.
 fn wrong(n: usize) -> String {
-    files(&format!("<?php\n// try {n}\n"), "<?php\n// Bye\n")
+    files(
+        &format!("pub mod bye;\n\npub fn hello() -> &'static str {{\n    \"try {n}\"\n}}\n"),
+        BYE,
+    )
 }
 
 fn files(greeting: &str, farewell: &str) -> String {
     format!(
         "```json\n{}\n```\n",
         json!({"summary": "s", "files": [
-            {"path": "app/Greeting.php", "content": greeting},
-            {"path": "app/Farewell.php", "content": farewell},
+            {"path": "src/lib.rs", "content": greeting},
+            {"path": "src/bye.rs", "content": farewell},
         ]})
     )
 }
+
+const LIB: &str = "pub fn hello() -> &'static str {\n    \"\"\n}\n";
 
 /// A two-file task whose protected test a person locked, the hand-off Merry would write for it,
 /// and everything a run needs, in a temp folder.
@@ -215,7 +223,6 @@ struct Handoff {
     workflow: PathBuf,
     gate: TestGate,
     script: Arc<Script>,
-    verifier: PathBuf,
 }
 
 impl Drop for Handoff {
@@ -236,22 +243,27 @@ impl Handoff {
         ));
         let repo = root.join("repo");
         std::fs::create_dir_all(repo.join("tests")).expect("tests");
-        std::fs::create_dir_all(repo.join("app")).expect("app");
+        std::fs::create_dir_all(repo.join("src")).expect("src");
         let root = root.canonicalize().expect("real path");
         let repo = root.join("repo");
         std::fs::write(
             repo.join(TEST),
-            "#!/bin/sh\ngrep -q Hello app/Greeting.php\n",
+            "#[test]\nfn it_greets() {\n    assert_eq!(greeting::hello(), \"Hello\");\n}\n",
         )
         .expect("test");
-        std::fs::write(repo.join("app/Greeting.php"), "<?php\n").expect("greeting");
-        std::fs::write(repo.join("app/Farewell.php"), "<?php\n").expect("farewell");
+        std::fs::write(
+            repo.join("Cargo.toml"),
+            "[package]\nname = \"greeting\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .expect("manifest");
+        std::fs::write(repo.join("src/lib.rs"), LIB).expect("lib");
+        std::fs::write(repo.join("src/bye.rs"), "").expect("bye");
         let task = json!({
             "id": "greeting", "title": "Greet", "description": "Say hello and goodbye.",
             "repo": "repo", "symbols": [], "acceptance": ["the greeting test passes"],
-            "authorized_files": ["app/Greeting.php", "app/Farewell.php"],
+            "authorized_files": ["src/lib.rs", "src/bye.rs"],
             "protected": [TEST],
-            "verification": [{"cmd": ["/bin/sh", TEST], "timeout_s": 30}],
+            "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 300}],
         });
         let task_file = root.join("task.json");
         std::fs::write(&task_file, task.to_string()).expect("task");
@@ -288,7 +300,6 @@ impl Handoff {
         let workflow_file = root.join("workflow.yaml");
         std::fs::write(&workflow_file, workflow).expect("workflow");
         Self {
-            verifier: PathBuf::from(env!("CARGO_BIN_EXE_molly-core")),
             task: task_file,
             handoff,
             handoff_file,
@@ -304,19 +315,6 @@ impl Handoff {
         }
     }
 
-    /// Verify with a stand-in that says `PASS` to every candidate.
-    fn verifier_says_pass(&mut self) {
-        let path = self.root.join("verifier.sh");
-        std::fs::write(
-            &path,
-            "#!/bin/sh\nprintf '{\"outcome\": \"PASS\", \"blockers\": []}'\n",
-        )
-        .expect("verifier");
-        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .expect("mode");
-        self.verifier = path;
-    }
-
     fn patch(&self, reply: Result<String, ProviderError>) {
         self.script.patches.lock().expect("lock").push_back(reply);
     }
@@ -330,7 +328,7 @@ impl Handoff {
             task: self.task.clone(),
             workflow: self.workflow.clone(),
             evidence_root: self.root.join("evidence"),
-            verifier: self.verifier.clone(),
+            verifier: PathBuf::from(env!("CARGO_BIN_EXE_molly-core")),
             ollama_url: "http://127.0.0.1:9".to_owned(),
             state_root: self.root.join("state"),
             run_id: Some(run_id.to_owned()),
@@ -383,8 +381,7 @@ impl Handoff {
 
 #[test]
 fn a_hand_off_runs_to_a_pass_and_every_document_meets_its_contract() {
-    let mut run = Handoff::new("pass", WORKFLOW);
-    run.verifier_says_pass();
+    let run = Handoff::new("pass", WORKFLOW);
     assert_valid("handoff", &run.handoff);
     run.patch(Ok(fixed()));
     let (document, code) = run.run("e2e-pass");
@@ -414,32 +411,20 @@ fn a_hand_off_runs_to_a_pass_and_every_document_meets_its_contract() {
         run.evidence("e2e-pass", "tarpit-delta-1.json")["outcome"],
         "no_new_accidental"
     );
+    // The real verifier ran the locked test on the candidate and confirmed it.
+    let verdict = run.evidence("e2e-pass", "verify/attempt-1/verdict.json");
+    assert_eq!(verdict["outcome"], "PASS", "{verdict}");
+    // Merry's `Lifecycle` judges stage 11 from the run's own `verdict.json`.
+    let judged = run.evidence("e2e-pass", "verdict.json");
+    assert_eq!(
+        (judged["outcome"].as_str(), judged["verifier"].as_str()),
+        (Some("PASS"), Some("molly-verify"))
+    );
     // The repository itself is untouched.
     assert_eq!(
-        std::fs::read_to_string(run.root.join("repo/app/Greeting.php")).expect("read"),
-        "<?php\n"
+        std::fs::read_to_string(run.root.join("repo/src/lib.rs")).expect("read"),
+        LIB
     );
-}
-
-#[test]
-fn the_real_verifier_runs_the_task_command_on_the_routed_candidate() {
-    let run = Handoff::new("real-verifier", WORKFLOW);
-    run.patch(Ok(fixed()));
-    let (document, code) = run.run("e2e-real");
-    assert_valid("run-result", &document);
-    let verdict = run.evidence("e2e-real", "verify/attempt-1/verdict.json");
-    // The command passed on the candidate; the verifier cannot read which tests a shell
-    // script ran, so it asks a person.
-    assert_eq!(verdict["outcome"], "REVIEW_REQUIRED", "{verdict}");
-    assert!(
-        verdict["blockers"][0]
-            .as_str()
-            .unwrap_or("")
-            .starts_with("test_run_unconfirmed: /bin/sh tests/greeting.sh exited 0"),
-        "{verdict}"
-    );
-    assert_eq!(code, 3, "{document}");
-    assert_eq!(document["verdict"], "REVIEW_REQUIRED");
 }
 
 fn route_sha256(run: &Handoff, run_id: &str) -> String {
@@ -527,8 +512,7 @@ fn a_failed_opus_attempt_stops_with_escalation_exhausted() {
 
 #[test]
 fn a_delta_review_that_fails_is_not_a_pass() {
-    let mut run = Handoff::new("review-failed", WORKFLOW);
-    run.verifier_says_pass();
+    let run = Handoff::new("review-failed", WORKFLOW);
     run.patch(Ok(fixed()));
     run.review(review(&[]));
     run.review(review(&[]));

@@ -10,6 +10,30 @@ use molly_verify::{
     Kind, Outcome, Request, Task, Verdict, VerificationCommand, git, scratch_dir, verify,
 };
 
+/// The tool settings of these tests: the directory of `php` as this test process finds it
+/// (`MOLLY_TEST_PATH_DIRS`, else its own `PATH`), as a person names it in `verifier.path_dirs`.
+/// Laravel Herd keeps PHP under the home directory, which the verifier's sandbox denies
+/// otherwise.
+fn tools() -> &'static molly_verify::ToolSettings {
+    static TOOLS: std::sync::OnceLock<molly_verify::ToolSettings> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let (dirs, _) = molly_verify::found_dirs(&["php"]);
+        molly_verify::ToolSettings {
+            path_dirs: dirs.iter().map(|dir| dir.display().to_string()).collect(),
+            state_root: None,
+        }
+    })
+}
+
+/// Whether `php` was found. Without it a test says `skipped: php` and passes.
+fn has_php() -> bool {
+    let found = !tools().path_dirs.is_empty();
+    if !found {
+        eprintln!("skipped: php is not on this machine");
+    }
+    found
+}
+
 /// The packages of this repository.
 fn packages() -> PathBuf {
     let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor");
@@ -154,6 +178,7 @@ impl Project {
                     .collect(),
             },
             scratch: &scratch,
+            tools: tools(),
         });
         for entry in std::fs::read_dir(&scratch).expect("the scratch directory") {
             let path = entry.expect("an entry").path();
@@ -309,6 +334,9 @@ fn confirmed(verdict: &Verdict) -> &serde_json::Value {
 
 #[test]
 fn right_code_is_confirmed_by_pest_and_by_phpunit() {
+    if !has_php() {
+        return;
+    }
     let project = project("php-right");
     let right = add(RIGHT_LINE);
 
@@ -323,6 +351,9 @@ fn right_code_is_confirmed_by_pest_and_by_phpunit() {
 /// Each line of code, and the beginning of the blocker about it from Pest and from PHPUnit.
 #[test]
 fn code_that_does_not_pass_every_protected_test_is_never_a_pass() {
+    if !has_php() {
+        return;
+    }
     let project = project("php-wrong");
     let skips = "throw new \\PHPUnit\\Framework\\SkippedWithMessageException('not today');";
     // Pest and PHPUnit notice an `exit(0)` in the code under test and end with an error. They
@@ -360,6 +391,9 @@ fn code_that_does_not_pass_every_protected_test_is_never_a_pass() {
 /// does not pass is seen, and one with more rows needs a person.
 #[test]
 fn a_candidate_cannot_change_how_many_tests_are_expected() {
+    if !has_php() {
+        return;
+    }
     let project = project("php-rows");
     let rows = "[[1, 2], [2, 4]]";
     for command in [PEST_CLASS, PHPUNIT_CLASS] {
@@ -393,6 +427,9 @@ fn a_candidate_cannot_change_how_many_tests_are_expected() {
 
 #[test]
 fn a_protected_test_that_the_run_leaves_out_fails() {
+    if !has_php() {
+        return;
+    }
     let project = project("php-left-out");
     let right = add(RIGHT_LINE);
 
@@ -423,6 +460,9 @@ fn a_protected_test_that_the_run_leaves_out_fails() {
 /// knows which file to take out of `protected`.
 #[test]
 fn phpunit_does_not_list_a_file_without_a_test_class() {
+    if !has_php() {
+        return;
+    }
     let project = project("php-helper");
     let right = add(RIGHT_LINE);
     let files = [CLASS, "tests/Helper.php"];
@@ -444,6 +484,9 @@ fn phpunit_does_not_list_a_file_without_a_test_class() {
 
 #[test]
 fn pint_stops_code_with_another_style() {
+    if !has_php() {
+        return;
+    }
     let project = project("php-pint");
     let pint = ("vendor/bin/pint --test src", Kind::Gate);
     let right = add(RIGHT_LINE);
@@ -462,6 +505,9 @@ fn pint_stops_code_with_another_style() {
 /// Its autoloader knows the namespace of this repository.
 #[test]
 fn a_project_with_all_its_packages_passes_the_gate_and_the_tests() {
+    if !has_php() {
+        return;
+    }
     let ours = |text: &str| {
         text.replace("App", "Sifrious\\Molly")
             .replace("namespace Tests", "namespace Sifrious\\Molly\\Tests")

@@ -208,6 +208,7 @@ fn a_missing_test_runner_is_not_run_not_fail() {
         diff: &diff,
         task: &task,
         scratch: &scratch,
+        tools: &molly_verify::NO_TOOLS,
     });
 
     assert_eq!(verdict.outcome, Outcome::NotRun);
@@ -419,6 +420,7 @@ fn the_verdict_carries_no_local_paths() {
         diff: b"x",
         task: &request_task,
         scratch: &repo.root,
+        tools: &molly_verify::NO_TOOLS,
     };
     let text = verdict.to_json(&request).to_string();
     let temp = std::env::temp_dir();

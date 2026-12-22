@@ -48,6 +48,7 @@ mod scope;
 mod task;
 #[cfg(test)]
 mod testing;
+mod tools;
 mod xml;
 
 use std::path::{Path, PathBuf};
@@ -76,6 +77,7 @@ pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
 pub use task::{Kind, Task, VerificationCommand};
+pub use tools::{NO_TOOLS, ToolSettings, found_dirs, path_dirs_of_settings};
 
 /// What the verifier was asked to check.
 #[derive(Debug, Clone)]
@@ -90,6 +92,9 @@ pub struct Request<'a> {
     pub task: &'a Task,
     /// A directory the verifier owns for its workspace. It must not exist yet.
     pub scratch: &'a Path,
+    /// `verifier.path_dirs` from the settings of the person who runs Molly ([`NO_TOOLS`] for
+    /// none). Never from the task, the workflow or the model.
+    pub tools: &'a ToolSettings,
 }
 
 /// The verdict and the evidence behind it.
@@ -261,6 +266,29 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
         return run.finish(stop.outcome, check, stop.blockers);
     }
 
+    // The tool directories of the settings, checked before anything runs.
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let temp = std::env::temp_dir();
+    let fenced = [
+        workspace.path(),
+        request.scratch,
+        request.repo,
+        temp.as_path(),
+    ];
+    let held: Vec<&Path> = home.iter().map(PathBuf::as_path).collect();
+    let tool_dirs = match tools::checked(request.tools, &fenced, &held) {
+        Ok(dirs) => dirs,
+        Err(refusal) => return run.finish(Outcome::NotRun, "path_dirs", vec![refusal]),
+    };
+    if !tool_dirs.is_empty() {
+        let scrubber = Scrubber::new(request.scratch, workspace.path());
+        let shown: Vec<String> = tool_dirs
+            .iter()
+            .map(|dir| scrubber.clean(dir.as_os_str().as_encoded_bytes()))
+            .collect();
+        run.pass("path_dirs", json!(shown));
+    }
+
     // Nothing of the candidate has run yet. On macOS nothing runs without the sandbox.
     let protected = match protected::protected_files(&own) {
         Ok(files) => files
@@ -275,20 +303,24 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
             );
         }
     };
-    let contain =
-        match Containment::start(request.scratch, request.repo, workspace.path(), &protected) {
-            Ok(contain) => contain,
-            Err(error) => {
-                let reason =
-                    Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
-                run.isolate(Isolation::Unavailable(reason.clone()));
-                return run.finish(
-                    Outcome::NotRun,
-                    "isolation",
-                    vec![format!("isolation_unavailable: {reason}")],
-                );
-            }
-        };
+    let contain = match Containment::start(
+        request.scratch,
+        request.repo,
+        workspace.path(),
+        &protected,
+        &tool_dirs,
+    ) {
+        Ok(contain) => contain,
+        Err(error) => {
+            let reason = Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
+            run.isolate(Isolation::Unavailable(reason.clone()));
+            return run.finish(
+                Outcome::NotRun,
+                "isolation",
+                vec![format!("isolation_unavailable: {reason}")],
+            );
+        }
+    };
     run.isolate(contain.isolation());
 
     let vendor = request.repo.join("vendor");
