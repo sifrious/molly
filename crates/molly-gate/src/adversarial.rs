@@ -313,7 +313,7 @@ fn a_careless_hand_written_line_is_refused() {
     assert!(tampered(read(&fixture.home)).contains("no head"));
     let refusal =
         check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
-    assert_eq!(refusal.code, "TEST_NOT_LOCKED");
+    assert_eq!(refusal.code, "DECISION_LOG_INVALID");
     assert!(refusal.message.starts_with("DECISION_LOG_INVALID"));
     // A line in another form than Molly writes (keys moved, spaces) is refused.
     let reformatted =

@@ -16,13 +16,14 @@ use crate::red::MISSING_BEHAVIOR;
 pub const EXIT_GATE_REFUSED: i32 = 6;
 
 /// The six codes `run-result.schema.json` allows, in its order.
-pub const CODES: [&str; 6] = [
+pub const CODES: [&str; 7] = [
     "RED_BASELINE_MISSING",
     "RED_BASELINE_INVALID",
     "AUTHORED_TEST_BROKEN",
     "HUMAN_APPROVAL_REQUIRED",
     "TEST_NOT_LOCKED",
     "APPROVAL_DIGEST_MISMATCH",
+    "DECISION_LOG_INVALID",
 ];
 
 /// A human gate that is not satisfied.
@@ -187,13 +188,18 @@ fn outside_repo(home: &GateHome, repo: &Path) -> Result<(), String> {
 }
 
 fn read_log(home: &GateHome, repo: &Path, code: &'static str) -> Result<Log, Refusal> {
+    // run-result 1.1 has a code of its own for a log that fails its checks (contract issue
+    // r5.md 1); an unreadable log keeps the gate's nearest code.
     outside_repo(home, repo).map_err(|message| Refusal {
-        code,
+        code: "DECISION_LOG_INVALID",
         message: format!("DECISION_LOG_INVALID: {message}"),
         command: "molly-gate audit".to_owned(),
     })?;
     read(home).map_err(|error| Refusal {
-        code,
+        code: match error {
+            LogError::Tampered(_) => "DECISION_LOG_INVALID",
+            LogError::Io(_) => code,
+        },
         message: error.to_string(),
         command: match error {
             LogError::Tampered(_) => "molly-gate audit".to_owned(),
