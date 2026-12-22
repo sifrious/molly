@@ -103,7 +103,7 @@ R2 checks these top down; the first match chooses the tier. `rules_matched` list
 | 1 | `refuse.missing_field` | A hand-off field a later rule reads is missing or invalid, or the Tarpit baseline is `missing` or stale (always, whatever rule would match; stale: its `handoff_sha256` is not this hand-off's, or its `files` are not the hand-off's authorized files at their current content) | Refused, `missing_field`; ask, no model call |
 | 2 | `refuse.budget` | `budget.attempts_per_task` or `budget.attempts_per_fingerprint` is spent | Refused, `budget_exhausted` |
 | 3 | `refuse.opus_failed` | The previous attempt ran on Opus and failed (`escalation.opus_fail: ask`) | Refused, `escalation_exhausted` |
-| 4 | `pinned` | `pinned_tier` is set (a person's decision) | That tier |
+| 4 | `pinned` | `pinned_tier` is set (a person's decision). Revision 4: a pin never lowers the route of a change in a sensitive area (owner decision 2026-12-21). When rule 8 also holds, or any later rule that gives a higher tier, that tier is chosen, `rules_matched` still lists `pinned` first, and the reason names the pin. `decision_id` must name a `choice` record in the decisions log whose `choice` is the tier and whose `by.name` is `pinned_by` (`molly_gate::gate::resolve_pin`) | That tier, or the higher tier of a sensitive change |
 | 5 | `opus.attempt` | `attempt.number >= opus.from_attempt` (3) | Opus |
 | 6 | `escalate.sonnet_to_opus` | Sonnet failed `escalation.sonnet_fails_to_opus` times (2), or the last fingerprint repeated `escalation.same_fingerprint_to_opus` times (2) | Opus |
 | 7 | `opus.files` | `authorized_files >= opus.min_authorized_files` (4) | Opus |
@@ -189,6 +189,48 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 ## CHANGELOG
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
+
+### Revision 4: wave 1 integration (2026-12-21)
+
+From `contract-issues/r4.md` and `r7.md` (Molly), `m4.md`, `m6.md` item 5 and `v1.md` (Merry), and the owner's pin decision. Every earlier fixture is unchanged and still valid, except where a rejected example now fails for one more reason.
+
+Changed files: `schemas/workflow.schema.json`, `schemas/common.schema.json`, `schemas/attempt.schema.json`, `schemas/sweep-run.schema.json`, `schemas/agent-hub-forward.schema.json`, `rust/provider.rs` (rustfmt only), `README.md`, and the fixtures listed below.
+
+**workflow 1.1** (R7)
+- `runtime.max_file_bytes`: optional integer, 1 to 1048576; absent means 65536. A larger file in a reply is refused as `file_too_large`.
+- A deterministic stage (`graph.retrieve`, `verification.independent`, `evidence.finalize`, `route.select`) may not name a `model`.
+- An MCP tool in `profile.tools` must be a tool of `molly-engineering`, named exactly: `^mcp__molly-engineering__[A-Za-z0-9_]+$`. No `*`, no other server. This narrows the type, as asked; no valid fixture used another server.
+- `profile.write_paths` refuses whitespace.
+- New fixture `max-file-bytes.json`. New rejected examples `max-file-bytes-over-1-mib`, `model-on-deterministic-stage`, `mcp-tool-of-another-server`, `mcp-tool-wildcard`, `write-path-with-space`.
+
+**common 1.2** (R4, R7)
+- `provider` gains `none`: an attempt that called no model, the tier-zero patch step.
+- `tarpit_finding` gains optional `observations`, the check F observation ids (`f-` and 16 hex digits) the finding cites (PR #159).
+- `tarpit_finding.line` is at least 1, as PHP's validator requires. This narrows the type; no fixture used 0.
+
+**attempt 1.2** (R7)
+- Provider `none` requires tier `local`, model `tier-zero`, `cost_class` `local` and a null `cost_usd`. Molly still writes a tier-zero attempt as provider `ollama` with model `tier-zero`, which stays valid.
+- New fixture `tier-zero.json`. New rejected examples `none-provider-with-a-model`, `none-provider-on-sonnet`.
+
+**sweep-run 1.3** (M6, V1)
+- `production_guard_code` gains the 15 codes M6's guard added after both reviews: `registry_tampered`, `commit_mismatch`, `routes_not_modeled`, `excluded_route_unmatched`, `query_not_allowed`, `middleware_unread`, `handler_unread_call`, `model_events`, `component_unread`, `view_unresolved`, `view_runs_script`, `registry_header_unapproved`, `event_listener`, `view_composer`, `policy_unread` (44 in all).
+- The cell `gap` enum gains `snap_run_unconfirmed` (J3b's `SweepIosShots`: the assistant did not answer the start of a snap run and its run list could not be read).
+- `compare` gains optional `cause`: null or `persona_changed`, the cell's persona changed between the baseline and the shot, so `visual_change_without_code_change` is not raised.
+- New fixtures `production-guard-1-3.json`, `compare-cause.json`, `snap-run-unconfirmed.json`. New rejected examples `production-refused-unknown-1-3-code`, `compare-unknown-cause`.
+
+**agent-hub-forward 1.1** (M4)
+- A `responses[]` entry gains optional `input` (the channel, a string of at most 32 characters, or null) and `skipped` (null, `not_a_person` or `not_a_choice`).
+- New fixture `input-and-skipped.json`. New rejected example `unknown-skipped`.
+
+**route** (no schema change)
+- README rule 4: a pin never lowers the route of a change in a sensitive area, and its `decision_id` resolves against the decisions log.
+
+**rust/provider.rs**: reformatted with rustfmt (R4 item 5); no change in meaning.
+
+Not done in revision 4, kept as open issues:
+- A schema for Tarpit receipts (`tarpit-baseline.v1`, `tarpit-delta.v1`; R4 item 3). `route.json` quotes their hash; the documents are defined by `crates/molly-tarpit/src/baseline.rs` and `delta.rs`.
+- An output schema on the provider `Request` (R4 item 4). Tarpit does not need it, and `crates/molly-provider` is the source of truth for the struct.
+- M4's `input` on `space-message` `answer_provenance` and the decision payload; J3b's `ios_seconds` (already covered by `budget.seconds_*` in sweep-run 1.1); M6 items 4 and 6 (`header_sha256`, verdict `account`, `tenant`, `commit`).
 
 ### Wave 1 contract issues (2026-12-21)
 

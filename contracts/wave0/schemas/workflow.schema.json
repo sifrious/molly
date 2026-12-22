@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/workflow.schema.json",
   "title": "Molly workflow file with agent profiles",
+  "x-revision": "1.1",
   "description": "The workflow file molly-run's load_workflow reads (crates/molly-run/src/workflow.rs at 703ad8e0), as JSON (a JSON document is valid YAML, so the fixtures load as they are). Everything load_workflow accepts today is kept. New, owned by R7 (with R1 for runtime.inference and runtime.providers): runtime.inference values claude and mixed, runtime.providers, schema_version, the stage types route.select, tarpit.baseline and tarpit.delta, and the profile block on a stage. Rules load_workflow checks in code and this schema cannot express: stage ids and stage types are unique (ids after trimming and ASCII case folding), and retry_to names a stage.",
   "type": "object",
   "additionalProperties": false,
@@ -28,7 +29,8 @@
           "uniqueItems": true,
           "items": { "$ref": "common.schema.json#/$defs/provider" }
         },
-        "durable": { "type": "boolean" }
+        "durable": { "type": "boolean" },
+        "max_file_bytes": { "description": "1.1 (R3, R7). The size limit of one file in a reply, in bytes. Absent means 65536, PHP's molly.max_file_bytes. A larger file is refused as file_too_large.", "type": "integer", "minimum": 1, "maximum": 1048576 }
       },
       "allOf": [
         {
@@ -138,7 +140,7 @@
         },
         {
           "if": { "properties": { "uses": { "enum": ["graph.retrieve", "verification.independent", "evidence.finalize", "route.select"] } } },
-          "then": { "properties": { "profile": { "properties": { "tools": { "maxItems": 0 }, "write_paths": { "maxItems": 0 }, "model_source": { "const": "none" } } } } }
+          "then": { "properties": { "model": { "description": "1.1 (R7): a deterministic stage calls no model, so it names none.", "type": "null" }, "profile": { "properties": { "tools": { "maxItems": 0 }, "write_paths": { "maxItems": 0 }, "model_source": { "const": "none" } } } } }
         }
       ]
     },
@@ -161,7 +163,7 @@
             "type": "string",
             "anyOf": [
               { "enum": ["Read", "Glob", "Grep"] },
-              { "pattern": "^mcp__[a-z0-9_-]+__[A-Za-z0-9_*]+$" }
+              { "description": "1.1 (R7): only tools of the read-only molly-engineering server, named exactly. No *, and no other server, so no MCP tool can write a file.", "pattern": "^mcp__molly-engineering__[A-Za-z0-9_]+$" }
             ]
           }
         },
@@ -170,6 +172,8 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
+            "description": "1.1 (R7): no whitespace, as Molly's loader requires; repo_glob already refuses a backslash.",
+            "not": { "pattern": "\\s" },
             "anyOf": [
               { "const": "authorized_files" },
               { "$ref": "common.schema.json#/$defs/repo_glob" }

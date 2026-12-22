@@ -118,5 +118,14 @@ fn tiers_and_providers_match_the_common_schema() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    assert_eq!(providers, ["ollama", "claude-code", "anthropic-api"]);
+    // common 1.2 adds `none`, the provider of an attempt that called no model (tier zero). It is
+    // a value of the record, not a provider this crate builds.
+    assert_eq!(
+        providers,
+        ["ollama", "claude-code", "anthropic-api", "none"]
+    );
+    for provider in &providers[..3] {
+        assert!(ProviderKind::parse(provider).is_some(), "{provider}");
+    }
+    assert!(ProviderKind::parse("none").is_none());
 }

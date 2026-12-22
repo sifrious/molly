@@ -83,6 +83,12 @@ fn each_invalid_fixture_is_refused_for_its_own_reason() {
     assert!(reason("patch-stage-gets-write-tool.json").contains("tool"));
     assert!(reason("profiles-without-schema-version.json").contains("schema_version"));
     assert!(reason("timeout-on-non-patch-stage.json").contains("request_timeout_s"));
+    // Contracts revision 4 (workflow 1.1): the schema now says what the loader already refused.
+    assert!(reason("max-file-bytes-over-1-mib.json").contains("max_file_bytes"));
+    assert!(reason("model-on-deterministic-stage.json").contains("model"));
+    assert!(reason("mcp-tool-of-another-server.json").contains("mcp__filesystem__write_file"));
+    assert!(reason("mcp-tool-wildcard.json").contains("mcp__molly-engineering__*"));
+    assert!(reason("write-path-with-space.json").contains("src/my file.rs"));
 }
 
 #[test]

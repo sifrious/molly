@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/agent-hub-forward.schema.json",
   "title": "Agent Hub forward of one ask",
+  "x-revision": "1.1",
   "description": "Decision 1: every Merry ask (person_asks row) is forwarded to Agent Hub's needs-you API (agent-hub docs/api.md, /api/v1) and its answer comes back from there. M4 keeps one of these records per ask. request is the exact body of POST /api/v1/items, with every limit from Agent Hub's App\\NeedsYou\\Intake\\ItemIntake::rules(). The machine token comes from MERRY_AGENT_HUB_TOKEN and is never stored here or logged.",
   "type": "object",
   "additionalProperties": false,
@@ -86,6 +87,8 @@
         "required": ["response_id", "action", "text", "status", "created_at", "claimed_at", "acked_at", "applied"],
         "properties": {
           "response_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "input": { "description": "1.1 (M4): the channel the answer came in on, such as web, glasses, phone or api; null when Agent Hub did not say.", "type": ["string", "null"], "maxLength": 32 },
+          "skipped": { "description": "1.1 (M4): why M4 did not apply the answer. not_a_person: the response was not made by a person. not_a_choice: the ask has choices and the text is not one of them.", "enum": [null, "not_a_person", "not_a_choice"] },
           "action": { "type": "string", "enum": ["approve", "reject", "retry", "snooze", "reply", "done"] },
           "text": { "type": ["string", "null"], "maxLength": 20000 },
           "status": { "type": "string", "enum": ["pending", "claimed", "delivered"] },

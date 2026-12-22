@@ -158,7 +158,13 @@ pub struct AttemptUsage {
 
 impl AttemptUsage {
     /// The record for an attempt whose request was answered.
-    pub fn answered(attempt: u32, tier: Tier, provider: ProviderKind, reply: &Reply, route_sha256: Option<String>) -> Self {
+    pub fn answered(
+        attempt: u32,
+        tier: Tier,
+        provider: ProviderKind,
+        reply: &Reply,
+        route_sha256: Option<String>,
+    ) -> Self {
         AttemptUsage {
             attempt,
             tier,
@@ -173,7 +179,13 @@ impl AttemptUsage {
     }
 
     /// The record for an attempt that sent nothing or got no reply: every count is unknown.
-    pub fn unanswered(attempt: u32, tier: Tier, provider: ProviderKind, model: &str, route_sha256: Option<String>) -> Self {
+    pub fn unanswered(
+        attempt: u32,
+        tier: Tier,
+        provider: ProviderKind,
+        model: &str,
+        route_sha256: Option<String>,
+    ) -> Self {
         AttemptUsage {
             attempt,
             tier,
@@ -194,10 +206,14 @@ pub enum Availability {
     Ready,
     /// The provider is not set up: no `claude` on PATH, no login, no `ANTHROPIC_API_KEY`, no
     /// Ollama on the loopback URL, or the model is not installed. `reason` names which, never a secret.
-    Unavailable { reason: String },
+    Unavailable {
+        reason: String,
+    },
     /// The Claude Code usage block is spent until `resets_at_ms` (Unix ms) when known.
     /// Maps to the exit-5 stop `usage_window_exhausted` unless routing allows a fallback.
-    WindowExhausted { resets_at_ms: Option<u64> },
+    WindowExhausted {
+        resets_at_ms: Option<u64>,
+    },
     /// Metered API listed but molly-settings `usage.allow_metered` is false.
     MeteredNotAllowed,
 }
@@ -227,16 +243,33 @@ impl fmt::Display for ProviderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ProviderError::Unavailable { reason } => write!(f, "provider unavailable: {reason}"),
-            ProviderError::Timeout { after } => write!(f, "provider timed out after {} s", after.as_secs()),
-            ProviderError::RateLimited { retry_after: Some(after) } => {
-                write!(f, "provider usage limit reached; retry after {} s", after.as_secs())
+            ProviderError::Timeout { after } => {
+                write!(f, "provider timed out after {} s", after.as_secs())
             }
-            ProviderError::RateLimited { retry_after: None } => write!(f, "provider usage limit reached"),
+            ProviderError::RateLimited {
+                retry_after: Some(after),
+            } => {
+                write!(
+                    f,
+                    "provider usage limit reached; retry after {} s",
+                    after.as_secs()
+                )
+            }
+            ProviderError::RateLimited { retry_after: None } => {
+                write!(f, "provider usage limit reached")
+            }
             ProviderError::TokenCap { prompt_tokens, cap } => {
-                write!(f, "prompt is {prompt_tokens} tokens, over the stage cap of {cap}; not sent")
+                write!(
+                    f,
+                    "prompt is {prompt_tokens} tokens, over the stage cap of {cap}; not sent"
+                )
             }
-            ProviderError::Invalid { detail } => write!(f, "provider returned an invalid reply: {detail}"),
-            ProviderError::Unsupported { detail } => write!(f, "provider does not support this request: {detail}"),
+            ProviderError::Invalid { detail } => {
+                write!(f, "provider returned an invalid reply: {detail}")
+            }
+            ProviderError::Unsupported { detail } => {
+                write!(f, "provider does not support this request: {detail}")
+            }
             ProviderError::Interrupted => write!(f, "request interrupted"),
         }
     }
@@ -372,9 +405,18 @@ mod tests {
 
     #[test]
     fn unanswered_attempts_report_unknown_counts() {
-        let record = AttemptUsage::unanswered(2, Tier::Opus, ProviderKind::ClaudeCode, "claude-opus-5-5", None);
+        let record = AttemptUsage::unanswered(
+            2,
+            Tier::Opus,
+            ProviderKind::ClaudeCode,
+            "claude-opus-5-5",
+            None,
+        );
         assert_eq!(record.usage, Usage::default());
         assert_eq!(record.cost_class, CostClass::Subscription);
-        assert_eq!(provider_for(Tier::Local, ProviderKind::ClaudeCode), ProviderKind::Ollama);
+        assert_eq!(
+            provider_for(Tier::Local, ProviderKind::ClaudeCode),
+            ProviderKind::Ollama
+        );
     }
 }

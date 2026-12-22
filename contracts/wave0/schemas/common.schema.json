@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/common.schema.json",
   "title": "Wave 0 shared definitions",
-  "x-revision": "1.1",
+  "x-revision": "1.2",
   "description": "Types every wave 0 contract reuses. Nothing validates against this file directly; other schemas point at its $defs.",
   "$defs": {
     "sha256": {
@@ -70,9 +70,9 @@
       "enum": ["local", "haiku", "sonnet", "opus"]
     },
     "provider": {
-      "description": "Provider ids. claude-code and anthropic-api are the names Molly's src/Usage already uses (ClaudeCodeUsageCollector, CredentialedProviders).",
+      "description": "Provider ids. claude-code and anthropic-api are the names Molly's src/Usage already uses (ClaudeCodeUsageCollector, CredentialedProviders). 1.2 (R7): none is an attempt that called no model, the tier-zero patch step; attempt.v1 requires tier local, cost_class local and model tier-zero with it.",
       "type": "string",
-      "enum": ["ollama", "claude-code", "anthropic-api"]
+      "enum": ["ollama", "claude-code", "anthropic-api", "none"]
     },
     "model_id": {
       "description": "The model name sent to the provider, such as claude-sonnet-5-5 or an Ollama tag like qwen3-coder:30b. 1.1: may end in one bracketed variant, such as claude-opus-5-5[1m], as Claude Code reports it.",
@@ -138,9 +138,10 @@
         "classification": { "type": "string", "enum": ["essential", "accidental", "pragmatic"] },
         "severity": { "type": "string", "enum": ["blocking", "warning"] },
         "path": { "$ref": "#/$defs/repo_path" },
-        "line": { "type": "integer", "minimum": 0 },
+        "line": { "description": "1.2: at least 1, as PHP's validator requires (min:1).", "type": "integer", "minimum": 1 },
         "problem": { "type": "string", "minLength": 1 },
-        "recommendation": { "type": "string", "minLength": 1 }
+        "recommendation": { "type": "string", "minLength": 1 },
+        "observations": { "description": "1.2 (R4, PR #159): the check F structure observations the finding cites. Optional.", "type": "array", "items": { "type": "string", "pattern": "^f-[0-9a-f]{16}$" } }
       }
     },
     "fingerprint": {
