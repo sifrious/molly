@@ -1,0 +1,3579 @@
+{
+    "reference_commit": "1dffd255aa5f819f2a7849c5e1acb73affa495a9",
+    "php": "8.5",
+    "reference_files": {
+        "src/Complexity/Structure/ControlNesting.php": "3eea80e80edc5b988009dbae80dc8721bc4b5debf168139404378c7a1924964d",
+        "src/Complexity/Structure/DuplicateBlocks.php": "1c9258e55d0537f83e57b61c78439e85b6d4e726c6b5ed1655c31ac68167e174",
+        "src/Complexity/Structure/Observations.php": "a212fa034522278337d7ae955c845aea33ef83298230b7081303dbca48f978ed",
+        "src/Complexity/Structure/PhpStructure.php": "988ad966e7370b43129b04bb347d23578aee31b6edefa8f8437cf1104d2e96aa",
+        "src/Complexity/Structure/ReviewObservations.php": "540ec65ca6f83aa993f6cbd18aa55cd5e1cf8bebb79c887f3b3c5c4aea6a95e5",
+        "src/Complexity/Structure/Scopes.php": "11a2140b4b323d67c9c17c353e265264c7fd6610d3f472018072269f8b8f841c",
+        "src/Complexity/Structure/StructureEvidence.php": "daf95ddbf149db5aed0bb4c4083fbdccd609d0b111ae061419428276a18c5e7f",
+        "src/Complexity/Structure/TokenStream.php": "eb24e2ffae1857e99e7bd2e06965559d8a075518c929176a199fffb3ce708b08"
+    },
+    "cases": [
+        {
+            "name": "brackets",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "4bfb5951e0cbbda3f63399126bcce5736c7e7b5550175d48f0775b9ede055858",
+                    "coverage": "partial",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Attribute.php",
+                                "app/EofSameLine.php",
+                                "app/Interpolated.php",
+                                "app/OtherLine.php",
+                                "app/SameLine.php",
+                                "app/Unmatched.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Attribute.php",
+                                "app/EofSameLine.php",
+                                "app/Interpolated.php",
+                                "app/OtherLine.php",
+                                "app/SameLine.php",
+                                "app/Unmatched.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Attribute.php",
+                                "app/EofSameLine.php",
+                                "app/Interpolated.php",
+                                "app/OtherLine.php",
+                                "app/SameLine.php",
+                                "app/Unmatched.php"
+                            ]
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Attribute.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "5fbabafc1145c276e69d40222c48a5abc3267d97d14c0fc438ab3d477358ccbc",
+                                "physical_lines": 3,
+                                "reason": "Line 3: syntax error, unexpected token \"class\", expecting \"]\""
+                            }
+                        },
+                        {
+                            "path": "app/EofSameLine.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "53f17fa1d31442705af9a3f226b7ef8e3dabce42e0f8c9ffb2136798c0280203",
+                                "physical_lines": 2,
+                                "reason": "Line 2: Unclosed '('"
+                            }
+                        },
+                        {
+                            "path": "app/Interpolated.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "c8ebd9192ca6d1d8323aecf3899c0f098559bce00b3f6395fbaad0236c4432bc",
+                                "physical_lines": 3,
+                                "reason": "Line 2: syntax error, unexpected double-quote mark, expecting \"->\" or \"?->\" or \"[\""
+                            }
+                        },
+                        {
+                            "path": "app/OtherLine.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "12bd8d69e59683ea25d06b3e020b9af2a25645f0eddc4e084259e66ed59a996c",
+                                "physical_lines": 4,
+                                "reason": "Line 4: Unclosed '[' on line 2 does not match ')'"
+                            }
+                        },
+                        {
+                            "path": "app/SameLine.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "40886338d9c7c2fcfdd928ede1f0c7e2072c33ecbe818b604a2a56fb7035842d",
+                                "physical_lines": 2,
+                                "reason": "Line 2: Unclosed '(' does not match ']'"
+                            }
+                        },
+                        {
+                            "path": "app/Unmatched.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "527338667bb879e41225b73bf8f846bcd2e2a47af179870d998ea2c5ed9fdf9d",
+                                "physical_lines": 3,
+                                "reason": "Line 3: Unmatched '}'"
+                            }
+                        }
+                    ],
+                    "observations": []
+                },
+                "headline": "No Tarpit F threshold crossed in the files that could be measured. Coverage: partial.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "partial",
+                "reason": "6 of 6 files could not be measured by every rule.",
+                "analyzer": "molly-structure 1",
+                "scope_digest": "4bfb5951e0cbbda3f63399126bcce5736c7e7b5550175d48f0775b9ede055858",
+                "unmeasured_paths": [
+                    "app/Attribute.php",
+                    "app/EofSameLine.php",
+                    "app/Interpolated.php",
+                    "app/OtherLine.php",
+                    "app/SameLine.php",
+                    "app/Unmatched.php"
+                ],
+                "observations": [],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "growth",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "5bd2b558230a6067818be741d9d50c20dc0c455eebcd18615e8d3463a75e8d64",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Weight.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "physical_lines": 11,
+                                "logical_lines": 9,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "physical_lines": 418,
+                                "logical_lines": 84,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-5e51bbc3c1e7e89e",
+                            "rule_id": "tarpit.f.file_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 11,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 11
+                                }
+                            },
+                            "after": {
+                                "value": 418,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 418
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "line_terminators",
+                            "snapshot": {
+                                "before": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-9ffe5192dd5d8024",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": "App\\Weight::log",
+                            "before": {
+                                "value": 4,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 10
+                                }
+                            },
+                            "after": {
+                                "value": 59,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-5901cac5cd4a51fc",
+                            "rule_id": "tarpit.f.nesting_depth",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": "App\\Weight::log",
+                            "before": {
+                                "value": 0,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 10
+                                },
+                                "deepest_line": null
+                            },
+                            "after": {
+                                "value": 5,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                },
+                                "deepest_line": 59
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "php_statement_walk",
+                            "snapshot": {
+                                "before": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-4b9306ab7b26bf71",
+                            "rule_id": "tarpit.f.duplicate_block",
+                            "rule_version": "1",
+                            "evidence": "candidate",
+                            "path": "app/Weight.php",
+                            "symbol": null,
+                            "before": null,
+                            "after": {
+                                "value": 9,
+                                "unit": "code_lines",
+                                "range": {
+                                    "start": 68,
+                                    "end": 76
+                                },
+                                "occurrences": [
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 68,
+                                        "end": 76
+                                    },
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 79,
+                                        "end": 87
+                                    }
+                                ]
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "normalized_token_lines",
+                            "snapshot": {
+                                "before": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        }
+                    ]
+                },
+                "headline": "4 Tarpit F candidates in 1 file in scope: 4 introduced. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "5bd2b558230a6067818be741d9d50c20dc0c455eebcd18615e8d3463a75e8d64",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-5e51bbc3c1e7e89e",
+                        "rule": "tarpit.f.file_length",
+                        "path": "app/Weight.php",
+                        "symbol": null,
+                        "change": "introduced",
+                        "threshold": 400,
+                        "before": {
+                            "value": 11,
+                            "lines": [
+                                1,
+                                11
+                            ]
+                        },
+                        "after": {
+                            "value": 418,
+                            "lines": [
+                                1,
+                                418
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-9ffe5192dd5d8024",
+                        "rule": "tarpit.f.function_length",
+                        "path": "app/Weight.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "introduced",
+                        "threshold": 40,
+                        "before": {
+                            "value": 4,
+                            "lines": [
+                                7,
+                                10
+                            ]
+                        },
+                        "after": {
+                            "value": 59,
+                            "lines": [
+                                7,
+                                65
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-5901cac5cd4a51fc",
+                        "rule": "tarpit.f.nesting_depth",
+                        "path": "app/Weight.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "introduced",
+                        "threshold": 3,
+                        "before": {
+                            "value": 0,
+                            "lines": [
+                                7,
+                                10
+                            ]
+                        },
+                        "after": {
+                            "value": 5,
+                            "lines": [
+                                7,
+                                65
+                            ],
+                            "deepest_line": 59
+                        }
+                    },
+                    {
+                        "id": "f-4b9306ab7b26bf71",
+                        "rule": "tarpit.f.duplicate_block",
+                        "path": "app/Weight.php",
+                        "symbol": null,
+                        "change": "introduced",
+                        "threshold": 5,
+                        "before": null,
+                        "after": {
+                            "value": 9,
+                            "lines": [
+                                68,
+                                76
+                            ],
+                            "occurrences": [
+                                [
+                                    "app/Weight.php",
+                                    68,
+                                    76
+                                ],
+                                [
+                                    "app/Weight.php",
+                                    79,
+                                    87
+                                ]
+                            ]
+                        }
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "history-generate",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "ddfc48c16a04ff5cc4a69eb26d09c6c8ef9c982e7d2b826b9c5a2313f4e3324f",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "src/Actions/GenerateChanges.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "9cd870b3d24ee6ba9a271705236ac3ce131bbe044464c57deba6fc4c68241e60",
+                                "physical_lines": 101,
+                                "logical_lines": 77,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "5abea1a5d35adc817efaa4de003b9e88e9c48e3d265ee5b861d216e73acafd7f",
+                                "physical_lines": 106,
+                                "logical_lines": 76,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": []
+                },
+                "headline": "No Tarpit F threshold crossed in the 1 file in scope. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "ddfc48c16a04ff5cc4a69eb26d09c6c8ef9c982e7d2b826b9c5a2313f4e3324f",
+                "unmeasured_paths": [],
+                "observations": [],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "history-many",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "c26b56e95637bd6ddb512801524de5dd4616391f24c19d5af8e1e66deb33188a",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "src/Actions/GenerateChanges.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "cc5b86f501322795a1b96f4fc128ea2350eb2820cd74b35def6bb9e746373479",
+                                "physical_lines": 98,
+                                "logical_lines": 74,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "5abea1a5d35adc817efaa4de003b9e88e9c48e3d265ee5b861d216e73acafd7f",
+                                "physical_lines": 106,
+                                "logical_lines": 76,
+                                "gaps": []
+                            }
+                        },
+                        {
+                            "path": "src/Actions/ReviewChanges.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "c6ad92e9c267c478ca9aee1feb7b15d27a164934d7a68d8a2e2ee2d862e14414",
+                                "physical_lines": 126,
+                                "logical_lines": 90,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "76b68528cb694900215b16025751caff8480c8a0d465e0e14bf63e7a9fedb3c1",
+                                "physical_lines": 127,
+                                "logical_lines": 91,
+                                "gaps": []
+                            }
+                        },
+                        {
+                            "path": "src/Actions/RunTask.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "470db38e30b891efa86cde27b4f692b4e815d52bbe904dc26b77c12dd61184c6",
+                                "physical_lines": 465,
+                                "logical_lines": 359,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40",
+                                "physical_lines": 404,
+                                "logical_lines": 309,
+                                "gaps": []
+                            }
+                        },
+                        {
+                            "path": "src/Actions/VerifyChanges.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "f83691a6cfacabf4ebb2d6d4b12c80fee4e896a911524f535b1bf57789a340d7",
+                                "physical_lines": 299,
+                                "logical_lines": 231,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "04cd5e0494c59c83cab150b5c931433c53b890c003e0d702bc06319440b52ac3",
+                                "physical_lines": 376,
+                                "logical_lines": 284,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-b862d55e3cb70517",
+                            "rule_id": "tarpit.f.file_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/RunTask.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 465,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 465
+                                }
+                            },
+                            "after": {
+                                "value": 404,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 404
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "change": "improved",
+                            "coverage": "complete",
+                            "method": "line_terminators",
+                            "snapshot": {
+                                "before": "470db38e30b891efa86cde27b4f692b4e815d52bbe904dc26b77c12dd61184c6",
+                                "after": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40"
+                            }
+                        },
+                        {
+                            "id": "f-bef1affd5c3009e5",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/RunTask.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\RunTask::handle",
+                            "before": {
+                                "value": 41,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 49,
+                                    "end": 89
+                                }
+                            },
+                            "after": {
+                                "value": 35,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 57,
+                                    "end": 91
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "470db38e30b891efa86cde27b4f692b4e815d52bbe904dc26b77c12dd61184c6",
+                                "after": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40"
+                            }
+                        },
+                        {
+                            "id": "f-6564246a6c32bba3",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/RunTask.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\RunTask::execute",
+                            "before": {
+                                "value": 111,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 124,
+                                    "end": 234
+                                }
+                            },
+                            "after": {
+                                "value": 111,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 130,
+                                    "end": 240
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "preexisting",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "470db38e30b891efa86cde27b4f692b4e815d52bbe904dc26b77c12dd61184c6",
+                                "after": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40"
+                            }
+                        },
+                        {
+                            "id": "f-412f96ffc766dd41",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/VerifyChanges.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::handle",
+                            "before": {
+                                "value": 37,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 21,
+                                    "end": 57
+                                }
+                            },
+                            "after": {
+                                "value": 46,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 37,
+                                    "end": 82
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "f83691a6cfacabf4ebb2d6d4b12c80fee4e896a911524f535b1bf57789a340d7",
+                                "after": "04cd5e0494c59c83cab150b5c931433c53b890c003e0d702bc06319440b52ac3"
+                            }
+                        },
+                        {
+                            "id": "f-49314eb8ab0a96da",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/VerifyChanges.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::executePestProcess",
+                            "before": {
+                                "value": 45,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 63,
+                                    "end": 107
+                                }
+                            },
+                            "after": {
+                                "value": 37,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 100,
+                                    "end": 136
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "f83691a6cfacabf4ebb2d6d4b12c80fee4e896a911524f535b1bf57789a340d7",
+                                "after": "04cd5e0494c59c83cab150b5c931433c53b890c003e0d702bc06319440b52ac3"
+                            }
+                        }
+                    ]
+                },
+                "headline": "5 Tarpit F candidates in 4 files in scope: 1 introduced, 1 preexisting, 1 improved, 2 resolved. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "c26b56e95637bd6ddb512801524de5dd4616391f24c19d5af8e1e66deb33188a",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-412f96ffc766dd41",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/VerifyChanges.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::handle",
+                        "change": "introduced",
+                        "threshold": 40,
+                        "before": {
+                            "value": 37,
+                            "lines": [
+                                21,
+                                57
+                            ]
+                        },
+                        "after": {
+                            "value": 46,
+                            "lines": [
+                                37,
+                                82
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-6564246a6c32bba3",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/RunTask.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\RunTask::execute",
+                        "change": "preexisting",
+                        "threshold": 40,
+                        "before": {
+                            "value": 111,
+                            "lines": [
+                                124,
+                                234
+                            ]
+                        },
+                        "after": {
+                            "value": 111,
+                            "lines": [
+                                130,
+                                240
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-b862d55e3cb70517",
+                        "rule": "tarpit.f.file_length",
+                        "path": "src/Actions/RunTask.php",
+                        "symbol": null,
+                        "change": "improved",
+                        "threshold": 400,
+                        "before": {
+                            "value": 465,
+                            "lines": [
+                                1,
+                                465
+                            ]
+                        },
+                        "after": {
+                            "value": 404,
+                            "lines": [
+                                1,
+                                404
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-bef1affd5c3009e5",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/RunTask.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\RunTask::handle",
+                        "change": "resolved",
+                        "threshold": 40,
+                        "before": {
+                            "value": 41,
+                            "lines": [
+                                49,
+                                89
+                            ]
+                        },
+                        "after": {
+                            "value": 35,
+                            "lines": [
+                                57,
+                                91
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-49314eb8ab0a96da",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/VerifyChanges.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::executePestProcess",
+                        "change": "resolved",
+                        "threshold": 40,
+                        "before": {
+                            "value": 45,
+                            "lines": [
+                                63,
+                                107
+                            ]
+                        },
+                        "after": {
+                            "value": 37,
+                            "lines": [
+                                100,
+                                136
+                            ]
+                        }
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "history-ollama",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "9348205d4fa9286a7ee71c589c768091f4923dc7f673be25e6977960732f2a9c",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "src/Agents/LocalOllama.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "a1097b2daac7c5de5db8cac1a6c56a8e8a82d5bd29029d070b1e41a658ed29e0",
+                                "physical_lines": 94,
+                                "logical_lines": 65,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "b5bad829aa4d7ee06b772997e89b0f392bfb7a6b517665971489c03a09d68eb8",
+                                "physical_lines": 205,
+                                "logical_lines": 141,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": []
+                },
+                "headline": "No Tarpit F threshold crossed in the 1 file in scope. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "9348205d4fa9286a7ee71c589c768091f4923dc7f673be25e6977960732f2a9c",
+                "unmeasured_paths": [],
+                "observations": [],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "history-review",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "08d6ed324f2e3f899a09989712f636a24c0eb89e1a1d3feae0472fb72ee1454b",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "src/Actions/ReviewChanges.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "6d00145064c353f42d3cecbc434fdf337e6de1f6e521f2ab5f23ba602e50a8a2",
+                                "physical_lines": 117,
+                                "logical_lines": 90,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "76b68528cb694900215b16025751caff8480c8a0d465e0e14bf63e7a9fedb3c1",
+                                "physical_lines": 127,
+                                "logical_lines": 91,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": []
+                },
+                "headline": "No Tarpit F threshold crossed in the 1 file in scope. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "08d6ed324f2e3f899a09989712f636a24c0eb89e1a1d3feae0472fb72ee1454b",
+                "unmeasured_paths": [],
+                "observations": [],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "history-runtask",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "0a3d9af28bc8e00abe219d5b8416e243130ae0df33bbc5ee9afc970347e55a70",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "src/Actions/RunTask.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "5840092ee536d25b44ea9d3db97f538b614b4962530e98fb3023655fb6368048",
+                                "physical_lines": 580,
+                                "logical_lines": 449,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40",
+                                "physical_lines": 404,
+                                "logical_lines": 309,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-e208afdba90745e8",
+                            "rule_id": "tarpit.f.file_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/RunTask.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 580,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 580
+                                }
+                            },
+                            "after": {
+                                "value": 404,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 404
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "change": "improved",
+                            "coverage": "complete",
+                            "method": "line_terminators",
+                            "snapshot": {
+                                "before": "5840092ee536d25b44ea9d3db97f538b614b4962530e98fb3023655fb6368048",
+                                "after": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40"
+                            }
+                        },
+                        {
+                            "id": "f-bd8849e565240f7d",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/RunTask.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\RunTask::execute",
+                            "before": {
+                                "value": 110,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 132,
+                                    "end": 241
+                                }
+                            },
+                            "after": {
+                                "value": 111,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 130,
+                                    "end": 240
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "worsened",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "5840092ee536d25b44ea9d3db97f538b614b4962530e98fb3023655fb6368048",
+                                "after": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40"
+                            }
+                        },
+                        {
+                            "id": "f-ab7169a7d3f68cd1",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/RunTask.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\RunTask::recordTrace",
+                            "before": {
+                                "value": 47,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 316,
+                                    "end": 362
+                                }
+                            },
+                            "after": null,
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "5840092ee536d25b44ea9d3db97f538b614b4962530e98fb3023655fb6368048",
+                                "after": "58c0c7280deaf011e6cfb45fcc8148bcaaca5017ec016f05165ec82fb1466c40"
+                            }
+                        }
+                    ]
+                },
+                "headline": "3 Tarpit F candidates in 1 file in scope: 1 worsened, 1 improved, 1 resolved. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "0a3d9af28bc8e00abe219d5b8416e243130ae0df33bbc5ee9afc970347e55a70",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-bd8849e565240f7d",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/RunTask.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\RunTask::execute",
+                        "change": "worsened",
+                        "threshold": 40,
+                        "before": {
+                            "value": 110,
+                            "lines": [
+                                132,
+                                241
+                            ]
+                        },
+                        "after": {
+                            "value": 111,
+                            "lines": [
+                                130,
+                                240
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-e208afdba90745e8",
+                        "rule": "tarpit.f.file_length",
+                        "path": "src/Actions/RunTask.php",
+                        "symbol": null,
+                        "change": "improved",
+                        "threshold": 400,
+                        "before": {
+                            "value": 580,
+                            "lines": [
+                                1,
+                                580
+                            ]
+                        },
+                        "after": {
+                            "value": 404,
+                            "lines": [
+                                1,
+                                404
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-ab7169a7d3f68cd1",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/RunTask.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\RunTask::recordTrace",
+                        "change": "resolved",
+                        "threshold": 40,
+                        "before": {
+                            "value": 47,
+                            "lines": [
+                                316,
+                                362
+                            ]
+                        },
+                        "after": null
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "history-verify",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "1e3401b2b103aba09e3305ed8a2efe9a3fe573d1228ea1f58f77bdedc8d03ab5",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "src/Actions/VerifyChanges.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "504a12a33f633fcbed2b3ce81c38604779b26a8e676e177e088a4961d4c9b183",
+                                "physical_lines": 318,
+                                "logical_lines": 243,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "04cd5e0494c59c83cab150b5c931433c53b890c003e0d702bc06319440b52ac3",
+                                "physical_lines": 376,
+                                "logical_lines": 284,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-1cae6bdcf8bc22b9",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/VerifyChanges.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::handle",
+                            "before": {
+                                "value": 42,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 22,
+                                    "end": 63
+                                }
+                            },
+                            "after": {
+                                "value": 46,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 37,
+                                    "end": 82
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "worsened",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "504a12a33f633fcbed2b3ce81c38604779b26a8e676e177e088a4961d4c9b183",
+                                "after": "04cd5e0494c59c83cab150b5c931433c53b890c003e0d702bc06319440b52ac3"
+                            }
+                        },
+                        {
+                            "id": "f-bc0e17ecb643336a",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "src/Actions/VerifyChanges.php",
+                            "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::executePestProcess",
+                            "before": {
+                                "value": 47,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 80,
+                                    "end": 126
+                                }
+                            },
+                            "after": {
+                                "value": 37,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 100,
+                                    "end": 136
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "504a12a33f633fcbed2b3ce81c38604779b26a8e676e177e088a4961d4c9b183",
+                                "after": "04cd5e0494c59c83cab150b5c931433c53b890c003e0d702bc06319440b52ac3"
+                            }
+                        }
+                    ]
+                },
+                "headline": "2 Tarpit F candidates in 1 file in scope: 1 worsened, 1 resolved. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "1e3401b2b103aba09e3305ed8a2efe9a3fe573d1228ea1f58f77bdedc8d03ab5",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-1cae6bdcf8bc22b9",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/VerifyChanges.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::handle",
+                        "change": "worsened",
+                        "threshold": 40,
+                        "before": {
+                            "value": 42,
+                            "lines": [
+                                22,
+                                63
+                            ]
+                        },
+                        "after": {
+                            "value": 46,
+                            "lines": [
+                                37,
+                                82
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-bc0e17ecb643336a",
+                        "rule": "tarpit.f.function_length",
+                        "path": "src/Actions/VerifyChanges.php",
+                        "symbol": "Sifrious\\Molly\\Actions\\VerifyChanges::executePestProcess",
+                        "change": "resolved",
+                        "threshold": 40,
+                        "before": {
+                            "value": 47,
+                            "lines": [
+                                80,
+                                126
+                            ]
+                        },
+                        "after": {
+                            "value": 37,
+                            "lines": [
+                                100,
+                                136
+                            ]
+                        }
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "known-gap-grammar",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "f7d122d5db0a6c9a0bde681f5ffc781c6f39e6bbc06d67a61bdc784f1e3993dd",
+                    "coverage": "partial",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Grammar.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Grammar.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Grammar.php"
+                            ]
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Grammar.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "ecc58e6c2bde6779e65747dd95a6645fc09f52615592afdd70d79e5e4c99ba50",
+                                "physical_lines": 2,
+                                "reason": "Line 2: syntax error, unexpected token \";\""
+                            }
+                        }
+                    ],
+                    "observations": []
+                },
+                "headline": "No Tarpit F threshold crossed in the files that could be measured. Coverage: partial.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "partial",
+                "reason": "1 of 1 files could not be measured by every rule.",
+                "analyzer": "molly-structure 1",
+                "scope_digest": "f7d122d5db0a6c9a0bde681f5ffc781c6f39e6bbc06d67a61bdc784f1e3993dd",
+                "unmeasured_paths": [
+                    "app/Grammar.php"
+                ],
+                "observations": [],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "mixed",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "bb1b2a0c26f6d8b10dd37f4e6f3ed4db982d7e1c59bafca91e58ac7363a854f8",
+                    "coverage": "partial",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "partial",
+                            "unknown_paths": [
+                                "app/Binary.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "partial",
+                            "unknown_paths": [
+                                "app/Binary.php",
+                                "app/Broken.php",
+                                "app/Walker.php",
+                                "resources/js/app.js",
+                                "resources/views/weight.blade.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "partial",
+                            "unknown_paths": [
+                                "app/Binary.php",
+                                "app/Broken.php",
+                                "app/Walker.php",
+                                "resources/js/app.js",
+                                "resources/views/weight.blade.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "partial",
+                            "unknown_paths": [
+                                "app/Binary.php",
+                                "app/Broken.php",
+                                "app/Walker.php",
+                                "resources/js/app.js",
+                                "resources/views/weight.blade.php"
+                            ]
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Binary.php",
+                            "before": {
+                                "status": "unsupported",
+                                "digest": "1aa4956024876c2fcb10560347078935db57175e13b3a5c98eb2af9a13fdd1a1",
+                                "reason": "Binary content."
+                            },
+                            "after": {
+                                "status": "unsupported",
+                                "digest": "b6c9c5c0475a984a8296f886a4c487f9f2c511cd29c25dad170cfe6a45387f3e",
+                                "reason": "Binary content."
+                            }
+                        },
+                        {
+                            "path": "app/Broken.php",
+                            "before": {
+                                "status": "malformed",
+                                "digest": "9a4be87a63c7060759c1973fb4e9d427b976b66a9ba1f394b9cc38a8f256c43c",
+                                "physical_lines": 4,
+                                "reason": "Line 5: Unclosed '{' on line 2"
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "f8eef0caa976a8131077179293fb7dd1404ca846473ccde7819bfbb1b74e62ac",
+                                "physical_lines": 4,
+                                "logical_lines": 4,
+                                "gaps": []
+                            }
+                        },
+                        {
+                            "path": "app/New.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "physical_lines": 418,
+                                "logical_lines": 84,
+                                "gaps": []
+                            }
+                        },
+                        {
+                            "path": "app/Old.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "physical_lines": 11,
+                                "logical_lines": 9,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "absent"
+                            }
+                        },
+                        {
+                            "path": "app/Walker.php",
+                            "before": {
+                                "status": "malformed",
+                                "digest": "8b238a50f18e4334abba965527e831a5a7c1601398a4514a69d2d02f2be8043f",
+                                "physical_lines": 2,
+                                "reason": "Line 2: syntax error, unexpected token \"else\", expecting end of file"
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "158e7f5cb6f8069b99ea5ae40676daf438ae438f8ea691f30adc2f8494193432",
+                                "physical_lines": 2,
+                                "logical_lines": 2,
+                                "gaps": []
+                            }
+                        },
+                        {
+                            "path": "resources/js/app.js",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "unsupported",
+                                "digest": "c352ef8423e48386f3f48928f2d23b6c99fddd4160e1da5038df286a0e1bd440",
+                                "reason": "Not a PHP source file.",
+                                "physical_lines": 2
+                            }
+                        },
+                        {
+                            "path": "resources/views/weight.blade.php",
+                            "before": {
+                                "status": "unsupported",
+                                "digest": "e22069c7cb5bcd9d6bc8b7241d53c0ef0bac7e5ca1c976c07612291b7d072ade",
+                                "reason": "Not a PHP source file.",
+                                "physical_lines": 1
+                            },
+                            "after": {
+                                "status": "unsupported",
+                                "digest": "69527503187544860770e335d226befebfb1b9d6b2431a34f7c0263291b9b640",
+                                "reason": "Not a PHP source file.",
+                                "physical_lines": 2
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-1e46341dc51a2fe6",
+                            "rule_id": "tarpit.f.file_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/New.php",
+                            "symbol": null,
+                            "before": null,
+                            "after": {
+                                "value": 418,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 418
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "line_terminators",
+                            "snapshot": {
+                                "before": null,
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-41312d5d330bdd1f",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/New.php",
+                            "symbol": "App\\Weight::log",
+                            "before": null,
+                            "after": {
+                                "value": 59,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": null,
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-34945399c104f18d",
+                            "rule_id": "tarpit.f.nesting_depth",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/New.php",
+                            "symbol": "App\\Weight::log",
+                            "before": null,
+                            "after": {
+                                "value": 5,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                },
+                                "deepest_line": 59
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "change": "introduced",
+                            "coverage": "complete",
+                            "method": "php_statement_walk",
+                            "snapshot": {
+                                "before": null,
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-c239fbe9f68a09c5",
+                            "rule_id": "tarpit.f.duplicate_block",
+                            "rule_version": "1",
+                            "evidence": "candidate",
+                            "path": "app/New.php",
+                            "symbol": null,
+                            "before": null,
+                            "after": {
+                                "value": 9,
+                                "unit": "code_lines",
+                                "range": {
+                                    "start": 68,
+                                    "end": 76
+                                },
+                                "occurrences": [
+                                    {
+                                        "path": "app/New.php",
+                                        "start": 68,
+                                        "end": 76
+                                    },
+                                    {
+                                        "path": "app/New.php",
+                                        "start": 79,
+                                        "end": 87
+                                    }
+                                ]
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "change": "unknown",
+                            "coverage": "partial",
+                            "method": "normalized_token_lines",
+                            "snapshot": {
+                                "before": null,
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        }
+                    ]
+                },
+                "headline": "4 Tarpit F candidates in 7 files in scope: 3 introduced, 1 unknown. Coverage: partial.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "partial",
+                "reason": "5 of 7 files could not be measured by every rule.",
+                "analyzer": "molly-structure 1",
+                "scope_digest": "bb1b2a0c26f6d8b10dd37f4e6f3ed4db982d7e1c59bafca91e58ac7363a854f8",
+                "unmeasured_paths": [
+                    "app/Binary.php",
+                    "app/Broken.php",
+                    "app/Walker.php",
+                    "resources/js/app.js",
+                    "resources/views/weight.blade.php"
+                ],
+                "observations": [
+                    {
+                        "id": "f-1e46341dc51a2fe6",
+                        "rule": "tarpit.f.file_length",
+                        "path": "app/New.php",
+                        "symbol": null,
+                        "change": "introduced",
+                        "threshold": 400,
+                        "before": null,
+                        "after": {
+                            "value": 418,
+                            "lines": [
+                                1,
+                                418
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-41312d5d330bdd1f",
+                        "rule": "tarpit.f.function_length",
+                        "path": "app/New.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "introduced",
+                        "threshold": 40,
+                        "before": null,
+                        "after": {
+                            "value": 59,
+                            "lines": [
+                                7,
+                                65
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-34945399c104f18d",
+                        "rule": "tarpit.f.nesting_depth",
+                        "path": "app/New.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "introduced",
+                        "threshold": 3,
+                        "before": null,
+                        "after": {
+                            "value": 5,
+                            "lines": [
+                                7,
+                                65
+                            ],
+                            "deepest_line": 59
+                        }
+                    },
+                    {
+                        "id": "f-c239fbe9f68a09c5",
+                        "rule": "tarpit.f.duplicate_block",
+                        "path": "app/New.php",
+                        "symbol": null,
+                        "change": "unknown",
+                        "threshold": 5,
+                        "before": null,
+                        "after": {
+                            "value": 9,
+                            "lines": [
+                                68,
+                                76
+                            ],
+                            "occurrences": [
+                                [
+                                    "app/New.php",
+                                    68,
+                                    76
+                                ],
+                                [
+                                    "app/New.php",
+                                    79,
+                                    87
+                                ]
+                            ]
+                        }
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "same-big",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "97983a0fa0298d1666792d3db307f195c54a22d50d4ffe8121f0b7dccffd7c1c",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Weight.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "physical_lines": 418,
+                                "logical_lines": 84,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "physical_lines": 418,
+                                "logical_lines": 84,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-8d76d3b924f43dd7",
+                            "rule_id": "tarpit.f.file_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 418,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 418
+                                }
+                            },
+                            "after": {
+                                "value": 418,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 418
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "change": "preexisting",
+                            "coverage": "complete",
+                            "method": "line_terminators",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-1ca6f2737e0f1c5b",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": "App\\Weight::log",
+                            "before": {
+                                "value": 59,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                }
+                            },
+                            "after": {
+                                "value": 59,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "preexisting",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-56df71cf37bbb1a9",
+                            "rule_id": "tarpit.f.nesting_depth",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": "App\\Weight::log",
+                            "before": {
+                                "value": 5,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                },
+                                "deepest_line": 59
+                            },
+                            "after": {
+                                "value": 5,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                },
+                                "deepest_line": 59
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "change": "preexisting",
+                            "coverage": "complete",
+                            "method": "php_statement_walk",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        },
+                        {
+                            "id": "f-4319ae01fbf30790",
+                            "rule_id": "tarpit.f.duplicate_block",
+                            "rule_version": "1",
+                            "evidence": "candidate",
+                            "path": "app/Weight.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 9,
+                                "unit": "code_lines",
+                                "range": {
+                                    "start": 68,
+                                    "end": 76
+                                },
+                                "occurrences": [
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 68,
+                                        "end": 76
+                                    },
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 79,
+                                        "end": 87
+                                    }
+                                ]
+                            },
+                            "after": {
+                                "value": 9,
+                                "unit": "code_lines",
+                                "range": {
+                                    "start": 68,
+                                    "end": 76
+                                },
+                                "occurrences": [
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 68,
+                                        "end": 76
+                                    },
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 79,
+                                        "end": 87
+                                    }
+                                ]
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "change": "preexisting",
+                            "coverage": "complete",
+                            "method": "normalized_token_lines",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee"
+                            }
+                        }
+                    ]
+                },
+                "headline": "4 Tarpit F candidates in 1 file in scope: 4 preexisting. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "97983a0fa0298d1666792d3db307f195c54a22d50d4ffe8121f0b7dccffd7c1c",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-8d76d3b924f43dd7",
+                        "rule": "tarpit.f.file_length",
+                        "path": "app/Weight.php",
+                        "symbol": null,
+                        "change": "preexisting",
+                        "threshold": 400,
+                        "before": {
+                            "value": 418,
+                            "lines": [
+                                1,
+                                418
+                            ]
+                        },
+                        "after": {
+                            "value": 418,
+                            "lines": [
+                                1,
+                                418
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-1ca6f2737e0f1c5b",
+                        "rule": "tarpit.f.function_length",
+                        "path": "app/Weight.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "preexisting",
+                        "threshold": 40,
+                        "before": {
+                            "value": 59,
+                            "lines": [
+                                7,
+                                65
+                            ]
+                        },
+                        "after": {
+                            "value": 59,
+                            "lines": [
+                                7,
+                                65
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-56df71cf37bbb1a9",
+                        "rule": "tarpit.f.nesting_depth",
+                        "path": "app/Weight.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "preexisting",
+                        "threshold": 3,
+                        "before": {
+                            "value": 5,
+                            "lines": [
+                                7,
+                                65
+                            ],
+                            "deepest_line": 59
+                        },
+                        "after": {
+                            "value": 5,
+                            "lines": [
+                                7,
+                                65
+                            ],
+                            "deepest_line": 59
+                        }
+                    },
+                    {
+                        "id": "f-4319ae01fbf30790",
+                        "rule": "tarpit.f.duplicate_block",
+                        "path": "app/Weight.php",
+                        "symbol": null,
+                        "change": "preexisting",
+                        "threshold": 5,
+                        "before": {
+                            "value": 9,
+                            "lines": [
+                                68,
+                                76
+                            ],
+                            "occurrences": [
+                                [
+                                    "app/Weight.php",
+                                    68,
+                                    76
+                                ],
+                                [
+                                    "app/Weight.php",
+                                    79,
+                                    87
+                                ]
+                            ]
+                        },
+                        "after": {
+                            "value": 9,
+                            "lines": [
+                                68,
+                                76
+                            ],
+                            "occurrences": [
+                                [
+                                    "app/Weight.php",
+                                    68,
+                                    76
+                                ],
+                                [
+                                    "app/Weight.php",
+                                    79,
+                                    87
+                                ]
+                            ]
+                        }
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "scanner-eof",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "f21c8d6b6866415c532d6691bd9d51f60583310348362af9da5f52f3808eeb93",
+                    "coverage": "partial",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Backtick.php",
+                                "app/Comment.php",
+                                "app/DoubleQuote.php",
+                                "app/Heredoc.php",
+                                "app/SingleQuote.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Backtick.php",
+                                "app/Comment.php",
+                                "app/DoubleQuote.php",
+                                "app/Heredoc.php",
+                                "app/SingleQuote.php"
+                            ]
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "none",
+                            "unknown_paths": [
+                                "app/Backtick.php",
+                                "app/Comment.php",
+                                "app/DoubleQuote.php",
+                                "app/Heredoc.php",
+                                "app/SingleQuote.php"
+                            ]
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Backtick.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "04e595d0c8a987e22560b20918d3dd3dcd860ceb2a7a55e3f92eddeab29d1a7b",
+                                "physical_lines": 2,
+                                "reason": "Line 3: syntax error, unexpected end of file, expecting \"`\""
+                            }
+                        },
+                        {
+                            "path": "app/Comment.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "d602aec78a852e80c7421450a3fd72db4017f75163ed77f737315e54405838a9",
+                                "physical_lines": 4,
+                                "reason": "Line 3: Unterminated comment starting line 3"
+                            }
+                        },
+                        {
+                            "path": "app/DoubleQuote.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "cf0dc3016baa52bb8db795752f0dd63e33cca7cb9a062c450e10258f3a8a9556",
+                                "physical_lines": 3,
+                                "reason": "Line 4: syntax error, unexpected end of file"
+                            }
+                        },
+                        {
+                            "path": "app/Heredoc.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "b738930ac7885363145d7128944bb4a9e015857da05bf1a0abeade2df995b244",
+                                "physical_lines": 3,
+                                "reason": "Line 4: syntax error, unexpected end of file, expecting variable or heredoc end or \"${\" or \"{$\""
+                            }
+                        },
+                        {
+                            "path": "app/SingleQuote.php",
+                            "before": {
+                                "status": "absent"
+                            },
+                            "after": {
+                                "status": "malformed",
+                                "digest": "e51018af78aaedc2d6230f075902e0e09c31a3afa5fd2ea5035242858e4a46e1",
+                                "physical_lines": 2,
+                                "reason": "Line 2: syntax error, unexpected string content \"never closed\""
+                            }
+                        }
+                    ],
+                    "observations": []
+                },
+                "headline": "No Tarpit F threshold crossed in the files that could be measured. Coverage: partial.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "partial",
+                "reason": "5 of 5 files could not be measured by every rule.",
+                "analyzer": "molly-structure 1",
+                "scope_digest": "f21c8d6b6866415c532d6691bd9d51f60583310348362af9da5f52f3808eeb93",
+                "unmeasured_paths": [
+                    "app/Backtick.php",
+                    "app/Comment.php",
+                    "app/DoubleQuote.php",
+                    "app/Heredoc.php",
+                    "app/SingleQuote.php"
+                ],
+                "observations": [],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "shrink",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "39d53d004c12ccc494c8f606f1c59fc4c4a9e93c5f9226a0493f3643ed2d71cd",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Weight.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "physical_lines": 418,
+                                "logical_lines": 84,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c",
+                                "physical_lines": 11,
+                                "logical_lines": 9,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-a3e536d9018bde34",
+                            "rule_id": "tarpit.f.file_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 418,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 418
+                                }
+                            },
+                            "after": {
+                                "value": 11,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 1,
+                                    "end": 11
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "line_terminators",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c"
+                            }
+                        },
+                        {
+                            "id": "f-3ad5f17ff6075fdc",
+                            "rule_id": "tarpit.f.function_length",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": "App\\Weight::log",
+                            "before": {
+                                "value": 59,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                }
+                            },
+                            "after": {
+                                "value": 4,
+                                "unit": "physical_lines",
+                                "range": {
+                                    "start": 7,
+                                    "end": 10
+                                }
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "php_token_span",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c"
+                            }
+                        },
+                        {
+                            "id": "f-5ca969d3e59a0481",
+                            "rule_id": "tarpit.f.nesting_depth",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Weight.php",
+                            "symbol": "App\\Weight::log",
+                            "before": {
+                                "value": 5,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 65
+                                },
+                                "deepest_line": 59
+                            },
+                            "after": {
+                                "value": 0,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 7,
+                                    "end": 10
+                                },
+                                "deepest_line": null
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "php_statement_walk",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c"
+                            }
+                        },
+                        {
+                            "id": "f-1a82aff6bb10311f",
+                            "rule_id": "tarpit.f.duplicate_block",
+                            "rule_version": "1",
+                            "evidence": "candidate",
+                            "path": "app/Weight.php",
+                            "symbol": null,
+                            "before": {
+                                "value": 9,
+                                "unit": "code_lines",
+                                "range": {
+                                    "start": 68,
+                                    "end": 76
+                                },
+                                "occurrences": [
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 68,
+                                        "end": 76
+                                    },
+                                    {
+                                        "path": "app/Weight.php",
+                                        "start": 79,
+                                        "end": 87
+                                    }
+                                ]
+                            },
+                            "after": null,
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "change": "resolved",
+                            "coverage": "complete",
+                            "method": "normalized_token_lines",
+                            "snapshot": {
+                                "before": "ca168cdff1ad64214ee012f833bd93931b7e0df6bfa8079ce9d69460e315e2ee",
+                                "after": "2167905759481e2349d89fdab297a785c62549e8b1cff2da374148ab9eabe64c"
+                            }
+                        }
+                    ]
+                },
+                "headline": "4 Tarpit F candidates in 1 file in scope: 4 resolved. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "39d53d004c12ccc494c8f606f1c59fc4c4a9e93c5f9226a0493f3643ed2d71cd",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-a3e536d9018bde34",
+                        "rule": "tarpit.f.file_length",
+                        "path": "app/Weight.php",
+                        "symbol": null,
+                        "change": "resolved",
+                        "threshold": 400,
+                        "before": {
+                            "value": 418,
+                            "lines": [
+                                1,
+                                418
+                            ]
+                        },
+                        "after": {
+                            "value": 11,
+                            "lines": [
+                                1,
+                                11
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-3ad5f17ff6075fdc",
+                        "rule": "tarpit.f.function_length",
+                        "path": "app/Weight.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "resolved",
+                        "threshold": 40,
+                        "before": {
+                            "value": 59,
+                            "lines": [
+                                7,
+                                65
+                            ]
+                        },
+                        "after": {
+                            "value": 4,
+                            "lines": [
+                                7,
+                                10
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-5ca969d3e59a0481",
+                        "rule": "tarpit.f.nesting_depth",
+                        "path": "app/Weight.php",
+                        "symbol": "App\\Weight::log",
+                        "change": "resolved",
+                        "threshold": 3,
+                        "before": {
+                            "value": 5,
+                            "lines": [
+                                7,
+                                65
+                            ],
+                            "deepest_line": 59
+                        },
+                        "after": {
+                            "value": 0,
+                            "lines": [
+                                7,
+                                10
+                            ]
+                        }
+                    },
+                    {
+                        "id": "f-1a82aff6bb10311f",
+                        "rule": "tarpit.f.duplicate_block",
+                        "path": "app/Weight.php",
+                        "symbol": null,
+                        "change": "resolved",
+                        "threshold": 5,
+                        "before": {
+                            "value": 9,
+                            "lines": [
+                                68,
+                                76
+                            ],
+                            "occurrences": [
+                                [
+                                    "app/Weight.php",
+                                    68,
+                                    76
+                                ],
+                                [
+                                    "app/Weight.php",
+                                    79,
+                                    87
+                                ]
+                            ]
+                        },
+                        "after": null
+                    }
+                ],
+                "omitted": 0
+            }
+        },
+        {
+            "name": "syntax",
+            "result": {
+                "key": "tarpit_f",
+                "name": "Tarpit F structure",
+                "prints": "File length, function length, executable nesting and duplicate blocks for the files a task may change, before and after the change, against the Tarpit F thresholds.",
+                "status": "ok",
+                "skip_reason": null,
+                "metrics": {
+                    "schema_version": 1,
+                    "analyzer": {
+                        "name": "molly-structure",
+                        "version": "1",
+                        "php": "<php>"
+                    },
+                    "scope_digest": "1fdaca8eac04ef53a366e43f7e50aed7a30b4446f9b05c89afd8558245813353",
+                    "coverage": "complete",
+                    "rules": [
+                        {
+                            "id": "tarpit.f.file_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 400
+                            },
+                            "method": "line_terminators",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.function_length",
+                            "version": "1",
+                            "unit": "physical_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 40
+                            },
+                            "method": "php_token_span",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.nesting_depth",
+                            "version": "1",
+                            "unit": "levels",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "method": "php_statement_walk",
+                            "evidence": "exact",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        },
+                        {
+                            "id": "tarpit.f.duplicate_block",
+                            "version": "1",
+                            "unit": "code_lines",
+                            "threshold": {
+                                "operator": ">",
+                                "value": 5
+                            },
+                            "method": "normalized_token_lines",
+                            "evidence": "candidate",
+                            "coverage": "complete",
+                            "unknown_paths": []
+                        }
+                    ],
+                    "files": [
+                        {
+                            "path": "app/Structure/Example.php",
+                            "before": {
+                                "status": "measured",
+                                "digest": "dc9490fb040e68ab5c4d69004de680dfafabcb5ecdb67eae926c2f09ee8c3d3c",
+                                "physical_lines": 135,
+                                "logical_lines": 115,
+                                "gaps": []
+                            },
+                            "after": {
+                                "status": "measured",
+                                "digest": "dc9490fb040e68ab5c4d69004de680dfafabcb5ecdb67eae926c2f09ee8c3d3c",
+                                "physical_lines": 135,
+                                "logical_lines": 115,
+                                "gaps": []
+                            }
+                        }
+                    ],
+                    "observations": [
+                        {
+                            "id": "f-d3809a511f1fc206",
+                            "rule_id": "tarpit.f.nesting_depth",
+                            "rule_version": "1",
+                            "evidence": "exact",
+                            "path": "app/Structure/Example.php",
+                            "symbol": "App\\Structure\\Example::braceless",
+                            "before": {
+                                "value": 4,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 39,
+                                    "end": 43
+                                },
+                                "deepest_line": 41
+                            },
+                            "after": {
+                                "value": 4,
+                                "unit": "levels",
+                                "range": {
+                                    "start": 39,
+                                    "end": 43
+                                },
+                                "deepest_line": 41
+                            },
+                            "threshold": {
+                                "operator": ">",
+                                "value": 3
+                            },
+                            "change": "preexisting",
+                            "coverage": "complete",
+                            "method": "php_statement_walk",
+                            "snapshot": {
+                                "before": "dc9490fb040e68ab5c4d69004de680dfafabcb5ecdb67eae926c2f09ee8c3d3c",
+                                "after": "dc9490fb040e68ab5c4d69004de680dfafabcb5ecdb67eae926c2f09ee8c3d3c"
+                            }
+                        }
+                    ]
+                },
+                "headline": "1 Tarpit F candidate in 1 file in scope: 1 preexisting. Coverage: complete.",
+                "hand_verify": "php -r 'foreach (PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE) as $t) if (! $t->isIgnorable()) echo $t->line, \" \", $t->getTokenName(), PHP_EOL;' app/Example.php",
+                "pairs_with": "Tarpit check F: Volume",
+                "caveats": [
+                    "A threshold crossing is a candidate for review, not a design verdict and not a blocking finding.",
+                    "Duplicate blocks are exact copies after whitespace and comments are removed. Renamed copies are not found, and a match is not proof of semantic equivalence.",
+                    "Files PHP cannot parse, files that are not PHP, and files over the size limits are unknown for the rules they could not be measured by, never clean.",
+                    "PHP sources are read by the PHP version running Molly; syntax newer than that version is reported as malformed."
+                ],
+                "notes": [
+                    "Logical lines come from PHP tokens, so they can differ from the cloc-compatible line counts of the owned-diff probe, which reads attributes as comments."
+                ],
+                "warnings": [],
+                "duration_ms": 0
+            },
+            "packet": {
+                "version": 1,
+                "mode": "measured",
+                "reason": null,
+                "analyzer": "molly-structure 1",
+                "scope_digest": "1fdaca8eac04ef53a366e43f7e50aed7a30b4446f9b05c89afd8558245813353",
+                "unmeasured_paths": [],
+                "observations": [
+                    {
+                        "id": "f-d3809a511f1fc206",
+                        "rule": "tarpit.f.nesting_depth",
+                        "path": "app/Structure/Example.php",
+                        "symbol": "App\\Structure\\Example::braceless",
+                        "change": "preexisting",
+                        "threshold": 3,
+                        "before": {
+                            "value": 4,
+                            "lines": [
+                                39,
+                                43
+                            ],
+                            "deepest_line": 41
+                        },
+                        "after": {
+                            "value": 4,
+                            "lines": [
+                                39,
+                                43
+                            ],
+                            "deepest_line": 41
+                        }
+                    }
+                ],
+                "omitted": 0
+            }
+        }
+    ]
+}
