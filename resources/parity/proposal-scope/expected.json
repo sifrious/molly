@@ -1,0 +1,134 @@
+{
+    "schema_version": 1,
+    "capability": "run.proposal-scope",
+    "source": "src/Actions/GenerateChanges.php",
+    "source_sha256": "5abea1a5d35adc817efaa4de003b9e88e9c48e3d265ee5b861d216e73acafd7f",
+    "generator": "scripts/parity/proposal-scope.php",
+    "cases": [
+        {
+            "name": "01-every-file",
+            "file": "cases/01-every-file.json",
+            "expected": "accepted"
+        },
+        {
+            "name": "02-some-files",
+            "file": "cases/02-some-files.json",
+            "expected": "accepted"
+        },
+        {
+            "name": "03-empty-content",
+            "file": "cases/03-empty-content.json",
+            "expected": "accepted"
+        },
+        {
+            "name": "04-unauthorized",
+            "file": "cases/04-unauthorized.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "05-protected-test",
+            "file": "cases/05-protected-test.json",
+            "expected": "PROTECTED_TEST_CHANGED"
+        },
+        {
+            "name": "06-named-twice",
+            "file": "cases/06-named-twice.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "07-no-file",
+            "file": "cases/07-no-file.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "08-no-summary",
+            "file": "cases/08-no-summary.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "09-blank-summary",
+            "file": "cases/09-blank-summary.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "10-file-extra-key",
+            "file": "cases/10-file-extra-key.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "11-file-no-content",
+            "file": "cases/11-file-no-content.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "12-content-null",
+            "file": "cases/12-content-null.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "13-files-not-a-list",
+            "file": "cases/13-files-not-a-list.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "14-summary-not-a-string",
+            "file": "cases/14-summary-not-a-string.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "15-path-leaves-repository",
+            "file": "cases/15-path-leaves-repository.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "16-path-other-case",
+            "file": "cases/16-path-other-case.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "17-path-trailing-space",
+            "file": "cases/17-path-trailing-space.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "18-top-level-extra-key",
+            "file": "cases/18-top-level-extra-key.json",
+            "expected": "accepted"
+        },
+        {
+            "name": "19-path-not-a-string",
+            "file": "cases/19-path-not-a-string.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "20-content-not-a-string",
+            "file": "cases/20-content-not-a-string.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "21-protected-test-only",
+            "file": "cases/21-protected-test-only.json",
+            "expected": "PROTECTED_TEST_CHANGED"
+        },
+        {
+            "name": "22-absolute-path",
+            "file": "cases/22-absolute-path.json",
+            "expected": "GENERATION_INVALID"
+        },
+        {
+            "name": "23-files-key-twice",
+            "file": "cases/23-files-key-twice.json",
+            "expected": "accepted"
+        },
+        {
+            "name": "24-path-key-twice",
+            "file": "cases/24-path-key-twice.json",
+            "expected": "accepted"
+        },
+        {
+            "name": "25-same-path-in-another-case",
+            "file": "cases/25-same-path-in-another-case.json",
+            "expected": "accepted"
+        }
+    ]
+}
