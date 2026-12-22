@@ -582,6 +582,16 @@ name = "molly-phpjson"
 version = "0.1.0"
 
 [[package]]
+name = "molly-provider"
+version = "0.1.0"
+dependencies = [
+ "molly-redaction",
+ "serde_json",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "molly-redaction"
 version = "0.1.0"
 dependencies = [
