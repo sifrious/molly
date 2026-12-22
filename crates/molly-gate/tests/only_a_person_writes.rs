@@ -131,6 +131,48 @@ fn no_other_crate_reaches_the_person_commands() {
     }
 }
 
+/// `molly_gate::testing` records decisions as the tests' person. Only a test may use it: no crate
+/// turns the `testing` feature on outside `[dev-dependencies]`, and no file outside a `tests`
+/// folder names the module.
+#[test]
+fn testing_is_only_a_dev_dependency() {
+    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    for entry in std::fs::read_dir(&crates).unwrap().flatten() {
+        let manifest = std::fs::read_to_string(entry.path().join("Cargo.toml")).unwrap_or_default();
+        let mut section = String::new();
+        for line in manifest.lines() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                section = line.to_owned();
+                continue;
+            }
+            if line.starts_with("molly-gate") && line.contains("testing") {
+                assert_eq!(
+                    section,
+                    "[dev-dependencies]",
+                    "{} turns on molly-gate/testing outside dev-dependencies",
+                    entry.path().display()
+                );
+            }
+        }
+        if entry.file_name() == "molly-gate" {
+            continue;
+        }
+        let mut files = Vec::new();
+        rust_files(&entry.path(), &mut files);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if text.contains("molly_gate::testing") {
+                assert!(
+                    file.components().any(|part| part.as_os_str() == "tests"),
+                    "{} uses molly_gate::testing outside a tests folder",
+                    file.display()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_check_modules_write_nothing() {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");

@@ -227,8 +227,9 @@ impl Person {
         })
     }
 
-    /// A person for the crate's own unit tests. Not compiled into the library.
-    #[cfg(test)]
+    /// A person for the crate's own unit tests and for `testing::TestGate`. Not compiled into a
+    /// library built without tests or the `testing` feature.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn for_tests(name: &str) -> Person {
         Person {
             name: name.to_owned(),

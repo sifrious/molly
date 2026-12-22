@@ -54,6 +54,8 @@ pub mod php_json;
 pub mod php_lexer;
 pub mod project;
 pub mod red;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod time;
 pub mod witness;
 pub mod worktree;

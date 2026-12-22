@@ -12,6 +12,10 @@ rust-version.workspace = true
 name = "molly-gate"
 path = "src/main.rs"
 
+[features]
+# Test support for other crates' tests (`molly_gate::testing`). Only dev-dependencies turn it on.
+testing = []
+
 [dependencies]
 molly-phpjson = { path = "../molly-phpjson" }
 molly-redaction.workspace = true
