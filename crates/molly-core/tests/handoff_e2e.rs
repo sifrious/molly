@@ -654,6 +654,8 @@ fn the_command_refuses_a_routed_workflow_without_a_hand_off() {
     let (code, output) = molly_core(&run, &[]);
     assert_eq!(code, 1, "{output}");
     assert!(output.contains("route_inputs_missing"), "{output}");
+    // Without a hand-off the command says that no gate ran.
+    assert!(output.contains("no gate ran"), "{output}");
     let routing = run.routing.to_string_lossy().into_owned();
     let (code, output) = molly_core(&run, &["--routing", &routing]);
     assert_eq!(code, 2, "{output}");

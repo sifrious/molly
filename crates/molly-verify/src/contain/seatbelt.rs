@@ -382,7 +382,8 @@ impl Seatbelt {
             variables.push(("RUSTUP_HOME", path.clone().into_os_string()));
         }
         if !self.tool_dirs.is_empty() {
-            let inherited = std::env::var_os("PATH").unwrap_or_default();
+            let inherited =
+                crate::command::absolute_entries(&std::env::var_os("PATH").unwrap_or_default());
             let path = std::env::join_paths(
                 self.tool_dirs
                     .iter()

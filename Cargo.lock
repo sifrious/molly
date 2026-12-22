@@ -588,6 +588,7 @@ version = "0.1.0"
 dependencies = [
  "molly-knowledge",
  "molly-redaction",
+ "molly-verify",
  "rusqlite",
  "serde",
  "serde_json",

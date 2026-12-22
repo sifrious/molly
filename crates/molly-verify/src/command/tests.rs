@@ -153,3 +153,18 @@ fn the_whole_output_is_given_besides_its_end() {
     assert_eq!(output.record["stdout_tail"], "line\n".repeat(800));
     assert_eq!(output.record["stderr_tail"], "word\n".repeat(800));
 }
+
+/// The reviewer's probe: a relative `PATH` entry would find a program the candidate put in the
+/// workspace before the real one.
+#[test]
+fn relative_path_entries_are_dropped() {
+    let path = std::ffi::OsString::from("bin::.:/usr/bin:./tools:/bin");
+    assert_eq!(
+        absolute_entries(&path),
+        std::ffi::OsString::from("/usr/bin:/bin")
+    );
+    assert_eq!(
+        absolute_entries(&std::ffi::OsString::new()),
+        std::ffi::OsString::new()
+    );
+}

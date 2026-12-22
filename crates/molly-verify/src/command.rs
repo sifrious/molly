@@ -27,6 +27,14 @@ const ENV_ALLOWLIST: &[&str] = &[
     "RUSTUP_TOOLCHAIN",
 ];
 
+/// `PATH` without its relative entries. An empty entry or one like `.` or `bin` is looked up
+/// from the command's own directory, the workspace, where the candidate could put a `cargo` or
+/// a `php` of its own.
+pub(crate) fn absolute_entries(path: &std::ffi::OsStr) -> std::ffi::OsString {
+    std::env::join_paths(std::env::split_paths(path).filter(|entry| entry.is_absolute()))
+        .unwrap_or_default()
+}
+
 /// Replaces local paths in command output so evidence carries no per-user directories.
 pub(crate) struct Scrubber {
     pairs: Vec<(String, &'static str)>,
@@ -108,7 +116,11 @@ fn process(
         .stderr(Stdio::piped());
     for name in ENV_ALLOWLIST {
         if let Some(value) = std::env::var_os(name) {
-            builder.env(name, value);
+            if *name == "PATH" {
+                builder.env(name, absolute_entries(&value));
+            } else {
+                builder.env(name, value);
+            }
         }
     }
     if let Some(home) = home {

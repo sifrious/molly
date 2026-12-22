@@ -249,19 +249,17 @@ fn php_int(value: &Value) -> i64 {
     }
 }
 
-fn git_head(project: &Path) -> Option<String> {
+/// The commit `HEAD` names in `project`, through the verifier's hardened git
+/// (`molly_verify::git`): no settings of the person or the computer, no hooks, no replace
+/// objects, and no `GIT_*` variable of the caller, so `GIT_DIR` cannot point it at another
+/// repository. `None` when there is none.
+#[must_use]
+pub fn git_head(project: &Path) -> Option<String> {
     if !project.is_dir() {
         return None;
     }
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(project)
-        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    let head = String::from_utf8(output.stdout).ok()?.trim().to_lowercase();
+    let output = molly_verify::git(project, &["rev-parse", "--verify", "--quiet", "HEAD"]).ok()?;
+    let head = output.trim().to_lowercase();
     (head.len() == 40
         && head
             .bytes()

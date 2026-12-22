@@ -299,6 +299,9 @@ fn tracker_config(
     }
 }
 
+/// What `molly-core run` says on stderr when it runs without `--handoff`.
+const NO_GATE: &str = "molly-core run: no gate ran. Without --handoff, molly-gate checked no test lock and no decision, and the run may ask only the workflow's local Ollama.";
+
 /// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
 /// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
 /// lease or this one lost it.
@@ -419,11 +422,21 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         ollama_url: options.ollama_url.clone(),
         allow_metered: allow_metered(),
     };
+    // Without a hand-off no gate ran, so no provider beyond the workflow's local Ollama is
+    // built: every other request is refused by name.
+    let gated = handoff_path.is_some();
+    if !gated {
+        eprintln!("{NO_GATE}");
+    }
     let wiring = molly_run::Wiring {
         handoff: handoff_path,
         routing: routing_path,
-        providers: &providers,
-        allow_metered: providers.allow_metered,
+        providers: if gated {
+            &providers
+        } else {
+            &molly_run::wiring::NoProviders
+        },
+        allow_metered: gated && providers.allow_metered,
         resolve_pin: &molly_gate::gate::resolve_pin,
     };
     let summary = match molly_run::run_wired(&options, None, &wiring) {

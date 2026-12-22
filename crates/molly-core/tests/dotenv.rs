@@ -49,7 +49,17 @@ fn run_with(
 fn finish(run: &Run) -> (Option<i32>, String) {
     let output = run.command().output().expect("molly-core run");
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    (output.status.code(), stderr)
+    (output.status.code(), after_notice(&stderr))
+}
+
+/// Stderr after the line every run without a hand-off starts with.
+fn after_notice(stderr: &str) -> String {
+    let (first, rest) = stderr.split_once('\n').unwrap_or((stderr, ""));
+    assert!(
+        first.starts_with("molly-core run: no gate ran."),
+        "{stderr}"
+    );
+    rest.to_owned()
 }
 
 /// No file below `dir` holds the value.
@@ -109,7 +119,7 @@ fn the_files_that_were_left_out_are_said_once() {
     kill_9(&mut first);
     let stderr = std::io::read_to_string(first.stderr.take().expect("stderr"));
     assert_eq!(
-        stderr.expect("text"),
+        after_notice(&stderr.expect("text")),
         warning(".env, a/b/.env, tests/.env"),
         "before the model answers"
     );

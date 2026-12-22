@@ -22,9 +22,15 @@ fn finished_run(reply: &'static str) -> (Run, String) {
     (run, warning)
 }
 
+/// Stdout and stderr, without the line a run without a hand-off starts its stderr with.
 fn streams(output: &Output) -> (String, String) {
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-    (text(&output.stdout), text(&output.stderr))
+    let stderr = text(&output.stderr);
+    let stderr = match stderr.split_once('\n') {
+        Some((first, rest)) if first.starts_with("molly-core run: no gate ran.") => rest.to_owned(),
+        _ => stderr,
+    };
+    (text(&output.stdout), stderr)
 }
 
 /// What a replay, `show` and `show --json` write to stderr. The password is not in the
