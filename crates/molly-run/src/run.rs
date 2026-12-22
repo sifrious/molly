@@ -8,13 +8,14 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::accounting::{attempts, summary};
+use crate::budget::{Budget, TaskKey};
 use crate::bundle::bundle;
 use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
 use crate::journal::Journal;
 use crate::knowledge::ThreeGraphConfig;
-use crate::next::{Action, next};
+use crate::next::{Action, next_with};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
 use crate::reply::{FileEdit, edits, wants_files};
@@ -83,14 +84,20 @@ pub fn run_with_knowledge(
             return Err(error);
         }
     };
+    let budget = Budget::of_task(
+        &options.state_root,
+        &TaskKey::of_task(&plan.inputs.task, None),
+        &plan.run_id,
+    );
     let mut applied: Option<Candidate> = None;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
         let candidate = applied.take();
-        match next(
+        match next_with(
             &plan,
             journal.entries(),
             candidate.as_ref().map(|candidate| candidate.diff.as_str()),
+            &budget,
         ) {
             Action::Warm => {
                 journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;

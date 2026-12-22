@@ -629,6 +629,7 @@ version = "0.1.0"
 dependencies = [
  "jsonschema",
  "molly-knowledge",
+ "molly-phpjson",
  "molly-redaction",
  "molly-verify",
  "serde",

@@ -15,6 +15,7 @@
 //! customization beyond this subset (MME-9524) are not here.
 
 pub mod accounting;
+pub mod budget;
 pub mod bundle;
 pub mod command;
 pub mod durable;
@@ -132,6 +133,8 @@ pub struct Summary {
     /// True when the run had already concluded and nothing was done.
     pub replayed: bool,
     pub state: PathBuf,
+    /// Why the run stopped on a budget (exit code 5), as `run-result.v1` `stop`.
+    pub stop: Option<serde_json::Value>,
 }
 
 /// Errors that stop a run before the verifier can be asked.

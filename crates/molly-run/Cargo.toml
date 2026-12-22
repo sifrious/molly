@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 molly-knowledge = { path = "../molly-knowledge" }
+molly-phpjson = { path = "../molly-phpjson" }
 molly-redaction.workspace = true
 molly-verify.workspace = true
 serde.workspace = true
