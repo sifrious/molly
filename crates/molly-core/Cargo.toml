@@ -15,6 +15,7 @@ molly-gate = { path = "../molly-gate" }
 molly-knowledge = { path = "../molly-knowledge" }
 molly-redaction.workspace = true
 molly-run.workspace = true
+molly-settings = { path = "../molly-settings" }
 molly-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -22,6 +23,8 @@ sha2.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
+molly-gate = { path = "../molly-gate", features = ["testing"] }
+molly-provider = { path = "../molly-provider" }
 
 [lints]
 workspace = true

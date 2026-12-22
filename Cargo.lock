@@ -549,6 +549,7 @@ dependencies = [
  "molly-complexity",
  "molly-gate",
  "molly-knowledge",
+ "molly-provider",
  "molly-redaction",
  "molly-run",
  "molly-settings",

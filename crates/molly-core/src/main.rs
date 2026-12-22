@@ -269,6 +269,27 @@ fn tracker_config(
 /// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
 /// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
 /// lease or this one lost it.
+/// molly-settings `usage.allow_metered`, read from `settings.json` in the Molly home
+/// (`MOLLY_HOME`, else `~/.molly`). Read only: nothing is created. False when the file is
+/// missing or is not settings.
+fn allow_metered() -> bool {
+    let molly_home = std::env::var("MOLLY_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let userprofile = std::env::var("USERPROFILE").ok();
+    let temp_dir = std::env::temp_dir();
+    let temp_dir = temp_dir.to_string_lossy();
+    let path = molly_settings::settings_path(&molly_settings::HomeEnv {
+        molly_home: molly_home.as_deref(),
+        home: home.as_deref(),
+        userprofile: userprofile.as_deref(),
+        temp_dir: &temp_dir,
+    });
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| molly_settings::from_overrides_text(&text).ok())
+        .is_some_and(|settings| molly_settings::allow_metered(&settings))
+}
+
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     let demo = args.contains(&"--demo");
     let args: Vec<&str> = args
@@ -292,6 +313,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--tracker-url",
             "--tracker-token-env",
             "--handoff",
+            "--routing",
         ],
     )?;
     let optional = |name: &str| {
@@ -336,9 +358,15 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
     // file and its test lock is a person's decision in the decisions log. A refusal is the
     // `gate_refusal` document of run-result.v1 and exit 6, before any model call.
-    if let Some(handoff) = optional("--handoff") {
-        let path = absolute(handoff)?;
-        let handoff: serde_json::Value = std::fs::read(&path)
+    let handoff_path = optional("--handoff").map(absolute).transpose()?;
+    let routing_path = optional("--routing").map(absolute).transpose()?;
+    if routing_path.is_some() && handoff_path.is_none() {
+        return Err(Failure::Usage(
+            "--routing routes a hand-off: give --handoff too.".to_owned(),
+        ));
+    }
+    if let Some(path) = &handoff_path {
+        let handoff: serde_json::Value = std::fs::read(path)
             .map_err(|error| error.to_string())
             .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
             .map_err(|error| Failure::Read(format!("{}: {error}", path.display())))?;
@@ -346,48 +374,31 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             return Ok((refusal.to_json().to_string(), 6));
         }
     }
-    let summary = match molly_run::run(&options) {
+    // A run from a hand-off asks the providers the route chooses. A metered one is used only
+    // when molly-settings says `usage.allow_metered: true`; a settings file that is missing or
+    // cannot be read allows nothing metered.
+    let providers = molly_run::wiring::SystemProviders {
+        ollama_url: options.ollama_url.clone(),
+        allow_metered: allow_metered(),
+    };
+    let wiring = molly_run::Wiring {
+        handoff: handoff_path,
+        routing: routing_path,
+        providers: &providers,
+        allow_metered: providers.allow_metered,
+        resolve_pin: &molly_gate::gate::resolve_pin,
+    };
+    let summary = match molly_run::run_wired(&options, None, &wiring) {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
         Err(molly_run::RunError::Lease(error)) => {
-            let mut document =
-                serde_json::json!({"error": error.code(), "message": error.to_string()});
-            if let molly_run::durable::LeaseError::AlreadyLeased {
-                holder,
-                expires_at_ms,
-            } = &error
-            {
-                document["holder"] = holder.clone();
-                document["expires_at_ms"] = serde_json::json!(expires_at_ms);
-            }
-            return Ok((document.to_string(), 4));
+            let (document, code) = molly_run::result::lease_refusal(&error);
+            return Ok((document.to_string(), code));
         }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
-    let mut document = serde_json::json!({
-        "schema_version": "run-result.v1",
-        "run_id": summary.run_id,
-        "verdict": summary.verdict,
-        "evidence": summary.evidence,
-        "attempts": summary.attempts,
-        "failed_attempts": summary.failed_attempts,
-        "model_requests": summary.model_requests,
-        "prompt_tokens": summary.prompt_tokens,
-        "completion_tokens": summary.completion_tokens,
-        "wall_ms": summary.wall_ms,
-        "epoch": summary.epoch,
-        "resumed": summary.resumed,
-        "replayed": summary.replayed,
-        "state": summary.state,
-    });
     // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
-    let code = match &summary.stop {
-        Some(stop) => {
-            document["stop"] = stop.clone();
-            5
-        }
-        None => molly_verify::Outcome::parse(&summary.verdict).exit_code(),
-    };
+    let (document, code) = molly_run::result::run_result(&summary);
     let sources = dashboard::Sources {
         state: options.state_root.clone(),
         evidence: options.evidence_root.clone(),
