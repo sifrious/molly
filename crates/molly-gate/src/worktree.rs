@@ -690,6 +690,110 @@ pub(crate) fn move_branch(
     Ok(())
 }
 
+/// The bytes of `path` in the commit `revision` of `repo`, `None` when the commit has no such
+/// file. `revision` must be the full id of a commit, as a task names it. A link, a submodule or
+/// a folder at `path` is refused: a locked test or an approved file is a regular file.
+pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
+    crate::digest::check_repo_path(path).map_err(|error| error.to_string())?;
+    let top =
+        std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
+    let dirs = git_dirs(&top)?;
+    let commit = git(
+        &dirs,
+        &top,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{revision}^{{commit}}"),
+        ],
+    )?;
+    if String::from_utf8_lossy(&commit).trim() != revision {
+        return Err(format!(
+            "revision {revision} is not the full id of a commit of {}",
+            top.display()
+        ));
+    }
+    let listing = git(&dirs, &top, &["ls-tree", "-z", revision, "--", path])?;
+    let listing = String::from_utf8_lossy(&listing);
+    let Some(entry) = listing.split_terminator('\0').next() else {
+        return Ok(None);
+    };
+    let (meta, named) = entry
+        .split_once('\t')
+        .ok_or_else(|| format!("git ls-tree said {entry:?}"))?;
+    let fields: Vec<&str> = meta.split(' ').collect();
+    match fields.as_slice() {
+        [mode, "blob", id] if named == path && matches!(*mode, "100644" | "100755") => {
+            git(&dirs, &top, &["cat-file", "blob", id]).map(Some)
+        }
+        _ => Err(format!(
+            "{path} is not a regular file in commit {revision} ({meta})"
+        )),
+    }
+}
+
+/// Apply `diff` (a `git diff` with `a/` and `b/` prefixes) to `files` (path to bytes, `None`
+/// for a file the base lacks) in a fresh folder outside every repository, and give each path's
+/// bytes afterwards. Git runs with a cleared environment and no configuration but its own.
+pub fn apply_to(
+    files: &BTreeMap<String, Option<Vec<u8>>>,
+    diff: &[u8],
+) -> Result<BTreeMap<String, Option<Vec<u8>>>, String> {
+    let scratch = crate::commands::scratch().map_err(|failure| failure.message)?;
+    let result = (|| {
+        let tree = scratch.join("tree");
+        std::fs::create_dir(&tree).map_err(|error| error.to_string())?;
+        for (path, bytes) in files {
+            if let Some(bytes) = bytes {
+                let file = tree.join(path);
+                if let Some(parent) = file.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                }
+                std::fs::write(&file, bytes).map_err(|error| error.to_string())?;
+            }
+        }
+        let patch = scratch.join("candidate.diff");
+        std::fs::write(&patch, diff).map_err(|error| error.to_string())?;
+        let mut command = Command::new("git");
+        command.env_clear();
+        if let Some(path) = std::env::var_os("PATH") {
+            command.env("PATH", path);
+        }
+        let output = command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CEILING_DIRECTORIES", &scratch)
+            .current_dir(&tree)
+            .args(["apply", "--whitespace=nowarn"])
+            .arg(&patch)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("git did not start ({error})"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "the run's candidate.diff does not apply to the base: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        files
+            .keys()
+            .map(|path| {
+                let file = tree.join(path);
+                match std::fs::symlink_metadata(&file) {
+                    Ok(meta) if meta.is_file() => std::fs::read(&file)
+                        .map(|bytes| (path.clone(), Some(bytes)))
+                        .map_err(|error| error.to_string()),
+                    Ok(_) => Err(format!("{path} is not a regular file after the diff")),
+                    Err(_) => Ok((path.clone(), None)),
+                }
+            })
+            .collect()
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1181,108 +1285,4 @@ mod tests {
         let refused = snapshot(&repo.dir).unwrap_err();
         assert!(refused.contains("link_into_excluded"), "{refused}");
     }
-}
-
-/// The bytes of `path` in the commit `revision` of `repo`, `None` when the commit has no such
-/// file. `revision` must be the full id of a commit, as a task names it. A link, a submodule or
-/// a folder at `path` is refused: a locked test or an approved file is a regular file.
-pub fn blob_at(repo: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
-    crate::digest::check_repo_path(path).map_err(|error| error.to_string())?;
-    let top =
-        std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
-    let dirs = git_dirs(&top)?;
-    let commit = git(
-        &dirs,
-        &top,
-        &[
-            "rev-parse",
-            "--verify",
-            "--end-of-options",
-            &format!("{revision}^{{commit}}"),
-        ],
-    )?;
-    if String::from_utf8_lossy(&commit).trim() != revision {
-        return Err(format!(
-            "revision {revision} is not the full id of a commit of {}",
-            top.display()
-        ));
-    }
-    let listing = git(&dirs, &top, &["ls-tree", "-z", revision, "--", path])?;
-    let listing = String::from_utf8_lossy(&listing);
-    let Some(entry) = listing.split_terminator('\0').next() else {
-        return Ok(None);
-    };
-    let (meta, named) = entry
-        .split_once('\t')
-        .ok_or_else(|| format!("git ls-tree said {entry:?}"))?;
-    let fields: Vec<&str> = meta.split(' ').collect();
-    match fields.as_slice() {
-        [mode, "blob", id] if named == path && matches!(*mode, "100644" | "100755") => {
-            git(&dirs, &top, &["cat-file", "blob", id]).map(Some)
-        }
-        _ => Err(format!(
-            "{path} is not a regular file in commit {revision} ({meta})"
-        )),
-    }
-}
-
-/// Apply `diff` (a `git diff` with `a/` and `b/` prefixes) to `files` (path to bytes, `None`
-/// for a file the base lacks) in a fresh folder outside every repository, and give each path's
-/// bytes afterwards. Git runs with a cleared environment and no configuration but its own.
-pub fn apply_to(
-    files: &BTreeMap<String, Option<Vec<u8>>>,
-    diff: &[u8],
-) -> Result<BTreeMap<String, Option<Vec<u8>>>, String> {
-    let scratch = crate::commands::scratch().map_err(|failure| failure.message)?;
-    let result = (|| {
-        let tree = scratch.join("tree");
-        std::fs::create_dir(&tree).map_err(|error| error.to_string())?;
-        for (path, bytes) in files {
-            if let Some(bytes) = bytes {
-                let file = tree.join(path);
-                if let Some(parent) = file.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                std::fs::write(&file, bytes).map_err(|error| error.to_string())?;
-            }
-        }
-        let patch = scratch.join("candidate.diff");
-        std::fs::write(&patch, diff).map_err(|error| error.to_string())?;
-        let mut command = Command::new("git");
-        command.env_clear();
-        if let Some(path) = std::env::var_os("PATH") {
-            command.env("PATH", path);
-        }
-        let output = command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CEILING_DIRECTORIES", &scratch)
-            .current_dir(&tree)
-            .args(["apply", "--whitespace=nowarn"])
-            .arg(&patch)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("git did not start ({error})"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "the run's candidate.diff does not apply to the base: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        files
-            .keys()
-            .map(|path| {
-                let file = tree.join(path);
-                match std::fs::symlink_metadata(&file) {
-                    Ok(meta) if meta.is_file() => std::fs::read(&file)
-                        .map(|bytes| (path.clone(), Some(bytes)))
-                        .map_err(|error| error.to_string()),
-                    Ok(_) => Err(format!("{path} is not a regular file after the diff")),
-                    Err(_) => Ok((path.clone(), None)),
-                }
-            })
-            .collect()
-    })();
-    let _ = std::fs::remove_dir_all(&scratch);
-    result
 }

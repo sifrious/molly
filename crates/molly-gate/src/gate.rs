@@ -336,7 +336,7 @@ fn check_locks(
             });
         }
         if let Some(revision) = &task.revision {
-            check_revision(task, task_file, test, revision, &lock)?;
+            check_revision(task, task_file, test, revision, lock)?;
         }
         decisions.push(lock.id.clone());
     }
