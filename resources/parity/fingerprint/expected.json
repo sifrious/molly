@@ -1,0 +1,263 @@
+{
+    "schema_version": 1,
+    "capability": "failure.fingerprint",
+    "sources": [
+        {
+            "path": "src/CodedMessage.php",
+            "sha256": "67591663aa33c644b953f642c9d984ab730b836e9e793c56a9b9e955d41b39c0"
+        },
+        {
+            "path": "src/Actions/FingerprintRunFailure.php",
+            "sha256": "136e1c2e3ef1d96afd9a5186c9ca095e0485ed5ff56229da995ab2d94babcd2e"
+        }
+    ],
+    "cases_sha256": "c781f8267b519ffb0db018588576b88f86a38219027fa273fbcfef3877f52322",
+    "generator": "scripts/parity/fingerprint.php",
+    "php": "8.5.8",
+    "cases": [
+        {
+            "name": "empty",
+            "report_json": "[]",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verifier-fails",
+            "report_json": "{\"verification_outcomes\":{\"pest\":{\"state\":\"FAIL\"},\"tarpit\":{\"state\":\"PASS\"}}}",
+            "digest": "d4f3e421a24571fd73d3c0872eb33c134a85ebb8d50b2c68bb15516ab1301fed",
+            "inputs_json": "{\"verifiers\":[\"pest:FAIL\"],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verifier-order-and-dupes",
+            "report_json": "{\"verification_outcomes\":{\"b\":{\"state\":\"FAIL\"},\"a\":{\"state\":\"NOT_RUN\"},\"c\":{\"state\":\"FAIL\"}}}",
+            "digest": "6ea12d08aae0c45d7742efb46ee8773f27ec5c5777845487a5961e763a83ac8b",
+            "inputs_json": "{\"verifiers\":[\"a:NOT_RUN\",\"b:FAIL\",\"c:FAIL\"],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verifier-no-state",
+            "report_json": "{\"verification_outcomes\":{\"x\":[],\"y\":\"not an array\",\"z\":{\"state\":null}}}",
+            "digest": "9931a5225f7388c005c1aac76779b8618b294c759f22044f5b20b822a02b01b7",
+            "inputs_json": "{\"verifiers\":[\"x:UNKNOWN\",\"z:UNKNOWN\"],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verifier-list-keys",
+            "report_json": "{\"verification_outcomes\":[{\"state\":\"FAIL\"},{\"state\":\"PASS\"},{\"state\":\"FAIL\"}]}",
+            "digest": "05cca6abd30cec18d482a7eb502569ab949f7d2848573621ae48820420867eac",
+            "inputs_json": "{\"verifiers\":[\"0:FAIL\",\"2:FAIL\"],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verifier-state-not-string",
+            "report_json": "{\"verification_outcomes\":{\"a\":{\"state\":1},\"b\":{\"state\":true},\"c\":{\"state\":false},\"d\":{\"state\":1.5},\"e\":{\"state\":[\"x\"]}}}",
+            "digest": "4dabf65d9cd703c77563d6e81a8ac8079f2141d9734b17481b6d346613ec4f0e",
+            "inputs_json": "{\"verifiers\":[\"a:1\",\"b:1\",\"c:\",\"d:1.5\",\"e:Array\"],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-coded",
+            "report_json": "{\"error\":\"MODEL_MEMORY_INSUFFICIENT: needs 40 GB\"}",
+            "digest": "cb5730f4f23dc41e3253da6e31f716b6afbb76a1a6cf76a433b43cc03b2b4824",
+            "inputs_json": "{\"verifiers\":[],\"error\":\"MODEL_MEMORY_INSUFFICIENT\",\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-uncoded",
+            "report_json": "{\"error\":\"PDO::prepare() failed\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-one-letter-code",
+            "report_json": "{\"error\":\"A: nope\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-lowercase",
+            "report_json": "{\"error\":\"timeout: slow\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-no-space",
+            "report_json": "{\"error\":\"CODE:text\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-multiline",
+            "report_json": "{\"error\":\"ERR_X: first\\nsecond\"}",
+            "digest": "c6a0748ac1a3faa4349bfc25a0d7ed027e4d9552ff51be245652f148320e3175",
+            "inputs_json": "{\"verifiers\":[],\"error\":\"ERR_X\",\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "error-not-string",
+            "report_json": "{\"error\":42}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-reason-and-tests",
+            "report_json": "{\"verification\":{\"reason\":\"tests_failed\",\"failing_tests\":[{\"file\":\"tests/Feature/CheckoutTest.php\",\"name\":\"It   Asks\\tFor Consent \",\"kind\":\"feature\"},{\"file\":\"tests/Unit/A.php\",\"name\":\"b\",\"kind\":\"unit\"},{\"file\":\"/x/y/A.php/\",\"name\":\"B\",\"kind\":\"\"}]}}",
+            "digest": "5db1573d3962fb9961cb0d34d8008a62a6bc0a8038e60eab2f577067848844b4",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"tests_failed\",\"tests\":[\"A.php::b::\",\"A.php::b::unit\",\"CheckoutTest.php::it asks for consent::feature\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-reason-null",
+            "report_json": "{\"verification\":{\"failing_tests\":[]}}",
+            "digest": "f749179cab85bfeab3e63059a5374d6167ecc5938f058987fd0d2ac63e46e6f0",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":null,\"tests\":[]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-reason-not-string",
+            "report_json": "{\"verification\":{\"reason\":5,\"failing_tests\":[{\"name\":\"n\"},\"skip me\",{\"file\":\"\",\"name\":\"\"}]}}",
+            "digest": "81fcf4083fd094fb92d14304678f63fcaf4a38514e0c4f82c7f2725a02a486e8",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":null,\"tests\":[\"::::\",\"::n::\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-dedupe-and-sort",
+            "report_json": "{\"verification\":{\"reason\":\"r\",\"failing_tests\":[{\"file\":\"b.php\",\"name\":\"Z\",\"kind\":\"k\"},{\"file\":\"a.php\",\"name\":\"z\",\"kind\":\"k\"},{\"file\":\"dir/b.php\",\"name\":\" Z \",\"kind\":\"k\"}]}}",
+            "digest": "1dd4820c287faeeea7584a9d11277cda15a1819fa3fec73e9cb27864eb5bdc9b",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"r\",\"tests\":[\"a.php::z::k\",\"b.php::z::k\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-numeric-names",
+            "report_json": "{\"verification\":{\"reason\":\"r\",\"failing_tests\":[{\"file\":\"\",\"name\":\"10\"},{\"file\":\"\",\"name\":\"9\"},{\"file\":\"\",\"name\":\"1e1\"},{\"file\":\"\",\"name\":\"2\"}]}}",
+            "digest": "215ace4b99df7aa7eb3106973c259924cee4b3bf32760b64be7dbf0d9c7b68a7",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"r\",\"tests\":[\"::10::\",\"::1e1::\",\"::2::\",\"::9::\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-unicode",
+            "report_json": "{\"verification\":{\"reason\":\"éü\",\"failing_tests\":[{\"file\":\"tests/Ünit.php\",\"name\":\"añadir 日本 😀\",\"kind\":\"unit\"}]}}",
+            "digest": "9efaa1688a157ffb0a9e5625a7bda573b4e3e1577967dc3f017ed90305ba5efb",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"\\u00e9\\u00fc\",\"tests\":[\"\\u00dcnit.php::a\\u00f1adir \\u65e5\\u672c \\ud83d\\ude00::unit\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-slashes",
+            "report_json": "{\"verification\":{\"reason\":\"a/b\",\"failing_tests\":[{\"file\":\"a/b/c.php\",\"name\":\"x/y\",\"kind\":\"k/j\"}]}}",
+            "digest": "a383aa8d73b30f2ffcb7dae40ffa0bbe0ff25caa3f687d5ef3b52f00cb006bd2",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"a/b\",\"tests\":[\"c.php::x/y::k/j\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-name-types",
+            "report_json": "{\"verification\":{\"reason\":\"r\",\"failing_tests\":[{\"file\":\"f\",\"name\":1.5,\"kind\":true},{\"file\":\"g\",\"name\":false,\"kind\":null},{\"file\":\"h\",\"name\":[\"x\"],\"kind\":3},{\"file\":\"i\",\"name\":1.0e+25,\"kind\":0.1}]}}",
+            "digest": "1798bd13114eca8a206093c2cccc85788fd100f3eb8a6b36cb96a5c378fbef46",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"r\",\"tests\":[\"f::1.5::1\",\"g::::\",\"h::array::3\",\"i::1.0e+25::0.1\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "pest-whitespace-kinds",
+            "report_json": "{\"verification\":{\"reason\":\"r\",\"failing_tests\":[{\"file\":\"f\",\"name\":\"a\\u000bb\\fc\\rd\\ne\\u0000f\"},{\"file\":\"f\",\"name\":\"\\u000b x \\u000b\"}]}}",
+            "digest": "5772d3bdf596801cf56c9a96f643a68c3389c0ba34578dcef72c68bed7135860",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":{\"reason\":\"r\",\"tests\":[\"f::a b c d e\\u0000f::\",\"f::x::\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verification-not-array",
+            "report_json": "{\"verification\":\"nope\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "tarpit-blocking-only",
+            "report_json": "{\"review\":{\"findings\":[{\"severity\":\"blocking\",\"code\":\"TP_DEEP\",\"path\":\"app/A.php\"},{\"severity\":\"advisory\",\"code\":\"TP_X\",\"path\":\"app/B.php\"},{\"severity\":\"blocking\",\"code\":\"TP_DEEP\",\"path\":\"app/A.php\"},{\"severity\":\"blocking\",\"code\":\"TP_A\"},\"skip\"]}}",
+            "digest": "0963aa4c4f025d0e9ef5a22b2b8be64fe8f7fcf3762153d8c7f79ecc51f01234",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[\"TP_A:\",\"TP_DEEP:app/A.php\"],\"false_green\":null}"
+        },
+        {
+            "name": "tarpit-numeric-codes",
+            "report_json": "{\"review\":{\"findings\":[{\"severity\":\"blocking\",\"code\":\"1\",\"path\":\"\"},{\"severity\":\"blocking\",\"code\":\"\",\"path\":\"10\"},{\"severity\":\"blocking\",\"code\":\"\",\"path\":\"9\"}]}}",
+            "digest": "de2d061c9e63c27739f2d0907981533fa5269adba6d0c2af1d6c5886a436f110",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[\"1:\",\":10\",\":9\"],\"false_green\":null}"
+        },
+        {
+            "name": "review-not-array",
+            "report_json": "{\"review\":\"x\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "false-green-status",
+            "report_json": "{\"false_green\":{\"status\":\"suspected\"}}",
+            "digest": "2f6ccbfe2142b6bf6a9ee7e0b0d3d082d58dda9de928ed34a70f24ac845050c9",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":\"suspected\"}"
+        },
+        {
+            "name": "false-green-missing-status",
+            "report_json": "{\"false_green\":{\"other\":1}}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "false-green-number",
+            "report_json": "{\"false_green\":{\"status\":1.0}}",
+            "digest": "70dc51ea50ed5f9ffa5ec5b76f63ff2b186dca56c0b578643d076c2d1879efe0",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":1}"
+        },
+        {
+            "name": "false-green-nested",
+            "report_json": "{\"false_green\":{\"status\":{\"a\":[1,2,{\"b\":null}],\"c\":\"é/\",\"d\":1.0e+25}}}",
+            "digest": "be82150cc1104cd78e3180c67de90d6503ab29b19329ab62064e07215982849e",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":{\"a\":[1,2,{\"b\":null}],\"c\":\"\\u00e9/\",\"d\":1.0e+25}}"
+        },
+        {
+            "name": "false-green-not-array",
+            "report_json": "{\"false_green\":\"yes\"}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "authored-broken",
+            "report_json": "{\"authored_test\":{\"test_broken\":true,\"causes\":[{\"cause\":\"SYNTAX_ERROR\"},{\"cause\":\"MISSING_CLASS\"},{\"cause\":\"SYNTAX_ERROR\"},{\"nocause\":1},\"skip\"]},\"verification_outcomes\":{\"pest\":{\"state\":\"FAIL\"}}}",
+            "digest": "38e098359b2dc2f99b0aba38315fd014d422b261a92c8b62767805f5e5a68d8a",
+            "inputs_json": "{\"authored_test\":[\"\",\"MISSING_CLASS\",\"SYNTAX_ERROR\"]}"
+        },
+        {
+            "name": "authored-broken-numeric-causes",
+            "report_json": "{\"authored_test\":{\"test_broken\":true,\"causes\":[{\"cause\":\"10\"},{\"cause\":\"9\"},{\"cause\":\"abc\"}]}}",
+            "digest": "a9df1e43e6664e4c33ce5e0130c666f010577f9c448e35010ba0d4a8daefcd82",
+            "inputs_json": "{\"authored_test\":[\"9\",\"10\",\"abc\"]}"
+        },
+        {
+            "name": "authored-broken-no-causes",
+            "report_json": "{\"authored_test\":{\"test_broken\":true}}",
+            "digest": "55582ca1a07acf98bc75fd4d0cb09ab6d580b7bba4ea20553585f72980fd2fcf",
+            "inputs_json": "{\"authored_test\":[]}"
+        },
+        {
+            "name": "authored-not-broken",
+            "report_json": "{\"authored_test\":{\"test_broken\":false,\"causes\":[{\"cause\":\"X\"}]},\"verification_outcomes\":{\"pest\":{\"state\":\"FAIL\"}}}",
+            "digest": "d4f3e421a24571fd73d3c0872eb33c134a85ebb8d50b2c68bb15516ab1301fed",
+            "inputs_json": "{\"verifiers\":[\"pest:FAIL\"],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "authored-broken-truthy-not-true",
+            "report_json": "{\"authored_test\":{\"test_broken\":1,\"causes\":[{\"cause\":\"X\"}]}}",
+            "digest": "e0e41fa6d771c2767490ebdeea59d2a1c9186e3e3c2b9ab92ccbfff4716ee43d",
+            "inputs_json": "{\"verifiers\":[],\"error\":null,\"pest\":null,\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "everything",
+            "report_json": "{\"verification_outcomes\":{\"pest\":{\"state\":\"FAIL\"},\"tarpit\":{\"state\":\"NOT_RUN\"}},\"error\":\"TEST_TIMEOUT: 30s\",\"verification\":{\"reason\":\"tests_failed\",\"failing_tests\":[{\"file\":\"tests/Feature/CheckoutConsentTest.php\",\"name\":\"it asks for consent before charging\",\"kind\":\"\"}]},\"review\":{\"findings\":[{\"severity\":\"blocking\",\"code\":\"TP_NEST\",\"path\":\"app/Checkout.php\"}]},\"false_green\":{\"status\":\"clear\"}}",
+            "digest": "c620d6fa0c1c31bf2cc697b75b471c6efcd60e2ebab351eb17b42aede3d1a688",
+            "inputs_json": "{\"verifiers\":[\"pest:FAIL\",\"tarpit:NOT_RUN\"],\"error\":\"TEST_TIMEOUT\",\"pest\":{\"reason\":\"tests_failed\",\"tests\":[\"CheckoutConsentTest.php::it asks for consent before charging::\"]},\"tarpit\":[\"TP_NEST:app/Checkout.php\"],\"false_green\":\"clear\"}"
+        },
+        {
+            "name": "reworded-failure-a",
+            "report_json": "{\"verification_outcomes\":{\"pest\":{\"state\":\"FAIL\",\"message\":\"3 failed in 1.2s\"}},\"error\":\"TEST_TIMEOUT: after 30s\",\"verification\":{\"reason\":\"tests_failed\",\"failing_tests\":[{\"file\":\"tests/X.php\",\"name\":\"T\",\"kind\":\"\",\"line\":10}]}}",
+            "digest": "bcbc7c365d48b36c7db0e410b250cabfe8e163eeb07e01a1ae62c915297382d2",
+            "inputs_json": "{\"verifiers\":[\"pest:FAIL\"],\"error\":\"TEST_TIMEOUT\",\"pest\":{\"reason\":\"tests_failed\",\"tests\":[\"X.php::t::\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "reworded-failure-b",
+            "report_json": "{\"verification_outcomes\":{\"pest\":{\"state\":\"FAIL\",\"message\":\"3 failed in 9.9s\"}},\"error\":\"TEST_TIMEOUT: after 99s\",\"verification\":{\"reason\":\"tests_failed\",\"failing_tests\":[{\"file\":\"other/dir/X.php\",\"name\":\"t\",\"kind\":\"\",\"line\":99}]}}",
+            "digest": "bcbc7c365d48b36c7db0e410b250cabfe8e163eeb07e01a1ae62c915297382d2",
+            "inputs_json": "{\"verifiers\":[\"pest:FAIL\"],\"error\":\"TEST_TIMEOUT\",\"pest\":{\"reason\":\"tests_failed\",\"tests\":[\"X.php::t::\"]},\"tarpit\":[],\"false_green\":null}"
+        },
+        {
+            "name": "verification-outcomes-not-array",
+            "report_json": "{\"verification_outcomes\":\"x\"}",
+            "error": "TypeError"
+        },
+        {
+            "name": "failing-tests-not-array",
+            "report_json": "{\"verification\":{\"reason\":\"r\",\"failing_tests\":\"x\"}}",
+            "error": "TypeError"
+        }
+    ]
+}

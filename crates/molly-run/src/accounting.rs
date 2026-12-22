@@ -61,7 +61,7 @@ pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Val
     let model_requests = requests.len();
     let prompt_tokens = sum(requests, "prompt_tokens");
     let completion_tokens = sum(requests, "completion_tokens");
-    json!({
+    let mut summary = json!({
         "verdict": verdict,
         "attempts": attempts,
         "failed_attempts": failed_attempts,
@@ -69,7 +69,11 @@ pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Val
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "wall_ms": wall_ms,
-    })
+    });
+    if let Some(stop) = crate::budget::stop_of(&conclusion.verdict) {
+        summary["stop"] = stop.clone();
+    }
+    summary
 }
 
 /// What one result entry says about the request it belongs to.

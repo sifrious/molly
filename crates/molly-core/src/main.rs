@@ -332,6 +332,9 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         lease_ttl_ms,
         tracker: tracker_config(&pairs)?,
     };
+    // INTEGRATION (R5, docs/rust/wave1/decisions/r6.md decision 11): the `--handoff` gate goes
+    // here, before the run: refuse with the gate_refusal document and exit 6, as exit 4 and
+    // exit 5 below return `Ok((document, code))`.
     let summary = match molly_run::run(&options) {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
@@ -350,7 +353,8 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
-    let document = serde_json::json!({
+    let mut document = serde_json::json!({
+        "schema_version": "run-result.v1",
         "run_id": summary.run_id,
         "verdict": summary.verdict,
         "evidence": summary.evidence,
@@ -365,7 +369,14 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         "replayed": summary.replayed,
         "state": summary.state,
     });
-    let code = molly_verify::Outcome::parse(&summary.verdict).exit_code();
+    // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
+    let code = match &summary.stop {
+        Some(stop) => {
+            document["stop"] = stop.clone();
+            5
+        }
+        None => molly_verify::Outcome::parse(&summary.verdict).exit_code(),
+    };
     let sources = dashboard::Sources {
         state: options.state_root.clone(),
         evidence: options.evidence_root.clone(),

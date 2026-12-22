@@ -1,4 +1,5 @@
 {
+  "schema_version": "run-result.v1",
   "run_id": "old-interrupted",
   "verdict": "PASS",
   "evidence": "<evidence>/old-interrupted",

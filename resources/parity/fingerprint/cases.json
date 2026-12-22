@@ -1,0 +1,610 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "name": "empty",
+      "report": {}
+    },
+    {
+      "name": "verifier-fails",
+      "report": {
+        "verification_outcomes": {
+          "pest": {
+            "state": "FAIL"
+          },
+          "tarpit": {
+            "state": "PASS"
+          }
+        }
+      }
+    },
+    {
+      "name": "verifier-order-and-dupes",
+      "report": {
+        "verification_outcomes": {
+          "b": {
+            "state": "FAIL"
+          },
+          "a": {
+            "state": "NOT_RUN"
+          },
+          "c": {
+            "state": "FAIL"
+          }
+        }
+      }
+    },
+    {
+      "name": "verifier-no-state",
+      "report": {
+        "verification_outcomes": {
+          "x": {},
+          "y": "not an array",
+          "z": {
+            "state": null
+          }
+        }
+      }
+    },
+    {
+      "name": "verifier-list-keys",
+      "report": {
+        "verification_outcomes": [
+          {
+            "state": "FAIL"
+          },
+          {
+            "state": "PASS"
+          },
+          {
+            "state": "FAIL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "verifier-state-not-string",
+      "report": {
+        "verification_outcomes": {
+          "a": {
+            "state": 1
+          },
+          "b": {
+            "state": true
+          },
+          "c": {
+            "state": false
+          },
+          "d": {
+            "state": 1.5
+          },
+          "e": {
+            "state": [
+              "x"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "error-coded",
+      "report": {
+        "error": "MODEL_MEMORY_INSUFFICIENT: needs 40 GB"
+      }
+    },
+    {
+      "name": "error-uncoded",
+      "report": {
+        "error": "PDO::prepare() failed"
+      }
+    },
+    {
+      "name": "error-one-letter-code",
+      "report": {
+        "error": "A: nope"
+      }
+    },
+    {
+      "name": "error-lowercase",
+      "report": {
+        "error": "timeout: slow"
+      }
+    },
+    {
+      "name": "error-no-space",
+      "report": {
+        "error": "CODE:text"
+      }
+    },
+    {
+      "name": "error-multiline",
+      "report": {
+        "error": "ERR_X: first\nsecond"
+      }
+    },
+    {
+      "name": "error-not-string",
+      "report": {
+        "error": 42
+      }
+    },
+    {
+      "name": "pest-reason-and-tests",
+      "report": {
+        "verification": {
+          "reason": "tests_failed",
+          "failing_tests": [
+            {
+              "file": "tests/Feature/CheckoutTest.php",
+              "name": "It   Asks\tFor Consent ",
+              "kind": "feature"
+            },
+            {
+              "file": "tests/Unit/A.php",
+              "name": "b",
+              "kind": "unit"
+            },
+            {
+              "file": "/x/y/A.php/",
+              "name": "B",
+              "kind": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-reason-null",
+      "report": {
+        "verification": {
+          "failing_tests": []
+        }
+      }
+    },
+    {
+      "name": "pest-reason-not-string",
+      "report": {
+        "verification": {
+          "reason": 5,
+          "failing_tests": [
+            {
+              "name": "n"
+            },
+            "skip me",
+            {
+              "file": "",
+              "name": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-dedupe-and-sort",
+      "report": {
+        "verification": {
+          "reason": "r",
+          "failing_tests": [
+            {
+              "file": "b.php",
+              "name": "Z",
+              "kind": "k"
+            },
+            {
+              "file": "a.php",
+              "name": "z",
+              "kind": "k"
+            },
+            {
+              "file": "dir/b.php",
+              "name": " Z ",
+              "kind": "k"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-numeric-names",
+      "report": {
+        "verification": {
+          "reason": "r",
+          "failing_tests": [
+            {
+              "file": "",
+              "name": "10"
+            },
+            {
+              "file": "",
+              "name": "9"
+            },
+            {
+              "file": "",
+              "name": "1e1"
+            },
+            {
+              "file": "",
+              "name": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-unicode",
+      "report": {
+        "verification": {
+          "reason": "éü",
+          "failing_tests": [
+            {
+              "file": "tests/Ünit.php",
+              "name": "añadir 日本 😀",
+              "kind": "unit"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-slashes",
+      "report": {
+        "verification": {
+          "reason": "a/b",
+          "failing_tests": [
+            {
+              "file": "a/b/c.php",
+              "name": "x/y",
+              "kind": "k/j"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-name-types",
+      "report": {
+        "verification": {
+          "reason": "r",
+          "failing_tests": [
+            {
+              "file": "f",
+              "name": 1.5,
+              "kind": true
+            },
+            {
+              "file": "g",
+              "name": false,
+              "kind": null
+            },
+            {
+              "file": "h",
+              "name": [
+                "x"
+              ],
+              "kind": 3
+            },
+            {
+              "file": "i",
+              "name": 1e+25,
+              "kind": 0.1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pest-whitespace-kinds",
+      "report": {
+        "verification": {
+          "reason": "r",
+          "failing_tests": [
+            {
+              "file": "f",
+              "name": "a\u000bb\fc\rd\ne\u0000f"
+            },
+            {
+              "file": "f",
+              "name": "\u000b x \u000b"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "verification-not-array",
+      "report": {
+        "verification": "nope"
+      }
+    },
+    {
+      "name": "tarpit-blocking-only",
+      "report": {
+        "review": {
+          "findings": [
+            {
+              "severity": "blocking",
+              "code": "TP_DEEP",
+              "path": "app/A.php"
+            },
+            {
+              "severity": "advisory",
+              "code": "TP_X",
+              "path": "app/B.php"
+            },
+            {
+              "severity": "blocking",
+              "code": "TP_DEEP",
+              "path": "app/A.php"
+            },
+            {
+              "severity": "blocking",
+              "code": "TP_A"
+            },
+            "skip"
+          ]
+        }
+      }
+    },
+    {
+      "name": "tarpit-numeric-codes",
+      "report": {
+        "review": {
+          "findings": [
+            {
+              "severity": "blocking",
+              "code": "1",
+              "path": ""
+            },
+            {
+              "severity": "blocking",
+              "code": "",
+              "path": "10"
+            },
+            {
+              "severity": "blocking",
+              "code": "",
+              "path": "9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "review-not-array",
+      "report": {
+        "review": "x"
+      }
+    },
+    {
+      "name": "false-green-status",
+      "report": {
+        "false_green": {
+          "status": "suspected"
+        }
+      }
+    },
+    {
+      "name": "false-green-missing-status",
+      "report": {
+        "false_green": {
+          "other": 1
+        }
+      }
+    },
+    {
+      "name": "false-green-number",
+      "report": {
+        "false_green": {
+          "status": 1.0
+        }
+      }
+    },
+    {
+      "name": "false-green-nested",
+      "report": {
+        "false_green": {
+          "status": {
+            "a": [
+              1,
+              2,
+              {
+                "b": null
+              }
+            ],
+            "c": "é/",
+            "d": 1e+25
+          }
+        }
+      }
+    },
+    {
+      "name": "false-green-not-array",
+      "report": {
+        "false_green": "yes"
+      }
+    },
+    {
+      "name": "authored-broken",
+      "report": {
+        "authored_test": {
+          "test_broken": true,
+          "causes": [
+            {
+              "cause": "SYNTAX_ERROR"
+            },
+            {
+              "cause": "MISSING_CLASS"
+            },
+            {
+              "cause": "SYNTAX_ERROR"
+            },
+            {
+              "nocause": 1
+            },
+            "skip"
+          ]
+        },
+        "verification_outcomes": {
+          "pest": {
+            "state": "FAIL"
+          }
+        }
+      }
+    },
+    {
+      "name": "authored-broken-numeric-causes",
+      "report": {
+        "authored_test": {
+          "test_broken": true,
+          "causes": [
+            {
+              "cause": "10"
+            },
+            {
+              "cause": "9"
+            },
+            {
+              "cause": "abc"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "authored-broken-no-causes",
+      "report": {
+        "authored_test": {
+          "test_broken": true
+        }
+      }
+    },
+    {
+      "name": "authored-not-broken",
+      "report": {
+        "authored_test": {
+          "test_broken": false,
+          "causes": [
+            {
+              "cause": "X"
+            }
+          ]
+        },
+        "verification_outcomes": {
+          "pest": {
+            "state": "FAIL"
+          }
+        }
+      }
+    },
+    {
+      "name": "authored-broken-truthy-not-true",
+      "report": {
+        "authored_test": {
+          "test_broken": 1,
+          "causes": [
+            {
+              "cause": "X"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "everything",
+      "report": {
+        "verification_outcomes": {
+          "pest": {
+            "state": "FAIL"
+          },
+          "tarpit": {
+            "state": "NOT_RUN"
+          }
+        },
+        "error": "TEST_TIMEOUT: 30s",
+        "verification": {
+          "reason": "tests_failed",
+          "failing_tests": [
+            {
+              "file": "tests/Feature/CheckoutConsentTest.php",
+              "name": "it asks for consent before charging",
+              "kind": ""
+            }
+          ]
+        },
+        "review": {
+          "findings": [
+            {
+              "severity": "blocking",
+              "code": "TP_NEST",
+              "path": "app/Checkout.php"
+            }
+          ]
+        },
+        "false_green": {
+          "status": "clear"
+        }
+      }
+    },
+    {
+      "name": "reworded-failure-a",
+      "report": {
+        "verification_outcomes": {
+          "pest": {
+            "state": "FAIL",
+            "message": "3 failed in 1.2s"
+          }
+        },
+        "error": "TEST_TIMEOUT: after 30s",
+        "verification": {
+          "reason": "tests_failed",
+          "failing_tests": [
+            {
+              "file": "tests/X.php",
+              "name": "T",
+              "kind": "",
+              "line": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reworded-failure-b",
+      "report": {
+        "verification_outcomes": {
+          "pest": {
+            "state": "FAIL",
+            "message": "3 failed in 9.9s"
+          }
+        },
+        "error": "TEST_TIMEOUT: after 99s",
+        "verification": {
+          "reason": "tests_failed",
+          "failing_tests": [
+            {
+              "file": "other/dir/X.php",
+              "name": "t",
+              "kind": "",
+              "line": 99
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "verification-outcomes-not-array",
+      "report": {
+        "verification_outcomes": "x"
+      }
+    },
+    {
+      "name": "failing-tests-not-array",
+      "report": {
+        "verification": {
+          "reason": "r",
+          "failing_tests": "x"
+        }
+      }
+    }
+  ]
+}
