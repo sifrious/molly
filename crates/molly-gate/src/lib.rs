@@ -7,11 +7,14 @@
 //! tool or environment variable can create, change or backdate one.
 //!
 //! - [`gate`]: the read-only checks a run calls (`check_before_run`, `check_handoff`,
-//!   `check_approval`) and the exit 6 refusal document.
+//!   `check_approval`, and `check_approval_record`, which also returns the approval it
+//!   verified) and the exit 6 refusal document.
 //! - [`log`]: the decisions log; reading verifies every line, `append` needs a [`Person`].
 //! - [`person`]: who counts as a person, and how the command asks.
 //! - [`commands`] and [`cli`]: `molly-gate lock-test`, `approve`, `decide`,
-//!   `project-decision`, `check`, `audit`, `show`.
+//!   `project-decision`, `check`, `approve-and-land`, `audit`, `show`. `approve-and-land`
+//!   lands an approval: it builds the commit from the approved bytes and moves the branch the
+//!   approval named, after a person confirms.
 //! - [`red`], [`junit`], [`php_lexer`]: the RED baseline classifier, ported from
 //!   `src/Actions/RecordRedBaseline.php`, and what feeds it.
 //! - [`digest`], [`project`], [`choice`]: `DigestTaskFiles`, `RecordProjectDecision` and

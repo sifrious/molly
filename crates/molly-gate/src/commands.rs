@@ -657,3 +657,200 @@ pub fn prepare_project_decision(
         project_file: Some((workspace, file, markdown)),
     })
 }
+
+/// Why `approve-and-land` stopped: a gate refusal (exit 6, the `gate_refusal` document) or a
+/// command failure (exit 1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LandingError {
+    Refused(Refusal),
+    Failed(CommandError),
+}
+
+/// A landing ready to move its branch: the approval it lands, the commit built from the
+/// approved bytes, and the branch and parent `git update-ref` checks. Nothing has moved yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LandingPlan {
+    pub task_id: String,
+    pub run_id: String,
+    pub task_file: PathBuf,
+    pub repo: PathBuf,
+    pub approval_id: String,
+    /// `refs/heads/<name>`: the branch `HEAD` named at approval.
+    pub branch: String,
+    pub commit: String,
+    /// The approved `HEAD`, `None` when the branch had no commit.
+    pub parent: Option<String>,
+    pub files: Vec<String>,
+    pub gate: crate::gate::Pass,
+    /// What the person confirms.
+    pub summary: String,
+}
+
+/// Refuse an empty message or an author git cannot write as one header line.
+fn landing_text(message: &str, author: (&str, &str)) -> Result<(), CommandError> {
+    if message.trim().is_empty() {
+        return Err(error(
+            "LANDING_INVALID",
+            "Give the commit message to land with.",
+        ));
+    }
+    for (what, value) in [("author name", author.0), ("author email", author.1)] {
+        if value.trim().is_empty() {
+            return Err(error("LANDING_INVALID", format!("Give the {what}.")));
+        }
+        if value
+            .chars()
+            .any(|c| c.is_control() || c == '<' || c == '>')
+        {
+            return Err(error(
+                "LANDING_INVALID",
+                format!("The {what} may not hold control characters, < or >."),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Check the approval of `run_id` and build the commit that lands it, moving nothing: the
+/// first half of `approve-and-land` (r5.md decision 9 "Landing"). The branch is the one the
+/// approval's snapshot `HEAD` named; a detached `HEAD` is refused. The commit is
+/// [`worktree::landing_commit`] on the approved `HEAD`, with the message given and two
+/// trailers naming the run and the approval.
+pub(crate) fn prepare_landing_in(
+    home: &GateHome,
+    task_file: &Path,
+    run_id: &str,
+    message: &str,
+    author: (&str, &str),
+) -> Result<LandingPlan, LandingError> {
+    let task = TaskFacts::read(task_file)
+        .map_err(|text| LandingError::Failed(error("TASK_INVALID", text)))?;
+    landing_text(message, author).map_err(LandingError::Failed)?;
+    let approved = crate::gate::check_approval_record_in(home, &task, task_file, run_id)
+        .map_err(LandingError::Refused)?;
+    let approval = &approved.approval;
+    let branch = approved
+        .head_ref
+        .clone()
+        .filter(|name| name.starts_with("refs/heads/"))
+        .ok_or_else(|| {
+            LandingError::Failed(error(
+                "LANDING_BRANCH_UNKNOWN",
+                format!(
+                    "HEAD named no branch when approval {} was recorded (a detached HEAD), so there is no branch to land on. Check out the branch, approve again, then land.",
+                    approval.id
+                ),
+            ))
+        })?;
+    let mismatch = |text: String| {
+        LandingError::Refused(Refusal {
+            code: "APPROVAL_DIGEST_MISMATCH",
+            message: format!(
+                "APPROVAL_DIGEST_MISMATCH: Approval {} cannot land: {text}.",
+                approval.id
+            ),
+            command: format!(
+                "molly-gate approve --task {} --run-id {run_id}",
+                task_file.display()
+            ),
+        })
+    };
+    let files = worktree::approved_files(&approval.body).map_err(mismatch)?;
+    let full_message = format!(
+        "{}\n\nMolly-Run: {run_id}\nMolly-Approval: {}\n",
+        message.trim_end(),
+        approval.id
+    );
+    let landing = worktree::landing_commit(
+        &task.repo,
+        approved.head.as_deref(),
+        &files,
+        &full_message,
+        author,
+    )
+    .map_err(mismatch)?;
+    if landing.parent != approved.head {
+        return Err(mismatch(
+            "the commit was built on another parent than the approved HEAD".to_owned(),
+        ));
+    }
+    let summary = format!(
+        "Land run {run_id} of task {} (approval {}):\nmove {branch} from {} to {}, a commit of these approved files:\n{}\nby {} <{}>.",
+        task.id,
+        approval.id,
+        landing.parent.as_deref().unwrap_or("(no commit)"),
+        landing.commit,
+        files
+            .keys()
+            .map(|path| format!("  {path}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        author.0,
+        author.1,
+    );
+    Ok(LandingPlan {
+        task_id: task.id.clone(),
+        run_id: run_id.to_owned(),
+        task_file: task_file.to_path_buf(),
+        repo: task.repo.clone(),
+        approval_id: approval.id.clone(),
+        branch,
+        commit: landing.commit,
+        parent: landing.parent,
+        files: files.keys().cloned().collect(),
+        gate: approved.pass,
+        summary,
+    })
+}
+
+/// Move the plan's branch to its commit, for a person: `git update-ref <branch> <commit>
+/// <parent>`. A branch that moved after [`prepare_landing_in`] is refused by git and left where
+/// it is (`APPROVAL_DIGEST_MISMATCH`, exit 6). Writes nothing to the decisions log: the
+/// approval is the decision, and git's reflog names it.
+pub(crate) fn land(person: &Person, plan: &LandingPlan) -> Result<Value, LandingError> {
+    let reason = format!(
+        "molly-gate approve-and-land: run {} approval {} by {}",
+        plan.run_id,
+        plan.approval_id,
+        person.name()
+    );
+    if let Err(failure) = worktree::move_branch(
+        &plan.repo,
+        &plan.branch,
+        &plan.commit,
+        plan.parent.as_deref(),
+        &reason,
+    ) {
+        let tip = worktree::branch_tip(&plan.repo, &plan.branch);
+        return Err(match tip {
+            Ok(tip) if tip != plan.parent => LandingError::Refused(Refusal {
+                code: "APPROVAL_DIGEST_MISMATCH",
+                message: format!(
+                    "APPROVAL_DIGEST_MISMATCH: {} moved to {} after approval {} was checked (it was {}), so nothing landed and the branch was left where it is.",
+                    plan.branch,
+                    tip.as_deref().unwrap_or("nothing"),
+                    plan.approval_id,
+                    plan.parent.as_deref().unwrap_or("no commit"),
+                ),
+                command: format!(
+                    "molly-gate approve --task {} --run-id {}",
+                    plan.task_file.display(),
+                    plan.run_id
+                ),
+            }),
+            _ => LandingError::Failed(error("LANDING_FAILED", failure)),
+        });
+    }
+    Ok(json!({
+        "status": "landed",
+        "task_id": plan.task_id,
+        "run_id": plan.run_id,
+        "approval_id": plan.approval_id,
+        "branch": plan.branch,
+        "commit": plan.commit,
+        "parent": plan.parent,
+        "files": plan.files,
+        "landed_by": person.name(),
+        "gate": plan.gate.to_json(),
+    }))
+}

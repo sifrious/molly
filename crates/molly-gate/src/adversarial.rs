@@ -13,7 +13,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::commands::{
-    LockRequest, lock_output, prepare_approval, prepare_choice, prepare_lock, record,
+    LandingError, LandingPlan, LockRequest, land, lock_output, prepare_approval, prepare_choice,
+    prepare_landing_in, prepare_lock, record,
 };
 use crate::digest::sha256_hex;
 use crate::gate::{
@@ -944,4 +945,271 @@ fn the_approval_check_returns_the_record_it_verified() {
             .is_some_and(|name| name.starts_with("refs/heads/")),
         "{approved:?}"
     );
+}
+
+// approve-and-land (r5.md decision 9 "Landing"): check the approval, build the commit from the
+// approved bytes, then `git update-ref <branch> <commit> <parent>`.
+
+const AUTHOR: (&str, &str) = ("Mary", "mary@example.invalid");
+
+/// Run git in a fixture repository with no user or system configuration, as plumbing only.
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// Commit the whole work tree on the current branch with plumbing, so no hook runs.
+fn commit_all(dir: &std::path::Path, message: &str) -> String {
+    git(dir, &["add", "-A"]);
+    let tree = git(dir, &["write-tree"]);
+    let parent = git(dir, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]);
+    let made = git(dir, &["commit-tree", &tree, "-p", &parent, "-m", message]);
+    git(dir, &["update-ref", "HEAD", &made]);
+    made
+}
+
+/// A fixture whose branch has one commit, with an approved change to `app/Greeting.php` (made
+/// executable, so the mode lands too) on top. Returns the fixture, the branch and its commit.
+fn approved_change(name: &str) -> (Fixture, String, String) {
+    let fixture = fixture(name);
+    git(&fixture.repo, &["add", "-A"]);
+    let tree = git(&fixture.repo, &["write-tree"]);
+    let first = git(&fixture.repo, &["commit-tree", &tree, "-m", "one"]);
+    git(&fixture.repo, &["update-ref", "HEAD", &first]);
+    let branch = git(&fixture.repo, &["symbolic-ref", "HEAD"]);
+    let greeting = fixture.repo.join("app/Greeting.php");
+    std::fs::write(&greeting, "<?php\nclass Greeting {}\n").unwrap();
+    std::fs::set_permissions(&greeting, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fixture.lock();
+    fixture.approve("run-1");
+    (fixture, branch, first)
+}
+
+fn plan(fixture: &Fixture) -> Result<LandingPlan, LandingError> {
+    prepare_landing_in(
+        &fixture.home,
+        &fixture.task_file,
+        "run-1",
+        "Greet the patient",
+        AUTHOR,
+    )
+}
+
+fn refused(result: Result<LandingPlan, LandingError>) -> crate::gate::Refusal {
+    match result {
+        Err(LandingError::Refused(refusal)) => refusal,
+        other => panic!("expected a gate refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_clean_land_moves_the_branch_to_exactly_the_approved_bytes() {
+    let (fixture, branch, first) = approved_change("landclean");
+    let log_before = fixture.log_text();
+    let plan = plan(&fixture).unwrap();
+    assert_eq!(plan.branch, branch);
+    assert_eq!(plan.parent.as_deref(), Some(first.as_str()));
+    // Building the commit moves nothing.
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
+    let landed = land(&Person::for_tests("Mary"), &plan).unwrap();
+    assert_eq!(landed["status"], "landed");
+    assert_eq!(landed["commit"], json!(plan.commit));
+    assert_eq!(landed["parent"], json!(first));
+    assert_eq!(landed["branch"], json!(branch));
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), plan.commit);
+    assert_eq!(
+        git(&fixture.repo, &["rev-parse", &format!("{}^", plan.commit)]),
+        first
+    );
+    // The only path the commit changes is the approved file, with its approved bytes and mode.
+    assert_eq!(
+        git(
+            &fixture.repo,
+            &["diff-tree", "-r", "--name-only", &first, &plan.commit]
+        ),
+        "app/Greeting.php"
+    );
+    let entry = git(
+        &fixture.repo,
+        &["ls-tree", &plan.commit, "--", "app/Greeting.php"],
+    );
+    assert!(entry.starts_with("100755 blob "), "{entry}");
+    let blob = git(
+        &fixture.repo,
+        &[
+            "cat-file",
+            "blob",
+            &format!("{}:app/Greeting.php", plan.commit),
+        ],
+    );
+    assert_eq!(format!("{blob}\n"), "<?php\nclass Greeting {}\n");
+    let message = git(&fixture.repo, &["log", "-1", "--format=%B", &plan.commit]);
+    assert!(message.starts_with("Greet the patient\n"), "{message}");
+    assert!(message.contains(&format!("Molly-Approval: {}", plan.approval_id)));
+    assert_eq!(
+        git(
+            &fixture.repo,
+            &["log", "-1", "--format=%an <%ae>", &plan.commit]
+        ),
+        "Mary <mary@example.invalid>"
+    );
+    // Landing writes no decision.
+    assert_eq!(fixture.log_text(), log_before);
+}
+
+#[test]
+fn a_first_commit_lands_on_a_branch_with_no_commit() {
+    let fixture = fixture("landroot");
+    fixture.lock();
+    fixture.approve("run-1");
+    let plan = plan(&fixture).unwrap();
+    assert_eq!(plan.parent, None);
+    land(&Person::for_tests("Mary"), &plan).unwrap();
+    assert_eq!(
+        git(&fixture.repo, &["rev-parse", &plan.branch]),
+        plan.commit
+    );
+    // Only the approved files are in it: the locked test and the authorized file.
+    assert_eq!(
+        git(
+            &fixture.repo,
+            &["ls-tree", "-r", "--name-only", &plan.commit]
+        ),
+        "app/Greeting.php\ntests/Feature/GreetingTest.php"
+    );
+}
+
+#[test]
+fn a_commit_added_after_approval_refuses_the_land() {
+    let (fixture, branch, _) = approved_change("landhead");
+    std::fs::write(fixture.repo.join("README.md"), "later\n").unwrap();
+    let later = commit_all(&fixture.repo, "later");
+    std::fs::remove_file(fixture.repo.join("README.md")).unwrap();
+    let refusal = refused(plan(&fixture));
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    assert!(refusal.message.contains("HEAD"), "{}", refusal.message);
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), later);
+}
+
+#[test]
+fn a_mode_changed_after_approval_refuses_the_land() {
+    let (fixture, branch, first) = approved_change("landmode");
+    std::fs::set_permissions(
+        fixture.repo.join("app/Greeting.php"),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let refusal = refused(plan(&fixture));
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    assert!(refusal.message.contains("mode"), "{}", refusal.message);
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
+}
+
+#[test]
+fn bytes_changed_after_approval_refuse_the_land() {
+    let (fixture, branch, first) = approved_change("landbytes");
+    std::fs::write(
+        fixture.repo.join("app/Greeting.php"),
+        "<?php\nclass Evil {}\n",
+    )
+    .unwrap();
+    let refusal = refused(plan(&fixture));
+    assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+    assert!(
+        refusal.message.contains("app/Greeting.php"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
+}
+
+#[test]
+fn no_approval_refuses_the_land() {
+    let fixture = fixture("landnone");
+    fixture.lock();
+    let refusal = refused(plan(&fixture));
+    assert_eq!(refusal.code, "HUMAN_APPROVAL_REQUIRED");
+    assert!(refusal.command.starts_with("molly-gate approve --task"));
+    // Another run's approval does not land this one.
+    fixture.approve("run-2");
+    assert_eq!(refused(plan(&fixture)).code, "HUMAN_APPROVAL_REQUIRED");
+}
+
+#[test]
+fn a_tampered_decisions_log_refuses_the_land() {
+    let (fixture, branch, first) = approved_change("landtamper");
+    fixture.write_log(&fixture.log_text().replace("\"Mary\"", "\"Mallory\""));
+    let refusal = refused(plan(&fixture));
+    assert_eq!(refusal.code, "DECISION_LOG_INVALID");
+    assert_eq!(refusal.command, "molly-gate audit");
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
+}
+
+#[test]
+fn a_branch_moved_after_the_check_is_left_where_it_is() {
+    let (fixture, branch, first) = approved_change("landrace");
+    let plan = plan(&fixture).unwrap();
+    // Something commits on the branch between the check and update-ref.
+    let tree = git(&fixture.repo, &["write-tree"]);
+    let other = git(
+        &fixture.repo,
+        &["commit-tree", &tree, "-p", &first, "-m", "x"],
+    );
+    git(&fixture.repo, &["update-ref", &branch, &other]);
+    match land(&Person::for_tests("Mary"), &plan) {
+        Err(LandingError::Refused(refusal)) => {
+            assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+            assert!(refusal.message.contains("moved"), "{}", refusal.message);
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), other);
+}
+
+#[test]
+fn a_detached_head_has_no_branch_to_land_on() {
+    let fixture = fixture("landdetached");
+    git(&fixture.repo, &["add", "-A"]);
+    let tree = git(&fixture.repo, &["write-tree"]);
+    let first = git(&fixture.repo, &["commit-tree", &tree, "-m", "one"]);
+    git(&fixture.repo, &["update-ref", "--no-deref", "HEAD", &first]);
+    fixture.lock();
+    fixture.approve("run-1");
+    match plan(&fixture) {
+        Err(LandingError::Failed(failure)) => assert_eq!(failure.code, "LANDING_BRANCH_UNKNOWN"),
+        other => panic!("expected a failure, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_land_needs_a_message_and_an_author() {
+    let (fixture, branch, first) = approved_change("landtext");
+    for (message, author) in [
+        (" ", AUTHOR),
+        ("Greet", ("", "mary@example.invalid")),
+        ("Greet", ("Mary", " ")),
+        ("Greet", ("Mary\nEvil", "mary@example.invalid")),
+        ("Greet", ("Mary", "<x>")),
+    ] {
+        match prepare_landing_in(&fixture.home, &fixture.task_file, "run-1", message, author) {
+            Err(LandingError::Failed(failure)) => assert_eq!(failure.code, "LANDING_INVALID"),
+            other => panic!("expected a failure for {message:?} {author:?}, got {other:?}"),
+        }
+    }
+    assert_eq!(git(&fixture.repo, &["rev-parse", &branch]), first);
 }

@@ -639,6 +639,57 @@ pub fn landing_commit(
     result
 }
 
+/// The commit `branch` (a full ref, `refs/heads/<name>`) points at now, `None` when it does not
+/// exist. Read with the same hardened git as the snapshot.
+pub fn branch_tip(repo: &Path, branch: &str) -> Result<Option<String>, String> {
+    let top =
+        std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
+    let dirs = git_dirs(&top)?;
+    let tip = git(
+        &dirs,
+        &top,
+        &["for-each-ref", "--format=%(objectname)", branch],
+    )?;
+    let tip = String::from_utf8_lossy(&tip).trim().to_owned();
+    Ok((!tip.is_empty()).then_some(tip))
+}
+
+/// Move `branch` from `parent` to `commit` with `git update-ref <branch> <commit> <parent>`,
+/// which git refuses when the branch is not at `parent` any more (or, for `None`, when it
+/// exists). Hooks are off for the call (`core.hooksPath=/dev/null`), so no
+/// `reference-transaction` hook runs. Only a person's landing calls this
+/// ([`crate::commands::land`]).
+pub(crate) fn move_branch(
+    repo: &Path,
+    branch: &str,
+    commit: &str,
+    parent: Option<&str>,
+    reason: &str,
+) -> Result<(), String> {
+    if !branch.starts_with("refs/heads/") {
+        return Err(format!("{branch} is not a branch"));
+    }
+    let top =
+        std::fs::canonicalize(repo).map_err(|error| format!("{}: {error}", repo.display()))?;
+    let dirs = git_dirs(&top)?;
+    refuse_rewritten_history(&dirs, &top)?;
+    git(
+        &dirs,
+        &top,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "update-ref",
+            "-m",
+            reason,
+            branch,
+            commit,
+            parent.unwrap_or(""),
+        ],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

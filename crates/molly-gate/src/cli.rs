@@ -9,6 +9,8 @@
 //! molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>]
 //!                             [--by <name>]
 //! molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
+//! molly-gate approve-and-land --task <task.json> --run-id <id> --message <text>
+//!                             --author-name <name> --author-email <email> [--by <name>]
 //! molly-gate audit [--gate-home <dir>] [--witness]
 //! molly-gate show [--gate-home <dir>] [--id <decision_id>]
 //! ```
@@ -17,6 +19,10 @@
 //! message}` on stdout); 2 usage; 6 a gate refused (`run-result.v1` `gate_refusal` on stdout,
 //! the same document `molly-core run` prints with exit 6); 7 the audit found the log changed;
 //! 8 the command was not run by a person at a terminal, and nothing was recorded.
+//!
+//! `approve-and-land` checks the approval, builds the commit from the approved bytes, asks the
+//! person to confirm, and moves the branch with `git update-ref <branch> <commit> <parent>`. A
+//! refusal is exit 6; a detached `HEAD` or a git failure is exit 1; no person is exit 8.
 //!
 //! The writing commands and `check` always use `~/.molly/gate` of the account
 //! ([`GateHome::for_this_user`]); only the read-only `audit` and `show` take `--gate-home`.
@@ -27,8 +33,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::commands::{
-    CommandError, LockRequest, Prepared, lock_output, prepare_approval, prepare_choice,
-    prepare_lock, prepare_project_decision, record,
+    CommandError, LandingError, LockRequest, Prepared, land, lock_output, prepare_approval,
+    prepare_choice, prepare_landing_in, prepare_lock, prepare_project_decision, record,
 };
 use crate::gate::{
     EXIT_GATE_REFUSED, TaskFacts, check_approval_in, check_before_run_in, check_handoff_in,
@@ -71,6 +77,7 @@ molly-gate approve --task <task.json> --run-id <id> [--verdict <verdict.json>] [
 molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened [--note <text>] [--by <name>]
 molly-gate project-decision --workspace <dir> --title <text> --body <text> [--task <name>] [--by <name>]
 molly-gate check --task <task.json> [--handoff <handoff.json>] [--approval --run-id <id>]
+molly-gate approve-and-land --task <task.json> --run-id <id> --message <text> --author-name <name> --author-email <email> [--by <name>]
 molly-gate audit [--gate-home <dir>] [--witness]
 molly-gate show [--gate-home <dir>] [--id <decision_id>]
 ";
@@ -171,13 +178,8 @@ fn confirm_and_record(
 ) -> Result<Vec<Record>, Outcome> {
     let relaxed = crate::log::person_check_relaxed(home)
         .map_err(|failure| failed(&CommandError::from(failure)))?;
-    let person = Person::confirm(by, &prepared.summary, relaxed).map_err(|refused| Outcome {
-        code: EXIT_NOT_A_PERSON,
-        stdout: Some(
-            json!({"status": "refused", "code": refused.code, "message": refused.message}),
-        ),
-        stderr: format!("{refused}\n"),
-    })?;
+    let person = Person::confirm(by, &prepared.summary, relaxed)
+        .map_err(|refused| not_a_person(&refused))?;
     record(home, &person, prepared).map_err(|failure| failed(&failure))
 }
 
@@ -200,6 +202,7 @@ pub fn run(words: &[String]) -> Outcome {
         "decide" => decide(&args),
         "project-decision" => project_decision(&args),
         "check" => check(&args),
+        "approve-and-land" => approve_and_land(&args),
         "audit" => audit(&args),
         "show" => show(&args),
         _ => Err(usage(&format!("Unknown command {command}."))),
@@ -361,6 +364,67 @@ fn check(args: &Args) -> Result<Outcome, Outcome> {
             stderr: format!("{}\n", refusal.message),
             stdout: Some(refusal.to_json()),
         },
+    })
+}
+
+fn not_a_person(refused: &crate::person::NotAPerson) -> Outcome {
+    Outcome {
+        code: EXIT_NOT_A_PERSON,
+        stdout: Some(
+            json!({"status": "refused", "code": refused.code, "message": refused.message}),
+        ),
+        stderr: format!("{refused}\n"),
+    }
+}
+
+fn landing_failed(failure: LandingError) -> Outcome {
+    match failure {
+        LandingError::Refused(refusal) => Outcome {
+            code: EXIT_GATE_REFUSED,
+            stderr: format!("{}\n", refusal.message),
+            stdout: Some(refusal.to_json()),
+        },
+        LandingError::Failed(error) => failed(&error),
+    }
+}
+
+/// Lifecycle stage 14, owned by a person: check the approval, build the commit from the
+/// approved bytes, ask the person, then move the branch. Nothing is recorded in the log.
+fn approve_and_land(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&[
+        "--task",
+        "--run-id",
+        "--message",
+        "--author-name",
+        "--author-email",
+        "--by",
+    ])
+    .map_err(bad)?;
+    let task_file = PathBuf::from(args.required("--task").map_err(bad)?);
+    let run_id = args.required("--run-id").map_err(bad)?;
+    let message = args.required("--message").map_err(bad)?;
+    let author = (
+        args.required("--author-name").map_err(bad)?,
+        args.required("--author-email").map_err(bad)?,
+    );
+    // An agent session is refused before anything is read or built.
+    crate::person::refuse_agent_environment(std::env::vars_os().map(|(key, _)| key))
+        .map_err(|refused| not_a_person(&refused))?;
+    let home = user_home()?;
+    let plan =
+        prepare_landing_in(&home, &task_file, run_id, message, author).map_err(landing_failed)?;
+    let relaxed = crate::log::person_check_relaxed(&home)
+        .map_err(|failure| failed(&CommandError::from(failure)))?;
+    let person = Person::confirm(args.one("--by"), &plan.summary, relaxed)
+        .map_err(|refused| not_a_person(&refused))?;
+    let landed = land(&person, &plan).map_err(landing_failed)?;
+    Ok(Outcome {
+        code: 0,
+        stderr: format!(
+            "Landed approval {} on {} at {}. The index was left as it was; git reset -q makes it match the landed commit without touching files.\n",
+            plan.approval_id, plan.branch, plan.commit
+        ),
+        stdout: Some(landed),
     })
 }
 

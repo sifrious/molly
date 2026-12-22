@@ -30,6 +30,52 @@ fn an_agent_environment_cannot_record_a_decision() {
 }
 
 #[test]
+fn an_agent_environment_cannot_land() {
+    // Refused before the task, the gate home or the repository is read.
+    let output = binary()
+        .args([
+            "approve-and-land",
+            "--task",
+            "/nonexistent/task.json",
+            "--run-id",
+            "run-1",
+            "--message",
+            "Land",
+            "--author-name",
+            "Agent",
+            "--author-email",
+            "agent@example.invalid",
+        ])
+        .env("CLAUDECODE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(8), "{output:?}");
+    assert_eq!(stdout_json(&output)["code"], "AGENT_ENVIRONMENT");
+}
+
+#[test]
+fn a_land_without_a_message_or_author_is_a_usage_error() {
+    for missing in ["--message", "--author-name", "--author-email"] {
+        let mut words = vec![
+            "approve-and-land",
+            "--task",
+            "/nonexistent/task.json",
+            "--run-id",
+            "run-1",
+        ];
+        for (flag, value) in [
+            ("--message", "Land"),
+            ("--author-name", "Mary"),
+            ("--author-email", "mary@example.invalid"),
+        ] {
+            words.extend([flag, if flag == missing { "" } else { value }]);
+        }
+        let output = binary().args(&words).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{missing}: {output:?}");
+    }
+}
+
+#[test]
 fn setting_the_refuse_variable_only_takes_authority_away() {
     let output = binary()
         .args(["decide", "--item", "ask:1", "--choice", "accepted"])
@@ -79,6 +125,7 @@ fn writing_commands_take_no_gate_home() {
         "lock-test",
         "project-decision",
         "check",
+        "approve-and-land",
     ] {
         let output = binary()
             .args([command, "--gate-home", "/tmp/elsewhere"])
