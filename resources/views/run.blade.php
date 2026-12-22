@@ -80,6 +80,11 @@
             <div class="notice" role="status">
                 <strong>{{ $ask['provider'] }} · {{ $ask['model'] }} (step: {{ $ask['step'] }})</strong>
                 <div class="muted">Q: {{ $ask['question'] }}</div>
+                @if(in_array($ask['status'] ?? 'ok', ['unconfigured', 'error'], true))
+                    <div class="ask-status-{{ $ask['status'] }}" style="margin-top:6px;font-weight:700">{{ $ask['status'] === 'unconfigured' ? 'Not sent: the model was not called' : 'Model request failed' }}</div>
+                @else
+                    <div class="muted" style="margin-top:6px">Model answer</div>
+                @endif
                 <pre style="white-space:pre-wrap;margin-top:6px">{{ $ask['answer'] }}</pre>
             </div>
         @endif

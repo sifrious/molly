@@ -23,6 +23,7 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::get('/readiness', [ReadinessController::class, 'show'])->name('readiness');
     Route::get('/status/bar', [StatusController::class, 'bar'])->name('status.bar');
     Route::get('/graph', [ProjectGraphController::class, 'show'])->name('graph');
+    Route::post('/graph/index', [ProjectGraphController::class, 'index'])->name('graph.index');
     Route::get('/change-impact', [ChangeImpactController::class, 'show'])->name('change-impact');
     Route::get('/learn', [LearningPathController::class, 'index'])->name('learning-paths.index');
     Route::get('/learn/{templateId}', [LearningPathController::class, 'show'])->name('learning-paths.show');

@@ -26,6 +26,9 @@ const USAGE: &str = "Usage:
                                                    One persisted run's stages, from its journal and evidence.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Read-only local dashboard of persisted runs (loopback only).
+  molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
+                 [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
+                                                   Write one of the three graphs into the SQLite knowledge store.
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
                                                    Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
   molly-core ask --request <ask.json> [--store <path>] [--json]
@@ -73,6 +76,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
+        ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
@@ -477,4 +481,89 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
         .map_err(|error| Failure::Read(format!("serve: {error}")))?;
 
     Ok((String::new(), 0))
+}
+
+/// `molly-core knowledge index <application|framework-docs|work>`: writes one of the three
+/// graphs into the SQLite knowledge store with the same functions the dashboard's
+/// `/api/graph/index*` controls call, so the Laravel and Bloom UIs can offer the same buttons.
+fn knowledge_index(kind: &str, args: &[&str]) -> Result<(String, u8), Failure> {
+    use std::path::{Path, PathBuf};
+    let pairs = flags(
+        args,
+        &[
+            "--store",
+            "--workspace",
+            "--workspace-id",
+            "--package",
+            "--docs",
+            "--state",
+            "--evidence",
+        ],
+    )?;
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    let sources = dashboard::Sources {
+        state: optional("--state").unwrap_or(".molly/runs").into(),
+        evidence: optional("--evidence").unwrap_or(".molly/evidence").into(),
+    };
+    let store: PathBuf = match optional("--store") {
+        Some(path) => path.into(),
+        None => std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                sources
+                    .state
+                    .parent()
+                    .unwrap_or_else(|| Path::new(".molly"))
+                    .join("knowledge.sqlite")
+            }),
+    };
+    let workspace: PathBuf = optional("--workspace")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let workspace_id = optional("--workspace-id").unwrap_or("");
+    let result = match kind {
+        "application" => dashboard::graph_api::index_workspace(&store, &workspace, workspace_id),
+        "framework-docs" => {
+            let docs: PathBuf = optional("--docs")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| workspace.join("docs"));
+            dashboard::graph_api::index_framework_docs_from_ui(
+                &store,
+                &workspace,
+                workspace_id,
+                optional("--package").unwrap_or(""),
+                &docs,
+            )
+        }
+        "work" => dashboard::graph_api::index_work_graph_from_ui(
+            &store,
+            &sources,
+            &workspace,
+            workspace_id,
+        ),
+        other => {
+            return Err(Failure::Usage(format!(
+                "Unknown graph '{other}': use application, framework-docs, or work."
+            )));
+        }
+    };
+    match result {
+        Ok(mut value) => {
+            if let Some(object) = value.as_object_mut() {
+                object.insert("store".to_owned(), store.display().to_string().into());
+                object.insert("kind".to_owned(), kind.into());
+            }
+            Ok((value.to_string(), 0))
+        }
+        Err(message) => Ok((
+            serde_json::json!({"ok": false, "kind": kind, "error": message}).to_string(),
+            1,
+        )),
+    }
 }

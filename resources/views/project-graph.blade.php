@@ -137,6 +137,28 @@
             @endif
         </form>
         @php($shownNodes = $matchedNodes ?? $nodes)
+        @if(session('index_result'))
+            @php($indexResult = session('index_result'))
+            <p class="notice graph-index-result" role="status" style="border-left:4px solid {{ !empty($indexResult['ok']) ? '#2da44e' : '#cf222e' }};padding-left:10px">
+                <strong>{{ !empty($indexResult['ok']) ? 'Indexed' : 'Not indexed' }}:</strong> {{ $indexResult['message'] ?? '' }}
+            </p>
+        @endif
+        <details class="graph-index-controls" open style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:10px;margin-bottom:12px">
+            <summary style="cursor:pointer;font-weight:600">Populate Three-Graph Knowledge Store</summary>
+            <form method="post" action="{{ route('molly.graph.index') }}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;align-items:end;margin-top:8px">
+                @csrf
+                <label>Workspace directory<br><input class="field" type="text" name="workspace" value="{{ $workspace }}" required maxlength="4096" style="width:100%"></label>
+                <label>Workspace ID<br><input class="field" type="text" name="workspace_id" value="molly" maxlength="200" style="width:100%"></label>
+                <label>Composer package (optional, auto from composer.lock)<br><input class="field" type="text" name="package_name" placeholder="e.g. laravel/framework" maxlength="200" style="width:100%"></label>
+                <label>Framework docs directory (optional, defaults to workspace docs/)<br><input class="field" type="text" name="docs_dir" placeholder="{{ rtrim($workspace, '/') }}/docs" maxlength="4096" style="width:100%"></label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1">
+                    <button class="button" type="submit" name="kind" value="application">Index Application Code</button>
+                    <button class="button" type="submit" name="kind" value="framework-docs">Index Framework Docs</button>
+                    <button class="button" type="submit" name="kind" value="work">Index Work / Runs Graph</button>
+                </div>
+            </form>
+            <p class="muted" style="font-size:12px;margin-top:6px">Each button writes that graph into the shared SQLite knowledge store shown in the coverage cards below, using the same indexing as the Rust dashboard.</p>
+        </details>
         @if(!empty($threeGraphCoverage ?? []))
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
                 @foreach(['framework' => 'Framework Docs Graph', 'application' => 'Application Code Graph', 'work' => 'Work / Project Graph'] as $k => $title)

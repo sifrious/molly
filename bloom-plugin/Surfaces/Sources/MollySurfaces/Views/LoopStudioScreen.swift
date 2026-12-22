@@ -132,8 +132,7 @@ struct MollyLoopStudioScreen: View {
     private func saveStep() {
         if let id = editingStepID {
             if CustomLoopStepStore.replaceStep(&steps, id: id, name: name, scopeKind: scopeKind, scopeValue: scopeValue, hook: hook, instructions: instructions, model: modelOverride) {
-                CustomLoopStepStore.save(steps)
-                statusMessage = "Updated step \(name)."
+                persist("Updated step \(name)")
                 resetForm()
             }
             return

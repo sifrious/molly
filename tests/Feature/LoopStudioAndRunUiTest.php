@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\Http;
 use Sifrious\Molly\Loop\CustomStepStore;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
@@ -142,4 +143,139 @@ it('renders process pipeline, prompts.jsonl conversation turns, and ask-model co
         'endpoint' => '',
         'api_key_env' => 'UNSET_TEST_KEY',
     ])->assertRedirect("http://localhost/molly/runs/{$run->id}");
+});
+
+it('asks a loopback OpenAI-compatible endpoint without an API key and sends no Authorization header', function () {
+    Http::fake([
+        '127.0.0.1:11434/*' => Http::response(['choices' => [['message' => ['content' => 'Loopback model answer for attempt 1.']]]]),
+        'localhost:1234/*' => Http::response(['choices' => [['message' => ['content' => 'Localhost model answer.']]]]),
+    ]);
+    putenv('UNSET_TEST_KEY');
+    $task = Task::query()->create([
+        'nickname' => 'Loopback ask',
+        'prompt' => 'Check loopback ask',
+        'workspace' => base_path(),
+        'paths' => ['src/Http/RunController.php'],
+        'test_path' => 'tests/Feature/LoopStudioAndRunUiTest.php',
+        'status' => 'completed',
+    ]);
+    $run = Run::query()->create([
+        'task_id' => $task->id,
+        'prompt' => 'Check loopback ask',
+        'workspace' => base_path(),
+        'status' => 'completed',
+        'report' => ['summary' => 'Loopback ask test.'],
+    ]);
+
+    foreach (['http://127.0.0.1:11434/v1/chat/completions' => 'Loopback model answer for attempt 1.', 'http://localhost:1234/v1/chat/completions' => 'Localhost model answer.'] as $endpoint => $expected) {
+        $this->post("http://localhost/molly/runs/{$run->id}/ask", [
+            'question' => 'What changed?',
+            'step' => 'model',
+            'provider' => 'openai_compatible',
+            'model' => 'qwen3-vl:2b-instruct',
+            'endpoint' => $endpoint,
+            'api_key_env' => 'UNSET_TEST_KEY',
+        ])->assertRedirect("http://localhost/molly/runs/{$run->id}")
+            ->assertSessionHas('ask_result', fn (array $result): bool => $result['status'] === 'ok' && $result['answer'] === $expected);
+
+        $this->get("http://localhost/molly/runs/{$run->id}")
+            ->assertOk()
+            ->assertSee($expected)
+            ->assertSee('Model answer');
+    }
+
+    Http::assertSentCount(2);
+    Http::assertSent(fn ($request): bool => ! $request->hasHeader('Authorization'));
+});
+
+it('does not call a non-loopback OpenAI-compatible endpoint when the key variable is empty', function () {
+    Http::fake();
+    putenv('UNSET_TEST_KEY');
+    $task = Task::query()->create([
+        'nickname' => 'Remote ask',
+        'prompt' => 'Check remote ask',
+        'workspace' => base_path(),
+        'paths' => ['src/Http/RunController.php'],
+        'test_path' => 'tests/Feature/LoopStudioAndRunUiTest.php',
+        'status' => 'completed',
+    ]);
+    $run = Run::query()->create([
+        'task_id' => $task->id,
+        'prompt' => 'Check remote ask',
+        'workspace' => base_path(),
+        'status' => 'completed',
+        'report' => ['summary' => 'Remote ask test.'],
+    ]);
+
+    $this->post("http://localhost/molly/runs/{$run->id}/ask", [
+        'question' => 'What changed?',
+        'step' => 'model',
+        'provider' => 'openai_compatible',
+        'model' => 'gpt-4o-mini',
+        'endpoint' => 'https://api.example.com/v1/chat/completions',
+        'api_key_env' => 'UNSET_TEST_KEY',
+    ])->assertRedirect("http://localhost/molly/runs/{$run->id}")
+        ->assertSessionHas('ask_result', fn (array $result): bool => $result['status'] === 'unconfigured' && str_contains($result['answer'], 'No model was called'));
+
+    Http::assertNothingSent();
+
+    $this->get("http://localhost/molly/runs/{$run->id}")
+        ->assertOk()
+        ->assertSee('Not sent: the model was not called');
+});
+
+it('offers three-graph indexing controls on /molly/graph and reports indexing errors', function () {
+    $this->get('http://localhost/molly/graph')
+        ->assertOk()
+        ->assertSee('Populate Three-Graph Knowledge Store')
+        ->assertSee('Index Application Code')
+        ->assertSee('Index Framework Docs')
+        ->assertSee('Index Work / Runs Graph');
+
+    $missing = sys_get_temp_dir().'/molly-missing-'.bin2hex(random_bytes(4));
+    $this->post('http://localhost/molly/graph/index', [
+        'kind' => 'framework-docs',
+        'workspace' => $missing,
+    ])->assertRedirect('http://localhost/molly/graph?workspace='.urlencode($missing))
+        ->assertSessionHas('index_result', fn (array $result): bool => $result['ok'] === false && str_contains($result['message'], 'does not exist'));
+
+    $this->followingRedirects()->post('http://localhost/molly/graph/index', [
+        'kind' => 'framework-docs',
+        'workspace' => $missing,
+    ])->assertOk()->assertSee('Not indexed');
+});
+
+it('indexes the work graph from /molly/graph into the shared knowledge store when molly-core is built', function () {
+    $binary = dirname(__DIR__, 2).'/target/debug/molly-core';
+    if (! is_executable($binary)) {
+        $this->markTestSkipped('molly-core is not built');
+    }
+    config()->set('molly.rust_core.binary', $binary);
+    $store = sys_get_temp_dir().'/molly-graph-index-'.bin2hex(random_bytes(4)).'/knowledge.sqlite';
+    putenv('MOLLY_KNOWLEDGE_STORE='.$store);
+    try {
+        $state = rtrim((string) config('molly.state_dir'), '/');
+        foreach (glob('/private/tmp/molly-ui-demo-v2/state/run-pass-01/*') ?: [] as $file) {
+            if (! is_dir($state.'/run-pass-01')) {
+                mkdir($state.'/run-pass-01', 0755, true);
+            }
+            copy($file, $state.'/run-pass-01/'.basename($file));
+        }
+        if (! is_file($state.'/run-pass-01/journal.jsonl')) {
+            $this->markTestSkipped('demo run fixture is not available');
+        }
+
+        $response = $this->post('http://localhost/molly/graph/index', [
+            'kind' => 'work',
+            'workspace' => base_path(),
+            'workspace_id' => 'molly',
+        ]);
+        $response->assertRedirect();
+        $result = session('index_result');
+        expect($result['ok'])->toBeTrue(json_encode($result));
+        expect($result['message'])->toContain('Work / Runs graph indexed');
+        expect(is_file($store))->toBeTrue();
+    } finally {
+        putenv('MOLLY_KNOWLEDGE_STORE');
+    }
 });

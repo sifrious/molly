@@ -3,10 +3,13 @@
 namespace Sifrious\Molly\Http;
 
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Process;
 use PDO;
 use RuntimeException;
 use Sifrious\Molly\Actions\InspectProjectGraph;
+use Sifrious\Molly\Knowledge\Graph;
 use Throwable;
 
 class ProjectGraphController
@@ -111,6 +114,139 @@ class ProjectGraphController
         return view('molly::project-graph', $data);
     }
 
+    /**
+     * Index one of the three graphs (application code, framework docs, work / runs) into the
+     * shared SQLite knowledge store, using the same molly-core indexing functions as the
+     * Rust dashboard's /graph controls (exposed as `molly-core knowledge index`).
+     */
+    public function index(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'kind' => ['required', 'in:application,framework-docs,work'],
+            'workspace' => ['required', 'string', 'max:4096'],
+            'workspace_id' => ['nullable', 'string', 'max:200'],
+            'package_name' => ['nullable', 'string', 'max:200'],
+            'docs_dir' => ['nullable', 'string', 'max:4096'],
+        ]);
+        $workspace = trim($data['workspace']);
+        $labels = [
+            'application' => 'Application Code',
+            'framework-docs' => 'Framework Docs',
+            'work' => 'Work / Runs',
+        ];
+        $label = $labels[$data['kind']];
+        $back = redirect()->route('molly.graph', ['workspace' => $workspace]);
+
+        if (! is_dir($workspace)) {
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: workspace directory {$workspace} does not exist."]);
+        }
+
+        $binary = $this->findCoreBinary();
+        if ($binary === null) {
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: no molly-core binary was found. Build it in the Molly checkout or set MOLLY_RUST_CORE to its path."]);
+        }
+
+        $store = $this->knowledgeStorePath($workspace);
+        $command = [$binary, 'knowledge', 'index', $data['kind'], '--store', $store, '--workspace', $workspace];
+        $workspaceId = trim((string) ($data['workspace_id'] ?? ''));
+        if ($workspaceId !== '') {
+            $command = [...$command, '--workspace-id', $workspaceId];
+        }
+        if ($data['kind'] === 'framework-docs') {
+            $package = trim((string) ($data['package_name'] ?? ''));
+            $docs = trim((string) ($data['docs_dir'] ?? ''));
+            if ($package !== '') {
+                $command = [...$command, '--package', $package];
+            }
+            if ($docs !== '') {
+                $command = [...$command, '--docs', $docs];
+            }
+        }
+        if ($data['kind'] === 'work') {
+            $stateDir = config('molly.state_dir');
+            if (! is_string($stateDir) || $stateDir === '') {
+                $stateDir = getenv('MOLLY_STATE_DIR') ?: storage_path('molly/state');
+            }
+            $command = [...$command, '--state', (string) $stateDir];
+        }
+
+        try {
+            $result = Process::timeout(300)->run($command);
+        } catch (Throwable $e) {
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: ".$e->getMessage()]);
+        }
+
+        $decoded = json_decode(trim($result->output()), true);
+        if (! $result->successful() || ! is_array($decoded) || ($decoded['ok'] ?? false) !== true) {
+            $reason = is_array($decoded) && isset($decoded['error'])
+                ? (string) $decoded['error']
+                : trim($result->errorOutput() ?: $result->output() ?: 'molly-core exited with code '.$result->exitCode());
+
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: {$reason}"]);
+        }
+
+        $detail = match ($data['kind']) {
+            'application' => sprintf(
+                '%d files and %d symbols indexed (revision %s)',
+                (int) ($decoded['stats']['files_indexed'] ?? 0),
+                (int) ($decoded['stats']['symbol_nodes'] ?? 0),
+                substr((string) ($decoded['revision'] ?? ''), 0, 12)
+            ),
+            'framework-docs' => sprintf(
+                '%d documentation pages indexed for %s %s',
+                (int) ($decoded['docs_indexed'] ?? 0),
+                (string) ($decoded['package_name'] ?? ''),
+                (string) ($decoded['package_version'] ?? '')
+            ),
+            default => sprintf(
+                '%d work items and %d verification receipts indexed',
+                (int) ($decoded['work_items'] ?? 0),
+                (int) ($decoded['receipts'] ?? 0)
+            ),
+        };
+
+        return $back->with('index_result', ['ok' => true, 'message' => "{$label} graph indexed into {$store}: {$detail}."]);
+    }
+
+    private function findCoreBinary(): ?string
+    {
+        $candidates = [];
+        $configured = config('molly.rust_core.binary');
+        if (is_string($configured) && trim($configured) !== '') {
+            $candidates[] = trim($configured);
+        }
+        $packageRoot = dirname(__DIR__, 2);
+        $candidates[] = $packageRoot.'/target/release/molly-core';
+        $candidates[] = $packageRoot.'/target/debug/molly-core';
+        $candidates[] = base_path('target/release/molly-core');
+        $candidates[] = base_path('target/debug/molly-core');
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $dir) {
+            if ($dir !== '') {
+                $candidates[] = rtrim($dir, '/').'/molly-core';
+            }
+        }
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_executable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private function knowledgeStorePath(string $workspace): string
+    {
+        $env = getenv('MOLLY_KNOWLEDGE_STORE');
+        if (is_string($env) && $env !== '') {
+            return $env;
+        }
+        try {
+            return app(Graph::class)->path();
+        } catch (Throwable) {
+            return rtrim($workspace, '/').'/.molly/knowledge.sqlite';
+        }
+    }
+
     /** @return array{path: string, lines: string}|null */
     private function readNodeSource(string $workspace, array $node): ?array
     {
@@ -160,6 +296,7 @@ class ProjectGraphController
     {
         $candidates = array_filter([
             getenv('MOLLY_KNOWLEDGE_STORE') ?: null,
+            $this->knowledgeStorePath(''),
             $database !== '' ? $database : null,
         ]);
         foreach ($candidates as $db) {

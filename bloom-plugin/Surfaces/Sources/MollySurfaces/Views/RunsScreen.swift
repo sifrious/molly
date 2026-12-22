@@ -417,6 +417,17 @@ struct PipelinePill: View {
 }
 
 struct AskRunModelSection: View {
+    /// Loopback hosts (127.0.0.0/8, localhost, ::1) may be queried without an API key.
+    static func isLoopbackEndpoint(_ endpoint: String) -> Bool {
+        guard let url = URL(string: endpoint),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else { return false }
+        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if bare == "localhost" || bare == "::1" { return true }
+        let parts = bare.split(separator: ".")
+        return parts.count == 4 && parts[0] == "127" && parts.allSatisfy { UInt8($0) != nil }
+    }
+
     var runID: String
     var report: JSONValue
 
@@ -426,6 +437,7 @@ struct AskRunModelSection: View {
     @State private var endpoint = ""
     @State private var question = ""
     @State private var answer = ""
+    @State private var answerIsModelReply = true
     @State private var asking = false
 
     var body: some View {
@@ -469,7 +481,19 @@ struct AskRunModelSection: View {
             }
             .disabled(asking || question.trimmingCharacters(in: .whitespaces).isEmpty)
             if !answer.isEmpty {
-                OutputBlock(title: "Model answer", text: answer)
+                if answerIsModelReply {
+                    OutputBlock(title: "Model answer", text: answer)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("No model answer", systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                            .foregroundStyle(.orange)
+                        Text(answer)
+                            .textSelection(.enabled)
+                    }
+                    .padding(8)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.orange))
+                }
             }
         }
     }
@@ -477,6 +501,7 @@ struct AskRunModelSection: View {
     @MainActor
     private func submitQuestion() async {
         asking = true
+        answerIsModelReply = true
         defer { asking = false }
         let summary = report["summary"]?.string ?? report.display
         let prompt = AskModelPromptBuilder.buildPrompt(runID: runID, step: step, summary: summary, question: question)
@@ -486,12 +511,16 @@ struct AskRunModelSection: View {
         if provider == "openai_compatible" {
             let trimmed = endpoint.trimmingCharacters(in: .whitespaces)
             let apiKey = ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""
-            let isLocalLoopback = trimmed.hasPrefix("http://127.0.0.1") || trimmed.hasPrefix("http://localhost")
+            let isLocalLoopback = Self.isLoopbackEndpoint(trimmed)
             if trimmed.isEmpty || (!isLocalLoopback && apiKey.isEmpty) {
-                answer = "External model request validated without calling a paid API. Set an OpenAI-compatible endpoint URL (and OPENAI_API_KEY for non-local endpoints) to query \(modelName)."
+                answerIsModelReply = false
+                answer = trimmed.isEmpty
+                    ? "No model was called. Enter an OpenAI-compatible endpoint URL. Loopback endpoints (127.0.0.1, localhost, [::1]) need no key; other endpoints also need OPENAI_API_KEY."
+                    : "No model was called, because \(trimmed) is not a loopback endpoint and OPENAI_API_KEY is empty. Set OPENAI_API_KEY, use local Ollama, or point the endpoint at a local server such as http://127.0.0.1:11434/v1/chat/completions."
                 return
             }
             guard let extURL = URL(string: trimmed) else {
+                answerIsModelReply = false
                 answer = "Invalid OpenAI-compatible endpoint URL."
                 return
             }
@@ -508,16 +537,24 @@ struct AskRunModelSection: View {
             ]
             extReq.httpBody = try? JSONSerialization.data(withJSONObject: extBody)
             do {
-                let (data, _) = try await URLSession.shared.data(for: extReq)
+                let (data, response) = try await URLSession.shared.data(for: extReq)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
                    let choices = parsed["choices"]?.array,
                    let first = choices.first,
                    let content = first["message"]?["content"]?.string {
+                    answerIsModelReply = true
                     answer = content
+                } else if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+                          let message = parsed["error"]?["message"]?.string ?? parsed["error"]?.string {
+                    answerIsModelReply = false
+                    answer = "The endpoint returned an error (HTTP \(status)): \(message)"
                 } else {
-                    answer = String(decoding: data, as: UTF8.self)
+                    answerIsModelReply = false
+                    answer = "The endpoint did not return a chat completion (HTTP \(status)): \(String(decoding: data, as: UTF8.self).prefix(600))"
                 }
             } catch {
+                answerIsModelReply = false
                 answer = "External model request failed: \(error.localizedDescription)"
             }
             return
@@ -530,12 +567,20 @@ struct AskRunModelSection: View {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
             let (data, _) = try await URLSession.shared.data(for: req)
-            if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)) {
-                answer = parsed["response"]?.string ?? parsed["error"]?.string ?? String(decoding: data, as: UTF8.self)
+            if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+               let reply = parsed["response"]?.string {
+                answerIsModelReply = true
+                answer = reply
+            } else if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+                      let message = parsed["error"]?.string {
+                answerIsModelReply = false
+                answer = "Local Ollama returned an error: \(message)"
             } else {
-                answer = String(decoding: data, as: UTF8.self)
+                answerIsModelReply = false
+                answer = "Local Ollama did not return an answer: \(String(decoding: data, as: UTF8.self).prefix(600))"
             }
         } catch {
+            answerIsModelReply = false
             answer = "Could not reach local Ollama: \(error.localizedDescription)"
         }
     }

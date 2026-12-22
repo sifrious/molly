@@ -59,19 +59,28 @@ class RunController
             $model = trim((string) ($data['model'] ?? 'gpt-4o-mini'));
             $key = $envVar !== '' ? getenv($envVar) : false;
 
-            if ($endpoint === '' || ! is_string($key) || $key === '') {
+            $hasKey = is_string($key) && $key !== '';
+            $loopback = $endpoint !== '' && $this->isLoopbackEndpoint($endpoint);
+
+            if ($endpoint === '' || (! $hasKey && ! $loopback)) {
                 return redirect()->route('molly.runs.show', $record->id)->with('ask_result', [
                     'provider' => 'openai_compatible',
                     'model' => $model,
                     'step' => $stepLabel,
                     'question' => $data['question'],
                     'status' => 'unconfigured',
-                    'answer' => "External model request was validated without making a paid API call. Configure endpoint and environment variable {$envVar} to query {$model}.",
+                    'answer' => $endpoint === ''
+                        ? "No model was called. Enter an OpenAI-compatible endpoint URL. Loopback endpoints (127.0.0.1, localhost, [::1]) need no key; other endpoints also need environment variable {$envVar}."
+                        : "No model was called, because {$endpoint} is not a loopback endpoint and environment variable {$envVar} is empty. Set {$envVar}, or point the endpoint at a local server such as http://127.0.0.1:11434/v1/chat/completions.",
                 ]);
             }
 
             try {
-                $response = Http::timeout(30)->withToken($key)->post($endpoint, [
+                $pending = Http::timeout(60)->acceptJson();
+                if ($hasKey) {
+                    $pending = $pending->withToken($key);
+                }
+                $response = $pending->post($endpoint, [
                     'model' => $model,
                     'messages' => [
                         ['role' => 'system', 'content' => 'You are a concise engineering assistant analyzing a Molly agentic run.'],
@@ -246,6 +255,28 @@ class RunController
         } catch (Throwable) {
             return [];
         }
+    }
+
+    /**
+     * True when the endpoint URL points at this machine (127.0.0.0/8, localhost, or ::1),
+     * where a local model server such as Ollama needs no API key.
+     */
+    private function isLoopbackEndpoint(string $endpoint): bool
+    {
+        $parts = parse_url($endpoint);
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
+            return false;
+        }
+        if (! in_array(strtolower((string) $parts['scheme']), ['http', 'https'], true)) {
+            return false;
+        }
+        $host = strtolower(trim((string) $parts['host'], '[]'));
+        if (in_array($host, ['localhost', '::1'], true)) {
+            return true;
+        }
+
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false
+            && str_starts_with($host, '127.');
     }
 
     /**
