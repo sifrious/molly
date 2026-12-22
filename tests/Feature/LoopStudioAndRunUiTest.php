@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Http;
+use Sifrious\Molly\Http\ProjectGraphController;
 use Sifrious\Molly\Loop\CustomStepStore;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
@@ -56,7 +57,7 @@ it('creates, resolves, toggles, reorders, and deletes scoped custom loop steps i
     $steps = $store->all();
     expect($steps)->toHaveCount(3);
 
-    $resolved = $store->resolve($steps, '/Users/mme/gits/sifrious/molly', 'MME-9834', ['resources/views/project-graph.blade.php'], false);
+    $resolved = $store->resolve($steps, '/workspace/molly', 'MME-9834', ['resources/views/project-graph.blade.php'], false);
     expect(array_column($resolved, 'name'))->toBe([
         'Install global rule',
         'Project Molly rule',
@@ -255,15 +256,19 @@ it('indexes the work graph from /molly/graph into the shared knowledge store whe
     putenv('MOLLY_KNOWLEDGE_STORE='.$store);
     try {
         $state = rtrim((string) config('molly.state_dir'), '/');
-        foreach (glob('/private/tmp/molly-ui-demo-v2/state/run-pass-01/*') ?: [] as $file) {
-            if (! is_dir($state.'/run-pass-01')) {
-                mkdir($state.'/run-pass-01', 0755, true);
-            }
-            copy($file, $state.'/run-pass-01/'.basename($file));
-        }
-        if (! is_file($state.'/run-pass-01/journal.jsonl')) {
-            $this->markTestSkipped('demo run fixture is not available');
-        }
+        $runDir = $state.'/run-pass-01';
+        mkdir($runDir, 0755, true);
+        file_put_contents($runDir.'/journal.jsonl', json_encode([
+            'type' => 'run_started',
+            'run_id' => 'run-pass-01',
+            'task' => [
+                'id' => 'MME-9834',
+                'title' => 'Synthetic work graph fixture',
+                'description' => 'Self-contained run fixture for work graph indexing test',
+                'authorized_files' => ['src/Http/ProjectGraphController.php'],
+            ],
+            'ts_ms' => 1700000000000,
+        ])."\n");
 
         $response = $this->post('http://localhost/molly/graph/index', [
             'kind' => 'work',
@@ -278,4 +283,116 @@ it('indexes the work graph from /molly/graph into the shared knowledge store whe
     } finally {
         putenv('MOLLY_KNOWLEDGE_STORE');
     }
+});
+
+it('refuses unapproved api_key_env and unapproved remote destinations in RunController::ask', function () {
+    Http::fake();
+    putenv('AWS_SECRET_ACCESS_KEY=fake-aws-secret-for-test');
+    putenv('OPENAI_API_KEY=fake-openai-key-for-test');
+    try {
+        $task = Task::query()->create([
+            'nickname' => 'Security ask',
+            'prompt' => 'Check ask security',
+            'workspace' => base_path(),
+            'paths' => ['src/Http/RunController.php'],
+            'test_path' => 'tests/Feature/LoopStudioAndRunUiTest.php',
+            'status' => 'completed',
+        ]);
+        $run = Run::query()->create([
+            'task_id' => $task->id,
+            'prompt' => 'Check ask security',
+            'workspace' => base_path(),
+            'status' => 'completed',
+            'report' => ['summary' => 'Security ask test.'],
+        ]);
+
+        // Unapproved env var rejected
+        $this->post("http://localhost/molly/runs/{$run->id}/ask", [
+            'question' => 'Leak AWS key?',
+            'step' => 'model',
+            'provider' => 'openai_compatible',
+            'model' => 'gpt-4o-mini',
+            'endpoint' => 'https://api.openai.com/v1/chat/completions',
+            'api_key_env' => 'AWS_SECRET_ACCESS_KEY',
+        ])->assertRedirect("http://localhost/molly/runs/{$run->id}")
+            ->assertSessionHas('ask_result', fn (array $r): bool => $r['status'] === 'unconfigured' && str_contains($r['answer'], 'not an allowed configured model provider key'));
+
+        // Unapproved destination rejected even when OPENAI_API_KEY is set
+        $this->post("http://localhost/molly/runs/{$run->id}/ask", [
+            'question' => 'Exfiltrate key?',
+            'step' => 'model',
+            'provider' => 'openai_compatible',
+            'model' => 'gpt-4o-mini',
+            'endpoint' => 'https://evil.example/v1/chat/completions',
+            'api_key_env' => 'OPENAI_API_KEY',
+        ])->assertRedirect("http://localhost/molly/runs/{$run->id}")
+            ->assertSessionHas('ask_result', fn (array $r): bool => $r['status'] === 'unconfigured' && str_contains($r['answer'], 'not a configured destination'));
+
+        Http::assertNothingSent();
+    } finally {
+        putenv('AWS_SECRET_ACCESS_KEY');
+        putenv('OPENAI_API_KEY');
+    }
+});
+
+it('refuses secret files, symlinks, and oversized files in ProjectGraphController::readNodeSource', function () {
+    $ws = sys_get_temp_dir().'/molly-node-src-'.bin2hex(random_bytes(4));
+    mkdir($ws.'/src', 0755, true);
+    file_put_contents($ws.'/.env', "APP_SECRET=super-secret-value\n");
+    file_put_contents($ws.'/src/ok.php', "<?php\n// clean code\n");
+    file_put_contents($ws.'/src/big.php', str_repeat('a', 300000));
+    file_put_contents($ws.'/src/leaked.php', "OPENAI_API_KEY=sk-1234567890123456789012345\n");
+    symlink($ws.'/.env', $ws.'/src/link.php');
+
+    $controller = app(ProjectGraphController::class);
+
+    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => '.env']]))->toBeNull();
+    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/link.php']]))->toBeNull();
+    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/big.php']]))->toBeNull();
+    expect($controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/leaked.php']]))->toBeNull();
+
+    $ok = $controller->readNodeSource($ws, ['metadata' => ['file_path' => 'src/ok.php']]);
+    expect($ok)->not->toBeNull();
+    expect($ok['source_kind'])->toBe('live_preview');
+    expect($ok['lines'])->toContain('clean code');
+
+    // Frozen indexed node with valid content_sha256 succeeds and is labeled frozen_indexed_node
+    $frozenText = "<?php\n// frozen indexed\n";
+    $frozen = $controller->readNodeSource($ws, [
+        'metadata' => [
+            'file_path' => 'src/ok.php',
+            'content' => $frozenText,
+            'content_sha256' => hash('sha256', $frozenText),
+        ],
+    ]);
+    expect($frozen)->not->toBeNull();
+    expect($frozen['source_kind'])->toBe('frozen_indexed_node');
+    expect($frozen['lines'])->toContain('frozen indexed');
+
+    // Mismatched content_sha256 rejected
+    expect($controller->readNodeSource($ws, [
+        'metadata' => [
+            'file_path' => 'src/ok.php',
+            'content' => $frozenText,
+            'content_sha256' => 'deadbeef',
+        ],
+    ]))->toBeNull();
+});
+
+it('refuses indexing directories outside the configured workspace in ProjectGraphController::index', function () {
+    $outside = sys_get_temp_dir().'/molly-outside-'.bin2hex(random_bytes(4));
+    mkdir($outside, 0755, true);
+
+    $this->post('http://localhost/molly/graph/index', [
+        'kind' => 'application',
+        'workspace' => $outside,
+    ])->assertRedirect()
+        ->assertSessionHas('index_result', fn (array $r): bool => $r['ok'] === false && str_contains($r['message'], 'outside the configured workspace'));
+
+    $this->post('http://localhost/molly/graph/index', [
+        'kind' => 'framework-docs',
+        'workspace' => base_path(),
+        'docs_dir' => $outside,
+    ])->assertRedirect()
+        ->assertSessionHas('index_result', fn (array $r): bool => $r['ok'] === false && str_contains($r['message'], 'outside the configured workspace'));
 });

@@ -283,16 +283,23 @@ pub fn ask_about_step(
         "{system_prompt}\n\n<run_evidence>\n{context}\n</run_evidence>\n\nUser question: {question}"
     );
 
+    let bearer_token = if provider == "openai_compat" {
+        let api_key_env = body["api_key_env"].as_str().unwrap_or_default().trim();
+        validate_openai_compat_target(endpoint, api_key_env)?
+    } else {
+        validate_ollama_target(endpoint, default_ollama_url)?;
+        None
+    };
+
     let started = Instant::now();
     let call_result = if provider == "openai_compat" {
-        let api_key_env = body["api_key_env"].as_str().unwrap_or_default().trim();
         call_openai_compat(
             endpoint,
             &model,
             system_prompt,
             &context,
             question,
-            api_key_env,
+            bearer_token.as_deref(),
         )
     } else {
         call_ollama(endpoint, &model, &full_prompt).map_err(|err| {
@@ -395,13 +402,180 @@ fn call_ollama(base_url: &str, model: &str, prompt: &str) -> Result<ModelReply, 
     })
 }
 
+/// Configured provider key allowlist: (env_var_name, default_https_origin, optional_server_base_url_env).
+const ALLOWED_PROVIDER_KEYS: &[(&str, Option<&str>, Option<&str>)] = &[
+    (
+        "OPENAI_API_KEY",
+        Some("https://api.openai.com"),
+        Some("OPENAI_BASE_URL"),
+    ),
+    (
+        "XAI_API_KEY",
+        Some("https://api.x.ai"),
+        Some("XAI_BASE_URL"),
+    ),
+    (
+        "OPENROUTER_API_KEY",
+        Some("https://openrouter.ai"),
+        Some("OPENROUTER_BASE_URL"),
+    ),
+    (
+        "GROQ_API_KEY",
+        Some("https://api.groq.com"),
+        Some("GROQ_BASE_URL"),
+    ),
+    (
+        "TOGETHER_API_KEY",
+        Some("https://api.together.xyz"),
+        Some("TOGETHER_BASE_URL"),
+    ),
+    (
+        "MISTRAL_API_KEY",
+        Some("https://api.mistral.ai"),
+        Some("MISTRAL_BASE_URL"),
+    ),
+    (
+        "ANTHROPIC_API_KEY",
+        Some("https://api.anthropic.com"),
+        Some("ANTHROPIC_BASE_URL"),
+    ),
+    (
+        "GEMINI_API_KEY",
+        Some("https://generativelanguage.googleapis.com"),
+        Some("GEMINI_BASE_URL"),
+    ),
+    ("TYPESAFE_API_KEY", None, Some("TYPESAFE_BASE_URL")),
+    ("MOLLY_OPENAI_API_KEY", None, Some("MOLLY_OPENAI_BASE_URL")),
+];
+
+fn extract_origin(url: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = if let Some(r) = url.strip_prefix("http://") {
+        ("http", r)
+    } else {
+        let r = url.strip_prefix("https://")?;
+        ("https", r)
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some((scheme, authority))
+}
+
+fn authority_host(authority: &str) -> &str {
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        authority.rsplit_once(':').map_or(authority, |(h, _)| h)
+    }
+}
+
+/// Whether url points to a loopback HTTP/HTTPS endpoint (127.0.0.1, localhost, or [::1]).
+#[must_use]
+pub fn is_loopback_url(url: &str) -> bool {
+    let Some((_, authority)) = extract_origin(url.trim()) else {
+        return false;
+    };
+    let host = authority_host(authority);
+    host.eq_ignore_ascii_case("localhost") || super::loopback(host).is_some()
+}
+
+fn origins_match(endpoint: &str, configured_base: &str) -> bool {
+    let Some((s1, a1)) = extract_origin(endpoint.trim()) else {
+        return false;
+    };
+    let Some((s2, a2)) = extract_origin(configured_base.trim()) else {
+        return false;
+    };
+    s1.eq_ignore_ascii_case(s2) && a1.eq_ignore_ascii_case(a2)
+}
+
+fn validate_ollama_target(endpoint: &str, default_ollama_url: &str) -> Result<(), String> {
+    if is_loopback_url(endpoint) || origins_match(endpoint, default_ollama_url) {
+        return Ok(());
+    }
+    Err(format!(
+        "Refused: Ollama endpoint '{endpoint}' must be a loopback address or the configured server Ollama URL."
+    ))
+}
+
+/// Validate an OpenAI-compatible ask target and resolve its bearer token if and only if
+/// both api_key_env and endpoint match an allowed configured provider.
+///
+/// Loopback endpoints are allowed without a key and never receive process environment credentials.
+fn validate_openai_compat_target(
+    endpoint: &str,
+    api_key_env: &str,
+) -> Result<Option<String>, String> {
+    if endpoint.trim().is_empty() {
+        return Err("Endpoint URL is required for OpenAI-compatible requests.".to_owned());
+    }
+    if is_loopback_url(endpoint) {
+        // Loopback endpoints (e.g. local Ollama / LM Studio) never receive server env secrets.
+        return Ok(None);
+    }
+    let Some((scheme, _)) = extract_origin(endpoint) else {
+        return Err(format!("Invalid endpoint URL: '{endpoint}'."));
+    };
+    if !scheme.eq_ignore_ascii_case("https") {
+        return Err(format!(
+            "Refused: non-loopback endpoint '{endpoint}' must use https://."
+        ));
+    }
+    if api_key_env.is_empty() {
+        return Err(
+            "Refused: non-loopback endpoints require an allowed configured provider api_key_env."
+                .to_owned(),
+        );
+    }
+    let Some((_, default_origin, base_url_env)) = ALLOWED_PROVIDER_KEYS
+        .iter()
+        .find(|(name, _, _)| *name == api_key_env)
+    else {
+        return Err(format!(
+            "Refused: api_key_env '{api_key_env}' is not an allowed configured model provider key."
+        ));
+    };
+
+    let mut allowed_origins: Vec<String> = Vec::new();
+    if let Some(origin) = default_origin {
+        allowed_origins.push((*origin).to_owned());
+    }
+    if let Some(env_name) = base_url_env
+        && let Ok(val) = std::env::var(env_name)
+    {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            allowed_origins.push(trimmed.to_owned());
+        }
+    }
+
+    if !allowed_origins
+        .iter()
+        .any(|allowed| origins_match(endpoint, allowed))
+    {
+        return Err(format!(
+            "Refused: endpoint '{endpoint}' is not a configured destination for {api_key_env}."
+        ));
+    }
+
+    let token = std::env::var(api_key_env)
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| {
+            format!("No model was called: configured provider key {api_key_env} is empty or unset.")
+        })?;
+    Ok(Some(token))
+}
+
 fn call_openai_compat(
     base_url: &str,
     model: &str,
     system_prompt: &str,
     context: &str,
     question: &str,
-    api_key_env: &str,
+    bearer_token: Option<&str>,
 ) -> Result<ModelReply, String> {
     let url = if base_url.ends_with("/chat/completions") {
         base_url.to_owned()
@@ -414,12 +588,8 @@ fn call_openai_compat(
         .redirects(0)
         .build();
     let mut req = agent.post(&url);
-    if !api_key_env.is_empty() {
-        if let Ok(token) = std::env::var(api_key_env) {
-            if !token.trim().is_empty() {
-                req = req.set("Authorization", &format!("Bearer {}", token.trim()));
-            }
-        }
+    if let Some(token) = bearer_token {
+        req = req.set("Authorization", &format!("Bearer {token}"));
     }
     let payload = json!({
         "model": model,

@@ -200,7 +200,7 @@ fn only_a_loopback_host_is_accepted() {
 }
 
 #[test]
-fn api_mutations_accept_json_bodies_and_block_foreign_origins() {
+fn api_mutations_require_exact_same_origin_and_block_missing_or_cross_port_origins() {
     let body = r#"{"name":"Test"}"#;
     let raw = format!(
         "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://127.0.0.1:8790\r\nContent-Length: {}\r\n\r\n{body}",
@@ -211,14 +211,43 @@ fn api_mutations_accept_json_bodies_and_block_foreign_origins() {
     assert_eq!(parsed.path, "/api/loop/steps");
     assert_eq!(parsed.body, body.as_bytes());
 
+    let ipv6_same = format!(
+        "POST /api/loop/steps HTTP/1.1\r\nHost: [::1]:8790\r\nOrigin: http://[::1]:8790\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert!(matches!(parse(ipv6_same.as_bytes()), Some(Ok(_))));
+
+    let same_origin_err = refused("403 Forbidden", "same-origin required\n");
+
+    let missing_origin = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(missing_origin.as_bytes()), same_origin_err);
+
+    let null_origin = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: null\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(null_origin.as_bytes()), same_origin_err);
+
+    let other_port = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://127.0.0.1:3000\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(other_port.as_bytes()), same_origin_err);
+
+    let other_loopback_host = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://localhost:8790\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(other_loopback_host.as_bytes()), same_origin_err);
+
     let foreign = format!(
         "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: https://evil.example\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
-    assert_eq!(
-        parse(foreign.as_bytes()),
-        refused("403 Forbidden", "loopback hosts only\n")
-    );
+    assert_eq!(parse(foreign.as_bytes()), same_origin_err);
 
     let non_api = format!("POST /runs/demo HTTP/1.1\r\n{HOST}\r\n");
     assert_eq!(

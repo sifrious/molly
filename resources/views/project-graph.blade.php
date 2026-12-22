@@ -201,6 +201,7 @@
                 @if(!empty($selectedSource))
                     <div style="margin-top:10px">
                         <strong style="font-size:12px">Source Code (<code>{{ $selectedSource['path'] }}</code>)</strong>
+                        <span class="chip" style="margin-left:6px;font-size:11px">{{ ($selectedSource['source_kind'] ?? 'live_preview') === 'frozen_indexed_node' ? 'Frozen indexed source' : 'Live workspace preview (not citation evidence)' }}</span>
                         <pre style="white-space:pre;overflow:auto;max-height:260px;margin:6px 0 0;padding:10px;background:#fff;border:1px solid #d0d7de;border-radius:6px;font-size:12px">{{ $selectedSource['lines'] }}</pre>
                     </div>
                 @endif

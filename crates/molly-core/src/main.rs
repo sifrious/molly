@@ -25,7 +25,7 @@ const USAGE: &str = "Usage:
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
-                                                   Read-only local dashboard of persisted runs (loopback only).
+                                                   Local Control Room web UI and loopback JSON API (loopback only).
   molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
                  [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
                                                    Write one of the three graphs into the SQLite knowledge store.

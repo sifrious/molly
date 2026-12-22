@@ -379,7 +379,7 @@ mod tests {
 
         let impl_steps = resolve_steps(
             &steps,
-            "/Users/mme/gits/sifrious/molly",
+            "/workspace/molly",
             "MME-9527",
             &["crates/molly-core/src/dashboard.rs".to_owned()],
             Some(false),
@@ -389,7 +389,7 @@ mod tests {
 
         let repair_steps = resolve_steps(
             &steps,
-            "/Users/mme/gits/sifrious/molly",
+            "/workspace/molly",
             "MME-9527",
             &["crates/molly-core/src/dashboard.rs".to_owned()],
             Some(true),

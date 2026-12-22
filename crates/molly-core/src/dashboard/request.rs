@@ -71,6 +71,11 @@ const FOREIGN_HOST: Refusal = Refusal {
     text: "loopback hosts only\n",
 };
 
+const SAME_ORIGIN_REQUIRED: Refusal = Refusal {
+    status: "403 Forbidden",
+    text: "same-origin required\n",
+};
+
 /// Work out what a client asks the dashboard for from the bytes it has sent so far.
 ///
 /// Returns `None` while the empty line that ends the header (or the declared body) has not come
@@ -148,17 +153,12 @@ fn decide(header: &[u8]) -> Result<Request, Refusal> {
         return Err(FOREIGN_HOST);
     }
     if is_mutation {
-        if let Some(orig) = origin {
-            let orig_host = orig
-                .strip_prefix("http://")
-                .or_else(|| orig.strip_prefix("https://"))
-                .unwrap_or(orig)
-                .split('/')
-                .next()
-                .unwrap_or_default();
-            if !host_is_loopback(orig_host) {
-                return Err(FOREIGN_HOST);
-            }
+        let host = hosts.first().copied().unwrap_or_default();
+        let Some(orig) = origin else {
+            return Err(SAME_ORIGIN_REQUIRED);
+        };
+        if !origin_matches_host(orig, host) {
+            return Err(SAME_ORIGIN_REQUIRED);
         }
     }
 
@@ -169,6 +169,25 @@ fn decide(header: &[u8]) -> Result<Request, Refusal> {
         content_length,
         body: Vec::new(),
     })
+}
+
+/// Whether an Origin header names the exact same loopback host and port as the Host header.
+fn origin_matches_host(origin: &str, host: &str) -> bool {
+    let Some(authority) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    if authority.is_empty()
+        || authority.contains('/')
+        || authority.contains('?')
+        || authority.contains('#')
+        || authority.contains('@')
+    {
+        return false;
+    }
+    host_is_loopback(authority) && authority.eq_ignore_ascii_case(host)
 }
 
 /// Whether the value of a Host header names this machine itself.

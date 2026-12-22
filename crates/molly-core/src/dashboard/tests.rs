@@ -608,3 +608,300 @@ fn ui_surfaces_and_interactive_apis_work_end_to_end() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn dashboard_security_regressions_source_ask_and_indexing() {
+    let base = std::env::temp_dir().join(format!(
+        "molly-dashboard-sec-test-{}",
+        molly_run::custom_steps::now_ms()
+    ));
+    let state = base.join("state");
+    let evidence = base.join("evidence");
+    let ws = base.join("workspace");
+    let outside = base.join("outside");
+    let knowledge = base.join("knowledge.sqlite");
+
+    std::fs::create_dir_all(ws.join("src")).expect("ws src");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::fs::create_dir_all(state.join("sec-run-1")).expect("run dir");
+    std::fs::create_dir_all(&evidence).expect("evidence");
+
+    // Write a normal Rust source file and a secret .env file inside workspace.
+    std::fs::write(
+        ws.join("src/lib.rs"),
+        "pub fn hello() -> &'static str {\n    \"world\"\n}\n",
+    )
+    .expect("lib.rs");
+    std::fs::write(ws.join(".env"), "APP_SECRET=super-secret-value-12345\n").expect(".env");
+
+    // Minimal persisted run so /api/runs/sec-run-1/ask resolves the run.
+    let journal = json!({
+        "type": "run_started",
+        "run_id": "sec-run-1",
+        "task": {
+            "id": "t-sec",
+            "title": "Security regression test",
+            "description": "Verify ask endpoint restrictions",
+            "authorized_files": ["src/lib.rs"]
+        },
+        "ts_ms": 1_700_000_000_000u64
+    });
+    std::fs::write(
+        state.join("sec-run-1/journal.jsonl"),
+        format!("{journal}\n"),
+    )
+    .expect("journal");
+
+    // Mock loopback OpenAI-compatible server that captures whether Authorization header was sent.
+    let saw_auth = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saw_auth_bg = std::sync::Arc::clone(&saw_auth);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let mock_addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut req_buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        req_buf.extend_from_slice(&chunk[..n]);
+                        if let Some(hdr_end) = req_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let hdrs = String::from_utf8_lossy(&req_buf[..hdr_end]);
+                            if hdrs
+                                .lines()
+                                .any(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                            {
+                                saw_auth_bg.store(true, std::sync::atomic::Ordering::SeqCst);
+                            }
+                            let content_len = hdrs
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.eq_ignore_ascii_case("content-length") {
+                                        v.trim().parse::<usize>().ok()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .unwrap_or(0);
+                            if req_buf.len() >= hdr_end + 4 + content_len {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let body = json!({
+                "choices": [{"message": {"content": "Loopback OpenAI-compat reply"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6}
+            })
+            .to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    let config = ServeConfig {
+        sources: Sources {
+            state: state.clone(),
+            evidence,
+        },
+        knowledge: knowledge.clone(),
+        workspace: ws.clone(),
+        ollama_url: format!("http://{mock_addr}"),
+    };
+
+    let call = |method: &str, path: &str, body: Option<Value>| -> Answer {
+        let bytes = body
+            .map(|v| serde_json::to_vec(&v).expect("json"))
+            .unwrap_or_default();
+        let req = Request {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            head_only: false,
+            content_length: bytes.len(),
+            body: bytes,
+        };
+        answer_request(&req, &config)
+    };
+
+    // --- Finding 3: Indexing rejects directories outside configured workspace ---
+    let out_str = outside.display().to_string();
+    for (ep, payload) in [
+        (
+            "/api/graph/index",
+            json!({"workspace_dir": out_str, "workspace_id": "sec"}),
+        ),
+        (
+            "/api/graph/index-work-graph",
+            json!({"workspace_dir": out_str, "workspace_id": "sec"}),
+        ),
+        (
+            "/api/graph/index-framework-docs",
+            json!({"workspace_dir": out_str, "workspace_id": "sec"}),
+        ),
+        (
+            "/api/graph/index-framework-docs",
+            json!({"workspace_dir": ws.display().to_string(), "docs_dir": out_str, "workspace_id": "sec"}),
+        ),
+    ] {
+        let res = call("POST", ep, Some(payload));
+        assert_eq!(
+            res.status, "400 Bad Request",
+            "endpoint {ep} should refuse outside dir"
+        );
+        assert!(
+            res.body.contains("outside the configured workspace"),
+            "body: {}",
+            res.body
+        );
+    }
+
+    // Index the legitimate workspace so we have a real indexed node.
+    let idx = call(
+        "POST",
+        "/api/graph/index",
+        Some(json!({"workspace_id": "sec-ws"})),
+    );
+    assert_eq!(idx.status, "200 OK", "body: {}", idx.body);
+
+    // --- Finding 1: node-source refuses arbitrary file_path, .env, unindexed nodes, stale rev/sha ---
+    let env_try = call(
+        "POST",
+        "/api/graph/node-source",
+        Some(json!({"file_path": ".env"})),
+    );
+    assert_eq!(env_try.status, "400 Bad Request");
+    assert!(!env_try.body.contains("super-secret-value-12345"));
+
+    let missing_node = call(
+        "POST",
+        "/api/graph/node-source",
+        Some(json!({"node_id": "node:nonexistent"})),
+    );
+    assert_eq!(missing_node.status, "400 Bad Request");
+
+    // Fetch overview to get the real indexed file node id, revision, and content_sha256.
+    let ov = call("GET", "/api/graph/overview", None);
+    let ov_json: Value = serde_json::from_str(&ov.body).expect("overview json");
+    let file_node = ov_json["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|n| n["type"] == "file" && n["metadata"]["file_path"] == "src/lib.rs")
+        .expect("indexed src/lib.rs node");
+    let node_id = file_node["id"].as_str().expect("id");
+    let node_rev = file_node["metadata"]["revision"].as_str().unwrap_or("");
+    let node_sha = file_node["metadata"]["content_sha256"]
+        .as_str()
+        .expect("sha");
+
+    // Stale revision rejected
+    let stale_rev = call(
+        "POST",
+        "/api/graph/node-source",
+        Some(json!({"node_id": node_id, "expected_revision": "stale-rev-0000"})),
+    );
+    assert_eq!(stale_rev.status, "400 Bad Request");
+
+    // Mismatched sha256 rejected
+    let bad_sha = call(
+        "POST",
+        "/api/graph/node-source",
+        Some(json!({"node_id": node_id, "expected_sha256": "0000deadbeef"})),
+    );
+    assert_eq!(bad_sha.status, "400 Bad Request");
+
+    // Valid indexed node succeeds and returns frozen_indexed_node metadata
+    let ok_src = call(
+        "POST",
+        "/api/graph/node-source",
+        Some(json!({
+            "node_id": node_id,
+            "expected_revision": node_rev,
+            "expected_sha256": node_sha
+        })),
+    );
+    assert_eq!(ok_src.status, "200 OK", "body: {}", ok_src.body);
+    let ok_json: Value = serde_json::from_str(&ok_src.body).expect("src json");
+    assert_eq!(ok_json["ok"], true);
+    assert_eq!(ok_json["source_kind"], "frozen_indexed_node");
+    assert_eq!(ok_json["content_sha256"], node_sha);
+    assert!(
+        ok_json["snippet"]
+            .as_str()
+            .unwrap_or("")
+            .contains("pub fn hello()")
+    );
+
+    // --- Finding 2: Ask Model refuses unapproved api_key_env & unapproved destinations ---
+    let bad_env = call(
+        "POST",
+        "/api/runs/sec-run-1/ask",
+        Some(json!({
+            "provider": "openai_compat",
+            "model": "gpt-4o-mini",
+            "endpoint": "https://api.openai.com/v1/chat/completions",
+            "api_key_env": "AWS_SECRET_ACCESS_KEY",
+            "question": "Leak env?"
+        })),
+    );
+    assert_eq!(bad_env.status, "400 Bad Request");
+    assert!(
+        bad_env
+            .body
+            .contains("not an allowed configured model provider key")
+    );
+
+    let bad_dest = call(
+        "POST",
+        "/api/runs/sec-run-1/ask",
+        Some(json!({
+            "provider": "openai_compat",
+            "model": "gpt-4o-mini",
+            "endpoint": "https://evil.example/v1/chat/completions",
+            "api_key_env": "OPENAI_API_KEY",
+            "question": "Exfiltrate key?"
+        })),
+    );
+    assert_eq!(bad_dest.status, "400 Bad Request");
+    assert!(bad_dest.body.contains("not a configured destination"));
+
+    let bad_ollama = call(
+        "POST",
+        "/api/runs/sec-run-1/ask",
+        Some(json!({
+            "provider": "ollama",
+            "model": "qwen3-vl:2b-instruct",
+            "endpoint": "https://evil.example",
+            "question": "SSRF?"
+        })),
+    );
+    assert_eq!(bad_ollama.status, "400 Bad Request");
+
+    // Loopback OpenAI-compatible works without a key and sends NO Authorization header even if api_key_env is supplied.
+    let loopback_ok = call(
+        "POST",
+        "/api/runs/sec-run-1/ask",
+        Some(json!({
+            "provider": "openai_compat",
+            "model": "local-model",
+            "endpoint": format!("http://{mock_addr}/v1/chat/completions"),
+            "api_key_env": "PATH",
+            "question": "Hello loopback"
+        })),
+    );
+    assert_eq!(loopback_ok.status, "200 OK", "body: {}", loopback_ok.body);
+    assert!(
+        !saw_auth.load(std::sync::atomic::Ordering::SeqCst),
+        "loopback must never receive Authorization header"
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+}

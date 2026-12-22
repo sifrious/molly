@@ -301,22 +301,118 @@ public enum PromptsSidecarReader {
 }
 
 public enum WorkspaceSourceReader {
+    public static let maxSourceBytes = 262_144
+
+    public static func isSecretOrSensitivePath(_ relPath: String) -> Bool {
+        let normalized = relPath.replacingOccurrences(of: "\\", with: "/").lowercased()
+        let fileName = normalized.split(separator: "/").last.map(String.init) ?? normalized
+        if fileName == ".env" || fileName.hasPrefix(".env.") { return true }
+        let blockedNames: Set<String> = [
+            "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "authorized_keys", ".npmrc", ".pypirc",
+        ]
+        if blockedNames.contains(fileName) { return true }
+        for ext in [".pem", ".key", ".p12", ".pfx", ".jks", ".sqlite", ".db"] {
+            if fileName.hasSuffix(ext) { return true }
+        }
+        return fileName.contains("secret") || fileName.contains("credential")
+    }
+
+    public static func containsSecretMaterial(_ text: String) -> Bool {
+        if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY-----") { return true }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix("//") { continue }
+            if let eq = trimmed.firstIndex(of: "=") {
+                let key = trimmed[..<eq].trimmingCharacters(in: .whitespaces).uppercased()
+                let val = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: CharacterSet(charactersIn: " \t\"'"))
+                if !val.isEmpty && !val.hasPrefix("$") && !val.lowercased().contains("example") && !val.lowercased().contains("placeholder") {
+                    if key.hasSuffix("_SECRET") || key.hasSuffix("_TOKEN") || key.hasSuffix("_PASSWORD") || key.hasSuffix("_API_KEY") || key == "APP_KEY" || key == "DATABASE_URL" {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
     public static func readExcerpt(workspace: String, filePath: String, maxLines: Int = 45) -> String? {
         let trimmed = filePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("..") else { return nil }
+        guard !trimmed.isEmpty, !trimmed.contains(".."), !isSecretOrSensitivePath(trimmed) else { return nil }
         let rootURL = URL(fileURLWithPath: workspace).standardizedFileURL.resolvingSymlinksInPath()
         let rootPath = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
         let candidate = trimmed.hasPrefix("/")
             ? URL(fileURLWithPath: trimmed)
             : rootURL.appendingPathComponent(trimmed)
+        if let vals = try? candidate.resourceValues(forKeys: [.isSymbolicLinkKey]), vals.isSymbolicLink == true {
+            return nil
+        }
         let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
         guard resolved.path.hasPrefix(rootPath),
-              FileManager.default.fileExists(atPath: resolved.path),
-              let content = try? String(contentsOf: resolved, encoding: .utf8) else {
+              FileManager.default.fileExists(atPath: resolved.path) else {
+            return nil
+        }
+        let rel = String(resolved.path.dropFirst(rootPath.count))
+        guard !isSecretOrSensitivePath(rel) else { return nil }
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: resolved.path),
+              let fileSize = attrs[.size] as? NSNumber,
+              fileSize.intValue <= maxSourceBytes,
+              let content = try? String(contentsOf: resolved, encoding: .utf8),
+              !containsSecretMaterial(content) else {
             return nil
         }
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false).prefix(maxLines)
         return lines.enumerated().map { idx, line in String(format: "%4d | %@", idx + 1, String(line)) }.joined(separator: "\n")
+    }
+}
+
+public enum AskModelEndpointPolicy {
+    public struct Decision: Equatable, Sendable {
+        public let allowed: Bool
+        public let sendBearerToken: Bool
+        public let reason: String?
+    }
+
+    public static func isLoopback(_ raw: String) -> Bool {
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else {
+            return false
+        }
+        if host == "localhost" || host == "::1" || host == "[::1]" { return true }
+        return host.hasPrefix("127.")
+    }
+
+    public static func sameOrigin(_ a: String, _ b: String) -> Bool {
+        guard let ua = URL(string: a), let ub = URL(string: b),
+              let sa = ua.scheme?.lowercased(), let sb = ub.scheme?.lowercased(),
+              let ha = ua.host?.lowercased(), let hb = ub.host?.lowercased() else {
+            return false
+        }
+        let pa = ua.port ?? (sa == "https" ? 443 : 80)
+        let pb = ub.port ?? (sb == "https" ? 443 : 80)
+        return sa == sb && ha == hb && pa == pb
+    }
+
+    public static func evaluate(endpoint: String, apiKey: String, configuredBaseURL: String? = nil) -> Decision {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return Decision(allowed: false, sendBearerToken: false, reason: "No model was called. Enter an OpenAI-compatible endpoint URL. Loopback endpoints (127.0.0.1, localhost, [::1]) need no key; configured remote endpoints also need OPENAI_API_KEY.")
+        }
+        if isLoopback(trimmed) {
+            return Decision(allowed: true, sendBearerToken: false, reason: nil)
+        }
+        guard let url = URL(string: trimmed), url.scheme?.lowercased() == "https" else {
+            return Decision(allowed: false, sendBearerToken: false, reason: "No model was called, because non-loopback endpoint \(trimmed) must use https://.")
+        }
+        let allowedBase = (configuredBaseURL?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "https://api.openai.com"
+        if !sameOrigin(trimmed, allowedBase) {
+            return Decision(allowed: false, sendBearerToken: false, reason: "No model was called, because \(trimmed) is not a configured OpenAI-compatible destination (\(allowedBase)).")
+        }
+        if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return Decision(allowed: false, sendBearerToken: false, reason: "No model was called, because \(trimmed) is not a loopback endpoint and OPENAI_API_KEY is empty. Set OPENAI_API_KEY, use local Ollama, or point the endpoint at a local server such as http://127.0.0.1:11434/v1/chat/completions.")
+        }
+        return Decision(allowed: true, sendBearerToken: true, reason: nil)
     }
 }
 

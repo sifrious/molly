@@ -105,7 +105,7 @@ do {
     check(rawJSON.contains("\"scope_kind\"") && rawJSON.contains("\"scope_value\"") && rawJSON.contains("\"instructions\"") && rawJSON.contains("\"created_at_ms\""), "saved JSON uses canonical Rust CustomStep field names")
     let reloaded = CustomLoopStepStore.load(from: tmp)
     check(reloaded.count == 3, "custom steps round-trip through JSON")
-    let resolved = CustomLoopStepStore.resolve(reloaded, repo: "/Users/mme/gits/sifrious/molly", taskID: "MME-9834", files: ["resources/views/project-graph.blade.php"], isRepair: false)
+    let resolved = CustomLoopStepStore.resolve(reloaded, repo: "/workspace/molly", taskID: "MME-9834", files: ["resources/views/project-graph.blade.php"], isRepair: false)
     check(resolved.map(\.id) == ["s-inst", "s-proj", "s-sub"], "custom steps resolve install -> project -> subset")
     CustomLoopStepStore.move(&steps, id: "s-sub", direction: 1)
     check(steps[1].id == "s-sub", "custom steps reorder cleanly")
@@ -118,6 +118,24 @@ do {
 
     let askPrompt = AskModelPromptBuilder.buildPrompt(runID: "r1", step: "verify", summary: "PASS", question: "Why did it pass?")
     check(askPrompt.contains("r1") && askPrompt.contains("verify"), "ask model prompt includes run and step")
+
+    // Security regressions: WorkspaceSourceReader refuses .env, secret content, and oversized files
+    let secWs = tmpDir.appendingPathComponent("sec-ws")
+    try FileManager.default.createDirectory(at: secWs, withIntermediateDirectories: true)
+    try "APP_SECRET=super-secret\n".write(to: secWs.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+    try "let ok = 42\n".write(to: secWs.appendingPathComponent("ok.swift"), atomically: true, encoding: .utf8)
+    try String(repeating: "a", count: 300_000).write(to: secWs.appendingPathComponent("big.swift"), atomically: true, encoding: .utf8)
+    check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: ".env") == nil, "WorkspaceSourceReader refuses .env")
+    check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: "big.swift") == nil, "WorkspaceSourceReader refuses oversized files")
+    check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: "ok.swift")?.contains("let ok = 42") == true, "WorkspaceSourceReader reads normal workspace file")
+
+    // Security regressions: AskModelEndpointPolicy never sends keys to loopback or unapproved hosts
+    let lbDec = AskModelEndpointPolicy.evaluate(endpoint: "http://127.0.0.1:11434/v1/chat/completions", apiKey: "sk-secret")
+    check(lbDec.allowed && !lbDec.sendBearerToken, "loopback allowed without sending bearer token")
+    let evilDec = AskModelEndpointPolicy.evaluate(endpoint: "https://evil.example/v1/chat/completions", apiKey: "sk-secret")
+    check(!evilDec.allowed && !evilDec.sendBearerToken, "unapproved remote host rejected even when key is set")
+    let oaiDec = AskModelEndpointPolicy.evaluate(endpoint: "https://api.openai.com/v1/chat/completions", apiKey: "sk-secret")
+    check(oaiDec.allowed && oaiDec.sendBearerToken, "configured OpenAI host allowed with key")
 } catch {
     check(false, "custom steps test threw: \(error)")
 }

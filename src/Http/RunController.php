@@ -57,28 +57,39 @@ class RunController
             $endpoint = trim((string) ($data['endpoint'] ?? ''));
             $envVar = trim((string) ($data['api_key_env'] ?? 'OPENAI_API_KEY'));
             $model = trim((string) ($data['model'] ?? 'gpt-4o-mini'));
-            $key = $envVar !== '' ? getenv($envVar) : false;
-
-            $hasKey = is_string($key) && $key !== '';
             $loopback = $endpoint !== '' && $this->isLoopbackEndpoint($endpoint);
+            $token = null;
 
-            if ($endpoint === '' || (! $hasKey && ! $loopback)) {
+            if ($endpoint === '') {
                 return redirect()->route('molly.runs.show', $record->id)->with('ask_result', [
                     'provider' => 'openai_compatible',
                     'model' => $model,
                     'step' => $stepLabel,
                     'question' => $data['question'],
                     'status' => 'unconfigured',
-                    'answer' => $endpoint === ''
-                        ? "No model was called. Enter an OpenAI-compatible endpoint URL. Loopback endpoints (127.0.0.1, localhost, [::1]) need no key; other endpoints also need environment variable {$envVar}."
-                        : "No model was called, because {$endpoint} is not a loopback endpoint and environment variable {$envVar} is empty. Set {$envVar}, or point the endpoint at a local server such as http://127.0.0.1:11434/v1/chat/completions.",
+                    'answer' => 'No model was called. Enter an OpenAI-compatible endpoint URL. Loopback endpoints (127.0.0.1, localhost, [::1]) need no key; configured remote endpoints also need their allowed provider key environment variable.',
                 ]);
+            }
+
+            if (! $loopback) {
+                $validation = $this->validateConfiguredProvider($endpoint, $envVar);
+                if (! $validation['ok']) {
+                    return redirect()->route('molly.runs.show', $record->id)->with('ask_result', [
+                        'provider' => 'openai_compatible',
+                        'model' => $model,
+                        'step' => $stepLabel,
+                        'question' => $data['question'],
+                        'status' => 'unconfigured',
+                        'answer' => $validation['message'],
+                    ]);
+                }
+                $token = $validation['token'];
             }
 
             try {
                 $pending = Http::timeout(60)->acceptJson();
-                if ($hasKey) {
-                    $pending = $pending->withToken($key);
+                if (is_string($token) && $token !== '') {
+                    $pending = $pending->withToken($token);
                 }
                 $response = $pending->post($endpoint, [
                     'model' => $model,
@@ -261,6 +272,80 @@ class RunController
      * True when the endpoint URL points at this machine (127.0.0.0/8, localhost, or ::1),
      * where a local model server such as Ollama needs no API key.
      */
+    /**
+     * @return array{ok: bool, token: ?string, message: string}
+     */
+    private function validateConfiguredProvider(string $endpoint, string $envVar): array
+    {
+        $parts = parse_url($endpoint);
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host']) || strtolower((string) $parts['scheme']) !== 'https') {
+            return [
+                'ok' => false,
+                'token' => null,
+                'message' => "No model was called, because non-loopback endpoint {$endpoint} must use https://.",
+            ];
+        }
+
+        $providers = config('molly.ask.providers');
+        if (! is_array($providers) || $providers === []) {
+            $providers = [
+                'OPENAI_API_KEY' => 'https://api.openai.com',
+                'XAI_API_KEY' => 'https://api.x.ai',
+                'OPENROUTER_API_KEY' => 'https://openrouter.ai',
+                'GROQ_API_KEY' => 'https://api.groq.com',
+                'TOGETHER_API_KEY' => 'https://api.together.xyz',
+                'MISTRAL_API_KEY' => 'https://api.mistral.ai',
+                'ANTHROPIC_API_KEY' => 'https://api.anthropic.com',
+                'GEMINI_API_KEY' => 'https://generativelanguage.googleapis.com',
+            ];
+        }
+
+        if ($envVar === '' || ! array_key_exists($envVar, $providers)) {
+            return [
+                'ok' => false,
+                'token' => null,
+                'message' => "No model was called, because environment variable {$envVar} is not an allowed configured model provider key.",
+            ];
+        }
+
+        $configuredBase = is_string($providers[$envVar]) ? trim($providers[$envVar]) : '';
+        if ($configuredBase === '' || ! $this->sameOrigin($endpoint, $configuredBase)) {
+            return [
+                'ok' => false,
+                'token' => null,
+                'message' => "No model was called, because {$endpoint} is not a configured destination for {$envVar}.",
+            ];
+        }
+
+        $key = getenv($envVar);
+        if (! is_string($key) || trim($key) === '') {
+            return [
+                'ok' => false,
+                'token' => null,
+                'message' => "No model was called, because {$endpoint} is not a loopback endpoint and environment variable {$envVar} is empty. Set {$envVar}, or point the endpoint at a local server such as http://127.0.0.1:11434/v1/chat/completions.",
+            ];
+        }
+
+        return ['ok' => true, 'token' => trim($key), 'message' => ''];
+    }
+
+    private function sameOrigin(string $a, string $b): bool
+    {
+        $pa = parse_url($a);
+        $pb = parse_url($b);
+        if (! is_array($pa) || ! is_array($pb) || ! isset($pa['scheme'], $pa['host'], $pb['scheme'], $pb['host'])) {
+            return false;
+        }
+        $schemeA = strtolower((string) $pa['scheme']);
+        $schemeB = strtolower((string) $pb['scheme']);
+        $hostA = strtolower((string) $pa['host']);
+        $hostB = strtolower((string) $pb['host']);
+        $portA = $pa['port'] ?? ($schemeA === 'https' ? 443 : 80);
+        $portB = $pb['port'] ?? ($schemeB === 'https' ? 443 : 80);
+
+        return $schemeA === $schemeB && $hostA === $hostB && (int) $portA === (int) $portB;
+    }
+
     private function isLoopbackEndpoint(string $endpoint): bool
     {
         $parts = parse_url($endpoint);

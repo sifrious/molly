@@ -9,7 +9,10 @@ use molly_redaction::Redactor;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use molly_knowledge::app_index::{AppIndexConfig, index_workspace_directory};
+use molly_knowledge::app_index::{
+    AppIndexConfig, index_workspace_directory, is_secret_or_sensitive_path,
+};
+use molly_knowledge::citation_check::content_sha256;
 use molly_knowledge::compiler::{CompilePolicy, CompileRequest, ScopeGrant, compile_evidence};
 use molly_knowledge::composer_lock::summarize_detailed;
 use molly_knowledge::evidence::EvidenceMode;
@@ -424,48 +427,207 @@ fn str_list(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Return a redacted source code excerpt for a workspace file referenced by a graph node.
+/// Maximum frozen source payload size served by the dashboard source inspector (256 KiB).
+const MAX_SOURCE_BYTES: usize = 256 * 1024;
+
+/// Resolve a caller-supplied directory path and require it to stay inside `workspace_root`.
 ///
 /// # Errors
 ///
-/// Returns an error if the path is empty, escapes the workspace directory, or cannot be read.
-pub fn node_source(
-    workspace_dir: &Path,
-    file_path: &str,
-    line_start: Option<usize>,
-    line_end: Option<usize>,
-) -> Result<Value, String> {
-    let trimmed = file_path.trim();
-    if trimmed.is_empty() {
-        return Err("file_path is required.".to_owned());
-    }
-    let root = workspace_dir
+/// Returns an error if `workspace_root` cannot be canonicalized, or if the requested directory
+/// does not exist or resolves outside `workspace_root`.
+pub fn resolve_within_workspace(
+    workspace_root: &Path,
+    requested: Option<&str>,
+) -> Result<PathBuf, String> {
+    let root = workspace_root
         .canonicalize()
-        .map_err(|e| format!("workspace directory unavailable: {e}"))?;
-    let mut candidates = Vec::new();
-    if Path::new(trimmed).is_absolute() {
-        candidates.push(PathBuf::from(trimmed));
+        .map_err(|e| format!("Configured workspace directory unavailable: {e}"))?;
+    let Some(raw) = requested.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(root);
+    };
+    let candidate = if Path::new(raw).is_absolute() {
+        PathBuf::from(raw)
     } else {
-        candidates.push(root.join(trimmed));
-        if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
-            for entry in entries.flatten() {
-                let p = entry.path().join(trimmed);
-                if p.is_file() {
-                    candidates.push(p);
-                }
+        root.join(raw)
+    };
+    let resolved = candidate
+        .canonicalize()
+        .map_err(|_| format!("Directory does not exist inside configured workspace: {raw}"))?;
+    if !resolved.starts_with(&root) {
+        return Err("Requested directory resolves outside the configured workspace.".to_owned());
+    }
+    if !resolved.is_dir() {
+        return Err(format!("Path is not a directory: {raw}"));
+    }
+    Ok(resolved)
+}
+
+fn contains_secret_assignment(text: &str) -> bool {
+    if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY-----") {
+        return true;
+    }
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') || trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some((lhs, rhs)) = trimmed.split_once('=') {
+            let key = lhs.trim().to_ascii_uppercase();
+            let val = rhs.trim().trim_matches('"').trim_matches('\'');
+            if !val.is_empty()
+                && !val.starts_with('$')
+                && !val.contains("example")
+                && !val.contains("placeholder")
+                && (key.ends_with("_SECRET")
+                    || key.ends_with("_TOKEN")
+                    || key.ends_with("_PASSWORD")
+                    || key.ends_with("_API_KEY")
+                    || key == "APP_KEY"
+                    || key == "DATABASE_URL")
+                && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                return true;
             }
         }
     }
-    let resolved = candidates
-        .into_iter()
-        .find_map(|c| c.canonicalize().ok())
-        .ok_or_else(|| format!("source file not found ({trimmed})"))?;
-    if !resolved.starts_with(&root) {
-        return Err("source path escapes the configured workspace directory.".to_owned());
+    false
+}
+
+/// Return a verified, frozen source code excerpt strictly from an indexed node in the knowledge
+/// store, tied to its `node_id`, manifest `revision`, and `content_sha256`.
+///
+/// Arbitrary workspace paths are never read from disk. Secret/sensitive paths, non-indexed nodes,
+/// stale revisions, digest mismatches, oversized payloads, and excerpts that trigger secret
+/// redaction are rejected/withheld so disclosed text always matches its `content_sha256`.
+///
+/// # Errors
+///
+/// Returns an error if the node is missing, unindexed, secret, stale, oversized, digest-mismatched,
+/// or withheld by secret redaction.
+pub fn node_source(
+    store_path: &Path,
+    node_id: &str,
+    expected_revision: Option<&str>,
+    expected_sha256: Option<&str>,
+    line_start: Option<usize>,
+    line_end: Option<usize>,
+) -> Result<Value, String> {
+    let wanted_id = node_id.trim();
+    if wanted_id.is_empty() {
+        return Err(
+            "node_id is required; arbitrary file paths are not served by node-source.".to_owned(),
+        );
     }
-    let raw = std::fs::read_to_string(&resolved)
-        .map_err(|e| format!("could not read source file: {e}"))?;
-    let lines: Vec<&str> = raw.lines().collect();
+    if !store_path.is_file() {
+        return Err("Knowledge store does not exist; index the workspace first.".to_owned());
+    }
+    let store = KnowledgeStore::open(store_path)
+        .map_err(|e| format!("Could not open knowledge store: {e}"))?;
+
+    let mut scopes: Vec<(String, String, Option<String>)> = Vec::new();
+    for ws in discover_workspaces(store_path) {
+        if let Ok(manifests) = store.list_manifests(&ws) {
+            for m in manifests {
+                let full_ns = format!("{}:{}", m.namespace.as_str(), m.workspace_id);
+                let rev = (!m.revision.trim().is_empty()).then_some(m.revision);
+                scopes.push((full_ns, m.scope_version, rev));
+            }
+        }
+    }
+    for (full_ns, ver) in discover_raw_scopes(store_path) {
+        if !scopes.iter().any(|(n, v, _)| n == &full_ns && v == &ver) {
+            scopes.push((full_ns, ver, None));
+        }
+    }
+
+    let mut found: Option<(Value, Option<String>)> = None;
+    for (full_ns, ver, manifest_rev) in scopes {
+        let Ok(Some(snapshot)) = store.load_snapshot(&full_ns, &ver) else {
+            continue;
+        };
+        for node in snapshot.nodes {
+            let ty = node["type"].as_str().unwrap_or("unknown");
+            let key = node["key"].as_str().unwrap_or_default();
+            let id = node["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| molly_knowledge::record_ids::node_id(&full_ns, &ver, ty, key));
+            if id == wanted_id {
+                found = Some((node, manifest_rev));
+                break;
+            }
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+
+    let (node, manifest_rev) = found
+        .ok_or_else(|| format!("Node '{wanted_id}' is not indexed in the knowledge store."))?;
+    let meta = &node["metadata"];
+    let rel_path = meta["file_path"]
+        .as_str()
+        .or_else(|| meta["url_or_path"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Indexed node '{wanted_id}' has no source file path."))?;
+
+    if is_secret_or_sensitive_path(rel_path) {
+        return Err(format!(
+            "Refused: '{rel_path}' is a secret or sensitive path."
+        ));
+    }
+
+    let content = meta["content"]
+        .as_str()
+        .ok_or_else(|| format!("Indexed node '{wanted_id}' has no frozen source content."))?;
+    if content.len() > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "Refused: indexed source exceeds the {MAX_SOURCE_BYTES}-byte limit."
+        ));
+    }
+
+    let recorded_sha = meta["content_sha256"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Indexed node '{wanted_id}' is missing content_sha256."))?;
+    let actual_sha = content_sha256(content);
+    if actual_sha != recorded_sha {
+        return Err("Refused: indexed node content_sha256 verification failed.".to_owned());
+    }
+    if let Some(exp_sha) = expected_sha256.map(str::trim).filter(|s| !s.is_empty())
+        && exp_sha != recorded_sha
+    {
+        return Err("Refused: stale or mismatched content_sha256.".to_owned());
+    }
+
+    let node_rev = meta["revision"].as_str().map(str::trim).unwrap_or_default();
+    if let Some(mrev) = manifest_rev.as_deref()
+        && !node_rev.is_empty()
+        && node_rev != mrev
+    {
+        return Err(
+            "Refused: indexed node revision is stale relative to the active manifest.".to_owned(),
+        );
+    }
+    if let Some(exp_rev) = expected_revision.map(str::trim).filter(|s| !s.is_empty())
+        && node_rev != exp_rev
+    {
+        return Err("Refused: indexed node revision does not match requested revision.".to_owned());
+    }
+
+    let redactor = Redactor::of_process();
+    let redacted_bytes = redactor.text(content.as_bytes());
+    if redacted_bytes != content.as_bytes() || contains_secret_assignment(content) {
+        return Err(
+            "Source excerpt withheld: secret redaction matched the indexed content.".to_owned(),
+        );
+    }
+
+    let lines: Vec<&str> = content.lines().collect();
     let total = lines.len();
     let start = line_start.unwrap_or(1).max(1);
     let end = line_end
@@ -479,20 +641,17 @@ pub fn node_source(
             let _ = writeln!(numbered, "{idx:>4} | {line}");
         }
     }
-    let redactor = Redactor::of_process();
-    let redacted = String::from_utf8_lossy(&redactor.text(numbered.as_bytes())).into_owned();
-    let rel = resolved
-        .strip_prefix(&root)
-        .unwrap_or(&resolved)
-        .display()
-        .to_string();
     Ok(json!({
         "ok": true,
-        "path": rel,
+        "source_kind": "frozen_indexed_node",
+        "node_id": wanted_id,
+        "path": rel_path,
+        "revision": node_rev,
+        "content_sha256": recorded_sha,
         "line_start": start,
         "line_end": end,
         "total_lines": total,
-        "snippet": redacted,
+        "snippet": numbered,
     }))
 }
 

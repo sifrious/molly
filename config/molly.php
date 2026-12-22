@@ -117,6 +117,26 @@ return [
         'prefix' => 'molly',
     ],
     /*
+     | Configured model providers allowed by the Ask Model UI endpoints for
+     | non-loopback OpenAI-compatible requests. Each key names an allowed
+     | environment variable and its configured base URL origin. Loopback
+     | endpoints never receive process environment credentials.
+     */
+    'ask' => [
+        'providers' => [
+            'OPENAI_API_KEY' => env('OPENAI_BASE_URL', 'https://api.openai.com'),
+            'XAI_API_KEY' => env('XAI_BASE_URL', 'https://api.x.ai'),
+            'OPENROUTER_API_KEY' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai'),
+            'GROQ_API_KEY' => env('GROQ_BASE_URL', 'https://api.groq.com'),
+            'TOGETHER_API_KEY' => env('TOGETHER_BASE_URL', 'https://api.together.xyz'),
+            'MISTRAL_API_KEY' => env('MISTRAL_BASE_URL', 'https://api.mistral.ai'),
+            'ANTHROPIC_API_KEY' => env('ANTHROPIC_BASE_URL', 'https://api.anthropic.com'),
+            'GEMINI_API_KEY' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com'),
+            'TYPESAFE_API_KEY' => env('TYPESAFE_BASE_URL'),
+            'MOLLY_OPENAI_API_KEY' => env('MOLLY_OPENAI_BASE_URL'),
+        ],
+    ],
+    /*
      | Where molly-core keeps its runs: the --state folder of `molly-core run`, or several separated
      | by commas. A path may start with ~ and contain *. The status bar and the status page read these
      | folders only.

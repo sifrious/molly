@@ -511,12 +511,11 @@ struct AskRunModelSection: View {
         if provider == "openai_compatible" {
             let trimmed = endpoint.trimmingCharacters(in: .whitespaces)
             let apiKey = ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""
-            let isLocalLoopback = Self.isLoopbackEndpoint(trimmed)
-            if trimmed.isEmpty || (!isLocalLoopback && apiKey.isEmpty) {
+            let configuredBase = ProcessInfo.processInfo.environment["OPENAI_BASE_URL"]
+            let decision = AskModelEndpointPolicy.evaluate(endpoint: trimmed, apiKey: apiKey, configuredBaseURL: configuredBase)
+            if !decision.allowed {
                 answerIsModelReply = false
-                answer = trimmed.isEmpty
-                    ? "No model was called. Enter an OpenAI-compatible endpoint URL. Loopback endpoints (127.0.0.1, localhost, [::1]) need no key; other endpoints also need OPENAI_API_KEY."
-                    : "No model was called, because \(trimmed) is not a loopback endpoint and OPENAI_API_KEY is empty. Set OPENAI_API_KEY, use local Ollama, or point the endpoint at a local server such as http://127.0.0.1:11434/v1/chat/completions."
+                answer = decision.reason ?? "No model was called."
                 return
             }
             guard let extURL = URL(string: trimmed) else {
@@ -527,7 +526,7 @@ struct AskRunModelSection: View {
             var extReq = URLRequest(url: extURL)
             extReq.httpMethod = "POST"
             extReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !apiKey.isEmpty { extReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+            if decision.sendBearerToken { extReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
             let extBody: [String: Any] = [
                 "model": modelName,
                 "messages": [

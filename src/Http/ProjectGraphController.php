@@ -128,17 +128,22 @@ class ProjectGraphController
             'package_name' => ['nullable', 'string', 'max:200'],
             'docs_dir' => ['nullable', 'string', 'max:4096'],
         ]);
-        $workspace = trim($data['workspace']);
+        $configuredRoot = (string) (config('molly.workspace') ?: base_path());
+        $requestedWorkspace = trim($data['workspace']);
         $labels = [
             'application' => 'Application Code',
             'framework-docs' => 'Framework Docs',
             'work' => 'Work / Runs',
         ];
         $label = $labels[$data['kind']];
-        $back = redirect()->route('molly.graph', ['workspace' => $workspace]);
+        $back = redirect()->route('molly.graph', ['workspace' => $requestedWorkspace]);
 
-        if (! is_dir($workspace)) {
-            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: workspace directory {$workspace} does not exist."]);
+        if (! is_dir($requestedWorkspace)) {
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: workspace directory {$requestedWorkspace} does not exist."]);
+        }
+        $workspace = $this->resolveWithinWorkspace($configuredRoot, $requestedWorkspace);
+        if ($workspace === null) {
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: workspace directory resolves outside the configured workspace."]);
         }
 
         $binary = $this->findCoreBinary();
@@ -159,7 +164,11 @@ class ProjectGraphController
                 $command = [...$command, '--package', $package];
             }
             if ($docs !== '') {
-                $command = [...$command, '--docs', $docs];
+                $resolvedDocs = $this->resolveWithinWorkspace($configuredRoot, $docs);
+                if ($resolvedDocs === null) {
+                    return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: docs_dir resolves outside the configured workspace."]);
+                }
+                $command = [...$command, '--docs', $resolvedDocs];
             }
         }
         if ($data['kind'] === 'work') {
@@ -247,14 +256,120 @@ class ProjectGraphController
         }
     }
 
-    /** @return array{path: string, lines: string}|null */
-    private function readNodeSource(string $workspace, array $node): ?array
+    private const MAX_SOURCE_BYTES = 262144;
+
+    private function resolveWithinWorkspace(string $configuredRoot, string $requested): ?string
     {
+        $realRoot = realpath($configuredRoot);
+        if ($realRoot === false || ! is_dir($realRoot)) {
+            return null;
+        }
+        $candidate = str_starts_with($requested, DIRECTORY_SEPARATOR)
+            ? $requested
+            : $realRoot.DIRECTORY_SEPARATOR.$requested;
+        $resolved = realpath($candidate);
+        if ($resolved === false || ! is_dir($resolved)) {
+            return null;
+        }
+        if ($resolved !== $realRoot && ! str_starts_with($resolved, $realRoot.DIRECTORY_SEPARATOR)) {
+            return null;
+        }
+
+        return $resolved;
+    }
+
+    public static function isSecretOrSensitivePath(string $relPath): bool
+    {
+        $normalized = str_replace('\\', '/', $relPath);
+        $lower = strtolower($normalized);
+        $parts = explode('/', $lower);
+        $fileName = end($parts) ?: $lower;
+
+        if ($fileName === '.env' || str_starts_with($fileName, '.env.')) {
+            return true;
+        }
+        if (in_array($fileName, ['id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'authorized_keys', '.npmrc', '.pypirc'], true)) {
+            return true;
+        }
+        foreach (['.pem', '.key', '.p12', '.pfx', '.jks', '.sqlite', '.db'] as $ext) {
+            if (str_ends_with($fileName, $ext)) {
+                return true;
+            }
+        }
+
+        return str_contains($fileName, 'secret') || str_contains($fileName, 'credential');
+    }
+
+    private function containsSecretMaterial(string $text): bool
+    {
+        if (preg_match('/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/', $text) === 1) {
+            return true;
+        }
+        if (preg_match('/\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/', $text) === 1) {
+            return true;
+        }
+        foreach (preg_split('/\r?\n/', $text) ?: [] as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || str_starts_with($trimmed, '#') || str_starts_with($trimmed, '//')) {
+                continue;
+            }
+            if (preg_match('/^([A-Z0-9_]+)\s*=\s*(.+)$/', $trimmed, $m) === 1) {
+                $key = $m[1];
+                $val = trim($m[2], " \t\"'");
+                if ($val !== '' && ! str_starts_with($val, '$') && ! str_contains(strtolower($val), 'example') && ! str_contains(strtolower($val), 'placeholder')) {
+                    if (
+                        str_ends_with($key, '_SECRET')
+                        || str_ends_with($key, '_TOKEN')
+                        || str_ends_with($key, '_PASSWORD')
+                        || str_ends_with($key, '_API_KEY')
+                        || $key === 'APP_KEY'
+                        || $key === 'DATABASE_URL'
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array{path: string, lines: string, source_kind: string, content_sha256?: string}|null */
+    public function readNodeSource(string $workspace, array $node): ?array
+    {
+        $meta = is_array($node['metadata'] ?? null) ? $node['metadata'] : [];
+
+        // Prefer verified frozen content stored on the indexed node itself.
+        if (
+            is_string($meta['content'] ?? null)
+            && is_string($meta['content_sha256'] ?? null)
+            && $meta['content_sha256'] !== ''
+            && is_string($meta['file_path'] ?? null)
+            && $meta['file_path'] !== ''
+        ) {
+            $rel = trim($meta['file_path']);
+            $raw = $meta['content'];
+            if (
+                self::isSecretOrSensitivePath($rel)
+                || strlen($raw) > self::MAX_SOURCE_BYTES
+                || hash('sha256', $raw) !== $meta['content_sha256']
+                || $this->containsSecretMaterial($raw)
+            ) {
+                return null;
+            }
+
+            return [
+                'path' => $rel,
+                'lines' => $this->formatNumberedSnippet($raw, 45),
+                'source_kind' => 'frozen_indexed_node',
+                'content_sha256' => $meta['content_sha256'],
+            ];
+        }
+
         $realRoot = realpath($workspace);
         if ($realRoot === false || ! is_dir($realRoot)) {
             return null;
         }
-        $meta = is_array($node['metadata'] ?? null) ? $node['metadata'] : [];
         $candidates = array_filter([
             is_string($meta['file_path'] ?? null) ? $meta['file_path'] : null,
             is_string($meta['path'] ?? null) ? $meta['path'] : null,
@@ -263,32 +378,58 @@ class ProjectGraphController
         ]);
         foreach ($candidates as $rel) {
             $rel = trim($rel);
-            if ($rel === '' || str_contains($rel, '..')) {
+            if ($rel === '' || str_contains($rel, '..') || self::isSecretOrSensitivePath($rel)) {
                 continue;
             }
             $full = str_starts_with($rel, DIRECTORY_SEPARATOR) ? $rel : $realRoot.DIRECTORY_SEPARATOR.ltrim($rel, '/');
+            if (is_link($full)) {
+                continue;
+            }
             $resolved = realpath($full);
             if ($resolved === false || ! is_file($resolved) || ! str_starts_with($resolved, $realRoot.DIRECTORY_SEPARATOR)) {
                 continue;
             }
-            $raw = file_get_contents($resolved);
-            if (! is_string($raw)) {
+            $relResolved = ltrim(substr($resolved, strlen($realRoot)), DIRECTORY_SEPARATOR);
+            if (self::isSecretOrSensitivePath($relResolved)) {
                 continue;
             }
-            $allLines = preg_split('/\r?\n/', $raw) ?: [];
-            $slice = array_slice($allLines, 0, 45);
-            $numbered = [];
-            foreach ($slice as $i => $line) {
-                $numbered[] = sprintf('%4d | %s', $i + 1, $line);
+            $size = filesize($resolved);
+            if ($size === false || $size > self::MAX_SOURCE_BYTES) {
+                continue;
+            }
+            $fh = @fopen($resolved, 'rb');
+            if ($fh === false) {
+                continue;
+            }
+            $raw = fread($fh, self::MAX_SOURCE_BYTES + 1);
+            fclose($fh);
+            if (! is_string($raw) || strlen($raw) > self::MAX_SOURCE_BYTES) {
+                continue;
+            }
+            if ($this->containsSecretMaterial($raw)) {
+                continue;
             }
 
             return [
-                'path' => ltrim(substr($resolved, strlen($realRoot)), DIRECTORY_SEPARATOR),
-                'lines' => implode("\n", $numbered),
+                'path' => $relResolved,
+                'lines' => $this->formatNumberedSnippet($raw, 45),
+                'source_kind' => 'live_preview',
             ];
         }
 
         return null;
+    }
+
+    private function formatNumberedSnippet(string $raw, int $maxLines): string
+    {
+        $allLines = preg_split('/\r?\n/', $raw) ?: [];
+        $slice = array_slice($allLines, 0, $maxLines);
+        $numbered = [];
+        foreach ($slice as $i => $line) {
+            $numbered[] = sprintf('%4d | %s', $i + 1, $line);
+        }
+
+        return implode("\n", $numbered);
     }
 
     /** @return array<string, array{nodes: int, edges: int}> */

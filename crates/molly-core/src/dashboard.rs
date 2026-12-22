@@ -469,14 +469,23 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
             Ok(v) => v,
             Err(a) => return a,
         };
-        let file_path = body["file_path"].as_str().unwrap_or_default();
+        let node_id = body["node_id"].as_str().unwrap_or_default();
+        let expected_revision = body["expected_revision"].as_str();
+        let expected_sha256 = body["expected_sha256"].as_str();
         let line_start = body["line_start"]
             .as_u64()
             .and_then(|n| usize::try_from(n).ok());
         let line_end = body["line_end"]
             .as_u64()
             .and_then(|n| usize::try_from(n).ok());
-        return match graph_api::node_source(&config.workspace, file_path, line_start, line_end) {
+        return match graph_api::node_source(
+            &config.knowledge,
+            node_id,
+            expected_revision,
+            expected_sha256,
+            line_start,
+            line_end,
+        ) {
             Ok(val) => ok_answer(JSON, val.to_string()),
             Err(e) => json_err("400 Bad Request", &e),
         };
@@ -487,16 +496,26 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
             Ok(v) => v,
             Err(a) => return a,
         };
-        let dir = body["workspace_dir"]
+        let dir = match graph_api::resolve_within_workspace(
+            &config.workspace,
+            body["workspace_dir"].as_str(),
+        ) {
+            Ok(p) => p,
+            Err(e) => return json_err("400 Bad Request", &e),
+        };
+        let docs_req = body["docs_dir"]
             .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| config.workspace.clone());
-        let docs_dir = body["docs_dir"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| dir.join("docs"));
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let docs_dir = match docs_req {
+            Some(req_docs) => {
+                match graph_api::resolve_within_workspace(&config.workspace, Some(req_docs)) {
+                    Ok(p) => p,
+                    Err(e) => return json_err("400 Bad Request", &e),
+                }
+            }
+            None => dir.join("docs"),
+        };
         let ws_id = body["workspace_id"].as_str().unwrap_or("molly");
         let pkg = body["package_name"].as_str().unwrap_or("");
         return match graph_api::index_framework_docs_from_ui(
@@ -516,11 +535,13 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
             Ok(v) => v,
             Err(a) => return a,
         };
-        let dir = body["workspace_dir"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| config.workspace.clone());
+        let dir = match graph_api::resolve_within_workspace(
+            &config.workspace,
+            body["workspace_dir"].as_str(),
+        ) {
+            Ok(p) => p,
+            Err(e) => return json_err("400 Bad Request", &e),
+        };
         let ws_id = body["workspace_id"].as_str().unwrap_or("molly");
         return match graph_api::index_work_graph_from_ui(&config.knowledge, sources, &dir, ws_id) {
             Ok(val) => ok_answer(JSON, val.to_string()),
@@ -533,11 +554,13 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
             Ok(v) => v,
             Err(a) => return a,
         };
-        let dir = body["workspace_dir"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| config.workspace.clone());
+        let dir = match graph_api::resolve_within_workspace(
+            &config.workspace,
+            body["workspace_dir"].as_str(),
+        ) {
+            Ok(p) => p,
+            Err(e) => return json_err("400 Bad Request", &e),
+        };
         let ws_id = body["workspace_id"].as_str().unwrap_or("");
         return match graph_api::index_workspace(&config.knowledge, &dir, ws_id) {
             Ok(val) => ok_answer(JSON, val.to_string()),

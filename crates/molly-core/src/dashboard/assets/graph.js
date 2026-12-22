@@ -120,16 +120,26 @@ window.inspectNode = function(id) {
     '</div><div class="mt-12"><strong style="font-size:12px">Incoming (' + inEdges.length + ')</strong>' +
       (inEdges.slice(0,8).map(e => '<div style="font-size:12px;margin-top:3px"><a href="javascript:inspectNode(\'' + esc(e.from) + '\')">' + esc(labelOf(e.from)) + '</a> <span class="badge neutral">' + esc(e.relation) + '</span></div>').join('') || '<div class="muted" style="font-size:12px">None</div>') +
     '</div><details class="mt-12"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Metadata JSON</summary><pre class="code mt-12">' + esc(JSON.stringify(meta, null, 2)) + '</pre></details>';
-  if (filePath) {
+  if (filePath && meta.content_sha256) {
     const box = document.getElementById('node-source-box');
-    box.innerHTML = '<div class="muted" style="font-size:12px;margin-top:8px">Loading source code…</div>';
+    box.innerHTML = '<div class="muted" style="font-size:12px;margin-top:8px">Loading frozen indexed source…</div>';
     fetch('/api/graph/node-source', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file_path: filePath, line_start: lineStart, line_end: lineEnd })
+      body: JSON.stringify({
+        node_id: n.id,
+        expected_revision: meta.revision || null,
+        expected_sha256: meta.content_sha256 || null,
+        line_start: lineStart,
+        line_end: lineEnd
+      })
     }).then(r => r.json()).then(d => {
       if (d.ok && d.snippet) {
-        box.innerHTML = '<div class="mt-12"><strong style="font-size:12px">Source Code (' + esc(d.path) + ':' + d.line_start + '-' + d.line_end + ')</strong><pre class="code mt-12" style="max-height:240px">' + esc(d.snippet) + '</pre></div>';
+        const shaShort = d.content_sha256 ? String(d.content_sha256).slice(0, 12) : '';
+        const metaBadge = '<span class="badge ok" style="margin-left:6px">Frozen indexed source</span>' + (shaShort ? ' <code style="font-size:11px">sha256:' + esc(shaShort) + '</code>' : '');
+        box.innerHTML = '<div class="mt-12"><strong style="font-size:12px">Source Code (' + esc(d.path) + ':' + d.line_start + '-' + d.line_end + ')</strong>' + metaBadge + '<pre class="code mt-12" style="max-height:240px">' + esc(d.snippet) + '</pre></div>';
+      } else if (d.error) {
+        box.innerHTML = '<div class="notice mt-12" style="font-size:12px">' + esc(d.error) + '</div>';
       } else {
         box.innerHTML = '';
       }
