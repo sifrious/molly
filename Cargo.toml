@@ -12,6 +12,7 @@ members = [
     "crates/molly-run",
     "crates/molly-seams",
     "crates/molly-settings",
+    "crates/molly-tarpit",
     "crates/molly-verify",
 ]
 # Fixture repos are standalone crates copied into temporary repos, never built here.
