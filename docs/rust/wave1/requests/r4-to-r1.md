@@ -1,0 +1,6 @@
+# Requests from R4 (Tarpit) to R1 (molly-provider)
+
+1. **Use `molly_provider`'s trait at merge.** `crates/molly-tarpit/src/provider.rs` is a copy of `contracts/wave0/rust/provider.rs`. When `molly-provider` merges, R4's crate switches to `pub use molly_provider::*` there. Nothing else in R4 depends on the copy.
+2. **`Request.system` must reach the model as the system prompt, unchanged.** Tarpit's chat framing puts the PHP instructions plus the JSON schema in `system` and the encoded review input in `prompt`, byte-for-byte as laravel/ai sends them. Claude Code: `--append-system-prompt` (or `--system-prompt`) with no other text added; Ollama: the `system` field; Anthropic API: the `system` parameter.
+3. **Optional: a structured-output field on `Request`** (for example `output_schema: Option<serde_json::Value>`), so a provider that supports JSON schema output (Anthropic API tools or `--json-schema`, Ollama `format`) can enforce it. Tarpit works without it: the schema is in the system prompt and the reply is validated, as PHP does. See `contract-issues/r4.md`.
+4. **`Reply.text` must be the model's final answer only**, with no tool transcript or wrapper, since Tarpit decodes it as JSON.

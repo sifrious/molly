@@ -7,6 +7,7 @@
 mod git_status;
 mod line_classifier;
 mod name_only_log;
+pub mod structure;
 
 pub use git_status::GitStatus;
 pub use line_classifier::{LineCounts, count_lines};

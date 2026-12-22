@@ -1,0 +1,22 @@
+[package]
+name = "molly-tarpit"
+description = "Tarpit: a model review of the files a change touches against checks A to G, as a baseline before generation and a delta after it. A review, never a pass."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+molly-complexity.workspace = true
+molly-phpjson = { path = "../molly-phpjson" }
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true

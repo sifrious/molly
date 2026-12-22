@@ -535,6 +535,7 @@ dependencies = [
 name = "molly-complexity"
 version = "0.1.0"
 dependencies = [
+ "molly-phpjson",
  "serde_json",
  "sha2",
 ]
@@ -651,6 +652,18 @@ name = "molly-settings"
 version = "0.1.0"
 dependencies = [
  "molly-phpjson",
+]
+
+[[package]]
+name = "molly-tarpit"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-complexity",
+ "molly-phpjson",
+ "regex",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
