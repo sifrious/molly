@@ -135,6 +135,14 @@ fn write(directory: &Path, files: &[(&str, &str)]) {
 /// What a PASS confirmed: its files and its tests.
 fn confirmed(verdict: &Verdict) -> (Vec<&str>, Vec<&str>) {
     assert_eq!(says(verdict), (Outcome::Pass, String::new()));
+    assert!(
+        verdict
+            .uncertainty
+            .iter()
+            .any(|line| line.starts_with("pass_means:")),
+        "{:?}",
+        verdict.uncertainty
+    );
     let detail = &verdict.checks.last().expect("a check")["detail"];
     let texts = |name: &str| {
         let list = detail[name].as_array().expect("a list");

@@ -32,6 +32,7 @@ mod command;
 mod commands;
 mod contain;
 mod finding;
+mod forgery;
 mod git;
 mod hints;
 mod listed;
@@ -129,6 +130,9 @@ impl Verdict {
     }
 }
 
+/// The `uncertainty` line of every PASS: what a PASS says and what it does not.
+pub const PASS_MEANS: &str = "pass_means: the test programs reported success for the required tests on this candidate. The candidate ran inside them, so a PASS does not show the code is correct; read the diff (docs/rust/verifier-isolation.md, What it does not stop).";
+
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -175,6 +179,9 @@ impl Run {
     }
 
     fn finish(mut self, outcome: Outcome, name: &str, blockers: Vec<String>) -> Verdict {
+        if outcome == Outcome::Pass {
+            self.uncertainty.push(PASS_MEANS.to_owned());
+        }
         if outcome != Outcome::Pass {
             self.checks
                 .push(json!({"check": name, "result": outcome.as_str(), "detail": blockers}));
