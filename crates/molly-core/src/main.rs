@@ -29,6 +29,7 @@ const USAGE: &str = "Usage:
   molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
                  [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
                                                    Write one of the three graphs into the SQLite knowledge store.
+  molly-core knowledge export [--workspace <dir>]  Read-only: print the PHP code graph as sorted text, one link per line.
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
                                                    Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
   molly-core ask --request <ask.json> [--store <path>] [--json]
@@ -77,6 +78,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
         ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
+        ["knowledge", "export", rest @ ..] => knowledge_export(rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
@@ -481,6 +483,18 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
         .map_err(|error| Failure::Read(format!("serve: {error}")))?;
 
     Ok((String::new(), 0))
+}
+
+/// `molly-core knowledge export`: reads the workspace and prints its links as sorted text, so the
+/// result can be compared with another tool's export. It does not open the knowledge store.
+fn knowledge_export(args: &[&str]) -> Result<(String, u8), Failure> {
+    let workspace = flags(args, &["--workspace"])?
+        .first()
+        .map_or(".", |(_, path)| *path);
+    let lines = molly_knowledge::shared_graph::shared_graph_of_directory(workspace.as_ref())
+        .map_err(|error| Failure::Read(error.to_string()))?;
+
+    Ok((lines.join("\n"), 0))
 }
 
 /// `molly-core knowledge index <application|framework-docs|work>`: writes one of the three
