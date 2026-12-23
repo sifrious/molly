@@ -38,6 +38,10 @@ final class MollyProjectQueryCommand extends Command
                 warning('This graph is stale ('.implode(', ', $result['freshness']['reasons']).'). Run '.$result['freshness']['fix'].' to rebuild it.');
             }
 
+            if ($result['workspace_records']['note'] !== null) {
+                note($result['workspace_records']['note']);
+            }
+
             if ($result['nodes'] === []) {
                 note('No project knowledge matched "'.$result['concept'].'".');
 
