@@ -1012,14 +1012,20 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
             && tokens[i + 1].kind == TokKind::Ident
         {
             let decl_kind = tok.text.as_str();
-            let short_name = tokens[i + 1].text.clone();
-            let fqn = if current_ns.is_empty() {
+            // `return new class extends Migration` has no name, so its place in the file names it.
+            let anonymous = matches!(tokens[i + 1].text.as_str(), "extends" | "implements");
+            let short_name = if anonymous {
+                format!("anonymous@{file_path}:{}", tok.start_line)
+            } else {
+                tokens[i + 1].text.clone()
+            };
+            let fqn = if current_ns.is_empty() || anonymous {
                 short_name.clone()
             } else {
                 format!("{current_ns}\\{short_name}")
             };
 
-            let mut j = i + 2;
+            let mut j = if anonymous { i + 1 } else { i + 2 };
             let mut extends: Option<String> = None;
             let mut implements: Vec<String> = Vec::new();
             while j < tokens.len() && tokens[j].text != "{" {
@@ -2418,7 +2424,11 @@ fn extract_php_body_expressions(
             let method = &tokens[i + 2].text;
             let target_cls = match receiver.as_str() {
                 "self" | "static" => class_fqn.map(str::to_string),
-                "parent" => None,
+                "parent" => out
+                    .refs
+                    .iter()
+                    .find(|r| r.relation == "extends" && Some(r.from_key.as_str()) == class_fqn)
+                    .map(|r| r.target_key.clone()),
                 _ => Some(resolve_php_name(receiver, current_ns, imports)),
             };
             if let Some(cls) = target_cls {
@@ -2480,8 +2490,43 @@ fn extract_php_body_expressions(
                     file_path: file_path.to_string(),
                     span: tok_span,
                 });
+            } else if class_fqn.is_none() {
+                // A Pest closure runs inside a test case that its own file does not name.
+                record_php_receiver_call(
+                    file_path,
+                    tokens,
+                    i + 1,
+                    body_start,
+                    owner_key,
+                    is_test,
+                    scope,
+                    &types,
+                    out,
+                );
             }
             i += 3;
+            continue;
+        }
+
+        // $callable(...)
+        if tok.kind == TokKind::Var
+            && i + 1 < body_end
+            && tokens[i + 1].text == "("
+            && !(i > body_start && tokens[i - 1].text == "::")
+        {
+            out.refs.push(ExtractedRef {
+                from_key: owner_key.to_string(),
+                relation: "unresolved_call".to_string(),
+                target_key: format!(
+                    "unresolved:variable_function:{file_path}:L{}:{}",
+                    tok.start_line, tok.text
+                ),
+                resolution: ResolutionKind::Unresolved,
+                reason: Some("variable_function".to_string()),
+                file_path: file_path.to_string(),
+                span: tok_span,
+            });
+            i += 1;
             continue;
         }
 

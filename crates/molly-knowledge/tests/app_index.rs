@@ -1127,6 +1127,8 @@ class Guess
         }
     }
 
+    public function callable(callable $next): void { $next(); }
+
     public function chained(): void { $this->cancel->handle()->first()->second(); }
 }
 "#,
@@ -1150,6 +1152,7 @@ class Guess
         ("reassigned", "handle", "untyped_receiver"),
         ("iterated", "handle", "untyped_receiver"),
         ("chained", "first", "call_result_receiver"),
+        ("callable", "$next", "variable_function"),
     ] {
         assert!(
             unresolved.contains(&expected),
@@ -1158,7 +1161,7 @@ class Guess
     }
     assert_eq!(
         unresolved.len(),
-        6,
+        7,
         "one record per unread call: {unresolved:#?}"
     );
 
@@ -1221,6 +1224,8 @@ class BaseRefund
     protected function begin(): void {}
 
     protected function assertRefundable(): void {}
+
+    protected function finish(): void {}
 }
 
 class Refund extends BaseRefund
@@ -1232,6 +1237,7 @@ class Refund extends BaseRefund
         $this->begin();
         $this->audit();
         $this->assertRefundable();
+        parent::finish();
         $this->missing();
     }
 }
@@ -1253,6 +1259,10 @@ class Refund extends BaseRefund
             from,
             r"App\Actions\BaseRefund::assertRefundable"
         ),
+        "{edges:#?}"
+    );
+    assert!(
+        has_call(&edges, "calls", from, r"App\Actions\BaseRefund::finish"),
         "{edges:#?}"
     );
     assert!(
@@ -1297,6 +1307,49 @@ class Prompt
             r"App\Actions\Prompt::handle",
             r"App\Actions\CancelOrder::handle"
         ),
+        "{edges:#?}"
+    );
+}
+
+#[test]
+fn unnamed_classes_and_pest_closures_keep_their_calls() {
+    let edges = call_edges(
+        "anonymous",
+        "database/migrations/create_orders.php",
+        r#"<?php
+
+use App\Actions\CancelOrder;
+use Illuminate\Database\Migrations\Migration;
+
+return new class extends Migration
+{
+    public function up(CancelOrder $cancel): void
+    {
+        $cancel->handle();
+    }
+};
+"#,
+    );
+    assert!(
+        has_call(
+            &edges,
+            "calls",
+            "anonymous@database/migrations/create_orders.php:6::up",
+            r"App\Actions\CancelOrder::handle"
+        ),
+        "{edges:#?}"
+    );
+
+    let edges = call_edges(
+        "pest-this",
+        "tests/Feature/OrderTest.php",
+        "<?php\nit('orders', function () {\n    $this->post('/orders')->assertOk();\n});\n",
+    );
+    assert!(
+        edges
+            .iter()
+            .any(|(relation, _, to, ..)| relation == "unresolved_call"
+                && to == "unresolved:untyped_receiver:tests/Feature/OrderTest.php:L3:post"),
         "{edges:#?}"
     );
 }
