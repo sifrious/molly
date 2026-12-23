@@ -116,6 +116,9 @@ fn add_link(
         }
         return;
     }
+    if is_stray_route(from) || is_stray_route(to) {
+        return;
+    }
     let mut print = |relation: &str, from: &str, to: &str| {
         lines.insert(format!("{relation} | {from} | {to}"));
     };
@@ -161,6 +164,11 @@ fn add_link(
     }
 }
 
+/// True for a route outside a `routes/` folder. Its group is unknown, so its address is too.
+fn is_stray_route(node: &Value) -> bool {
+    text(node, "type") == "route" && node["metadata"]["address"].is_null()
+}
+
 /// True for a route whose address is computed, such as `Route::get(config('login'), ...)`.
 fn is_unnamed_route(node: &Value) -> bool {
     text(node, "type") == "route" && text(&node["metadata"], "uri").starts_with("<dynamic@")
@@ -194,14 +202,11 @@ fn shared_name(node: &Value) -> String {
                 format!("external:{key}")
             }
         }
-        "route" => match metadata["address"].as_str() {
-            Some(address) => format!("route:{} {address}", text(metadata, "http_verb")),
-            None => format!(
-                "route:{} {}",
-                text(metadata, "http_verb"),
-                text(metadata, "uri")
-            ),
-        },
+        "route" => format!(
+            "route:{} {}",
+            text(metadata, "http_verb"),
+            text(metadata, "address")
+        ),
         "method" | "function" => format!("{kind}:{key}"),
         _ => {
             if let Some(declaration) = metadata["declaration_kind"].as_str() {

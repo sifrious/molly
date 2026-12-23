@@ -1778,26 +1778,19 @@ fn extract_laravel_route(
         span,
     });
 
-    // Look for [Controller::class, 'method'] or Controller::class
-    let mut resolved_target: Option<String> = None;
-    let mut k = start_idx + 4;
-    while k + 2 < close_idx {
-        if tokens[k].kind == TokKind::Ident
-            && tokens[k + 1].text == "::"
-            && tokens[k + 2].text == "class"
-        {
-            let ctrl_fqn = resolve_php_name(&tokens[k].text, current_ns, imports);
-            if k + 4 < close_idx && tokens[k + 3].text == "," && tokens[k + 4].kind == TokKind::Str
-            {
-                let method = unquote_str(&tokens[k + 4].text);
-                resolved_target = Some(format!("{ctrl_fqn}::{method}"));
-            } else {
-                resolved_target = Some(format!("{ctrl_fqn}::__invoke"));
-            }
-            break;
-        }
-        k += 1;
-    }
+    // The handler is [Controller::class, 'method'] or Controller::class.
+    let scope = PhpScope {
+        class_fqn: None,
+        current_ns,
+        imports,
+    };
+    let resolved_target = laravel::route_handler(
+        tokens,
+        start_idx + 3,
+        usize::from(verb == "match") + 1,
+        &laravel::RouteGroup::default(),
+        scope,
+    );
 
     if let Some(target) = resolved_target {
         out.refs.push(ExtractedRef {
@@ -2254,7 +2247,12 @@ fn php_receiver_start(tokens: &[Token], end: usize, floor: usize) -> usize {
         let mut start = idx - 1;
         if matches!(last.text.as_str(), ")" | "]") {
             start = find_opening_delim(tokens, idx - 1, floor);
-            let has_callee = start > floor && {
+            // `(string) (new Report)->name()`: the parentheses before are a cast, not a call.
+            let after_cast = start >= floor + 3
+                && tokens[start - 1].text == ")"
+                && tokens[start - 3].text == "("
+                && is_cast(&tokens[start - 2].text);
+            let has_callee = start > floor && !after_cast && {
                 let before = &tokens[start - 1];
                 before.kind == TokKind::Var
                     || matches!(before.text.as_str(), ")" | "]")
@@ -2301,6 +2299,13 @@ fn php_receiver_start(tokens: &[Token], end: usize, floor: usize) -> usize {
         return start;
     }
     floor
+}
+
+fn is_cast(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "array" | "bool" | "boolean" | "float" | "double" | "int" | "integer" | "object" | "string"
+    )
 }
 
 fn is_binding_method(name: &str) -> bool {
@@ -2758,7 +2763,9 @@ fn extract_php_body_expressions(
             && tokens[i + 1].text == "::"
             && tokens[i + 2].text == "class"
         {
-            let target = resolve_php_name(&tok.text, current_ns, imports);
+            let start = laravel::name_start(tokens, i + 1, body_start);
+            let (name, _) = parse_qualified_name(tokens, start);
+            let target = resolve_php_name(&name, current_ns, imports);
             out.refs.push(ExtractedRef {
                 from_key: owner_key.to_string(),
                 relation: "tests".to_string(),
@@ -3181,10 +3188,18 @@ pub fn index_application(
                 ResolutionKind::Unresolved,
                 Some("target_not_in_indexed_scope"),
             );
+            // These reasons say what the code does with the class, wherever it is declared.
+            let kept = r.reason.filter(|reason| {
+                reason.starts_with("bound_to:")
+                    || matches!(
+                        reason.as_str(),
+                        "binding_concrete" | "class_reference_in_test"
+                    )
+            });
             (
                 target_node_id,
                 ResolutionKind::Unresolved,
-                Some("target_not_in_indexed_scope".to_string()),
+                Some(kept.unwrap_or_else(|| "target_not_in_indexed_scope".to_string())),
             )
         };
 
@@ -3203,6 +3218,16 @@ pub fn index_application(
             {
                 known.push(',');
                 known.push_str(class);
+            }
+            // A test that names a class and also constructs it is recorded as constructing it.
+            if r.relation == "tests"
+                && matches!(
+                    final_reason.as_deref(),
+                    None | Some("target_not_in_indexed_scope")
+                )
+                && let Some(metadata) = existing["metadata"].as_object_mut()
+            {
+                metadata.remove("reason");
             }
             continue;
         }

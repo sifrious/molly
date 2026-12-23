@@ -142,7 +142,7 @@ struct Route {
 }
 
 #[derive(Clone, Default)]
-struct RouteGroup {
+pub(super) struct RouteGroup {
     prefix: String,
     name: String,
     middleware: Vec<String>,
@@ -396,7 +396,14 @@ pub(super) fn add_links(
 pub(super) fn scope_of<'a>(extraction: &'a FileExtraction, class: Option<&'a str>) -> PhpScope<'a> {
     PhpScope {
         class_fqn: class,
-        current_ns: &extraction.namespace,
+        // One file can hold several namespaces; the class name says which one applies.
+        current_ns: class
+            .filter(|class| !class.starts_with("anonymous@"))
+            .map_or(extraction.namespace.as_str(), |class| {
+                class
+                    .rsplit_once('\\')
+                    .map_or("", |(namespace, _)| namespace)
+            }),
         imports: &extraction.imports,
     }
 }
@@ -919,11 +926,13 @@ fn collect_routes(
 ) -> Vec<Route> {
     let mut routes = Vec::new();
     for (index, (file, extraction)) in files.iter().zip(extracted).enumerate() {
-        if !file.path.starts_with("routes/") {
+        let routes_file =
+            |name: &str| file.path == name || file.path.ends_with(&format!("/{name}"));
+        if !file.path.starts_with("routes/") && !file.path.contains("/routes/") {
             continue;
         }
         let group = RouteGroup {
-            prefix: if file.path == "routes/api.php" {
+            prefix: if routes_file("routes/api.php") {
                 "api".to_string()
             } else {
                 String::new()
@@ -1093,7 +1102,7 @@ fn middleware_names(
     names
 }
 
-fn route_handler(
+pub(super) fn route_handler(
     tokens: &[Token],
     open: usize,
     position: usize,
