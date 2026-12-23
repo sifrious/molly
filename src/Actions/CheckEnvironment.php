@@ -12,6 +12,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
 use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
+use Sifrious\Molly\ModelFit\TrustedModelCatalogue;
 use Sifrious\Molly\Native\RustCore;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
@@ -276,7 +277,7 @@ class CheckEnvironment
                         $installed ? 'model_ready' : 'model_missing',
                         $installed
                             ? 'Configured model '.$model.' is installed in Ollama.'
-                            : 'Ollama is reachable, but model '.$model.' is not installed. This is different from connection refused. Run: ollama pull '.$model,
+                            : $this->missingModelMessage($model),
                     );
                 }
             }
@@ -292,6 +293,32 @@ class CheckEnvironment
         if ($installed) {
             $this->checkMemory($model, $add);
         }
+    }
+
+    /**
+     * Point at the installer for an approved model. Molly's installer refuses any other
+     * name, so the message never suggests a raw `ollama pull`.
+     */
+    private function missingModelMessage(string $model): string
+    {
+        $prefix = 'Ollama is reachable, but model '.$model.' is not installed. This is different from connection refused. ';
+
+        try {
+            $catalogue = TrustedModelCatalogue::bundled();
+        } catch (Throwable) {
+            return $prefix.'Molly could not read its approved model catalogue, so it cannot name an install command. Run `php artisan molly:preflight` to see why.';
+        }
+
+        if ($catalogue->approvedEntry($model) !== null) {
+            return $prefix.'Run: php artisan molly:install-model '.$model;
+        }
+
+        $approved = array_map(
+            fn (array $entry): string => $entry['identity']['model_id'],
+            $catalogue->approvedEntries(),
+        );
+
+        return $prefix.'Model '.$model.' is outside the approved catalogue, so Molly cannot install it. Choose an approved model: '.implode(', ', $approved).'. Set MOLLY_LOCAL_MODEL to one of them, then run `php artisan molly:install-model <model>`.';
     }
 
     /**
