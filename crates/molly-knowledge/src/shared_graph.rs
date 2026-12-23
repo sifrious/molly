@@ -108,6 +108,14 @@ fn add_link(
     let metadata = &edge["metadata"];
     let reason = text(metadata, "reason");
     let owner = shared_name(from);
+    if [from, to].iter().any(|node| is_unnamed_route(node)) {
+        if relation == "declares" {
+            let line = first_line(text(metadata, "span"));
+            let path = text(metadata, "file_path");
+            lines.insert(format!("unresolved | {owner} | {path}:{line}"));
+        }
+        return;
+    }
     let mut print = |relation: &str, from: &str, to: &str| {
         lines.insert(format!("{relation} | {from} | {to}"));
     };
@@ -121,7 +129,8 @@ fn add_link(
             print("unresolved", &owner, &format!("{path}:{line}"));
         }
         "binds" => {
-            if let Some(concrete) = reason.strip_prefix("bound_to:") {
+            let classes = reason.strip_prefix("bound_to:").unwrap_or_default();
+            for concrete in classes.split(',').filter(|class| !class.is_empty()) {
                 print("binds", &shared_name(to), &named_class(concrete, nodes));
             }
         }
@@ -150,6 +159,11 @@ fn add_link(
         }
         _ => print(relation, &owner, &shared_name(to)),
     }
+}
+
+/// True for a route whose address is computed, such as `Route::get(config('login'), ...)`.
+fn is_unnamed_route(node: &Value) -> bool {
+    text(node, "type") == "route" && text(&node["metadata"], "uri").starts_with("<dynamic@")
 }
 
 fn text<'a>(value: &'a Value, field: &str) -> &'a str {

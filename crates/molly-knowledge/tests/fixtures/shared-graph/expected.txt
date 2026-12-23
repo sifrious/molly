@@ -1,5 +1,6 @@
 authorizes | method:App\Http\Requests\StoreOrderRequest::authorize | method:App\Policies\OrderPolicy::create
 authorizes | view:livewire.order-page | method:App\Policies\OrderPolicy::create
+binds | interface:App\Contracts\Gateway | class:App\Services\FakeGateway
 binds | interface:App\Contracts\Gateway | class:App\Services\StripeGateway
 calls | method:App\Actions\CancelOrder::handle | external:App\Models\Order::update
 calls | method:App\Actions\PlaceOrder::handle | external:App\Models\Order::create
@@ -13,9 +14,20 @@ calls | method:App\Http\Controllers\OrderController::store | method:App\Actions\
 calls | method:App\Http\Middleware\EnsureMember::handle | external:Illuminate\Http\Request::user
 calls | method:App\Http\Requests\StoreOrderRequest::authorize | external:App\Http\Requests\StoreOrderRequest::user
 calls | method:App\Livewire\OrderPage::cancel | method:App\Actions\CancelOrder::handle
+calls | method:App\Models\Order::close | external:App\Models\Order::where
 calls | method:App\Models\Order::user | external:App\Models\Order::belongsTo
 calls | method:App\Models\User::orders | external:App\Models\User::hasMany
 calls | method:App\Providers\AppServiceProvider::boot | external:Illuminate\Support\Facades\Gate::policy
+calls | method:App\Services\OrderReport::copy | method:App\Services\OrderReport::rows
+calls | method:App\Services\OrderReport::copy | method:App\Services\OrderReport::with
+calls | method:App\Services\OrderReport::label | method:App\Services\OrderReport::list
+calls | method:App\Services\OrderReport::list | external:Closure::__invoke
+calls | method:App\Services\OrderReport::list | method:App\Models\Order::label
+calls | method:App\Services\OrderReport::register | external:Illuminate\Contracts\Foundation\Application::as
+calls | method:App\Services\OrderReport::register | external:Illuminate\Contracts\Foundation\Application::bind
+calls | method:App\Services\OrderReport::register | external:Illuminate\Support\Str::of
+calls | method:App\Services\OrderReport::register | external:Throwable::getMessage
+calls | method:App\Services\OrderReport::register | method:App\Models\Order::label
 calls | method:Database\Seeders\MemberSeeder::run | external:App\Models\User::factory
 calls | method:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7::up | external:Illuminate\Database\Schema\Blueprint::foreignId
 calls | method:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7::up | external:Illuminate\Database\Schema\Blueprint::id
@@ -29,6 +41,7 @@ calls | test:tests/Feature/PlaceOrderTest.php::places an order | external:Illumi
 can_fail_with | method:App\Http\Middleware\EnsureMember::handle | http:403
 casts_to | column:orders.status | enum:App\Enums\OrderStatus
 constructs | method:App\Actions\PlaceOrder::handle | class:App\Events\OrderPlaced
+constructs | method:App\Services\OrderReport::register | class:App\Services\StripeGateway
 declares | class:App\Actions\CancelOrder | method:App\Actions\CancelOrder::handle
 declares | class:App\Actions\Notifier | method:App\Actions\Notifier::tell
 declares | class:App\Actions\PlaceOrder | method:App\Actions\PlaceOrder::__construct
@@ -46,11 +59,22 @@ declares | class:App\Jobs\SendReceipt | method:App\Jobs\SendReceipt::handle
 declares | class:App\Listeners\ReserveStock | method:App\Listeners\ReserveStock::handle
 declares | class:App\Livewire\OrderPage | method:App\Livewire\OrderPage::cancel
 declares | class:App\Livewire\OrderPage | method:App\Livewire\OrderPage::render
+declares | class:App\Models\Order | method:App\Models\Order::close
+declares | class:App\Models\Order | method:App\Models\Order::label
 declares | class:App\Models\Order | method:App\Models\Order::user
 declares | class:App\Models\User | method:App\Models\User::orders
 declares | class:App\Policies\OrderPolicy | method:App\Policies\OrderPolicy::create
 declares | class:App\Providers\AppServiceProvider | method:App\Providers\AppServiceProvider::boot
 declares | class:App\Providers\AppServiceProvider | method:App\Providers\AppServiceProvider::register
+declares | class:App\Services\FakeGateway | method:App\Services\FakeGateway::charge
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::__construct
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::copy
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::label
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::list
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::register
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::rows
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::swap
+declares | class:App\Services\OrderReport | method:App\Services\OrderReport::with
 declares | class:App\Services\StripeGateway | method:App\Services\StripeGateway::charge
 declares | class:Database\Seeders\MemberSeeder | method:Database\Seeders\MemberSeeder::run
 declares | class:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7 | method:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7::up
@@ -62,6 +86,8 @@ declares | file:app/Actions/PlaceOrder.php | class:App\Actions\PlaceOrder
 declares | file:app/Console/Commands/ExpireOrders.php | class:App\Console\Commands\ExpireOrders
 declares | file:app/Console/Commands/ExpireOrders.php | command:orders:expire
 declares | file:app/Contracts/Gateway.php | interface:App\Contracts\Gateway
+declares | file:app/Contracts/HasLabel.php | interface:App\Contracts\HasLabel
+declares | file:app/Contracts/Labelled.php | interface:App\Contracts\Labelled
 declares | file:app/Enums/OrderStatus.php | enum:App\Enums\OrderStatus
 declares | file:app/Events/OrderPlaced.php | class:App\Events\OrderPlaced
 declares | file:app/Http/Controllers/OrderController.php | class:App\Http\Controllers\OrderController
@@ -74,7 +100,11 @@ declares | file:app/Models/Order.php | class:App\Models\Order
 declares | file:app/Models/User.php | class:App\Models\User
 declares | file:app/Policies/OrderPolicy.php | class:App\Policies\OrderPolicy
 declares | file:app/Providers/AppServiceProvider.php | class:App\Providers\AppServiceProvider
+declares | file:app/Services/FakeGateway.php | class:App\Services\FakeGateway
+declares | file:app/Services/OrderReport.php | class:App\Services\OrderReport
 declares | file:app/Services/StripeGateway.php | class:App\Services\StripeGateway
+declares | file:app/Support/helpers.php | function:App\Support\money
+declares | file:app/Support/helpers.php | function:App\Support\shorten
 declares | file:config/orders.php | config_key:orders.audit
 declares | file:database/migrations/2026_01_01_000000_create_orders_table.php | class:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7
 declares | file:database/migrations/2026_01_01_000000_create_orders_table.php | table:orders
@@ -85,6 +115,7 @@ declares | file:routes/web.php | route:GET /orders/{order}
 declares | file:routes/web.php | route:POST /orders
 declares | file:tests/Feature/PlaceOrderTest.php | test:tests/Feature/PlaceOrderTest.php::places an order
 declares | interface:App\Contracts\Gateway | method:App\Contracts\Gateway::charge
+declares | interface:App\Contracts\HasLabel | method:App\Contracts\HasLabel::label
 dispatches | method:App\Actions\PlaceOrder::handle | class:App\Jobs\SendReceipt
 emits | method:App\Actions\PlaceOrder::handle | class:App\Events\OrderPlaced
 extends | class:App\Console\Commands\ExpireOrders | external:Illuminate\Console\Command
@@ -95,6 +126,9 @@ extends | class:App\Models\User | external:Illuminate\Foundation\Auth\User
 extends | class:App\Providers\AppServiceProvider | external:Illuminate\Support\ServiceProvider
 extends | class:Database\Seeders\MemberSeeder | external:Illuminate\Database\Seeder
 extends | class:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7 | external:Illuminate\Database\Migrations\Migration
+extends | interface:App\Contracts\Labelled | external:Countable
+extends | interface:App\Contracts\Labelled | external:Stringable
+extends | interface:App\Contracts\Labelled | interface:App\Contracts\HasLabel
 guards | class:App\Policies\OrderPolicy | class:App\Models\Order
 handled_by | route:GET /orders/{order} | class:App\Livewire\OrderPage
 handled_by | route:POST /orders | method:App\Http\Controllers\OrderController::store
@@ -104,6 +138,8 @@ has_column | table:orders | column:orders.total
 has_column | table:orders | column:orders.user_id
 has_control | view:livewire.order-page | control:livewire.order-page#cancel-order
 implements | class:App\Jobs\SendReceipt | external:Illuminate\Contracts\Queue\ShouldQueue
+implements | class:App\Services\FakeGateway | interface:App\Contracts\Gateway
+implements | class:App\Services\OrderReport | interface:App\Contracts\Labelled
 implements | class:App\Services\StripeGateway | interface:App\Contracts\Gateway
 imports | file:app/Actions/CancelOrder.php | class:App\Models\Order
 imports | file:app/Actions/Notifier.php | class:App\Models\Order
@@ -115,6 +151,8 @@ imports | file:app/Actions/PlaceOrder.php | interface:App\Contracts\Gateway
 imports | file:app/Console/Commands/ExpireOrders.php | class:App\Actions\CancelOrder
 imports | file:app/Console/Commands/ExpireOrders.php | class:App\Models\Order
 imports | file:app/Console/Commands/ExpireOrders.php | external:Illuminate\Console\Command
+imports | file:app/Contracts/Labelled.php | external:Countable
+imports | file:app/Contracts/Labelled.php | external:Stringable
 imports | file:app/Events/OrderPlaced.php | class:App\Models\Order
 imports | file:app/Http/Controllers/OrderController.php | class:App\Actions\PlaceOrder
 imports | file:app/Http/Controllers/OrderController.php | class:App\Http\Requests\StoreOrderRequest
@@ -140,6 +178,15 @@ imports | file:app/Providers/AppServiceProvider.php | class:App\Services\StripeG
 imports | file:app/Providers/AppServiceProvider.php | external:Illuminate\Support\Facades\Gate
 imports | file:app/Providers/AppServiceProvider.php | external:Illuminate\Support\ServiceProvider
 imports | file:app/Providers/AppServiceProvider.php | interface:App\Contracts\Gateway
+imports | file:app/Services/FakeGateway.php | interface:App\Contracts\Gateway
+imports | file:app/Services/OrderReport.php | class:App\Models\Order
+imports | file:app/Services/OrderReport.php | external:Closure
+imports | file:app/Services/OrderReport.php | external:Illuminate\Contracts\Foundation\Application
+imports | file:app/Services/OrderReport.php | external:Throwable
+imports | file:app/Services/OrderReport.php | function:App\Support\money
+imports | file:app/Services/OrderReport.php | function:App\Support\shorten
+imports | file:app/Services/OrderReport.php | interface:App\Contracts\Gateway
+imports | file:app/Services/OrderReport.php | interface:App\Contracts\Labelled
 imports | file:app/Services/StripeGateway.php | interface:App\Contracts\Gateway
 imports | file:bootstrap/app.php | class:App\Http\Middleware\EnsureMember
 imports | file:bootstrap/app.php | external:Illuminate\Foundation\Application
@@ -163,6 +210,10 @@ passes_through | route:GET /orders/{order} | class:App\Http\Middleware\EnsureMem
 passes_through | route:POST /orders | class:App\Http\Middleware\EnsureMember
 persists_in | class:App\Models\Order | table:orders
 reads | method:App\Console\Commands\ExpireOrders::handle | column:orders.status
+reads | method:App\Models\Order::close | column:orders.id
+reads | method:App\Models\Order::label | column:orders.id
+reads | method:App\Services\OrderReport::list | column:orders.total
+reads | method:App\Services\OrderReport::register | column:orders.status
 reads | view:components.status | column:orders.status
 reads_config | method:App\Actions\PlaceOrder::handle | config_key:orders.audit
 relates_to | class:App\Models\Order | class:App\Models\User
@@ -181,6 +232,9 @@ triggers | control:livewire.order-page#cancel-order | method:App\Livewire\OrderP
 unresolved | method:App\Actions\PlaceOrder::handle | app/Actions/PlaceOrder.php:24
 unresolved | method:App\Console\Commands\ExpireOrders::handle | app/Console/Commands/ExpireOrders.php:15
 unresolved | method:App\Http\Middleware\EnsureMember::handle | app/Http/Middleware/EnsureMember.php:14
+unresolved | method:App\Models\Order::close | app/Models/Order.php:21
+unresolved | method:App\Services\OrderReport::register | app/Services/OrderReport.php:44
+unresolved | method:App\Services\OrderReport::register | app/Services/OrderReport.php:48
 unresolved | method:Database\Seeders\MemberSeeder::run | database/seeders/MemberSeeder.php:12
 unresolved | method:Database\Seeders\MemberSeeder::run | database/seeders/MemberSeeder.php:13
 unresolved | method:anonymous@database/migrations/2026_01_01_000000_create_orders_table.php:7::up | database/migrations/2026_01_01_000000_create_orders_table.php:13
@@ -192,3 +246,5 @@ writes | method:App\Actions\CancelOrder::handle | column:orders.status
 writes | method:App\Actions\PlaceOrder::handle | column:orders.status
 writes | method:App\Actions\PlaceOrder::handle | column:orders.total
 writes | method:App\Actions\PlaceOrder::handle | column:orders.user_id
+writes | method:App\Models\Order::close | column:orders.status
+writes | method:App\Models\Order::close | column:orders.total

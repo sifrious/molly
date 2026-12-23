@@ -669,6 +669,10 @@ fn tokenize_php(src: &str) -> Vec<Token> {
                 start_line: byte_to_line(&starts, i),
                 end_line: byte_to_line(&starts, end.saturating_sub(1)),
             });
+            let nowdoc = src[i + 3..end].trim_start().starts_with('\'');
+            if !nowdoc {
+                push_interpolated_code(src, i, end, &starts, &mut tokens);
+            }
             i = end;
             continue;
         }
@@ -699,6 +703,9 @@ fn tokenize_php(src: &str) -> Vec<Token> {
                 start_line: byte_to_line(&starts, start),
                 end_line: byte_to_line(&starts, i.saturating_sub(1)),
             });
+            if quote == b'"' {
+                push_interpolated_code(src, start, i, &starts, &mut tokens);
+            }
             continue;
         }
         // Variables $foo
@@ -777,6 +784,90 @@ fn tokenize_php(src: &str) -> Vec<Token> {
     tokens
 }
 
+/// Adds the code written inside a string, `{$order->label()}` or `$order->name`, after the string's
+/// own token. Each piece sits between braces, so it stays one part of the surrounding expression.
+fn push_interpolated_code(
+    src: &str,
+    start: usize,
+    end: usize,
+    starts: &[usize],
+    tokens: &mut Vec<Token>,
+) {
+    let bytes = src.as_bytes();
+    let mut i = start;
+    while i < end {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        let (code_start, code_end, next) = if bytes[i..end].starts_with(b"{$") {
+            let close = interpolation_end(bytes, i, end);
+            (i + 1, close, close + 1)
+        } else if bytes[i] == b'$' && bytes.get(i + 1).copied().is_some_and(is_ident_start) {
+            let mut close = i + 2;
+            while close < end && is_ident_cont(bytes[close]) {
+                close += 1;
+            }
+            let member = close + 2;
+            if bytes[close..end].starts_with(b"->")
+                && bytes.get(member).copied().is_some_and(is_ident_start)
+            {
+                close = member;
+                while close < end && is_ident_cont(bytes[close]) {
+                    close += 1;
+                }
+            }
+            (i, close, close)
+        } else {
+            i += 1;
+            continue;
+        };
+        let brace = |text: &str, at: usize| Token {
+            kind: TokKind::Punct,
+            text: text.to_string(),
+            start_byte: at,
+            end_byte: at,
+            start_line: byte_to_line(starts, at),
+            end_line: byte_to_line(starts, at),
+        };
+        tokens.push(brace("{", code_start));
+        for mut token in tokenize_php(safe_slice(src, code_start, code_end)) {
+            token.start_byte += code_start;
+            token.end_byte += code_start;
+            token.start_line = byte_to_line(starts, token.start_byte);
+            token.end_line = byte_to_line(starts, token.end_byte.saturating_sub(1));
+            tokens.push(token);
+        }
+        tokens.push(brace("}", code_end));
+        i = next;
+    }
+}
+
+/// Byte of the `}` that closes the `{$` at `open`, ignoring braces inside nested strings.
+fn interpolation_end(bytes: &[u8], open: usize, end: usize) -> usize {
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut i = open;
+    while i < end {
+        match (quote, bytes[i]) {
+            (Some(_), b'\\') => i += 1,
+            (Some(q), b) if b == q => quote = None,
+            (Some(_), _) => {}
+            (None, b @ (b'\'' | b'"')) => quote = Some(b),
+            (None, b'{') => depth += 1,
+            (None, b'}') => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            (None, _) => {}
+        }
+        i += 1;
+    }
+    end
+}
+
 /// Byte just past a heredoc or nowdoc that opens at `start`, or `None` when none opens there.
 /// The closing label may be indented and followed by more code on its line.
 fn heredoc_end(bytes: &[u8], start: usize) -> Option<usize> {
@@ -844,7 +935,11 @@ fn parse_qualified_name(tokens: &[Token], mut idx: usize) -> (String, usize) {
         } else if t.kind == TokKind::Ident {
             name.push_str(&t.text);
             idx += 1;
-            if idx < tokens.len() && tokens[idx].text == "\\" {
+            // `private \Closure` is a modifier and then a name: a name has no space inside.
+            if tokens
+                .get(idx)
+                .is_some_and(|next| next.text == "\\" && next.start_byte == t.end_byte)
+            {
                 continue;
             }
             break;
@@ -1074,6 +1169,7 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
 
             let mut j = if anonymous { i + 1 } else { i + 2 };
             let mut extends: Option<String> = None;
+            let mut more_parents: Vec<String> = Vec::new();
             let mut implements: Vec<String> = Vec::new();
             while j < tokens.len() && tokens[j].text != "{" {
                 if tokens[j].kind == TokKind::Ident && tokens[j].text == "extends" {
@@ -1082,6 +1178,14 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
                         extends = Some(resolve_php_name(&ext_raw, &current_ns, &imports));
                     }
                     j = next_j;
+                    // An interface can extend several others.
+                    while j < tokens.len() && tokens[j].text == "," {
+                        let (parent, next_j) = parse_qualified_name(&tokens, j + 1);
+                        if !parent.is_empty() {
+                            more_parents.push(resolve_php_name(&parent, &current_ns, &imports));
+                        }
+                        j = next_j;
+                    }
                     continue;
                 }
                 if tokens[j].kind == TokKind::Ident && tokens[j].text == "implements" {
@@ -1148,7 +1252,7 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
                     span,
                 });
 
-                if let Some(ref ext) = extends {
+                for ext in extends.iter().chain(&more_parents) {
                     out.refs.push(ExtractedRef {
                         from_key: fqn.clone(),
                         relation: "extends".to_string(),
@@ -1510,18 +1614,20 @@ fn extract_php_class_body(
         }
 
         // Method declaration: function name(...) { ... } or abstract/interface method;
+        // `function &name()` returns a reference.
+        let name_idx = i + 1 + usize::from(tokens.get(i + 1).is_some_and(|t| t.text == "&"));
         if tok.kind == TokKind::Ident
             && tok.text == "function"
-            && i + 1 < body_end
-            && tokens[i + 1].kind == TokKind::Ident
+            && name_idx < body_end
+            && tokens[name_idx].kind == TokKind::Ident
         {
-            let method_name = tokens[i + 1].text.clone();
+            let method_name = tokens[name_idx].text.clone();
             let method_key = format!("{class_fqn}::{method_name}");
             let is_test =
                 class_role == "test" && (method_name.starts_with("test") || next_is_test_attr);
             next_is_test_attr = false;
 
-            let mut j = i + 2;
+            let mut j = name_idx + 1;
             while j < body_end && tokens[j].text != "{" && tokens[j].text != ";" {
                 j += 1;
             }
@@ -1638,15 +1744,8 @@ fn extract_laravel_route(
         end_byte,
     };
 
-    // The first string is the address, except in `match`, which lists its verbs first.
-    let uri_from = if verb == "match" && tokens[start_idx + 4].text == "[" {
-        find_matching_delim(tokens, start_idx + 4, "[", "]")
-    } else {
-        start_idx + 4
-    };
-    let uri = (uri_from..close_idx)
-        .find(|&k| tokens[k].kind == TokKind::Str)
-        .map(|k| unquote_str(&tokens[k].text))
+    // The first argument is the address, except in `match`, which lists its verbs first.
+    let uri = laravel::literal_argument(tokens, start_idx + 3, usize::from(verb == "match"))
         .unwrap_or_else(|| format!("<dynamic@L{}>", start_tok.start_line));
 
     let route_key = format!(
@@ -1944,11 +2043,17 @@ fn collect_php_variable_types(
     scope: PhpScope<'_>,
     types: &mut ReceiverTypes,
 ) {
+    let mut parameters_end = start;
     for idx in start..end {
         let tok = &tokens[idx];
+        // `->as(...)` and `Route::as(...)` name members, not keywords.
+        if idx > start && matches!(tokens[idx - 1].text.as_str(), "->" | "::") {
+            continue;
+        }
         if matches!(tok.text.as_str(), "function" | "fn")
             && let Some(open) = (idx + 1..end.min(idx + 4)).find(|&k| tokens[k].text == "(")
         {
+            parameters_end = find_matching_delim(tokens, open, "(", ")");
             for parameter in php_parameters(tokens, open, scope) {
                 types.observe(&parameter.name, parameter.class);
             }
@@ -1986,9 +2091,11 @@ fn collect_php_variable_types(
                 }
             }
         }
-        if tok.kind != TokKind::Var
-            || (idx > start && matches!(tokens[idx - 1].text.as_str(), "->" | "::"))
-        {
+        if tok.kind != TokKind::Var {
+            continue;
+        }
+        // `?Order $order = null` states a default, and the declared class still holds.
+        if idx < parameters_end {
             continue;
         }
         if is_php_assignment(tokens, idx + 1, end) {
@@ -2152,7 +2259,8 @@ fn php_receiver_start(tokens: &[Token], end: usize, floor: usize) -> usize {
                 before.kind == TokKind::Var
                     || matches!(before.text.as_str(), ")" | "]")
                     || (before.kind == TokKind::Ident
-                        && ((start > floor + 1 && tokens[start - 2].text == "->")
+                        && ((start > floor + 1
+                            && matches!(tokens[start - 2].text.as_str(), "->" | "::"))
                             || !matches!(
                                 before.text.as_str(),
                                 "return"
@@ -2178,12 +2286,7 @@ fn php_receiver_start(tokens: &[Token], end: usize, floor: usize) -> usize {
             return start;
         }
         if last.kind == TokKind::Ident {
-            while start > floor && tokens[start - 1].text == "\\" {
-                start -= 1;
-                if start > floor && tokens[start - 1].kind == TokKind::Ident {
-                    start -= 1;
-                }
-            }
+            start = laravel::name_start(tokens, idx, floor);
             if start > floor && tokens[start - 1].text == "new" {
                 return start - 1;
             }
@@ -2198,6 +2301,40 @@ fn php_receiver_start(tokens: &[Token], end: usize, floor: usize) -> usize {
         return start;
     }
     floor
+}
+
+fn is_binding_method(name: &str) -> bool {
+    matches!(name, "bind" | "singleton" | "scoped")
+}
+
+/// True when a chain in `start..end` contains a call whose receiver class is unknown.
+fn has_unread_call(
+    tokens: &[Token],
+    start: usize,
+    end: usize,
+    scope: PhpScope<'_>,
+    types: &ReceiverTypes,
+) -> bool {
+    let mut idx = start;
+    while idx < end {
+        idx = match tokens[idx].text.as_str() {
+            "(" => find_matching_delim(tokens, idx, "(", ")") + 1,
+            "[" => find_matching_delim(tokens, idx, "[", "]") + 1,
+            "{" => find_matching_delim(tokens, idx, "{", "}") + 1,
+            "->" if idx + 2 < end && tokens[idx + 2].text == "(" => {
+                let close = find_matching_delim(tokens, idx + 2, "(", ")") + 1;
+                let receiver_end = laravel::receiver_end(tokens, idx);
+                if php_expression_class(tokens, start, receiver_end, scope, types).is_none()
+                    && php_expression_class(tokens, start, close, scope, types).is_none()
+                {
+                    return true;
+                }
+                close
+            }
+            _ => idx + 1,
+        };
+    }
+    false
 }
 
 /// Records `$receiver->method(...)`. The edge names the declared class when there is one, and is
@@ -2263,21 +2400,15 @@ fn record_php_receiver_call(
         return;
     }
 
-    let mut reason = "untyped_receiver";
-    if tokens[receiver_end - 1].text == ")" {
-        reason = "call_result_receiver";
-        let open = find_opening_delim(tokens, receiver_end - 1, body_start);
-        if open >= receiver_start + 2 && tokens[open - 2].text == "->" {
-            let mut previous_end = open - 2;
-            if tokens[previous_end - 1].text == "?" {
-                previous_end -= 1;
-            }
-            // `$a->b()->c()`: an unresolved `b` already covers the rest of the chain.
-            if php_expression_class(tokens, receiver_start, previous_end, scope, types).is_none() {
-                return;
-            }
-        }
+    // `$a->b()->c()`: an unresolved `b` already covers the rest of the chain.
+    if has_unread_call(tokens, receiver_start, receiver_end, scope, types) {
+        return;
     }
+    let reason = if tokens[receiver_end - 1].text == ")" {
+        "call_result_receiver"
+    } else {
+        "untyped_receiver"
+    };
     out.refs.push(ExtractedRef {
         from_key: owner_key.to_string(),
         relation: "unresolved_call".to_string(),
@@ -2329,8 +2460,18 @@ fn extract_php_body_expressions(
         };
 
         // Dynamic dispatch: $obj->$method(...)
-        if tok.text == "->" && i + 1 < body_end && tokens[i + 1].kind == TokKind::Var {
+        if tok.text == "->"
+            && i + 2 < body_end
+            && tokens[i + 1].kind == TokKind::Var
+            && tokens[i + 2].text == "("
+        {
             let var_name = &tokens[i + 1].text;
+            let receiver_end = laravel::receiver_end(tokens, i);
+            let receiver_start = php_receiver_start(tokens, receiver_end, body_start);
+            if has_unread_call(tokens, receiver_start, receiver_end, scope, &types) {
+                i += 2;
+                continue;
+            }
             out.refs.push(ExtractedRef {
                 from_key: owner_key.to_string(),
                 relation: "unresolved_call".to_string(),
@@ -2367,6 +2508,10 @@ fn extract_php_body_expressions(
                 span: tok_span,
             });
             i += 2;
+            // `new $this->job(...)` names a property, not a method.
+            while i + 1 < body_end && tokens[i].text == "->" {
+                i += 2;
+            }
             continue;
         }
 
@@ -2424,55 +2569,50 @@ fn extract_php_body_expressions(
         if tok.text == "->"
             && i + 2 < body_end
             && tokens[i + 1].kind == TokKind::Ident
-            && matches!(tokens[i + 1].text.as_str(), "bind" | "singleton" | "scoped")
+            && is_binding_method(&tokens[i + 1].text)
             && tokens[i + 2].text == "("
         {
-            let close = find_matching_delim(tokens, i + 2, "(", ")");
-            let mut classes = Vec::new();
-            let mut k = i + 3;
-            while k + 2 < close {
-                if tokens[k].kind == TokKind::Ident
-                    && tokens[k + 1].text == "::"
-                    && tokens[k + 2].text == "class"
-                {
-                    classes.push(resolve_php_name(&tokens[k].text, current_ns, imports));
-                    k += 3;
-                } else {
-                    k += 1;
-                }
-            }
-            if classes.len() >= 2 {
+            let classes: Vec<Option<String>> = laravel::arguments(tokens, i + 2)
+                .into_iter()
+                .take(2)
+                .map(|(start, end)| laravel::class_constant(tokens, start, end, scope))
+                .collect();
+            if let [Some(contract), Some(concrete)] = classes.as_slice() {
                 out.refs.push(ExtractedRef {
                     from_key: owner_key.to_string(),
                     relation: "binds".to_string(),
-                    target_key: classes[0].clone(),
+                    target_key: contract.clone(),
                     resolution: ResolutionKind::Static,
-                    reason: Some(format!("bound_to:{}", classes[1])),
+                    reason: Some(format!("bound_to:{concrete}")),
                     file_path: file_path.to_string(),
                     span: tok_span,
                 });
                 out.refs.push(ExtractedRef {
                     from_key: owner_key.to_string(),
                     relation: "references".to_string(),
-                    target_key: classes[1].clone(),
+                    target_key: concrete.clone(),
                     resolution: ResolutionKind::Static,
                     reason: Some("binding_concrete".to_string()),
                     file_path: file_path.to_string(),
                     span: tok_span,
                 });
+                i = find_matching_delim(tokens, i + 2, "(", ")") + 1;
+                continue;
             } else {
                 out.refs.push(ExtractedRef {
                     from_key: owner_key.to_string(),
                     relation: "unresolved_binding".to_string(),
-                    target_key: format!("unresolved:binding:{file_path}:L{}", tok.start_line),
+                    target_key: format!(
+                        "unresolved:binding:{file_path}:L{}",
+                        tokens[i + 1].start_line
+                    ),
                     resolution: ResolutionKind::Unresolved,
                     reason: Some("dynamic_or_closure_binding".to_string()),
                     file_path: file_path.to_string(),
                     span: tok_span,
                 });
             }
-            i = close + 1;
-            continue;
+            // The factory's own code, and the call when its receiver is known, are read below.
         }
 
         // Static call / dispatch: Foo::bar(...)
@@ -2482,7 +2622,8 @@ fn extract_php_body_expressions(
             && tokens[i + 2].kind == TokKind::Ident
             && tokens[i + 3].text == "("
         {
-            let receiver = &tok.text;
+            let start = laravel::name_start(tokens, i + 1, body_start);
+            let (receiver, _) = parse_qualified_name(tokens, start);
             let method = &tokens[i + 2].text;
             let target_cls = match receiver.as_str() {
                 "self" | "static" => class_fqn.map(str::to_string),
@@ -2491,7 +2632,7 @@ fn extract_php_body_expressions(
                     .iter()
                     .find(|r| r.relation == "extends" && Some(r.from_key.as_str()) == class_fqn)
                     .map(|r| r.target_key.clone()),
-                _ => Some(resolve_php_name(receiver, current_ns, imports)),
+                _ => Some(resolve_php_name(&receiver, current_ns, imports)),
             };
             if let Some(cls) = target_cls {
                 // `Event::dispatch(...)` calls the facade; the event it carries is a separate link.
@@ -2541,6 +2682,7 @@ fn extract_php_body_expressions(
             && tokens[i + 1].text == "->"
             && tokens[i + 2].kind == TokKind::Ident
             && tokens[i + 3].text == "("
+            && !is_binding_method(&tokens[i + 2].text)
         {
             let method = &tokens[i + 2].text;
             if let Some(cls) = class_fqn
@@ -3047,7 +3189,21 @@ pub fn index_application(
         };
 
         let edge_key = format!("{}|{}|{}", r.relation, from_id, to_id);
-        if edge_rows.contains_key(&edge_key) {
+        if let Some(existing) = edge_rows.get_mut(&edge_key) {
+            // One method can bind a contract twice, in two branches. The edge keeps both classes.
+            if r.relation == "binds"
+                && let Some(class) = final_reason
+                    .as_deref()
+                    .and_then(|x| x.strip_prefix("bound_to:"))
+                && let Some(Value::String(known)) = existing.pointer_mut("/metadata/reason")
+                && !known
+                    .trim_start_matches("bound_to:")
+                    .split(',')
+                    .any(|c| c == class)
+            {
+                known.push(',');
+                known.push_str(class);
+            }
             continue;
         }
         if final_resolution == ResolutionKind::Unresolved {

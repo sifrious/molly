@@ -468,7 +468,7 @@ pub(super) fn keyed_entries(tokens: &[Token], open: usize) -> Vec<(usize, usize,
 }
 
 /// `Foo::class` as the whole range.
-fn class_constant(
+pub(super) fn class_constant(
     tokens: &[Token],
     start: usize,
     end: usize,
@@ -483,9 +483,12 @@ fn class_constant(
 }
 
 /// Index of the first token of the class name that ends just before `end`.
-fn name_start(tokens: &[Token], end: usize, floor: usize) -> usize {
+pub(super) fn name_start(tokens: &[Token], end: usize, floor: usize) -> usize {
     let mut start = end;
+    // `return \Foo::bar()` has a space before the name, and a name has none inside.
+    let joined = |at: usize| at == end || tokens[at - 1].end_byte == tokens[at].start_byte;
     while start > floor
+        && joined(start)
         && (tokens[start - 1].text == "\\"
             || (tokens[start - 1].kind == TokKind::Ident
                 && (start == end || tokens[start].text == "\\")))
@@ -1502,7 +1505,7 @@ pub(super) fn link_expressions(
 }
 
 /// The end of the receiver before `->`, leaving out the `?` of `?->`.
-fn receiver_end(tokens: &[Token], arrow: usize) -> usize {
+pub(super) fn receiver_end(tokens: &[Token], arrow: usize) -> usize {
     if arrow > 0 && tokens[arrow - 1].text == "?" {
         arrow - 1
     } else {

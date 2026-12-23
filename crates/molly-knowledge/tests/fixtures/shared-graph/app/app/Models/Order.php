@@ -15,4 +15,14 @@ class Order extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    public static function close(int $id): void
+    {
+        static::where('id', $id)->update(['status' => 'closed', 'total' => 0]);
+    }
+
+    public function label(): string
+    {
+        return "#{$this->id}";
+    }
 }
