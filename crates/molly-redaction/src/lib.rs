@@ -266,6 +266,12 @@ impl Redactor {
     /// value only once.
     #[must_use]
     pub fn of_process() -> Self {
+        Self::of_process_and(&WorkspaceEnv::Absent)
+    }
+
+    /// The secrets of this process and those of a workspace `.env`.
+    #[must_use]
+    pub fn of_process_and(workspace: &WorkspaceEnv) -> Self {
         let environment: Vec<EnvPair> = std::env::vars_os()
             .flat_map(|(name, value)| {
                 let name = name.to_string_lossy().into_owned();
@@ -274,7 +280,7 @@ impl Redactor {
             })
             .collect();
 
-        Self::new(&environment, &WorkspaceEnv::Absent)
+        Self::new(&environment, workspace)
     }
 
     /// `SecretRedactor::text()`.

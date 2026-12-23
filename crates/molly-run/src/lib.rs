@@ -76,7 +76,7 @@ pub use flow::project::{RunWorkflow, load_run_workflow};
 pub use knowledge::{FrozenEvidencePack, ThreeGraphConfig};
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
-pub use prompt::extract_code;
+pub use prompt::{data_tag, extract_code};
 pub use run::{run, run_with_knowledge};
 pub use workflow::{Workflow, WorkflowError, load_workflow};
 pub use workspace::materialize;

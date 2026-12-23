@@ -1,9 +1,10 @@
 //! What a process works from: the inputs as the caller gave them, the base that the first
 //! process froze, and the files that the model gets to see.
 
+use molly_redaction::{Redactor, read_workspace_env};
 use molly_verify::{base_files, git, has_to_run, required, sha256_hex};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::dispatch::{Boundary, Dispatch, read_consent};
 use crate::durable::{self, Lease, Previous};
@@ -133,6 +134,42 @@ pub(crate) fn prepare(
     prepare_with_knowledge(options, None, found, inputs, epoch, None, journal)
 }
 
+/// The repository that the task names, beside the task file.
+fn repository(options: &Options, task: &Task) -> PathBuf {
+    match options.task.parent() {
+        Some(dir) => dir.join(&task.repo),
+        None => Path::new(".").join(&task.repo),
+    }
+}
+
+/// What masks the secrets in a prompt: those of this process, and those in the `.env` of the
+/// repository that the task names.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] when that `.env` cannot be read, or when the model would see a mask
+/// in the file that it has to rewrite. Its whole-file answer would put the mask in place of the
+/// value.
+pub(crate) fn prompt_redactor(options: &Options, plan: &Plan) -> Result<Redactor, RunError> {
+    let environment = read_workspace_env(Some(&repository(options, &plan.inputs.task))).map_err(|_| {
+        RunError::Task(
+            "secrets_unreadable: Molly could not read the .env file of the repository, so it cannot tell which values to hide from the model. Nothing was sent. Correct the file, then run the task again."
+                .to_owned(),
+        )
+    })?;
+    let redactor = Redactor::of_process_and(&environment);
+    let file = &plan.inputs.task.authorized_files[0];
+    let hidden = plan.pack.iter().any(|item| {
+        item.path == *file && redactor.text(item.content.as_bytes()) != item.content.as_bytes()
+    });
+    if hidden {
+        return Err(RunError::Task(format!(
+            "authorized_file_has_secret: {file} holds a value that Molly hides from the model, so the file that the model returns would lose it. Nothing was sent. Move the value to .env, then start a new run."
+        )));
+    }
+    Ok(redactor)
+}
+
 pub(crate) fn prepare_with_knowledge(
     options: &Options,
     knowledge: Option<&ThreeGraphConfig>,
@@ -143,10 +180,7 @@ pub(crate) fn prepare_with_knowledge(
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
     freeze_inputs(&found.dir, &inputs, journal)?;
-    let fixture = match options.task.parent() {
-        Some(dir) => dir.join(&inputs.task.repo),
-        None => Path::new(".").join(&inputs.task.repo),
-    };
+    let fixture = repository(options, &inputs.task);
     let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
     let plan = plan_with_knowledge(

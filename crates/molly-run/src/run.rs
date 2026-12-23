@@ -79,7 +79,7 @@ pub fn run_with_knowledge(
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;
-    let (plan, workspace) = match setup::prepare_with_knowledge(
+    let prepared = setup::prepare_with_knowledge(
         options,
         knowledge,
         &found,
@@ -87,7 +87,12 @@ pub fn run_with_knowledge(
         lease.epoch,
         Some(&lease),
         &mut journal,
-    ) {
+    )
+    .and_then(|(plan, workspace)| {
+        let redactor = setup::prompt_redactor(options, &plan)?;
+        Ok((plan, workspace, redactor))
+    });
+    let (plan, workspace, redactor) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             let _ = lease.release();
@@ -138,6 +143,9 @@ pub fn run_with_knowledge(
                 if let Some(id) = &request_id {
                     journal.append(workflow::model_request(id, &command))?;
                 }
+                // The command keeps the digest of the prompt as composed, so a restart finds it again.
+                let prompt =
+                    String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
                 let reply = model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt);
@@ -270,6 +278,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
     std::fs::write(path, bytes).map_err(io("write"))
 }
 
+/// Write down the prompt as it was sent, with its secrets already masked.
 fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
     use std::io::Write as _;
     let Command::ModelRequest {
@@ -280,13 +289,11 @@ fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
     else {
         return;
     };
-    let redactor = Redactor::of_process();
-    let redacted = String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
     let line = json!({
         "attempt": attempt,
         "stage": stage,
         "prompt_sha256": prompt_sha256,
-        "prompt": redacted,
+        "prompt": prompt,
     });
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

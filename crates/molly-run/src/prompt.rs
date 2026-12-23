@@ -9,8 +9,10 @@ use crate::pack::unseen_tests;
 use crate::{PackItem, Task};
 use molly_knowledge::compiler::{
     ProjectedSourceFile, render_evidence_pack_for_prompt, render_evidence_section_header,
+    sanitize_prompt_attr,
 };
 use molly_knowledge::evidence::{EvidencePack, SCHEMA_V2};
+use molly_verify::sha256_hex;
 
 /// What the prompt calls the repository, and the word behind the three backticks.
 fn language(task: &Task) -> (&'static str, &'static str) {
@@ -85,9 +87,10 @@ pub(crate) fn prompt_with_evidence_and_steps(
     }
 
     if let Some(failure) = failure {
+        let tag = data_tag("verification", failure);
         let _ = write!(
             text,
-            "\nYour previous attempt failed independent verification:\n<verification>\n{failure}\n</verification>\n"
+            "\nYour previous attempt failed independent verification:\n<{tag}>\n{failure}\n</{tag}>\n"
         );
     }
 
@@ -147,6 +150,19 @@ fn three_graph_evidence(evidence: &EvidencePack, pack: &[PackItem]) -> String {
     render_evidence_pack_for_prompt(evidence, &projected)
 }
 
+/// The tag around text that is data. Text that holds the closing tag could end its own block, and
+/// what follows would read as instructions. Such text gets a tag with a part of its digest, which
+/// it cannot name, because naming it changes the digest.
+#[must_use]
+pub fn data_tag(name: &str, content: &str) -> String {
+    let closes = content.to_ascii_lowercase().contains(&format!("</{name}"));
+    if closes {
+        format!("{name}-{}", &sha256_hex(content.as_bytes())[..16])
+    } else {
+        name.to_owned()
+    }
+}
+
 /// The files that the model gets, and the names of the protected test files that it does not get.
 fn files(task: &Task, pack: &[PackItem], dropped: &[Value]) -> String {
     let mut text = String::new();
@@ -155,10 +171,12 @@ fn files(task: &Task, pack: &[PackItem], dropped: &[Value]) -> String {
             Some(lines) => format!(" lines=\"{lines}\""),
             None => String::new(),
         };
+        let tag = data_tag("file", &item.content);
         let _ = write!(
             text,
-            "\n<file path=\"{}\"{range}>\n{}\n</file>\n",
-            item.path, item.content
+            "\n<{tag} path=\"{}\"{range}>\n{}\n</{tag}>\n",
+            sanitize_prompt_attr(&item.path),
+            item.content
         );
     }
     let unseen = unseen_tests(task, dropped);
@@ -198,18 +216,15 @@ pub fn extract_code(reply: &str) -> Option<String> {
 }
 
 /// The new contents of the file that the model was asked for. The prompt puts an empty line
-/// and `</file>` behind each file that it shows, and a model can copy both to the end of its
-/// code. A file that itself ends with that line keeps it.
+/// and the closing tag behind each file that it shows, and a model can copy both to the end of its
+/// code. A file that holds `</file>` was shown in another tag, so it keeps that line.
 pub(crate) fn new_contents(task: &Task, pack: &[PackItem], code: String) -> String {
     let target = &task.authorized_files[0];
-    let file_ends_with_mark = pack
+    let tag = pack
         .iter()
         .find(|item| item.path == *target)
-        .is_some_and(|item| item.content.lines().last() == Some("</file>"));
-    if file_ends_with_mark {
-        return code;
-    }
-    if let Some(rest) = code.strip_suffix("\n</file>\n") {
+        .map_or_else(|| "file".to_owned(), |item| data_tag("file", &item.content));
+    if let Some(rest) = code.strip_suffix(&format!("\n</{tag}>\n")) {
         if rest.ends_with('\n') {
             return rest.to_owned();
         }
