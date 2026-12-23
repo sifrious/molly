@@ -23,5 +23,6 @@ pub mod manifest_freshness;
 pub mod manifest_units;
 pub mod namespaces;
 pub mod record_ids;
+pub mod shared_graph;
 pub mod store;
 pub mod work_graph;

@@ -24,6 +24,10 @@ use crate::namespaces::{
 use crate::record_ids::{node_id, source_id};
 use crate::store::{KnowledgeStore, StoreError};
 
+mod blade;
+mod laravel;
+mod views;
+
 /// Canonical SQLite `version` key for the active application index snapshot of a workspace.
 ///
 /// Re-indexing a workspace at a new revision atomically replaces all rows and updates the
@@ -475,6 +479,32 @@ struct ExtractedRef {
 struct FileExtraction {
     symbols: Vec<ExtractedSymbol>,
     refs: Vec<ExtractedRef>,
+    namespace: String,
+    imports: BTreeMap<String, String>,
+    classes: Vec<PhpClass>,
+    bodies: Vec<PhpBody>,
+}
+
+/// Token range of one class body, kept so the Laravel rules can read it again.
+#[derive(Debug)]
+struct PhpClass {
+    fqn: String,
+    declaration: String,
+    extends: Option<String>,
+    start: usize,
+    end: usize,
+}
+
+/// Token range of one method, function, or test body, with the receiver classes known inside it.
+#[derive(Debug)]
+struct PhpBody {
+    owner_key: String,
+    class_fqn: Option<String>,
+    is_test: bool,
+    declared_from: usize,
+    start: usize,
+    end: usize,
+    types: ReceiverTypes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -898,6 +928,23 @@ fn classify_php_type(
     "class".to_string()
 }
 
+fn is_blade(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".blade.php")
+}
+
+/// The part of a file that is only PHP. A Blade file has one when it opens with a PHP block, as
+/// single-file Livewire components do. The rest of a Blade file is markup and scripts.
+fn php_part<'a>(path: &str, source: &'a str) -> &'a str {
+    if !is_blade(path) {
+        return source;
+    }
+    if source.trim_start().starts_with("<?php") {
+        source.find("?>").map_or(source, |end| &source[..end])
+    } else {
+        ""
+    }
+}
+
 fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
     let mut out = FileExtraction::default();
     let starts = line_starts(src);
@@ -1146,6 +1193,14 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
                     }
                 }
 
+                out.classes.push(PhpClass {
+                    fqn: fqn.clone(),
+                    declaration: decl_kind.to_string(),
+                    extends: extends.clone(),
+                    start: j + 1,
+                    end: close,
+                });
+
                 // Scan class body for trait uses, methods, bindings, calls, and assertions.
                 extract_php_class_body(
                     file_path,
@@ -1331,6 +1386,8 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
         i += 1;
     }
 
+    out.namespace = current_ns;
+    out.imports = imports;
     out
 }
 
@@ -1581,8 +1638,13 @@ fn extract_laravel_route(
         end_byte,
     };
 
-    // First string arg is usually the URI path.
-    let uri = (start_idx + 4..close_idx)
+    // The first string is the address, except in `match`, which lists its verbs first.
+    let uri_from = if verb == "match" && tokens[start_idx + 4].text == "[" {
+        find_matching_delim(tokens, start_idx + 4, "[", "]")
+    } else {
+        start_idx + 4
+    };
+    let uri = (uri_from..close_idx)
         .find(|&k| tokens[k].kind == TokKind::Str)
         .map(|k| unquote_str(&tokens[k].text))
         .unwrap_or_else(|| format!("<dynamic@L{}>", start_tok.start_line));
@@ -2432,12 +2494,15 @@ fn extract_php_body_expressions(
                 _ => Some(resolve_php_name(receiver, current_ns, imports)),
             };
             if let Some(cls) = target_cls {
-                let target = if method == "dispatch" {
+                // `Event::dispatch(...)` calls the facade; the event it carries is a separate link.
+                let is_dispatch =
+                    method == "dispatch" && !cls.starts_with("Illuminate\\Support\\Facades\\");
+                let target = if is_dispatch {
                     cls.clone()
                 } else {
                     format!("{cls}::{method}")
                 };
-                let rel = if method == "dispatch" {
+                let rel = if is_dispatch {
                     "dispatches"
                 } else if is_test {
                     "tests"
@@ -2567,6 +2632,16 @@ fn extract_php_body_expressions(
 
         i += 1;
     }
+
+    out.bodies.push(PhpBody {
+        owner_key: owner_key.to_string(),
+        class_fqn: class_fqn.map(str::to_string),
+        is_test,
+        declared_from,
+        start: body_start,
+        end: body_end,
+        types,
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -2764,6 +2839,7 @@ pub fn index_application(
     // Map from symbol key -> (node_id, source_id) for cross-file edge resolution.
     let mut symbol_index: BTreeMap<String, (String, String)> = BTreeMap::new();
     let mut all_refs: Vec<(ExtractedRef, String)> = Vec::new();
+    let mut extractions: Vec<(&str, FileExtraction)> = Vec::new();
 
     let mut symbols_indexed = 0usize;
     let mut routes_indexed = 0usize;
@@ -2826,13 +2902,19 @@ pub fn index_application(
         symbol_index.insert(file_key, (file_node_id, file_src_id.clone()));
 
         let extraction = if has_extension_ignore_case(path, "php") {
-            extract_php_file(path, content)
+            extract_php_file(path, php_part(path, content))
         } else if has_extension_ignore_case(path, "rs") {
             extract_rust_file(path, content)
         } else {
             FileExtraction::default()
         };
+        extractions.push((path, extraction));
+    }
 
+    laravel::add_links(&normalized_files, &mut extractions);
+
+    for (path, extraction) in extractions {
+        let file_src_id = source_id(ns, scope_version, "app_file", path);
         for sym in extraction.symbols {
             let sym_sha = sha256_hex(sym.content.as_bytes());
             let sym_node_id = node_id(ns, scope_version, &sym.kind, &sym.key);
