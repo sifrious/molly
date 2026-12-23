@@ -162,3 +162,39 @@ pre.code {
 .notice { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; }
 .notice.err { border-color: rgba(239, 68, 68, 0.5); background: var(--fail-soft); color: #fca5a5; }
 .notice.ok { border-color: rgba(34, 197, 94, 0.5); background: var(--pass-soft); color: #86efac; }
+
+/* Graph explorer: hierarchy, path finder, provenance, and the no-canvas list view */
+.graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.path-grid { grid-template-columns: 2fr 2fr 1fr 1.4fr auto; align-items: end; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+.crumbs button {
+  background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--info);
+  padding: 2px 8px; cursor: pointer; font-size: 12px;
+}
+.crumbs button[aria-current="page"] { color: var(--text); background: var(--surface-2); border-color: var(--accent); }
+.crumbs .sep { color: var(--muted); }
+.nb-controls { border-top: 1px solid var(--border); padding-top: 12px; }
+.list-view { display: none; }
+.list-view ul, .list-view ol, .hop-list { list-style: none; margin: 0; padding: 0; }
+.list-view li, .hop-list li { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; background: var(--bg); }
+.list-view details > summary { cursor: pointer; font-weight: 600; }
+.list-view .linklike, .hop-list .linklike, .prov .linklike {
+  background: none; border: none; padding: 0; color: var(--info); cursor: pointer; font: inherit; text-align: left;
+}
+.list-view .linklike:hover, .hop-list .linklike:hover { text-decoration: underline; }
+.hop-list li.hop-edge { margin-left: 18px; border-style: dashed; }
+.hop-list li.active, .list-view li.active { border-color: var(--accent); }
+.prov dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; font-size: 12px; }
+.prov dt { color: var(--muted); }
+.prov dd { margin: 0; word-break: break-all; }
+#graph-explorer[data-view="list"] #graph-canvas { display: none; }
+#graph-explorer[data-view="list"] #graph-list-view { display: block; }
+#graph-explorer[data-view="canvas"] #graph-list-view { display: none; }
+@media (max-width: 768px) {
+  .graph-layout { grid-template-columns: 1fr; }
+  .path-grid { grid-template-columns: 1fr; }
+  .wrap { padding: 14px; }
+  .canvas-only { display: none; }
+  #graph-explorer[data-view="auto"] #graph-canvas { display: none; }
+  #graph-explorer[data-view="auto"] #graph-list-view { display: block; }
+}

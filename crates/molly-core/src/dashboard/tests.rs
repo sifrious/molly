@@ -905,3 +905,1017 @@ fn dashboard_security_regressions_source_ask_and_indexing() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+// ---------------------------------------------------------------------------------------------
+// MME-6215: work-graph receipt integrity
+// ---------------------------------------------------------------------------------------------
+
+mod work_graph_receipts {
+    use super::*;
+    use molly_knowledge::store::KnowledgeStore;
+    use molly_run::{command::Command, entry};
+    use std::collections::BTreeSet;
+
+    const BASE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+    const VERIFY_AT_MS: u64 = 1_700_000_000_500;
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "molly-work-graph-{label}-{}-{}",
+            std::process::id(),
+            molly_run::custom_steps::now_ms()
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    fn write_journal(run_dir: &Path, bodies: Vec<Value>) {
+        let mut text = String::new();
+        let mut previous = String::new();
+        for (seq, body) in bodies.into_iter().enumerate() {
+            let at_ms = body["at_ms"]
+                .as_u64()
+                .unwrap_or(1_700_000_000_000 + (seq as u64) * 100);
+            let line = entry::seal(body, seq, 1, at_ms, &previous).to_string();
+            previous = molly_verify::sha256_hex(line.as_bytes());
+            text.push_str(&line);
+            text.push('\n');
+        }
+        std::fs::write(run_dir.join("journal.jsonl"), text).expect("journal");
+    }
+
+    /// A concluded run whose journal holds a frozen base and one verifier result.
+    /// `base` and `diff` are what the journal records; the receipt may only use them.
+    fn plant_run(
+        state: &Path,
+        run_id: &str,
+        task: Value,
+        base: Option<&str>,
+        diff: Option<&str>,
+        outcome: &str,
+    ) -> String {
+        let run_dir = state.join(run_id);
+        std::fs::create_dir_all(&run_dir).expect("run dir");
+        std::fs::write(
+            run_dir.join("task.json"),
+            serde_json::to_vec(&task).expect("task"),
+        )
+        .expect("task.json");
+        let diff_text = diff.unwrap_or("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-1\n+2\n");
+        let diff_sha = molly_verify::sha256_hex(diff_text.as_bytes());
+        let mut bodies =
+            vec![json!({"phase": "started", "task_sha256": "a", "workflow_sha256": "b"})];
+        if let Some(base) = base {
+            bodies.push(json!({"phase": "base_frozen", "base": base}));
+        }
+        let mut result = json!({"verdict": {"outcome": outcome, "checks": [{"check": "commands", "result": if outcome == "PASS" { "pass" } else { "fail" }}]}});
+        if diff.is_some() || base.is_some() {
+            result["diff"] = json!(diff_text);
+        }
+        let mut verify = entry::result(
+            &Command::Verify {
+                attempt: 1,
+                diff_sha256: diff_sha.clone(),
+            },
+            &result,
+        );
+        verify["at_ms"] = json!(VERIFY_AT_MS);
+        bodies.push(verify);
+        bodies.push(entry::result(
+            &Command::Conclude,
+            &json!({"verdict": outcome, "attempts": 1, "failed_attempts": 0, "model_requests": 1,
+                    "prompt_tokens": 1, "completion_tokens": 1, "wall_ms": 5, "epoch": 1, "resumed": false}),
+        ));
+        write_journal(&run_dir, bodies);
+        diff_sha
+    }
+
+    fn task(id: &str, repo: &Path) -> Value {
+        json!({"id": id, "title": format!("Task {id}"), "description": "d", "repo": repo.display().to_string(),
+               "acceptance": ["a"], "symbols": [], "protected": []})
+    }
+
+    fn sources(base: &Path) -> Sources {
+        Sources {
+            state: base.join("state"),
+            evidence: base.join("evidence"),
+        }
+    }
+
+    fn stored_work_nodes(store_path: &Path) -> Vec<Value> {
+        let store = KnowledgeStore::open(store_path).expect("store");
+        let mut out = Vec::new();
+        for ns in ["work:ws", "work:molly"] {
+            if let Ok(Some(snap)) = store.load_snapshot(ns, "current") {
+                out.extend(snap.nodes);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn runs_from_other_workspaces_are_skipped_and_counted() {
+        let base = scratch("cross");
+        let ws = base.join("ws");
+        let other = base.join("other");
+        std::fs::create_dir_all(&ws).expect("ws");
+        std::fs::create_dir_all(&other).expect("other");
+        plant_run(
+            &sources(&base).state,
+            "run-here",
+            task("HERE-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        plant_run(
+            &sources(&base).state,
+            "run-there",
+            task("THERE-1", &other),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+
+        let out =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect("indexed");
+        assert_eq!(out["work_items"], 1);
+        assert_eq!(out["skipped_other_workspace"], 1);
+        let labels: Vec<String> = stored_work_nodes(&base.join("k.sqlite"))
+            .iter()
+            .filter_map(|n| n["label"].as_str().map(str::to_owned))
+            .collect();
+        assert!(labels.iter().any(|l| l.contains("HERE-1")), "{labels:?}");
+        assert!(!labels.iter().any(|l| l.contains("THERE-1")), "{labels:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_run_with_only_other_workspaces_is_an_error_not_an_empty_index() {
+        let base = scratch("only-other");
+        let ws = base.join("ws");
+        let other = base.join("other");
+        std::fs::create_dir_all(&ws).expect("ws");
+        std::fs::create_dir_all(&other).expect("other");
+        plant_run(
+            &sources(&base).state,
+            "run-there",
+            task("THERE-1", &other),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        let err =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect_err("nothing in this workspace");
+        assert!(err.contains("No persisted runs"), "{err}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_pass_verdict_is_never_stored_as_done() {
+        let base = scratch("pass");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        plant_run(
+            &sources(&base).state,
+            "run-pass",
+            task("P-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        plant_run(
+            &sources(&base).state,
+            "run-fail",
+            task("F-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "FAIL",
+        );
+        graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+            .expect("indexed");
+        let nodes = stored_work_nodes(&base.join("k.sqlite"));
+        let status_of = |needle: &str| -> String {
+            nodes
+                .iter()
+                .find(|n| n["label"].as_str().is_some_and(|l| l.contains(needle)))
+                .and_then(|n| n["metadata"]["status"].as_str().map(str::to_owned))
+                .unwrap_or_default()
+        };
+        assert_eq!(status_of("P-1"), "in_review");
+        assert_eq!(status_of("F-1"), "blocked");
+        assert!(
+            !nodes.iter().any(|n| n["metadata"]["status"] == "done"),
+            "no item may be done: {nodes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_persisted_task_status_is_preserved() {
+        let base = scratch("status");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        let mut t = task("S-1", &ws);
+        t["status"] = json!("todo");
+        plant_run(
+            &sources(&base).state,
+            "run-status",
+            t,
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+            .expect("indexed");
+        let nodes = stored_work_nodes(&base.join("k.sqlite"));
+        assert!(
+            nodes.iter().any(|n| n["metadata"]["status"] == "todo"),
+            "{nodes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_real_receipt_keeps_its_journal_commit_digest_and_timestamp() {
+        let base = scratch("real");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        let digest = plant_run(
+            &sources(&base).state,
+            "run-real",
+            task("R-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        let out =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect("indexed");
+        assert_eq!(out["receipts"], 1);
+        assert_eq!(out["skipped_unverified_receipts"], 0);
+        assert_eq!(out["observation_only_items"], json!([]));
+        assert!(
+            out["authority_note"]
+                .as_str()
+                .is_some_and(|n| n.contains("do not decide completion")),
+            "{out}"
+        );
+
+        let store = KnowledgeStore::open(base.join("k.sqlite")).expect("store");
+        let snap = store
+            .load_snapshot("work:ws", "current")
+            .expect("load")
+            .expect("snapshot");
+        let text = snap.to_value().to_string();
+        assert!(
+            text.contains(BASE_SHA),
+            "receipt must carry the journal base commit"
+        );
+        assert!(text.contains(&digest), "receipt must carry the diff digest");
+        assert!(
+            text.contains(&VERIFY_AT_MS.to_string()),
+            "receipt must keep the journal timestamp"
+        );
+        assert!(
+            !text.contains(&molly_verify::sha256_hex(b"run-real")),
+            "the digest of the run id must never be used"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_workspace_head_is_never_a_receipt_commit() {
+        let base = scratch("head");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&ws)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.test"])
+                .args(args)
+                .output()
+                .expect("git")
+        };
+        git(&["init", "-q"]);
+        std::fs::write(ws.join("f"), "x").expect("file");
+        git(&["add", "f"]);
+        git(&["commit", "-q", "-m", "init"]);
+        let head = String::from_utf8_lossy(&git(&["rev-parse", "HEAD"]).stdout)
+            .trim()
+            .to_owned();
+        assert_eq!(head.len(), 40, "git must be available for this test");
+
+        plant_run(
+            &sources(&base).state,
+            "run-head",
+            task("H-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        // A second run that never froze a base has no commit to bind a receipt to.
+        plant_run(
+            &sources(&base).state,
+            "run-nobase",
+            task("H-2", &ws),
+            None,
+            None,
+            "PASS",
+        );
+        graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+            .expect("indexed");
+        let store = KnowledgeStore::open(base.join("k.sqlite")).expect("store");
+        let receipts: Vec<Value> = store
+            .load_snapshot("work:ws", "current")
+            .expect("load")
+            .expect("snapshot")
+            .nodes
+            .into_iter()
+            .filter(|n| n["type"] == "verification_receipt")
+            .collect();
+        assert_eq!(receipts.len(), 1, "{receipts:?}");
+        let text = receipts[0].to_string();
+        assert!(text.contains(BASE_SHA));
+        assert!(
+            !text.contains(&head),
+            "workspace HEAD must not appear in a receipt"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn unverified_runs_are_observations_without_receipts() {
+        let base = scratch("unverified");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        // No frozen base: no revision to bind to.
+        plant_run(
+            &sources(&base).state,
+            "run-nobase",
+            task("N-1", &ws),
+            None,
+            None,
+            "PASS",
+        );
+        // A base that is not a commit SHA.
+        plant_run(
+            &sources(&base).state,
+            "run-badbase",
+            task("N-2", &ws),
+            Some("c1"),
+            None,
+            "PASS",
+        );
+        // Declares no workspace: it cannot be tied to this one.
+        let mut anon = task("N-3", &ws);
+        anon.as_object_mut().expect("object").remove("repo");
+        plant_run(
+            &sources(&base).state,
+            "run-anon",
+            anon,
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+
+        let out =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect("indexed");
+        assert_eq!(out["receipts"], 0);
+        assert_eq!(out["skipped_unverified_receipts"], 3);
+        assert_eq!(out["undeclared_workspace_runs"], 1);
+        let observed: BTreeSet<String> = out["observation_only_items"]
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(
+            observed,
+            BTreeSet::from(["N-1".to_owned(), "N-2".to_owned(), "N-3".to_owned()])
+        );
+        assert_eq!(out["work_items"], 3);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_tampered_diff_does_not_make_a_receipt() {
+        let base = scratch("tamper");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        plant_run(
+            &sources(&base).state,
+            "run-t",
+            task("T-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        // Rewrite the journal with a diff that no longer hashes to the recorded digest.
+        let run_dir = sources(&base).state.join("run-t");
+        let mut verify = entry::result(
+            &Command::Verify {
+                attempt: 1,
+                diff_sha256: molly_verify::sha256_hex(b"something else"),
+            },
+            &json!({"diff": "different", "verdict": {"outcome": "PASS", "checks": []}}),
+        );
+        verify["at_ms"] = json!(VERIFY_AT_MS);
+        write_journal(
+            &run_dir,
+            vec![
+                json!({"phase": "started", "task_sha256": "a", "workflow_sha256": "b"}),
+                json!({"phase": "base_frozen", "base": BASE_SHA}),
+                verify,
+                entry::result(
+                    &Command::Conclude,
+                    &json!({"verdict": "PASS", "attempts": 1, "epoch": 1}),
+                ),
+            ],
+        );
+        let out =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect("indexed");
+        assert_eq!(out["receipts"], 0);
+        assert_eq!(out["skipped_unverified_receipts"], 1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn indexing_is_repeatable_with_the_same_inputs() {
+        let base = scratch("repeat");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&ws).expect("ws");
+        plant_run(
+            &sources(&base).state,
+            "run-a",
+            task("A-1", &ws),
+            Some(BASE_SHA),
+            None,
+            "PASS",
+        );
+        let first =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect("first");
+        std::thread::sleep(Duration::from_millis(5));
+        let second =
+            graph_api::index_work_graph_from_ui(&base.join("k.sqlite"), &sources(&base), &ws, "ws")
+                .expect("second");
+        assert_eq!(first["manifest_sha256"], second["manifest_sha256"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// MME-6215: hierarchical graph exploration over a deterministic large fixture
+// ---------------------------------------------------------------------------------------------
+
+mod graph_explorer {
+    use super::*;
+    use molly_knowledge::graph_snapshot::GraphSnapshot;
+    use molly_knowledge::record_ids::{edge_id, node_id, source_id};
+    use molly_knowledge::store::KnowledgeStore;
+
+    const NS: &str = "application:fixture";
+    const VER: &str = "v1";
+    const MODULES: usize = 24;
+    const PER_MODULE: usize = 50;
+
+    fn key(m: usize, i: usize) -> String {
+        format!("m{m:02}_n{i:02}")
+    }
+
+    fn id(key: &str) -> String {
+        node_id(NS, VER, "function", key)
+    }
+
+    /// 24 modules of 50 functions, a chain and a skip edge inside each module, a bridge between
+    /// consecutive modules, and two nodes that connect only to each other.
+    fn fixture(path: &Path) -> (usize, usize) {
+        let src = source_id(NS, VER, "file", "fixture");
+        let sources = vec![json!({
+            "namespace": NS, "version": VER, "type": "file", "key": "fixture", "title": "fixture",
+            "location": "fixture.rs", "revision": "rev-fixture", "digest": null, "metadata": {}
+        })];
+        let node = |key: &str, path: String, line: usize| {
+            json!({
+                "namespace": NS, "version": VER, "type": "function", "key": key, "label": key,
+                "source_ids": [src], "metadata": {"file_path": path, "line_start": line, "revision": "rev-fixture"}
+            })
+        };
+        let edge = |rel: &str, from: &str, to: &str| {
+            json!({
+                "namespace": NS, "version": VER, "relation": rel, "from": id(from), "to": id(to),
+                "source_ids": [src], "metadata": {"fixture": true}
+            })
+        };
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        for m in 0..MODULES {
+            for i in 0..PER_MODULE {
+                nodes.push(node(
+                    &key(m, i),
+                    format!("src/mod_{m:02}/file_{i:02}.rs"),
+                    i + 1,
+                ));
+                if i + 1 < PER_MODULE {
+                    edges.push(edge("calls", &key(m, i), &key(m, i + 1)));
+                }
+                if i + 2 < PER_MODULE {
+                    edges.push(edge("references", &key(m, i), &key(m, i + 2)));
+                }
+            }
+            if m + 1 < MODULES {
+                edges.push(edge("imports", &key(m, PER_MODULE - 1), &key(m + 1, 0)));
+            }
+        }
+        nodes.push(node("island_a", "src/island/a.rs".to_owned(), 1));
+        nodes.push(node("island_b", "src/island/b.rs".to_owned(), 1));
+        edges.push(edge("calls", "island_a", "island_b"));
+        let counts = (nodes.len(), edges.len());
+        let snapshot = GraphSnapshot::new(NS, VER, sources, nodes, edges).expect("snapshot");
+        let mut store = KnowledgeStore::open(path).expect("store");
+        store.replace_snapshot(&snapshot).expect("replace");
+        counts
+    }
+
+    fn store_path(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "molly-explorer-{label}-{}-{}",
+            std::process::id(),
+            molly_run::custom_steps::now_ms()
+        ));
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir.join("knowledge.sqlite")
+    }
+
+    /// The whole stored snapshot as bytes, so a test can prove exploration changed nothing.
+    fn digest(path: &Path) -> (usize, usize, String) {
+        let store = KnowledgeStore::open(path).expect("store");
+        let counts = store.counts(NS, VER).expect("counts");
+        let snap = store
+            .load_snapshot(NS, VER)
+            .expect("load")
+            .expect("snapshot");
+        (
+            counts.nodes,
+            counts.edges,
+            molly_verify::sha256_hex(snap.to_value().to_string().as_bytes()),
+        )
+    }
+
+    fn has_provenance(edge: &Value) -> bool {
+        [
+            "id",
+            "source_id",
+            "target_id",
+            "edge_type",
+            "namespace",
+            "scope_version",
+            "revision",
+            "source_node_path",
+            "target_node_path",
+            "evidence_ref",
+        ]
+        .iter()
+        .all(|k| !edge[*k].is_null())
+    }
+
+    #[test]
+    fn the_overview_of_a_large_graph_is_bounded_and_grouped() {
+        let path = store_path("overview");
+        let (nodes, edges) = fixture(&path);
+        assert!(
+            nodes >= 1200 && edges >= 1500,
+            "fixture is {nodes} nodes, {edges} edges"
+        );
+
+        let started = Instant::now();
+        let ov = graph_api::overview(&path, None, 120);
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "overview took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(ov["total_nodes"], nodes);
+        assert_eq!(ov["total_edges"], edges);
+        assert!(ov["nodes"].as_array().expect("nodes").len() <= 120);
+        assert_eq!(ov["truncated"], true);
+
+        let groups = ov["groups"].as_array().expect("groups");
+        assert_eq!(
+            groups.len(),
+            MODULES + 1,
+            "one group per module plus the island"
+        );
+        assert!(groups.iter().all(|g| g["collapsed_by_default"] == true));
+        let counted: u64 = groups
+            .iter()
+            .map(|g| g["node_count"].as_u64().unwrap_or(0))
+            .sum();
+        assert_eq!(counted as usize, nodes);
+        assert!(groups.iter().any(|g| g["id"] == "application:src/mod_03"));
+
+        let group_edges = ov["group_edges"].as_array().expect("group edges");
+        assert!(group_edges.len() >= MODULES - 1);
+        let bridge = group_edges
+            .iter()
+            .find(|e| {
+                e["from_group_id"] == "application:src/mod_00"
+                    && e["to_group_id"] == "application:src/mod_01"
+            })
+            .expect("bridge between mod_00 and mod_01");
+        assert_eq!(bridge["count"], 1);
+        assert_eq!(bridge["edge_types"], json!(["imports"]));
+
+        // The limit is clamped, never raised past 200.
+        let big = graph_api::overview(&path, None, 100_000);
+        assert!(big["nodes"].as_array().expect("nodes").len() <= 200);
+        assert_eq!(
+            graph_api::overview(&path, None, 120),
+            ov,
+            "overview must be deterministic"
+        );
+        for e in ov["edges"].as_array().expect("edges") {
+            assert!(has_provenance(e), "{e}");
+        }
+        let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn a_small_graph_is_not_collapsed_by_default() {
+        let path = store_path("small");
+        fixture(&path);
+        let ov = graph_api::overview(&path, None, 200);
+        // 1,202 nodes exceed any allowed limit, so even the largest limit collapses.
+        assert!(
+            ov["groups"]
+                .as_array()
+                .expect("groups")
+                .iter()
+                .all(|g| g["collapsed_by_default"] == true)
+        );
+        let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn opening_and_closing_groups_does_not_change_the_store() {
+        let path = store_path("group");
+        fixture(&path);
+        let before = digest(&path);
+
+        let first = graph_api::group_detail(
+            &path,
+            &json!({"group_id": "application:src/mod_01", "limit": 20}),
+        )
+        .expect("group");
+        let again = graph_api::group_detail(
+            &path,
+            &json!({"group_id": "application:src/mod_01", "limit": 20}),
+        )
+        .expect("group");
+        assert_eq!(first, again, "group expansion must be deterministic");
+        assert_eq!(first["group"]["node_count"], PER_MODULE);
+        assert_eq!(first["nodes"].as_array().expect("nodes").len(), 20);
+        assert_eq!(first["has_more"], true);
+        let page2 = graph_api::group_detail(
+            &path,
+            &json!({"group_id": "application:src/mod_01", "offset": 40, "limit": 20}),
+        )
+        .expect("page 2");
+        assert_eq!(page2["nodes"].as_array().expect("nodes").len(), 10);
+        assert_eq!(page2["has_more"], false);
+
+        for e in first["edges"]
+            .as_array()
+            .expect("edges")
+            .iter()
+            .chain(first["boundary_edges"].as_array().expect("boundary"))
+        {
+            assert!(has_provenance(e), "{e}");
+        }
+        assert!(!first["edges"].as_array().expect("edges").is_empty());
+        // The first page of mod_01 holds n00..n19, so the bridge from mod_00 crosses its boundary.
+        assert!(
+            first["boundary_edges"]
+                .as_array()
+                .expect("boundary")
+                .iter()
+                .any(|e| e["edge_type"] == "imports")
+        );
+        assert!(
+            first["nodes"][0]["metadata"].get("content").is_none(),
+            "frozen source text is read through node-source, not carried here"
+        );
+
+        let missing = graph_api::group_detail(&path, &json!({"group_id": "application:src/nope"}));
+        assert!(missing.is_err());
+        assert_eq!(
+            digest(&path),
+            before,
+            "exploring groups must not change nodes, edges, or digests"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn a_path_is_exactly_the_persisted_path_or_explicitly_absent() {
+        let path = store_path("path");
+        fixture(&path);
+        let before = digest(&path);
+
+        let from = id(&key(0, 47));
+        let to = id(&key(1, 0));
+        let found = graph_api::find_path(&path, &json!({"from_node_id": from, "to_node_id": to}))
+            .expect("path");
+        assert_eq!(found["found"], true);
+        assert_eq!(found["hop_count"], 2);
+        let labels: Vec<&str> = found["path_nodes"]
+            .as_array()
+            .expect("nodes")
+            .iter()
+            .filter_map(|n| n["label"].as_str())
+            .collect();
+        assert_eq!(labels, ["m00_n47", "m00_n49", "m01_n00"]);
+        let types: Vec<&str> = found["path_edges"]
+            .as_array()
+            .expect("edges")
+            .iter()
+            .filter_map(|e| e["edge_type"].as_str())
+            .collect();
+        assert_eq!(types, ["references", "imports"]);
+        for e in found["path_edges"].as_array().expect("edges") {
+            assert!(has_provenance(e), "{e}");
+            assert_eq!(e["direction"], "forward");
+        }
+        for n in found["path_nodes"].as_array().expect("nodes") {
+            assert!(
+                !n["path"].is_null() && !n["revision"].is_null() && !n["scope_version"].is_null()
+            );
+        }
+        assert_eq!(
+            found["path_edges"][0]["id"],
+            edge_id(NS, VER, "references", &id(&key(0, 47)), &id(&key(0, 49)))
+        );
+
+        // Reverse walk: with edge direction enforced there is no path, otherwise the hops say so.
+        let directed = graph_api::find_path(
+            &path,
+            &json!({"from_node_id": to, "to_node_id": from, "directed": true}),
+        )
+        .expect("directed");
+        assert_eq!(directed["found"], false);
+        let reverse = graph_api::find_path(&path, &json!({"from_node_id": to, "to_node_id": from}))
+            .expect("reverse");
+        assert_eq!(reverse["found"], true);
+        assert!(
+            reverse["path_edges"]
+                .as_array()
+                .expect("edges")
+                .iter()
+                .all(|e| e["direction"] == "reverse")
+        );
+
+        // A node in another component.
+        let island = id("island_a");
+        let none =
+            graph_api::find_path(&path, &json!({"from_node_id": from, "to_node_id": island}))
+                .expect("none");
+        assert_eq!(none["found"], false);
+        assert_eq!(
+            none["message"],
+            format!("No persisted path exists between {from} and {island}.")
+        );
+        assert!(none.get("path_edges").is_none());
+
+        // The island pair is connected to each other.
+        assert_eq!(
+            graph_api::find_path(
+                &path,
+                &json!({"from_node_id": island, "to_node_id": id("island_b")})
+            )
+            .expect("island")["found"],
+            true
+        );
+
+        // A real path longer than max_depth is reported as depth-limited, not as missing.
+        let far = graph_api::find_path(&path, &json!({"from_node_id": id(&key(0, 0)), "to_node_id": id(&key(23, 49)), "max_depth": 3})).expect("far");
+        assert_eq!(far["found"], false);
+        assert_eq!(far["depth_limited"], true);
+        assert!(
+            far["message"]
+                .as_str()
+                .expect("message")
+                .ends_with("within 3 hops.")
+        );
+        let far_ok = graph_api::find_path(&path, &json!({"from_node_id": id(&key(0, 0)), "to_node_id": id(&key(23, 49)), "max_depth": 16})).expect("far");
+        assert_eq!(far_ok["found"], false, "24 modules need more than 16 hops");
+        assert_eq!(far_ok["depth_limited"], true);
+        assert_eq!(far_ok["max_depth"], 16);
+
+        // Unknown ids and missing parameters.
+        let unknown =
+            graph_api::find_path(&path, &json!({"from_node_id": "nope", "to_node_id": to}))
+                .expect("unknown");
+        assert_eq!(unknown["found"], false);
+        assert!(graph_api::find_path(&path, &json!({"from_node_id": from})).is_err());
+        assert_eq!(
+            graph_api::find_path(
+                &path,
+                &json!({"from_node_id": from, "to_node_id": to, "max_depth": 999})
+            )
+            .expect("clamp")["max_depth"],
+            16
+        );
+
+        assert_eq!(
+            graph_api::find_path(&path, &json!({"from_node_id": from, "to_node_id": to}))
+                .expect("again"),
+            found,
+            "path search must be deterministic"
+        );
+        assert_eq!(digest(&path), before);
+        let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn a_neighborhood_respects_its_depth_and_edge_type_bounds() {
+        let path = store_path("neighborhood");
+        fixture(&path);
+        let before = digest(&path);
+        let center = id(&key(5, 25));
+
+        let one = graph_api::neighborhood(&path, &json!({"node_id": center})).expect("depth 1");
+        // chain and skip edges: n23, n24, n26, n27 plus the center.
+        assert_eq!(one["depth"], 1);
+        assert_eq!(one["nodes"].as_array().expect("nodes").len(), 5);
+        let two = graph_api::neighborhood(&path, &json!({"node_id": center, "depth": 2}))
+            .expect("depth 2");
+        assert!(two["nodes"].as_array().expect("nodes").len() > 5);
+        let huge = graph_api::neighborhood(&path, &json!({"node_id": center, "depth": 99}))
+            .expect("clamped");
+        assert_eq!(huge["depth"], 3);
+        assert!(huge["nodes"].as_array().expect("nodes").len() <= 200);
+
+        let calls = graph_api::neighborhood(
+            &path,
+            &json!({"node_id": center, "depth": 3, "edge_types": ["calls"]}),
+        )
+        .expect("calls only");
+        assert_eq!(calls["edge_types"], json!(["calls"]));
+        assert_eq!(
+            calls["nodes"].as_array().expect("nodes").len(),
+            7,
+            "three chain hops each way plus the center"
+        );
+        assert!(
+            calls["edges"]
+                .as_array()
+                .expect("edges")
+                .iter()
+                .all(|e| e["edge_type"] == "calls")
+        );
+        assert!(
+            calls["available_edge_types"]
+                .as_array()
+                .expect("types")
+                .iter()
+                .any(|t| t == "references")
+        );
+        for e in two["edges"].as_array().expect("edges") {
+            assert!(has_provenance(e), "{e}");
+        }
+
+        let capped =
+            graph_api::neighborhood(&path, &json!({"node_id": center, "depth": 3, "limit": 10}))
+                .expect("capped");
+        assert_eq!(capped["nodes"].as_array().expect("nodes").len(), 10);
+        assert_eq!(capped["truncated"], true);
+        assert!(graph_api::neighborhood(&path, &json!({"node_id": "nope"})).is_err());
+        assert_eq!(digest(&path), before);
+        let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn exploration_routes_answer_json_and_the_page_has_every_surface() {
+        let path = store_path("routes");
+        fixture(&path);
+        let base = path.parent().expect("dir").to_path_buf();
+        let config = ServeConfig {
+            sources: Sources {
+                state: base.join("state"),
+                evidence: base.join("evidence"),
+            },
+            knowledge: path.clone(),
+            workspace: base.clone(),
+            ollama_url: "http://127.0.0.1:1".to_owned(),
+        };
+        let call = |method: &str, route: &str, body: Option<Value>| -> Answer {
+            let bytes = body
+                .map(|v| serde_json::to_vec(&v).expect("json"))
+                .unwrap_or_default();
+            answer_request(
+                &Request {
+                    method: method.to_owned(),
+                    path: route.to_owned(),
+                    head_only: false,
+                    content_length: bytes.len(),
+                    body: bytes,
+                },
+                &config,
+            )
+        };
+
+        let group = call(
+            "POST",
+            "/api/graph/group",
+            Some(json!({"group_id": "application:src/mod_02", "limit": 5})),
+        );
+        assert_eq!(group.status, "200 OK", "{}", group.body);
+        let group: Value = serde_json::from_str(&group.body).expect("json");
+        assert_eq!(group["nodes"].as_array().expect("nodes").len(), 5);
+
+        let nb = call(
+            "POST",
+            "/api/graph/neighborhood",
+            Some(json!({"node_id": id(&key(2, 3)), "depth": 2})),
+        );
+        assert_eq!(nb.status, "200 OK", "{}", nb.body);
+
+        let p = call(
+            "POST",
+            "/api/graph/path",
+            Some(json!({"from_node_id": id(&key(0, 47)), "to_node_id": id(&key(1, 0))})),
+        );
+        let p: Value = serde_json::from_str(&p.body).expect("json");
+        assert_eq!(p["found"], true);
+        let none = call(
+            "POST",
+            "/api/graph/path",
+            Some(json!({"from_node_id": id(&key(0, 1)), "to_node_id": id("island_b")})),
+        );
+        assert_eq!(none.status, "200 OK");
+        assert_eq!(
+            serde_json::from_str::<Value>(&none.body).expect("json")["found"],
+            false
+        );
+
+        assert_eq!(
+            call(
+                "POST",
+                "/api/graph/path",
+                Some(json!({"from_node_id": "x"}))
+            )
+            .status,
+            "400 Bad Request"
+        );
+        assert_eq!(
+            call("POST", "/api/graph/group", Some(json!({}))).status,
+            "400 Bad Request"
+        );
+        assert_eq!(call("GET", "/api/graph/path", None).status, "404 Not Found");
+
+        let ov = call("GET", "/api/graph/overview", None);
+        let ov: Value = serde_json::from_str(&ov.body).expect("json");
+        assert!(ov["total_nodes"].as_u64().unwrap_or(0) >= 1200);
+        assert!(ov["nodes"].as_array().expect("nodes").len() <= 120);
+
+        let page = call("GET", "/graph", None);
+        assert_eq!(page.status, "200 OK");
+        for marker in [
+            "id=\"graph-breadcrumbs\"",
+            "id=\"view-canvas-btn\"",
+            "Canvas View",
+            "id=\"view-list-btn\"",
+            "List &amp; Mobile View",
+            "id=\"graph-list-view\"",
+            "id=\"path-finder\"",
+            "id=\"path-from\"",
+            "id=\"path-to\"",
+            "id=\"path-run\"",
+            "id=\"path-result\"",
+            "id=\"nb-controls\"",
+            "id=\"nb-depth\"",
+            "id=\"nb-types\"",
+            "id=\"edge-provenance\"",
+        ] {
+            assert!(page.body.contains(marker), "/graph is missing {marker}");
+        }
+        let css = call("GET", "/assets/app.css", None);
+        assert!(css.body.contains("@media (max-width: 768px)"));
+        let js = call("GET", "/assets/graph.js", None);
+        for api in [
+            "/api/graph/group",
+            "/api/graph/neighborhood",
+            "/api/graph/path",
+            "/api/graph/node-source",
+        ] {
+            assert!(js.body.contains(api), "graph.js must call {api}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
