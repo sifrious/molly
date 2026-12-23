@@ -627,6 +627,21 @@ fn tokenize_php(src: &str) -> Vec<Token> {
             i = (i + 2).min(n);
             continue;
         }
+        // Heredoc and nowdoc: <<<TEXT, <<<"TEXT", <<<'TEXT'
+        if b == b'<'
+            && let Some(end) = heredoc_end(bytes, i)
+        {
+            tokens.push(Token {
+                kind: TokKind::Str,
+                text: safe_slice(src, i, end).to_string(),
+                start_byte: i,
+                end_byte: end,
+                start_line: byte_to_line(&starts, i),
+                end_line: byte_to_line(&starts, end.saturating_sub(1)),
+            });
+            i = end;
+            continue;
+        }
         // Strings '...' and "..."
         if b == b'\'' || b == b'"' {
             let quote = b;
@@ -730,6 +745,45 @@ fn tokenize_php(src: &str) -> Vec<Token> {
     }
 
     tokens
+}
+
+/// Byte just past a heredoc or nowdoc that opens at `start`, or `None` when none opens there.
+/// The closing label may be indented and followed by more code on its line.
+fn heredoc_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut idx = start + bytes[start..].strip_prefix(b"<<<").map(|_| 3)?;
+    while bytes.get(idx).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+        idx += 1;
+    }
+    let quoted = bytes.get(idx).is_some_and(|b| matches!(b, b'\'' | b'"'));
+    if quoted {
+        idx += 1;
+    }
+    let label_start = idx;
+    if !bytes.get(idx).copied().is_some_and(is_ident_start) {
+        return None;
+    }
+    while bytes.get(idx).copied().is_some_and(is_ident_cont) {
+        idx += 1;
+    }
+    let label = &bytes[label_start..idx];
+    while idx < bytes.len() {
+        if bytes[idx] != b'\n' {
+            idx += 1;
+            continue;
+        }
+        idx += 1;
+        let mut line = idx;
+        while bytes.get(line).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            line += 1;
+        }
+        let end = line + label.len();
+        if bytes.get(line..end) == Some(label)
+            && !bytes.get(end).copied().is_some_and(is_ident_cont)
+        {
+            return Some(end);
+        }
+    }
+    Some(bytes.len())
 }
 
 fn unquote_str(raw: &str) -> String {
@@ -1154,6 +1208,7 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
                 extract_php_body_expressions(
                     file_path,
                     &tokens,
+                    i,
                     j + 1,
                     close,
                     &fqn,
@@ -1161,6 +1216,7 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
                     false,
                     &current_ns,
                     &imports,
+                    &BTreeMap::new(),
                     &mut out,
                 );
                 i = close + 1;
@@ -1252,12 +1308,14 @@ fn extract_php_file(file_path: &str, src: &str) -> FileExtraction {
                 file_path,
                 &tokens,
                 i + 2,
+                i + 2,
                 close,
                 &test_key,
                 None,
                 true,
                 &current_ns,
                 &imports,
+                &BTreeMap::new(),
                 &mut out,
             );
             i = close + 1;
@@ -1317,6 +1375,16 @@ fn extract_php_class_body(
     imports: &BTreeMap<String, String>,
     out: &mut FileExtraction,
 ) {
+    let properties = php_property_types(
+        tokens,
+        body_start,
+        body_end,
+        PhpScope {
+            class_fqn: Some(class_fqn),
+            current_ns,
+            imports,
+        },
+    );
     let mut i = body_start;
     let mut depth = 0usize;
     let mut next_is_test_attr = false;
@@ -1432,6 +1500,7 @@ fn extract_php_class_body(
                 extract_php_body_expressions(
                     file_path,
                     tokens,
+                    i,
                     j + 1,
                     close,
                     &method_key,
@@ -1439,6 +1508,7 @@ fn extract_php_class_body(
                     is_test,
                     current_ns,
                     imports,
+                    &properties,
                     out,
                 );
                 i = close + 1;
@@ -1585,10 +1655,580 @@ fn extract_laravel_route(
     }
 }
 
+/// Class names a body can call methods on, taken only from declarations: typed properties,
+/// promoted constructor parameters, typed parameters, and direct `new` or container lookups.
+#[derive(Debug, Default)]
+struct ReceiverTypes {
+    properties: BTreeMap<String, String>,
+    /// `None` marks a variable whose class is unknown or differs between assignments.
+    variables: BTreeMap<String, Option<String>>,
+}
+
+impl ReceiverTypes {
+    fn observe(&mut self, variable: &str, class: Option<String>) {
+        self.variables
+            .entry(variable.to_string())
+            .and_modify(|known| {
+                if *known != class {
+                    *known = None;
+                }
+            })
+            .or_insert(class);
+    }
+}
+
+/// The names needed to turn a PHP class name as written into a fully qualified one.
+#[derive(Clone, Copy)]
+struct PhpScope<'a> {
+    class_fqn: Option<&'a str>,
+    current_ns: &'a str,
+    imports: &'a BTreeMap<String, String>,
+}
+
+impl PhpScope<'_> {
+    fn resolve(&self, name: &str) -> Option<String> {
+        match name.to_ascii_lowercase().as_str() {
+            "self" | "static" => self.class_fqn.map(str::to_string),
+            "" | "parent" | "array" | "bool" | "callable" | "false" | "float" | "int"
+            | "iterable" | "mixed" | "never" | "null" | "object" | "string" | "true" | "void" => {
+                None
+            }
+            _ => Some(resolve_php_name(name, self.current_ns, self.imports)),
+        }
+    }
+}
+
+fn is_php_modifier(text: &str) -> bool {
+    matches!(
+        text,
+        "public" | "protected" | "private" | "static" | "readonly" | "var" | "final"
+    )
+}
+
+/// Index just past an attribute group such as `#[Locked]`.
+fn skip_php_attribute(tokens: &[Token], open_idx: usize, end: usize) -> usize {
+    let mut depth = 0usize;
+    for (idx, tok) in tokens.iter().enumerate().take(end).skip(open_idx) {
+        match tok.text.as_str() {
+            "[" | "#[" => depth += 1,
+            "]" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return idx + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    end
+}
+
+/// Reads one declared class from the tokens before a property or parameter name.
+/// Unions, intersections, scalars, and variadics name no single class, so they return `None`.
+fn declared_php_class(declaration: &[Token], scope: PhpScope<'_>) -> Option<String> {
+    let mut names = Vec::new();
+    let mut idx = 0usize;
+    while idx < declaration.len() {
+        let text = declaration[idx].text.as_str();
+        if text == "." {
+            return None;
+        }
+        // `private(set)` limits who may write the property; it is not part of the type.
+        if text == "(" && idx > 0 && is_php_modifier(&declaration[idx - 1].text) {
+            idx = find_matching_delim(declaration, idx, "(", ")") + 1;
+            continue;
+        }
+        let (name, next) = parse_qualified_name(declaration, idx);
+        if name.is_empty() {
+            idx += 1;
+            continue;
+        }
+        if !is_php_modifier(&name) && !name.eq_ignore_ascii_case("null") {
+            names.push(name);
+        }
+        idx = next;
+    }
+    match names.as_slice() {
+        [name] => scope.resolve(name),
+        _ => None,
+    }
+}
+
+struct PhpParameter {
+    name: String,
+    class: Option<String>,
+    promoted: bool,
+}
+
+fn php_parameters(tokens: &[Token], open_idx: usize, scope: PhpScope<'_>) -> Vec<PhpParameter> {
+    let close = find_matching_delim(tokens, open_idx, "(", ")");
+    let mut parameters = Vec::new();
+    let mut start = open_idx + 1;
+    let mut idx = start;
+    let mut named = false;
+    while idx < close {
+        let tok = &tokens[idx];
+        match tok.text.as_str() {
+            "#[" => {
+                idx = skip_php_attribute(tokens, idx, close);
+                if !named {
+                    start = idx;
+                }
+                continue;
+            }
+            "(" => {
+                idx = find_matching_delim(tokens, idx, "(", ")") + 1;
+                continue;
+            }
+            "[" => {
+                idx = find_matching_delim(tokens, idx, "[", "]") + 1;
+                continue;
+            }
+            "," => {
+                start = idx + 1;
+                named = false;
+            }
+            _ if tok.kind == TokKind::Var && !named => {
+                let declaration = &tokens[start..idx];
+                parameters.push(PhpParameter {
+                    name: tok.text.clone(),
+                    class: declared_php_class(declaration, scope),
+                    promoted: declaration.iter().any(|t| is_php_modifier(&t.text)),
+                });
+                named = true;
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+    parameters
+}
+
+/// Collects the declared class of every property, including promoted constructor parameters.
+fn php_property_types(
+    tokens: &[Token],
+    body_start: usize,
+    body_end: usize,
+    scope: PhpScope<'_>,
+) -> BTreeMap<String, String> {
+    let mut properties = BTreeMap::new();
+    let mut start = body_start;
+    let mut idx = body_start;
+    let mut named = false;
+    while idx < body_end {
+        let tok = &tokens[idx];
+        match tok.text.as_str() {
+            "#[" => {
+                idx = skip_php_attribute(tokens, idx, body_end);
+                if !named {
+                    start = idx;
+                }
+                continue;
+            }
+            "{" => {
+                idx = find_matching_delim(tokens, idx, "{", "}") + 1;
+                start = idx;
+                named = false;
+                continue;
+            }
+            ";" => {
+                start = idx + 1;
+                named = false;
+            }
+            "function" => {
+                let Some(open) = (idx + 1..body_end.min(idx + 4)).find(|&k| tokens[k].text == "(")
+                else {
+                    idx += 1;
+                    continue;
+                };
+                if tokens[open - 1].text.eq_ignore_ascii_case("__construct") {
+                    for parameter in php_parameters(tokens, open, scope) {
+                        if parameter.promoted
+                            && let Some(class) = parameter.class
+                        {
+                            properties
+                                .insert(parameter.name.trim_start_matches('$').to_string(), class);
+                        }
+                    }
+                }
+                idx = find_matching_delim(tokens, open, "(", ")") + 1;
+                continue;
+            }
+            _ if tok.kind == TokKind::Var && !named => {
+                if let Some(class) = declared_php_class(&tokens[start..idx], scope) {
+                    properties.insert(tok.text.trim_start_matches('$').to_string(), class);
+                }
+                named = true;
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+    properties
+}
+
+/// Collects the class of each local variable between `start` and `end`. Closures share the map,
+/// so a name used for two different classes is unknown rather than guessed.
+fn collect_php_variable_types(
+    tokens: &[Token],
+    start: usize,
+    end: usize,
+    scope: PhpScope<'_>,
+    types: &mut ReceiverTypes,
+) {
+    for idx in start..end {
+        let tok = &tokens[idx];
+        if matches!(tok.text.as_str(), "function" | "fn")
+            && let Some(open) = (idx + 1..end.min(idx + 4)).find(|&k| tokens[k].text == "(")
+        {
+            for parameter in php_parameters(tokens, open, scope) {
+                types.observe(&parameter.name, parameter.class);
+            }
+        }
+        // catch (SomeException $e)
+        if tok.text == "catch" && idx + 1 < end && tokens[idx + 1].text == "(" {
+            for parameter in php_parameters(tokens, idx + 1, scope) {
+                types.observe(&parameter.name, parameter.class);
+            }
+        }
+        // foreach (... as $key => $value)
+        if tok.text == "as" {
+            for target in tokens[idx + 1..end].iter().take_while(|t| t.text != ")") {
+                if target.kind == TokKind::Var {
+                    types.observe(&target.text, None);
+                }
+            }
+        }
+        // global $a, $b;
+        if tok.text == "global" {
+            for target in tokens[idx + 1..end].iter().take_while(|t| t.text != ";") {
+                if target.kind == TokKind::Var {
+                    types.observe(&target.text, None);
+                }
+            }
+        }
+        // [$a, $b] = ... and [$a, $b] in foreach are covered here and above.
+        if tok.text == "[" {
+            let close = find_matching_delim(tokens, idx, "[", "]");
+            if is_php_assignment(tokens, close + 1, end) {
+                for target in &tokens[idx + 1..close] {
+                    if target.kind == TokKind::Var {
+                        types.observe(&target.text, None);
+                    }
+                }
+            }
+        }
+        if tok.kind != TokKind::Var
+            || (idx > start && matches!(tokens[idx - 1].text.as_str(), "->" | "::"))
+        {
+            continue;
+        }
+        if is_php_assignment(tokens, idx + 1, end) {
+            let value_start = idx + 2;
+            let value_end = php_expression_end(tokens, value_start, end);
+            // Properties are known by now; other variables are not, so `$a = $b` stays unknown.
+            let class = if value_end == value_start + 1 {
+                None
+            } else {
+                php_expression_class(tokens, value_start, value_end, scope, types)
+            };
+            types.observe(&tok.text, class);
+        } else if idx + 3 < end
+            && tokens[idx + 1].text == "?"
+            && tokens[idx + 2].text == "?"
+            && tokens[idx + 3].text == "="
+        {
+            types.observe(&tok.text, None);
+        }
+    }
+}
+
+/// True for `=`, and false for `==` and `===`, which the tokenizer splits into single characters.
+fn is_php_assignment(tokens: &[Token], idx: usize, end: usize) -> bool {
+    idx + 1 < end && tokens[idx].text == "=" && tokens[idx + 1].text != "="
+}
+
+/// Index of the token that ends the expression starting at `start`.
+fn php_expression_end(tokens: &[Token], start: usize, end: usize) -> usize {
+    let mut idx = start;
+    while idx < end {
+        idx = match tokens[idx].text.as_str() {
+            "(" => find_matching_delim(tokens, idx, "(", ")") + 1,
+            "[" => find_matching_delim(tokens, idx, "[", "]") + 1,
+            "{" => find_matching_delim(tokens, idx, "{", "}") + 1,
+            ";" | "," | ")" | "]" | "}" => return idx,
+            _ => idx + 1,
+        };
+    }
+    end
+}
+
+/// Reads `Foo::class` as the first argument of the call opened at `open_idx`.
+fn php_class_argument(tokens: &[Token], open_idx: usize, scope: PhpScope<'_>) -> Option<String> {
+    let (name, next) = parse_qualified_name(tokens, open_idx + 1);
+    let is_class_constant = tokens.get(next).is_some_and(|t| t.text == "::")
+        && tokens.get(next + 1).is_some_and(|t| t.text == "class")
+        && tokens
+            .get(next + 2)
+            .is_some_and(|t| matches!(t.text.as_str(), ")" | ","));
+    if is_class_constant {
+        scope.resolve(&name)
+    } else {
+        None
+    }
+}
+
+/// The class of the expression in `start..end`, when a declaration states it.
+fn php_expression_class(
+    tokens: &[Token],
+    start: usize,
+    end: usize,
+    scope: PhpScope<'_>,
+    types: &ReceiverTypes,
+) -> Option<String> {
+    let first = tokens.get(start).filter(|_| start < end)?;
+
+    if first.kind == TokKind::Var {
+        if end == start + 1 {
+            return if first.text == "$this" {
+                scope.class_fqn.map(str::to_string)
+            } else {
+                types.variables.get(&first.text).cloned().flatten()
+            };
+        }
+        // $this->property
+        if first.text == "$this"
+            && end == start + 3
+            && tokens[start + 1].text == "->"
+            && tokens[start + 2].kind == TokKind::Ident
+        {
+            return types.properties.get(&tokens[start + 2].text).cloned();
+        }
+    }
+
+    // (new Foo(...))
+    if first.text == "(" && find_matching_delim(tokens, start, "(", ")") + 1 == end {
+        return php_expression_class(tokens, start + 1, end - 1, scope, types);
+    }
+
+    // new Foo or new Foo(...)
+    if first.text == "new" {
+        let (name, next) = parse_qualified_name(tokens, start + 1);
+        let ends_here = next == end
+            || (tokens[next].text == "(" && find_matching_delim(tokens, next, "(", ")") + 1 == end);
+        return if ends_here && name != "class" {
+            scope.resolve(&name)
+        } else {
+            None
+        };
+    }
+
+    // app(Foo::class), resolve(Foo::class), app()->make(Foo::class),
+    // $this->app->make(Foo::class), and App::make(Foo::class)
+    let texts: Vec<&str> = tokens[start..end]
+        .iter()
+        .take(6)
+        .map(|t| t.text.as_str())
+        .collect();
+    let open = match texts.as_slice() {
+        ["app" | "resolve", "(", second, ..] if *second != ")" => start + 1,
+        ["app", "(", ")", "->", "make", "(", ..] => start + 5,
+        ["$this", "->", "app", "->", "make", "(", ..] => start + 5,
+        ["App", "::", "make", "(", ..]
+            if matches!(
+                scope.resolve("App").as_deref(),
+                Some("App" | "Illuminate\\Support\\Facades\\App")
+            ) =>
+        {
+            start + 3
+        }
+        _ => return None,
+    };
+    if find_matching_delim(tokens, open, "(", ")") + 1 == end {
+        php_class_argument(tokens, open, scope)
+    } else {
+        None
+    }
+}
+
+fn find_opening_delim(tokens: &[Token], close_idx: usize, floor: usize) -> usize {
+    let (open, close) = if tokens[close_idx].text == ")" {
+        ("(", ")")
+    } else {
+        ("[", "]")
+    };
+    let mut depth = 0usize;
+    for idx in (floor..=close_idx).rev() {
+        if tokens[idx].text == close {
+            depth += 1;
+        } else if tokens[idx].text == open {
+            depth -= 1;
+            if depth == 0 {
+                return idx;
+            }
+        }
+    }
+    floor
+}
+
+/// Index where the receiver ending just before `end` starts: `$this->a` in `$this->a->b()`.
+fn php_receiver_start(tokens: &[Token], end: usize, floor: usize) -> usize {
+    let mut idx = end;
+    while idx > floor {
+        let last = &tokens[idx - 1];
+        let mut start = idx - 1;
+        if matches!(last.text.as_str(), ")" | "]") {
+            start = find_opening_delim(tokens, idx - 1, floor);
+            let has_callee = start > floor && {
+                let before = &tokens[start - 1];
+                before.kind == TokKind::Var
+                    || matches!(before.text.as_str(), ")" | "]")
+                    || (before.kind == TokKind::Ident
+                        && ((start > floor + 1 && tokens[start - 2].text == "->")
+                            || !matches!(
+                                before.text.as_str(),
+                                "return"
+                                    | "echo"
+                                    | "print"
+                                    | "yield"
+                                    | "from"
+                                    | "throw"
+                                    | "clone"
+                                    | "case"
+                                    | "and"
+                                    | "or"
+                                    | "xor"
+                                    | "else"
+                                    | "do"
+                                    | "instanceof"
+                            )))
+            };
+            if has_callee {
+                idx = start;
+                continue;
+            }
+            return start;
+        }
+        if last.kind == TokKind::Ident {
+            while start > floor && tokens[start - 1].text == "\\" {
+                start -= 1;
+                if start > floor && tokens[start - 1].kind == TokKind::Ident {
+                    start -= 1;
+                }
+            }
+            if start > floor && tokens[start - 1].text == "new" {
+                return start - 1;
+            }
+        }
+        if start > floor && matches!(tokens[start - 1].text.as_str(), "->" | "::") {
+            idx = start - 1;
+            if idx > floor && tokens[idx].text == "->" && tokens[idx - 1].text == "?" {
+                idx -= 1;
+            }
+            continue;
+        }
+        return start;
+    }
+    floor
+}
+
+/// Records `$receiver->method(...)`. The edge names the declared class when there is one, and is
+/// unresolved when there is not, so a missing caller can be told apart from an unread one.
+#[allow(clippy::too_many_arguments)]
+fn record_php_receiver_call(
+    file_path: &str,
+    tokens: &[Token],
+    arrow_idx: usize,
+    body_start: usize,
+    owner_key: &str,
+    is_test: bool,
+    scope: PhpScope<'_>,
+    types: &ReceiverTypes,
+    out: &mut FileExtraction,
+) {
+    let method = &tokens[arrow_idx + 1];
+    let receiver_end = if arrow_idx > body_start && tokens[arrow_idx - 1].text == "?" {
+        arrow_idx - 1
+    } else {
+        arrow_idx
+    };
+    let receiver_start = php_receiver_start(tokens, receiver_end, body_start);
+    let span = SourceSpan {
+        start_line: tokens[receiver_start].start_line,
+        end_line: method.end_line,
+        start_byte: tokens[receiver_start].start_byte,
+        end_byte: method.end_byte,
+    };
+
+    if let Some(class) = php_expression_class(tokens, receiver_start, receiver_end, scope, types) {
+        out.refs.push(ExtractedRef {
+            from_key: owner_key.to_string(),
+            relation: if is_test { "tests" } else { "calls" }.to_string(),
+            target_key: format!("{class}::{}", method.text),
+            resolution: ResolutionKind::Static,
+            reason: Some("declared_receiver_type".to_string()),
+            file_path: file_path.to_string(),
+            span,
+        });
+        if is_framework_namespace(&class) {
+            out.refs.push(ExtractedRef {
+                from_key: owner_key.to_string(),
+                relation: "uses_framework_seam".to_string(),
+                target_key: class,
+                resolution: ResolutionKind::Static,
+                reason: Some(format!("instance_call:{}", method.text)),
+                file_path: file_path.to_string(),
+                span,
+            });
+        }
+        return;
+    }
+
+    // `app()->make(Foo::class)` is a lookup, and the call made on its result carries the edge.
+    let call_end = find_matching_delim(tokens, arrow_idx + 2, "(", ")") + 1;
+    if php_expression_class(tokens, receiver_start, call_end, scope, types).is_some() {
+        return;
+    }
+
+    // Assertions inside tests describe the test itself, not a dependency.
+    if is_test && (method.text.starts_with("assert") || tokens[receiver_start].text == "expect") {
+        return;
+    }
+
+    let mut reason = "untyped_receiver";
+    if tokens[receiver_end - 1].text == ")" {
+        reason = "call_result_receiver";
+        let open = find_opening_delim(tokens, receiver_end - 1, body_start);
+        if open >= receiver_start + 2 && tokens[open - 2].text == "->" {
+            let mut previous_end = open - 2;
+            if tokens[previous_end - 1].text == "?" {
+                previous_end -= 1;
+            }
+            // `$a->b()->c()`: an unresolved `b` already covers the rest of the chain.
+            if php_expression_class(tokens, receiver_start, previous_end, scope, types).is_none() {
+                return;
+            }
+        }
+    }
+    out.refs.push(ExtractedRef {
+        from_key: owner_key.to_string(),
+        relation: "unresolved_call".to_string(),
+        target_key: format!(
+            "unresolved:{reason}:{file_path}:L{}:{}",
+            method.start_line, method.text
+        ),
+        resolution: ResolutionKind::Unresolved,
+        reason: Some(reason.to_string()),
+        file_path: file_path.to_string(),
+        span,
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn extract_php_body_expressions(
     file_path: &str,
     tokens: &[Token],
+    declared_from: usize,
     body_start: usize,
     body_end: usize,
     owner_key: &str,
@@ -1596,8 +2236,20 @@ fn extract_php_body_expressions(
     is_test: bool,
     current_ns: &str,
     imports: &BTreeMap<String, String>,
+    properties: &BTreeMap<String, String>,
     out: &mut FileExtraction,
 ) {
+    let scope = PhpScope {
+        class_fqn,
+        current_ns,
+        imports,
+    };
+    let mut types = ReceiverTypes {
+        properties: properties.clone(),
+        ..ReceiverTypes::default()
+    };
+    collect_php_variable_types(tokens, declared_from, body_end, scope, &mut types);
+
     let mut i = body_start;
     while i < body_end {
         let tok = &tokens[i];
@@ -1817,7 +2469,7 @@ fn extract_php_body_expressions(
         {
             let method = &tokens[i + 2].text;
             if let Some(cls) = class_fqn
-                && !method.starts_with("assert")
+                && !(is_test && method.starts_with("assert"))
             {
                 out.refs.push(ExtractedRef {
                     from_key: owner_key.to_string(),
@@ -1830,6 +2482,20 @@ fn extract_php_body_expressions(
                 });
             }
             i += 3;
+            continue;
+        }
+
+        // $this->property->method(...), $variable->method(...), app(Foo::class)->method(...)
+        if tok.text == "->"
+            && i > body_start
+            && i + 2 < body_end
+            && tokens[i + 1].kind == TokKind::Ident
+            && tokens[i + 2].text == "("
+        {
+            record_php_receiver_call(
+                file_path, tokens, i, body_start, owner_key, is_test, scope, &types, out,
+            );
+            i += 2;
             continue;
         }
 
@@ -2182,10 +2848,19 @@ pub fn index_application(
     let mut unresolved_edges = 0usize;
     let mut framework_seams_seen: BTreeSet<String> = BTreeSet::new();
 
-    for (r, src_id) in all_refs {
+    let ancestors = php_ancestors(&all_refs);
+
+    for (mut r, src_id) in all_refs {
         let Some((from_id, _)) = symbol_index.get(&r.from_key).cloned() else {
             continue;
         };
+        if matches!(r.relation.as_str(), "calls" | "tests")
+            && !symbol_index.contains_key(&r.target_key)
+            && let Some(declared) = inherited_php_method(&r.target_key, &ancestors, &symbol_index)
+        {
+            r.target_key = declared;
+            r.reason = Some("inherited_method".to_string());
+        }
 
         let (to_id, final_resolution, final_reason) = if r.resolution == ResolutionKind::Unresolved
         {
@@ -2324,6 +2999,44 @@ pub fn index_application(
 
     store.publish_snapshot_with_manifest(&snapshot, &manifest)?;
     Ok(ApplicationIndexReport { manifest, stats })
+}
+
+/// Maps each class to its traits, then its parent, then its interfaces: PHP's lookup order.
+fn php_ancestors(refs: &[(ExtractedRef, String)]) -> BTreeMap<String, Vec<String>> {
+    let mut ancestors: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for relation in ["uses_trait", "extends", "implements"] {
+        for (r, _) in refs.iter().filter(|(r, _)| r.relation == relation) {
+            ancestors
+                .entry(r.from_key.clone())
+                .or_default()
+                .push(r.target_key.clone());
+        }
+    }
+    ancestors
+}
+
+/// Finds the indexed trait, parent, or interface that declares `Class::method`.
+fn inherited_php_method(
+    target_key: &str,
+    ancestors: &BTreeMap<String, Vec<String>>,
+    symbol_index: &BTreeMap<String, (String, String)>,
+) -> Option<String> {
+    let (class, method) = target_key.split_once("::")?;
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![class];
+    while let Some(current) = pending.pop() {
+        if !seen.insert(current) {
+            continue;
+        }
+        let key = format!("{current}::{method}");
+        if symbol_index.contains_key(&key) {
+            return Some(key);
+        }
+        if let Some(next) = ancestors.get(current) {
+            pending.extend(next.iter().rev().map(String::as_str));
+        }
+    }
+    None
 }
 
 #[allow(clippy::too_many_arguments)]
