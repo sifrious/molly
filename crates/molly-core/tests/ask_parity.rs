@@ -715,6 +715,8 @@ fn mcp_config(store: &Path) -> ServerConfig {
         workspace: None,
         account: None,
         disclose_source: false,
+        project: None,
+        package_root: molly_mcp::engineering::default_package_root(),
     }
 }
 
@@ -1446,6 +1448,8 @@ fn run_controls(
             workspace: Some(l12.workspace.clone()),
             account: Some(account.to_owned()),
             disclose_source: false,
+            project: None,
+            package_root: molly_mcp::engineering::default_package_root(),
         };
         let refused = ctx.mcp(&config, TOOL_CHECK, &json!({"compile": request}));
         assert_eq!(refused["scope_authorized"], false);

@@ -2806,12 +2806,12 @@
     "evidence_pack": "molly.evidence_pack.v2",
     "rust.cli": {
       "contract": "crates/molly-core/contracts/knowledge-cli.json",
-      "contract_sha256": "fe2d9b0d326d1c28dfd736c2ca61e39f3e882de7a966f6cc1c7c72d7d0bbd260",
+      "contract_sha256": "659b26614980189990620a49e7a848daca29e9659b86e6ac6a1ffa65c4753b24",
       "output_schema": "molly.ask_cli.v1"
     },
     "rust.mcp": {
       "output_schema": "molly.engineering_check.v1",
-      "tool_list_sha256": "cde4f3e562fa09803d4fa2bf7d71cd837f65d8022f9677d80a44e155611ac8ef"
+      "tool_list_sha256": "692c2ac218a2a8db9e38f95aca79fad591b666a41ca12d006a2bd6e54b65f3b0"
     },
     "store": {
       "php": {

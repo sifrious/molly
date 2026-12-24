@@ -160,8 +160,8 @@ Recorded on December 24, 2026, from a working tree based on commit `f8c913725166
 | `fixture.json` | `d04f292d33bd49f76409d9eda6a44e3ea18760f9724277b5f4033ee17a6ca161` |
 | `capabilities.json` | `3286bda54601729046bc20b423158cc436f54e55c611a009e935abafe9d16ee8` |
 | Store DDL, Rust and PHP | `3fc40b00344bafce3d808ff80dee7a9204b0149b82f4c645888bfb26be99a7ae` |
-| `crates/molly-core/contracts/knowledge-cli.json` | `fe2d9b0d326d1c28dfd736c2ca61e39f3e882de7a966f6cc1c7c72d7d0bbd260` |
-| `molly-mcp` tool list | `cde4f3e562fa09803d4fa2bf7d71cd837f65d8022f9677d80a44e155611ac8ef` |
+| `crates/molly-core/contracts/knowledge-cli.json` | `659b26614980189990620a49e7a848daca29e9659b86e6ac6a1ffa65c4753b24` |
+| `molly-mcp` tool list | `692c2ac218a2a8db9e38f95aca79fad591b666a41ca12d006a2bd6e54b65f3b0` |
 
 Per question, the first 12 characters of the pack digest, the shared CLI and MCP evidence digest, and the graph-record digest that Rust and PHP both produced:
 
