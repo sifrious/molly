@@ -472,18 +472,11 @@ pub fn approval_record(
     })
 }
 
-/// The `approved` entry, with who granted the consent and when, beside the record.
+/// The `consent` field of the `approved` entry, with who granted the consent and when. It sits
+/// beside the sealed record, not inside it, so the caller redacts it on its own.
 #[must_use]
-pub fn approved_entry(
-    dispatch: &Dispatch,
-    frozen_sha256: &str,
-    consent: Option<&Consent>,
-) -> Value {
-    let mut entry = sealed(
-        "approved",
-        approval_record(dispatch, frozen_sha256, consent),
-    );
-    entry["consent"] = match consent {
+pub fn consent_entry(consent: Option<&Consent>) -> Value {
+    match consent {
         Some(consent) => json!({
             "approval_ref": consent.approval_ref,
             "granted_by": consent.granted_by,
@@ -491,8 +484,7 @@ pub fn approved_entry(
             "file_sha256": consent.file_sha256,
         }),
         None => Value::Null,
-    };
-    entry
+    }
 }
 
 /// The entry of a run that stops at its human boundary: the contract is frozen, and nothing is

@@ -440,7 +440,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             .ok_or_else(|| {
                 Failure::Usage("--lease-ttl-ms must be a number of at least 100.".to_owned())
             })?,
-        None => 10_000,
+        None => 60_000,
     };
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
     // The loop runs git and the verifier in other directories, so relative paths are

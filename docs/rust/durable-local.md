@@ -4,7 +4,7 @@
 
 ```
 molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> \
-  --run-id <id> [--state .molly/runs] [--lease-ttl-ms 10000]
+  --run-id <id> [--state .molly/runs] [--lease-ttl-ms 60000]
 ```
 
 - The first call with a run id starts the run.

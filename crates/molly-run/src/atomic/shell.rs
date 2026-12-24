@@ -65,12 +65,13 @@ pub(crate) fn step(
         Gate::Approve => {
             let entry = with_dispatch(plan, |dispatch| {
                 let frozen_sha256 = recorded(workflow::frozen(journal.entries()), "frozen")?;
-                let entry = workflow::approved_entry(
-                    dispatch,
-                    &frozen_sha256,
-                    plan.inputs.consent.as_ref(),
+                let consent = plan.inputs.consent.as_ref();
+                let mut entry = seal_redacted(
+                    "approved",
+                    &workflow::approval_record(dispatch, &frozen_sha256, consent),
                 );
-                Ok(Redactor::of_process().value(&entry))
+                entry["consent"] = Redactor::of_process().value(&workflow::consent_entry(consent));
+                Ok(entry)
             })?;
             journal.append(entry)?;
         }

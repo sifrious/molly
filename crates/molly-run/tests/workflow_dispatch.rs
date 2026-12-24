@@ -369,14 +369,13 @@ fn the_stages_come_in_order_and_a_human_boundary_waits_for_consent() {
         workflow::awaiting_entry(dispatch(&waiting), &frozen_sha256),
     );
     assert!(workflow::awaiting(&entries));
-    append(
-        &mut entries,
-        workflow::approved_entry(
-            dispatch(&consented),
-            &frozen_sha256,
-            consented.inputs.consent.as_ref(),
-        ),
+    let consent = consented.inputs.consent.as_ref();
+    let mut approved = workflow::sealed(
+        "approved",
+        workflow::approval_record(dispatch(&consented), &frozen_sha256, consent),
     );
+    approved["consent"] = workflow::consent_entry(consent);
+    append(&mut entries, approved);
     assert!(!workflow::awaiting(&entries));
     assert_eq!(
         gate(&waiting, &entries),
