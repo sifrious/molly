@@ -26,12 +26,403 @@ use molly_knowledge::work_graph::{
 };
 use serde_json::{Value, json};
 
+/// Read-only statement attached to graph exploration answers.
+const READ_MODEL_NOTE: &str = "Graph exploration is a read model over the persisted knowledge store. It does not change task state, file scope, protected tests, approvals, or completion.";
+
+/// Maximum nodes any single exploration answer carries.
+const MAX_NODES_PER_ANSWER: usize = 200;
+/// Maximum edges any single exploration answer carries.
+const MAX_EDGES_PER_ANSWER: usize = 400;
+
+/// One persisted `(graph namespace, scope version)` slice that exploration reads.
+struct Scope {
+    kind: String,
+    full_ns: String,
+    version: String,
+    revision: Option<String>,
+}
+
+/// Every node and edge of the selected scopes, enriched with provenance, kept in
+/// deterministic store order. Built per request and never written back.
+struct GraphModel {
+    nodes: Vec<Value>,
+    edges: Vec<Value>,
+    node_index: HashMap<String, usize>,
+    counts: BTreeMap<String, (usize, usize)>,
+}
+
+struct ScopeSelection {
+    workspaces: Vec<String>,
+    active_workspace: Option<String>,
+    manifests: Vec<Value>,
+    scopes: Vec<Scope>,
+}
+
+fn select_scopes(
+    store: &KnowledgeStore,
+    store_path: &Path,
+    workspace_filter: Option<&str>,
+) -> ScopeSelection {
+    let workspaces = discover_workspaces(store_path);
+    let active_workspace = workspace_filter
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .or_else(|| workspaces.first().cloned());
+
+    let mut manifests = Vec::new();
+    let mut scopes: Vec<Scope> = Vec::new();
+    if let Some(ws) = &active_workspace
+        && let Ok(listed) = store.list_manifests(ws)
+    {
+        for m in listed {
+            let kind = m.namespace.as_str().to_owned();
+            let full_ns = format!("{kind}:{}", m.workspace_id);
+            manifests.push(json!({
+                "workspace_id": m.workspace_id,
+                "namespace": kind,
+                "full_namespace": full_ns,
+                "scope_version": m.scope_version,
+                "revision": m.revision,
+                "status": format!("{:?}", m.status),
+                "observed_at": m.observed_at,
+                "manifest_sha256": m.manifest_sha256,
+            }));
+            scopes.push(Scope {
+                kind,
+                full_ns,
+                version: m.scope_version,
+                revision: (!m.revision.trim().is_empty()).then_some(m.revision),
+            });
+        }
+    }
+
+    // Raw (namespace, version) pairs stored without a manifest, e.g. a legacy PHP project graph.
+    for (full_ns, ver) in discover_raw_scopes(store_path) {
+        if scopes
+            .iter()
+            .any(|s| s.full_ns == full_ns && s.version == ver)
+        {
+            continue;
+        }
+        let kind = match full_ns.split(':').next() {
+            Some(p @ ("framework" | "application" | "work")) => p.to_owned(),
+            _ => "work".to_owned(),
+        };
+        scopes.push(Scope {
+            kind,
+            full_ns,
+            version: ver,
+            revision: None,
+        });
+    }
+    ScopeSelection {
+        workspaces,
+        active_workspace,
+        manifests,
+        scopes,
+    }
+}
+
+fn meta_str<'a>(meta: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|k| meta[*k].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn meta_line(meta: &Value) -> Option<u64> {
+    ["line_start", "start_line", "line"]
+        .iter()
+        .find_map(|k| meta[*k].as_u64())
+}
+
+fn node_path(ty: &str, label: &str, meta: &Value) -> Option<String> {
+    meta_str(meta, &["file_path", "path", "url_or_path"])
+        .map(str::to_owned)
+        .or_else(|| (ty == "file" && !label.is_empty()).then(|| label.to_owned()))
+}
+
+/// Deterministic group for a node: graph namespace plus the first two segments of the parent
+/// directory of its file path, or the node type when it has no path.
+fn group_for(kind: &str, ty: &str, path: Option<&str>) -> (String, String) {
+    let container = match path {
+        Some(p) => {
+            let segments: Vec<&str> = p
+                .split('/')
+                .filter(|s| !s.is_empty() && *s != ".")
+                .collect();
+            let dirs = &segments[..segments.len().saturating_sub(1)];
+            if dirs.is_empty() {
+                "(root)".to_owned()
+            } else {
+                dirs[..dirs.len().min(2)].join("/")
+            }
+        }
+        None => format!("({ty})"),
+    };
+    (format!("{kind}:{container}"), container)
+}
+
+fn build_model(store: &KnowledgeStore, scopes: &[Scope]) -> GraphModel {
+    let mut model = GraphModel {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        node_index: HashMap::new(),
+        counts: BTreeMap::from([
+            ("framework".to_owned(), (0, 0)),
+            ("application".to_owned(), (0, 0)),
+            ("work".to_owned(), (0, 0)),
+        ]),
+    };
+    for scope in scopes {
+        if let Ok(counts) = store.counts(&scope.full_ns, &scope.version) {
+            let entry = model.counts.entry(scope.kind.clone()).or_insert((0, 0));
+            entry.0 += counts.nodes;
+            entry.1 += counts.edges;
+        }
+        let Ok(Some(snapshot)) = store.load_snapshot(&scope.full_ns, &scope.version) else {
+            continue;
+        };
+        for node in snapshot.nodes {
+            let ty = node["type"].as_str().unwrap_or("unknown").to_owned();
+            let key = node["key"].as_str().unwrap_or_default();
+            let id = node["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    molly_knowledge::record_ids::node_id(&scope.full_ns, &scope.version, &ty, key)
+                });
+            if model.node_index.contains_key(&id) {
+                continue;
+            }
+            let label = node["label"].as_str().unwrap_or_default().to_owned();
+            let path = node_path(&ty, &label, &node["metadata"]);
+            let (group_id, group_label) = group_for(&scope.kind, &ty, path.as_deref());
+            let revision = scope
+                .revision
+                .clone()
+                .or_else(|| meta_str(&node["metadata"], &["revision"]).map(str::to_owned));
+            let mut enriched = node;
+            if let Some(obj) = enriched.as_object_mut() {
+                obj.insert("id".to_owned(), json!(id));
+                obj.insert("graph_namespace".to_owned(), json!(scope.kind));
+                obj.insert("full_namespace".to_owned(), json!(scope.full_ns));
+                obj.insert("scope_version".to_owned(), json!(scope.version));
+                obj.insert("revision".to_owned(), json!(revision));
+                obj.insert("path".to_owned(), json!(path));
+                obj.insert("group_id".to_owned(), json!(group_id));
+                obj.insert("group_label".to_owned(), json!(group_label));
+            }
+            model.node_index.insert(id, model.nodes.len());
+            model.nodes.push(enriched);
+        }
+        for edge in snapshot.edges {
+            let from = edge["from"].as_str().unwrap_or_default().to_owned();
+            let to = edge["to"].as_str().unwrap_or_default().to_owned();
+            let relation = edge["relation"].as_str().unwrap_or("related").to_owned();
+            let (Some(&fi), Some(&ti)) = (model.node_index.get(&from), model.node_index.get(&to))
+            else {
+                continue;
+            };
+            let (source, target) = (&model.nodes[fi], &model.nodes[ti]);
+            let revision = scope
+                .revision
+                .clone()
+                .or_else(|| source["revision"].as_str().map(str::to_owned));
+            let id = molly_knowledge::record_ids::edge_id(
+                &scope.full_ns,
+                &scope.version,
+                &relation,
+                &from,
+                &to,
+            );
+            let provenance = json!({
+                "id": id,
+                "source_id": from,
+                "target_id": to,
+                "edge_type": relation,
+                "graph_namespace": scope.kind,
+                "scope_version": scope.version,
+                "revision": revision,
+                "source_node_path": source["path"],
+                "source_node_line": meta_line(&source["metadata"]),
+                "target_node_path": target["path"],
+                "target_node_line": meta_line(&target["metadata"]),
+                "source_node_label": source["label"],
+                "target_node_label": target["label"],
+                "evidence_ref": {
+                    "source_ids": edge["source_ids"],
+                    "metadata": edge["metadata"],
+                },
+            });
+            let mut enriched = edge;
+            if let (Some(obj), Some(extra)) = (enriched.as_object_mut(), provenance.as_object()) {
+                for (k, v) in extra {
+                    obj.insert(k.clone(), v.clone());
+                }
+            }
+            model.edges.push(enriched);
+        }
+    }
+    model
+}
+
+/// A node as exploration answers carry it: provenance and the content digest, without the
+/// frozen source text. The source is read through `node_source`.
+fn light_node(node: &Value) -> Value {
+    let mut out = node.clone();
+    if let Some(meta) = out["metadata"].as_object_mut()
+        && let Some(content) = meta.remove("content")
+    {
+        let bytes = content.as_str().map_or(0, str::len);
+        meta.insert("content_omitted_bytes".to_owned(), json!(bytes));
+    }
+    out
+}
+
+fn open_model(
+    store_path: &Path,
+    workspace_filter: Option<&str>,
+) -> Result<(GraphModel, ScopeSelection), String> {
+    if !store_path.is_file() {
+        return Err("Knowledge store does not exist yet. Index a workspace first.".to_owned());
+    }
+    let store = KnowledgeStore::open(store_path)
+        .map_err(|e| format!("Could not open knowledge SQLite store: {e}"))?;
+    let selection = select_scopes(&store, store_path, workspace_filter);
+    let model = build_model(&store, &selection.scopes);
+    Ok((model, selection))
+}
+
+/// Sorted adjacency: node id to `(neighbor id, edge index, traversed forward)`.
+type Adjacency = HashMap<String, Vec<(String, usize, bool)>>;
+
+fn adjacency(model: &GraphModel, directed: bool) -> Adjacency {
+    let mut adj: Adjacency = HashMap::new();
+    for (idx, edge) in model.edges.iter().enumerate() {
+        let from = edge["source_id"].as_str().unwrap_or_default();
+        let to = edge["target_id"].as_str().unwrap_or_default();
+        adj.entry(from.to_owned())
+            .or_default()
+            .push((to.to_owned(), idx, true));
+        if !directed {
+            adj.entry(to.to_owned())
+                .or_default()
+                .push((from.to_owned(), idx, false));
+        }
+    }
+    for list in adj.values_mut() {
+        list.sort_by(|a, b| {
+            a.0.cmp(&b.0).then_with(|| {
+                model.edges[a.1]["id"]
+                    .as_str()
+                    .cmp(&model.edges[b.1]["id"].as_str())
+                    .then(b.2.cmp(&a.2))
+            })
+        });
+    }
+    adj
+}
+
+/// `((from group, to group), (edge count, edge types))`.
+type GroupEdgeAgg = ((String, String), (usize, BTreeSet<String>));
+
+fn group_summary(model: &GraphModel, collapse: bool) -> (Vec<Value>, Vec<Value>, bool, bool) {
+    struct Acc {
+        label: String,
+        kind: String,
+        count: usize,
+        kinds: BTreeMap<String, usize>,
+    }
+    let mut groups: BTreeMap<String, Acc> = BTreeMap::new();
+    for n in &model.nodes {
+        let gid = n["group_id"].as_str().unwrap_or_default().to_owned();
+        let acc = groups.entry(gid).or_insert_with(|| Acc {
+            label: n["group_label"].as_str().unwrap_or_default().to_owned(),
+            kind: n["graph_namespace"].as_str().unwrap_or_default().to_owned(),
+            count: 0,
+            kinds: BTreeMap::new(),
+        });
+        acc.count += 1;
+        *acc.kinds
+            .entry(n["type"].as_str().unwrap_or("unknown").to_owned())
+            .or_insert(0) += 1;
+    }
+    let mut ordered: Vec<(String, Acc)> = groups.into_iter().collect();
+    ordered.sort_by(|a, b| b.1.count.cmp(&a.1.count).then_with(|| a.0.cmp(&b.0)));
+    let groups_truncated = ordered.len() > 200;
+    ordered.truncate(200);
+    let kept: HashSet<&str> = ordered.iter().map(|(id, _)| id.as_str()).collect();
+
+    let mut agg: BTreeMap<(String, String), (usize, BTreeSet<String>)> = BTreeMap::new();
+    for e in &model.edges {
+        let group_of = |key: &str| {
+            model
+                .node_index
+                .get(e[key].as_str().unwrap_or_default())
+                .and_then(|i| model.nodes[*i]["group_id"].as_str())
+                .unwrap_or_default()
+        };
+        let (a, b) = (group_of("source_id"), group_of("target_id"));
+        if a == b || !kept.contains(a) || !kept.contains(b) {
+            continue;
+        }
+        let entry = agg.entry((a.to_owned(), b.to_owned())).or_default();
+        entry.0 += 1;
+        entry
+            .1
+            .insert(e["edge_type"].as_str().unwrap_or("related").to_owned());
+    }
+    let mut group_edges: Vec<GroupEdgeAgg> = agg.into_iter().collect();
+    group_edges.sort_by(|a, b| b.1.0.cmp(&a.1.0).then_with(|| a.0.cmp(&b.0)));
+    let group_edges_truncated = group_edges.len() > 300;
+    group_edges.truncate(300);
+
+    let groups_json = ordered
+        .into_iter()
+        .map(|(id, acc)| {
+            let mut kinds: Vec<(String, usize)> = acc.kinds.into_iter().collect();
+            kinds.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            json!({
+                "id": id,
+                "label": acc.label,
+                "namespace": acc.kind,
+                "node_count": acc.count,
+                "sample_kinds": kinds.into_iter().take(5).map(|(k, _)| k).collect::<Vec<_>>(),
+                "collapsed_by_default": collapse,
+            })
+        })
+        .collect();
+    let edges_json = group_edges
+        .into_iter()
+        .map(|((from, to), (count, types))| {
+            json!({
+                "id": format!("{from}->{to}"),
+                "from_group_id": from,
+                "to_group_id": to,
+                "count": count,
+                "edge_types": types.into_iter().collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    (
+        groups_json,
+        edges_json,
+        groups_truncated,
+        group_edges_truncated,
+    )
+}
+
 /// Return a rich overview of all three graphs (`framework`, `application`, `work`) from the
-/// SQLite knowledge store, including manifests, node/edge counts, code-symbol breakdown, and
-/// a bounded visualizable graph slice.
+/// SQLite knowledge store: manifests, node/edge counts, a code-symbol breakdown, a bounded
+/// visualizable slice (never more than `limit` nodes), and a deterministic group hierarchy
+/// with aggregated group-to-group edges so a large graph can be opened without drawing every
+/// child node.
 #[must_use]
 pub fn overview(store_path: &Path, workspace_filter: Option<&str>, limit: usize) -> Value {
-    let limit = limit.clamp(10, 200);
+    let limit = limit.clamp(10, MAX_NODES_PER_ANSWER);
     if !store_path.is_file() {
         return json!({
             "exists": false,
@@ -46,151 +437,380 @@ pub fn overview(store_path: &Path, workspace_filter: Option<&str>, limit: usize)
             "symbol_kinds": {},
             "nodes": [],
             "edges": [],
+            "groups": [],
+            "group_edges": [],
+            "total_nodes": 0,
+            "total_edges": 0,
             "truncated": false,
             "hint": "No knowledge store exists at this path yet. Click 'Index Workspace Code' to build the application code graph."
         });
     }
-
     let Ok(store) = KnowledgeStore::open(store_path) else {
         return json!({
             "exists": true,
             "store_path": store_path.display().to_string(),
             "error": "Could not open knowledge SQLite store.",
             "nodes": [],
-            "edges": []
+            "edges": [],
+            "groups": [],
+            "group_edges": []
         });
     };
+    let selection = select_scopes(&store, store_path, workspace_filter);
+    let model = build_model(&store, &selection.scopes);
 
-    // Discover namespaces & versions from snapshots/nodes via KnowledgeStore public API + SQLite manifests.
-    // KnowledgeStore::open already migrated schema; query manifests for known workspaces.
-    let workspaces = discover_workspaces(store_path);
-    let active_workspace = workspace_filter
-        .filter(|w| !w.trim().is_empty())
-        .map(str::to_owned)
-        .or_else(|| workspaces.first().cloned());
-
-    let mut manifests_json = Vec::new();
-    let mut ns_counts: BTreeMap<String, (usize, usize)> = BTreeMap::from([
-        ("framework".to_owned(), (0, 0)),
-        ("application".to_owned(), (0, 0)),
-        ("work".to_owned(), (0, 0)),
-    ]);
+    let per_scope_cap = (limit / selection.scopes.len().max(1)).clamp(15, 80);
     let mut all_nodes: Vec<Value> = Vec::new();
-    let mut all_edges: Vec<Value> = Vec::new();
-    let mut included_ids: HashSet<String> = HashSet::new();
+    let mut included: HashSet<String> = HashSet::new();
     let mut symbol_kinds: BTreeMap<String, usize> = BTreeMap::new();
     let mut truncated = false;
-
-    let mut scopes_to_load: Vec<(String, String, String)> = Vec::new();
-    if let Some(ws) = &active_workspace {
-        if let Ok(manifests) = store.list_manifests(ws) {
-            for m in manifests {
-                let ns_prefix = m.namespace.as_str().to_owned();
-                let full_ns = format!("{ns_prefix}:{}", m.workspace_id);
-                manifests_json.push(json!({
-                    "workspace_id": m.workspace_id,
-                    "namespace": ns_prefix,
-                    "full_namespace": full_ns,
-                    "scope_version": m.scope_version,
-                    "revision": m.revision,
-                    "status": format!("{:?}", m.status),
-                    "observed_at": m.observed_at,
-                    "manifest_sha256": m.manifest_sha256,
-                }));
-                scopes_to_load.push((ns_prefix, full_ns, m.scope_version));
-            }
-        }
-    }
-
-    // Also discover any raw (namespace, version) pairs stored without a manifest (e.g. legacy PHP project graph).
-    for (full_ns, ver) in discover_raw_scopes(store_path) {
-        if !scopes_to_load
+    for scope in &selection.scopes {
+        let mut ranked: Vec<&Value> = model
+            .nodes
             .iter()
-            .any(|(_, n, v)| n == &full_ns && v == &ver)
-        {
-            let prefix = full_ns
-                .split(':')
-                .next()
-                .map(|p| match p {
-                    "framework" | "application" | "work" => p.to_owned(),
-                    _ => "work".to_owned(),
-                })
-                .unwrap_or_else(|| "work".to_owned());
-            scopes_to_load.push((prefix, full_ns, ver));
+            .filter(|n| {
+                n["full_namespace"].as_str() == Some(scope.full_ns.as_str())
+                    && n["scope_version"].as_str() == Some(scope.version.as_str())
+            })
+            .collect();
+        ranked.sort_by_key(|n| node_priority(n["type"].as_str().unwrap_or_default()));
+        if ranked.len() > per_scope_cap {
+            truncated = true;
         }
-    }
-
-    let per_scope_cap = (limit / scopes_to_load.len().max(1)).clamp(15, 80);
-
-    for (ns_kind, full_ns, ver) in &scopes_to_load {
-        if let Ok(counts) = store.counts(full_ns, ver) {
-            let entry = ns_counts.entry(ns_kind.clone()).or_insert((0, 0));
-            entry.0 += counts.nodes;
-            entry.1 += counts.edges;
-        }
-        if let Ok(Some(snapshot)) = store.load_snapshot(full_ns, ver) {
-            let mut ranked = snapshot.nodes.clone();
-            ranked.sort_by_key(|n| node_priority(n["type"].as_str().unwrap_or_default()));
-            if ranked.len() > per_scope_cap {
+        for node in ranked.into_iter().take(per_scope_cap) {
+            if all_nodes.len() >= limit {
                 truncated = true;
+                break;
             }
-            for node in ranked.into_iter().take(per_scope_cap) {
-                if all_nodes.len() >= limit {
-                    truncated = true;
-                    break;
-                }
-                let ty = node["type"].as_str().unwrap_or("unknown").to_owned();
-                *symbol_kinds.entry(ty.clone()).or_insert(0) += 1;
-                let key = node["key"].as_str().unwrap_or_default();
-                let id = node["id"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| {
-                        molly_knowledge::record_ids::node_id(full_ns, ver, &ty, key)
-                    });
-                if included_ids.insert(id.clone()) {
-                    let mut enriched = node.clone();
-                    if let Some(obj) = enriched.as_object_mut() {
-                        obj.insert("id".to_owned(), json!(id));
-                        obj.insert("graph_namespace".to_owned(), json!(ns_kind));
-                        obj.insert("full_namespace".to_owned(), json!(full_ns));
-                        obj.insert("scope_version".to_owned(), json!(ver));
-                    }
-                    all_nodes.push(enriched);
-                }
-            }
-            for edge in snapshot.edges {
-                let from = edge["from"].as_str().unwrap_or_default();
-                let to = edge["to"].as_str().unwrap_or_default();
-                if included_ids.contains(from) && included_ids.contains(to) {
-                    let mut enriched = edge.clone();
-                    if let Some(obj) = enriched.as_object_mut() {
-                        obj.insert("graph_namespace".to_owned(), json!(ns_kind));
-                    }
-                    all_edges.push(enriched);
-                }
-            }
+            let ty = node["type"].as_str().unwrap_or("unknown").to_owned();
+            *symbol_kinds.entry(ty).or_insert(0) += 1;
+            included.insert(node["id"].as_str().unwrap_or_default().to_owned());
+            all_nodes.push(node.clone());
         }
     }
+    let all_edges: Vec<Value> = model
+        .edges
+        .iter()
+        .filter(|e| {
+            included.contains(e["source_id"].as_str().unwrap_or_default())
+                && included.contains(e["target_id"].as_str().unwrap_or_default())
+        })
+        .take(MAX_EDGES_PER_ANSWER)
+        .cloned()
+        .collect();
 
-    let namespaces_obj: HashMap<String, Value> = ns_counts
-        .into_iter()
-        .map(|(k, (n, e))| (k, json!({"nodes": n, "edges": e})))
+    let total_nodes = model.nodes.len();
+    let (groups, group_edges, groups_truncated, group_edges_truncated) =
+        group_summary(&model, total_nodes > limit);
+    let namespaces_obj: HashMap<String, Value> = model
+        .counts
+        .iter()
+        .map(|(k, (n, e))| (k.clone(), json!({"nodes": n, "edges": e})))
         .collect();
 
     json!({
         "exists": true,
         "store_path": store_path.display().to_string(),
-        "workspaces": workspaces,
-        "active_workspace": active_workspace,
-        "manifests": manifests_json,
+        "workspaces": selection.workspaces,
+        "active_workspace": selection.active_workspace,
+        "manifests": selection.manifests,
         "namespaces": namespaces_obj,
         "symbol_kinds": symbol_kinds,
         "nodes": all_nodes,
         "edges": all_edges,
-        "truncated": truncated
+        "truncated": truncated,
+        "limit": limit,
+        "total_nodes": total_nodes,
+        "total_edges": model.edges.len(),
+        "groups": groups,
+        "group_edges": group_edges,
+        "groups_truncated": groups_truncated,
+        "group_edges_truncated": group_edges_truncated,
+        "authority_note": READ_MODEL_NOTE,
     })
+}
+
+fn clamp_u64(value: &Value, default: usize, min: usize, max: usize) -> usize {
+    value
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(default)
+        .clamp(min, max)
+}
+
+fn required_str<'a>(body: &'a Value, key: &str) -> Result<&'a str, String> {
+    body[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("{key} is required."))
+}
+
+/// Expand one group deterministically: a page of its nodes, the edges among those nodes, and
+/// the boundary edges that leave the page, each with full provenance. Nothing is written.
+///
+/// # Errors
+///
+/// Returns an error when `group_id` is missing or unknown, or the store cannot be read.
+pub fn group_detail(store_path: &Path, body: &Value) -> Result<Value, String> {
+    let group_id = required_str(body, "group_id")?;
+    let offset = clamp_u64(&body["offset"], 0, 0, usize::MAX / 2);
+    let limit = clamp_u64(&body["limit"], 100, 1, MAX_NODES_PER_ANSWER);
+    let (model, _) = open_model(store_path, body["workspace_id"].as_str())?;
+
+    let mut members: Vec<&Value> = model
+        .nodes
+        .iter()
+        .filter(|n| n["group_id"].as_str() == Some(group_id))
+        .collect();
+    if members.is_empty() {
+        return Err(format!("Group '{group_id}' is not in the knowledge store."));
+    }
+    members.sort_by(|a, b| {
+        node_priority(a["type"].as_str().unwrap_or_default())
+            .cmp(&node_priority(b["type"].as_str().unwrap_or_default()))
+            .then_with(|| a["label"].as_str().cmp(&b["label"].as_str()))
+            .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
+    });
+    let total = members.len();
+    let page: Vec<&Value> = members.iter().skip(offset).take(limit).copied().collect();
+    let page_ids: HashSet<&str> = page.iter().filter_map(|n| n["id"].as_str()).collect();
+
+    let mut intra = Vec::new();
+    let mut boundary = Vec::new();
+    for e in &model.edges {
+        let from_in = page_ids.contains(e["source_id"].as_str().unwrap_or_default());
+        let to_in = page_ids.contains(e["target_id"].as_str().unwrap_or_default());
+        match (from_in, to_in) {
+            (true, true) => intra.push(e.clone()),
+            (true, false) | (false, true) => {
+                let other = if from_in { "target_id" } else { "source_id" };
+                let mut edge = e.clone();
+                if let Some(i) = model.node_index.get(e[other].as_str().unwrap_or_default()) {
+                    let n = &model.nodes[*i];
+                    edge["other_node"] = json!({
+                        "id": n["id"], "label": n["label"], "type": n["type"],
+                        "group_id": n["group_id"], "path": n["path"],
+                    });
+                }
+                boundary.push(edge);
+            }
+            (false, false) => {}
+        }
+    }
+    let intra_truncated = intra.len() > MAX_EDGES_PER_ANSWER;
+    intra.truncate(MAX_EDGES_PER_ANSWER);
+    let boundary_truncated = boundary.len() > MAX_EDGES_PER_ANSWER;
+    boundary.truncate(MAX_EDGES_PER_ANSWER);
+
+    let first = members[0];
+    Ok(json!({
+        "ok": true,
+        "group": {
+            "id": group_id,
+            "label": first["group_label"],
+            "namespace": first["graph_namespace"],
+            "node_count": total,
+        },
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + page.len() < total,
+        "nodes": page.iter().map(|n| light_node(n)).collect::<Vec<_>>(),
+        "edges": intra,
+        "boundary_edges": boundary,
+        "edges_truncated": intra_truncated,
+        "boundary_edges_truncated": boundary_truncated,
+        "authority_note": READ_MODEL_NOTE,
+    }))
+}
+
+/// Expand a bounded neighborhood around one node: breadth-first to `depth` (1 to 3) over
+/// persisted edges, optionally limited to some edge types. Nothing is written.
+///
+/// # Errors
+///
+/// Returns an error when `node_id` is missing or not indexed, or the store cannot be read.
+pub fn neighborhood(store_path: &Path, body: &Value) -> Result<Value, String> {
+    let node_id = required_str(body, "node_id")?;
+    let depth = clamp_u64(&body["depth"], 1, 1, 3);
+    let node_cap = clamp_u64(&body["limit"], 120, 10, MAX_NODES_PER_ANSWER);
+    let types: BTreeSet<String> = str_list(&body["edge_types"]).into_iter().collect();
+    let (model, _) = open_model(store_path, body["workspace_id"].as_str())?;
+    if !model.node_index.contains_key(node_id) {
+        return Err(format!(
+            "Node '{node_id}' is not indexed in the knowledge store."
+        ));
+    }
+    let adj = adjacency(&model, false);
+    let allowed = |idx: usize| {
+        types.is_empty() || types.contains(model.edges[idx]["edge_type"].as_str().unwrap_or(""))
+    };
+
+    let mut order: Vec<String> = vec![node_id.to_owned()];
+    let mut seen: HashSet<String> = HashSet::from([node_id.to_owned()]);
+    let mut frontier = vec![node_id.to_owned()];
+    let mut truncated = false;
+    'levels: for _ in 0..depth {
+        let mut next = Vec::new();
+        for current in &frontier {
+            for (neighbor, idx, _) in adj.get(current).into_iter().flatten() {
+                if !allowed(*idx) || seen.contains(neighbor) {
+                    continue;
+                }
+                if order.len() >= node_cap {
+                    truncated = true;
+                    break 'levels;
+                }
+                seen.insert(neighbor.clone());
+                order.push(neighbor.clone());
+                next.push(neighbor.clone());
+            }
+        }
+        frontier = next;
+    }
+
+    let mut available: BTreeSet<String> = BTreeSet::new();
+    for id in &order {
+        for (_, idx, _) in adj.get(id).into_iter().flatten() {
+            available.insert(
+                model.edges[*idx]["edge_type"]
+                    .as_str()
+                    .unwrap_or("related")
+                    .to_owned(),
+            );
+        }
+    }
+    let mut edges: Vec<Value> = model
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(idx, e)| {
+            allowed(*idx)
+                && seen.contains(e["source_id"].as_str().unwrap_or_default())
+                && seen.contains(e["target_id"].as_str().unwrap_or_default())
+        })
+        .map(|(_, e)| e.clone())
+        .collect();
+    let edges_truncated = edges.len() > MAX_EDGES_PER_ANSWER;
+    edges.truncate(MAX_EDGES_PER_ANSWER);
+
+    Ok(json!({
+        "ok": true,
+        "center_node_id": node_id,
+        "depth": depth,
+        "edge_types": types.into_iter().collect::<Vec<_>>(),
+        "available_edge_types": available.into_iter().collect::<Vec<_>>(),
+        "nodes": order.iter().filter_map(|id| model.node_index.get(id)).map(|i| light_node(&model.nodes[*i])).collect::<Vec<_>>(),
+        "edges": edges,
+        "truncated": truncated,
+        "edges_truncated": edges_truncated,
+        "authority_note": READ_MODEL_NOTE,
+    }))
+}
+
+/// Find the shortest persisted path between two nodes with a deterministic breadth-first
+/// search over sorted adjacency. Returns every node and edge on the path with provenance, or
+/// `found: false` with an explicit message. Nothing is written.
+///
+/// # Errors
+///
+/// Returns an error when `from_node_id` or `to_node_id` is missing, or the store cannot be read.
+pub fn find_path(store_path: &Path, body: &Value) -> Result<Value, String> {
+    let from = required_str(body, "from_node_id")?;
+    let to = required_str(body, "to_node_id")?;
+    let max_depth = clamp_u64(&body["max_depth"], 8, 1, 16);
+    let directed = body["directed"].as_bool().unwrap_or(false);
+    let (model, _) = open_model(store_path, body["workspace_id"].as_str())?;
+    let none = |depth_limited: bool, reason: &str| {
+        let within = if depth_limited {
+            format!(" within {max_depth} hops")
+        } else {
+            String::new()
+        };
+        json!({
+            "ok": true,
+            "found": false,
+            "from_node_id": from,
+            "to_node_id": to,
+            "directed": directed,
+            "max_depth": max_depth,
+            "depth_limited": depth_limited,
+            "reason": reason,
+            "message": format!("No persisted path exists between {from} and {to}{within}."),
+            "authority_note": READ_MODEL_NOTE,
+        })
+    };
+    if !model.node_index.contains_key(from) || !model.node_index.contains_key(to) {
+        return Ok(none(false, "unknown_node"));
+    }
+
+    let adj = adjacency(&model, directed);
+    // node id -> (previous node id, edge index, traversed forward)
+    let mut parent: HashMap<String, (String, usize, bool)> = HashMap::new();
+    let mut seen: HashSet<String> = HashSet::from([from.to_owned()]);
+    let mut frontier = vec![from.to_owned()];
+    let mut depth = 0;
+    let mut found = from == to;
+    // The search runs until it finds `to` or runs out of nodes, so "no path" means the nodes
+    // are not connected at all, and a path longer than `max_depth` is reported as such.
+    while !found && !frontier.is_empty() {
+        depth += 1;
+        let mut next = Vec::new();
+        for current in &frontier {
+            for (neighbor, idx, forward) in adj.get(current).into_iter().flatten() {
+                if !seen.insert(neighbor.clone()) {
+                    continue;
+                }
+                parent.insert(neighbor.clone(), (current.clone(), *idx, *forward));
+                if neighbor == to {
+                    found = true;
+                }
+                next.push(neighbor.clone());
+            }
+            if found {
+                break;
+            }
+        }
+        frontier = next;
+    }
+    if !found {
+        return Ok(none(false, "no_path"));
+    }
+    if depth > max_depth {
+        return Ok(none(true, "longer_than_max_depth"));
+    }
+
+    let mut hops: Vec<(String, String, usize, bool)> = Vec::new();
+    let mut cursor = to.to_owned();
+    while cursor != from {
+        let (prev, idx, forward) = parent[&cursor].clone();
+        hops.push((prev.clone(), cursor.clone(), idx, forward));
+        cursor = prev;
+    }
+    hops.reverse();
+    let mut path_nodes = vec![light_node(&model.nodes[model.node_index[from]])];
+    let mut path_edges = Vec::new();
+    for (hop, (prev, next, idx, forward)) in hops.iter().enumerate() {
+        let mut edge = model.edges[*idx].clone();
+        edge["hop"] = json!(hop + 1);
+        edge["traversed_from"] = json!(prev);
+        edge["traversed_to"] = json!(next);
+        edge["direction"] = json!(if *forward { "forward" } else { "reverse" });
+        path_edges.push(edge);
+        path_nodes.push(light_node(&model.nodes[model.node_index[next]]));
+    }
+    Ok(json!({
+        "ok": true,
+        "found": true,
+        "from_node_id": from,
+        "to_node_id": to,
+        "directed": directed,
+        "max_depth": max_depth,
+        "hop_count": path_edges.len(),
+        "path_nodes": path_nodes,
+        "path_edges": path_edges,
+        "authority_note": READ_MODEL_NOTE,
+    }))
 }
 
 fn node_priority(ty: &str) -> u8 {
@@ -824,7 +1444,136 @@ fn collect_markdown_files(dir: &Path, out: &mut Vec<PathBuf>, limit: usize) {
     }
 }
 
-/// Index persisted runs and tasks from sources into the Work / TODO Graph.
+/// Statement returned with every work-graph index so a reader knows what the data can and cannot
+/// show.
+const WORK_GRAPH_AUTHORITY_NOTE: &str = "These work items and receipts are view-only observations read from persisted run records. They do not decide completion, approve work, widen file scope, or replace independent verification.";
+
+/// A run's persisted `repo`/`workspace` declaration, if the frozen task has one.
+fn declared_workspace(task: &Value) -> Option<String> {
+    ["repo", "workspace", "workspace_dir", "repo_path"]
+        .iter()
+        .find_map(|key| task[*key].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// True when the declared repo resolves to exactly the canonical workspace directory.
+fn declared_matches_workspace(declared: &str, canonical_workspace: &Path) -> bool {
+    let path = Path::new(declared);
+    let candidate = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        canonical_workspace.join(path)
+    };
+    candidate
+        .canonicalize()
+        .is_ok_and(|resolved| resolved == canonical_workspace)
+}
+
+fn is_hex_digest(text: &str, lengths: &[usize]) -> bool {
+    lengths.contains(&text.len()) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn read_task_file(run_dir: &Path) -> Value {
+    let path = run_dir.join("task.json");
+    let too_large = std::fs::metadata(&path).map_or(true, |m| m.len() > 1024 * 1024);
+    if too_large {
+        return Value::Null;
+    }
+    std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .filter(Value::is_object)
+        .unwrap_or(Value::Null)
+}
+
+fn verdict_from_outcome(outcome: &str) -> VerificationVerdict {
+    match outcome {
+        "PASS" => VerificationVerdict::Pass,
+        "FAIL" => VerificationVerdict::Fail,
+        "REVIEW_REQUIRED" => VerificationVerdict::ReviewRequired,
+        "ERROR" => VerificationVerdict::Error,
+        _ => VerificationVerdict::NotRun,
+    }
+}
+
+/// The last verifier result in a run journal that is bound to a real revision and a real
+/// artifact digest, or `None`. Both are read from the journal: the revision from the last
+/// `base_frozen` entry, the digest from the verified diff, which is hashed again here.
+fn revision_bound_receipt(
+    entries: &[Value],
+    run_id: &str,
+    work_item_id: &str,
+    source_location: &str,
+) -> Option<VerificationReceipt> {
+    use molly_run::command::Command;
+    let (base, _) = molly_run::view::base(entries)?;
+    if !is_hex_digest(base, &[40, 64]) {
+        return None;
+    }
+    let entry = entries.iter().rev().find(|entry| {
+        entry["phase"].as_str() == Some("result")
+            && matches!(Command::parse(entry), Some(Command::Verify { .. }))
+    })?;
+    let Some(Command::Verify {
+        attempt,
+        diff_sha256,
+    }) = Command::parse(entry)
+    else {
+        return None;
+    };
+    let diff = entry["result"]["diff"].as_str()?;
+    if !is_hex_digest(&diff_sha256, &[64])
+        || molly_verify::sha256_hex(diff.as_bytes()) != diff_sha256
+    {
+        return None;
+    }
+    let recorded_at = entry["at_ms"].as_u64()?;
+    let verdict = &entry["result"]["verdict"];
+    let outcome = verdict["outcome"].as_str().unwrap_or_default();
+    let mut checks: Vec<CheckOutcome> = verdict["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|check| {
+            let name = check["check"].as_str()?;
+            let result = check["result"].as_str().unwrap_or("unknown");
+            Some(CheckOutcome {
+                name: name.to_owned(),
+                passed: result == "pass",
+                detail: format!("result={result}"),
+            })
+        })
+        .collect();
+    if checks.is_empty() {
+        checks.push(CheckOutcome {
+            name: "verifier".to_owned(),
+            passed: outcome == "PASS",
+            detail: format!("outcome={outcome}"),
+        });
+    }
+    Some(VerificationReceipt {
+        receipt_id: format!("receipt-{run_id}"),
+        work_item_id: work_item_id.to_owned(),
+        run_id: run_id.to_owned(),
+        attempt: u32::try_from(attempt).unwrap_or(u32::MAX).max(1),
+        verdict: verdict_from_outcome(outcome),
+        commit_sha: base.to_owned(),
+        recorded_at: recorded_at.to_string(),
+        artifact_digest: diff_sha256,
+        checks,
+        source_location: source_location.to_owned(),
+    })
+}
+
+/// Index persisted runs and tasks from sources into the Work / TODO Graph as view-only
+/// observations.
+///
+/// Only runs that belong to the canonical `workspace_dir` are read. A run becomes a
+/// `VerificationReceipt` only when its journal holds a real commit SHA (the frozen base
+/// revision) and a real artifact digest (the SHA-256 of the verified diff). Raw run verdicts
+/// never produce `WorkItemStatus::Done`.
 ///
 /// # Errors
 ///
@@ -835,19 +1584,38 @@ pub fn index_work_graph_from_ui(
     workspace_dir: &Path,
     workspace_id: &str,
 ) -> Result<Value, String> {
+    let canonical_workspace = workspace_dir
+        .canonicalize()
+        .map_err(|e| format!("Workspace directory unavailable: {e}"))?;
     let runs = crate::runs::list_runs_enriched(sources);
-    let now = format!("{}", molly_run::custom_steps::now_ms());
-    let revision = git_head(workspace_dir).unwrap_or_else(|| "local-state".to_owned());
 
     let mut work_items = Vec::new();
     let mut receipts = Vec::new();
+    let mut observation_only: Vec<String> = Vec::new();
     let mut seen_tasks = BTreeSet::new();
+    let mut skipped_other_workspace = 0usize;
+    let mut skipped_unverified_receipts = 0usize;
+    let mut undeclared_workspace_runs = 0usize;
+    let mut newest_ms = 0u64;
 
     for r in &runs {
         let run_id = r["run_id"].as_str().unwrap_or_default();
         if run_id.is_empty() {
             continue;
         }
+        let run_dir = sources.state.join(run_id);
+        let task_file = read_task_file(&run_dir);
+        let declared = declared_workspace(&task_file);
+        if let Some(declared) = &declared
+            && !declared_matches_workspace(declared, &canonical_workspace)
+        {
+            skipped_other_workspace += 1;
+            continue;
+        }
+        if declared.is_none() {
+            undeclared_workspace_runs += 1;
+        }
+
         let view = crate::runs::run_view(sources, run_id);
         let task = view.as_ref().map(|v| &v["stages"]["task"]);
         let task_id = task
@@ -865,31 +1633,53 @@ pub fn index_work_graph_from_ui(
             .unwrap_or("Persisted Molly run task")
             .to_owned();
         let verdict_str = r["verdict"].as_str().unwrap_or("");
-        let status = match verdict_str {
-            "PASS" => WorkItemStatus::Done,
-            "FAIL" => WorkItemStatus::Blocked,
-            _ => WorkItemStatus::InProgress,
+        let status = task_file["status"]
+            .as_str()
+            .and_then(WorkItemStatus::parse)
+            .unwrap_or(match verdict_str {
+                "FAIL" => WorkItemStatus::Blocked,
+                "" => WorkItemStatus::InProgress,
+                // PASS, REVIEW_REQUIRED and anything unknown wait for a person.
+                _ => WorkItemStatus::InReview,
+            });
+        let strings = |key: &str| -> Vec<String> {
+            task.and_then(|t| t[key].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
         };
-        let acceptance: Vec<String> = task
-            .and_then(|t| t["acceptance"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect();
-        let protected: Vec<String> = task
-            .and_then(|t| t["protected"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect();
-        let symbols: Vec<String> = task
-            .and_then(|t| t["symbols"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect();
+
+        let journal_path = run_dir.join("journal.jsonl").display().to_string();
+        let receipt = if declared.is_some() {
+            molly_run::journal::read(&run_dir, run_id)
+                .ok()
+                .and_then(|entries| {
+                    revision_bound_receipt(&entries, run_id, &task_id, &journal_path)
+                })
+        } else {
+            None
+        };
+
+        let updated_ms = task_file["updated_at"]
+            .as_u64()
+            .or_else(|| r["updated_at_ms"].as_u64());
+        let updated_at = task_file["updated_at"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| updated_ms.map(|ms| ms.to_string()));
+        if let Some(ms) = updated_ms {
+            newest_ms = newest_ms.max(ms);
+        }
 
         if seen_tasks.insert(task_id.clone()) {
+            let mut summary = summary;
+            if receipt.is_none() {
+                summary.push_str(
+                    " [View-only observation: no revision-bound verified receipt, not independent evidence.]",
+                );
+                observation_only.push(task_id.clone());
+            }
             work_items.push(WorkItem {
                 id: task_id.clone(),
                 provider: "local".to_owned(),
@@ -901,50 +1691,38 @@ pub fn index_work_graph_from_ui(
                 parent_id: None,
                 blocked_by: Vec::new(),
                 depends_on: Vec::new(),
-                acceptance_criteria: acceptance,
-                affected_symbols: symbols,
-                protected_tests: protected,
-                updated_at: now.clone(),
-                source_location: sources
-                    .state
-                    .join(run_id)
-                    .join("task.json")
-                    .display()
-                    .to_string(),
+                acceptance_criteria: strings("acceptance"),
+                affected_symbols: strings("symbols"),
+                protected_tests: strings("protected"),
+                updated_at: updated_at.unwrap_or_default(),
+                source_location: run_dir.join("task.json").display().to_string(),
             });
         }
-
-        let v = match verdict_str {
-            "PASS" => VerificationVerdict::Pass,
-            "FAIL" => VerificationVerdict::Fail,
-            _ => VerificationVerdict::NotRun,
-        };
-        let attempts_n = u32::try_from(r["attempts"].as_u64().unwrap_or(1).max(1)).unwrap_or(1);
-        receipts.push(VerificationReceipt {
-            receipt_id: format!("receipt-{run_id}"),
-            work_item_id: task_id,
-            run_id: run_id.to_owned(),
-            attempt: attempts_n,
-            verdict: v,
-            commit_sha: revision.clone(),
-            recorded_at: now.clone(),
-            artifact_digest: molly_verify::sha256_hex(run_id.as_bytes()),
-            checks: vec![CheckOutcome {
-                name: "verifier".to_owned(),
-                passed: verdict_str == "PASS",
-                detail: format!("verdict={verdict_str}, attempts={attempts_n}"),
-            }],
-            source_location: sources
-                .state
-                .join(run_id)
-                .join("journal.jsonl")
-                .display()
-                .to_string(),
-        });
+        match receipt {
+            Some(receipt) => {
+                if let Ok(ms) = receipt.recorded_at.parse::<u64>() {
+                    newest_ms = newest_ms.max(ms);
+                }
+                receipts.push(receipt);
+            }
+            None => skipped_unverified_receipts += 1,
+        }
     }
 
     if work_items.is_empty() {
-        return Err("No persisted runs or tasks found in state directory to index into the Work / TODO graph.".to_owned());
+        return Err("No persisted runs or tasks found in state directory for this workspace to index into the Work / TODO graph.".to_owned());
+    }
+
+    let now = format!("{}", molly_run::custom_steps::now_ms());
+    let observed_at = if newest_ms > 0 {
+        newest_ms.to_string()
+    } else {
+        now.clone()
+    };
+    for item in &mut work_items {
+        if item.updated_at.is_empty() {
+            item.updated_at.clone_from(&now);
+        }
     }
 
     let ws_id = if workspace_id.trim().is_empty() {
@@ -963,8 +1741,8 @@ pub fn index_work_graph_from_ui(
     let mut store = KnowledgeStore::open(store_path).map_err(|e| e.to_string())?;
     let snapshot = WorkSnapshotInput {
         scope_version: "current".to_owned(),
-        revision,
-        observed_at: now,
+        revision: git_head(&canonical_workspace).unwrap_or_else(|| "local-state".to_owned()),
+        observed_at,
         watermark: None,
         work_items: work_items.clone(),
         decisions: Vec::new(),
@@ -977,6 +1755,11 @@ pub fn index_work_graph_from_ui(
         "workspace_id": ws_id,
         "work_items": work_items.len(),
         "receipts": receipts.len(),
+        "skipped_other_workspace": skipped_other_workspace,
+        "skipped_unverified_receipts": skipped_unverified_receipts,
+        "undeclared_workspace_runs": undeclared_workspace_runs,
+        "observation_only_items": observation_only,
+        "authority_note": WORK_GRAPH_AUTHORITY_NOTE,
         "manifest_sha256": manifest.manifest_sha256,
     }))
 }
