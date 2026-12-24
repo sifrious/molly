@@ -107,7 +107,7 @@ impl Exporter<'_> {
     pub fn find_task(&self, reference: &str) -> Result<Task, CodedError> {
         self.store
             .find_task(reference, self.redaction)?
-            .ok_or_else(|| CodedError::new("TASK_NOT_FOUND: No saved task has that name or ID."))
+            .ok_or_else(|| CodedError::new("TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks."))
     }
 
     /// `forWorkspace($workspace)`: write the project journal and the glossary.
