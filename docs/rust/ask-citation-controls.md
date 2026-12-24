@@ -116,7 +116,7 @@ The nested-span step of the control shows the effect. At the 4,096-token default
 | 1 | `CARGO_TARGET_DIR=<new> MOLLY_ASK_CONTROLS_EVIDENCE_DIR=$REPO/docs/rust/evidence/ask-citation-controls/run-1 cargo test --offline -p molly-core --test ask_citation_controls` | 6 passed, 0 failed | 0 |
 | 2 | The same with `run-2` | 6 passed, 0 failed | 0 |
 
-Both runs were taken at `HEAD` `28d994fbcedf07adb7d7bc439ab19f663d05466d` with these changes uncommitted, test source SHA-256 `c25df375570fc01ed958e592b4e76fb6a0d92907cc55150f1fbf2ca4bf4e69fd`, and `digests.sha256` SHA-256 `e4fceaef21158f7c1e7b3a3681b9936c07839309bdeda5e34d9ed059a76b0afa`. The five case records are byte-identical between the runs. `runs.json` lists their digests, and `cargo-test.log` in each run directory has the cargo output with local paths replaced.
+Both runs were taken at `HEAD` `65ccb28f9687f45e52d43d3ee4fda414fc7b765d` (this change rebased onto `origin/main` at `3a06b08c`, which includes MME-9855) with a clean worktree, test source SHA-256 `c25df375570fc01ed958e592b4e76fb6a0d92907cc55150f1fbf2ca4bf4e69fd`, and `digests.sha256` SHA-256 `e4fceaef21158f7c1e7b3a3681b9936c07839309bdeda5e34d9ed059a76b0afa`. The five case records are byte-identical between the runs. `runs.json` lists their digests, and `cargo-test.log` in each run directory has the cargo output with local paths replaced.
 
 `runs.json` also records a compatibility run against `origin/main` at `1b9f7555`, which includes MME-9852 ([Molly #258](https://github.com/sifrious/molly/pull/258)). With this change copied on top, `ask_citation_controls`, `ask_cli` and `ask_seams` passed (6, 6 and 10 tests), and so did the `citation_check`, `engineering_mcp` and `engineering_seams` suites. That run wrote no evidence records.
 
@@ -126,4 +126,4 @@ Both runs were taken at `HEAD` `28d994fbcedf07adb7d7bc439ab19f663d05466d` with t
 - The runner path is not exercised. `molly-run` compacts against projected `<file>` blocks, and that path is still covered only by the compiler and prompt unit tests.
 - The loopback listener shows that no model endpoint was contacted. It cannot show that no model code exists in a path, and `molly-core ask` has none.
 - In Ask mode, a stale application index adds no blocker code. Ask abstains through the source status instead.
-- The evidence is bound to an uncommitted worktree. Run the two commands again after the commit to bind it to a commit.
+- The evidence records were refreshed in a later commit, so they name `65ccb28f`, the commit checked out when the two runs were taken, rather than the commit that stores them.

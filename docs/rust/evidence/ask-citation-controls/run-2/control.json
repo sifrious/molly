@@ -3,8 +3,8 @@
   "case": "control",
   "test_command": "cargo test --offline -p molly-core --test ask_citation_controls",
   "revision": {
-    "head": "28d994fbcedf07adb7d7bc439ab19f663d05466d",
-    "worktree": "uncommitted changes"
+    "head": "65ccb28f9687f45e52d43d3ee4fda414fc7b765d",
+    "worktree": "clean"
   },
   "test_source_sha256": "c25df375570fc01ed958e592b4e76fb6a0d92907cc55150f1fbf2ca4bf4e69fd",
   "fixture_root": "crates/molly-core/tests/fixtures/ask_citation_controls",
