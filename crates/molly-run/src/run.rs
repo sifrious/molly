@@ -7,6 +7,7 @@ use molly_redaction::Redactor;
 use serde_json::json;
 
 use crate::accounting::{attempts, summary};
+use crate::atomic::{Gate, gate, guard, shell};
 use crate::bundle::bundle;
 use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
@@ -80,10 +81,27 @@ pub fn run_with_knowledge(
             return Err(error);
         }
     };
+    let atomic = plan.inputs.workflow.requires_red();
     let mut applied: Option<String> = None;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
-        match next(&plan, journal.entries(), applied.take().as_deref()) {
+        let action = if atomic {
+            match gate(&plan, journal.entries()) {
+                Gate::Open => guard(
+                    &plan,
+                    journal.entries(),
+                    next(&plan, journal.entries(), applied.take().as_deref()),
+                ),
+                Gate::Refuse(conclusion) => Action::Conclude(conclusion),
+                step => {
+                    shell::step(options, &plan, &workspace, &mut journal, step)?;
+                    continue;
+                }
+            }
+        } else {
+            next(&plan, journal.entries(), applied.take().as_deref())
+        };
+        match action {
             Action::Warm => {
                 journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;
             }
@@ -101,8 +119,15 @@ pub fn run_with_knowledge(
                 record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
             }
+            Action::Apply { code } if atomic => {
+                applied = Some(shell::apply(&plan, &workspace, &mut journal, &code)?);
+            }
             Action::Apply { code } => {
                 applied = Some(workspace.apply(&plan.inputs.task.authorized_files[0], &code)?);
+            }
+            Action::Verify { command, diff } if atomic => {
+                shell::verify(options, &plan, &workspace, &mut journal, &command, &diff)?;
+                post(options, &plan, &mut journal, &lease)?;
             }
             Action::Verify { command, diff } => {
                 journal.append(entry::intent(&command))?;

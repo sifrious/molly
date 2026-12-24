@@ -3,6 +3,7 @@
 //! Everything here works on text and values. The file itself is read and written in
 //! `journal.rs`.
 
+use crate::atomic::effect::{self, Effect};
 use crate::command::Command;
 use molly_verify::sha256_hex;
 use serde_json::Value;
@@ -139,12 +140,16 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         | "warmup"
         | "tracker"
         | "tracker_failed"
-        | "torn_tail_discarded" => return Ok(()),
+        | "torn_tail_discarded"
+        | "context_selected"
+        | "test_locked"
+        | "reconciled" => return Ok(()),
         "intent" | "result" | "interrupted" => {}
         _ => return Err("unknown phase".to_string()),
     }
     let command = match Command::parse(entry) {
         Some(command) => command,
+        None if Effect::parse(entry).is_some() => return effect::check(entry),
         None => return Err("entry names no known command with complete inputs".to_string()),
     };
     let name = match phase {
