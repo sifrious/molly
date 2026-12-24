@@ -150,16 +150,46 @@ it('gives back the result of a command that Docker started, and asks Docker noth
         ->and($this->processes)->toBe([]);
 })->with([0, 1, 124, 126, 255]);
 
-it('refuses with the words of Docker when Docker started no container', function (string $error, string $words) {
+it('refuses with the words of Docker when Docker started no container', function (string $error, string $message) {
     answerDockerClient($this);
 
     expect(fn () => $this->docker->finish(containerResult(125, $error), $this->evidence.'/pest-a1'))
-        ->toThrow(RuntimeException::class, 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$words.'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.');
+        ->toThrow(RuntimeException::class, $message);
     expect($this->processes)->toBe([]);
 })->with([
-    'one line' => ["docker: Error response from daemon: bind source path does not exist: /var/folders/x\n\nRun 'docker run --help' for more information", 'docker: Error response from daemon: bind source path does not exist: /var/folders/x'],
-    'no words' => ['', 'no message'],
+    'a folder that Docker cannot see' => [
+        "docker: Error response from daemon: bind source path does not exist: /var/folders/x\n\nRun 'docker run --help' for more information",
+        'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: bind source path does not exist: /var/folders/x). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.',
+    ],
+    'a folder that is not shared' => [
+        'docker: Error response from daemon: Mounts denied: The path /Users/ada/x is not shared from the host and is not known to Docker.',
+        'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: Mounts denied: The path /Users/ada/x is not shared from the host and is not known to Docker.). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.',
+    ],
+    'no words' => ['', 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (no message).'],
 ]);
+
+it('says that two mount paths resolve to one folder for a duplicate mount point, and does not ask to share folders', function () {
+    answerDockerClient($this);
+
+    try {
+        $this->docker->finish(containerResult(125, "docker: Error response from daemon: Duplicate mount point: /x/workspace\n\nRun 'docker run --help' for more information"), $this->evidence.'/pest-a1');
+        $message = '';
+    } catch (RuntimeException $exception) {
+        $message = $exception->getMessage();
+    }
+
+    expect($message)->toBe('SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: Duplicate mount point: /x/workspace). Two mount paths of the command resolve to the same folder.')
+        ->and($message)->not->toContain('shares')
+        ->and($message)->not->toContain('share the workspace')
+        ->and($this->processes)->toBe([]);
+});
+
+it('does not ask to share folders for a reason that is not about a folder Docker cannot see', function () {
+    answerDockerClient($this);
+
+    expect(fn () => $this->docker->finish(containerResult(125, 'docker: Error response from daemon: invalid mount config for type "bind"'), $this->evidence.'/pest-a1'))
+        ->toThrow(RuntimeException::class, 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: invalid mount config for type "bind").');
+});
 
 it('keeps the words of Docker valid UTF-8 and cuts them at 300 bytes', function () {
     try {
@@ -168,7 +198,7 @@ it('keeps the words of Docker valid UTF-8 and cuts them at 300 bytes', function 
     } catch (RuntimeException $exception) {
         $message = $exception->getMessage();
     }
-    $words = Str::between($message, 'Docker did not start the container (', '). Docker sees only');
+    $words = Str::between($message, 'Docker did not start the container (', ').');
 
     expect(mb_check_encoding($message, 'UTF-8'))->toBeTrue()
         ->and($words)->toStartWith('docker: Error ? response: éé')
