@@ -14,6 +14,8 @@ use Sifrious\Molly\Actions\RecordRedBaseline;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * `source.test_lock` says who approved the test, when, why, after which run, and which digest it had
  * before. The approved digest is `test_digest`, and the number of runs before the lock is counted.
@@ -23,6 +25,7 @@ use Sifrious\Molly\Models\Task;
 beforeEach(function (): void {
     $this->travelTo('2026-12-12 10:00:00');
     $this->workspace = sys_get_temp_dir().'/molly-lock-record-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     $this->first = writeProtectedTest($this->workspace);

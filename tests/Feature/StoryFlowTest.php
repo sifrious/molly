@@ -10,8 +10,11 @@ use Sifrious\Molly\Agents\AcceptanceWriter;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-story-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');
     commitGitWorkspace($this->workspace);

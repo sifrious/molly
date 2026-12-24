@@ -10,8 +10,12 @@ use Sifrious\Molly\Jobs\StartSavedTask;
 use Sifrious\Molly\Models\Task;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = laravelShapedWorkspace();
+    writeLaravelApplicationFiles($this->workspace);
+    commitGitWorkspace($this->workspace, 'Add the Laravel application files');
 });
 
 afterEach(function () {

@@ -7,6 +7,8 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\AuthoredTestBroken;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * Task::lockTestCommand() is the command a person runs to lock the test of a task. Every text that
  * asks for the lock names the task the same way: by its nickname, or by its ID when it has none.
@@ -16,6 +18,7 @@ require_once __DIR__.'/../Support/SourceCode.php';
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-lock-command-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace);
     File::put($this->workspace.'/README.md', 'A greeting.');
     commitGitWorkspace($this->workspace);

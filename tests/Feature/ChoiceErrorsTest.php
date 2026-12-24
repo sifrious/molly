@@ -11,8 +11,11 @@ use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\PlanningGuide;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-choices-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');

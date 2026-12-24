@@ -16,7 +16,7 @@ class NameTask
         try {
             $task->update(['nickname' => $nickname]);
         } catch (UniqueConstraintViolationException $exception) {
-            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name.', 0, $exception);
+            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name. Choose another name.', 0, $exception);
         }
 
         return $task->fresh();

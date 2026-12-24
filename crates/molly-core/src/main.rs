@@ -5,11 +5,15 @@
 //! when a call fails. Output for each capability matches the PHP implementation.
 
 mod clever_cli;
+mod command_options;
+mod command_output;
 mod contract;
 mod dashboard;
 mod knowledge_cli;
 mod runs;
 mod seams_cli;
+mod settings_cli;
+mod task_journal;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -58,6 +62,14 @@ const USAGE: &str = "Usage:
                                                    A pack ID prints molly:seam inspect; a catalogue ID prints its coverage.
   molly-core seams coverage [--seam <id>] [--family <id>] [--workspace <dir>] [--package-root <dir>] --json
                                                    Read-only: the seam coverage projection. Exit 1 unless its status is pass.
+  molly-core settings [--json] [--agent <name>] [--model <name>] [--max-attempts <n>] [--timeout <s>] [--test-timeout <s>]
+                                                   Like molly:settings: the defaults with the saved values on top, and the
+                                                   effective values. MOLLY_AGENT and MOLLY_LOCAL_MODEL fill the agent and model.
+  molly-core settings-set --patch <json> [--json]
+                                                   Like molly:settings-set: merge a JSON object into MOLLY_HOME/settings.json.
+  molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
+                                                   Like molly:journal: write the task journal, or with --project the project
+                                                   journal and glossary, under <workspace>/.molly. Reads the database read-only.
   molly-core --version";
 
 enum Failure {
@@ -82,7 +94,10 @@ fn main() -> ExitCode {
 
     match run(&args) {
         Ok((output, code)) => {
-            println!("{output}");
+            // A command that failed without --json has already written its message on stderr.
+            if !output.is_empty() {
+                println!("{output}");
+            }
             ExitCode::from(code)
         }
         Err(Failure::Usage(message)) => {
@@ -125,6 +140,9 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
+        ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
+        ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
+        ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }

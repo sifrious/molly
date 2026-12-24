@@ -20,6 +20,9 @@ final class Docker
     /** `docker run` exits with it when Docker failed and the command did not start. */
     private const EXIT_CODE_DOCKER_FAILED = 125;
 
+    /** Docker's reasons for a folder it cannot see: the folder is not shared, or the host path is missing. */
+    private const SHARING_REASON = '/mounts? denied|not shared|bind source path does not exist/i';
+
     /**
      * A pending `docker` process with the given timeout, run from the root
      * directory. A relative entry of PATH then never finds a `docker` of the
@@ -92,7 +95,16 @@ final class Docker
         if ($result['timed_out']) {
             $this->endContainers([$evidenceDirectory]);
         } elseif ($result['exit_code'] === self::EXIT_CODE_DOCKER_FAILED) {
-            throw new RuntimeException('SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$this->firstLine($result['error']).'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.');
+            $reason = $this->firstLine($result['error']);
+            $message = 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$reason.').';
+
+            if (preg_match(self::SHARING_REASON, $reason) === 1) {
+                $message .= ' Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.';
+            } elseif (str_contains($reason, 'Duplicate mount point')) {
+                $message .= ' Two mount paths of the command resolve to the same folder.';
+            }
+
+            throw new RuntimeException($message);
         }
 
         return $result;

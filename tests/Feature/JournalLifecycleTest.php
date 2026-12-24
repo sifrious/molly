@@ -16,6 +16,8 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * molly:journal renders the project journal from the saved records when a person asks for it.
  * Nothing else writes the file, so each test puts an older one in the workspace, changes a task,
@@ -42,6 +44,7 @@ afterEach(function (): void {
 function lifecycleWorkspace(): string
 {
     $path = sys_get_temp_dir().'/molly-journal-lifecycle-'.Str::uuid();
+    writeLaravelApplicationFiles($path);
     File::ensureDirectoryExists($path);
     writeProtectedTest($path, 'tests/StatusTest.php');
     writeProtectedTest($path, 'tests/HealthTest.php');

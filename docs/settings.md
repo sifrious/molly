@@ -11,6 +11,8 @@ php artisan molly:settings-set --patch='{"loop":{"max_iterations":5}}'
 
 `molly:settings` prints the defaults with the values you saved on top. `molly:settings-set` merges a JSON patch into the saved file. Bloom's Settings screen reads and writes the same file.
 
+`molly-core settings` and `molly-core settings-set --patch='{"loop":{"max_iterations":5}}'` read and write the same file without PHP and print the same JSON with `--json`. Because `molly-core` has no `config/molly.php`, `settings` takes the application layer from `MOLLY_AGENT` and `MOLLY_LOCAL_MODEL`, and from the options `--agent`, `--model`, `--max-attempts`, `--timeout` and `--test-timeout`. An option wins over the environment, and a value you leave out stays unset, as `null` does in `config/molly.php`.
+
 ## What is in it
 
 | Area | Key | Default |

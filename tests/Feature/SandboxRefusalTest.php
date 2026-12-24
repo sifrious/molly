@@ -9,8 +9,11 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Models\Run;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-refusal-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -122,7 +125,7 @@ it('starts one trial container in a directory of its own below storage/molly, an
         ->and(array_slice($this->docker[1]['command'], 0, 3))->toBe(['docker', 'image', 'inspect'])
         ->and(end($this->docker[1]['command']))->toBe('molly-verifier:local')
         ->and($trial['policy']['command'])->toBe(['php', dirname(__DIR__, 2).'/src/Execution/check-container.php', $this->workspace])
-        ->and($trial['policy']['workspace'])->toBe($this->workspace)
+        ->and($trial['policy']['workspace'])->toBe(realpath($this->workspace))
         ->and($trial['policy']['writable'])->toBe([])
         ->and($trial['trials'])->toHaveCount(1)
         ->and($trial['policy']['evidence'])->toBe($trial['trials'][0])

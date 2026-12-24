@@ -14,12 +14,15 @@ use Sifrious\Molly\Livewire\RunStatus;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     config()->set('app.key', 'base64:'.base64_encode(str_repeat('a', 32)));
     config()->set('session.driver', 'array');
     config()->set('molly.ui.enabled', true);
     config()->set('queue.connections.database.retry_after', 3700);
     $this->workspace = sys_get_temp_dir().'/molly-web-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/tests');
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Hello.php', '<?php');

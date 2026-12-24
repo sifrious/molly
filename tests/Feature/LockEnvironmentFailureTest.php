@@ -6,6 +6,8 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\VerifyChanges;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * A test whose check failed on the environment is not locked: the lock names what failed and
  * says to fix the environment first. A usable red run still locks.
@@ -14,6 +16,7 @@ use Sifrious\Molly\Actions\VerifyChanges;
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-lock-environment-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/app');
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/vendor/bin');
     File::put($this->workspace.'/vendor/bin/pest', '<?php');
     File::put($this->workspace.'/app/Greeting.php', '<?php');

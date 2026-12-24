@@ -27,6 +27,8 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * A run resolves its settings once and passes the value to everything it calls. In these tests
  * the value differs from the configuration, so a step that reads the configuration fails them.
@@ -34,6 +36,7 @@ use Sifrious\Molly\Verification\FalseGreenVerifier;
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-settings-passing-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

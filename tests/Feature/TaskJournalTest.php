@@ -207,7 +207,7 @@ it('reports an unknown task without creating a journal directory', function (): 
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($exit)->toBe(1)
-        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID.'])
+        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'])
         ->and(is_dir($this->journalWorkspace.'/.molly'))->toBeFalse();
 });
 

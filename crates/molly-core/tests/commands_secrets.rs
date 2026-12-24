@@ -72,9 +72,11 @@ fn printed(command: &mut Command, environment: &[(&str, String)]) -> String {
 fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String> {
     match command {
         // These read no run. `verify` is the program that a run asks for a verdict. `seams` reads
-        // the seam catalogue and instruction packs, which hold no journal.
+        // the seam catalogue and instruction packs, which hold no journal. `settings` and
+        // `settings-set` use the settings file, and `journal` reads the saved tasks of an
+        // application database and redacts them (`journal_parity.rs` and `journal_golden.rs`).
         "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
-        | "seams" => Vec::new(),
+        | "seams" | "settings" | "settings-set" | "journal" => Vec::new(),
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),

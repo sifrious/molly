@@ -194,7 +194,7 @@ it('returns a naming error without creating an unknown task', function () {
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($exit)->toBe(1)
-        ->and($result)->toBe(['id' => 'missing-task', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID.'])
+        ->and($result)->toBe(['id' => 'missing-task', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'])
         ->and(Task::count())->toBe(0);
 });
 
@@ -247,4 +247,26 @@ it('stops a saved task by nickname and returns its UUID', function () {
     expect($exit)->toBe(0)->and($result['id'])->toBe($task->id)
         ->and($task->fresh()->status)->toBe('stopped')
         ->and($task->runs()->count())->toBe(0);
+});
+
+it('names the next step when another task uses the name, in text and in --json output', function (): void {
+    nicknameTask(['nickname' => 'ready-check', 'workspace' => '/first-checkout']);
+    $task = nicknameTask(['workspace' => '/second-checkout']);
+
+    [$exit, $answer] = mollyJson('molly:name', ['task' => $task->id, 'name' => 'ready-check']);
+    expect($exit)->toBe(1)
+        ->and($answer['error'] ?? $answer['report']['error'])->toBe('TASK_NAME_TAKEN: Another task already uses that name. Choose another name.')
+        ->and($task->fresh()->nickname)->toBeNull();
+
+    $this->artisan('molly:name', ['task' => $task->id, 'name' => 'ready-check'])
+        ->assertExitCode(1)
+        ->expectsOutputToContain('Choose another name.');
+});
+
+it('writes the name-taken sentence in each place that can take a name', function (): void {
+    expect(mollySourceMatches('/TASK_NAME_TAKEN: [^\']*/'))->toBe([
+        'Actions/CreateTask.php' => ['TASK_NAME_TAKEN: Another task already uses that name. Choose another name.'],
+        'Actions/NameTask.php' => ['TASK_NAME_TAKEN: Another task already uses that name. Choose another name.'],
+        'Models/Task.php' => ['TASK_NAME_TAKEN: Another task already uses that name. Choose another name.'],
+    ]);
 });

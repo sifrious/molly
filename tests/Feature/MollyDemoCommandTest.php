@@ -6,11 +6,14 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Console\MollyDemoCommand;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 it('scaffolds the greeting demo and saves a reusable demo-greeting task', function () {
     $workspace = sys_get_temp_dir().'/molly-demo-'.Str::uuid();
     File::ensureDirectoryExists($workspace.'/app');
     File::ensureDirectoryExists($workspace.'/tests/Feature');
     File::put($workspace.'/.gitignore', "/vendor/\n");
+    writeLaravelApplicationFiles($workspace);
     commitGitWorkspace($workspace);
 
     $exit = Artisan::call('molly:demo', [

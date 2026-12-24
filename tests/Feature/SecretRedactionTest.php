@@ -21,6 +21,8 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Redaction\SecretRedactor;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 const PLANTED_APP_KEY = 'base64:q8Zc3VhS0pYk2m1bN7eR4tU6wX9yA0dF5gH8jK1lM3o=';
 const PLANTED_TYPESAFE_KEY = 'tsk_live_7Hq2Lm9Vx4Rb8Np3Ws6Yd1';
 // Example GitHub token fixture. The letters ascend, so it is not a credential.
@@ -28,6 +30,7 @@ const PLANTED_GITHUB_TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-redaction-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     File::put($this->workspace.'/.env', implode('', [

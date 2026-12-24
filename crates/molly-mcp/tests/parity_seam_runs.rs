@@ -82,6 +82,13 @@ fn make_workspace(fixture: &Fixture, name: &str) -> PathBuf {
     )
     .unwrap();
     std::fs::write(ws.join("artisan"), "<?php // fixture").unwrap();
+    // A task is created only in a Laravel application: an artisan file and a composer.json
+    // that requires laravel/framework.
+    std::fs::write(
+        ws.join("composer.json"),
+        r#"{"name":"example/app","require":{"laravel/framework":"^13.0"}}"#,
+    )
+    .unwrap();
     git(&ws, &["init", "--quiet"]);
     git(&ws, &["add", "-A"]);
     git(&ws, &["commit", "--quiet", "--allow-empty", "-m", "Start"]);

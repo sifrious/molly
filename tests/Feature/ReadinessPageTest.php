@@ -7,6 +7,8 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Actions\CreateTask;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     config()->set('app.key', 'base64:'.base64_encode(str_repeat('a', 32)));
     config()->set('session.driver', 'array');
@@ -19,6 +21,7 @@ beforeEach(function () {
     config()->set('ai.providers.ollama', ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434']);
     config()->set('ai.providers.typesafe.key', 'typesafe-key-should-not-render');
     $this->workspace = sys_get_temp_dir().'/molly-readiness-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/vendor/bin');
     File::put($this->workspace.'/vendor/bin/pest', "#!/usr/bin/env php\n");
     // macOS keeps its temporary folder behind a link, and a saved task holds the real path.

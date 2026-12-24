@@ -28,6 +28,10 @@ Without a task, `--project` writes the files for the workspace of the current ap
 
 `molly:task` and the task page show the path of the project journal when the file exists, and the command that writes it.
 
+## Export without PHP
+
+`molly-core journal TASK`, `molly-core journal --project` and `molly-core journal TASK --project` write the same files as the Artisan command, from the application's SQLite database, which they open read-only. Pass `--database` for a database that is not `DB_DATABASE` or `database/database.sqlite` in the workspace. The Markdown files, the `--json` document, the exit code and the failure line on stderr are the same as PHP's. Dates print as UTC. See the [README](../README.md) for the limits.
+
 `php artisan molly:glossary --json` lists the Molly terms with their links. The source link resolves from the workspace: `vendor/sifrious/molly/src/Journal/JournalRenderer.php` when Molly is installed with Composer, or `src/Journal/JournalRenderer.php` in a Molly checkout. When Molly's source is not under the workspace, the link has kind `package_source` and a `package:sifrious/molly/` prefix instead of a path. Each term's `provenance.source` uses the same path.
 
 In `.molly/GLOSSARY.md`, each Molly term ends with its source. The Markdown link is relative to `.molly`, such as `../vendor/sifrious/molly/src/Journal/JournalRenderer.php`, so it opens from the file. A `package:` source is shown as text, not a link.

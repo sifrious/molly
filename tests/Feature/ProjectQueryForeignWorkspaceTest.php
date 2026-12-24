@@ -7,8 +7,11 @@ use Sifrious\Molly\Actions\CheckGraphFreshness;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\QueryProjectGraph;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-project-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -17,6 +20,7 @@ beforeEach(function () {
     // A second checkout that another Molly application indexed. It is not a Git checkout,
     // so its manifest records the no-git revision and a fresh project:workspace unit.
     $this->foreign = sys_get_temp_dir().'/molly-foreign-'.Str::uuid();
+    writeLaravelApplicationFiles($this->foreign);
     File::ensureDirectoryExists($this->foreign.'/.molly/graphs');
     File::put($this->foreign.'/.molly/graphs/manifest.json', json_encode([
         'schema_version' => 1,
