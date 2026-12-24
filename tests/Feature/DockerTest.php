@@ -102,7 +102,7 @@ it('runs check-container.php once through the run it is given, in a directory of
         ->and(array_column($this->processes, 'verb'))->toBe(['version', 'inspect']);
 });
 
-it('names the image unfit with the first line of what PHP printed on either stream', function (array $result, string $words) {
+it('names the image unfit with the lines of what PHP printed on either stream', function (array $result, string $words) {
     answerDockerClient($this);
 
     $problem = $this->docker->problem('molly-verifier:local', $this->workspace, fn () => $result);
@@ -110,10 +110,20 @@ it('names the image unfit with the first line of what PHP printed on either stre
     expect($problem)->toBe('SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: '.$words.' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag molly-verifier:local '.dirname(__DIR__, 2).'/docker/verifier')
         ->and(glob(storage_path('molly/container-check-*')))->toBe([]);
 })->with([
-    'on standard error' => [['exit_code' => 255, 'output' => '', 'error' => "PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host.\nmore", 'timed_out' => false, 'isolation' => 'container'], 'PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host.'],
-    'on standard output only' => [['exit_code' => 255, 'output' => "Fatal error: Composer detected issues in your platform.\nmore", 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'Fatal error: Composer detected issues in your platform.'],
+    'on standard error' => [['exit_code' => 255, 'output' => '', 'error' => "PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host.\nmore", 'timed_out' => false, 'isolation' => 'container'], 'PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host. more'],
+    'on standard output only' => [['exit_code' => 255, 'output' => "Fatal error: Composer detected issues in your platform.\nmore", 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'Fatal error: Composer detected issues in your platform. more'],
+    'a header and the reason Composer gives' => [['exit_code' => 255, 'output' => "Composer detected issues in your platform:\n\n- Your Composer dependencies require a PHP version \">= 8.4.0\". You are running 8.3.6.\n", 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'Composer detected issues in your platform: - Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6.'],
     'on neither' => [['exit_code' => 1, 'output' => '', 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'no message'],
 ]);
+
+it('bounds the reason of an unfit image to 600 bytes', function () {
+    answerDockerClient($this);
+
+    $problem = $this->docker->problem('molly-verifier:local', $this->workspace, fn () => ['exit_code' => 255, 'output' => str_repeat('x', 1000), 'error' => '', 'timed_out' => false, 'isolation' => 'container']);
+
+    expect($problem)->toStartWith('SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: '.str_repeat('x', 600).' The image needs')
+        ->and(mb_check_encoding($problem, 'UTF-8'))->toBeTrue();
+});
 
 it('gives the message of a trial run that was refused, and removes its directory', function () {
     answerDockerClient($this);
