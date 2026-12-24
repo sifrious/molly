@@ -208,6 +208,8 @@ This check is about the files that Molly reads and writes for the model. A comma
 
 Without `required_tests`, this task ends in `FAIL` with `tests_not_confirmed` for every correct patch, because the command does not run the tests of the fixture crates.
 
+Several `cargo test` commands can share the required tests, for example `cargo test --offline --test arith` and `cargo test --offline --test b`, or `-p calc` and `-p calcb` in a workspace. A test that one command runs and passes counts for the run, even when another command does not run it. A required test that no command passes still ends in `FAIL`, and a command that exits with anything but 0 ends in `FAIL` whatever the other commands confirm.
+
 An entry is a path, or `dir/**` for everything below a directory, the same as in `protected`. It names files and not single tests. An entry of `protected` has to cover each one, and a directory is covered only by itself or by one above it. A task with another entry is refused before anything starts, with exit code 1:
 
 ```text
