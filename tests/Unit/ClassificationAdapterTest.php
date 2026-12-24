@@ -11,7 +11,7 @@ use Sifrious\Molly\Classification\LaravelAiClassificationAdapter;
 use Sifrious\Molly\Classification\ResolveClassificationAdapter;
 
 it('keeps deterministic follow-up authoritative', function () {
-    $adapter = new FallbackClassificationAdapter;
+    $adapter = app(FallbackClassificationAdapter::class);
 
     $failed = $adapter->classify(['run_id' => 'run-1', 'verification' => ['status' => 'failed', 'junit' => '/tmp/pest.xml']]);
     $passed = $adapter->classify(['run_id' => 'run-2', 'verification' => ['status' => 'passed']]);
@@ -53,7 +53,7 @@ it('uses Laravel AI decide when Jev is enabled but never upgrades a failed run',
     $detect = new DetectLaravelAiClassification;
     expect($detect->supportsDecide())->toBeTrue();
 
-    config(['molly.jev.enabled' => true]);
+    config(['molly.jev.enabled' => true, 'ai.providers.typesafe.key' => 'test-key']);
 
     Classification::fake(fn (ClassificationPrompt $prompt) => [
         'decision' => new BooleanAnswer($prompt->contains('failed') ? 0.95 : 0.05),
@@ -137,4 +137,91 @@ it('leaves the classification of a passing run unchanged', function () {
 
     expect($decision->deterministicFollowUp)->toBe('complete_if_required_gates_pass')
         ->and($decision->toArray())->toBe($expected->toArray());
+});
+
+it('sends no TypeSafe request when Jev is enabled without a key and records invalid_config', function (?string $key) {
+    config(['molly.jev.enabled' => true, 'ai.providers.typesafe.key' => $key]);
+
+    Classification::fake(fn () => ['decision' => new BooleanAnswer(0.95)]);
+
+    $failed = app(ClassifyRunEvidence::class)->handle([
+        'run_id' => 'run-1',
+        'verification' => ['status' => 'failed', 'junit' => 'pest.xml'],
+    ]);
+    $passed = app(ClassifyRunEvidence::class)->handle([
+        'run_id' => 'run-2',
+        'verification' => ['status' => 'passed'],
+    ]);
+
+    Classification::assertNothingClassified();
+
+    expect($failed->adapter)->toBe('molly.fallback')
+        ->and($failed->fallbackReason)->toBe('invalid_config')
+        ->and($failed->deterministicFollowUp)->toBe('keep_failed')
+        ->and($failed->toArray()['fallback_reason'])->toBe('invalid_config')
+        ->and($passed->adapter)->toBe('molly.fallback')
+        ->and($passed->fallbackReason)->toBe('invalid_config')
+        ->and($passed->deterministicFollowUp)->toBe('complete_if_required_gates_pass');
+})->with(['null' => [null], 'empty' => [''], 'blank' => ['   ']]);
+
+it('stops sending requests when the TypeSafe key is removed during a task', function () {
+    config(['molly.jev.enabled' => true, 'ai.providers.typesafe.key' => 'test-key']);
+
+    $calls = 0;
+    Classification::fake(function () use (&$calls) {
+        $calls++;
+
+        return ['decision' => new BooleanAnswer(0.95)];
+    });
+
+    $evidence = ['run_id' => 'run-1', 'verification' => ['status' => 'failed', 'junit' => 'pest.xml']];
+
+    $before = app(ClassifyRunEvidence::class)->handle($evidence);
+
+    config(['ai.providers.typesafe.key' => '']);
+
+    $after = app(ClassifyRunEvidence::class)->handle($evidence);
+
+    expect($calls)->toBe(1)
+        ->and($before->adapter)->toBe('laravel-ai.decide')
+        ->and($after->adapter)->toBe('molly.fallback')
+        ->and($after->fallbackReason)->toBe('invalid_config');
+});
+
+it('sends no TypeSafe request for an invalid Jev policy and records invalid_config', function () {
+    config([
+        'molly.jev.enabled' => true,
+        'ai.providers.typesafe.key' => 'test-key',
+        'molly.jev.model' => '',
+    ]);
+
+    Classification::fake(fn () => ['decision' => new BooleanAnswer(0.95)]);
+
+    $decision = app(ClassifyRunEvidence::class)->handle([
+        'run_id' => 'run-1',
+        'verification' => ['status' => 'failed', 'junit' => 'pest.xml'],
+    ]);
+
+    Classification::assertNothingClassified();
+
+    expect($decision->adapter)->toBe('laravel-ai.decide')
+        ->and($decision->fallbackReason)->toBe('invalid_config')
+        ->and($decision->deterministicFollowUp)->toBe('keep_failed');
+});
+
+it('keeps the fallback record empty when Jev is disabled', function () {
+    config(['molly.jev.enabled' => false, 'ai.providers.typesafe.key' => 'test-key']);
+
+    Classification::fake(fn () => ['decision' => new BooleanAnswer(0.95)]);
+
+    $decision = app(ClassifyRunEvidence::class)->handle([
+        'run_id' => 'run-1',
+        'verification' => ['status' => 'failed', 'junit' => 'pest.xml'],
+    ]);
+
+    Classification::assertNothingClassified();
+
+    expect($decision->adapter)->toBe('molly.fallback')
+        ->and($decision->fallbackReason)->toBeNull()
+        ->and($decision->toArray()['provenance_status'])->toBe(ClassificationDecision::PROVENANCE_NOT_MEASURED);
 });
