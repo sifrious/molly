@@ -8,6 +8,7 @@
 //! - `/api/runs`, `/api/runs/<id>`, `/api/runs/<id>/qa`, `POST /api/runs/<id>/ask`
 //! - `/api/models`
 //! - `/api/graph/overview`, `POST /api/graph/index`, `POST /api/graph/pack`
+//! - read-only exploration: `POST /api/graph/group`, `/api/graph/neighborhood`, `/api/graph/path`
 //! - `/api/loop/steps`, `POST /api/loop/steps`, `PUT/DELETE /api/loop/steps/<id>`, `POST /api/loop/resolve`
 
 use std::fmt::Write as _;
@@ -489,6 +490,27 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
             Ok(val) => ok_answer(JSON, val.to_string()),
             Err(e) => json_err("400 Bad Request", &e),
         };
+    }
+
+    // Read-only graph exploration. These POST routes carry JSON parameters and never write.
+    for (route, explore) in [
+        (
+            "/api/graph/group",
+            graph_api::group_detail as fn(&Path, &Value) -> Result<Value, String>,
+        ),
+        ("/api/graph/neighborhood", graph_api::neighborhood),
+        ("/api/graph/path", graph_api::find_path),
+    ] {
+        if method == "POST" && path == route {
+            let body = match parse_json_body(&req.body) {
+                Ok(v) => v,
+                Err(a) => return a,
+            };
+            return match explore(&config.knowledge, &body) {
+                Ok(val) => ok_answer(JSON, val.to_string()),
+                Err(e) => json_err("400 Bad Request", &e),
+            };
+        }
     }
 
     if method == "POST" && path == "/api/graph/index-framework-docs" {
