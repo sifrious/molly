@@ -150,7 +150,7 @@ it('rejects a custom step that proposes a file outside the allowed files', funct
     ]]])->preventStrayPrompts();
 
     expect(fn () => app(GenerateChanges::class)->handle('Add GET /ready.', ['routes/web.php' => '<?php'], 'tests/Feature/ReadyTest.php', runSettings()))
-        ->toThrow(RuntimeException::class, 'GENERATION_INVALID: The model proposed a file outside the allowed paths.');
+        ->toThrow(RuntimeException::class, 'GENERATION_INVALID: The model proposed a file outside the allowed paths: config/app.php.');
 });
 
 it('rejects a custom step that edits the protected test', function (): void {
@@ -329,7 +329,7 @@ it('rejects a bound writer that proposes a file outside the task and writes noth
 
     expect($exit)->toBe(1)
         ->and($run['status'])->toBe('failed')
-        ->and(json_encode($run, JSON_UNESCAPED_SLASHES))->toContain('GENERATION_INVALID: The model proposed a file outside the allowed paths.')
+        ->and(json_encode($run, JSON_UNESCAPED_SLASHES))->toContain('GENERATION_INVALID: The model proposed a file outside the allowed paths: app/Support/Ready.php.')
         ->and(File::get($this->workspace.'/routes/web.php'))->toBe('<?php')
         ->and(File::exists($this->workspace.'/app/Support/Ready.php'))->toBeFalse();
 });
