@@ -63,6 +63,9 @@ final class InitializeMollyInExistingProject
         GitBinary::require();
         // The project identity is bound to a commit, so refuse before writing anything, like molly:create.
         $this->observe->requireCommit($root);
+        // Every run writes its evidence under storage/molly, so refuse a read-only storage before
+        // registering a project that the first run could not use.
+        $this->assertStorageWritable();
         $note('validate', 'Laravel application root accepted at '.$root);
 
         if ($runComposerRequire && ! $this->packageInstalled($root)) {
@@ -163,6 +166,30 @@ final class InitializeMollyInExistingProject
             'steps' => $steps,
             'graphs' => $graphs,
         ];
+    }
+
+    /**
+     * Create and remove a folder under storage/molly, the place every run writes its evidence.
+     * A folder this probe created is removed again, so a successful check leaves nothing behind.
+     */
+    private function assertStorageWritable(): void
+    {
+        $directory = storage_path('molly');
+        $created = ! is_dir($directory);
+        $probe = $directory.'/.write-probe-'.bin2hex(random_bytes(6));
+
+        try {
+            Directory::ensure($directory);
+            [$made, $reason] = Directory::attempt(fn (): bool => mkdir($probe));
+            if (! $made) {
+                throw new RuntimeException('DIRECTORY_UNWRITABLE: Molly could not create '.$directory.($reason !== '' ? ' ('.$reason.')' : '').'. Check free disk space and that '.dirname($directory).' is writable.');
+            }
+            rmdir($probe);
+        } finally {
+            if ($created) {
+                @rmdir($directory);
+            }
+        }
     }
 
     private function assertLaravelRoot(string $path): string

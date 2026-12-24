@@ -1,0 +1,16 @@
+# Review the architecture of a change or a module. Nothing in the repository changes.
+# review writes findings; verify checks independently that every finding cites a location
+# in the frozen base, so a finding without provenance cannot pass.
+version: 1
+name: architecture-review
+policy_version: molly-policy-v1
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: three_graph, max_context_tokens: 16384, require_provenance: true }
+budgets: { max_tokens: 200000, max_duration_s: 7200, max_total_attempts: 6 }
+stages:
+  - { id: inspect, uses: graph.retrieve, tools: [repo.read, repo.search, graph.query] }
+  - { id: review, uses: agent.review, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, graph.query, docs.read], max_tokens: 120000 }
+  - { id: verify, uses: verification.independent }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }
