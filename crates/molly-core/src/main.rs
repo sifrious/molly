@@ -14,6 +14,7 @@ mod runs;
 mod seams_cli;
 mod settings_cli;
 mod task_journal;
+mod term_render;
 mod workspace;
 
 use std::io::{self, Read};
@@ -87,6 +88,11 @@ const USAGE: &str = "Usage:
   molly-core workspace shutdown --state <dir> [--token <token>] [--json]
                                                    Sessions on real terminals that outlive their clients. Exit 0 done,
                                                    1 refused or no authority. See docs/rust/native-workspace.md.
+  molly-core render --scene <evidence-dag|code-trace|molly-status> [--events <path|->]
+                 [--mode <ansi|reduced-motion|colorless|plain|json>] [--width <cols>] [--height <rows>]
+                 [--tick-ms <ms>] [--seed <n>] [--keys <k1,k2,...>] [--burst-budget <n>] [--cache-off]
+                 [--backend <native|name>] [--adapter <name>=<program>] [--replay-check]
+                                                   Draw one terminal frame from workspace events, or the built-in sample.
   molly-core --version";
 
 enum Failure {
@@ -161,6 +167,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
         ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
+        ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }

@@ -1,0 +1,21 @@
+{
+  "format": "typing-script.v1",
+  "file": "examples/VerifyTask.php",
+  "char_ms": 7,
+  "steps": [
+    {"text": "<?php"},
+    {"text": ""},
+    {"text": "namespace App\\Actions;"},
+    {"text": ""},
+    {"text": "// 検証: RED first, then GREEN ✅"},
+    {"text": "final class VerifyTask"},
+    {"text": "{"},
+    {"text": "    public function __invoke(Task $task): Verdict", "span": [20, 28]},
+    {"text": "    {"},
+    {"text": "        $red = $this->runner->red($task);", "span": [8, 12]},
+    {"text": "        $green = $this->runner->green($task);", "span": [8, 14]},
+    {"text": "        return Verdict::from($red, $green);", "span": [15, 28]},
+    {"text": "    }"},
+    {"text": "}"}
+  ]
+}

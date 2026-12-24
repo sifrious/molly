@@ -1,0 +1,56 @@
+{"at_ms":0,"type":"session_started","session":"checkout","title":"Checkout refactor"}
+{"at_ms":0,"type":"session_started","session":"i18n","title":"Translate 設定 labels"}
+{"at_ms":10,"type":"worker_started","session":"checkout","worker":"w1","label":"tests"}
+{"at_ms":10,"type":"worker_started","session":"checkout","worker":"w2","label":"refactor"}
+{"at_ms":10,"type":"worker_started","session":"i18n","worker":"w3","label":"extract"}
+{"at_ms":10,"type":"worker_started","session":"i18n","worker":"w4","label":"layout"}
+{"at_ms":20,"type":"task_queued","session":"checkout","task":"t1","title":"Write failing checkout test","worker":"w1"}
+{"at_ms":20,"type":"task_queued","session":"checkout","task":"t2","title":"Extract PriceCalculator","worker":"w2","depends_on":["t1"]}
+{"at_ms":20,"type":"task_queued","session":"checkout","task":"t3","title":"Wire PriceCalculator into CheckoutController","worker":"w2","depends_on":["t2"]}
+{"at_ms":20,"type":"task_queued","session":"checkout","task":"t4","title":"Update checkout docs","depends_on":["t3"]}
+{"at_ms":20,"type":"task_queued","session":"i18n","task":"t5","title":"Extract 設定 strings","worker":"w3"}
+{"at_ms":20,"type":"task_queued","session":"i18n","task":"t6","title":"Translate labels 🇯🇵","worker":"w4","depends_on":["t5"]}
+{"at_ms":20,"type":"task_queued","session":"i18n","task":"t7","title":"Check RTL layout","worker":"w4"}
+{"at_ms":20,"type":"task_queued","session":"i18n","task":"t8","title":"Publish preview","depends_on":["t6","t7","review"]}
+{"at_ms":100,"type":"state_changed","task":"t1","state":"running"}
+{"at_ms":110,"type":"process_started","task":"t1","command":"php artisan test --filter=Checkout"}
+{"at_ms":120,"type":"state_changed","task":"t5","state":"running"}
+{"at_ms":130,"type":"process_started","task":"t5","command":"php artisan lang:extract"}
+{"at_ms":200,"type":"log","session":"checkout","worker":"w1","task":"t1","line":"RED: 1 failed, 0 passed (expected)"}
+{"at_ms":300,"type":"verification","task":"t1","check":"red","outcome":"passed","detail":"fails before the change"}
+{"at_ms":400,"type":"progress","task":"t5","done":3,"total":14,"unit":"strings"}
+{"at_ms":520,"type":"log","session":"i18n","worker":"w3","task":"t5","line":"日本語 labels extracted: 3/14"}
+{"at_ms":600,"type":"progress","task":"t1","done":3,"total":3,"unit":"tests"}
+{"at_ms":640,"type":"log","session":"checkout","worker":"w1","task":"t1","line":"✅ 3 passed (pest)"}
+{"at_ms":650,"type":"verification","task":"t1","check":"pest","outcome":"passed"}
+{"at_ms":660,"type":"process_exited","task":"t1","exit_code":0}
+{"at_ms":700,"type":"state_changed","task":"t1","state":"passed"}
+{"at_ms":700,"type":"state_changed","task":"t5","state":"failed","reason":"lang:missing-keys"}
+{"at_ms":705,"type":"verification","task":"t5","check":"lang:missing-keys","outcome":"failed","detail":"2 keys missing"}
+{"at_ms":705,"type":"verification","task":"t5","check":"larastan","outcome":"skipped","detail":"not configured"}
+{"at_ms":710,"type":"log","session":"i18n","worker":"w3","task":"t5","line":"❌ lang:missing-keys: 2 keys missing"}
+{"at_ms":800,"type":"recovery","task":"t5","action":"resume_from_journal","attempt":2}
+{"at_ms":800,"type":"state_changed","task":"t5","state":"recovering","reason":"resume from journal, attempt 2"}
+{"at_ms":850,"type":"state_changed","task":"t5","state":"running"}
+{"at_ms":900,"type":"state_changed","task":"t2","state":"running"}
+{"at_ms":910,"type":"process_started","task":"t2","command":"molly-core run --task t2"}
+{"at_ms":1000,"type":"state_changed","task":"t3","state":"blocked","reason":"waiting on t2"}
+{"at_ms":1000,"type":"dependency_blocked","task":"t3","blocker":"t2","reason":"PriceCalculator not extracted yet"}
+{"at_ms":1000,"type":"dependency_blocked","task":"t3","blocker":"lock:db-migrations","reason":"migration lock held by another session"}
+{"at_ms":1050,"type":"dependency_blocked","task":"t6","blocker":"t5","reason":"strings not extracted"}
+{"at_ms":1050,"type":"state_changed","task":"t6","state":"blocked"}
+{"at_ms":1100,"type":"state_changed","task":"t7","state":"running"}
+{"at_ms":1150,"type":"log","session":"i18n","worker":"w4","task":"t7","line":"RTL snapshot: café menu label wraps"}
+{"at_ms":1200,"type":"progress","task":"t2","done":12,"total":40,"unit":"tests"}
+{"at_ms":1300,"type":"state_changed","task":"t7","state":"paused","reason":"paused by the run"}
+{"at_ms":1400,"type":"state_changed","task":"t8","state":"cancelled","reason":"preview deploy not approved"}
+{"at_ms":1450,"type":"log","session":"checkout","worker":"w2","task":"t2","line":"PASS  Tests\\Unit\\PriceCalculatorTest > applies coupons"}
+{"at_ms":1450,"type":"log","session":"checkout","worker":"w2","task":"t2","line":"PASS  Tests\\Unit\\PriceCalculatorTest > rounds half up"}
+{"at_ms":1450,"type":"log","session":"checkout","worker":"w2","task":"t2","line":"PASS  Tests\\Unit\\PriceCalculatorTest > adds tax"}
+{"at_ms":1450,"type":"log","session":"checkout","worker":"w2","task":"t2","line":"PASS  Tests\\Unit\\PriceCalculatorTest > keeps currency"}
+{"at_ms":1450,"type":"log","session":"checkout","worker":"w2","task":"t2","line":"FAIL  Tests\\Unit\\PriceCalculatorTest > splits shipping"}
+{"at_ms":1450,"type":"log","session":"checkout","worker":"w2","task":"t2","line":"PASS  Tests\\Unit\\PriceCalculatorTest > zero cart"}
+{"at_ms":1460,"type":"verification","task":"t2","check":"pest","outcome":"pending"}
+{"at_ms":1500,"type":"progress","task":"t2","done":18,"total":40,"unit":"tests"}
+{"at_ms":1500,"type":"progress","task":"t5","done":9,"total":14,"unit":"strings"}
+{"at_ms":1500,"type":"log","session":"i18n","worker":"w3","task":"t5","line":"resumed: 9/14 strings"}
