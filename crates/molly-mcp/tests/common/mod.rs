@@ -93,8 +93,14 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 pub fn php_command(fixture_env: &[(&str, &Path)], repo: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("vendor/bin/testbench");
-    command.current_dir(repo).args(args);
+    // Testbench reads $_ENV['APP_BASE_PATH']; ensure E is in variables_order even on PHP builds whose php.ini defaults to GPCS.
+    let mut command = Command::new("php");
+    command
+        .arg("-d")
+        .arg("variables_order=EGPCS")
+        .arg("vendor/bin/testbench")
+        .current_dir(repo)
+        .args(args);
     for name in LEAKED_ENV {
         command.env_remove(name);
     }
