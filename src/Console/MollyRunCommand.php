@@ -44,6 +44,9 @@ class MollyRunCommand extends Command
             $run = $this->offeringChoices(fn (): Run => $action->handle($prompt, $workspace, $this->option('file'), trim((string) $this->option('test')), $settings->handle(), $json ? null : fn (string $message) => note($message)));
             if ($json) {
                 $this->writeJson(['id' => $run->id, 'status' => $run->status, 'report' => $run->report]);
+                if ($run->status !== 'completed') {
+                    $this->reportRunFailure($run->status, $run->report);
+                }
             } else {
                 $report->show($run, $this->output->isVerbose());
             }

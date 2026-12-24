@@ -1081,7 +1081,18 @@ fn matches_keyword(node: &Value, needle_lower: &str) -> bool {
 /// against `expected_revision`/`expected_watermark`, live snapshot digest verification,
 /// and per-node `content_sha256` recomputation — failing closed to `SourceStatus::Invalid`
 /// on any tamper/mismatch and `SourceStatus::Missing` when absent or after `delete_scope`.
+///
+/// The manifest, snapshot and graph reads run inside `store.with_consistent_read`, so a
+/// concurrent publication cannot mix generations within one retrieval.
 pub fn retrieve_work_evidence(
+    store: &KnowledgeStore,
+    workspace_id: &str,
+    query: &WorkQuery,
+) -> Result<WorkRetrievalResult, StoreError> {
+    store.with_consistent_read(|pinned| retrieve_work_evidence_pinned(pinned, workspace_id, query))
+}
+
+fn retrieve_work_evidence_pinned(
     store: &KnowledgeStore,
     workspace_id: &str,
     query: &WorkQuery,
