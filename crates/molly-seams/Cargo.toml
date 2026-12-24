@@ -10,9 +10,11 @@ rust-version.workspace = true
 
 [dependencies]
 jsonschema.workspace = true
+molly-complexity.workspace = true
 molly-knowledge = { path = "../molly-knowledge" }
 molly-phpjson = { path = "../molly-phpjson" }
 regex.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 

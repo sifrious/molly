@@ -1,7 +1,7 @@
 //! `molly-mcp`: Molly's read-only three-graph engineering MCP server over stdio (MME-9854).
 //!
 //! `
-//! molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--disclose-source]
+//! molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--project <dir>] [--package-root <dir>] [--disclose-source]
 //! `
 //!
 //! Serves only `molly_engineering_retrieve`, `molly_engineering_check` and
@@ -14,11 +14,13 @@ use molly_mcp::engineering::{DEFAULT_STORE, ServerConfig, TOOLS};
 use molly_mcp::stdio::serve;
 
 const USAGE: &str = "Usage:
-  molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--disclose-source]
+  molly-mcp [--store <path>] [--workspace <id>] [--account <id>] [--project <dir>] [--package-root <dir>] [--disclose-source]
       Serve the read-only three-graph engineering tools over stdio MCP (newline-delimited JSON-RPC).
       --store             Knowledge store to read through a private copy (default .molly/knowledge.sqlite).
       --workspace         Bind the server to one workspace; other workspaces are refused with SCOPE_UNAUTHORIZED.
       --account           Bind the server to one account.
+      --project           Application directory for seam guidance (packs and composer.lock). Without it, seam guidance is blocked.
+      --package-root      Molly checkout holding resources/seams (default: the checkout this binary was built from).
       --disclose-source   Opt in to returning source text (after secret redaction). Off by default.
   molly-mcp tools --json    List the tools this server exposes.
   molly-mcp --version";
@@ -50,6 +52,7 @@ fn main() -> ExitCode {
         ..ServerConfig::default()
     };
     let mut store_set = false;
+    let mut package_root_set = false;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index];
@@ -81,6 +84,19 @@ fn main() -> ExitCode {
                 slot_taken = config.account.is_some();
                 if let Some(value) = value {
                     config.account = Some(value.to_owned());
+                }
+            }
+            "--project" => {
+                slot_taken = config.project.is_some();
+                if let Some(value) = value {
+                    config.project = Some(value.into());
+                }
+            }
+            "--package-root" => {
+                slot_taken = package_root_set;
+                if let Some(value) = value {
+                    config.package_root = value.into();
+                    package_root_set = true;
                 }
             }
             _ => {

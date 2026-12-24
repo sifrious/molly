@@ -163,7 +163,9 @@ impl ProbeKind {
         }
     }
 
-    fn prints(self) -> &'static str {
+    /// What the probe prints, in the report's words.
+    #[must_use]
+    pub fn prints(self) -> &'static str {
         match self {
             ProbeKind::OwnedDiff => owned_diff::PRINTS,
             ProbeKind::WeldedCallSites => welded_call_sites::PRINTS,
@@ -181,7 +183,9 @@ impl ProbeKind {
         }
     }
 
-    fn caveats(self) -> &'static [&'static str] {
+    /// The limitations the report prints beside the probe's numbers.
+    #[must_use]
+    pub fn caveats(self) -> &'static [&'static str] {
         match self {
             ProbeKind::OwnedDiff => &owned_diff::CAVEATS,
             ProbeKind::WeldedCallSites => &welded_call_sites::CAVEATS,

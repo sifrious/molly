@@ -111,7 +111,7 @@ fn parse(operation: Operation, args: &[&str]) -> Result<Options, Usage> {
 }
 
 /// The Molly checkout this binary was built from, which holds `resources/seams`.
-fn default_package_root() -> PathBuf {
+pub(crate) fn default_package_root() -> PathBuf {
     let built_from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     built_from.canonicalize().unwrap_or(built_from)
 }

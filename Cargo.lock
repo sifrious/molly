@@ -621,9 +621,11 @@ name = "molly-seams"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
+ "molly-complexity",
  "molly-knowledge",
  "molly-phpjson",
  "regex",
+ "serde",
  "serde_json",
  "sha2",
 ]

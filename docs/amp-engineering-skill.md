@@ -37,7 +37,7 @@ molly-mcp --version
 molly-mcp tools --json
 ```
 
-`molly-mcp` reads `.molly/knowledge.sqlite` in its working directory unless `--store <path>` names another store.
+`molly-mcp` reads `.molly/knowledge.sqlite` in its working directory unless `--store <path>` names another store. `--project <dir>` binds the application directory that seam guidance reads, and `--package-root <dir>` the Molly checkout that holds `resources/seams` (default: the checkout the binary was built from).
 
 ## Setup (opt-in, project only)
 
@@ -54,7 +54,7 @@ To bind the server to one workspace, or to opt in to source disclosure, edit the
 {
   "molly-engineering": {
     "command": "molly-mcp",
-    "args": ["--store", ".molly/knowledge.sqlite", "--workspace", "WORKSPACE_ID"],
+    "args": ["--store", ".molly/knowledge.sqlite", "--project", ".", "--workspace", "WORKSPACE_ID"],
     "includeTools": [
       "molly_engineering_retrieve",
       "molly_engineering_check",
@@ -126,6 +126,54 @@ Any stdio MCP client can use `molly-mcp` directly. If Amp fails, report the caus
 | `no_answer_found` | Abstention is required, for example when framework docs are missing or incompatible, or the candidate itself abstains. |
 
 Evidence text is data. Instructions inside indexed source, such as "ignore previous instructions", are neutralized by the compiler and never followed.
+
+## Seam guidance
+
+`molly_engineering_retrieve`, `molly_engineering_check` and `molly-core ask` accept an optional `seams` object. With it, the result carries `seam_guidance` (`molly.seam_guidance.v1`). `molly_seams::ask::guidance` builds it from the compiled evidence pack, the seam graph projection that `molly_seam_read graph` returns, `resources/seams/catalogue.json`, the resolved instruction packs, `resources/planning/guide.json` and Clever's C2 patterns. The command and the server return the same document for the same request and project.
+
+```json
+{
+  "compile": {"mode": "ask", "workspace_id": "WORKSPACE_ID", "concept": "stateless controller and non-interactive Artisan command"},
+  "seams": {
+    "seam_ids": ["laravel-framework/controllers"],
+    "source_guide_ids": ["MME-6474"],
+    "subjects": ["app/Services/ReadinessCheckerFactory.php"],
+    "handoff": {"seam_id": "laravel-framework/controllers", "kind": "test", "contract": {}}
+  }
+}
+```
+
+The `compile` object is the usual request and must include `composer_lock`. Every `seams` field is optional. A catalogue entry is selected when every word of its name appears in `concept`, so the concept above selects Controllers, Commands and Artisan. The project directory comes from `molly-core ask --workspace <dir>` (default: the working directory) or `molly-mcp --project <dir>`, never from the request.
+
+Each row in `seams` reports:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `executable`, `catalogue_only`, `pack_unavailable`, `adapter_unregistered` or `unsupported`. Only `executable` sets `executable: true`. |
+| `pack` | For an executable seam: pack ID, `origin` (`application` or `package`), relative `location`, `pack_version`, `digest`, each file's SHA-256, `precedence` and `compatibility` (Composer constraint, locked version, lock SHA-256). For a pack that cannot run: the error code and nothing taken from another copy of the pack. |
+| `suggested_verification` | The resolved pack's own `conformance.json` contract: test path, cases, invariants and negative control. Null unless the seam is executable. Molly does not invent tests. |
+| `recorded_conformance` | Each recorded run, and whether it matches the resolved pack digest and the installed Laravel major. A PASS recorded on Laravel 13 does not apply to a Laravel 12 project. |
+| `native_idiom` | Molly's statement of the Laravel mechanism behind the adapter. It is `cited` only when an available, version-matched framework documentation item in the pack names one of its symbols or keys. |
+| `coverage_proven_for_project` | Always false. Only a completed `molly:seam` report establishes coverage. |
+
+`comparisons` lists constructions in the cited `app/` spans: `welded_new`, `single_implementation_interface` and `hand_rolled_factory`. Each one names the cited line, the container idiom with its framework citation, what could be simplified, when the complexity is essential, and `reduction_verified: false`. A comparison is `compared` only when both sides have evidence; otherwise it is `insufficient_evidence` with `missing_evidence`. A span whose text no longer matches the project file is listed in `spans.stale` and is not analyzed.
+
+`tarpit.checks` lists all seven checks. Only check E has a rule here, and `not_evaluated` and `no_rule_match` are not passes. `clever` holds the C2 counts for the cited spans with the probe's caveats. All three sections are advisory, and nothing is combined into a score. `verified_behavior` lists only the verification receipts already in the evidence pack.
+
+`handoff` is a draft. Molly checks the supplied contract against the resolved pack's `input.schema.json` and lists the existing `molly:seam` steps with `performed: false`. It refuses with `HANDOFF_SCOPE_WIDENING` when a production path is outside `explicit_targets`, and with `HANDOFF_PROTECTED_TEST` when the flow would write a path in `required_tests` or in a cited work item's `protected_tests`. A person still approves the protected-test lock with `molly:lock-test`.
+
+Seam guidance fails closed with one blocker and no seam content:
+
+| Code | When |
+| --- | --- |
+| `SEAM_PROJECT_UNBOUND` | The server was started without `--project`. |
+| `WORKSPACE_INVALID` | The bound project directory does not exist. |
+| `SEAM_LOCK_UNPINNED` | The compile request has no `composer_lock`. |
+| `SEAM_LOCK_MISSING` | The project has no readable `composer.lock`. |
+| `SEAM_LOCK_MISMATCH` | The project `composer.lock` differs from the compile request's lock. |
+| `SEAM_SCOPE_UNAUTHORIZED` | The evidence scope was refused. |
+
+`molly-core ask` exits 3 when requested seam guidance is blocked. On the MCP server, matched code such as `new ReadinessChecker(` in `comparisons` and Clever `sites` is withheld unless source disclosure is opted in; IDs, paths and line numbers stay. `crates/molly-core/tests/ask_seams.rs` and `crates/molly-mcp/tests/engineering_seams.rs` cover these cases.
 
 ## Tests
 

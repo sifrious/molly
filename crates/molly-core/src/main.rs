@@ -40,9 +40,11 @@ const USAGE: &str = "Usage:
                                                    Write one of the three graphs into the SQLite knowledge store.
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
                                                    Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
-  molly-core ask --request <ask.json> [--store <path>] [--json]
+  molly-core ask --request <ask.json> [--store <path>] [--workspace <dir>] [--package-root <dir>] [--json]
                                                    Read-only: compile the Ask pack, evaluate abstention, and check a
                                                    supplied candidate answer's citations. Exit 0 grounded, 3 abstained/rejected.
+                                                   A request with seams adds draft-only seam guidance for the project in
+                                                   --workspace (default: the working directory); exit 3 when it is blocked.
   molly-core mcp [--workspace <dir>] [--package-root <dir>] [--database <sqlite>] [--knowledge <sqlite>] [--tuitor-packs <dir>]
                                                    Serve the read-only Molly MCP tools over stdio (newline-delimited
                                                    JSON-RPC), the same listing as php artisan mcp:start molly.
