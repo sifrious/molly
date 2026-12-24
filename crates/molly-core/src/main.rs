@@ -9,6 +9,7 @@ mod contract;
 mod dashboard;
 mod knowledge_cli;
 mod runs;
+mod seams_cli;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -46,6 +47,12 @@ const USAGE: &str = "Usage:
                                                    Serve the read-only Molly MCP tools over stdio (newline-delimited
                                                    JSON-RPC), the same listing as php artisan mcp:start molly.
                                                    molly_plan, molly_task and molly_verify stay on the PHP server.
+  molly-core seams list [--workspace <dir>] [--package-root <dir>] --json
+                                                   Read-only: the instruction packs and the catalogue, like molly:seam list.
+  molly-core seams show [--seam <id> | <id>] [--workspace <dir>] [--package-root <dir>] --json
+                                                   A pack ID prints molly:seam inspect; a catalogue ID prints its coverage.
+  molly-core seams coverage [--seam <id>] [--family <id>] [--workspace <dir>] [--package-root <dir>] --json
+                                                   Read-only: the seam coverage projection. Exit 1 unless its status is pass.
   molly-core --version";
 
 enum Failure {
@@ -111,6 +118,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
+        ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }

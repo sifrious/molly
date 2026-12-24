@@ -553,6 +553,7 @@ dependencies = [
  "molly-phpjson",
  "molly-redaction",
  "molly-run",
+ "molly-seams",
  "molly-verify",
  "rusqlite",
  "serde",
@@ -619,7 +620,12 @@ dependencies = [
 name = "molly-seams"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
+ "molly-knowledge",
  "molly-phpjson",
+ "regex",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
