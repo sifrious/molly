@@ -1,12 +1,29 @@
 [package]
 name = "molly-phpjson"
-description = "PHP-compatible json_decode and json_encode for Molly's Rust ports, so bytes match PHP's."
+description = "PHP-compatible json_decode and json_encode: the same bytes, depth limits and error codes as PHP 8.4."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
 rust-version.workspace = true
+readme = "README.md"
+keywords = ["php", "json", "json_encode", "json_decode", "compatibility"]
+categories = ["encoding", "parser-implementations"]
+# The workspace sets publish = false for the other crates. This one is published on its own.
+publish = true
+include = [
+    "src/**",
+    "tests/**",
+    "fuzz/**",
+    "README.md",
+    "LICENSE",
+    "Cargo.toml",
+]
+
+# The differential fuzz harness lives in fuzz/ next to its PHP oracle.
+[[example]]
+name = "php_differential"
+path = "fuzz/php_differential.rs"
 
 [dependencies]
 
