@@ -21,7 +21,9 @@
 //! On macOS every command runs under `sandbox-exec`, with a profile of its own verification that
 //! has to pass a self-test first, and every process of that sandbox is killed after each command
 //! (`contain`). Elsewhere the commands run with `isolation: limited`. What each one stops, and
-//! what it does not, is written down in `docs/rust/verifier-isolation.md`.
+//! what it does not, is written down in `docs/rust/verifier-isolation.md`. The sandbox has no
+//! network, so a command whose tests fail because the sandbox denied them a connection gives
+//! `NOT_RUN` with `infrastructure_unavailable`, not `FAIL` (`network`).
 
 mod base;
 mod cargo;
@@ -37,6 +39,7 @@ mod hints;
 mod listed;
 mod listing;
 mod manifests;
+mod network;
 mod outcome;
 mod packages;
 mod php;
