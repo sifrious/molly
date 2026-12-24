@@ -545,12 +545,15 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
+ "molly-bloom",
  "molly-complexity",
  "molly-knowledge",
  "molly-mcp",
+ "molly-phpjson",
  "molly-redaction",
  "molly-run",
  "molly-seams",
+ "molly-settings",
  "molly-verify",
  "rusqlite",
  "serde",
@@ -630,6 +633,8 @@ name = "molly-settings"
 version = "0.1.0"
 dependencies = [
  "molly-phpjson",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

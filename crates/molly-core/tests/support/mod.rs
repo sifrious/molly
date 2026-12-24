@@ -5,6 +5,8 @@
 pub mod commits;
 pub mod dashboard;
 pub mod files;
+pub mod journal_fixture;
+pub mod php_oracle;
 pub mod reworded;
 pub mod secrets;
 
