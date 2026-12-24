@@ -13,6 +13,7 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [Atomic tasks](atomic-tasks.md): RED, the test lock, recovery, and the standalone coverage suite
 - [Single-dispatch workflows](workflow-dispatch.md): `molly.atomic-workflow.v1`, consent at the human boundary, and the workflow receipt
 - [Native workspace](native-workspace.md): `molly-core workspace`, named terminals, tasks and services on real pseudo-terminals under one local authority
+- [Terminal renderer](terminal-renderer.md): `molly-core render`, its three scenes and five modes, and the native backend that needs no Node
 - [Molly first](../operating/molly-first.md), the operating procedure for routing a change through `molly-core run`
 
 Milestone 1 evidence lives under `evidence/`.
