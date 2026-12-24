@@ -172,6 +172,7 @@ final class LocalOrbProvider
         }
 
         $refusals = [];
+        $skipped = [];
         $candidates = Orb::query()->whereNull('revoked_at')
             ->when($request->runtime !== null, fn ($query) => $query->where('runtime', $request->runtime))
             ->when($request->model !== null, fn ($query) => $query->where('model', $request->model))
@@ -179,10 +180,12 @@ final class LocalOrbProvider
         foreach ($candidates as $orb) {
             try {
                 $this->reserve($orb, $task, $request);
+                $reason = $request->reason ?? 'Orb '.$orb->name.' is the first idle Orb by name that runs '.$this->describe($request).'.';
 
-                return $this->snapshot($orb, $request->reason ?? 'Orb '.$orb->name.' is the first idle Orb by name that runs '.$this->describe($request).'.');
+                return $this->snapshot($orb, $skipped === [] ? $reason : $reason.' '.implode(' ', $skipped));
             } catch (RuntimeException $exception) {
                 $refusals[] = $orb->name.': '.$exception->getMessage();
+                $skipped[] = 'Skipped Orb '.$orb->name.': '.$exception->getMessage();
             }
         }
 
