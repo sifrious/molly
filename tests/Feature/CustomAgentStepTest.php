@@ -19,6 +19,8 @@ use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 require_once dirname(__DIR__).'/Fixtures/custom-steps/TeamChangeWriter.php';
 
 class LenientTarpitReviewer extends TarpitReviewer
@@ -45,6 +47,8 @@ class UnrelatedChangeWriter implements Agent
 function readyCheckWorkspace(): string
 {
     $workspace = laravelShapedWorkspace();
+    writeLaravelApplicationFiles($workspace);
+    commitGitWorkspace($workspace, 'Add the Laravel application files');
     File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $workspace.'/tests/Feature/ReadyTest.php');
     [$exit, $task] = mollyJson('molly:create', [
         'prompt' => 'Add GET /ready returning exactly {"ready":true}. Preserve existing routes.',
@@ -212,6 +216,7 @@ it('rejects a custom reviewer that blocks on complexity it does not call acciden
 
 it('keeps a run failed when a custom step claims completion and Pest fails', function (): void {
     $workspace = sys_get_temp_dir().'/molly-custom-step-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($workspace);
@@ -244,6 +249,7 @@ it('keeps a run failed when a custom step claims completion and Pest fails', fun
 
 it('builds the story prompt digest from the bound AcceptanceWriter instructions', function (): void {
     $workspace = sys_get_temp_dir().'/molly-custom-story-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/routes');
     File::put($workspace.'/routes/web.php', '<?php');
     commitGitWorkspace($workspace);

@@ -1,0 +1,19 @@
+{
+  "id": "standalone-optional-config-v1",
+  "title": "Load the optional [retry] section with an explicit default",
+  "description": "settings::load reads [server] port. Add the optional [retry] section with the key attempts: a given value is used, and a missing section or key gives DEFAULT_RETRY_ATTEMPTS. A value that is not a whole number is refused with an error that names attempts. Change only src/lib.rs.",
+  "repo": "repo",
+  "symbols": ["load", "Config", "DEFAULT_RETRY_ATTEMPTS"],
+  "acceptance": ["cargo test --offline passes", "the protected tests and Cargo files are unchanged"],
+  "authorized_files": ["src/lib.rs"],
+  "protected": ["tests/**", "Cargo.toml", "Cargo.lock"],
+  "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 300}],
+  "test_contract": {
+    "approved_by": "fixture standalone/optional-config 1.0.0",
+    "protected_sha256": {
+      "Cargo.lock": "42de485fbf8d2e761ca4d31a0a4769fe689f4d43a5a7aea138cec09c22901197",
+      "Cargo.toml": "9db8fba9cfe3874f8e29f82970514819730147e936a1a5febaa119df7dd4bf30",
+      "tests/config.rs": "3a3ef939c76a7df7d318248a612ea03e3c768038519647c64bbaf612b9a85c54"
+    }
+  }
+}

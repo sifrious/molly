@@ -17,7 +17,7 @@ final class Container
     /** Whoever knows the evidence directory of a command can end its container. */
     public static function name(string $evidenceDirectory): string
     {
-        return 'molly-'.substr(hash('sha256', rtrim($evidenceDirectory, '/')), 0, 24);
+        return 'molly-'.substr(hash('sha256', self::canonical($evidenceDirectory)), 0, 24);
     }
 
     /**
@@ -30,7 +30,18 @@ final class Container
      */
     public static function run(string $image, array $policy, string $policyPath, array $env, int $uid, int $gid, int $seconds): array
     {
-        $policy = [...$policy, 'network_cut_off' => true, 'command' => ['php', ...array_slice($policy['command'], 1)]];
+        // Docker compares mount targets as text after it resolves `..`, so every path that becomes a mount, a workdir or a
+        // variable is canonical here. The policy carries the same paths into the container, so it gets the same values.
+        $policy = [
+            ...$policy,
+            'workspace' => self::canonical($policy['workspace']),
+            'writable' => array_map(self::canonical(...), $policy['writable']),
+            'read' => array_map(self::canonical(...), $policy['read']),
+            'evidence' => self::canonical($policy['evidence']),
+            'tmp' => self::canonical($policy['tmp']),
+            'network_cut_off' => true,
+            'command' => ['php', ...array_slice($policy['command'], 1)],
+        ];
 
         $proxies = array_fill_keys([...self::PROXIES, ...array_map('strtolower', self::PROXIES)], '');
         $own = ['HOME' => $policy['tmp'], 'TMPDIR' => $policy['tmp'], 'PWD' => $policy['workspace']];
@@ -75,6 +86,39 @@ final class Container
         }
 
         return $result;
+    }
+
+    /**
+     * The absolute path that names the same folder without `.`, `..` or repeated slashes. A path that exists
+     * resolves through realpath(), which also follows symbolic links. For a path that does not exist yet, the
+     * existing ancestor resolves through realpath() and the missing names are normalized lexically.
+     */
+    private static function canonical(string $path): string
+    {
+        $existing = rtrim($path, '/') ?: '/';
+        $missing = [];
+        while (($real = realpath($existing)) === false && dirname($existing) !== $existing) {
+            array_unshift($missing, basename($existing));
+            $existing = dirname($existing);
+        }
+        if ($real === false) {
+            return $path;
+        }
+
+        $segments = [];
+        foreach ([...explode('/', $real), ...$missing] as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                array_pop($segments);
+
+                continue;
+            }
+            $segments[] = $segment;
+        }
+
+        return '/'.implode('/', $segments);
     }
 
     private static function mount(string $path): string

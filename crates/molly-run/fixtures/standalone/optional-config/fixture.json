@@ -1,0 +1,24 @@
+{
+  "name": "optional-config",
+  "version": "1.0.0",
+  "summary": "Load an optional [retry] configuration section with an explicit default. The protected test checks the supplied value and the default through settings::load.",
+  "task": "task.json",
+  "workflow": "workflow.yaml",
+  "reply": "reply.rs",
+  "expected": {
+    "verdict": "PASS",
+    "red_failing_tests": [
+      "a_bad_retry_value_is_refused",
+      "a_missing_retry_section_gives_the_default",
+      "a_supplied_retry_attempts_value_is_used",
+      "an_empty_retry_section_gives_the_default"
+    ],
+    "green_confirmed_tests": [
+      "a_bad_retry_value_is_refused",
+      "a_missing_retry_section_gives_the_default",
+      "a_supplied_retry_attempts_value_is_used",
+      "an_empty_retry_section_gives_the_default",
+      "the_server_port_stays_required"
+    ]
+  }
+}

@@ -73,6 +73,9 @@ class RestoreTaskBaseline
         }
 
         foreach ($payload['files'] as $relative => $contents) {
+            // This check is not atomic with the write below. A directory can still become a link
+            // between this check and File::replace. Closing that gap needs an open-by-descriptor
+            // write, which PHP does not offer, so this check narrows it only.
             $absolute = $workspace->resolve($relative);
             if ($contents === null) {
                 if (is_file($absolute) && ! File::delete($absolute)) {

@@ -6,6 +6,8 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /** @return array<string, mixed> */
 function jsonCommand(string $command, array $arguments): array
 {
@@ -16,6 +18,7 @@ function jsonCommand(string $command, array $arguments): array
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-nogit-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::ensureDirectoryExists($this->workspace.'/tests/Feature');
     File::put($this->workspace.'/tests/Feature/GreetingTest.php', "<?php\n\nit('greets', fn () => expect(true)->toBeTrue());\n");

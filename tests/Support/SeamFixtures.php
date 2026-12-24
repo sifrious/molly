@@ -7,6 +7,8 @@ use Sifrious\Molly\Actions\InspectSeamRun;
 use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\PackFiles;
 
+require_once __DIR__.'/LaravelApplicationFixture.php';
+
 /** The readiness controller contract from the bundled pack's conformance file, the one source every variant runs. */
 function seamHttpContract(): array
 {
@@ -16,6 +18,7 @@ function seamHttpContract(): array
 function seamApplicationFixture(): string
 {
     $workspace = laravelShapedWorkspace();
+    writeLaravelApplicationFiles($workspace);
     File::put($workspace.'/.gitignore', "/.molly/\n/.phpunit.cache/\n/.phpunit.result.cache\n/storage/\n");
     File::put($workspace.'/composer.lock', json_encode(['packages' => [['name' => 'laravel/framework', 'version' => 'v13.0.0']]]));
     File::put($workspace.'/artisan', '<?php // Test fixture entry point.');

@@ -1,0 +1,19 @@
+{
+  "id": "standalone-cli-option-v1",
+  "title": "Add a --count <n> option to greet",
+  "description": "greet <name> prints `Hello, <name>!` once. Add the option `--count <n>`: parse_args accepts it before or after the name and stores n in Options.count, render prints the greeting n times, and a value that is not a whole number is a usage error, so the binary exits 2. Change only src/lib.rs.",
+  "repo": "repo",
+  "symbols": ["parse_args", "Options", "render"],
+  "acceptance": ["cargo test --offline passes", "the protected tests and Cargo files are unchanged"],
+  "authorized_files": ["src/lib.rs"],
+  "protected": ["tests/**", "Cargo.toml", "Cargo.lock"],
+  "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 300}],
+  "test_contract": {
+    "approved_by": "fixture standalone/cli-option 1.0.0",
+    "protected_sha256": {
+      "Cargo.lock": "4c377563826bec9ef33f863bdc65261078d9ed483294cd1cf03739bfa987a627",
+      "Cargo.toml": "53178ca39197ffbc8199a6e80457b1ed17ddf0804f5a76b9d7bd9881af4d5389",
+      "tests/cli.rs": "4691c7bb33bfc47018a7b437a6a4132f6598e121086db70ffd4346f3e0cc887f"
+    }
+  }
+}

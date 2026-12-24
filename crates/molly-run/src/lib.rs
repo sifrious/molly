@@ -10,11 +10,18 @@
 //! Runs are durable (MME-9526): a run killed mid-way resumes. `journal.jsonl` is
 //! the only record of a run. [`next`] decides from it what a run does now, and
 //! [`view`], [`events`], [`accounting`] and [`bundle`] work everything else out.
-//! [`legacy`] reads the run directories of earlier versions. The dashboard
+//! [`legacy`] reads the run directories of earlier versions.
+//!
+//! A workflow with a `verification.red` stage runs one atomic task (MME-9517): the same run id
+//! carries the task from intake through a meaningful RED on the unpatched base, an approved and
+//! locked test contract, a durable apply, the independent GREEN verdict and the final receipt.
+//! [`atomic`] decides those steps from the journal; [`standalone_suite`] runs the standalone
+//! fixtures twice each and compares the runs. The dashboard
 //! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
 //! customization beyond this subset (MME-9524) are not here.
 
 pub mod accounting;
+pub mod atomic;
 pub mod bundle;
 pub mod command;
 pub mod custom_steps;
@@ -41,6 +48,7 @@ mod revision;
 mod run;
 pub mod runid;
 mod setup;
+pub mod standalone_suite;
 #[cfg(test)]
 mod testing;
 pub mod tracker;
@@ -91,6 +99,20 @@ pub struct Task {
     #[serde(default)]
     pub references: Vec<Reference>,
     pub verification: Vec<VerificationCommand>,
+    /// The protected files that somebody approved, by their SHA-256. A workflow with a
+    /// `verification.red` stage locks them at RED and refuses a run without it (MME-9517).
+    #[serde(default)]
+    pub test_contract: Option<TestContract>,
+}
+
+/// An explicit approval of the protected files of a task, as they have to be at the base.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TestContract {
+    /// Who approved the contract, as the evidence shows it.
+    pub approved_by: String,
+    /// Every protected file at the base, by its path, with the SHA-256 of its bytes as hex.
+    pub protected_sha256: std::collections::BTreeMap<String, String>,
 }
 
 /// Where the run gets things it does not own.
@@ -202,6 +224,7 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
 
     let problem = path_problem(&task)
         .or_else(|| reference_problem(&task))
+        .or_else(|| contract_problem(&task))
         .or_else(|| revision::problem(&task));
     if let Some(problem) = problem {
         return Err(RunError::Task(problem));
@@ -300,6 +323,47 @@ fn reference_problem(task: &Task) -> Option<String> {
                     "references names {reference}, but another entry of references shows these lines already. Take this entry out."
                 ));
             }
+        }
+    }
+    None
+}
+
+/// Why the test contract of this task cannot be approved, if it cannot: nobody is named, a file
+/// is not protected or not a path of the repository, or a digest is no SHA-256.
+fn contract_problem(task: &Task) -> Option<String> {
+    let contract = task.test_contract.as_ref()?;
+    if contract.approved_by.trim().is_empty() {
+        return Some(
+            "test_contract.approved_by is empty. Name who approved the protected files.".to_owned(),
+        );
+    }
+    if contract.protected_sha256.is_empty() {
+        return Some(
+            "test_contract.protected_sha256 is empty. List every protected file with its SHA-256."
+                .to_owned(),
+        );
+    }
+    for (path, digest) in &contract.protected_sha256 {
+        if let Some(message) = wrong_path(path) {
+            return Some(message);
+        }
+        if !task
+            .protected
+            .iter()
+            .any(|entry| molly_verify::matches_entry(entry, path))
+        {
+            return Some(format!(
+                "test_contract.protected_sha256 names {path}, and no entry of protected covers it. Only protected files can be approved."
+            ));
+        }
+        let is_sha256 = digest.len() == 64
+            && digest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        if !is_sha256 {
+            return Some(format!(
+                "test_contract.protected_sha256 gives {path} the digest {digest:?}. A digest is 64 lowercase hex characters."
+            ));
         }
     }
     None

@@ -7,6 +7,8 @@ use Sifrious\Molly\Actions\RecommendTaskNextStep;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * What a retry sends to the model that writes the code, and what the advice sends to Jev, about a
  * saved report. tests/Fixtures/attempt-evidence.json holds both for reports that pass every limit.
@@ -14,6 +16,7 @@ use Sifrious\Molly\Models\Task;
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-evidence-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

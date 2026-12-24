@@ -20,6 +20,8 @@ use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 require_once __DIR__.'/../Support/OrbFixtures.php';
 
 /*
@@ -199,6 +201,8 @@ it('refuses a task that is not in a canonical linked worktree of the Orb reposit
         'outside the root', 'main checkout' => $this->repository,
         'another repository' => (function (): string {
             $other = laravelShapedWorkspace();
+            writeLaravelApplicationFiles($other);
+            commitGitWorkspace($other, 'Add the Laravel application files');
             File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $other.'/tests/Feature/ReadyTest.php');
             commitGitWorkspace($other, 'Add the ready test');
             $this->cleanup[] = $other;

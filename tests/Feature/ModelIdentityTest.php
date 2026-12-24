@@ -11,8 +11,11 @@ use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-identity-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

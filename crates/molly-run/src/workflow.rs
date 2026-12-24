@@ -99,6 +99,7 @@ pub const MAX_REQUEST_TIMEOUT_S: u64 = 86_400;
 
 const KNOWN_STAGES: &[&str] = &[
     "graph.retrieve",
+    "verification.red",
     "agent.patch",
     "verification.independent",
     "agent.repair",
@@ -150,6 +151,14 @@ impl Workflow {
         self.stage("agent.patch").and_then(|stage| stage.keep_alive)
     }
 
+    /// True when the workflow runs one atomic task: a meaningful RED on the unpatched base and a
+    /// locked test contract come before the first model request (MME-9517). A workflow without a
+    /// `verification.red` stage runs as before.
+    #[must_use]
+    pub fn requires_red(&self) -> bool {
+        self.stage("verification.red").is_some()
+    }
+
     /// The patch attempts plus the repair attempts.
     #[must_use]
     pub fn max_attempts(&self) -> usize {
@@ -163,6 +172,36 @@ impl Workflow {
             .unwrap_or(0);
         patches + repairs
     }
+}
+
+/// Why the `verification.red` stage of a workflow is wrong, if it is: it can be skipped, it has
+/// settings that only a model stage reads, or it comes after the code changed.
+fn red_problem(workflow: &Workflow) -> Option<String> {
+    let red = workflow
+        .stages
+        .iter()
+        .position(|stage| stage.uses == "verification.red")?;
+    let stage = workflow.stages.get(red)?;
+    if stage.when.is_some() || stage.requires.is_some() || stage.retry_to.is_some() {
+        return Some(
+            "verification.red cannot be skipped: remove when, requires and retry_to from it"
+                .to_owned(),
+        );
+    }
+    if stage.model.is_some() || stage.max_attempts.is_some() {
+        return Some(
+            "verification.red runs the task's own commands once: it takes no model and no max_attempts"
+                .to_owned(),
+        );
+    }
+    let patch = workflow
+        .stages
+        .iter()
+        .position(|stage| stage.uses == "agent.patch");
+    if patch.is_some_and(|patch| patch < red) {
+        return Some("verification.red must come before agent.patch".to_owned());
+    }
+    None
 }
 
 fn normalize_stage_id(id: &str) -> String {
@@ -234,6 +273,9 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
         if stage.model.as_deref().is_none_or(str::is_empty) {
             return policy("agent.patch needs a local model");
         }
+    }
+    if let Some(problem) = red_problem(&workflow) {
+        return Err(WorkflowError::Policy(problem));
     }
 
     for stage in &workflow.stages {

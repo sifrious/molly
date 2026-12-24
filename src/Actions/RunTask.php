@@ -102,6 +102,7 @@ class RunTask
      */
     public function refuseUnready(string $prompt, Workspace $files, array $paths, string $testPath, ?Task $task): array
     {
+        $files->assertLaravelApplication();
         if ($task !== null) {
             app(GuardSeamRevision::class)->beforeImplementation($task);
         }

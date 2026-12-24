@@ -25,6 +25,8 @@ use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 function mollyReviewFixture(): array
 {
     $checks = [];
@@ -48,6 +50,7 @@ function mollyProposalFixture(): array
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-task-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     $this->mollyHome = sys_get_temp_dir().'/molly-task-home-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/app');
     File::ensureDirectoryExists($this->mollyHome);

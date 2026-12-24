@@ -385,7 +385,7 @@ it('reports an unknown task without creating records or calling Jev', function (
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($exit)->toBe(1)
-        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID.'])
+        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'])
         ->and(Task::count())->toBe(0)
         ->and(Run::count())->toBe(0)
         ->and($this->jev->requests)->toBe([]);

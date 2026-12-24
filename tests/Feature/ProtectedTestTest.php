@@ -10,8 +10,11 @@ use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-protected-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     $this->digest = writeProtectedTest($this->workspace);

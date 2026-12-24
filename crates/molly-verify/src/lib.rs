@@ -24,6 +24,9 @@
 //! what it does not, is written down in `docs/rust/verifier-isolation.md`. The sandbox has no
 //! network, so a command whose tests fail because the sandbox denied them a connection gives
 //! `NOT_RUN` with `infrastructure_unavailable`, not `FAIL` (`network`).
+//!
+//! [`verify_red`] runs the same commands on the unpatched base, before any code changes, and says
+//! whether the protected tests fail there for a reason that the task can fix (`red`).
 
 mod base;
 mod cargo;
@@ -45,6 +48,7 @@ mod packages;
 mod php;
 mod protected;
 mod ran;
+mod red;
 mod required;
 mod runner;
 mod scope;
@@ -75,6 +79,7 @@ pub use git::{git, git_bytes};
 pub use outcome::Outcome;
 pub use packages::{copy_vendor, is_dotenv};
 pub use protected::base_files;
+pub use red::{BaseRequest, Red, RedReason, verify_red};
 pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
@@ -338,6 +343,13 @@ fn apply(request: &Request<'_>, workspace: &Path, run: &mut Run) -> Result<(), E
     }
 
     Ok(())
+}
+
+/// Whether `path` is a file that an entry of a task's `protected` or `required_tests` names: the
+/// path itself, or `dir/**` for everything below a directory.
+#[must_use]
+pub fn matches_entry(entry: &str, path: &str) -> bool {
+    scope::matches(entry, path)
 }
 
 /// A fresh directory under the system temp dir, unique to this process and label.

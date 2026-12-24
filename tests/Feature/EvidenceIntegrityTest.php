@@ -10,8 +10,11 @@ use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->evidenceWorkspace = sys_get_temp_dir().'/molly-integrity-'.bin2hex(random_bytes(8));
+    writeLaravelApplicationFiles($this->evidenceWorkspace);
     mkdir($this->evidenceWorkspace.'/vendor/bin', 0700, true);
     mkdir($this->evidenceWorkspace.'/app');
     touch($this->evidenceWorkspace.'/vendor/bin/pest');

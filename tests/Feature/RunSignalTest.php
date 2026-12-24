@@ -11,6 +11,8 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\RunStopped;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * Ctrl-C and SIGTERM while molly:start or molly:retry runs a task. The subprocess tests run the
  * real commands against the queued-runtime fixture, with fake model and review agents and real
@@ -127,6 +129,7 @@ it('stops before applying changes on SIGTERM during the model call, and molly:re
 describe('in process', function (): void {
     beforeEach(function (): void {
         $this->workspace = sys_get_temp_dir().'/molly-signal-'.Str::uuid();
+        writeLaravelApplicationFiles($this->workspace);
         File::ensureDirectoryExists($this->workspace.'/app');
         File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
         writeProtectedTest($this->workspace);
