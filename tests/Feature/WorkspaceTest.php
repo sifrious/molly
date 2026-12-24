@@ -12,6 +12,7 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     (new Filesystem)->deleteDirectory($this->workspaceDirectory);
+    (new Filesystem)->deleteDirectory($this->workspaceDirectory.'-outside');
 });
 
 it('keeps the required Pest test out of writable paths unless test edits are allowed', function (): void {
@@ -49,6 +50,36 @@ it('rejects file and directory symlinks', function (bool $directory): void {
     expect(fn () => $workspace->read([$directory ? 'app/link/original.php' : 'app/link']))
         ->toThrow(RuntimeException::class, 'PATH_INVALID');
 })->with([false, true]);
+
+it('refuses a write when a selected directory becomes a link after the check', function (): void {
+    $outside = $this->workspaceDirectory.'-outside';
+    mkdir($outside, 0700);
+    file_put_contents($outside.'/Clock.php', 'outside');
+    mkdir($this->workspaceDirectory.'/app/Deep', 0700);
+    file_put_contents($this->workspaceDirectory.'/app/Deep/Clock.php', 'original');
+    file_put_contents($this->workspaceDirectory.'/app/First.php', 'original');
+    $workspace = new Workspace($this->workspaceDirectory);
+    $before = $workspace->read(['app/First.php', 'app/Deep/Clock.php']);
+    $filesystem = new Filesystem;
+    $swapped = false;
+    // The first write runs after the check of every path and before the check of the second path.
+    File::partialMock()->shouldReceive('replace')->andReturnUsing(function (string $path, string $content, ?int $mode = null) use ($filesystem, $outside, &$swapped): void {
+        $filesystem->replace($path, $content, $mode);
+        if (! $swapped) {
+            $swapped = true;
+            rename($this->workspaceDirectory.'/app/Deep', $this->workspaceDirectory.'/app/Moved');
+            symlink($outside, $this->workspaceDirectory.'/app/Deep');
+        }
+    });
+
+    expect(fn () => $workspace->apply([
+        ['path' => 'app/First.php', 'content' => 'replacement'],
+        ['path' => 'app/Deep/Clock.php', 'content' => 'from the proposal'],
+    ], $before))->toThrow(RuntimeException::class, 'WORKSPACE_WRITE_FAILED');
+    expect(file_get_contents($outside.'/Clock.php'))->toBe('outside')
+        ->and(file_get_contents($this->workspaceDirectory.'/app/Moved/Clock.php'))->toBe('original')
+        ->and(file_get_contents($this->workspaceDirectory.'/app/First.php'))->toBe('original');
+});
 
 it('rejects oversized reads and proposals before writing', function (): void {
     config(['molly.max_file_bytes' => 3]);
