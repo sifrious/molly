@@ -15,7 +15,8 @@ pub(crate) enum Finding {
     Confirmed,
     /// A gate exited 0, which says nothing about the tests.
     GatePassed,
-    /// The command never ran, which says nothing about the candidate.
+    /// The command never ran, or the sandbox kept it from a connection that its tests need. Either
+    /// says nothing about the candidate.
     Unavailable(String),
     /// The candidate did not pass this command.
     Blocked(String),
@@ -91,6 +92,16 @@ pub(crate) fn classify(
         return Finding::Blocked(format!("process_escaped_group: {name} ({why})"));
     }
     if record["exit_code"].as_i64() != Some(0) {
+        // The sandbox kept the tests from what they need, so they say nothing about the
+        // candidate. An assertion that failed still does.
+        if let Some(line) = record["network_denied"].as_str() {
+            if !assertion_failed(expected) {
+                return Finding::Unavailable(format!(
+                    "infrastructure_unavailable: {name} could not connect because the macOS sandbox denies the network (exit {}; {line})",
+                    exit(record)
+                ));
+            }
+        }
         return Finding::Blocked(failed(&name, record, expected));
     }
     if command.kind == Kind::Gate {
@@ -108,13 +119,28 @@ fn processes(count: u64) -> String {
     }
 }
 
-/// The blocker about a command that did not exit 0, with the tests that failed.
-fn failed(name: &str, record: &Value, expected: &Expected<'_>) -> String {
-    let exit = match record["exit_code"].as_i64() {
+/// The exit code of a command, or `none` when a signal ended it.
+fn exit(record: &Value) -> String {
+    match record["exit_code"].as_i64() {
         Some(exit) => exit.to_string(),
         None => "none".to_owned(),
-    };
-    let mut message = format!("command_failed: {name} (exit {exit})");
+    }
+}
+
+/// Whether the report of Pest or PHPUnit has a case whose assertion failed. An error, such as an
+/// exception about a connection, is no failed assertion.
+fn assertion_failed(expected: &Expected<'_>) -> bool {
+    match expected {
+        Expected::Cases(_, Ok(cases)) => cases
+            .iter()
+            .any(|case| case.problem.as_deref() == Some("failure")),
+        _ => false,
+    }
+}
+
+/// The blocker about a command that did not exit 0, with the tests that failed.
+fn failed(name: &str, record: &Value, expected: &Expected<'_>) -> String {
+    let mut message = format!("command_failed: {name} (exit {})", exit(record));
     let names = match expected {
         Expected::Cases(_, Ok(cases)) => crate::cases::failing(cases),
         _ => failing_tests(record["stdout_tail"].as_str().unwrap_or_default()).join(", "),

@@ -1,6 +1,7 @@
 //! `json_decode($text, true, $depth)`.
 
 use crate::array::{Array, Key, Value, key_from_str};
+use crate::code::ErrorCode;
 
 /// Why a text did not decode. PHP reports the same cases as `JsonException`s.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +32,56 @@ impl std::fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
+impl DecodeError {
+    /// The `json_last_error()` code PHP reports for this error.
+    ///
+    /// [`DecodeError::Syntax`] maps to [`ErrorCode::Syntax`], but PHP also reports some
+    /// text this crate calls a syntax error as [`ErrorCode::CtrlChar`] or
+    /// [`ErrorCode::StateMismatch`]. [`decode_error_code`] tells those apart.
+    /// [`DecodeError::BadDepth`] and [`DecodeError::DepthTooLarge`] are `ValueError`s in
+    /// PHP, which leave `json_last_error()` at [`ErrorCode::None`].
+    ///
+    /// ```
+    /// use molly_phpjson::{DecodeError, ErrorCode, decode};
+    ///
+    /// let error = decode("[[1]]", 2).unwrap_err();
+    /// assert_eq!(error, DecodeError::Depth);
+    /// assert_eq!(error.php_error_code(), ErrorCode::Depth);
+    /// ```
+    #[must_use]
+    pub fn php_error_code(&self) -> ErrorCode {
+        match self {
+            DecodeError::Syntax => ErrorCode::Syntax,
+            DecodeError::Depth => ErrorCode::Depth,
+            DecodeError::Utf16 => ErrorCode::Utf16,
+            DecodeError::BadDepth | DecodeError::DepthTooLarge => ErrorCode::None,
+        }
+    }
+}
+
+/// The `json_decode` arguments other than the text. `json_decode($text, true, $depth, $flags)`
+/// with `$associative` always true, so `JSON_OBJECT_AS_ARRAY` is implied.
+///
+/// `JSON_INVALID_UTF8_IGNORE` and `JSON_INVALID_UTF8_SUBSTITUTE` cannot apply: the text is
+/// a `&str`, which is already valid UTF-8. `JSON_THROW_ON_ERROR` is the `Result`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeOptions {
+    /// The `$depth` argument. Defaults to PHP's 512.
+    pub depth: usize,
+    /// `JSON_BIGINT_AS_STRING`: an integer literal outside `i64` becomes a
+    /// [`Value::Str`] holding the literal, instead of a float.
+    pub bigint_as_string: bool,
+}
+
+impl Default for DecodeOptions {
+    fn default() -> Self {
+        DecodeOptions {
+            depth: 512,
+            bigint_as_string: false,
+        }
+    }
+}
+
 /// Decode `text` the way `json_decode($text, true, $depth)` does.
 ///
 /// Objects become arrays, with numeric string keys turned into integer keys. An integer
@@ -39,18 +90,85 @@ impl std::error::Error for DecodeError {}
 /// # Errors
 ///
 /// [`DecodeError`] for text PHP refuses.
+///
+/// ```
+/// use molly_phpjson::{Value, decode};
+///
+/// assert!(matches!(decode("[1, 2.5]", 512), Ok(Value::Array(_))));
+/// assert_eq!(decode("1.0", 512), Ok(Value::Float(1.0)));
+/// assert!(decode("[1,]", 512).is_err());
+/// ```
 pub fn decode(text: &str, depth: usize) -> Result<Value, DecodeError> {
+    decode_with(
+        text,
+        DecodeOptions {
+            depth,
+            ..DecodeOptions::default()
+        },
+    )
+}
+
+/// [`decode`] with the other `json_decode` flags.
+///
+/// ```
+/// use molly_phpjson::{DecodeOptions, Value, decode_with};
+///
+/// let options = DecodeOptions {
+///     bigint_as_string: true,
+///     ..DecodeOptions::default()
+/// };
+/// let value = decode_with("12345678901234567890", options).unwrap();
+/// assert_eq!(value, Value::Str("12345678901234567890".to_owned()));
+/// ```
+///
+/// # Errors
+///
+/// [`DecodeError`] for text PHP refuses.
+pub fn decode_with(text: &str, options: DecodeOptions) -> Result<Value, DecodeError> {
+    parse(text, options).0
+}
+
+/// What `json_last_error()` returns after `json_decode($text, true, $depth)`.
+///
+/// [`DecodeError`] has one `Syntax` variant, because callers act on it the same way. PHP
+/// splits it three ways, and this function reports which:
+///
+/// - [`ErrorCode::CtrlChar`]: a control character where a token must start, inside a
+///   string, or an unterminated string.
+/// - [`ErrorCode::StateMismatch`]: `]` closing an object or `}` closing an array.
+/// - [`ErrorCode::Syntax`]: everything else.
+///
+/// ```
+/// use molly_phpjson::{ErrorCode, decode_error_code};
+///
+/// assert_eq!(decode_error_code("[1}", 512), ErrorCode::StateMismatch);
+/// assert_eq!(decode_error_code("\"a\tb\"", 512), ErrorCode::CtrlChar);
+/// assert_eq!(decode_error_code("[1,]", 512), ErrorCode::Syntax);
+/// assert_eq!(decode_error_code("[1]", 512), ErrorCode::None);
+/// ```
+#[must_use]
+pub fn decode_error_code(text: &str, depth: usize) -> ErrorCode {
+    let options = DecodeOptions {
+        depth,
+        ..DecodeOptions::default()
+    };
+
+    parse(text, options).1
+}
+
+fn parse(text: &str, options: DecodeOptions) -> (Result<Value, DecodeError>, ErrorCode) {
+    let depth = options.depth;
     // PHP's order: empty input is a syntax error before the depth argument is checked.
     if text.is_empty() {
-        return Err(DecodeError::Syntax);
+        return (Err(DecodeError::Syntax), ErrorCode::Syntax);
     }
 
     if depth == 0 {
-        return Err(DecodeError::BadDepth);
+        return (Err(DecodeError::BadDepth), ErrorCode::None);
     }
 
     if depth > 2_147_483_647 {
-        return Err(DecodeError::DepthTooLarge);
+        return (Err(DecodeError::DepthTooLarge), ErrorCode::None);
     }
 
     let mut parser = Parser {
@@ -58,9 +176,18 @@ pub fn decode(text: &str, depth: usize) -> Result<Value, DecodeError> {
         text,
         at: 0,
         max_depth: depth,
+        bigint_as_string: options.bigint_as_string,
+        syntax_code: ErrorCode::Syntax,
     };
 
-    parser.run()
+    let result = parser.run();
+    let code = match &result {
+        Ok(_) => ErrorCode::None,
+        Err(DecodeError::Syntax) => parser.syntax_code,
+        Err(error) => error.php_error_code(),
+    };
+
+    (result, code)
 }
 
 /// PHP's JSON parser is generated by bison, whose stack holds 10,000 states by default;
@@ -103,9 +230,44 @@ struct Parser<'a> {
     text: &'a str,
     at: usize,
     max_depth: usize,
+    bigint_as_string: bool,
+    /// The PHP code for a [`DecodeError::Syntax`] being returned: PHP's scanner and parser
+    /// report control characters and mismatched brackets under their own codes.
+    syntax_code: ErrorCode,
 }
 
 impl Parser<'_> {
+    /// A syntax error at the current byte. PHP's scanner reports a control character
+    /// where a token must start (whitespace is already skipped) as `JSON_ERROR_CTRL_CHAR`.
+    ///
+    /// A `"` starts a string token, which PHP's scanner reads before the parser sees it, so
+    /// the string's own error (an unterminated string, a control character or a lone
+    /// surrogate) comes first.
+    fn unexpected(&mut self) -> DecodeError {
+        match self.peek() {
+            Some(0..=0x1f) => self.syntax_code = ErrorCode::CtrlChar,
+            Some(b'"') => {
+                if let Err(error) = self.string() {
+                    return error;
+                }
+            }
+            _ => {}
+        }
+
+        DecodeError::Syntax
+    }
+
+    /// A syntax error at the current byte, where PHP's parser expected a closing bracket:
+    /// the wrong kind of closing bracket is `JSON_ERROR_STATE_MISMATCH`.
+    fn unexpected_at_close(&mut self) -> DecodeError {
+        if matches!(self.peek(), Some(b']' | b'}')) {
+            self.syntax_code = ErrorCode::StateMismatch;
+            return DecodeError::Syntax;
+        }
+
+        self.unexpected()
+    }
+
     fn skip_space(&mut self) {
         while matches!(self.bytes.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.at += 1;
@@ -166,6 +328,10 @@ impl Parser<'_> {
             }
         }
 
+        if !is_float && self.bigint_as_string {
+            return Ok(Value::Str(literal.to_owned()));
+        }
+
         // Rust's float parser rounds correctly, as PHP's `zend_strtod` does.
         literal
             .parse::<f64>()
@@ -185,6 +351,8 @@ impl Parser<'_> {
 
         loop {
             let Some(byte) = self.peek() else {
+                // PHP's scanner reads the end of an unterminated string as a NUL.
+                self.syntax_code = ErrorCode::CtrlChar;
                 return Err(DecodeError::Syntax);
             };
             match byte {
@@ -209,7 +377,10 @@ impl Parser<'_> {
                         _ => return Err(DecodeError::Syntax),
                     }
                 }
-                0..=0x1f => return Err(DecodeError::Syntax),
+                0..=0x1f => {
+                    self.syntax_code = ErrorCode::CtrlChar;
+                    return Err(DecodeError::Syntax);
+                }
                 _ => {
                     // Copy one whole UTF-8 character.
                     let rest = &self.text[self.at..];
@@ -243,7 +414,9 @@ impl Parser<'_> {
                     return Err(DecodeError::Utf16);
                 }
                 self.at += 2;
-                let second = self.hex4()?;
+                // PHP's scanner takes a high surrogate that is not followed by a low
+                // one as `JSON_ERROR_UTF16`, whatever comes after it.
+                let second = self.hex4().map_err(|_| DecodeError::Utf16)?;
                 if !(0xDC00..=0xDFFF).contains(&second) {
                     return Err(DecodeError::Utf16);
                 }
@@ -285,6 +458,10 @@ impl Parser<'_> {
                             self.at += 1;
                             self.skip_space();
                             if open == b'[' {
+                                if self.peek() == Some(b'}') {
+                                    // PHP's parser accepts either bracket here and reports the wrong one.
+                                    return Err(self.unexpected_at_close());
+                                }
                                 if self.peek() == Some(b']') {
                                     self.at += 1;
                                     slots -= ARRAY_COST;
@@ -303,7 +480,7 @@ impl Parser<'_> {
                                 if slots > PHP_PARSER_STACK {
                                     return Err(DecodeError::Syntax);
                                 }
-                                let key = self.member_key()?;
+                                let key = self.member_key(true)?;
                                 frames.push(Frame::Object {
                                     array: Array::new(),
                                     key,
@@ -320,7 +497,7 @@ impl Parser<'_> {
                             step = Step::Finished(Some(self.word("false", Value::Bool(false))?));
                         }
                         Some(b'n') => step = Step::Finished(Some(self.word("null", Value::Null)?)),
-                        _ => return Err(DecodeError::Syntax),
+                        _ => return Err(self.unexpected()),
                     }
                 }
                 Step::Finished(done) => {
@@ -330,7 +507,7 @@ impl Parser<'_> {
                         return if self.at == self.bytes.len() {
                             Ok(value)
                         } else {
-                            Err(DecodeError::Syntax)
+                            Err(self.unexpected())
                         };
                     };
                     let value = done.ok_or(DecodeError::Syntax)?;
@@ -358,7 +535,7 @@ impl Parser<'_> {
                                 }
                             }
                             if let Some(Frame::Object { key, .. }) = frames.last_mut() {
-                                *key = self.member_key()?;
+                                *key = self.member_key(false)?;
                             }
                             step = Step::ReadValue;
                         }
@@ -378,7 +555,7 @@ impl Parser<'_> {
                                 Frame::Object { array, .. } => array,
                             })));
                         }
-                        _ => return Err(DecodeError::Syntax),
+                        _ => return Err(self.unexpected_at_close()),
                     }
                 }
             }
@@ -386,15 +563,22 @@ impl Parser<'_> {
     }
 
     /// Read `"key" :` of an object member.
-    fn member_key(&mut self) -> Result<Key, DecodeError> {
+    ///
+    /// `first` is true right after `{`, where PHP's parser also accepts the closing bracket
+    /// (`{]` is a state mismatch, `{"a":1,]` a syntax error).
+    fn member_key(&mut self, first: bool) -> Result<Key, DecodeError> {
         self.skip_space();
         if self.peek() != Some(b'"') {
-            return Err(DecodeError::Syntax);
+            return Err(if first {
+                self.unexpected_at_close()
+            } else {
+                self.unexpected()
+            });
         }
         let key = self.string()?;
         self.skip_space();
         if self.peek() != Some(b':') {
-            return Err(DecodeError::Syntax);
+            return Err(self.unexpected());
         }
         self.at += 1;
 
