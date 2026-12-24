@@ -153,3 +153,17 @@ fn the_whole_output_is_given_besides_its_end() {
     assert_eq!(output.record["stdout_tail"], "line\n".repeat(800));
     assert_eq!(output.record["stderr_tail"], "word\n".repeat(800));
 }
+
+/// Without the sandbox nothing denies a connection, so a command that prints the words of a denial
+/// and fails gets no `network_denied` (MME-9523). The integration tests show the sandbox.
+#[test]
+fn a_command_without_the_sandbox_is_never_denied_the_network() {
+    let place = Place::new("command-network", "bin/tool");
+    let program = "#!/bin/sh\necho 'SQLSTATE[08006] [7] connection to server at \"127.0.0.1\", port 5432 failed: Operation not permitted'\nexit 2\n";
+    std::fs::write(place.workspace().join("bin/tool"), program).expect("write the program");
+    let (record, stdout) = place.run(&["bin/tool"], &[]);
+
+    assert!(stdout.contains("Operation not permitted"), "{stdout}");
+    assert_eq!(record["exit_code"], 2);
+    assert_eq!(record.get("network_denied"), None);
+}

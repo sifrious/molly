@@ -75,7 +75,7 @@ final class Docker
             return null;
         }
 
-        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->firstLine($result['error'].$result['output']).' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
+        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->reason($result['error']."\n".$result['output']).' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
     }
 
     /**
@@ -167,5 +167,19 @@ final class Docker
         $line = trim((string) strtok(trim(mb_scrub($text, 'UTF-8')), "\n"));
 
         return $line === '' ? 'no message' : mb_strcut($line, 0, 300, 'UTF-8');
+    }
+
+    /**
+     * Every non-empty line of the text, trimmed and joined with spaces, at most
+     * 600 bytes without breaking a UTF-8 character, or `no message` when nothing
+     * is left. Keeps the header and the reason that Composer prints on the next
+     * line. A byte that is not UTF-8 becomes a question mark.
+     */
+    private function reason(string $text): string
+    {
+        $lines = array_filter(array_map(trim(...), explode("\n", mb_scrub($text, 'UTF-8'))), fn (string $line): bool => $line !== '');
+        $reason = implode(' ', $lines);
+
+        return $reason === '' ? 'no message' : mb_strcut($reason, 0, 600, 'UTF-8');
     }
 }

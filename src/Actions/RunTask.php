@@ -12,6 +12,7 @@ use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\RejectedProposal;
 use Sifrious\Molly\RunStopped;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
@@ -273,6 +274,9 @@ class RunTask
     private function persistTerminatedFinalization(Run $run, array &$report, Throwable $exception, Workspace $workspace, array $before): void
     {
         $report['error'] = $exception->getMessage();
+        if ($exception instanceof RejectedProposal) {
+            $report['rejected_proposal'] = $exception->summary;
+        }
         try {
             $observed = $workspace->read(array_keys($before));
             $report['changes'] = $workspace->changes($before, $observed);

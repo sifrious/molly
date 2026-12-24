@@ -284,8 +284,29 @@ it('rejects a proposal outside the selected paths without writing any files', fu
 
     expect($run->status)->toBe('failed')
         ->and($run->report['error'])->toStartWith('GENERATION_INVALID:')
+        ->and($run->report['error'])->toContain('outside the allowed paths: .env.')
         ->and($run->report['changes'])->toBe([])
         ->and(File::exists($this->workspace.'/.env'))->toBeFalse();
+});
+
+it('records the digest and sizes of a rejected proposal in the run report without its contents', function () {
+    $proposal = mollyProposalFixture();
+    $proposal['files'][] = ['path' => '.env', 'content' => 'APP_SECRET_VALUE'];
+    ChangeWriter::fake([$proposal])->preventStrayPrompts();
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
+    $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
+
+    $run = runMollyFixture();
+
+    expect($run->status)->toBe('failed')
+        ->and($run->report['rejected_proposal'])->toBe([
+            'sha256' => hash('sha256', json_encode($proposal, JSON_THROW_ON_ERROR)),
+            'files' => [
+                ['path' => 'app/Greeting.php', 'bytes' => strlen('<?php return "Hello";')],
+                ['path' => '.env', 'bytes' => strlen('APP_SECRET_VALUE')],
+            ],
+        ])
+        ->and(json_encode($run->report))->not->toContain('APP_SECRET_VALUE');
 });
 
 it('does not report unchanged proposals as completed work', function () {

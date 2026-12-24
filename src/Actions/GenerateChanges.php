@@ -7,6 +7,7 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\RejectedProposal;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\PestTestAuthoring;
 
@@ -86,7 +87,7 @@ class GenerateChanges
         ]);
 
         if ($validator->fails()) {
-            throw new RuntimeException('GENERATION_INVALID: The model did not return a valid change proposal.');
+            throw $this->rejected($result, 'GENERATION_INVALID: The model did not return a valid change proposal: '.implode(' ', $validator->errors()->all()));
         }
 
         foreach ($result['files'] as $file) {
@@ -94,7 +95,7 @@ class GenerateChanges
                 throw new RuntimeException('PROTECTED_TEST_CHANGED: The required Pest test is read-only for this implementation run.');
             }
             if (! array_key_exists($file['path'], $files)) {
-                throw new RuntimeException('GENERATION_INVALID: The model proposed a file outside the allowed paths.');
+                throw $this->rejected($result, 'GENERATION_INVALID: The model proposed a file outside the allowed paths: '.$file['path'].'.');
             }
             if ($allowTestEdits && $file['path'] === $testPath) {
                 $this->pestTestAuthoring->assertAcceptable($file['content']);
@@ -102,5 +103,24 @@ class GenerateChanges
         }
 
         return ['summary' => $result['summary'], 'files' => $result['files']];
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     */
+    private function rejected(array $result, string $message): RejectedProposal
+    {
+        $files = [];
+        foreach (is_array($result['files'] ?? null) ? $result['files'] : [] as $file) {
+            $files[] = [
+                'path' => is_array($file) && is_string($file['path'] ?? null) ? $file['path'] : null,
+                'bytes' => is_array($file) && is_string($file['content'] ?? null) ? strlen($file['content']) : null,
+            ];
+        }
+
+        return new RejectedProposal($message, [
+            'sha256' => hash('sha256', json_encode($result, JSON_THROW_ON_ERROR)),
+            'files' => $files,
+        ]);
     }
 }

@@ -91,7 +91,7 @@ it('refuses with a code of its own for each reason the container cannot run', fu
     ],
     'the PHP of the image is not the one of the workspace' => [
         ['run' => fn () => Process::result('', "Composer detected issues in your platform: Your Composer dependencies require a PHP version \">= 8.4.0\". You are running 8.3.6.\nmore", 1)],
-        'SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: Composer detected issues in your platform: Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6. The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock.',
+        'SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: Composer detected issues in your platform: Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6. more The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock.',
         ['version', 'inspect', 'run'],
     ],
     'the image has no Landlock' => [
@@ -101,7 +101,7 @@ it('refuses with a code of its own for each reason the container cannot run', fu
     ],
     'PHP says it on standard output only' => [
         ['run' => fn () => Process::result("Fatal error: Composer detected issues in your platform: Your Composer dependencies require a PHP version \">= 8.4.0\". You are running 8.3.6. in /workspace/vendor/composer/platform_check.php on line 24\nmore", '', 255)],
-        'SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: Fatal error: Composer detected issues in your platform: Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6. in /workspace/vendor/composer/platform_check.php on line 24 The image needs PHP',
+        'SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: Fatal error: Composer detected issues in your platform: Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6. in /workspace/vendor/composer/platform_check.php on line 24 more The image needs PHP',
         ['version', 'inspect', 'run'],
     ],
     'Docker does not share the folder' => [
