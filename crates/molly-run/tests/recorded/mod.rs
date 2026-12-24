@@ -70,6 +70,7 @@ pub fn inputs(from: &str, to: &str) -> Inputs {
         task_file,
         workflow: load_workflow(&workflow_file).expect("workflow"),
         workflow_file,
+        consent: None,
     }
 }
 

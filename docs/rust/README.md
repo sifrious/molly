@@ -11,6 +11,7 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [Ask parity](ask-parity.md): the three cited Laravel investigations through `molly-core ask` and `molly_engineering_check`, the PHP graph reader, the capability matrix and the negative controls
 - [The run journal](command-journal.md), the authoritative record of a `molly-core run`
 - [Atomic tasks](atomic-tasks.md): RED, the test lock, recovery, and the standalone coverage suite
+- [Single-dispatch workflows](workflow-dispatch.md): `molly.atomic-workflow.v1`, consent at the human boundary, and the workflow receipt
 - [Molly first](../operating/molly-first.md), the operating procedure for routing a change through `molly-core run`
 
 Milestone 1 evidence lives under `evidence/`.

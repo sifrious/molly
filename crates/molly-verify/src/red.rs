@@ -20,7 +20,8 @@ use crate::command::Scrubber;
 use crate::contain::{Containment, Isolation};
 use crate::finding::failing_tests;
 use crate::hints::test_names;
-use crate::protected::{digests, protected_files, rust_sources};
+use crate::protected::{Sources, digests, protected_files, rust_sources};
+use crate::runner::is_cargo_test;
 use crate::{Base, Outcome, Request, Run, Task, Verdict, commands, verification_problems};
 
 /// What the verifier is asked to check before any code changes: the base itself.
@@ -92,6 +93,9 @@ pub struct Red {
     pub protected_tests: Vec<String>,
     /// The SHA-256 of each protected file in the checkout of the base, before any command ran.
     pub protected_sha256: BTreeMap<String, Option<String>>,
+    /// Each protected file with a test in it, in path order, with what became of every case:
+    /// `{"path", "cases": [{"name", "status", "failure_class", "message", "duration_ms"}]}`.
+    pub files: Vec<Value>,
 }
 
 impl Red {
@@ -113,6 +117,7 @@ impl Red {
                 "reason": self.reason.as_str(),
                 "failing_tests": self.failing_tests,
                 "protected_tests": self.protected_tests,
+                "files": self.files,
             },
             "protected_sha256": self.protected_sha256,
             "base_outcome": self.verdict.outcome.as_str(),
@@ -130,6 +135,8 @@ impl Red {
 #[must_use]
 pub fn verify_red(request: &BaseRequest<'_>) -> Red {
     let mut run = Run::new();
+    // RED says when its commands ran: a workflow's RED record names the start and finish.
+    run.times = true;
     let problems = verification_problems(&request.task.verification);
     if !problems.is_empty() {
         return refused(run.finish(Outcome::NotRun, "verification", problems));
@@ -181,16 +188,132 @@ pub fn verify_red(request: &BaseRequest<'_>) -> Red {
     };
     run.isolate(contain.isolation());
 
-    let protected_tests = match rust_sources(&own, &files) {
-        Ok(sources) => sources
-            .values()
-            .flat_map(|source| test_names(source))
-            .collect::<BTreeSet<_>>(),
-        Err(_) => BTreeSet::new(),
-    };
+    let sources = rust_sources(&own, &files).unwrap_or_default();
+    let protected_tests = sources
+        .values()
+        .flat_map(|source| test_names(source))
+        .collect::<BTreeSet<_>>();
     let vendor = request.repo.join("vendor");
     let verdict = commands::verify_commands(&own, &vendor, workspace.path(), &contain, run);
-    judge(verdict, &protected_tests, protected_sha256)
+    let tested = test_files(&files, &sources, &verdict.commands);
+    Red {
+        files: tested,
+        ..judge(verdict, &protected_tests, protected_sha256)
+    }
+}
+
+/// Each protected file with a test in it, with what became of every case. A Rust file has a case
+/// for each function that looks like a test; a PHP file has the cases that a report gave its
+/// classes.
+fn test_files(files: &[String], sources: &Sources, commands: &[Value]) -> Vec<Value> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let cases = match sources.get(file) {
+                Some(source) => rust_cases(source, commands),
+                None => reported_cases(file, commands),
+            };
+            (!cases.is_empty()).then(|| json!({"path": file, "cases": cases}))
+        })
+        .collect()
+}
+
+/// The cases of one Rust file: each test by its name, as `cargo test` reported it. A test that no
+/// output names did not run. A failed test panicked, which is how a Rust test fails.
+fn rust_cases(source: &str, commands: &[Value]) -> Vec<Value> {
+    let outputs: Vec<&str> = commands
+        .iter()
+        .filter(|record| is_cargo_test(&words(&record["cmd"])))
+        .filter_map(|record| record["stdout_tail"].as_str())
+        .collect();
+    test_names(source)
+        .into_iter()
+        .map(|name| {
+            let status = outputs
+                .iter()
+                .find_map(|stdout| rust_status(stdout, &name))
+                .unwrap_or("not_run");
+            let failed = status == "failed";
+            json!({
+                "name": name,
+                "status": status,
+                "failure_class": failed.then_some("panic"),
+                "message": failed
+                    .then(|| outputs.iter().find_map(|stdout| panic_message(stdout, &name)))
+                    .flatten(),
+                "duration_ms": null,
+            })
+        })
+        .collect()
+}
+
+/// The words of a command in a record.
+fn words(cmd: &Value) -> Vec<String> {
+    cmd.as_array()
+        .map(|words| {
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What `cargo test` printed about the test `name`: `passed`, `failed` or `skipped`.
+fn rust_status(stdout: &str, name: &str) -> Option<&'static str> {
+    let reported = stdout.lines().find_map(|line| {
+        let (full, result) = line.strip_prefix("test ")?.rsplit_once(" ... ")?;
+        let full = full.strip_suffix(" - should panic").unwrap_or(full);
+        (short_name(full) == name).then_some(result)
+    });
+    match reported {
+        Some("ok") => Some("passed"),
+        Some("FAILED") => Some("failed"),
+        Some(result) if result.starts_with("ignored") => Some("skipped"),
+        _ => failure_list(stdout)
+            .iter()
+            .any(|full| short_name(full) == name)
+            .then_some("failed"),
+    }
+}
+
+/// The first line of what the test `name` panicked with, from the `---- <name> stdout ----`
+/// part of the output. `None` when the output does not have it.
+fn panic_message(stdout: &str, name: &str) -> Option<String> {
+    let mut lines = stdout.lines().skip_while(|line| {
+        line.strip_prefix("---- ")
+            .and_then(|rest| rest.strip_suffix(" stdout ----"))
+            .is_none_or(|full| short_name(full) != name)
+    });
+    lines.next()?;
+    let mut lines = lines.take_while(|line| !line.starts_with("---- ") && *line != "failures:");
+    let panicked = lines.find(|line| line.contains(" panicked at "))?;
+    let message = if panicked.ends_with(':') {
+        lines.next()?.trim()
+    } else {
+        panicked.split_once(" panicked at ")?.1.trim()
+    };
+    (!message.is_empty()).then(|| message.chars().take(500).collect())
+}
+
+/// The cases that a report gave the classes of one PHP file.
+fn reported_cases(file: &str, commands: &[Value]) -> Vec<Value> {
+    commands
+        .iter()
+        .filter_map(|record| record["cases"].as_array())
+        .flatten()
+        .filter(|case| case["file"].as_str() == Some(file))
+        .map(|case| {
+            json!({
+                "name": case["name"],
+                "status": case["status"],
+                "failure_class": case["failure_class"],
+                "message": case["message"],
+                "duration_ms": case["duration_ms"],
+            })
+        })
+        .collect()
 }
 
 /// A RED that was refused before any command ran.
@@ -201,6 +324,7 @@ fn refused(verdict: Verdict) -> Red {
         failing_tests: Vec::new(),
         protected_tests: Vec::new(),
         protected_sha256: BTreeMap::new(),
+        files: Vec::new(),
     }
 }
 
@@ -223,6 +347,7 @@ fn judge(
         failing_tests,
         protected_tests: protected_tests.iter().cloned().collect(),
         protected_sha256,
+        files: Vec::new(),
     }
 }
 
@@ -353,6 +478,72 @@ mod tests {
             assert_eq!(red.reason, expected, "{:?}", red.verdict.blockers);
             assert_eq!(red.meaningful(), expected == RedReason::Meaningful);
         }
+    }
+
+    const FAILED_RUN: &str = "running 3 tests\ntest count_works ... FAILED\ntest name_works ... ok\ntest slow ... ignored, takes long\n\nfailures:\n\n---- count_works stdout ----\n\nthread 'count_works' panicked at tests/cli.rs:9:5:\nassertion `left == right` failed\n  left: 1\n right: 2\nnote: run with `RUST_BACKTRACE=1`\n\n\nfailures:\n    count_works\n    m::lost\n\ntest result: FAILED. 1 passed; 2 failed; 1 ignored\n";
+
+    #[test]
+    fn each_rust_test_of_a_protected_file_is_a_case() {
+        let source = "#[test]\nfn count_works() {}\n#[test]\nfn name_works() {}\n#[test]\n#[ignore]\nfn slow() {}\nmod m {\n    #[test]\n    fn lost() {}\n}\n#[test]\nfn never_reported() {}\n";
+        let commands = [
+            json!({"cmd": ["cargo", "fmt", "--check"], "stdout_tail": "test name_works ... FAILED\n"}),
+            json!({"cmd": ["cargo", "test"], "stdout_tail": FAILED_RUN}),
+        ];
+        let cases = rust_cases(source, &commands);
+        let statuses: Vec<(&str, &str)> = cases
+            .iter()
+            .map(|case| {
+                (
+                    case["name"].as_str().unwrap_or_default(),
+                    case["status"].as_str().unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            statuses,
+            [
+                ("count_works", "failed"),
+                ("name_works", "passed"),
+                ("slow", "skipped"),
+                ("lost", "failed"),
+                ("never_reported", "not_run"),
+            ]
+        );
+        assert_eq!(cases[0]["failure_class"], "panic");
+        assert_eq!(cases[0]["message"], "assertion `left == right` failed");
+        assert_eq!(cases[1]["failure_class"], Value::Null);
+        assert_eq!(cases[3]["message"], Value::Null);
+    }
+
+    #[test]
+    fn a_panic_in_the_older_format_gives_its_message_too() {
+        let stdout = "---- a stdout ----\nthread 'a' panicked at 'boom', src/lib.rs:1:1\n\nfailures:\n    a\n";
+        assert_eq!(
+            panic_message(stdout, "a").as_deref(),
+            Some("'boom', src/lib.rs:1:1")
+        );
+        assert_eq!(panic_message(stdout, "b"), None);
+    }
+
+    #[test]
+    fn the_cases_of_a_php_file_are_those_the_report_gave_its_classes() {
+        let commands = [json!({"cmd": ["vendor/bin/pest"], "cases": [
+            {"class": "Tests\\ATest", "name": "it a", "file": "tests/ATest.php", "status": "failed", "failure_class": "Error", "message": null, "duration_ms": 3},
+            {"class": "Tests\\BTest", "name": "it b", "file": "tests/BTest.php", "status": "passed", "failure_class": null, "message": null, "duration_ms": 1},
+            {"class": "Tests\\CTest", "name": "it c", "file": null, "status": "failed", "failure_class": "Error", "message": null, "duration_ms": null},
+        ]})];
+        let files = [
+            "tests/ATest.php".to_owned(),
+            "tests/BTest.php".to_owned(),
+            "composer.json".to_owned(),
+        ];
+        assert_eq!(
+            test_files(&files, &Sources::new(), &commands),
+            [
+                json!({"path": "tests/ATest.php", "cases": [{"name": "it a", "status": "failed", "failure_class": "Error", "message": null, "duration_ms": 3}]}),
+                json!({"path": "tests/BTest.php", "cases": [{"name": "it b", "status": "passed", "failure_class": null, "message": null, "duration_ms": 1}]}),
+            ]
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@ impl Process {
     fn new(dir: &Dir) -> Self {
         let mut options = testing::options(&dir.0);
         options.run_id = Some("run-a".to_owned());
-        let found = find(&options, "t").expect("found");
+        let found = find(&options, "t", None).expect("found");
         let (lease, _) = Lease::acquire(&found.dir, "run-a", 60_000).expect("lease");
         let journal = Journal::open(&found.dir, "run-a", &lease).expect("journal");
         Self {

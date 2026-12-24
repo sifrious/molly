@@ -16,7 +16,7 @@ use crate::view;
 /// a workflow without RED.
 #[must_use]
 pub fn files(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Vec<(String, Value)> {
-    if !plan.inputs.workflow.requires_red() {
+    if !super::applies(plan) {
         return Vec::new();
     }
     let since = view::since_base(entries);

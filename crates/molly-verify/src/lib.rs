@@ -142,6 +142,9 @@ struct Run {
     commands: Vec<Value>,
     uncertainty: Vec<String>,
     isolation: Isolation,
+    /// Whether each command record says when it started and finished. RED does; a verdict about
+    /// a candidate keeps the shape of earlier verdicts.
+    times: bool,
 }
 
 impl Run {
@@ -152,6 +155,7 @@ impl Run {
             commands: Vec::new(),
             uncertainty: Vec::new(),
             isolation: Isolation::Waiting,
+            times: false,
         };
         run.isolate(Isolation::planned());
         run

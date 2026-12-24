@@ -24,15 +24,30 @@
 //! everything that has a result is reused, so a resumed run asks, applies and verifies nothing
 //! twice.
 //!
+//! A task with a `workflow` section (MME-9861) is an atomic task too, whatever its workflow file
+//! says. [`workflow`] adds its stages: the RED record, the frozen contract, the approval at its
+//! boundary, and the start of the implementation, all before the first model request.
+//!
 //! Everything here is decided from the plan and the journal, except [`shell`], which does the
-//! steps. A workflow without `verification.red` runs exactly as before.
+//! steps. A workflow without `verification.red` and a task without `workflow` run exactly as
+//! before.
 
 pub mod effect;
 pub mod gate;
 pub mod green;
 pub mod receipt;
 pub(crate) mod shell;
+pub mod workflow;
 
 pub use effect::Effect;
 pub use gate::{Gate, MAX_LOST, gate, lock_problems};
 pub use green::{conclude, diff_paths, exhausted, guard};
+
+use crate::plan::Plan;
+
+/// Whether the plan runs one atomic task: its workflow has a `verification.red` stage, or its task
+/// is a single dispatch with a `workflow` section.
+#[must_use]
+pub fn applies(plan: &Plan) -> bool {
+    plan.inputs.workflow.requires_red() || plan.inputs.task.workflow.is_some()
+}

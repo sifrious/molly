@@ -1,6 +1,6 @@
 # Atomic tasks
 
-An atomic task is a `molly-core run` whose workflow has a `verification.red` stage. One run id carries the whole task: intake, the context the model gets, a RED verification of the unpatched base, a locked and approved test contract, one local model request per attempt, the apply of its code, the GREEN verdict of `molly-core verify`, and a receipt. A workflow without `verification.red` runs exactly as before.
+An atomic task is a `molly-core run` whose workflow has a `verification.red` stage, or whose task has a `workflow` section ([single-dispatch workflows](workflow-dispatch.md)). One run id carries the whole task: intake, the context the model gets, a RED verification of the unpatched base, a locked and approved test contract, one local model request per attempt, the apply of its code, the GREEN verdict of `molly-core verify`, and a receipt. A workflow without `verification.red` runs exactly as before.
 
 ## Configuration
 
@@ -45,10 +45,10 @@ The journal entries of one atomic task, in order:
 | `test_locked` | The protected files at the base as the run read them, as the verifier read them at RED, and as the task approved them, with `lock_sha256`. Only the first lock of a base counts. |
 | `intent` and `result` of `model_request` | One local model request. There is no paid fallback. |
 | `intent` and `result` of `apply` | The code of one attempt written into the candidate. The result holds the diff, `diff_sha256` and the protected digests of the candidate. |
-| `intent` and `result` of `verify` | The GREEN verdict of `molly-core verify` for that exact diff, and the protected digests at GREEN. |
+| `intent` and `result` of `verify` | The GREEN verdict of `molly-core verify` for that exact diff, and the protected digests of the candidate right after it. |
 | `intent` and `result` of `conclude` | The evidence bundle is written between the two. |
 
-RED is meaningful only when a test in a protected file fails on the base. `molly-core verify --red` exits 0 for a meaningful RED, 1 when it refuses one, and 3 when nothing ran. The run stops with `NOT_RUN` and one of these reasons otherwise: `red_base_passes`, `red_unconfirmed`, `red_build_failed`, `red_no_protected_test_failed`, `red_unreliable` or `red_not_run`.
+RED is meaningful only when a test in a protected file fails on the base. The RED verdict also lists each protected file with a test in it and what became of every case (`red.files`), and each of its command records has `started_at` and `finished_at` in RFC 3339 UTC. A GREEN verdict keeps the shape of earlier verdicts and has neither. `molly-core verify --red` exits 0 for a meaningful RED, 1 when it refuses one, and 3 when nothing ran. The run stops with `NOT_RUN` and one of these reasons otherwise: `red_base_passes`, `red_unconfirmed`, `red_build_failed`, `red_no_protected_test_failed`, `red_unreliable` or `red_not_run`.
 
 Only `molly-core verify` decides `PASS`. The run can take a `PASS` away and never adds one: a concluded diff that changes a protected or unauthorized file, has no verification receipt for that exact diff, was verified against another base, or ends with protected digests other than the lock's ends in `FAIL` with `test_lock_violated` or `unauthorized_file`, and the verdict keeps the verifier's outcome in `verifier_outcome`.
 

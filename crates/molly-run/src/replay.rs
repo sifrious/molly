@@ -86,6 +86,7 @@ pub(crate) fn summary_from(
         resumed: conclusion["resumed"] == true,
         replayed,
         state: dir.to_owned(),
+        workflow_id: None,
     }
 }
 

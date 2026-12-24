@@ -304,6 +304,7 @@ impl Suite {
             run_id: Some(run_id.to_owned()),
             lease_ttl_ms: self.lease_ttl_ms,
             tracker: None,
+            consent: None,
         };
         let summary = run(&options)?;
         let entries = journal::read(&summary.state, run_id).map_err(io("read the journal"))?;

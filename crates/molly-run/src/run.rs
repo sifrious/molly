@@ -7,8 +7,8 @@ use molly_redaction::Redactor;
 use serde_json::json;
 
 use crate::accounting::{attempts, summary};
-use crate::atomic::{Gate, gate, guard, shell};
-use crate::bundle::bundle;
+use crate::atomic::{Gate, gate, guard, shell, workflow};
+use crate::bundle::{bundle, paused};
 use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
@@ -25,6 +25,10 @@ use crate::{
 /// Run a task end to end, durably. A run with an existing state directory resumes:
 /// work that has a receipt is reused, an expired lease is reclaimed, and a run that
 /// already concluded returns its result without doing anything.
+///
+/// A single dispatch (a task with a `workflow` section) that reaches its human boundary without
+/// consent stops there with the verdict `AWAITING_APPROVAL` and is not concluded: the same run
+/// id with `--consent` resumes it after its frozen contract.
 ///
 /// # Errors
 ///
@@ -52,7 +56,12 @@ pub fn run_with_knowledge(
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
     let inputs = setup::read_inputs(options)?;
-    let found = find(options, &inputs.task.id)?;
+    let workflow_id = inputs
+        .task
+        .workflow
+        .as_ref()
+        .map(|dispatch| dispatch.id.clone());
+    let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
     if let Some(conclusion) = view::conclusion(&found.entries) {
         return replay(
             options,
@@ -60,7 +69,11 @@ pub fn run_with_knowledge(
             &found.dir,
             &found.entries,
             &conclusion,
-        );
+        )
+        .map(|summary| Summary {
+            workflow_id,
+            ..summary
+        });
     }
     found.check_resumable(&inputs)?;
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
@@ -81,8 +94,10 @@ pub fn run_with_knowledge(
             return Err(error);
         }
     };
-    let atomic = plan.inputs.workflow.requires_red();
+    let atomic = crate::atomic::applies(&plan);
+    let dispatched = plan.inputs.task.workflow.is_some();
     let mut applied: Option<String> = None;
+    let mut waiting = false;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
         let action = if atomic {
@@ -93,6 +108,11 @@ pub fn run_with_knowledge(
                     next(&plan, journal.entries(), applied.take().as_deref()),
                 ),
                 Gate::Refuse(conclusion) => Action::Conclude(conclusion),
+                Gate::Await => {
+                    wait_for_consent(options, &plan, &mut journal)?;
+                    waiting = true;
+                    break;
+                }
                 step => {
                     shell::step(options, &plan, &workspace, &mut journal, step)?;
                     continue;
@@ -113,11 +133,19 @@ pub fn run_with_knowledge(
             }
             Action::Ask { command, prompt } => {
                 journal.append(entry::intent(&command))?;
+                // A dispatch brackets the request: an open one is a model effect nobody can rule out.
+                let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
+                if let Some(id) = &request_id {
+                    journal.append(workflow::model_request(id, &command))?;
+                }
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
                 let reply = model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt);
                 record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
+                if let Some(id) = &request_id {
+                    journal.append(workflow::model_response(id))?;
+                }
             }
             Action::Apply { code } if atomic => {
                 applied = Some(shell::apply(&plan, &workspace, &mut journal, &code)?);
@@ -139,6 +167,16 @@ pub fn run_with_knowledge(
                 post(options, &plan, &mut journal, &lease)?;
             }
             Action::Conclude(conclusion) => {
+                let redactor = Redactor::of_process();
+                if dispatched {
+                    // GREEN and the receipt are journaled before the conclusion, with the digests
+                    // of the bytes that the bundle writes. Neither depends on the times, so this
+                    // pass writes nothing.
+                    let files = bundle(&plan, journal.entries(), &conclusion, 0, 0, &redactor);
+                    for entry in workflow::closing(journal.entries(), &conclusion, &files) {
+                        journal.append(entry)?;
+                    }
+                }
                 journal.append(entry::intent(&Command::Conclude))?;
                 let wall_ms = elapsed_ms(started);
                 let evidence = runid::create_contained(
@@ -154,7 +192,7 @@ pub fn run_with_knowledge(
                     &conclusion,
                     wall_ms,
                     now_ms(),
-                    &Redactor::of_process(),
+                    &redactor,
                 ) {
                     write(&evidence.join(path), &bytes)?;
                 }
@@ -167,14 +205,50 @@ pub fn run_with_knowledge(
     }
     lease.release()?;
     workspace.remove();
-    let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
-    Ok(summary_from(
-        &plan.run_id,
-        &found.dir,
-        &conclusion,
-        &options.evidence_root,
-        false,
-    ))
+    let conclusion = if waiting {
+        json!({
+            "verdict": "AWAITING_APPROVAL",
+            "wall_ms": elapsed_ms(started),
+            "epoch": plan.epoch,
+            "resumed": plan.epoch > 1,
+        })
+    } else {
+        view::conclusion(journal.entries()).unwrap_or_default()
+    };
+    Ok(Summary {
+        workflow_id,
+        ..summary_from(
+            &plan.run_id,
+            &found.dir,
+            &conclusion,
+            &options.evidence_root,
+            false,
+        )
+    })
+}
+
+/// Stop at the human boundary: say so in the journal once for this process, and write the
+/// evidence that a waiting run has, with the RED record and the frozen contract. The model is not
+/// asked, and nothing is implemented.
+fn wait_for_consent(options: &Options, plan: &Plan, journal: &mut Journal) -> Result<(), RunError> {
+    let dispatch = plan
+        .inputs
+        .task
+        .workflow
+        .as_ref()
+        .ok_or_else(|| RunError::Task("only a workflow waits for consent".to_owned()))?;
+    if !workflow::awaited_in(journal.entries(), plan.epoch) {
+        let frozen_sha256 = workflow::frozen(journal.entries())
+            .and_then(|entry| entry["record_sha256"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        journal.append(workflow::awaiting_entry(dispatch, &frozen_sha256))?;
+    }
+    let evidence = runid::create_contained(&options.evidence_root, &plan.run_id, true)?;
+    for (path, bytes) in paused(plan, journal.entries(), &Redactor::of_process()) {
+        write(&evidence.join(path), &bytes)?;
+    }
+    Ok(())
 }
 
 fn post(

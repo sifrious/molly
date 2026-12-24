@@ -34,9 +34,12 @@ const USAGE: &str = "Usage:
                                                    RED: the task's commands on the unpatched base. Exit 0 for a
                                                    meaningful RED, 1 when refused, 3 when nothing ran.
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
-                 [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
+                 [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
+                                                   A task with a workflow section stops after RED and its frozen
+                                                   contract with AWAITING_APPROVAL (exit 3) until --consent approves
+                                                   that contract; a refused consent exits 2.
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
@@ -380,8 +383,9 @@ fn tracker_config(
 }
 
 /// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
-/// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
-/// lease or this one lost it.
+/// FAIL, 3 for NOT_RUN, REVIEW_REQUIRED, RED_NOT_PROVEN or AWAITING_APPROVAL, 4 when another
+/// process holds the run's lease or this one lost it, and 2 with a JSON error when `--consent`
+/// is refused before anything starts.
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     let demo = args.contains(&"--demo");
     let args: Vec<&str> = args
@@ -400,6 +404,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--run-id",
             "--state",
             "--lease-ttl-ms",
+            "--consent",
             "--tracker",
             "--tracker-issue",
             "--tracker-url",
@@ -444,6 +449,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         run_id: optional("--run-id").map(str::to_owned),
         lease_ttl_ms,
         tracker: tracker_config(&pairs)?,
+        consent: optional("--consent").map(absolute).transpose()?,
     };
     let summary = match molly_run::run(&options) {
         Ok(summary) => summary,
@@ -461,9 +467,14 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             }
             return Ok((document.to_string(), 4));
         }
+        // A consent for another contract, or no consent at all, changed nothing: exit 2.
+        Err(molly_run::RunError::Consent { code, message }) => {
+            let document = serde_json::json!({"error": code, "message": message});
+            return Ok((document.to_string(), 2));
+        }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
-    let document = serde_json::json!({
+    let mut document = serde_json::json!({
         "run_id": summary.run_id,
         "verdict": summary.verdict,
         "evidence": summary.evidence,
@@ -478,6 +489,9 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         "replayed": summary.replayed,
         "state": summary.state,
     });
+    if let Some(workflow_id) = &summary.workflow_id {
+        document["workflow_id"] = serde_json::json!(workflow_id);
+    }
     let code = molly_verify::Outcome::parse(&summary.verdict).exit_code();
     let sources = dashboard::Sources {
         state: options.state_root.clone(),

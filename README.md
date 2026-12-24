@@ -136,7 +136,7 @@ molly-core clever line-count --profile <profile> <path|->
 molly-core clever scan|owned-diff|welds|lonely-files|hotspots --enable [--json] [--root <dir>] [--report <file>]
 molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
 molly-core verify --red --repo <dir> --base <sha> --task <task.json> --out <dir>
-molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
+molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>] [--consent <consent.json>]
 molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
 molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
 molly-core mcp [--workspace <dir>] [--package-root <dir>] [--database <sqlite>] [--knowledge <sqlite>] [--tuitor-packs <dir>]
@@ -165,6 +165,8 @@ molly-core --version
 `molly-core run` asks only a local Ollama on a loopback `http://` URL, and the same `--run-id` resumes a killed run or replays a finished one. `molly-core show` prints one persisted run's stages, and `molly-core serve` is a read-only local dashboard of persisted runs that listens on loopback only. [Molly first](docs/operating/molly-first.md) describes what the loop takes today, and [the Rust notes](docs/rust/README.md) index [the run journal](docs/rust/command-journal.md), [the dashboard](docs/rust/dashboard.md), and [how the verifier contains the commands of a task](docs/rust/verifier-isolation.md).
 
 `molly-core verify --red` runs the task's commands on the unpatched base and exits 0 only when a protected test fails there. A workflow with a `verification.red` stage makes `molly-core run` an [atomic task](docs/rust/atomic-tasks.md): RED and an approved, locked test contract come before the first model request, and the protected files keep the locked digests through the apply and the GREEN verdict. The three standalone Rust fixtures in `crates/molly-run/fixtures/standalone` and `cargo test --offline -p molly-core --test standalone_coverage` show it end to end.
+
+A task with a `workflow` section is a [single dispatch](docs/rust/workflow-dispatch.md) of Burdgen's `molly.atomic-workflow.v1`: one `molly-core run` proves RED on the original source, freezes the contract, and at a human boundary stops with `AWAITING_APPROVAL` (exit 3) without asking the model. The same run id with `--consent` resumes it to GREEN and writes `workflow/receipt.json`, which binds the RED record, the frozen contract, the approval and the verdict by their digests. A RED that does not prove every pinned test failing ends with `RED_NOT_PROVEN`, and a consent for another contract is refused with exit 2.
 
 ## Documentation
 

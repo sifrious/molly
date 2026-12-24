@@ -22,7 +22,7 @@ use crate::{Task, view};
 /// action of a workflow without RED, stay as they are.
 #[must_use]
 pub fn guard(plan: &Plan, entries: &[Value], action: Action) -> Action {
-    if !plan.inputs.workflow.requires_red() {
+    if !super::applies(plan) {
         return action;
     }
     match action {
@@ -38,7 +38,7 @@ pub fn guard(plan: &Plan, entries: &[Value], action: Action) -> Action {
 /// broke the test lock, and with the budget named when it ran out without a `PASS`.
 #[must_use]
 pub fn conclude(plan: &Plan, entries: &[Value], conclusion: Conclusion) -> Conclusion {
-    if !plan.inputs.workflow.requires_red() {
+    if !super::applies(plan) {
         return conclusion;
     }
     let Conclusion { mut verdict, diff } = conclusion;

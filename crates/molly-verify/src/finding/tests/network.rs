@@ -22,6 +22,7 @@ fn report(cases: &[(&str, Option<&str>)]) -> Result<Vec<Case>, String> {
             class: (*class).to_owned(),
             name: "it stores".to_owned(),
             problem: problem.map(str::to_owned),
+            ..Case::default()
         })
         .collect())
 }

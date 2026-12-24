@@ -21,7 +21,7 @@ pub(crate) fn problem(task: &Task) -> Option<String> {
 }
 
 /// Whether `text` is the full id of a commit: 40 or 64 lowercase hex bytes.
-fn is_full_id(text: &str) -> bool {
+pub(crate) fn is_full_id(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 

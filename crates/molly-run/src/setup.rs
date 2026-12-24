@@ -1,10 +1,11 @@
 //! What a process works from: the inputs as the caller gave them, the base that the first
 //! process froze, and the files that the model gets to see.
 
-use molly_verify::{base_files, has_to_run, required, sha256_hex};
+use molly_verify::{base_files, git, has_to_run, required, sha256_hex};
 use serde_json::{Value, json};
 use std::path::Path;
 
+use crate::dispatch::{Dispatch, read_consent};
 use crate::durable::{self, Lease, Previous};
 use crate::found::Found;
 use crate::journal::Journal;
@@ -47,11 +48,17 @@ pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
             "no agent.patch stage".to_owned(),
         )));
     }
+    // Consent is checked against the task before anything is made, so a refusal changes nothing.
+    let consent = match &options.consent {
+        Some(path) => Some(read_consent(path, &task)?),
+        None => None,
+    };
     Ok(Inputs {
         task,
         task_file,
         workflow,
         workflow_file,
+        consent,
     })
 }
 
@@ -214,11 +221,16 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
     }
     std::fs::write(dir.join("task.json"), &inputs.task_file).map_err(io("write"))?;
     std::fs::write(dir.join("workflow.yaml"), &inputs.workflow_file).map_err(io("write"))?;
-    journal.append(json!({
+    let mut started = json!({
         "phase": "started",
         "task_sha256": sha256_hex(&inputs.task_file),
         "workflow_sha256": sha256_hex(&inputs.workflow_file),
-    }))?;
+    });
+    if let Some(dispatch) = &inputs.task.workflow {
+        started["workflow_id"] = json!(dispatch.id);
+        started["contract_sha256"] = json!(dispatch.contract_sha256);
+    }
+    journal.append(started)?;
     Ok(())
 }
 
@@ -268,6 +280,9 @@ fn freeze_base(
     }
     let trusted = dir.join(view::trusted_dir(epoch));
     let base = if let Some(revision) = &task.revision {
+        if let Some(dispatch) = &task.workflow {
+            check_original_source(fixture, dispatch, revision, task)?;
+        }
         freeze_commit(fixture, revision, task, &trusted)?
     } else {
         let base = materialize(fixture, &trusted)?;
@@ -281,6 +296,54 @@ fn freeze_base(
         base,
         epoch,
     })
+}
+
+/// Refuse a dispatch whose verification revision changes more than protected files of the original
+/// source revision. RED runs the protected tests at the verification revision against the original
+/// source, so every other file has to be the same in both. Git only reads the repository here.
+///
+/// # Errors
+///
+/// Returns [`RunError::Task`] with the first file that is not protected and differs, and
+/// [`RunError::Io`] when Git cannot compare the two commits.
+fn check_original_source(
+    fixture: &Path,
+    dispatch: &Dispatch,
+    revision: &str,
+    task: &Task,
+) -> Result<(), RunError> {
+    let changed = git(
+        fixture,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            &dispatch.source_revision,
+            revision,
+        ],
+    )
+    .map_err(|error| {
+        RunError::Io(format!(
+            "repo {}: the source revision {} and the verification revision {revision} cannot be compared: {error}",
+            fixture.display(),
+            dispatch.source_revision
+        ))
+    })?;
+    let unprotected = changed.split_terminator('\0').find(|path| {
+        !task
+            .protected
+            .iter()
+            .any(|entry| molly_verify::matches_entry(entry, path))
+    });
+    match unprotected {
+        None => Ok(()),
+        Some(path) => Err(RunError::Task(format!(
+            "The verification revision {revision} changes {path}, which is not protected, against the source revision {}. RED runs the protected tests against the original source, so only protected files may differ.",
+            dispatch.source_revision
+        ))),
+    }
 }
 
 /// Freeze the commit `revision` of the repository `fixture` in `trusted`, with the packages of

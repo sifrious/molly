@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use molly_redaction::Redactor;
 use serde_json::{Value, json};
@@ -77,6 +77,8 @@ pub(crate) struct Output {
     /// The whole output, as it was printed.
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// When it started and finished, in RFC 3339 UTC. `None` for a command that never started.
+    pub times: Option<(String, String)>,
 }
 
 /// Kill every process in the group led by `pid`.
@@ -145,6 +147,7 @@ pub(crate) fn run_command(
         record: json!({"cmd": command.cmd, "exit_code": null, "timed_out": false, "error": error}),
         stdout: Vec::new(),
         stderr: Vec::new(),
+        times: None,
     };
 
     let Some((program, args)) = command.cmd.split_first() else {
@@ -155,6 +158,7 @@ pub(crate) fn run_command(
     let home_dir = is_vendor.then_some(scratch.join("home"));
 
     let started = Instant::now();
+    let started_at = SystemTime::now();
     let mut builder = process(contain, workspace, scratch, program, home_dir.as_deref());
     builder.args(added.iter().chain(args.iter()).map(|word| word.as_str()));
 
@@ -268,13 +272,14 @@ pub(crate) fn run_command(
     };
 
     let (printed, complained) = (scrub.clean(&stdout), scrub.clean(&stderr));
+    let elapsed = started.elapsed();
     let mut record = json!({
         "cmd": command.cmd,
         "cwd": "<verifier workspace at frozen base + candidate diff>",
         "exit_code": code,
         "timed_out": timed_out,
         "escaped_group": escaped,
-        "duration_ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "duration_ms": u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
         "env": env,
         "stdout_sha256": sha256_hex(&stdout),
         "stderr_sha256": sha256_hex(&stderr),
@@ -316,6 +321,7 @@ pub(crate) fn run_command(
         record,
         stdout,
         stderr,
+        times: Some((rfc3339_utc(started_at), rfc3339_utc(started_at + elapsed))),
     }
 }
 
@@ -394,6 +400,40 @@ fn not_started(code: Option<i32>, stderr: &[u8]) -> Option<String> {
 
 /// The end of an output, at most 4,000 bytes. The text has to be clean already: half of a
 /// secret that lies across the cut looks like nothing that anybody would replace.
+/// A moment as RFC 3339 in UTC with milliseconds, such as `2026-12-24T10:00:00.003Z`.
+pub(crate) fn rfc3339_utc(time: SystemTime) -> String {
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let seconds = since.as_secs();
+    let (year, month, day) = civil_from_days(seconds / 86_400);
+    let rest = seconds % 86_400;
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rest / 3_600,
+        rest % 3_600 / 60,
+        rest % 60,
+        since.subsec_millis()
+    )
+}
+
+/// The date of a day counted from 1970-01-01, by Howard Hinnant's `civil_from_days`.
+fn civil_from_days(days: u64) -> (u64, u64, u64) {
+    let shifted = days + 719_468;
+    let era = shifted / 146_097;
+    let day_of_era = shifted % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
 fn tail(text: &str) -> &str {
     let mut start = text.len().saturating_sub(4000);
     while !text.is_char_boundary(start) {

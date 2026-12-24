@@ -8,7 +8,9 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use super::effect::{self, Effect};
+use super::workflow;
 use crate::command::Command;
+use crate::dispatch::Boundary;
 use crate::next::{Conclusion, hopeless};
 use crate::plan::Plan;
 use crate::view;
@@ -23,8 +25,19 @@ pub enum Gate {
     Settle(Value),
     /// Run the RED verification of the base.
     Red(Effect),
+    /// Record what RED proved about each pinned test of a workflow (`workflow/red.json`).
+    RedRecord,
     /// Lock the protected files at the base.
     Lock,
+    /// Freeze the contract of a workflow over its RED record (`workflow/contract.json`).
+    Freeze,
+    /// Approve the frozen contract at the workflow's boundary (`workflow/approval.json`).
+    Approve,
+    /// Stop at the human boundary: no consent approves the frozen contract. Nothing is
+    /// implemented and the model is not asked.
+    Await,
+    /// Record that the implementation of a workflow starts.
+    Implement,
     /// The run ends here, before anything else is asked or applied.
     Refuse(Conclusion),
     /// Nothing is missing: the run goes on with `next`.
@@ -35,13 +48,17 @@ pub enum Gate {
 /// again stops with `NOT_RUN` instead of starting it a third time.
 pub const MAX_LOST: usize = 2;
 
-/// What an atomic task needs now. A workflow without `verification.red` needs nothing.
+/// What an atomic task needs now. A workflow without `verification.red` needs nothing, unless its
+/// task is a single dispatch.
 #[must_use]
 pub fn gate(plan: &Plan, entries: &[Value]) -> Gate {
-    if !plan.inputs.workflow.requires_red() {
+    if !super::applies(plan) {
         return Gate::Open;
     }
     if let Some(entry) = unsettled(entries, plan.epoch) {
+        return Gate::Settle(entry);
+    }
+    if let Some(entry) = workflow::owed_response(entries) {
         return Gate::Settle(entry);
     }
     if let Some(refusal) = lost_too_often(entries) {
@@ -61,8 +78,22 @@ pub fn gate(plan: &Plan, entries: &[Value]) -> Gate {
     let Some(receipt) = effect::receipt(since, &red) else {
         return Gate::Red(red);
     };
-    if let Some(refusal) = red_refusal(&receipt["result"]["verdict"]) {
-        return Gate::Refuse(refusal);
+    let verdict = &receipt["result"]["verdict"];
+    let dispatch = plan.inputs.task.workflow.as_ref();
+    // A dispatch judges RED by its own record. Only a RED in which nothing ran ends it before that.
+    if dispatch.is_none() || verdict["red"]["reason"] == "red_not_run" {
+        if let Some(refusal) = red_refusal(verdict) {
+            return Gate::Refuse(refusal);
+        }
+    }
+    if dispatch.is_some() {
+        match workflow::red(since) {
+            None => return Gate::RedRecord,
+            Some(entry) if entry["phase"] == "red_not_proven" => {
+                return Gate::Refuse(workflow::not_proven(plan, entry));
+            }
+            Some(_) => {}
+        }
     }
     let Some(lock) = lock(since, &plan.base) else {
         return Gate::Lock;
@@ -70,6 +101,23 @@ pub fn gate(plan: &Plan, entries: &[Value]) -> Gate {
     let problems = lock_problems(lock);
     if !problems.is_empty() {
         return Gate::Refuse(ended("NOT_RUN", problems, String::new()));
+    }
+    if let Some(dispatch) = dispatch {
+        if workflow::frozen(since).is_none() {
+            return Gate::Freeze;
+        }
+        if workflow::approved(since).is_none() {
+            let approvable =
+                dispatch.approval_boundary == Boundary::Fixture || plan.inputs.consent.is_some();
+            return if approvable {
+                Gate::Approve
+            } else {
+                Gate::Await
+            };
+        }
+        if workflow::started(since).is_none() {
+            return Gate::Implement;
+        }
     }
     if let Some(refusal) = apply_refusal(since, lock) {
         return Gate::Refuse(refusal);
@@ -125,15 +173,30 @@ pub fn context_entry(plan: &Plan) -> Value {
 }
 
 /// The immutable test lock: the protected files as this process read them at the base, as the
-/// verifier read them at RED, and as somebody approved them in the task.
+/// verifier read them at RED, and as somebody approved them in the task. A workflow pins only its
+/// protected tests, and the lock names the workflow.
 #[must_use]
 pub fn lock_entry(plan: &Plan, red: &Value, at_base: &BTreeMap<String, Option<String>>) -> Value {
     let verdict = &red["result"]["verdict"];
-    let contract = plan.inputs.task.test_contract.as_ref();
+    let task = &plan.inputs.task;
+    let (approved_by, approved_sha256) = match (&task.workflow, &task.test_contract) {
+        (Some(dispatch), _) => (
+            Some(format!(
+                "workflow {} contract {}",
+                dispatch.id, dispatch.contract_sha256
+            )),
+            Some(dispatch.pinned()),
+        ),
+        (None, Some(contract)) => (
+            Some(contract.approved_by.clone()),
+            Some(contract.protected_sha256.clone()),
+        ),
+        (None, None) => (None, None),
+    };
     let red_effect = Effect::Red {
         base: plan.base.clone(),
     };
-    json!({
+    let mut entry = json!({
         "phase": "test_locked",
         "base": plan.base,
         "red_id": red_effect.id(&plan.run_id),
@@ -141,10 +204,14 @@ pub fn lock_entry(plan: &Plan, red: &Value, at_base: &BTreeMap<String, Option<St
         "failing_tests": verdict["red"]["failing_tests"],
         "protected_sha256": at_base,
         "verifier_protected_sha256": verdict["protected_sha256"],
-        "approved_by": contract.map(|contract| contract.approved_by.clone()),
-        "approved_sha256": contract.map(|contract| contract.protected_sha256.clone()),
+        "approved_by": approved_by,
+        "approved_sha256": approved_sha256,
         "lock_sha256": sha256_hex(json!(at_base).to_string().as_bytes()),
-    })
+    });
+    if let Some(dispatch) = &task.workflow {
+        entry["workflow_id"] = json!(dispatch.id);
+    }
+    entry
 }
 
 /// Why a test lock does not hold, empty when it does: nobody approved it, the approval is about
@@ -177,19 +244,23 @@ pub fn lock_problems(lock: &Value) -> Vec<String> {
         Some(_) => problems.extend(contract_mismatches(
             &at_base,
             &map(&lock["approved_sha256"]),
+            lock["workflow_id"].is_string(),
         )),
     }
     problems
 }
 
-/// Each file whose bytes at the base are not the approved ones.
+/// Each file whose bytes at the base are not the approved ones. A workflow pins its protected
+/// tests only (`pinned_only`), so another protected file is locked at the base without approval.
 fn contract_mismatches(
     at_base: &BTreeMap<String, Option<String>>,
     approved: &BTreeMap<String, Option<String>>,
+    pinned_only: bool,
 ) -> Vec<String> {
     let mut problems = Vec::new();
     for (path, digest) in at_base {
         match approved.get(path) {
+            None if pinned_only => {}
             None => problems.push(format!(
                 "test_contract_mismatch: {path} is protected at the base and not in the approved contract"
             )),

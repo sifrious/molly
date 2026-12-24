@@ -129,6 +129,7 @@ fn each_language_is_asked_about_its_own_files() {
         Ok(Found {
             files: list(files).into_iter().collect(),
             left_out: BTreeSet::new(),
+            classes: BTreeMap::new(),
         })
     };
     let unknown =

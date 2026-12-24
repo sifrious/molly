@@ -6,11 +6,36 @@
 
 use serde_json::{Value, json};
 
-use crate::atomic::{Effect, lock_problems};
+use crate::atomic::{Effect, lock_problems, workflow};
 use crate::command::Command;
 use crate::reply::Reply;
 use crate::view;
 use crate::workflow::Workflow;
+
+/// What the event of a single dispatch's stage says: the fields of its entry, without the record,
+/// the request inputs and the fields that chain the journal.
+fn stage_data(entry: &Value) -> Value {
+    const LEFT_OUT: [&str; 7] = [
+        "phase",
+        "record",
+        "inputs",
+        "seq",
+        "epoch",
+        "at_ms",
+        "prev_sha256",
+    ];
+    let fields: serde_json::Map<String, Value> = entry
+        .as_object()
+        .map(|fields| {
+            fields
+                .iter()
+                .filter(|(key, _)| !LEFT_OUT.contains(&key.as_str()))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Object(fields)
+}
 
 /// The events of a run, in order. What cannot be known without `workflow` or
 /// `pack` is null.
@@ -144,6 +169,9 @@ impl Timeline<'_> {
                     "lost_epoch": entry["lost_epoch"],
                 }),
             ),
+            Some(phase) if workflow::ALL_PHASES.contains(&phase) => {
+                self.add(entry, &format!("workflow.{phase}"), stage_data(entry));
+            }
             _ => {}
         }
     }

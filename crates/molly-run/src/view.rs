@@ -136,13 +136,16 @@ pub fn conclusion(entries: &[Value]) -> Option<Value> {
     Some(summary)
 }
 
-/// The run's status: a finished verdict, `running` once a base is frozen,
-/// otherwise `preparing`.
+/// The run's status: a finished verdict, `awaiting_approval` while a single dispatch waits for
+/// consent, `running` once a base is frozen, otherwise `preparing`.
 #[must_use]
 pub fn status(entries: &[Value]) -> &'static str {
     if let Some(conclusion) = conclusion(entries) {
         let verdict = conclusion["verdict"].as_str().unwrap_or("");
         return Outcome::parse(verdict).run_status();
+    }
+    if crate::atomic::workflow::awaiting(entries) {
+        return "awaiting_approval";
     }
     if base(entries).is_some() {
         "running"

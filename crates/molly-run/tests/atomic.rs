@@ -38,6 +38,7 @@ fn plan(epoch: u64) -> Plan {
             task_file,
             workflow: load_workflow(&workflow_file).expect("workflow"),
             workflow_file,
+            consent: None,
         },
         base: BASE.to_owned(),
         pack: vec![item("src/lib.rs"), item("tests/cli.rs")],

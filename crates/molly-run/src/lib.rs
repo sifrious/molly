@@ -16,7 +16,12 @@
 //! carries the task from intake through a meaningful RED on the unpatched base, an approved and
 //! locked test contract, a durable apply, the independent GREEN verdict and the final receipt.
 //! [`atomic`] decides those steps from the journal; [`standalone_suite`] runs the standalone
-//! fixtures twice each and compares the runs. The dashboard
+//! fixtures twice each and compares the runs.
+//!
+//! A task with a `workflow` section is one single dispatch of Burdgen's `molly.atomic-workflow.v1`
+//! (MME-9861, [`dispatch`]): the same run proves RED on the original source, freezes the contract,
+//! waits at a human boundary until `--consent` approves exactly that contract, implements, has
+//! GREEN verified independently and writes a receipt that binds every stage record. The dashboard
 //! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
 //! customization beyond this subset (MME-9524) are not here.
 
@@ -25,6 +30,7 @@ pub mod atomic;
 pub mod bundle;
 pub mod command;
 pub mod custom_steps;
+pub mod dispatch;
 pub mod durable;
 pub mod entry;
 pub mod events;
@@ -103,6 +109,10 @@ pub struct Task {
     /// `verification.red` stage locks them at RED and refuses a run without it (MME-9517).
     #[serde(default)]
     pub test_contract: Option<TestContract>,
+    /// One single dispatch of `molly.atomic-workflow.v1` (MME-9861). A task with it runs as an
+    /// atomic task, and its contract is approved at the approve stage instead of `test_contract`.
+    #[serde(default)]
+    pub workflow: Option<dispatch::Dispatch>,
 }
 
 /// An explicit approval of the protected files of a task, as they have to be at the base.
@@ -131,6 +141,8 @@ pub struct Options {
     pub lease_ttl_ms: u64,
     /// Post run progress to Linear from the journal. `None` (the default) posts nothing.
     pub tracker: Option<tracker::TrackerConfig>,
+    /// The consent file that approves the frozen contract of a workflow at a human boundary.
+    pub consent: Option<PathBuf>,
 }
 
 /// The outcome reported to the supervisor: compact, with a pointer to the evidence.
@@ -156,6 +168,8 @@ pub struct Summary {
     /// True when the run had already concluded and nothing was done.
     pub replayed: bool,
     pub state: PathBuf,
+    /// The canonical workflow id of a single dispatch, `None` for other tasks.
+    pub workflow_id: Option<String>,
 }
 
 /// Errors that stop a run before the verifier can be asked.
@@ -165,12 +179,19 @@ pub enum RunError {
     Workflow(WorkflowError),
     Io(String),
     Lease(LeaseError),
+    /// The consent file was refused before anything started: `consent_invalid` or
+    /// `consent_mismatch`.
+    Consent {
+        code: &'static str,
+        message: String,
+    },
 }
 
 impl std::fmt::Display for RunError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
+            RunError::Consent { code, message } => write!(formatter, "{code}: {message}"),
             RunError::Workflow(error) => write!(formatter, "{error}"),
             RunError::Lease(error) => write!(formatter, "{error}"),
         }
@@ -225,7 +246,8 @@ pub fn load_task(path: &Path) -> Result<(Task, Vec<u8>), RunError> {
     let problem = path_problem(&task)
         .or_else(|| reference_problem(&task))
         .or_else(|| contract_problem(&task))
-        .or_else(|| revision::problem(&task));
+        .or_else(|| revision::problem(&task))
+        .or_else(|| dispatch::problem(&task));
     if let Some(problem) = problem {
         return Err(RunError::Task(problem));
     }

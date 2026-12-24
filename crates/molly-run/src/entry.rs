@@ -4,6 +4,7 @@
 //! `journal.rs`.
 
 use crate::atomic::effect::{self, Effect};
+use crate::atomic::workflow;
 use crate::command::Command;
 use molly_verify::sha256_hex;
 use serde_json::Value;
@@ -144,6 +145,13 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         | "context_selected"
         | "test_locked"
         | "reconciled" => return Ok(()),
+        phase if workflow::ALL_PHASES.contains(&phase) => {
+            return if workflow::record_intact(entry) {
+                Ok(())
+            } else {
+                Err("record digest does not match".to_string())
+            };
+        }
         "intent" | "result" | "interrupted" => {}
         _ => return Err("unknown phase".to_string()),
     }

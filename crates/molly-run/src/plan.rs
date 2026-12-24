@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::custom_steps::CustomStep;
+use crate::dispatch::Consent;
 use crate::knowledge::FrozenEvidencePack;
 use crate::{PackItem, Task, Workflow};
 
@@ -13,6 +14,8 @@ pub struct Inputs {
     pub task_file: Vec<u8>,
     pub workflow: Workflow,
     pub workflow_file: Vec<u8>,
+    /// The consent that approves the frozen contract of a workflow, checked against the task.
+    pub consent: Option<Consent>,
 }
 
 /// Everything that decides what a run does, besides its journal.
