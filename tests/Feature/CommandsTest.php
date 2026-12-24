@@ -427,7 +427,27 @@ it('distinguishes missing model from unreachable Ollama in doctor messages', fun
 
     expect($checks['ollama_reachable']['status'])->toBe('passed')
         ->and($checks['model_missing']['status'])->toBe('failed')
-        ->and($checks['model_missing']['message'])->toContain('ollama pull starter-model')
+        ->and($checks['model_missing']['message'])->toContain('starter-model is outside the approved catalogue')
+        ->and($checks['model_missing']['message'])->toContain('php artisan molly:install-model <model>')
+        ->and($checks['model_missing']['message'])->not->toContain('ollama pull')
+        ->and($checks['model_missing']['message'])->toContain('different from connection refused');
+});
+
+it('points doctor at molly:install-model for a catalogued model that is not installed', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['127.0.0.1:11434/api/tags' => Http::response(['models' => [['name' => 'other:latest']]])]);
+    config([
+        'molly.agent' => 'ollama',
+        'molly.model' => 'gpt-oss:20b',
+        'ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434'],
+        'molly.timeout' => 30,
+    ]);
+
+    $checks = array_column(app(CheckEnvironment::class)->handle(__DIR__.'/../..')['checks'], null, 'code');
+
+    expect($checks['model_missing']['status'])->toBe('failed')
+        ->and($checks['model_missing']['message'])->toContain('Run: php artisan molly:install-model gpt-oss:20b')
+        ->and($checks['model_missing']['message'])->not->toContain('ollama pull')
         ->and($checks['model_missing']['message'])->toContain('different from connection refused');
 });
 

@@ -267,6 +267,7 @@ pub(crate) fn run_command(
         "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE"
     };
 
+    let (printed, complained) = (scrub.clean(&stdout), scrub.clean(&stderr));
     let mut record = json!({
         "cmd": command.cmd,
         "cwd": "<verifier workspace at frozen base + candidate diff>",
@@ -277,9 +278,14 @@ pub(crate) fn run_command(
         "env": env,
         "stdout_sha256": sha256_hex(&stdout),
         "stderr_sha256": sha256_hex(&stderr),
-        "stdout_tail": tail(&scrub.clean(&stdout)),
-        "stderr_tail": tail(&scrub.clean(&stderr)),
+        "stdout_tail": tail(&printed),
+        "stderr_tail": tail(&complained),
     });
+    // The whole output, because the line can be far from its end.
+    if let Some(line) = crate::network::denied(&contain.isolation(), code, [&printed, &complained])
+    {
+        record["network_denied"] = json!(line);
+    }
 
     if let Some(configured) = limits {
         if resource_limit_exceeded.is_none() {
