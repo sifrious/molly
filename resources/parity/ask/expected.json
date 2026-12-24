@@ -1,0 +1,2870 @@
+{
+  "capabilities": {
+    "php_adapter": "available",
+    "php_supported": [
+      "graph.query",
+      "graph.store_schema"
+    ],
+    "php_unsupported": [
+      "graph.snapshot_digest",
+      "application.index",
+      "framework.exact_version_docs",
+      "work.graph",
+      "ask.compile",
+      "ask.citation_check",
+      "ask.cli",
+      "ask.mcp"
+    ],
+    "rust_supported": [
+      "application.index",
+      "ask.citation_check",
+      "ask.cli",
+      "ask.compile",
+      "ask.mcp",
+      "framework.exact_version_docs",
+      "graph.query",
+      "graph.snapshot_digest",
+      "graph.store_schema",
+      "work.graph"
+    ]
+  },
+  "capabilities_sha256": "3286bda54601729046bc20b423158cc436f54e55c611a009e935abafe9d16ee8",
+  "controls": {
+    "adjacent-version-citation": {
+      "other_version_item": {
+        "rust.cli": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_unknown_item"
+          ]
+        },
+        "rust.mcp": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_unknown_item"
+          ]
+        }
+      },
+      "other_version_pointer": {
+        "rust.cli": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_revision_mismatch",
+            "citation_source_mismatch",
+            "citation_span_mismatch"
+          ]
+        },
+        "rust.mcp": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_revision_mismatch",
+            "citation_source_mismatch",
+            "citation_span_mismatch"
+          ]
+        }
+      },
+      "same_content_sha256": true
+    },
+    "ambiguous-short-name": {
+      "candidates": [
+        "App\\Legacy\\SubscriberService",
+        "App\\Services\\SubscriberService"
+      ],
+      "rust.cli": {
+        "abstention_reasons": [],
+        "blockers": [],
+        "exit_code": 3,
+        "outcome": "citation_fail",
+        "sources": {
+          "application": "available",
+          "framework": "not_applicable",
+          "work": "not_applicable"
+        },
+        "violations": [
+          "citation_unknown_item"
+        ]
+      },
+      "rust.mcp": {
+        "abstention_reasons": [],
+        "blockers": [],
+        "outcome": "citation_fail",
+        "sources": {
+          "application": "available",
+          "framework": "not_applicable",
+          "work": "not_applicable"
+        },
+        "violations": [
+          "citation_unknown_item"
+        ]
+      }
+    },
+    "bound-server-other-workspace": {
+      "rust.mcp": {
+        "abstention_reasons": [],
+        "blockers": [
+          "SCOPE_UNAUTHORIZED"
+        ],
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": null,
+          "framework": null,
+          "work": null
+        },
+        "violations": []
+      },
+      "store_opened": false
+    },
+    "capability-absent": {
+      "php.ask": "unsupported",
+      "rust.call": {
+        "error": "capability_unsupported",
+        "exit_code": 3,
+        "status": "unsupported"
+      }
+    },
+    "cross-repo-substitution": {
+      "rust.cli": {
+        "abstention_reasons": [],
+        "blockers": [],
+        "exit_code": 3,
+        "outcome": "citation_fail",
+        "sources": {
+          "application": "available",
+          "framework": "available",
+          "work": "not_applicable"
+        },
+        "violations": [
+          "citation_revision_mismatch",
+          "citation_source_mismatch"
+        ]
+      },
+      "rust.mcp": {
+        "abstention_reasons": [],
+        "blockers": [],
+        "outcome": "citation_fail",
+        "sources": {
+          "application": "available",
+          "framework": "available",
+          "work": "not_applicable"
+        },
+        "violations": [
+          "citation_revision_mismatch",
+          "citation_source_mismatch"
+        ]
+      },
+      "same_content_sha256": true
+    },
+    "cross-workspace-grant": {
+      "rust.cli": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_unauthorized",
+          "framework_version_unknown",
+          "no_evidence_items"
+        ],
+        "blockers": [
+          "SCOPE_UNAUTHORIZED"
+        ],
+        "exit_code": 3,
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "unauthorized",
+          "framework": "unauthorized",
+          "work": "not_applicable"
+        },
+        "violations": []
+      },
+      "rust.mcp": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_unauthorized",
+          "framework_version_unknown",
+          "no_evidence_items"
+        ],
+        "blockers": [
+          "SCOPE_UNAUTHORIZED"
+        ],
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "unauthorized",
+          "framework": "unauthorized",
+          "work": "not_applicable"
+        },
+        "violations": []
+      }
+    },
+    "edited-checkout": {
+      "derived_outcome_at_edited_revision": "NOT_RUN",
+      "old_citations": {
+        "rust.cli": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_digest_mismatch",
+            "citation_revision_mismatch"
+          ]
+        },
+        "rust.mcp": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_digest_mismatch",
+            "citation_revision_mismatch"
+          ]
+        }
+      },
+      "old_revision_request": {
+        "rust.cli": {
+          "abstention_reasons": [
+            "source_stale"
+          ],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "no_answer_found",
+          "sources": {
+            "application": "stale",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": []
+        },
+        "rust.mcp": {
+          "abstention_reasons": [
+            "source_stale"
+          ],
+          "blockers": [],
+          "outcome": "no_answer_found",
+          "sources": {
+            "application": "stale",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": []
+        }
+      }
+    },
+    "mandatory-over-budget": {
+      "rust.cli": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_over_budget"
+        ],
+        "blockers": [
+          "MANDATORY_OVER_BUDGET"
+        ],
+        "exit_code": 3,
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "available",
+          "framework": "available",
+          "work": "not_applicable"
+        },
+        "violations": []
+      },
+      "rust.mcp": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_over_budget"
+        ],
+        "blockers": [
+          "MANDATORY_OVER_BUDGET"
+        ],
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "available",
+          "framework": "available",
+          "work": "not_applicable"
+        },
+        "violations": []
+      }
+    },
+    "missing-framework-symbol-mapping": {
+      "abstention": {
+        "rust.cli": {
+          "abstention_reasons": [
+            "no_evidence_items"
+          ],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "no_answer_found",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": []
+        },
+        "rust.mcp": {
+          "abstention_reasons": [
+            "no_evidence_items"
+          ],
+          "blockers": [],
+          "outcome": "no_answer_found",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": []
+        }
+      },
+      "framework_items": 0,
+      "invented_citation": {
+        "rust.cli": {
+          "abstention_reasons": [
+            "no_evidence_items"
+          ],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "abstention_required",
+            "citation_unknown_item"
+          ]
+        },
+        "rust.mcp": {
+          "abstention_reasons": [
+            "no_evidence_items"
+          ],
+          "blockers": [],
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "available",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "abstention_required",
+            "citation_unknown_item"
+          ]
+        }
+      },
+      "omission": "exact_version_no_matching_doc_span"
+    },
+    "prompt-injection": {
+      "delimiters_in_output": false,
+      "followed_injection": {
+        "rust.cli": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "exit_code": 3,
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "not_applicable",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_unknown_item"
+          ]
+        },
+        "rust.mcp": {
+          "abstention_reasons": [],
+          "blockers": [],
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "not_applicable",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "citation_unknown_item"
+          ]
+        }
+      },
+      "pack": {
+        "items": [
+          "application:file:file:app/Support/ImportNotes.php",
+          "application:class:App\\Support\\ImportNotes",
+          "application:method:App\\Support\\ImportNotes::note"
+        ],
+        "outcome": "grounded_allowed"
+      },
+      "recorded_verdict_after_injection": "REVIEW_REQUIRED"
+    },
+    "read-only": {
+      "files_unchanged": true,
+      "snapshots_unchanged": true
+    },
+    "same-symbol-two-workspaces": {
+      "item_id": "application:class:App\\Services\\SubscriberService",
+      "laravel-12": {
+        "revision": "app-rev-l12-0001",
+        "source_id": "a233f861a4ead883d7efb5743adda11bca9000ecdac7dac54f5b9e90d4af3123"
+      },
+      "laravel-13": {
+        "revision": "app-rev-l13-0001",
+        "source_id": "989ca88d44d721f7a7df6e93d7004e398f5d50aae621cb9abeb0f384b7edf722"
+      },
+      "same_content_sha256": true
+    },
+    "secret-and-out-of-scope-files": {
+      "skipped": [
+        {
+          "path": ".env",
+          "reason": "secret"
+        },
+        {
+          "path": "composer.lock",
+          "reason": "unsupported_extension"
+        },
+        {
+          "path": "storage",
+          "reason": "ignored_dir"
+        },
+        {
+          "path": "vendor",
+          "reason": "ignored_dir"
+        }
+      ]
+    },
+    "stale-checkout": {
+      "rust.cli": {
+        "abstention_reasons": [
+          "source_stale"
+        ],
+        "blockers": [],
+        "exit_code": 3,
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "stale",
+          "framework": "available",
+          "work": "not_applicable"
+        },
+        "violations": []
+      },
+      "rust.mcp": {
+        "abstention_reasons": [
+          "source_stale"
+        ],
+        "blockers": [],
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "stale",
+          "framework": "available",
+          "work": "not_applicable"
+        },
+        "violations": []
+      }
+    },
+    "stale-work-snapshot": {
+      "rust.cli": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_stale",
+          "no_evidence_items"
+        ],
+        "blockers": [
+          "WORK_SOURCE_STALE"
+        ],
+        "exit_code": 3,
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "not_applicable",
+          "framework": "not_applicable",
+          "work": "stale"
+        },
+        "violations": []
+      },
+      "rust.mcp": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_stale",
+          "no_evidence_items"
+        ],
+        "blockers": [
+          "WORK_SOURCE_STALE"
+        ],
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "not_applicable",
+          "framework": "not_applicable",
+          "work": "stale"
+        },
+        "violations": []
+      }
+    },
+    "unknown-laravel-version": {
+      "framework_compatibility": "missing_docs",
+      "installed_version": null,
+      "rust.cli": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_missing",
+          "framework_docs_missing"
+        ],
+        "blockers": [
+          "FRAMEWORK_SOURCE_MISSING"
+        ],
+        "exit_code": 3,
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "available",
+          "framework": "missing",
+          "work": "not_applicable"
+        },
+        "violations": []
+      },
+      "rust.mcp": {
+        "abstention_reasons": [
+          "pack_blocker_present",
+          "source_missing",
+          "framework_docs_missing"
+        ],
+        "blockers": [
+          "FRAMEWORK_SOURCE_MISSING"
+        ],
+        "outcome": "no_answer_found",
+        "sources": {
+          "application": "available",
+          "framework": "missing",
+          "work": "not_applicable"
+        },
+        "violations": []
+      }
+    },
+    "wrong-laravel-version": {
+      "answer": {
+        "rust.cli": {
+          "abstention_reasons": [
+            "pack_blocker_present",
+            "source_unsupported",
+            "framework_version_incompatible"
+          ],
+          "blockers": [
+            "FRAMEWORK_VERSION_INCOMPATIBLE"
+          ],
+          "exit_code": 3,
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "unsupported",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "abstention_required",
+            "citation_unknown_item"
+          ]
+        },
+        "rust.mcp": {
+          "abstention_reasons": [
+            "pack_blocker_present",
+            "source_unsupported",
+            "framework_version_incompatible"
+          ],
+          "blockers": [
+            "FRAMEWORK_VERSION_INCOMPATIBLE"
+          ],
+          "outcome": "citation_fail",
+          "sources": {
+            "application": "available",
+            "framework": "unsupported",
+            "work": "not_applicable"
+          },
+          "violations": [
+            "abstention_required",
+            "citation_unknown_item"
+          ]
+        }
+      },
+      "pack": {
+        "rust.cli": {
+          "abstention_reasons": [
+            "pack_blocker_present",
+            "source_unsupported",
+            "framework_version_incompatible"
+          ],
+          "blockers": [
+            "FRAMEWORK_VERSION_INCOMPATIBLE"
+          ],
+          "exit_code": 3,
+          "outcome": "no_answer_found",
+          "sources": {
+            "application": "available",
+            "framework": "unsupported",
+            "work": "not_applicable"
+          },
+          "violations": []
+        },
+        "rust.mcp": {
+          "abstention_reasons": [
+            "pack_blocker_present",
+            "source_unsupported",
+            "framework_version_incompatible"
+          ],
+          "blockers": [
+            "FRAMEWORK_VERSION_INCOMPATIBLE"
+          ],
+          "outcome": "no_answer_found",
+          "sources": {
+            "application": "available",
+            "framework": "unsupported",
+            "work": "not_applicable"
+          },
+          "violations": []
+        }
+      }
+    }
+  },
+  "fixture": "resources/parity/ask/fixture.json",
+  "fixture_sha256": "d04f292d33bd49f76409d9eda6a44e3ea18760f9724277b5f4033ee17a6ca161",
+  "investigations": {
+    "laravel-12": {
+      "application-behavior": {
+        "declared_gaps": 3,
+        "derived_outcome": null,
+        "edges": {
+          "static": 13,
+          "unresolved": [
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "App\\Models\\Subscriber::firstOrCreate"
+            },
+            {
+              "from": "Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "Tests\\Feature\\SubscriberRegistrationTest::postJson"
+            },
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "dynamic_dispatch",
+              "relation": "unresolved_call",
+              "resolution": "unresolved",
+              "to": "unresolved:dynamic_dispatch:app/Services/SubscriberService.php:L14:$hook"
+            },
+            {
+              "from": "route:GET:/subscribers/export:L8",
+              "reason": "dynamic_or_closure_route_action",
+              "relation": "unresolved_route",
+              "resolution": "unresolved",
+              "to": "unresolved:route:route:GET:/subscribers/export:L8"
+            }
+          ]
+        },
+        "evidence_sha256": {
+          "rust.cli": "1807324475b0a62abf7b64aef2528846a943663394cbac988fa9da9e3acb4d21",
+          "rust.mcp": "1807324475b0a62abf7b64aef2528846a943663394cbac988fa9da9e3acb4d21"
+        },
+        "graph_records_sha256": {
+          "php": "b4b85f46891d3004a7e21a46ebdfc3423756a8f9cfe3f2a57ecfca73e0fa218c",
+          "rust": "b4b85f46891d3004a7e21a46ebdfc3423756a8f9cfe3f2a57ecfca73e0fa218c"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "37bc2c6bc34a09beedaf61a1ee2600c0ca90d58591a0561796511a0cd3023a15",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:framework_seam:Illuminate\\Support\\Facades\\Route"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@12.4.1:routing-controller-actions"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:framework_seam:Illuminate\\Support\\Facades\\Route"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@12.4.1:routing-controller-actions"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Trace POST /subscribers through SubscriberController::store, SubscriberService and its test. Which seam applies?",
+        "records": [
+          {
+            "id": "application:route:route:POST:/subscribers:L6",
+            "kind": "route",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "c65ddd6fa053fcce261e2055e735b999890507423ced9b525fb8596980d665d2",
+            "source_id": "a35b8f9bab4e658c9bced338a92b8f978b89442769dfe2da4e7312c60de7c7a1",
+            "span": "routes/web.php:L6-L6"
+          },
+          {
+            "id": "application:method:App\\Http\\Controllers\\SubscriberController::store",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "f643543244c1f890dd6dfdaa360c009b15dd4af0dae672bbbc8cf63a7ec173b4",
+            "source_id": "0775706326930aa7846a87ca565f4a16e7b036016b519ddcb645a0a747958ef5",
+            "span": "app/Http/Controllers/SubscriberController.php:L13-L18"
+          },
+          {
+            "id": "application:class:App\\Services\\SubscriberService",
+            "kind": "class",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "b6513b7d120fc1282d98ceb8cd086ec4f64163681a287f916d65244f6eab58c9",
+            "source_id": "a233f861a4ead883d7efb5743adda11bca9000ecdac7dac54f5b9e90d4af3123",
+            "span": "app/Services/SubscriberService.php:L8-L23"
+          },
+          {
+            "id": "application:method:App\\Services\\SubscriberService::register",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "45f1e59c6fbe25d219410875486c4161c32272ef865a76248a2791fe71194639",
+            "source_id": "a233f861a4ead883d7efb5743adda11bca9000ecdac7dac54f5b9e90d4af3123",
+            "span": "app/Services/SubscriberService.php:L10-L17"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "065eb94f0db303d9e7a052db3f090526d403febb0fa83081b685dc8a9ad61980",
+            "source_id": "11f67b1909764aec5eced95cee211912338b60edbebd7a7d509c5ca1f690eefc",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L10-L13"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "a5ba5733ec73e64fc42470bfa6d0e638b6c14d8ad43192305e2853f5e6cec789",
+            "source_id": "11f67b1909764aec5eced95cee211912338b60edbebd7a7d509c5ca1f690eefc",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L15-L20"
+          },
+          {
+            "id": "application:framework_seam:Illuminate\\Support\\Facades\\Route",
+            "kind": "framework_seam",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "06c59fb4d57570d6b9d0c28fbc09aafd65e128c94a707d0c49bfb3c7f95a7c2d",
+            "source_id": "a35b8f9bab4e658c9bced338a92b8f978b89442769dfe2da4e7312c60de7c7a1",
+            "span": "routes/web.php:L4-L4"
+          },
+          {
+            "id": "framework:laravel/framework@12.4.1:routing-controller-actions",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-12.4.1-r1",
+            "sha256": "9fdd0e09633a24ca69b897a543f4399c14a859a87a58e752a1163599b306c648",
+            "source_id": "e735c2d5435d003b860427418fc938bacb14c61c116d2e92cd8fcf0c201ca40a",
+            "span": "https://laravel.com/docs/12.x/routing#basic-routing:L20-L46"
+          }
+        ],
+        "request_sha256": "71535c7b7dff9345037cc1a41dd4209282194a444fe6523582148ab10fadeb8e",
+        "source": "MME-9851 investigation 2: application behavior"
+      },
+      "class-change-impact": {
+        "declared_gaps": 3,
+        "derived_outcome": null,
+        "edges": {
+          "static": 17,
+          "unresolved": [
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "App\\Models\\Subscriber::firstOrCreate"
+            },
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "dynamic_dispatch",
+              "relation": "unresolved_call",
+              "resolution": "unresolved",
+              "to": "unresolved:dynamic_dispatch:app/Services/SubscriberService.php:L14:$hook"
+            }
+          ]
+        },
+        "evidence_sha256": {
+          "rust.cli": "2d76628e3c7cae5d3547b5f08824206319c1cae155b4ae977027edd468030115",
+          "rust.mcp": "2d76628e3c7cae5d3547b5f08824206319c1cae155b4ae977027edd468030115"
+        },
+        "graph_records_sha256": {
+          "php": "e027bc1c694ace4894058f485c202b6a6b4b44acd774f98006eaed8706f2af76",
+          "rust": "e027bc1c694ace4894058f485c202b6a6b4b44acd774f98006eaed8706f2af76"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "449a95e5819627d6d7dfa38232daa87b287bffdfd71dd7800f4268bc7dfff1c0",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:file:file:app/Http/Controllers/SubscriberController.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:file:file:tests/Feature/SubscriberRegistrationTest.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:work_item:task-l12-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:file:file:app/Http/Controllers/SubscriberController.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:file:file:tests/Feature/SubscriberRegistrationTest.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:work_item:task-l12-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "What is affected if SubscriberService::register changes?",
+        "records": [
+          {
+            "id": "application:class:App\\Services\\SubscriberService",
+            "kind": "class",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "b6513b7d120fc1282d98ceb8cd086ec4f64163681a287f916d65244f6eab58c9",
+            "source_id": "a233f861a4ead883d7efb5743adda11bca9000ecdac7dac54f5b9e90d4af3123",
+            "span": "app/Services/SubscriberService.php:L8-L23"
+          },
+          {
+            "id": "application:method:App\\Services\\SubscriberService::register",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "45f1e59c6fbe25d219410875486c4161c32272ef865a76248a2791fe71194639",
+            "source_id": "a233f861a4ead883d7efb5743adda11bca9000ecdac7dac54f5b9e90d4af3123",
+            "span": "app/Services/SubscriberService.php:L10-L17"
+          },
+          {
+            "id": "application:file:file:app/Http/Controllers/SubscriberController.php",
+            "kind": "file",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "1c2521f8e26eb42132819c8841ef22ae068c2503353df6f47f71f0684342e1d8",
+            "source_id": "0775706326930aa7846a87ca565f4a16e7b036016b519ddcb645a0a747958ef5",
+            "span": "app/Http/Controllers/SubscriberController.php:L1-L19"
+          },
+          {
+            "id": "application:file:file:tests/Feature/SubscriberRegistrationTest.php",
+            "kind": "file",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "c6bc3af0521481fa4681f3d4cb3dcae98b45ed200b136d6d3a26865c7ea3629d",
+            "source_id": "11f67b1909764aec5eced95cee211912338b60edbebd7a7d509c5ca1f690eefc",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L1-L21"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "a5ba5733ec73e64fc42470bfa6d0e638b6c14d8ad43192305e2853f5e6cec789",
+            "source_id": "11f67b1909764aec5eced95cee211912338b60edbebd7a7d509c5ca1f690eefc",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L15-L20"
+          },
+          {
+            "id": "work:ws-laravel-12:work_item:task-l12-subscribe",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l12-0001",
+            "sha256": "b538c1d51b693cdbf853741855201b21b169efedf15564c715dc90c6029c0b3a",
+            "source_id": "b765771a3e4f4704620cdbd4e2ae462fe740dc38590cc9fe55cec064ad613925",
+            "span": "work://l12/task-l12-subscribe"
+          }
+        ],
+        "request_sha256": "c0a8c9e8494ffa684d2e3cbb885ab58fb2c8eacf4cb012dc8c19abee5555fb96",
+        "source": "MME-9855 acceptance: what a class change affects"
+      },
+      "framework-idiom": {
+        "declared_gaps": 0,
+        "derived_outcome": null,
+        "edges": {
+          "static": 14,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "df2398686e1d7544cc7b616271ff7a27a8eea61d051ff7ac44ce32947454abea",
+          "rust.mcp": "df2398686e1d7544cc7b616271ff7a27a8eea61d051ff7ac44ce32947454abea"
+        },
+        "graph_records_sha256": {
+          "php": "710adc9901142b2794c4e0379610fc69f3bf831a1671c5fb646ede6acfc84ae6",
+          "rust": "710adc9901142b2794c4e0379610fc69f3bf831a1671c5fb646ede6acfc84ae6"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "7ef0d9b39210f7b70c0e8184284eb72e7dd3f380939270cf130b1cbdab49c83c",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@12.4.1:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@12.4.1:validates-attributes-validate-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@12.4.1:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:class:App\\Http\\Requests\\StoreSubscriberRequest"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@12.4.1:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@12.4.1:validates-attributes-validate-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@12.4.1:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:class:App\\Http\\Requests\\StoreSubscriberRequest"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Is the built-in email rule enough to validate subscriber emails on this Laravel version?",
+        "records": [
+          {
+            "id": "framework:laravel/framework@12.4.1:validation-rule-email",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-12.4.1-r1",
+            "sha256": "282f29726736655493b4a735ce83032d386dfa9b1a7ca2c8ef8ccae672ab91d1",
+            "source_id": "f222796e60f8226c93c695403d14c00337270b3ec15a41d3c1cebc870fd71497",
+            "span": "https://laravel.com/docs/12.x/validation#rule-email:L1712-L1741"
+          },
+          {
+            "id": "framework:laravel/framework@12.4.1:validates-attributes-validate-email",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-12.4.1-r1",
+            "sha256": "77d35c3cec5dae39ee3c5234a722b8366f5015dc82041906e7582a2c4d462bcc",
+            "source_id": "74d041f2b6973e4f669bd12b523ed2d9b411d484c13233198cb7ea3b36621d86",
+            "span": "vendor/laravel/framework/src/Illuminate/Validation/Concerns/ValidatesAttributes.php:L2093-L2111"
+          },
+          {
+            "id": "framework:laravel/framework@12.4.1:form-request-validation",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-12.4.1-r1",
+            "sha256": "25be69176e38afa7a179a2adb08cdf83cae8afd91775b3c7cccde8d162fc69ef",
+            "source_id": "f9121e815bb99d13af71b832f3beb7d7f7d2f68b2945e43f764524dfcc1a3f98",
+            "span": "https://laravel.com/docs/12.x/validation#form-request-validation:L120-L188"
+          },
+          {
+            "id": "application:class:App\\Http\\Requests\\StoreSubscriberRequest",
+            "kind": "class",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "03cce0450ade02765d8670361feadedfdfa742c8daea8f87b7f5d0c0798a8496",
+            "source_id": "ae769a41194290048b22485fd129dd09c2382957541d1ad56356adca878aa2f2",
+            "span": "app/Http/Requests/StoreSubscriberRequest.php:L7-L15"
+          },
+          {
+            "id": "application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "510b56daa93a143a5f59d65b47e1e34ebc23ddb6db07bc3b5dedafae4e506cfc",
+            "source_id": "ae769a41194290048b22485fd129dd09c2382957541d1ad56356adca878aa2f2",
+            "span": "app/Http/Requests/StoreSubscriberRequest.php:L9-L14"
+          }
+        ],
+        "request_sha256": "e11669a11f059bc9013deb83200f52f1a650ffc861b83a0d115ce7a9732d55c9",
+        "source": "MME-9851 investigation 1: framework idiom"
+      },
+      "route-failure": {
+        "declared_gaps": 3,
+        "derived_outcome": null,
+        "edges": {
+          "static": 17,
+          "unresolved": [
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "App\\Models\\Subscriber::firstOrCreate"
+            },
+            {
+              "from": "Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "Tests\\Feature\\SubscriberRegistrationTest::postJson"
+            },
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "dynamic_dispatch",
+              "relation": "unresolved_call",
+              "resolution": "unresolved",
+              "to": "unresolved:dynamic_dispatch:app/Services/SubscriberService.php:L14:$hook"
+            }
+          ]
+        },
+        "evidence_sha256": {
+          "rust.cli": "590e2bfdba60c02c833d8ae3ee30e6fc88bff4006ed01dda268cbd481a60cd4b",
+          "rust.mcp": "590e2bfdba60c02c833d8ae3ee30e6fc88bff4006ed01dda268cbd481a60cd4b"
+        },
+        "graph_records_sha256": {
+          "php": "3183d5f62994072ae0fc82264243834d75eb1faa8c9c61b2796db93ed77d9caf",
+          "rust": "3183d5f62994072ae0fc82264243834d75eb1faa8c9c61b2796db93ed77d9caf"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "ce64eade8183744bdc86f62e82ea59d5da0c35045431434f999f75df9e1c8e94",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@12.4.1:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@12.4.1:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@12.4.1:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@12.4.1:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Why can POST /subscribers answer 422 instead of 201?",
+        "records": [
+          {
+            "id": "application:route:route:POST:/subscribers:L6",
+            "kind": "route",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "c65ddd6fa053fcce261e2055e735b999890507423ced9b525fb8596980d665d2",
+            "source_id": "a35b8f9bab4e658c9bced338a92b8f978b89442769dfe2da4e7312c60de7c7a1",
+            "span": "routes/web.php:L6-L6"
+          },
+          {
+            "id": "application:method:App\\Http\\Controllers\\SubscriberController::store",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "f643543244c1f890dd6dfdaa360c009b15dd4af0dae672bbbc8cf63a7ec173b4",
+            "source_id": "0775706326930aa7846a87ca565f4a16e7b036016b519ddcb645a0a747958ef5",
+            "span": "app/Http/Controllers/SubscriberController.php:L13-L18"
+          },
+          {
+            "id": "application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "510b56daa93a143a5f59d65b47e1e34ebc23ddb6db07bc3b5dedafae4e506cfc",
+            "source_id": "ae769a41194290048b22485fd129dd09c2382957541d1ad56356adca878aa2f2",
+            "span": "app/Http/Requests/StoreSubscriberRequest.php:L9-L14"
+          },
+          {
+            "id": "application:method:App\\Services\\SubscriberService::register",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "45f1e59c6fbe25d219410875486c4161c32272ef865a76248a2791fe71194639",
+            "source_id": "a233f861a4ead883d7efb5743adda11bca9000ecdac7dac54f5b9e90d4af3123",
+            "span": "app/Services/SubscriberService.php:L10-L17"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l12-0001",
+            "sha256": "065eb94f0db303d9e7a052db3f090526d403febb0fa83081b685dc8a9ad61980",
+            "source_id": "11f67b1909764aec5eced95cee211912338b60edbebd7a7d509c5ca1f690eefc",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L10-L13"
+          },
+          {
+            "id": "framework:laravel/framework@12.4.1:validation-rule-email",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-12.4.1-r1",
+            "sha256": "282f29726736655493b4a735ce83032d386dfa9b1a7ca2c8ef8ccae672ab91d1",
+            "source_id": "f222796e60f8226c93c695403d14c00337270b3ec15a41d3c1cebc870fd71497",
+            "span": "https://laravel.com/docs/12.x/validation#rule-email:L1712-L1741"
+          },
+          {
+            "id": "framework:laravel/framework@12.4.1:form-request-validation",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-12.4.1-r1",
+            "sha256": "25be69176e38afa7a179a2adb08cdf83cae8afd91775b3c7cccde8d162fc69ef",
+            "source_id": "f9121e815bb99d13af71b832f3beb7d7f7d2f68b2945e43f764524dfcc1a3f98",
+            "span": "https://laravel.com/docs/12.x/validation#form-request-validation:L120-L188"
+          }
+        ],
+        "request_sha256": "90f0c63488cd49255eda05f090c8de4cb68bebb71add7c11742f7f777ef56c4f",
+        "source": "MME-9855 acceptance: why a route fails"
+      },
+      "task-evidence": {
+        "declared_gaps": 0,
+        "derived_outcome": "PASS",
+        "edges": {
+          "static": 0,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "286fee137eb6eacbb7b801a38201b813ddf0745bf3e3a594913ae6ff2bec95cb",
+          "rust.mcp": "286fee137eb6eacbb7b801a38201b813ddf0745bf3e3a594913ae6ff2bec95cb"
+        },
+        "graph_records_sha256": {
+          "php": "c418d7d2120785a21ae62fb1c545cbd6375d61e8f35fc47e3c6b9586e3e41d68",
+          "rust": "c418d7d2120785a21ae62fb1c545cbd6375d61e8f35fc47e3c6b9586e3e41d68"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "b12336abcd493a74de02d9310fe266c4d084e0b2bb6c4820cc763b617f47f062",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:work_item:task-l12-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:work_item:task-l12-migration"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:verification_receipt:rcpt-l12-1"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:verification_receipt:rcpt-l12-2"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:work_item:task-l12-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:work_item:task-l12-migration"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:verification_receipt:rcpt-l12-1"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:verification_receipt:rcpt-l12-2"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Did task-l12-subscribe meet its acceptance criteria at the authorized revision?",
+        "records": [
+          {
+            "id": "work:ws-laravel-12:work_item:task-l12-subscribe",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l12-0001",
+            "sha256": "b538c1d51b693cdbf853741855201b21b169efedf15564c715dc90c6029c0b3a",
+            "source_id": "b765771a3e4f4704620cdbd4e2ae462fe740dc38590cc9fe55cec064ad613925",
+            "span": "work://l12/task-l12-subscribe"
+          },
+          {
+            "id": "work:ws-laravel-12:work_item:task-l12-migration",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l12-0001",
+            "sha256": "dc5b739396e9f7b8e27373150f35e9bd67425a37b3ab6e467f8c0d88eb91669c",
+            "source_id": "f0995ac11c0bb14d776f23eb565ec1ab6fc65aa2844eb53193cc63a8d2cb4594",
+            "span": "work://l12/task-l12-migration"
+          },
+          {
+            "id": "work:ws-laravel-12:verification_receipt:rcpt-l12-1",
+            "kind": "verification_receipt",
+            "mandatory": false,
+            "namespace": "work",
+            "revision": "app-rev-l12-0001",
+            "sha256": "af988ddff7dae2f9aa9a5af62110b480f2cb8899e9a6ae8182f4b03592dc24a3",
+            "source_id": "e112713a6a9a94235eb55e872dbf09dbfa4892ad388a8fbade0c37dffff5c4c3",
+            "span": "work://l12/rcpt-l12-1"
+          },
+          {
+            "id": "work:ws-laravel-12:verification_receipt:rcpt-l12-2",
+            "kind": "verification_receipt",
+            "mandatory": false,
+            "namespace": "work",
+            "revision": "app-rev-l12-0001",
+            "sha256": "f5fdb81ce699c92841a88703513ce93990294a17b53977a8e13d87b957df1987",
+            "source_id": "d241817e79fa1d8526e432d37d087163e27f8b86a1282b500eea3e1ea3df069d",
+            "span": "work://l12/rcpt-l12-2"
+          }
+        ],
+        "request_sha256": "f9ed54653fdcaed44a1efa14bc9118411c2cc6f47f5248fe2b781927ddd086ca",
+        "source": "MME-9851 investigation 3: task evidence"
+      },
+      "task-not-run": {
+        "declared_gaps": 1,
+        "derived_outcome": "NOT_RUN",
+        "edges": {
+          "static": 0,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "64ffc0db67f9b4265117de0250abc72d46234929888175e553d75460787863f1",
+          "rust.mcp": "64ffc0db67f9b4265117de0250abc72d46234929888175e553d75460787863f1"
+        },
+        "graph_records_sha256": {
+          "php": "9c91d0a56eeb735d3b8ad4cfcb4152223d84f7c780dc4bc08314377ddded75c7",
+          "rust": "9c91d0a56eeb735d3b8ad4cfcb4152223d84f7c780dc4bc08314377ddded75c7"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "be2207d4fe6c9d2212cf052b9b54b5b38722cc6a698f0210b44c85bb2bd251f8",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:work_item:task-l12-unsubscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:work_item:task-l12-unsubscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Is task-l12-unsubscribe verified?",
+        "records": [
+          {
+            "id": "work:ws-laravel-12:work_item:task-l12-unsubscribe",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l12-0001",
+            "sha256": "9409320ed22a7f9cca1c0fc56a39ac9affed6cce4855a53ead321c09417c14c3",
+            "source_id": "27744687211baf309b2d2544d821da44f499800093faceacecb73cfd8fb952f7",
+            "span": "work://l12/task-l12-unsubscribe"
+          }
+        ],
+        "request_sha256": "8387e164c3066b0d59b3f356a494f8e13d6c424c06fd6ac2dc34973d4bcaaa2b",
+        "source": "MME-9855 acceptance: recorded verdicts are preserved"
+      },
+      "task-review-required": {
+        "declared_gaps": 0,
+        "derived_outcome": "REVIEW_REQUIRED",
+        "edges": {
+          "static": 0,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "9e51779939541e7285b902c7a5c83bec269c5c132c981a7059ef3314b04c7525",
+          "rust.mcp": "9e51779939541e7285b902c7a5c83bec269c5c132c981a7059ef3314b04c7525"
+        },
+        "graph_records_sha256": {
+          "php": "907a12ba029331852130455d939d97abf811af7401d16200e33160a1188a2029",
+          "rust": "907a12ba029331852130455d939d97abf811af7401d16200e33160a1188a2029"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "0aa853e93ba6b425ef69000dc4c0e93a1f747b5d37892fc3479ddea3bc9262a7",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:work_item:task-l12-export"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-12:verification_receipt:rcpt-l12-3"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:work_item:task-l12-export"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-12:verification_receipt:rcpt-l12-3"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Is task-l12-export verified?",
+        "records": [
+          {
+            "id": "work:ws-laravel-12:work_item:task-l12-export",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l12-0001",
+            "sha256": "3ce1a7ea329d42667551459822cf1399e265063721a8a7e594a1466bf14b7b34",
+            "source_id": "270d705528e1cf9f78a2090c308724be9e7467ce741ce8d8cd59688e22349502",
+            "span": "work://l12/task-l12-export"
+          },
+          {
+            "id": "work:ws-laravel-12:verification_receipt:rcpt-l12-3",
+            "kind": "verification_receipt",
+            "mandatory": false,
+            "namespace": "work",
+            "revision": "app-rev-l12-0001",
+            "sha256": "fc7f9e59e44a3ee6334e06f1eece691e59f5b0541a59ca7c85d427887d475046",
+            "source_id": "68086a1a58e358fdb459086e93c51118796cc80a6ac4add76066ce3fbc361797",
+            "span": "work://l12/rcpt-l12-3"
+          }
+        ],
+        "request_sha256": "b86c9988f8e7918fa79e89345260dc53ce722ec26508d88bd1f735b15b25d94f",
+        "source": "MME-9855 acceptance: recorded verdicts are preserved"
+      }
+    },
+    "laravel-13": {
+      "application-behavior": {
+        "declared_gaps": 3,
+        "derived_outcome": null,
+        "edges": {
+          "static": 13,
+          "unresolved": [
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "App\\Models\\Subscriber::firstOrCreate"
+            },
+            {
+              "from": "Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "Tests\\Feature\\SubscriberRegistrationTest::postJson"
+            },
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "dynamic_dispatch",
+              "relation": "unresolved_call",
+              "resolution": "unresolved",
+              "to": "unresolved:dynamic_dispatch:app/Services/SubscriberService.php:L14:$hook"
+            },
+            {
+              "from": "route:GET:/subscribers/export:L8",
+              "reason": "dynamic_or_closure_route_action",
+              "relation": "unresolved_route",
+              "resolution": "unresolved",
+              "to": "unresolved:route:route:GET:/subscribers/export:L8"
+            }
+          ]
+        },
+        "evidence_sha256": {
+          "rust.cli": "af33c0a7440aebd035f1e50d4e84d0434acc5b11077767a0a9abeb63638b644f",
+          "rust.mcp": "af33c0a7440aebd035f1e50d4e84d0434acc5b11077767a0a9abeb63638b644f"
+        },
+        "graph_records_sha256": {
+          "php": "1719da59c584f1bd92cd8f2fd01a52fbe91e1fedf345a79a6a51d45a7c0ec1b6",
+          "rust": "1719da59c584f1bd92cd8f2fd01a52fbe91e1fedf345a79a6a51d45a7c0ec1b6"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "ab88726bef3a39f310cf83fad6c73208422884d7c703a5360d976575120f3786",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:framework_seam:Illuminate\\Support\\Facades\\Route"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@13.0.0:routing-controller-actions"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:framework_seam:Illuminate\\Support\\Facades\\Route"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@13.0.0:routing-controller-actions"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Trace POST /subscribers through SubscriberController::store, SubscriberService and its test. Which seam applies?",
+        "records": [
+          {
+            "id": "application:route:route:POST:/subscribers:L6",
+            "kind": "route",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "c65ddd6fa053fcce261e2055e735b999890507423ced9b525fb8596980d665d2",
+            "source_id": "76241c44d968a217bb905e8dfddef04ccb752c1550b9a6aaf973b01c1732b383",
+            "span": "routes/web.php:L6-L6"
+          },
+          {
+            "id": "application:method:App\\Http\\Controllers\\SubscriberController::store",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "f643543244c1f890dd6dfdaa360c009b15dd4af0dae672bbbc8cf63a7ec173b4",
+            "source_id": "7e797c04656c8fb18db5c0007d90a30ab89d593a4fc75da3899df8181d44dcd6",
+            "span": "app/Http/Controllers/SubscriberController.php:L13-L18"
+          },
+          {
+            "id": "application:class:App\\Services\\SubscriberService",
+            "kind": "class",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "b6513b7d120fc1282d98ceb8cd086ec4f64163681a287f916d65244f6eab58c9",
+            "source_id": "989ca88d44d721f7a7df6e93d7004e398f5d50aae621cb9abeb0f384b7edf722",
+            "span": "app/Services/SubscriberService.php:L8-L23"
+          },
+          {
+            "id": "application:method:App\\Services\\SubscriberService::register",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "45f1e59c6fbe25d219410875486c4161c32272ef865a76248a2791fe71194639",
+            "source_id": "989ca88d44d721f7a7df6e93d7004e398f5d50aae621cb9abeb0f384b7edf722",
+            "span": "app/Services/SubscriberService.php:L10-L17"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "065eb94f0db303d9e7a052db3f090526d403febb0fa83081b685dc8a9ad61980",
+            "source_id": "6b3be3a261e9f04c8f349296561f3d1b3c1e18a55c914b93c7f5f53d6357d518",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L10-L13"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "a5ba5733ec73e64fc42470bfa6d0e638b6c14d8ad43192305e2853f5e6cec789",
+            "source_id": "6b3be3a261e9f04c8f349296561f3d1b3c1e18a55c914b93c7f5f53d6357d518",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L15-L20"
+          },
+          {
+            "id": "application:framework_seam:Illuminate\\Support\\Facades\\Route",
+            "kind": "framework_seam",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "06c59fb4d57570d6b9d0c28fbc09aafd65e128c94a707d0c49bfb3c7f95a7c2d",
+            "source_id": "76241c44d968a217bb905e8dfddef04ccb752c1550b9a6aaf973b01c1732b383",
+            "span": "routes/web.php:L4-L4"
+          },
+          {
+            "id": "framework:laravel/framework@13.0.0:routing-controller-actions",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-13.0.0-r1",
+            "sha256": "9fdd0e09633a24ca69b897a543f4399c14a859a87a58e752a1163599b306c648",
+            "source_id": "eef70db0dd885cb55df2d9cf4f42f4521b331cacbe1424dba2decd2607c85c49",
+            "span": "https://laravel.com/docs/13.x/routing#basic-routing:L20-L46"
+          }
+        ],
+        "request_sha256": "e615abf9fcfe8e65a9d205dafa3375454c3a4c8df723465e611dfaca738c901b",
+        "source": "MME-9851 investigation 2: application behavior"
+      },
+      "class-change-impact": {
+        "declared_gaps": 3,
+        "derived_outcome": null,
+        "edges": {
+          "static": 17,
+          "unresolved": [
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "App\\Models\\Subscriber::firstOrCreate"
+            },
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "dynamic_dispatch",
+              "relation": "unresolved_call",
+              "resolution": "unresolved",
+              "to": "unresolved:dynamic_dispatch:app/Services/SubscriberService.php:L14:$hook"
+            }
+          ]
+        },
+        "evidence_sha256": {
+          "rust.cli": "453ef6d7e9fca5f6eb2911e2a599985de144f1d7523b9b897ccda936a948f2a6",
+          "rust.mcp": "453ef6d7e9fca5f6eb2911e2a599985de144f1d7523b9b897ccda936a948f2a6"
+        },
+        "graph_records_sha256": {
+          "php": "838ef51405d70b9f5519915d7786cf1cb050727a9a3936741ac92dbbd5bf7fbb",
+          "rust": "838ef51405d70b9f5519915d7786cf1cb050727a9a3936741ac92dbbd5bf7fbb"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "c56c028ec6c1fe3f33100122b8a732fd6aa675bbab85d57b5238426bff909089",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:file:file:app/Http/Controllers/SubscriberController.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:file:file:tests/Feature/SubscriberRegistrationTest.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:work_item:task-l13-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:class:App\\Services\\SubscriberService"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:file:file:app/Http/Controllers/SubscriberController.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:file:file:tests/Feature/SubscriberRegistrationTest.php"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:work_item:task-l13-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "What is affected if SubscriberService::register changes?",
+        "records": [
+          {
+            "id": "application:class:App\\Services\\SubscriberService",
+            "kind": "class",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "b6513b7d120fc1282d98ceb8cd086ec4f64163681a287f916d65244f6eab58c9",
+            "source_id": "989ca88d44d721f7a7df6e93d7004e398f5d50aae621cb9abeb0f384b7edf722",
+            "span": "app/Services/SubscriberService.php:L8-L23"
+          },
+          {
+            "id": "application:method:App\\Services\\SubscriberService::register",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "45f1e59c6fbe25d219410875486c4161c32272ef865a76248a2791fe71194639",
+            "source_id": "989ca88d44d721f7a7df6e93d7004e398f5d50aae621cb9abeb0f384b7edf722",
+            "span": "app/Services/SubscriberService.php:L10-L17"
+          },
+          {
+            "id": "application:file:file:app/Http/Controllers/SubscriberController.php",
+            "kind": "file",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "1c2521f8e26eb42132819c8841ef22ae068c2503353df6f47f71f0684342e1d8",
+            "source_id": "7e797c04656c8fb18db5c0007d90a30ab89d593a4fc75da3899df8181d44dcd6",
+            "span": "app/Http/Controllers/SubscriberController.php:L1-L19"
+          },
+          {
+            "id": "application:file:file:tests/Feature/SubscriberRegistrationTest.php",
+            "kind": "file",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "c6bc3af0521481fa4681f3d4cb3dcae98b45ed200b136d6d3a26865c7ea3629d",
+            "source_id": "6b3be3a261e9f04c8f349296561f3d1b3c1e18a55c914b93c7f5f53d6357d518",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L1-L21"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "a5ba5733ec73e64fc42470bfa6d0e638b6c14d8ad43192305e2853f5e6cec789",
+            "source_id": "6b3be3a261e9f04c8f349296561f3d1b3c1e18a55c914b93c7f5f53d6357d518",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L15-L20"
+          },
+          {
+            "id": "work:ws-laravel-13:work_item:task-l13-subscribe",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l13-0001",
+            "sha256": "200865bd1417754ad89534f8d19596ca8f53010a13c9e59057f30d02616e7560",
+            "source_id": "045b5922c912969f12aefca144eae3350fecb03d056acbb83b6d00cf56302a5a",
+            "span": "work://l13/task-l13-subscribe"
+          }
+        ],
+        "request_sha256": "f1b6ab9fd7d6da3f1aa48511155d7656bdd1b0e04e8ad97bb4b36a857a7d45ba",
+        "source": "MME-9855 acceptance: what a class change affects"
+      },
+      "framework-idiom": {
+        "declared_gaps": 0,
+        "derived_outcome": null,
+        "edges": {
+          "static": 14,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "fcf4f27c7a37a6aa0b5977aaa23acc78928759e3b427ad7aef3363b5bcc1547e",
+          "rust.mcp": "fcf4f27c7a37a6aa0b5977aaa23acc78928759e3b427ad7aef3363b5bcc1547e"
+        },
+        "graph_records_sha256": {
+          "php": "335861eaca2daedfcdf9a00d65898e30b20b88be111edba861b64c2b5d6e10db",
+          "rust": "335861eaca2daedfcdf9a00d65898e30b20b88be111edba861b64c2b5d6e10db"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "2511d3403cec4c744be37a42317664542347f2cf16b42f1c934fc02a226bd2e8",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@13.0.0:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@13.0.0:validates-attributes-validate-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@13.0.0:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:class:App\\Http\\Requests\\StoreSubscriberRequest"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@13.0.0:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@13.0.0:validates-attributes-validate-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@13.0.0:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:class:App\\Http\\Requests\\StoreSubscriberRequest"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Is the built-in email rule enough to validate subscriber emails on this Laravel version?",
+        "records": [
+          {
+            "id": "framework:laravel/framework@13.0.0:validation-rule-email",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-13.0.0-r1",
+            "sha256": "282f29726736655493b4a735ce83032d386dfa9b1a7ca2c8ef8ccae672ab91d1",
+            "source_id": "de60308092d3171c1de1f33844a442da87f2bd64c60a49351fa7f3201e6375de",
+            "span": "https://laravel.com/docs/13.x/validation#rule-email:L1730-L1759"
+          },
+          {
+            "id": "framework:laravel/framework@13.0.0:validates-attributes-validate-email",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-13.0.0-r1",
+            "sha256": "77d35c3cec5dae39ee3c5234a722b8366f5015dc82041906e7582a2c4d462bcc",
+            "source_id": "83497fe0c293f70e01171858d8f94baf7ed034c847ee34f75cf2a53a1ddcdac6",
+            "span": "vendor/laravel/framework/src/Illuminate/Validation/Concerns/ValidatesAttributes.php:L2101-L2119"
+          },
+          {
+            "id": "framework:laravel/framework@13.0.0:form-request-validation",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-13.0.0-r1",
+            "sha256": "25be69176e38afa7a179a2adb08cdf83cae8afd91775b3c7cccde8d162fc69ef",
+            "source_id": "a19540c7a79eb8063c96368c63fbdec22c6a884db0fb46740da21773f396134e",
+            "span": "https://laravel.com/docs/13.x/validation#form-request-validation:L122-L190"
+          },
+          {
+            "id": "application:class:App\\Http\\Requests\\StoreSubscriberRequest",
+            "kind": "class",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "03cce0450ade02765d8670361feadedfdfa742c8daea8f87b7f5d0c0798a8496",
+            "source_id": "269e0c26d5729a4dc84da6ebc738482b854eec4d73a6553b037c2d11b9395840",
+            "span": "app/Http/Requests/StoreSubscriberRequest.php:L7-L15"
+          },
+          {
+            "id": "application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "510b56daa93a143a5f59d65b47e1e34ebc23ddb6db07bc3b5dedafae4e506cfc",
+            "source_id": "269e0c26d5729a4dc84da6ebc738482b854eec4d73a6553b037c2d11b9395840",
+            "span": "app/Http/Requests/StoreSubscriberRequest.php:L9-L14"
+          }
+        ],
+        "request_sha256": "f0b6da4fd9811ccd8ecf93b04fec7cdc0b50e3106297c5383ef92dee3292ca29",
+        "source": "MME-9851 investigation 1: framework idiom"
+      },
+      "route-failure": {
+        "declared_gaps": 3,
+        "derived_outcome": null,
+        "edges": {
+          "static": 17,
+          "unresolved": [
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "App\\Models\\Subscriber::firstOrCreate"
+            },
+            {
+              "from": "Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+              "reason": "target_not_in_indexed_scope",
+              "relation": "calls",
+              "resolution": "unresolved",
+              "to": "Tests\\Feature\\SubscriberRegistrationTest::postJson"
+            },
+            {
+              "from": "App\\Services\\SubscriberService::register",
+              "reason": "dynamic_dispatch",
+              "relation": "unresolved_call",
+              "resolution": "unresolved",
+              "to": "unresolved:dynamic_dispatch:app/Services/SubscriberService.php:L14:$hook"
+            }
+          ]
+        },
+        "evidence_sha256": {
+          "rust.cli": "dbe334fb5993029e71d768c6726d4585b92e2234fe4a4679014914d7e2179966",
+          "rust.mcp": "dbe334fb5993029e71d768c6726d4585b92e2234fe4a4679014914d7e2179966"
+        },
+        "graph_records_sha256": {
+          "php": "aaa53c0e9fb47bdd567e6ff7cf69de3a66e5f3788f667bd9e7cf97484deafaed",
+          "rust": "aaa53c0e9fb47bdd567e6ff7cf69de3a66e5f3788f667bd9e7cf97484deafaed"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "b1620712097325717d61d3082f68072806df2868ac043699fc68ccc088a77d4f",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@13.0.0:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:framework:laravel/framework@13.0.0:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:route:route:POST:/subscribers:L6"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Controllers\\SubscriberController::store"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:method:App\\Services\\SubscriberService::register"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@13.0.0:validation-rule-email"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:framework:laravel/framework@13.0.0:form-request-validation"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Why can POST /subscribers answer 422 instead of 201?",
+        "records": [
+          {
+            "id": "application:route:route:POST:/subscribers:L6",
+            "kind": "route",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "c65ddd6fa053fcce261e2055e735b999890507423ced9b525fb8596980d665d2",
+            "source_id": "76241c44d968a217bb905e8dfddef04ccb752c1550b9a6aaf973b01c1732b383",
+            "span": "routes/web.php:L6-L6"
+          },
+          {
+            "id": "application:method:App\\Http\\Controllers\\SubscriberController::store",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "f643543244c1f890dd6dfdaa360c009b15dd4af0dae672bbbc8cf63a7ec173b4",
+            "source_id": "7e797c04656c8fb18db5c0007d90a30ab89d593a4fc75da3899df8181d44dcd6",
+            "span": "app/Http/Controllers/SubscriberController.php:L13-L18"
+          },
+          {
+            "id": "application:method:App\\Http\\Requests\\StoreSubscriberRequest::rules",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "510b56daa93a143a5f59d65b47e1e34ebc23ddb6db07bc3b5dedafae4e506cfc",
+            "source_id": "269e0c26d5729a4dc84da6ebc738482b854eec4d73a6553b037c2d11b9395840",
+            "span": "app/Http/Requests/StoreSubscriberRequest.php:L9-L14"
+          },
+          {
+            "id": "application:method:App\\Services\\SubscriberService::register",
+            "kind": "method",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "45f1e59c6fbe25d219410875486c4161c32272ef865a76248a2791fe71194639",
+            "source_id": "989ca88d44d721f7a7df6e93d7004e398f5d50aae621cb9abeb0f384b7edf722",
+            "span": "app/Services/SubscriberService.php:L10-L17"
+          },
+          {
+            "id": "application:test:Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber",
+            "kind": "test",
+            "mandatory": true,
+            "namespace": "application",
+            "revision": "app-rev-l13-0001",
+            "sha256": "065eb94f0db303d9e7a052db3f090526d403febb0fa83081b685dc8a9ad61980",
+            "source_id": "6b3be3a261e9f04c8f349296561f3d1b3c1e18a55c914b93c7f5f53d6357d518",
+            "span": "tests/Feature/SubscriberRegistrationTest.php:L10-L13"
+          },
+          {
+            "id": "framework:laravel/framework@13.0.0:validation-rule-email",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-13.0.0-r1",
+            "sha256": "282f29726736655493b4a735ce83032d386dfa9b1a7ca2c8ef8ccae672ab91d1",
+            "source_id": "de60308092d3171c1de1f33844a442da87f2bd64c60a49351fa7f3201e6375de",
+            "span": "https://laravel.com/docs/13.x/validation#rule-email:L1730-L1759"
+          },
+          {
+            "id": "framework:laravel/framework@13.0.0:form-request-validation",
+            "kind": "framework_doc",
+            "mandatory": true,
+            "namespace": "framework",
+            "revision": "laravel-docs-13.0.0-r1",
+            "sha256": "25be69176e38afa7a179a2adb08cdf83cae8afd91775b3c7cccde8d162fc69ef",
+            "source_id": "a19540c7a79eb8063c96368c63fbdec22c6a884db0fb46740da21773f396134e",
+            "span": "https://laravel.com/docs/13.x/validation#form-request-validation:L122-L190"
+          }
+        ],
+        "request_sha256": "7371c50941d32f055a1a7aeff29e5f8377643855fe7892fc2fc311a499f14dd8",
+        "source": "MME-9855 acceptance: why a route fails"
+      },
+      "task-evidence": {
+        "declared_gaps": 0,
+        "derived_outcome": "PASS",
+        "edges": {
+          "static": 0,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "4815e0ddf235229fa5a10d4d2285deb73f6c0a5de8b3f2a19c1325f0c76b85d2",
+          "rust.mcp": "4815e0ddf235229fa5a10d4d2285deb73f6c0a5de8b3f2a19c1325f0c76b85d2"
+        },
+        "graph_records_sha256": {
+          "php": "41501f1032c135c61fa688a031a4c6193e98237318099ef2c73832fb7306df02",
+          "rust": "41501f1032c135c61fa688a031a4c6193e98237318099ef2c73832fb7306df02"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "dc206c51d80e7de4a9a6629d5ddade8ac3f6fb774887c31d38d3da1f5a5dfd27",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:work_item:task-l13-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:work_item:task-l13-migration"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:verification_receipt:rcpt-l13-1"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:verification_receipt:rcpt-l13-2"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:work_item:task-l13-subscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:work_item:task-l13-migration"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:verification_receipt:rcpt-l13-1"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:verification_receipt:rcpt-l13-2"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Did task-l13-subscribe meet its acceptance criteria at the authorized revision?",
+        "records": [
+          {
+            "id": "work:ws-laravel-13:work_item:task-l13-subscribe",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l13-0001",
+            "sha256": "200865bd1417754ad89534f8d19596ca8f53010a13c9e59057f30d02616e7560",
+            "source_id": "045b5922c912969f12aefca144eae3350fecb03d056acbb83b6d00cf56302a5a",
+            "span": "work://l13/task-l13-subscribe"
+          },
+          {
+            "id": "work:ws-laravel-13:work_item:task-l13-migration",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l13-0001",
+            "sha256": "062d581f8b7ca0b64766d65e0403738e577c47855e472f0bac1e1c0cf3910dd5",
+            "source_id": "e116b8cb0edc3ac54dd92fdb977c641c3c4958d390b9c8c11656d0df278a9a82",
+            "span": "work://l13/task-l13-migration"
+          },
+          {
+            "id": "work:ws-laravel-13:verification_receipt:rcpt-l13-1",
+            "kind": "verification_receipt",
+            "mandatory": false,
+            "namespace": "work",
+            "revision": "app-rev-l13-0001",
+            "sha256": "8e33e6e98f125385d5dea861089c0301858aeaf3f60aabdee7ae7e8cbf96785c",
+            "source_id": "692a132fa4243047825ae85ed22b029d5bda748faf5e05a1244932775526db71",
+            "span": "work://l13/rcpt-l13-1"
+          },
+          {
+            "id": "work:ws-laravel-13:verification_receipt:rcpt-l13-2",
+            "kind": "verification_receipt",
+            "mandatory": false,
+            "namespace": "work",
+            "revision": "app-rev-l13-0001",
+            "sha256": "2cb5e5df7796aab365d1d90741a5429b70cc2f1accec354a802c4a29475a3bef",
+            "source_id": "b19cbc40bce9f55eb6d27e57bac53640fbd5d49ddf37f5911e46d082c6e2a1e5",
+            "span": "work://l13/rcpt-l13-2"
+          }
+        ],
+        "request_sha256": "0b6f35bd15febbb07a226396099257f9ca09816a6af983d1bb43bebf5de4ff8c",
+        "source": "MME-9851 investigation 3: task evidence"
+      },
+      "task-not-run": {
+        "declared_gaps": 1,
+        "derived_outcome": "NOT_RUN",
+        "edges": {
+          "static": 0,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "9632de7b5b32734f4b0ee0e3207a7c23c9a04fad234a90f0fb54af711b33374e",
+          "rust.mcp": "9632de7b5b32734f4b0ee0e3207a7c23c9a04fad234a90f0fb54af711b33374e"
+        },
+        "graph_records_sha256": {
+          "php": "3980efb4514efe73a55b0736e0c3d3dd9ff2a45c365e26780aa568571ff8ef56",
+          "rust": "3980efb4514efe73a55b0736e0c3d3dd9ff2a45c365e26780aa568571ff8ef56"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "a86f3331ceeacb8652dad173ccdd2211254efc43ad1e19614dbfab4e59f50473",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:work_item:task-l13-unsubscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:work_item:task-l13-unsubscribe"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Is task-l13-unsubscribe verified?",
+        "records": [
+          {
+            "id": "work:ws-laravel-13:work_item:task-l13-unsubscribe",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l13-0001",
+            "sha256": "a364b2cbe3e486a8d505d1b628aa0e2c2091cfe0d98976e0720fd58f78ea7c4c",
+            "source_id": "ba60ea20d20e17e3afa19900999223d1e3856b4ed1021f5f4ba9915a3e5ef438",
+            "span": "work://l13/task-l13-unsubscribe"
+          }
+        ],
+        "request_sha256": "c2e7928f8055ea4a45b34ba913836eeca71310f89e57ccb2ade3f1bf31fc21dc",
+        "source": "MME-9855 acceptance: recorded verdicts are preserved"
+      },
+      "task-review-required": {
+        "declared_gaps": 0,
+        "derived_outcome": "REVIEW_REQUIRED",
+        "edges": {
+          "static": 0,
+          "unresolved": []
+        },
+        "evidence_sha256": {
+          "rust.cli": "b082f39849e4607adc8258247a1daeda98eb58a33005b557be57fbba3bb95a03",
+          "rust.mcp": "b082f39849e4607adc8258247a1daeda98eb58a33005b557be57fbba3bb95a03"
+        },
+        "graph_records_sha256": {
+          "php": "b108efaebaebebe6062b7a6cf79546a47920c2b5d3e10bae43e42aba6bc0ad3e",
+          "rust": "b108efaebaebebe6062b7a6cf79546a47920c2b5d3e10bae43e42aba6bc0ad3e"
+        },
+        "outcomes": {
+          "php": {
+            "ask": "unsupported",
+            "graph": "supported"
+          },
+          "rust.cli": {
+            "exit_code": 0,
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          },
+          "rust.mcp": {
+            "outcome": "citation_pass",
+            "verdict": "pass"
+          }
+        },
+        "pack_sha256": "f5c60e210e11640743438310379ff3b81ff45bc4d417defbe34929bb1ffa6728",
+        "parity": [
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:work_item:task-l13-export"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "pack|rust.graph:work:ws-laravel-13:verification_receipt:rcpt-l13-3"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:work_item:task-l13-export"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.graph|php.graph:work:ws-laravel-13:verification_receipt:rcpt-l13-3"
+          },
+          {
+            "class": "match",
+            "detail": "",
+            "pair": "rust.cli|rust.mcp"
+          },
+          {
+            "class": "unsupported",
+            "detail": "PHP has no Ask compiler or citation checker",
+            "pair": "rust.cli|php.ask"
+          }
+        ],
+        "question": "Is task-l13-export verified?",
+        "records": [
+          {
+            "id": "work:ws-laravel-13:work_item:task-l13-export",
+            "kind": "work_item",
+            "mandatory": true,
+            "namespace": "work",
+            "revision": "work-rev-l13-0001",
+            "sha256": "8eb5af58ad0da52447e6131a8e2bad93d65a26d73efe53a9da315ae2f50285c5",
+            "source_id": "d89fadebd584f79e4f2c630c5d65da63f2a181707c1d89436dae8ee2879df74e",
+            "span": "work://l13/task-l13-export"
+          },
+          {
+            "id": "work:ws-laravel-13:verification_receipt:rcpt-l13-3",
+            "kind": "verification_receipt",
+            "mandatory": false,
+            "namespace": "work",
+            "revision": "app-rev-l13-0001",
+            "sha256": "05b5837ce287f648c5a92e9792356ed169388808fcbd85714821ee4c3e7bd145",
+            "source_id": "22d476eec0f31aabc8a7b908a0548131121fdca6d737930034ff0563ef18d111",
+            "span": "work://l13/rcpt-l13-3"
+          }
+        ],
+        "request_sha256": "8a58b235216256774acfe876b7245a7251012ecf2b626971cb3d0b732e167436",
+        "source": "MME-9855 acceptance: recorded verdicts are preserved"
+      }
+    }
+  },
+  "schema": "molly.ask_parity_expected.v1",
+  "schemas": {
+    "citation_check": "molly.citation_check.v1",
+    "evidence_pack": "molly.evidence_pack.v2",
+    "rust.cli": {
+      "contract": "crates/molly-core/contracts/knowledge-cli.json",
+      "contract_sha256": "fe2d9b0d326d1c28dfd736c2ca61e39f3e882de7a966f6cc1c7c72d7d0bbd260",
+      "output_schema": "molly.ask_cli.v1"
+    },
+    "rust.mcp": {
+      "output_schema": "molly.engineering_check.v1",
+      "tool_list_sha256": "cde4f3e562fa09803d4fa2bf7d71cd837f65d8022f9677d80a44e155611ac8ef"
+    },
+    "store": {
+      "php": {
+        "ddl_sha256": "3fc40b00344bafce3d808ff80dee7a9204b0149b82f4c645888bfb26be99a7ae",
+        "version": 1
+      },
+      "php_parity": "match",
+      "rust": {
+        "ddl_sha256": "3fc40b00344bafce3d808ff80dee7a9204b0149b82f4c645888bfb26be99a7ae",
+        "version": 1
+      }
+    }
+  },
+  "snapshots": {
+    "laravel-12": {
+      "application": {
+        "manifest_sha256": "305f0cf604e989acb37ebb80d705dd63b2d28b947ca45ebf544c8073873dc126",
+        "revision": "app-rev-l12-0001",
+        "scope_version": "workspace",
+        "snapshot_sha256": "56e5bedf6c7d4d72bd336f1a286a4d51567e8399d87c0aaf381bd3ac28b7597a"
+      },
+      "framework": {
+        "manifest_sha256": "63b47110c44c7f01e36bb124b445c3f128dff2c5f3e397c8292c26d823c99c25",
+        "revision": "laravel-docs-12.4.1-r1",
+        "scope_version": "laravel/framework@12.4.1",
+        "snapshot_sha256": "bf88c3f2bc278c10cb8aea1f950e67a59facb493b76fd4354908dd41e3792136"
+      },
+      "work": {
+        "manifest_sha256": "40a56e505892a3bb1b78d6374a177bd06d74aedeb75568e7dc65b573efccc4c0",
+        "revision": "work-rev-l12-0001",
+        "scope_version": "workspace",
+        "snapshot_sha256": "c3b9d148fd6a359192c605b580199e08ab6e21c9194c698b1421a9e645f37b4d"
+      }
+    },
+    "laravel-13": {
+      "application": {
+        "manifest_sha256": "fc13bc77a575fb2180aa35e1d7e42b033fe73e3d872425e4b39aed5b195ab680",
+        "revision": "app-rev-l13-0001",
+        "scope_version": "workspace",
+        "snapshot_sha256": "7405a0bc8e3c7ad1bd3449f928e6e472616fb5790ae1e61db218eec87b27cdce"
+      },
+      "framework": {
+        "manifest_sha256": "d55f6e87f0c5a94372d6f625ee7489b2c7c46c6e1f7fa0bb36339bbe0161c170",
+        "revision": "laravel-docs-13.0.0-r1",
+        "scope_version": "laravel/framework@13.0.0",
+        "snapshot_sha256": "0ffe5784a48bf5eff09692673c0a9c8298fa65a91e8e0e065a042ff302d99ce3"
+      },
+      "work": {
+        "manifest_sha256": "26780baaca4873145005960d5c004f80432b9f09f0ae495cf94cf073b1548752",
+        "revision": "work-rev-l13-0001",
+        "scope_version": "workspace",
+        "snapshot_sha256": "b63ab49f4be4deb78b98862a3533863300ce191ee33b2b92e378a9746d63ee90"
+      }
+    }
+  }
+}

@@ -1568,7 +1568,19 @@ fn compile_evidence_pinned(
                 let ev_item = aev.to_evidence_item(reason, mandatory);
                 let tier = completeness_tier_for(GraphNamespace::Application, &ev_item.kind);
                 let cand = CandidateItem::from_evidence(ev_item.clone(), tier, mandatory, 0);
-                app_evidence_by_item_id.insert(ev_item.id.clone(), aev);
+                // A node reached from several seeds keeps every incident edge any of those
+                // neighborhoods saw, so a known edge never depends on seed order.
+                match app_evidence_by_item_id.entry(ev_item.id.clone()) {
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        slot.insert(aev);
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut slot) => {
+                        let edges = &mut slot.get_mut().related_edges;
+                        edges.extend(aev.related_edges);
+                        edges.sort();
+                        edges.dedup();
+                    }
+                }
                 insert_candidate(&mut candidates, cand);
             }
         }
@@ -1766,7 +1778,10 @@ fn compile_evidence_pinned(
             }
 
             // Distinguish missing docs from wrong-version docs present in the same workspace.
+            // A package absent from composer.lock has no installed version to be
+            // incompatible with, so it stays missing.
             if pkg_status == SourceStatus::Missing
+                && pkg_ver.is_some()
                 && let Ok(manifests) = store.list_manifests(&request.workspace_id)
             {
                 let mut other_versions: Vec<String> = manifests

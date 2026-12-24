@@ -178,3 +178,5 @@ Seam guidance fails closed with one blocker and no seam content:
 ## Tests
 
 `cargo test -p molly-mcp` drives the real `molly-mcp` binary over stdio with a fake MCP client.
+
+`cargo test -p molly-core --test ask_parity` asks the same questions through `molly-core ask` and `molly_engineering_check` on two frozen Laravel projects and checks that both return the same evidence. A runtime without a capability reports `unsupported`, never `no_answer_found` or a pass. See [Ask parity](rust/ask-parity.md).
