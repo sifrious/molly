@@ -1,0 +1,86 @@
+{
+    "scenario": "normal-single-owned-diff",
+    "steps": [
+        {
+            "command": "owned-diff",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-owned-diff.stdout.json",
+            "report": "01-owned-diff.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "286",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "13",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "86",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "18",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 272 · Files 12",
+                        "indent": true
+                    },
+                    {
+                        "label": "bootstrap",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "config",
+                        "value": "Code Lines 7 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "resources/js",
+                        "value": "Code Lines 3 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "routes",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 278 · Files 14",
+                        "indent": true
+                    },
+                    {
+                        "label": "json",
+                        "value": "Code Lines 3 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "blade.php",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "js",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "css",
+                        "value": "Code Lines 1 · Files 1",
+                        "indent": true
+                    }
+                ]
+            }
+        }
+    ]
+}

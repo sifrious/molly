@@ -1,0 +1,367 @@
+{
+    "scenario": "scan-replaces-foreign-probes",
+    "steps": [
+        {
+            "command": "scan",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-scan.stdout.json",
+            "report": "01-scan.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "286",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "13",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "86",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "18",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 272 · Files 12",
+                        "indent": true
+                    },
+                    {
+                        "label": "bootstrap",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "config",
+                        "value": "Code Lines 7 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "resources/js",
+                        "value": "Code Lines 3 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "routes",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 278 · Files 14",
+                        "indent": true
+                    },
+                    {
+                        "label": "json",
+                        "value": "Code Lines 3 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "blade.php",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "js",
+                        "value": "Code Lines 2 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "css",
+                        "value": "Code Lines 1 · Files 1",
+                        "indent": true
+                    }
+                ],
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "5",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "11",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "6",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "5",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "12",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 39 · Match new Commented(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 42 · Match new Invoice(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 46 · Match new App\\Models\\Qualified(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 49 · Match new Thing(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 50 · Match new InString(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 39 · Match Foo::commented( · Class Foo · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Cache::get( · Class Cache · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Client::get( · Class Client · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Mail::to( · Class Mail · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Logger::info( · Class Logger · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Special::go( · Class Special · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match DB::table( · Class DB · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 48 · Match Invoice::query( · Class Invoice · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 48 · Match Invoice::where( · Class Invoice · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 49 · Match XFoo::bar( · Class XFoo · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "… 1 more in the report",
+                        "value": "",
+                        "indent": true
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ],
+                "c3": [
+                    {
+                        "label": "app/Models/Invoice.php",
+                        "value": "Commits 3 · Author Ada · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Http/Controllers/InvoiceController.php",
+                        "value": "Commits 2 · Author Ada · Code Lines 38",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Feature.php",
+                        "value": "Commits 1 · Author Linus · Code Lines 41",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Commits 1 · Author Grace · Code Lines 41",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/link.php",
+                        "value": "Commits 1 · Author Ada · Code Lines 29",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/.hidden/Secret.php",
+                        "value": "Commits 1 · Author Ada · Code Lines 17",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/cache/Cached.php",
+                        "value": "Commits 1 · Author Ada · Code Lines 17",
+                        "indent": true
+                    },
+                    {
+                        "label": "storage/Ignored.php",
+                        "value": "Commits 1 · Author Ada · Code Lines 17",
+                        "indent": true
+                    },
+                    {
+                        "label": "vendor/Ignored.php",
+                        "value": "Commits 1 · Author Ada · Code Lines 17",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Support/Tiny.php",
+                        "value": "Commits 1 · Author Ada · Code Lines 9",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files With History",
+                        "value": "18",
+                        "indent": false
+                    },
+                    {
+                        "label": "Lonely Total",
+                        "value": "17",
+                        "indent": false
+                    },
+                    {
+                        "label": "Filtered Missing",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Filtered Tiny",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Min Lines",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "10",
+                        "indent": false
+                    }
+                ],
+                "c4": [
+                    {
+                        "label": "Since",
+                        "value": "2000-01-01",
+                        "indent": false
+                    },
+                    {
+                        "label": "Commits Scanned",
+                        "value": "8",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Touched",
+                        "value": "18",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Support/Clock.php",
+                        "value": "Churn 4 · Code Lines 29",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Models/Invoice.php",
+                        "value": "Churn 3 · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Http/Controllers/InvoiceController.php",
+                        "value": "Churn 2 · Code Lines 38",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Feature.php",
+                        "value": "Churn 1 · Code Lines 41",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Churn 1 · Code Lines 41",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/.hidden/Secret.php",
+                        "value": "Churn 1 · Code Lines 17",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Crlf.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Name With Space.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Support/Tiny.php",
+                        "value": "Churn 1 · Code Lines 9",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Views/page.blade.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "… 5 more in the report",
+                        "value": "",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files Missing On Disk",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "20",
+                        "indent": false
+                    },
+                    {
+                        "label": "Loc Axis Defense",
+                        "value": "Code lines measure current file size. The probe does not calculate cyclomatic complexity.",
+                        "indent": false
+                    }
+                ]
+            }
+        }
+    ]
+}

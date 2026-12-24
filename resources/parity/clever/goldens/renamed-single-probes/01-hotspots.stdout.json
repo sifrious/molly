@@ -1,0 +1,41 @@
+{
+    "key": "c4",
+    "name": "The hotspots",
+    "prints": "Lists commit counts alongside current code lines for frequently changed PHP files in the configured application paths. The report keeps both measurements separate.",
+    "status": "ok",
+    "skip_reason": null,
+    "metrics": {
+        "since": "2000-01-01",
+        "commits_scanned": 4,
+        "files_touched": 4,
+        "points": [
+            {
+                "path": "app/Moved/NewName.php",
+                "churn": 2,
+                "code_lines": 65
+            },
+            {
+                "path": "app/Stays2.php",
+                "churn": 1,
+                "code_lines": 65
+            }
+        ],
+        "files_missing_on_disk": 2,
+        "limit": 20,
+        "loc_axis_defense": "Code lines measure current file size. The probe does not calculate cyclomatic complexity."
+    },
+    "headline": "hotspots: churn x lines for the 2 most-churned php files since 2000-01-01",
+    "hand_verify": "git log --no-merges --relative --since='2000-01-01' --pretty=format: --name-only -- '*.php' \\\n  | awk 'NF {ch[$0]++} END {for (f in ch) print ch[f], f}' \\\n  | sort -rn | head -20",
+    "pairs_with": "Commit counts and current code lines by file.",
+    "caveats": [
+        "File size and change frequency describe different properties. The report does not multiply the measurements or produce a complexity score.",
+        "Churn counts commits that touch a path, not the number of changed lines. The scan does not follow files across renames.",
+        "Current line counts describe the working tree. Commit counts describe the configured history period, including commits made before a file became smaller."
+    ],
+    "notes": [
+        "The probe includes only files within molly-complexity.owned_diff.paths. The shell command lists every PHP file under the measured root.",
+        "Runs git with -c core.quotepath=off so non-ASCII paths arrive unescaped; the one-liner does not pass that flag."
+    ],
+    "warnings": [],
+    "duration_ms": 0
+}

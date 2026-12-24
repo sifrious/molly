@@ -1,0 +1,591 @@
+{
+    "schema_version": 1,
+    "app_name": "Parity App",
+    "environment": "testing",
+    "package_version": "0.0.0-parity",
+    "scenarios": [
+        {
+            "name": "normal-defaults",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-low-thresholds",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-limits",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "lonely.limit": 2,
+                "churn.limit": 3,
+                "churn.since": "2025-02-05"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-no-since",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "churn.since": ""
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-future-since",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "churn.since": "2999-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-excludes-and-sites",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01",
+                "exclude": [
+                    "cache",
+                    "Services"
+                ],
+                "owned_diff.paths": [
+                    "app",
+                    "app/Models",
+                    "routes",
+                    "resources/js",
+                    "missing-dir",
+                    "config/app.php"
+                ],
+                "welds.paths": [
+                    "app",
+                    "routes",
+                    "absent"
+                ],
+                "welds.facades": [
+                    "Invoice"
+                ],
+                "welds.max_sites": 3,
+                "churn.limit": 5
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-extensions",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01",
+                "owned_diff.extensions": [
+                    "php",
+                    "blade.php",
+                    "css",
+                    "js",
+                    "json",
+                    "pHp",
+                    "gitignore",
+                    ""
+                ],
+                "owned_diff.paths": [
+                    "app",
+                    "config",
+                    "resources/js"
+                ]
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "normal-single-probes",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "owned-diff"
+                ],
+                [
+                    "hotspots"
+                ],
+                [
+                    "scan"
+                ],
+                [
+                    "welds"
+                ],
+                [
+                    "lonely-files"
+                ]
+            ]
+        },
+        {
+            "name": "normal-single-hotspots",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "hotspots"
+                ]
+            ]
+        },
+        {
+            "name": "normal-single-lonely",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "lonely-files"
+                ]
+            ]
+        },
+        {
+            "name": "normal-single-welds",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "welds"
+                ]
+            ]
+        },
+        {
+            "name": "normal-single-owned-diff",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "owned-diff"
+                ]
+            ]
+        },
+        {
+            "name": "scan-twice",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ],
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "renamed-scan",
+            "fixture": "renamed",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "binary-scan",
+            "fixture": "binary",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "empty-repo-scan",
+            "fixture": "empty-repo",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "not-a-repo-scan",
+            "fixture": "not-a-repo",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "bare-dir-scan",
+            "fixture": "bare-dir",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "single-commit-scan",
+            "fixture": "single-commit",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "shallow-scan",
+            "fixture": "shallow",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "non-utf8-path-scan",
+            "fixture": "non-utf8-path",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "unicode-scan",
+            "fixture": "unicode",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "empty-repo-single-probes",
+            "fixture": "empty-repo",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "owned-diff"
+                ],
+                [
+                    "welds"
+                ],
+                [
+                    "lonely-files"
+                ],
+                [
+                    "hotspots"
+                ]
+            ]
+        },
+        {
+            "name": "not-a-repo-single-probes",
+            "fixture": "not-a-repo",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "owned-diff"
+                ],
+                [
+                    "welds"
+                ],
+                [
+                    "lonely-files"
+                ],
+                [
+                    "hotspots"
+                ]
+            ]
+        },
+        {
+            "name": "renamed-single-probes",
+            "fixture": "renamed",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "hotspots"
+                ],
+                [
+                    "lonely-files"
+                ]
+            ]
+        },
+        {
+            "name": "binary-single-probes",
+            "fixture": "binary",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01",
+                "owned_diff.paths": [
+                    "app",
+                    "resources/js"
+                ],
+                "owned_diff.extensions": [
+                    "php",
+                    "png"
+                ]
+            },
+            "steps": [
+                [
+                    "owned-diff"
+                ],
+                [
+                    "welds"
+                ],
+                [
+                    "hotspots"
+                ],
+                [
+                    "lonely-files"
+                ]
+            ]
+        },
+        {
+            "name": "monorepo-subdirectory",
+            "fixture": "monorepo",
+            "root": "backend",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01",
+                "owned_diff.paths": [
+                    "app"
+                ]
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "monorepo-root",
+            "fixture": "monorepo",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01",
+                "owned_diff.paths": [
+                    "backend/app",
+                    "tools"
+                ],
+                "welds.paths": [
+                    "backend/app"
+                ]
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "missing-root",
+            "fixture": "bare-dir",
+            "root": "no-such-directory",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ]
+        },
+        {
+            "name": "merge-into-foreign-report",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "hotspots"
+                ]
+            ],
+            "seed_report": "{\"schema_version\": 1, \"generated_at\": \"2020-01-01T00:00:00+00:00\", \"probes\": {\"c10\": {\"key\": \"c10\"}, \"c9\": {\"key\": \"c9\"}, \"7\": {\"key\": \"seven\"}, \"zzz\": \"not an array\", \"c4\": {\"key\": \"old\"}, \"c2\": {\"key\": \"old two\"}}}"
+        },
+        {
+            "name": "merge-into-corrupt-report",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "owned-diff"
+                ]
+            ],
+            "seed_report": "this is not json"
+        },
+        {
+            "name": "merge-into-wrong-schema",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "welds"
+                ]
+            ],
+            "seed_report": "{\"schema_version\": 2, \"probes\": {\"c1\": {\"key\": \"c1\"}}}"
+        },
+        {
+            "name": "scan-replaces-foreign-probes",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ]
+            ],
+            "seed_report": "{\"schema_version\": 1, \"probes\": {\"c10\": {\"key\": \"c10\"}}}"
+        },
+        {
+            "name": "disabled",
+            "fixture": "normal",
+            "root": ".",
+            "config": {
+                "lonely.min_lines": 1,
+                "churn.since": "2000-01-01"
+            },
+            "steps": [
+                [
+                    "scan"
+                ],
+                [
+                    "hotspots"
+                ]
+            ],
+            "enabled": false
+        }
+    ]
+}

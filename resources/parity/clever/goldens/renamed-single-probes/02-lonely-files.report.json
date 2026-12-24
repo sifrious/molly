@@ -1,0 +1,99 @@
+{
+    "schema_version": 1,
+    "generated_at": "1970-01-01T00:00:00+00:00",
+    "app_name": "Parity App",
+    "environment": "testing",
+    "git": {
+        "available": true,
+        "branch": "main",
+        "sha": "e1d09de",
+        "dirty": false
+    },
+    "package_version": "0.0.0-parity",
+    "probes": {
+        "c3": {
+            "key": "c3",
+            "name": "The lonely files",
+            "prints": "Lists PHP files with exactly one recorded author, ordered by the number of commits that changed each file. The configured minimum line count and list limit apply.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "top": [
+                    {
+                        "path": "app/Moved/NewName.php",
+                        "commits": 2,
+                        "author": "Grace",
+                        "code_lines": 65
+                    },
+                    {
+                        "path": "app/Stays2.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 65
+                    }
+                ],
+                "files_with_history": 4,
+                "lonely_total": 4,
+                "filtered_missing": 2,
+                "filtered_tiny": 0,
+                "min_lines": 1,
+                "limit": 10
+            },
+            "headline": "lonely files: 4 of 4 churned php files have exactly one author",
+            "hand_verify": "git log --no-merges --relative --pretty=format:'@%an' --name-only -- '*.php' \\\n  | awk '/^@/ {au=substr($0,2); next}\n         NF {ch[$0]++; if (!seen[$0\",\"au]++) auth[$0]++}\n         END {for (f in ch) if (auth[f]==1) print ch[f], f}' \\\n  | sort -rn | head",
+            "pairs_with": "Commit counts and current code lines for files with one recorded author.",
+            "caveats": [
+                "One author can mean a new file or a small change history. The minimum line count excludes small files but does not establish a maintenance problem.",
+                "Git history must be available in the measured workspace. Merge commits are excluded."
+            ],
+            "notes": [
+                "The shell command lists up to ten files without checking current size. The probe applies the configured list limit and excludes missing, unreadable, binary, and undersized files.",
+                "Author names use the exact %an value from Git. Different spellings count as different authors in both the probe and shell command.",
+                "Runs git with -c core.quotepath=off so non-ASCII paths arrive unescaped; the one-liner does not pass that flag."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        },
+        "c4": {
+            "key": "c4",
+            "name": "The hotspots",
+            "prints": "Lists commit counts alongside current code lines for frequently changed PHP files in the configured application paths. The report keeps both measurements separate.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "since": "2000-01-01",
+                "commits_scanned": 4,
+                "files_touched": 4,
+                "points": [
+                    {
+                        "path": "app/Moved/NewName.php",
+                        "churn": 2,
+                        "code_lines": 65
+                    },
+                    {
+                        "path": "app/Stays2.php",
+                        "churn": 1,
+                        "code_lines": 65
+                    }
+                ],
+                "files_missing_on_disk": 2,
+                "limit": 20,
+                "loc_axis_defense": "Code lines measure current file size. The probe does not calculate cyclomatic complexity."
+            },
+            "headline": "hotspots: churn x lines for the 2 most-churned php files since 2000-01-01",
+            "hand_verify": "git log --no-merges --relative --since='2000-01-01' --pretty=format: --name-only -- '*.php' \\\n  | awk 'NF {ch[$0]++} END {for (f in ch) print ch[f], f}' \\\n  | sort -rn | head -20",
+            "pairs_with": "Commit counts and current code lines by file.",
+            "caveats": [
+                "File size and change frequency describe different properties. The report does not multiply the measurements or produce a complexity score.",
+                "Churn counts commits that touch a path, not the number of changed lines. The scan does not follow files across renames.",
+                "Current line counts describe the working tree. Commit counts describe the configured history period, including commits made before a file became smaller."
+            ],
+            "notes": [
+                "The probe includes only files within molly-complexity.owned_diff.paths. The shell command lists every PHP file under the measured root.",
+                "Runs git with -c core.quotepath=off so non-ASCII paths arrive unescaped; the one-liner does not pass that flag."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        }
+    }
+}
