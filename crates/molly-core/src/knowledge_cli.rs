@@ -1,7 +1,8 @@
 //! Read-only `molly-core knowledge pack` and `molly-core ask` commands (MME-9853, Slice E).
 //!
 //! Both commands load a JSON request, open the knowledge store through a private temporary
-//! copy (so the store file, its WAL/SHM sidecars and the workspace are never written), and
+//! copy (so the store file, its WAL/SHM sidecars and the workspace are never written; the copy is one
+//! consistent SQLite snapshot, never separately copied main and WAL files), and
 //! call the one shared compiler, `molly_knowledge::compiler::compile_evidence`. `ask` then
 //! runs the shared citation checker (`molly.citation_check.v1`) with strict item content
 //! digest verification, or evaluates abstention when no candidate answer is supplied.
@@ -358,7 +359,7 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Copies the store and any WAL/SHM sidecars into a fresh temporary directory.
+/// Writes a transactionally consistent snapshot of the store into a fresh temporary directory.
 /// The original files are only read.
 fn copy_store_read_only(store: &Path) -> Result<StoreCopy, CliError> {
     let shown = quote(&store.display().to_string());
@@ -413,17 +414,14 @@ fn copy_store_read_only(store: &Path) -> Result<StoreCopy, CliError> {
         db: dir.join("knowledge.sqlite"),
         dir,
     };
-    std::fs::copy(store, &copy.db).map_err(|error| {
-        CliError::Input(format!("Cannot read knowledge store {shown}: {error}"))
+    // One consistent SQLite snapshot (including committed WAL content). The source is opened
+    // read-only, so the store file and its sidecars are never written.
+    KnowledgeStore::snapshot_file_consistent(store, &copy.db).map_err(|error| {
+        CliError::Input(format!(
+            "Cannot read knowledge store {shown}: {}",
+            error.message
+        ))
     })?;
-    for suffix in ["-wal", "-shm"] {
-        let source = sidecar(store, suffix);
-        if source.is_file() {
-            std::fs::copy(&source, sidecar(&copy.db, suffix)).map_err(|error| {
-                CliError::Input(format!("Cannot read knowledge store sidecar: {error}"))
-            })?;
-        }
-    }
     Ok(copy)
 }
 
