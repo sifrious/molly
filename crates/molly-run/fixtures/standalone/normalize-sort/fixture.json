@@ -1,0 +1,20 @@
+{
+  "name": "normalize-sort",
+  "version": "1.0.0",
+  "summary": "Normalize and sort a local data file. The protected test checks the SHA-256 digest of the output, an unchanged input file, and an idempotent second application.",
+  "task": "task.json",
+  "workflow": "workflow.yaml",
+  "reply": "reply.rs",
+  "expected": {
+    "verdict": "PASS",
+    "red_failing_tests": [
+      "normalize_trims_collapses_lowercases_dedupes_and_sorts",
+      "the_output_has_the_expected_digest_and_the_input_is_unchanged"
+    ],
+    "green_confirmed_tests": [
+      "a_second_application_changes_nothing",
+      "normalize_trims_collapses_lowercases_dedupes_and_sorts",
+      "the_output_has_the_expected_digest_and_the_input_is_unchanged"
+    ]
+  }
+}

@@ -168,7 +168,7 @@ fn warms_up(plan: &Plan, entries: &[Value]) -> bool {
 }
 
 /// Why no patch can pass, whatever the model writes. Empty when the model can be asked.
-fn hopeless(plan: &Plan) -> Vec<String> {
+pub(crate) fn hopeless(plan: &Plan) -> Vec<String> {
     let mut blockers = plan.missing_tests.clone();
     if let Some(frozen) = &plan.evidence_pack {
         for blocker in &frozen.pack.blockers {

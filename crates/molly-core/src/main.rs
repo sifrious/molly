@@ -17,6 +17,9 @@ const USAGE: &str = "Usage:
   molly-core capabilities --json                   List the capabilities this binary serves.
   molly-core clever line-count --profile <profile> <path|->
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
+  molly-core verify --red --repo <dir> --base <sha> --task <task.json> --out <dir>
+                                                   RED: the task's commands on the unpatched base. Exit 0 for a
+                                                   meaningful RED, 1 when refused, 3 when nothing ran.
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
@@ -72,6 +75,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             Ok((result.to_string(), status.exit_code()))
         }
         ["clever", "line-count", rest @ ..] => line_count(rest).map(|output| (output, 0)),
+        ["verify", "--red", rest @ ..] => verify_red(rest),
         ["verify", rest @ ..] => verify(rest),
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
@@ -204,6 +208,43 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     .map_err(|error| Failure::Read(error.to_string()))?;
 
     Ok((document.to_string(), verdict.outcome.exit_code()))
+}
+
+/// `molly-core verify --red`: the independent verifier runs the commands of the task on the
+/// unpatched base (MME-9517). The verdict is written to `red-verdict.json` in `--out` and printed.
+/// Exit 0 when the protected tests fail meaningfully, 1 when the RED is refused (the base passes,
+/// does not build, or only unprotected tests fail), and 3 when nothing could run.
+fn verify_red(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--repo", "--base", "--task", "--out"])?;
+    let task_path = required(&pairs, "--task")?;
+    let task: molly_verify::Task = serde_json::from_slice(
+        &std::fs::read(task_path)
+            .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?,
+    )
+    .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?;
+    let out = std::path::PathBuf::from(required(&pairs, "--out")?);
+    let scratch = molly_verify::scratch_dir("red");
+
+    std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
+
+    let request = molly_verify::BaseRequest {
+        repo: std::path::Path::new(required(&pairs, "--repo")?),
+        frozen_base: required(&pairs, "--base")?,
+        task: &task,
+        scratch: &scratch,
+    };
+    let red = molly_verify::verify_red(&request);
+    let document = red.to_json(&request);
+    let _ = std::fs::remove_dir_all(&scratch);
+
+    std::fs::create_dir_all(&out).map_err(|error| Failure::Read(error.to_string()))?;
+    std::fs::write(
+        out.join("red-verdict.json"),
+        serde_json::to_vec_pretty(&document).unwrap_or_default(),
+    )
+    .map_err(|error| Failure::Read(error.to_string()))?;
+
+    Ok((document.to_string(), red.reason.exit_code()))
 }
 
 /// The opt-in Linear tracker (MME-9531). Off unless `--tracker linear` is given. The token

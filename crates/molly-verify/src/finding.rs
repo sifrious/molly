@@ -256,7 +256,7 @@ pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
 }
 
 /// Test names from cargo's `test <name> ... FAILED` lines.
-fn failing_tests(stdout: &str) -> Vec<String> {
+pub(crate) fn failing_tests(stdout: &str) -> Vec<String> {
     stdout
         .lines()
         .filter_map(|line| {

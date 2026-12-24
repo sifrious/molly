@@ -134,6 +134,7 @@ molly-core call                                  Read one molly-core/1 request o
 molly-core capabilities --json                   List the capabilities this binary serves.
 molly-core clever line-count --profile <profile> <path|->
 molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
+molly-core verify --red --repo <dir> --base <sha> --task <task.json> --out <dir>
 molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
 molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
 molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
@@ -141,6 +142,8 @@ molly-core --version
 ```
 
 `molly-core run` asks only a local Ollama on a loopback `http://` URL, and the same `--run-id` resumes a killed run or replays a finished one. `molly-core show` prints one persisted run's stages, and `molly-core serve` is a read-only local dashboard of persisted runs that listens on loopback only. [Molly first](docs/operating/molly-first.md) describes what the loop takes today, and [the Rust notes](docs/rust/README.md) index [the run journal](docs/rust/command-journal.md), [the dashboard](docs/rust/dashboard.md), and [how the verifier contains the commands of a task](docs/rust/verifier-isolation.md).
+
+`molly-core verify --red` runs the task's commands on the unpatched base and exits 0 only when a protected test fails there. A workflow with a `verification.red` stage makes `molly-core run` an [atomic task](docs/rust/atomic-tasks.md): RED and an approved, locked test contract come before the first model request, and the protected files keep the locked digests through the apply and the GREEN verdict. The three standalone Rust fixtures in `crates/molly-run/fixtures/standalone` and `cargo test --offline -p molly-core --test standalone_coverage` show it end to end.
 
 ## Documentation
 

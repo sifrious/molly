@@ -1,0 +1,20 @@
+{
+  "id": "standalone-normalize-sort-v1",
+  "title": "Normalize and sort the names file",
+  "description": "tidy::normalize copies the text as it is. Make it trim every name, collapse inner white space to one space, lowercase it, drop blank lines and repeated names, and sort the rest, one name per line with a newline after the last. tidy_file must leave its input file unchanged, and tidying its own output again must change nothing. Change only src/lib.rs.",
+  "repo": "repo",
+  "symbols": ["normalize", "tidy_file"],
+  "acceptance": ["cargo test --offline passes", "the protected tests, the data file and the Cargo files are unchanged"],
+  "authorized_files": ["src/lib.rs"],
+  "protected": ["tests/**", "data/**", "Cargo.toml", "Cargo.lock"],
+  "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 300}],
+  "test_contract": {
+    "approved_by": "fixture standalone/normalize-sort 1.0.0",
+    "protected_sha256": {
+      "Cargo.lock": "50d0f6d5856fd1e5528096e684d2091bdda06f910399ff2ada16c1d7ee3efdef",
+      "Cargo.toml": "988c98c29b9bff8295a8c22a33aae454d262fe0a44f5437f09df711db301c77d",
+      "data/names.txt": "3bff482c9e5a3fadebca5f22c6642dc603d5d3ed35f260a3c7b5751a3ce7a492",
+      "tests/tidy.rs": "6f2514d0f5dde2a69440db2f05b6026089c40459f1acee5ec611d224730bed0e"
+    }
+  }
+}
