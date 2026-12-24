@@ -10,13 +10,16 @@ use Sifrious\Molly\Knowledge\LaravelVersion;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\Directory;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->project = realpath(sys_get_temp_dir()).'/molly-escape-project-'.Str::uuid();
+    writeLaravelApplicationFiles($this->project);
     $this->outside = realpath(sys_get_temp_dir()).'/molly-escape-outside-'.Str::uuid();
     File::ensureDirectoryExists($this->project);
     File::ensureDirectoryExists($this->outside);
     File::put($this->project.'/artisan', "#!/usr/bin/env php\n<?php\n");
-    File::put($this->project.'/composer.json', '{"name":"example/app"}');
+    File::put($this->project.'/composer.json', '{"name":"example/app","require":{"laravel/framework":"^13.0"}}');
     File::put($this->project.'/composer.lock', json_encode(['packages' => [['name' => 'laravel/framework', 'version' => 'v13.0.0']], 'packages-dev' => []]));
     commitGitWorkspace($this->project);
 

@@ -24,7 +24,7 @@ class Task extends Model
     protected $attributes = ['status' => 'pending'];
 
     /** The error for a task that is not saved. */
-    public const NOT_FOUND = 'TASK_NOT_FOUND: No saved task has that name or ID.';
+    public const NOT_FOUND = 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.';
 
     public static function findByReference(string $reference): ?self
     {
@@ -84,7 +84,7 @@ class Task extends Model
             $query->whereKeyNot($exceptId);
         }
         if ($query->exists()) {
-            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name.');
+            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name. Choose another name.');
         }
 
         return $nickname;

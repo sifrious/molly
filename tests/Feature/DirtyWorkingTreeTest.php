@@ -12,8 +12,11 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Models\Task;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-dirty-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', "<?php return null;\n");
     File::put($this->workspace.'/app/Second.php', "<?php return 2;\n");

@@ -13,6 +13,8 @@ use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * Before Ollama loads a model, LocalOllama compares the model's size plus
  * molly.memory.headroom_gb with the available memory HardwareProbe measures for
@@ -86,6 +88,7 @@ function chatRequested(): bool
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-memory-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');
     commitGitWorkspace($this->workspace);

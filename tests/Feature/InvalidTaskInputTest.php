@@ -5,6 +5,8 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /** @return array{exit: int, error: string} */
 function invalidTask(string $command, array $arguments): array
 {
@@ -41,7 +43,7 @@ it('gives every missing input a code and an example', function (string $command,
 
 it('reports a missing test before refusing an unsafe host', function (): void {
     config(['molly.sandbox.allow_unsafe' => false]);
-    File::put($this->workspace.'/composer.json', '{}');
+    writeLaravelApplicationFiles($this->workspace);
 
     $result = invalidTask('molly:run', ['prompt' => 'Return Hello', '--workspace' => $this->workspace, '--file' => ['app/Greeting.php'], '--test' => 'tests/Feature/MissingTest.php']);
 
@@ -59,7 +61,7 @@ it('names an empty directory that is not a Laravel application without touching 
 });
 
 it('names the missing test in a Laravel application', function (): void {
-    File::put($this->workspace.'/composer.json', '{}');
+    writeLaravelApplicationFiles($this->workspace);
 
     $result = invalidTask('molly:create', ['prompt' => 'Return Hello', '--workspace' => $this->workspace, '--file' => ['app/Greeting.php'], '--test' => 'tests/Feature/GreetingTest.php']);
 

@@ -17,6 +17,8 @@ use Sifrious\Molly\Settings\MollyHome;
 use Sifrious\Molly\Settings\MollySettings;
 use Sifrious\Molly\Settings\SettingsStore;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * ReadTaskAttempts is the one place that reads what AttemptRefusal::of() needs. It reads the
  * settings file only when the answer depends on it.
@@ -24,6 +26,7 @@ use Sifrious\Molly\Settings\SettingsStore;
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-read-attempts-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

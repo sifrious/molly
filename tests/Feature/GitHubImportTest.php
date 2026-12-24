@@ -10,8 +10,11 @@ use Sifrious\Molly\Console\MollyImportCommand;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-import-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');
     writeProtectedTest($this->workspace, 'tests/HealthTest.php');

@@ -30,10 +30,11 @@ class CreateTaskFromStory
     /** @param  list<string>  $paths */
     public function handle(string $story, string $workspace, array $paths, string $testPath, ?string $nickname = null): Task
     {
+        $files = new Workspace($workspace);
+        $files->assertLaravelApplication();
         if (trim($story) === '' || strlen($story) > 4000 || ! mb_check_encoding($story, 'UTF-8')) {
             throw new RuntimeException('STORY_INVALID: Describe the story in 1 to 4000 UTF-8 bytes.');
         }
-        $files = new Workspace($workspace);
         $files->taskPaths($paths, $testPath, true);
         if ($nickname !== null && trim($nickname) !== '') {
             Task::validateNickname($nickname);

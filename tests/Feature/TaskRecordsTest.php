@@ -20,8 +20,11 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-records-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -114,7 +117,7 @@ it('loads attempts oldest first and preserves standalone runs', function () {
         ->and($found->runs->modelKeys())->toBe([$earlier->id, $later->id])
         ->and($earlier->task->id)->toBe($task->id)
         ->and($standalone->fresh()->task)->toBeNull()
-        ->and(fn () => app(ShowTask::class)->handle((string) Str::uuid()))->toThrow(RuntimeException::class, 'TASK_NOT_FOUND: No saved task has that name or ID.');
+        ->and(fn () => app(ShowTask::class)->handle((string) Str::uuid()))->toThrow(RuntimeException::class, 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.');
 });
 
 it('lists recent tasks within the requested limit', function () {

@@ -24,10 +24,13 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 require_once __DIR__.'/../Support/LifecycleRecords.php';
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-lifecycle-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

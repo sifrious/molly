@@ -205,6 +205,7 @@ it('fails molly:project-init with PROJECT_INDEX_UNWRITABLE naming projects.json 
 
 it('fails molly:create with DATABASE_UNWRITABLE naming the database when it is read-only', function (): void {
     $workspace = $this->directory.'/app';
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     writeProtectedTest($workspace, 'tests/Feature/GreetingTest.php');
     commitGitWorkspace($workspace);

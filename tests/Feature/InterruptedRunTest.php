@@ -13,6 +13,8 @@ use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Workspace;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * A molly:run whose process is killed cannot say how it ended. The next start in its workspace ends it, and so does
  * the first person who looks at it. The tests with a fixture kill the real command with SIGKILL.
@@ -217,6 +219,7 @@ it('shows how a killed run ended in every way to look at it', function (Closure 
     config()->set('app.key', 'base64:'.base64_encode(str_repeat('a', 32)));
     config()->set('molly.ui.enabled', true);
     $this->root = realpath(sys_get_temp_dir()).'/molly-killed-'.Str::uuid();
+    writeLaravelApplicationFiles($this->root);
     File::ensureDirectoryExists($this->root);
     $workspace = new Workspace($this->root);
     $run = Run::create(['prompt' => 'Return Hello.', 'workspace' => $this->root, 'checkout_id' => app(ProjectRegistry::class)->checkoutIdentity($this->root)['checkout_id'], 'status' => 'running', 'report' => ['phase' => 'Writing the selected files']]);

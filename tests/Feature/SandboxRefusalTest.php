@@ -9,8 +9,11 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Models\Run;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-refusal-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

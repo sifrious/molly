@@ -11,11 +11,14 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
         $this->markTestSkipped('The superuser can write read-only files, so permission denial cannot be observed.');
     }
     $this->workspace = sys_get_temp_dir().'/molly-permission-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     $this->workspace = realpath($this->workspace);
 });
@@ -54,7 +57,7 @@ it('names a read-only selected file and the reason before writing anything', fun
 
     expect($workspace->read(array_keys($before)))->toBe($before)
         ->and(fileperms($this->workspace.'/app/Locked.php') & 0777)->toBe(0444)
-        ->and(permissionTestEntries($this->workspace))->toBe(['app', 'app/Existing.php', 'app/Locked.php']);
+        ->and(permissionTestEntries($this->workspace))->toBe(['app', 'app/Existing.php', 'app/Locked.php', 'artisan', 'composer.json']);
 });
 
 it('names a read-only directory that would hold a selected file', function (string $path, string $directory): void {
@@ -67,7 +70,7 @@ it('names a read-only directory that would hold a selected file', function (stri
         ->toThrow(RuntimeException::class, 'WORKSPACE_WRITE_FAILED: Molly cannot write '.$path.' because it cannot write the directory '.$directory.' (Permission denied). No files were changed. Make '.$directory.' writable by this user');
 
     chmod($this->workspace.'/'.$directory, 0755);
-    expect(permissionTestEntries($this->workspace))->toBe(['app', 'app/Models']);
+    expect(permissionTestEntries($this->workspace))->toBe(['app', 'app/Models', 'artisan', 'composer.json']);
 })->with([
     'new file' => ['app/Models/User.php', 'app/Models'],
     'new directory' => ['app/Models/Concerns/HasName.php', 'app/Models'],

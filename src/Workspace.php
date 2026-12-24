@@ -5,6 +5,7 @@ namespace Sifrious\Molly;
 use Closure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use JsonException;
 use RuntimeException;
 use Sifrious\Molly\Workspace\Directory;
 use Throwable;
@@ -249,6 +250,41 @@ class Workspace
         $contents = $this->readProtectedTest($testPath)[$testPath];
 
         return $contents === null ? null : hash('sha256', $contents);
+    }
+
+    /**
+     * A Laravel application has an artisan file and a composer.json that is valid JSON and requires
+     * laravel/framework in require or require-dev. InitializeMollyInExistingProject uses the same rule.
+     */
+    public function assertLaravelApplication(): void
+    {
+        $reason = $this->notLaravelApplicationReason();
+        if ($reason !== null) {
+            throw new RuntimeException('WORKSPACE_INVALID: '.$this->path.' is not a Laravel application: '.$reason.'. Pass --workspace with your Laravel project root.');
+        }
+    }
+
+    private function notLaravelApplicationReason(): ?string
+    {
+        if (! is_file($this->path.'/artisan')) {
+            return 'it has no artisan file';
+        }
+        if (! is_file($this->path.'/composer.json')) {
+            return 'it has no composer.json';
+        }
+
+        try {
+            $composer = json_decode((string) @file_get_contents($this->path.'/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return 'composer.json is not valid JSON';
+        }
+        if (! is_array($composer)) {
+            return 'composer.json is not a JSON object';
+        }
+
+        $requires = array_merge(is_array($composer['require'] ?? null) ? $composer['require'] : [], is_array($composer['require-dev'] ?? null) ? $composer['require-dev'] : []);
+
+        return isset($requires['laravel/framework']) ? null : 'composer.json does not require laravel/framework';
     }
 
     /**

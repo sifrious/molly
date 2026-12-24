@@ -11,6 +11,8 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\MollySettings;
 use Sifrious\Molly\Settings\SettingsStore;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * The attempt limit comes from the task's overrides, then the application, then the machine's settings file.
  * Everything that reads it outside a run must give the same answer.
@@ -18,6 +20,7 @@ use Sifrious\Molly\Settings\SettingsStore;
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-attempts-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

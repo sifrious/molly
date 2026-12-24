@@ -159,6 +159,7 @@ Artisan::command('fixture:setup', function () use ($root, $settings, $kernel): v
         app(LocalOrbProvider::class)->register($name, 'ollama', $model, $root, dirname($root).'/orbs');
     }
     foreach ($settings['tasks'] as $name => $workspace) {
+        file_put_contents($workspace.'/composer.json', json_encode(['name' => 'example/app', 'require' => ['laravel/framework' => '^13.0']], JSON_THROW_ON_ERROR));
         app(CreateTask::class)->handle('Return true from the flag.', $workspace, ['app/Flag.php'], 'tests/QueuedFlagTest.php', nickname: $name);
     }
     $this->line('ready');
