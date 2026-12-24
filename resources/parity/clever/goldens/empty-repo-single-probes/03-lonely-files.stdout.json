@@ -1,0 +1,18 @@
+{
+    "key": "c3",
+    "name": "The lonely files",
+    "prints": "Lists PHP files with exactly one recorded author, ordered by the number of commits that changed each file. The configured minimum line count and list limit apply.",
+    "status": "skipped",
+    "skip_reason": "no commit history",
+    "metrics": null,
+    "headline": null,
+    "hand_verify": "git log --no-merges --relative --pretty=format:'@%an' --name-only -- '*.php' \\\n  | awk '/^@/ {au=substr($0,2); next}\n         NF {ch[$0]++; if (!seen[$0\",\"au]++) auth[$0]++}\n         END {for (f in ch) if (auth[f]==1) print ch[f], f}' \\\n  | sort -rn | head",
+    "pairs_with": "Commit counts and current code lines for files with one recorded author.",
+    "caveats": [
+        "One author can mean a new file or a small change history. The minimum line count excludes small files but does not establish a maintenance problem.",
+        "Git history must be available in the measured workspace. Merge commits are excluded."
+    ],
+    "notes": [],
+    "warnings": [],
+    "duration_ms": 0
+}

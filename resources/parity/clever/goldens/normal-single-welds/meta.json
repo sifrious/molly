@@ -1,0 +1,126 @@
+{
+    "scenario": "normal-single-welds",
+    "steps": [
+        {
+            "command": "welds",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-welds.stdout.json",
+            "report": "01-welds.report.json",
+            "metric_rows": {
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "5",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "11",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "6",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "5",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "12",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 39 · Match new Commented(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 42 · Match new Invoice(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 46 · Match new App\\Models\\Qualified(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 49 · Match new Thing(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 50 · Match new InString(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 39 · Match Foo::commented( · Class Foo · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Cache::get( · Class Cache · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Client::get( · Class Client · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Mail::to( · Class Mail · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Logger::info( · Class Logger · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match Special::go( · Class Special · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 47 · Match DB::table( · Class DB · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 48 · Match Invoice::query( · Class Invoice · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 48 · Match Invoice::where( · Class Invoice · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Line 49 · Match XFoo::bar( · Class XFoo · Kind candidate",
+                        "indent": true
+                    },
+                    {
+                        "label": "… 1 more in the report",
+                        "value": "",
+                        "indent": true
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ]
+            }
+        }
+    ]
+}

@@ -1,0 +1,88 @@
+{
+    "schema_version": 1,
+    "generated_at": "1970-01-01T00:00:00+00:00",
+    "app_name": "Parity App",
+    "environment": "testing",
+    "git": {
+        "available": false,
+        "branch": null,
+        "sha": null,
+        "dirty": null
+    },
+    "package_version": "0.0.0-parity",
+    "probes": {
+        "c1": {
+            "key": "c1",
+            "name": "The owned diff",
+            "prints": "Counts code, comment, and blank lines in the configured application paths. The report includes file totals and breakdowns by path and extension.",
+            "status": "skipped",
+            "skip_reason": "None of the configured paths exist.",
+            "metrics": null,
+            "headline": null,
+            "hand_verify": "cloc --json app bootstrap config database routes resources/js \\\n  | php -r '$s=json_decode(stream_get_contents(STDIN))->SUM;\n      printf(\"owned diff: %d lines across %d files\\n\",$s->code,$s->nFiles);'",
+            "pairs_with": "Code lines and file counts by path and extension.",
+            "caveats": [
+                "Compare the count with a fresh Laravel application using the same directory list to estimate lines added beyond the application skeleton.",
+                "Set molly-complexity.owned_diff.paths to the directories that contain application code. Line counts do not establish design quality."
+            ],
+            "notes": [],
+            "warnings": [],
+            "duration_ms": 0
+        },
+        "c2": {
+            "key": "c2",
+            "name": "The welded call sites",
+            "prints": "Counts calls to constructors with literal class names and static method calls matched by the printed grep patterns. The report separates recognized facade calls from other static calls.",
+            "status": "skipped",
+            "skip_reason": "None of the configured paths exist.",
+            "metrics": null,
+            "headline": null,
+            "hand_verify": "grep -rE --include='*.php' -o 'new [A-Z][A-Za-z0-9_\\\\]*\\(' app \\\n  | wc -l | xargs printf 'welded new: %s\\n'\ngrep -rE --include='*.php' -o '\\b[A-Z][A-Za-z0-9_]*::[a-zA-Z_]+\\(' app \\\n  | grep -vE '(self|static|parent)::' | wc -l | xargs printf 'bare static calls: %s\\n'",
+            "pairs_with": "Constructor calls, static calls, and recognized facade calls.",
+            "caveats": [
+                "The constructor pattern excludes new static, variable class names, and fully qualified names with a leading backslash. Review the reported calls before deciding whether dependency injection would help.",
+                "Laravel facades resolve services from the container. Facade calls remain in the static-call total and have a separate count. Eloquent static calls remain candidates unless recognized as facades."
+            ],
+            "notes": [],
+            "warnings": [],
+            "duration_ms": 0
+        },
+        "c3": {
+            "key": "c3",
+            "name": "The lonely files",
+            "prints": "Lists PHP files with exactly one recorded author, ordered by the number of commits that changed each file. The configured minimum line count and list limit apply.",
+            "status": "skipped",
+            "skip_reason": "not a git repository (git rev-parse failed)",
+            "metrics": null,
+            "headline": null,
+            "hand_verify": "git log --no-merges --relative --pretty=format:'@%an' --name-only -- '*.php' \\\n  | awk '/^@/ {au=substr($0,2); next}\n         NF {ch[$0]++; if (!seen[$0\",\"au]++) auth[$0]++}\n         END {for (f in ch) if (auth[f]==1) print ch[f], f}' \\\n  | sort -rn | head",
+            "pairs_with": "Commit counts and current code lines for files with one recorded author.",
+            "caveats": [
+                "One author can mean a new file or a small change history. The minimum line count excludes small files but does not establish a maintenance problem.",
+                "Git history must be available in the measured workspace. Merge commits are excluded."
+            ],
+            "notes": [],
+            "warnings": [],
+            "duration_ms": 0
+        },
+        "c4": {
+            "key": "c4",
+            "name": "The hotspots",
+            "prints": "Lists commit counts alongside current code lines for frequently changed PHP files in the configured application paths. The report keeps both measurements separate.",
+            "status": "skipped",
+            "skip_reason": "not a git repository (git rev-parse failed)",
+            "metrics": null,
+            "headline": null,
+            "hand_verify": "git log --no-merges --relative --since='2000-01-01' --pretty=format: --name-only -- '*.php' \\\n  | awk 'NF {ch[$0]++} END {for (f in ch) print ch[f], f}' \\\n  | sort -rn | head -20",
+            "pairs_with": "Commit counts and current code lines by file.",
+            "caveats": [
+                "File size and change frequency describe different properties. The report does not multiply the measurements or produce a complexity score.",
+                "Churn counts commits that touch a path, not the number of changed lines. The scan does not follow files across renames.",
+                "Current line counts describe the working tree. Commit counts describe the configured history period, including commits made before a file became smaller."
+            ],
+            "notes": [],
+            "warnings": [],
+            "duration_ms": 0
+        }
+    }
+}

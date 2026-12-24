@@ -4,6 +4,7 @@
 //! `MOLLY_RUST_CORE` names this binary, and runs its own PHP code when it does not or
 //! when a call fails. Output for each capability matches the PHP implementation.
 
+mod clever_cli;
 mod contract;
 mod dashboard;
 mod knowledge_cli;
@@ -16,6 +17,13 @@ const USAGE: &str = "Usage:
   molly-core call                                  Read one molly-core/1 request on stdin, print one result.
   molly-core capabilities --json                   List the capabilities this binary serves.
   molly-core clever line-count --profile <profile> <path|->
+  molly-core clever scan|owned-diff|welds|lonely-files|hotspots --enable [--json] [--root <dir>] [--report <file>]
+                 [--app-name <name>] [--environment <name>] [--package-version <version>]
+                 [--owned-path <p>]... [--owned-extension <e>]... [--weld-path <p>]... [--facade <name>]...
+                 [--exclude <dir>]... [--max-sites <n>] [--lonely-min-lines <n>] [--lonely-limit <n>]
+                 [--churn-since <date, empty for all history>] [--churn-limit <n>]
+                                                   Run Clever's probes and write the report PHP's clever:* commands write.
+                                                   Exit 0 ok or skipped, 1 a probe error or Clever not enabled.
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
@@ -87,6 +95,15 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             Ok((result.to_string(), status.exit_code()))
         }
         ["clever", "line-count", rest @ ..] => line_count(rest).map(|output| (output, 0)),
+        ["clever", "scan", rest @ ..] => clever(clever_cli::scan(rest)),
+        ["clever", word, rest @ ..]
+            if molly_complexity::ProbeKind::from_command(word).is_some() =>
+        {
+            match molly_complexity::ProbeKind::from_command(word) {
+                Some(kind) => clever(clever_cli::probe(kind, rest)),
+                None => Err(Failure::Usage("Unknown command.".to_owned())),
+            }
+        }
         ["verify", rest @ ..] => verify(rest),
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
@@ -96,6 +113,14 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
+}
+
+/// Maps a Clever command's errors onto the usual exit codes.
+fn clever(result: Result<(String, u8), clever_cli::CliError>) -> Result<(String, u8), Failure> {
+    result.map_err(|error| match error {
+        clever_cli::CliError::Usage(message) => Failure::Usage(message),
+        clever_cli::CliError::Failed(message) => Failure::Read(message),
+    })
 }
 
 /// Runs a read-only knowledge command, mapping its errors onto the usual exit codes.

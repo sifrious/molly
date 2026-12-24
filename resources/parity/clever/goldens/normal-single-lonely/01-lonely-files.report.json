@@ -1,0 +1,106 @@
+{
+    "schema_version": 1,
+    "generated_at": "1970-01-01T00:00:00+00:00",
+    "app_name": "Parity App",
+    "environment": "testing",
+    "git": {
+        "available": true,
+        "branch": "main",
+        "sha": "6bd5066",
+        "dirty": true
+    },
+    "package_version": "0.0.0-parity",
+    "probes": {
+        "c3": {
+            "key": "c3",
+            "name": "The lonely files",
+            "prints": "Lists PHP files with exactly one recorded author, ordered by the number of commits that changed each file. The configured minimum line count and list limit apply.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "top": [
+                    {
+                        "path": "app/Models/Invoice.php",
+                        "commits": 3,
+                        "author": "Ada",
+                        "code_lines": 53
+                    },
+                    {
+                        "path": "app/Http/Controllers/InvoiceController.php",
+                        "commits": 2,
+                        "author": "Ada",
+                        "code_lines": 38
+                    },
+                    {
+                        "path": "app/Feature.php",
+                        "commits": 1,
+                        "author": "Linus",
+                        "code_lines": 41
+                    },
+                    {
+                        "path": "app/Services/Billing.php",
+                        "commits": 1,
+                        "author": "Grace",
+                        "code_lines": 41
+                    },
+                    {
+                        "path": "app/link.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 29
+                    },
+                    {
+                        "path": "app/.hidden/Secret.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "app/cache/Cached.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "storage/Ignored.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "vendor/Ignored.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "app/Support/Tiny.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 9
+                    }
+                ],
+                "files_with_history": 18,
+                "lonely_total": 17,
+                "filtered_missing": 1,
+                "filtered_tiny": 0,
+                "min_lines": 1,
+                "limit": 10
+            },
+            "headline": "lonely files: 17 of 18 churned php files have exactly one author",
+            "hand_verify": "git log --no-merges --relative --pretty=format:'@%an' --name-only -- '*.php' \\\n  | awk '/^@/ {au=substr($0,2); next}\n         NF {ch[$0]++; if (!seen[$0\",\"au]++) auth[$0]++}\n         END {for (f in ch) if (auth[f]==1) print ch[f], f}' \\\n  | sort -rn | head",
+            "pairs_with": "Commit counts and current code lines for files with one recorded author.",
+            "caveats": [
+                "One author can mean a new file or a small change history. The minimum line count excludes small files but does not establish a maintenance problem.",
+                "Git history must be available in the measured workspace. Merge commits are excluded."
+            ],
+            "notes": [
+                "The shell command lists up to ten files without checking current size. The probe applies the configured list limit and excludes missing, unreadable, binary, and undersized files.",
+                "Author names use the exact %an value from Git. Different spellings count as different authors in both the probe and shell command.",
+                "Runs git with -c core.quotepath=off so non-ASCII paths arrive unescaped; the one-liner does not pass that flag."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        }
+    }
+}

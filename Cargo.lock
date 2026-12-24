@@ -535,6 +535,8 @@ dependencies = [
 name = "molly-complexity"
 version = "0.1.0"
 dependencies = [
+ "molly-phpjson",
+ "regex",
  "serde_json",
  "sha2",
 ]
@@ -548,6 +550,7 @@ dependencies = [
  "molly-complexity",
  "molly-knowledge",
  "molly-mcp",
+ "molly-phpjson",
  "molly-redaction",
  "molly-run",
  "molly-verify",
