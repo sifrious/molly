@@ -22,6 +22,7 @@ pub mod durable;
 pub mod entry;
 pub mod events;
 pub mod feedback;
+pub mod flow;
 mod found;
 pub mod journal;
 pub mod knowledge;
