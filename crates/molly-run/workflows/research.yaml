@@ -1,0 +1,17 @@
+# Answer a question about the code base. Nothing in the repository changes.
+# research writes an answer; verify checks independently that every claim cites a location
+# in the frozen base. When it does not pass, revise answers again once and verify runs again.
+version: 1
+name: research
+policy_version: molly-policy-v1
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: hybrid, max_context_tokens: 16384, require_provenance: true }
+budgets: { max_tokens: 250000, max_duration_s: 7200, max_total_attempts: 8 }
+stages:
+  - { id: inspect, uses: graph.retrieve, tools: [repo.read, repo.search, graph.query, docs.read] }
+  - { id: research, uses: agent.research, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, repo.search, graph.query, docs.read], max_tokens: 80000 }
+  - { id: verify, uses: verification.independent }
+  - { id: revise, uses: agent.research, when: verification.failed, retry_to: verify, max_attempts: 1, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, repo.search, graph.query, docs.read] }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

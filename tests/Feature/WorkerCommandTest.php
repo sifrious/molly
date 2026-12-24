@@ -27,7 +27,7 @@ function worker(string $action, string $workspace, array $options = []): array
 
 function processAlive(int $pid): bool
 {
-    return posix_kill($pid, 0);
+    return posix_kill(livePid($pid, 'the probed worker process'), 0);
 }
 
 beforeEach(function (): void {
