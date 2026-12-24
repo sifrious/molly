@@ -93,9 +93,21 @@ The report lists the live transport as `skipped`, with the reason, when either v
 
 The recovery points are tested in `crates/molly-core/tests/atomic_recovery.rs`, the refusals in `crates/molly-core/tests/atomic_controls.rs`, and the decisions from the journal alone in `crates/molly-run/tests/atomic.rs`.
 
+## MOLLY-FLOW workflow files
+
+`molly-core run` also accepts the MOLLY-FLOW files in `crates/molly-run/workflows/`. The flow loader checks each file first, with its unknown-key and policy rules. The file then runs as the Milestone 1 workflow it projects to, and that workflow passes the same Milestone 1 checks as a hand-written file. The projection in `crates/molly-run/src/flow/project.rs`:
+
+- drops the flow-only keys `policy_version`, `budgets`, `tools`, `depends_on`, `parallel_group`, `timeout_s`, `max_tokens` and `escalation`
+- drops `agent.plan`, and drops `agent.research` and `agent.review` only when the flow changes no code. A code-changing flow with a reviewer is refused.
+- runs `tests.materialize` as `verification.red`. The RED gate runs the task's own commands. It does not write tests from the criteria.
+- runs `hybrid`, `structural` and `three_graph` retrieval as `lexical`. `molly-core run` takes no knowledge store, so the projection gives every flow lexical context with provenance. A Milestone 1 file that asks for `three_graph` keeps that strategy and still needs a knowledge store.
+- keeps each approval stage. A workflow with one runs only with a task whose `workflow` section has `approval_boundary` set to `human`. The runner then stops at `AWAITING_APPROVAL` until `--consent` is given, so `refactor.yaml` cannot reach `implement` without consent.
+
 ## Limitations
 
 - Each fixture has one authorized file. A task that changes several files is not covered.
+- Flow budgets are not enforced on this path. The Milestone 1 attempt limits still apply.
+- A MOLLY-FLOW workflow without `agent.patch` (research, review, independent verification) loads and then stops with `no agent.patch stage`.
 - A scripted run proves the pipeline, not a model. A live model's diffs differ between runs and are shown as variance.
 - RED reads failing tests from the `test <name> ... FAILED` lines and the `failures:` list of `cargo test`. A command that exits non-zero without naming a failing test in that form gives `red_build_failed`, even when the base builds.
 - A run concluded with `effect_lost_repeatedly` needs a new run id to try again.

@@ -27,6 +27,7 @@ pub mod contract;
 pub mod engine;
 pub mod loader;
 pub mod predefined;
+pub mod project;
 pub mod schema;
 pub mod store;
 

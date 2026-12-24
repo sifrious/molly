@@ -5,8 +5,9 @@ use molly_verify::{base_files, git, has_to_run, required, sha256_hex};
 use serde_json::{Value, json};
 use std::path::Path;
 
-use crate::dispatch::{Dispatch, read_consent};
+use crate::dispatch::{Boundary, Dispatch, read_consent};
 use crate::durable::{self, Lease, Previous};
+use crate::flow::project::load_run_workflow;
 use crate::found::Found;
 use crate::journal::Journal;
 use crate::knowledge::{self, ThreeGraphConfig};
@@ -15,7 +16,7 @@ use crate::packages;
 use crate::plan::{Inputs, Plan};
 use crate::revision;
 use crate::workspace::{Workspace, materialize, test_left_out};
-use crate::{Options, RunError, Task, WorkflowError, io, load_task, load_workflow, retrieve, view};
+use crate::{Options, RunError, Task, WorkflowError, io, load_task, retrieve, view};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
 /// would mean another place there.
@@ -42,11 +43,26 @@ pub(crate) fn absolute(options: &Options) -> Result<Options, RunError> {
 pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
     let (task, task_file) = load_task(&options.task)?;
     let workflow_file = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
-    let workflow = load_workflow(&workflow_file).map_err(RunError::Workflow)?;
+    let loaded = load_run_workflow(&workflow_file).map_err(RunError::Workflow)?;
+    let workflow = loaded.workflow;
     if workflow.stage("agent.patch").is_none() {
         return Err(RunError::Workflow(WorkflowError::Policy(
             "no agent.patch stage".to_owned(),
         )));
+    }
+    // A stage that waits for a person's approval needs a task whose approval boundary is a
+    // person. A fixture boundary approves itself, so it cannot give that approval.
+    if !loaded.approvals.is_empty() {
+        let human = task
+            .workflow
+            .as_ref()
+            .is_some_and(|dispatch| dispatch.approval_boundary == Boundary::Human);
+        if !human {
+            return Err(RunError::Workflow(WorkflowError::Policy(format!(
+                "the workflow waits for a person's approval before {}, and only a task with a human approval boundary can give it",
+                loaded.approvals.join(", ")
+            ))));
+        }
     }
     // Consent is checked against the task before anything is made, so a refusal changes nothing.
     let consent = match &options.consent {

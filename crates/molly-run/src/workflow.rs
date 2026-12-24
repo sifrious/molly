@@ -226,8 +226,14 @@ fn is_allowed_stage_id(id: &str) -> bool {
 /// [`WorkflowError::Parse`] for bad YAML or unknown keys, [`WorkflowError::Policy`] for a
 /// workflow that would bypass mandatory policy.
 pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
-    let mut workflow: Workflow =
+    let workflow: Workflow =
         serde_yaml::from_slice(bytes).map_err(|error| WorkflowError::Parse(error.to_string()))?;
+    check_workflow(workflow)
+}
+
+/// The Milestone 1 rules, shared by [`load_workflow`] and the MOLLY-FLOW projection in
+/// [`crate::flow::project`], so a projected workflow meets the same checks as a file.
+pub(crate) fn check_workflow(mut workflow: Workflow) -> Result<Workflow, WorkflowError> {
     let policy = |message: &str| Err(WorkflowError::Policy(message.to_owned()));
 
     if workflow.version != 1 {

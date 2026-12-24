@@ -1442,3 +1442,50 @@ fn json_mode_sanitizes_every_string_from_events() {
         assert_eq!(report["replay_check"]["identical"], true);
     }
 }
+
+/// The characters a terminal would act on: C0 ESC, DEL, the C1 controls and the bidi overrides.
+fn terminal_control(ch: char) -> bool {
+    ch == '\u{1b}'
+        || ch == '\u{7f}'
+        || ('\u{80}'..='\u{9f}').contains(&ch)
+        || ('\u{202a}'..='\u{202e}').contains(&ch)
+}
+
+#[test]
+fn render_errors_never_echo_terminal_control_bytes_from_the_command_line() {
+    // ESC[31m, DEL, U+0085 (NEL), U+009B (CSI) and a right-to-left override, as the caller typed them.
+    let hostile = "\u{1b}[31m\u{7f}\u{85}\u{9b}\u{202e}";
+    let cases: [(&[&str], &str); 6] = [
+        (&["--scene", "code-trace", "--backend"], "Unknown backend"),
+        (
+            &["--scene", "code-trace", "--events"],
+            "Cannot read events from",
+        ),
+        (&["--scene", "code-trace", "--mode"], "Unknown mode"),
+        (&["--scene", "code-trace", "--keys"], "Unknown key"),
+        (
+            &["--scene", "code-trace", "--width"],
+            "needs a whole number",
+        ),
+        (&["--scene", "code-trace"], "Unknown render option"),
+    ];
+    for (flags, expected) in cases {
+        let mut args: Vec<&str> = flags.to_vec();
+        args.push(hostile);
+        let output = render_with(&args, None);
+        let stderr = String::from_utf8(output.stderr.clone()).expect("UTF-8 stderr");
+        assert!(!output.status.success(), "{args:?} should fail");
+        assert!(stderr.contains(expected), "{args:?}: {stderr}");
+        assert!(
+            !stderr.chars().any(terminal_control),
+            "{args:?} wrote a control byte on stderr: {stderr:?}"
+        );
+        assert!(
+            !output
+                .stderr
+                .windows(hostile.len())
+                .any(|window| window == hostile.as_bytes()),
+            "{args:?} echoed the hostile bytes raw"
+        );
+    }
+}

@@ -16,7 +16,7 @@ use super::navigator::{
     BackpressurePolicy, FrameDecision, FrameScheduler, KeyEvent, NavigationState,
 };
 use super::scene::{RenderClock, RenderMode, SceneContract, SceneId, Viewport, derive_frame};
-use super::unicode::sanitize_json;
+use super::unicode::{sanitize_json, sanitize_str};
 
 /// One frame window on the event clock. At most `--burst-budget` frames render per window.
 pub const FRAME_INTERVAL_MS: u64 = 100;
@@ -155,12 +155,15 @@ impl Options {
 /// Run `molly-core render`. `Err` is a usage error. A failure after parsing is written on
 /// stderr and returns exit code 1 with no output.
 pub fn run(args: &[&str]) -> Result<(String, u8), String> {
-    let options = Options::parse(args)?;
+    // The messages below echo option names, option values, file paths and adapter output. The
+    // caller's bytes can carry terminal control sequences, so each message is sanitized before it
+    // reaches stderr, the usage text, or the caller.
+    let options = Options::parse(args).map_err(|message| sanitize_str(&message))?;
 
     match render(&options) {
         Ok(output) => Ok((output, 0)),
         Err(message) => {
-            eprintln!("{message}");
+            eprintln!("{}", sanitize_str(&message));
             Ok((String::new(), 1))
         }
     }
