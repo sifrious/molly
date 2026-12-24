@@ -12,6 +12,7 @@ rust-version.workspace = true
 base64.workspace = true
 molly-complexity.workspace = true
 molly-knowledge = { path = "../molly-knowledge" }
+molly-mcp = { path = "../molly-mcp" }
 molly-redaction.workspace = true
 molly-run.workspace = true
 molly-verify.workspace = true

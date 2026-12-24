@@ -34,6 +34,10 @@ const USAGE: &str = "Usage:
   molly-core ask --request <ask.json> [--store <path>] [--json]
                                                    Read-only: compile the Ask pack, evaluate abstention, and check a
                                                    supplied candidate answer's citations. Exit 0 grounded, 3 abstained/rejected.
+  molly-core mcp [--workspace <dir>] [--package-root <dir>] [--database <sqlite>] [--knowledge <sqlite>] [--tuitor-packs <dir>]
+                                                   Serve the read-only Molly MCP tools over stdio (newline-delimited
+                                                   JSON-RPC), the same listing as php artisan mcp:start molly.
+                                                   molly_plan, molly_task and molly_verify stay on the PHP server.
   molly-core --version";
 
 enum Failure {
@@ -44,6 +48,17 @@ enum Failure {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    if let ["mcp", rest @ ..] = args.as_slice() {
+        // Serves until stdin closes: the JSON-RPC responses are the output, so nothing is printed after.
+        return match molly_mcp::cli::run(rest) {
+            Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+            Err(message) => {
+                eprintln!("{message}\n\n{USAGE}");
+                ExitCode::from(2)
+            }
+        };
+    }
 
     match run(&args) {
         Ok((output, code)) => {

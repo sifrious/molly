@@ -1,0 +1,105 @@
+//! `molly-core mcp` over real stdio: the binary serves the Molly MCP tools as newline-delimited
+//! JSON-RPC, and rejects bad options with the usage text.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde_json::{Value, json};
+
+fn package_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn run_mcp(workspace: &std::path::Path, lines: &[Value]) -> Vec<Value> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .args(["mcp", "--workspace"])
+        .arg(workspace)
+        .arg("--package-root")
+        .arg(package_root())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn molly-core mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    for line in lines {
+        writeln!(stdin, "{line}").unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn serves_initialize_listing_and_a_read_only_tool() {
+    let workspace = std::env::temp_dir().join(format!("molly-core-mcp-{}", std::process::id()));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let replies = run_mcp(
+        &workspace,
+        &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                   "params": {"name": "molly_guide", "arguments": {"operation": "source", "id": "mary-tarpit"}}}),
+        ],
+    );
+    let _ = std::fs::remove_dir_all(&workspace);
+
+    assert_eq!(replies.len(), 3, "the notification gets no reply");
+    assert_eq!(
+        replies[0]["result"]["serverInfo"],
+        json!({"name": "Molly", "version": "1.0.0"})
+    );
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+    let names: Vec<&str> = replies[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "molly_guide",
+            "molly_knowledge",
+            "molly_connections",
+            "molly_seam",
+            "molly_seam_read",
+            "molly_lesson"
+        ]
+    );
+    assert_eq!(replies[2]["result"]["isError"], false);
+    assert_eq!(
+        replies[2]["result"]["structuredContent"]["id"],
+        "mary-tarpit"
+    );
+}
+
+#[test]
+fn rejects_unknown_options_with_usage() {
+    let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .args(["mcp", "--nope"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Unexpected argument \"--nope\""),
+        "{stderr}"
+    );
+    assert!(stderr.contains("molly-core mcp"), "{stderr}");
+}

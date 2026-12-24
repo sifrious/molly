@@ -1,6 +1,10 @@
 //! MCP tool metadata, ported from the `#[Name]`, `#[Description]` and `#[IsReadOnly]`
 //! attributes on `src/Mcp/MollyGuide.php`, `MollyConnections.php` and `MollyKnowledge.php`.
 
+use std::sync::OnceLock;
+
+use crate::catalog::catalog;
+
 /// What a tool advertises in `tools/list`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolDescriptor {
@@ -39,7 +43,26 @@ pub fn descriptor(tool: &str) -> Option<ToolDescriptor> {
 /// "required": [...]}`), as compact JSON with the keys in the order PHP produces them. The
 /// tool key is the same short key as `descriptor` (`"guide"`, `"connections"`, `"knowledge"`).
 /// Any other key gives `None`.
-#[allow(unused_variables)]
+///
+/// The text comes from `php_catalog.json`, the `tools/list` entries the PHP server printed, so it
+/// is the same schema the Rust server lists.
 pub fn input_schema(tool: &str) -> Option<&'static str> {
-    todo!("MME-9516: port the tool input schemas")
+    static SCHEMAS: OnceLock<Vec<(&'static str, String)>> = OnceLock::new();
+    let schemas = SCHEMAS.get_or_init(|| {
+        [
+            ("guide", "molly_guide"),
+            ("connections", "molly_connections"),
+            ("knowledge", "molly_knowledge"),
+        ]
+        .into_iter()
+        .filter_map(|(key, name)| {
+            let entry = catalog().tool(name)?;
+            Some((key, serde_json::to_string(&entry["inputSchema"]).ok()?))
+        })
+        .collect()
+    });
+    schemas
+        .iter()
+        .find(|(key, _)| *key == tool)
+        .map(|(_, text)| text.as_str())
 }
