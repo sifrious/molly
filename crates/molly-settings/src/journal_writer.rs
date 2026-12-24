@@ -157,7 +157,7 @@ impl JournalWriter {
     /// `WORKSPACE_PATH_ESCAPE`, `JOURNAL_PATH_INVALID` or `JOURNAL_WRITE_FAILED`.
     pub fn prepare_molly_directory(&self, root: &str) -> Result<(), CodedError> {
         let folder = format!("{}/.molly", root.trim_end_matches('/'));
-        directory::molly(root)?;
+        directory::molly(root, "")?;
         self.ensure_directory(&folder)?;
 
         let gitignore = format!("{folder}/.gitignore");

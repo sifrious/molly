@@ -4,15 +4,19 @@
 //! `MOLLY_RUST_CORE` names this binary, and runs its own PHP code when it does not or
 //! when a call fails. Output for each capability matches the PHP implementation.
 
+mod bloom_contract;
 mod clever_cli;
 mod command_options;
 mod command_output;
 mod contract;
 mod dashboard;
+mod demo;
+mod git_checkout;
 mod knowledge_cli;
 mod runs;
 mod seams_cli;
 mod settings_cli;
+mod standalone_task;
 mod task_journal;
 mod term_render;
 mod workspace;
@@ -93,6 +97,15 @@ const USAGE: &str = "Usage:
                  [--tick-ms <ms>] [--seed <n>] [--keys <k1,k2,...>] [--burst-budget <n>] [--cache-off]
                  [--backend <native|name>] [--adapter <name>=<program>] [--replay-check]
                                                    Draw one terminal frame from workspace events, or the built-in sample.
+  molly-core demo [--workspace <dir>] [--target php|rust] [--json] [--render]
+                                                   Like molly:demo: write the greeting demo files in a committed Git
+                                                   checkout and save the demo-greeting task in .molly/tasks. --render
+                                                   also draws the steps as an evidence-dag frame.
+  molly-core bloom-contract <task> --workspace-id <uuid> --branch <branch> --base-sha <sha> [--workspace <dir>]
+                 [--database <sqlite>] [--owner <owner>] [--name <name>] [--acceptance-test-id <uuid>] [--json]
+                                                   Like molly:bloom-contract: print the molly.task_contract.v1 contract and
+                                                   write .molly/bloom-contract.json. The task comes from the application
+                                                   database when it holds it, else from .molly/tasks.
   molly-core --version";
 
 enum Failure {
@@ -168,6 +181,8 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
         ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
+        ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),
+        ["bloom-contract", rest @ ..] => bloom_contract::run(rest).map_err(Failure::Usage),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }

@@ -37,4 +37,16 @@ php artisan molly:bloom-contract demo-greeting \
 
 Bloom binds `.molly/bloom-contract.json` to the workspace, shows the task, and unlocks its pull request controls after the approval. Molly does not open or merge pull requests; `molly:pr-opened` and `molly:merged` record what a person did.
 
+In a committed Git checkout without Laravel, the `molly-core` binary saves the demo task and writes the same contract file:
+
+```bash
+molly-core demo
+molly-core bloom-contract demo-greeting \
+  --workspace-id=WORKSPACE_UUID \
+  --branch=BRANCH \
+  --base-sha=MERGE_BASE_SHA
+```
+
+`molly-core demo` saves the task in `.molly/tasks/demo-greeting.json`, not in the application database, so `php artisan molly:start` does not see it. [The demo task and the Bloom contract in Rust](rust/demo-and-bloom-contract.md) lists the options and the limits.
+
 [Molly with Bloom](bloom.md) lists every screen, the commands behind it, and the current limits.

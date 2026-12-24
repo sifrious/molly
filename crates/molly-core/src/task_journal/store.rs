@@ -3,7 +3,7 @@
 //! JSON array, `source` and `report` are redacted when they are read, and dates print as Carbon
 //! prints them.
 
-use molly_phpjson::{Value as Php, decode};
+use molly_phpjson::{Array, Value as Php, decode, key_from_str};
 use molly_seams::value::from_php;
 use molly_settings::CodedError;
 use rusqlite::types::ValueRef;
@@ -164,6 +164,30 @@ impl Store {
             Some(row) => Ok(Some(Self::task_from(row, redaction)?)),
             None => Ok(None),
         }
+    }
+
+    /// `$task->settingsOverrides()`: `context_snapshot['settings_overrides']` when it is an
+    /// array, else an empty array. The `settings` redaction of the cast only replaces values
+    /// under secret-named keys, which a run setting never has, so it is not applied here.
+    pub fn settings_overrides(&self, task_id: &str) -> Result<Array, CodedError> {
+        let snapshot: Option<String> = self
+            .connection
+            .query_row(
+                "select context_snapshot from molly_tasks where id = ?1",
+                [task_id],
+                |row| row.get(0),
+            )
+            .map_err(|error| database_error(&error))?;
+        let decoded = snapshot.and_then(|text| decode(&text, 512).ok());
+        let overrides = match &decoded {
+            Some(Php::Array(snapshot)) => snapshot.get(&key_from_str("settings_overrides")),
+            _ => None,
+        };
+
+        Ok(match overrides {
+            Some(Php::Array(overrides)) => overrides.clone(),
+            _ => Array::new(),
+        })
     }
 
     /// The tasks whose `workspace` column is exactly `workspace`.
