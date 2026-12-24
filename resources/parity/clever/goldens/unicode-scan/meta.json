@@ -1,0 +1,172 @@
+{
+    "scenario": "unicode-scan",
+    "steps": [
+        {
+            "command": "scan",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-scan.stdout.json",
+            "report": "01-scan.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "109",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "31",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 109 · Files 3",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 109 · Files 3",
+                        "indent": true
+                    }
+                ],
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ],
+                "c3": [
+                    {
+                        "label": "app/Café.php",
+                        "value": "Commits 2 · Author Zoë Müller · Code Lines 54",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/日本語.php",
+                        "value": "Commits 1 · Author Zoë Müller · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Text.php",
+                        "value": "Commits 1 · Author Zoë Müller · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files With History",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "Lonely Total",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "Filtered Missing",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Filtered Tiny",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Min Lines",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "10",
+                        "indent": false
+                    }
+                ],
+                "c4": [
+                    {
+                        "label": "Since",
+                        "value": "2000-01-01",
+                        "indent": false
+                    },
+                    {
+                        "label": "Commits Scanned",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Touched",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Café.php",
+                        "value": "Churn 2 · Code Lines 54",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Text.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/日本語.php",
+                        "value": "Churn 1 · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files Missing On Disk",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "20",
+                        "indent": false
+                    },
+                    {
+                        "label": "Loc Axis Defense",
+                        "value": "Code lines measure current file size. The probe does not calculate cyclomatic complexity.",
+                        "indent": false
+                    }
+                ]
+            }
+        }
+    ]
+}

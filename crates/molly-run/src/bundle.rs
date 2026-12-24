@@ -7,6 +7,7 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::accounting::{accounting, attempts, summary};
+use crate::atomic;
 use crate::command::Command;
 use crate::entry::{result, seal};
 use crate::events;
@@ -66,6 +67,11 @@ fn contents(
         ));
     }
     files.extend(verifications(entries));
+    files.extend(
+        atomic::receipt::files(plan, entries, conclusion)
+            .into_iter()
+            .map(|(path, value)| (path, Document(value))),
+    );
     files.extend([
         file("verdict.json", Document(verdict(plan, conclusion))),
         file("accounting.json", Document(accounting)),

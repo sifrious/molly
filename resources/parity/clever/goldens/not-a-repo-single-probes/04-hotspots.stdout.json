@@ -1,0 +1,19 @@
+{
+    "key": "c4",
+    "name": "The hotspots",
+    "prints": "Lists commit counts alongside current code lines for frequently changed PHP files in the configured application paths. The report keeps both measurements separate.",
+    "status": "skipped",
+    "skip_reason": "not a git repository (git rev-parse failed)",
+    "metrics": null,
+    "headline": null,
+    "hand_verify": "git log --no-merges --relative --since='2000-01-01' --pretty=format: --name-only -- '*.php' \\\n  | awk 'NF {ch[$0]++} END {for (f in ch) print ch[f], f}' \\\n  | sort -rn | head -20",
+    "pairs_with": "Commit counts and current code lines by file.",
+    "caveats": [
+        "File size and change frequency describe different properties. The report does not multiply the measurements or produce a complexity score.",
+        "Churn counts commits that touch a path, not the number of changed lines. The scan does not follow files across renames.",
+        "Current line counts describe the working tree. Commit counts describe the configured history period, including commits made before a file became smaller."
+    ],
+    "notes": [],
+    "warnings": [],
+    "duration_ms": 0
+}

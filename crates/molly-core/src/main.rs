@@ -4,6 +4,7 @@
 //! `MOLLY_RUST_CORE` names this binary, and runs its own PHP code when it does not or
 //! when a call fails. Output for each capability matches the PHP implementation.
 
+mod clever_cli;
 mod contract;
 mod dashboard;
 mod knowledge_cli;
@@ -17,7 +18,17 @@ const USAGE: &str = "Usage:
   molly-core call                                  Read one molly-core/1 request on stdin, print one result.
   molly-core capabilities --json                   List the capabilities this binary serves.
   molly-core clever line-count --profile <profile> <path|->
+  molly-core clever scan|owned-diff|welds|lonely-files|hotspots --enable [--json] [--root <dir>] [--report <file>]
+                 [--app-name <name>] [--environment <name>] [--package-version <version>]
+                 [--owned-path <p>]... [--owned-extension <e>]... [--weld-path <p>]... [--facade <name>]...
+                 [--exclude <dir>]... [--max-sites <n>] [--lonely-min-lines <n>] [--lonely-limit <n>]
+                 [--churn-since <date, empty for all history>] [--churn-limit <n>]
+                                                   Run Clever's probes and write the report PHP's clever:* commands write.
+                                                   Exit 0 ok or skipped, 1 a probe error or Clever not enabled.
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
+  molly-core verify --red --repo <dir> --base <sha> --task <task.json> --out <dir>
+                                                   RED: the task's commands on the unpatched base. Exit 0 for a
+                                                   meaningful RED, 1 when refused, 3 when nothing ran.
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
@@ -94,6 +105,16 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             Ok((result.to_string(), status.exit_code()))
         }
         ["clever", "line-count", rest @ ..] => line_count(rest).map(|output| (output, 0)),
+        ["verify", "--red", rest @ ..] => verify_red(rest),
+        ["clever", "scan", rest @ ..] => clever(clever_cli::scan(rest)),
+        ["clever", word, rest @ ..]
+            if molly_complexity::ProbeKind::from_command(word).is_some() =>
+        {
+            match molly_complexity::ProbeKind::from_command(word) {
+                Some(kind) => clever(clever_cli::probe(kind, rest)),
+                None => Err(Failure::Usage("Unknown command.".to_owned())),
+            }
+        }
         ["verify", rest @ ..] => verify(rest),
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
@@ -104,6 +125,14 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
+}
+
+/// Maps a Clever command's errors onto the usual exit codes.
+fn clever(result: Result<(String, u8), clever_cli::CliError>) -> Result<(String, u8), Failure> {
+    result.map_err(|error| match error {
+        clever_cli::CliError::Usage(message) => Failure::Usage(message),
+        clever_cli::CliError::Failed(message) => Failure::Read(message),
+    })
 }
 
 /// Runs a read-only knowledge command, mapping its errors onto the usual exit codes.
@@ -227,6 +256,43 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     .map_err(|error| Failure::Read(error.to_string()))?;
 
     Ok((document.to_string(), verdict.outcome.exit_code()))
+}
+
+/// `molly-core verify --red`: the independent verifier runs the commands of the task on the
+/// unpatched base (MME-9517). The verdict is written to `red-verdict.json` in `--out` and printed.
+/// Exit 0 when the protected tests fail meaningfully, 1 when the RED is refused (the base passes,
+/// does not build, or only unprotected tests fail), and 3 when nothing could run.
+fn verify_red(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--repo", "--base", "--task", "--out"])?;
+    let task_path = required(&pairs, "--task")?;
+    let task: molly_verify::Task = serde_json::from_slice(
+        &std::fs::read(task_path)
+            .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?,
+    )
+    .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?;
+    let out = std::path::PathBuf::from(required(&pairs, "--out")?);
+    let scratch = molly_verify::scratch_dir("red");
+
+    std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
+
+    let request = molly_verify::BaseRequest {
+        repo: std::path::Path::new(required(&pairs, "--repo")?),
+        frozen_base: required(&pairs, "--base")?,
+        task: &task,
+        scratch: &scratch,
+    };
+    let red = molly_verify::verify_red(&request);
+    let document = red.to_json(&request);
+    let _ = std::fs::remove_dir_all(&scratch);
+
+    std::fs::create_dir_all(&out).map_err(|error| Failure::Read(error.to_string()))?;
+    std::fs::write(
+        out.join("red-verdict.json"),
+        serde_json::to_vec_pretty(&document).unwrap_or_default(),
+    )
+    .map_err(|error| Failure::Read(error.to_string()))?;
+
+    Ok((document.to_string(), red.reason.exit_code()))
 }
 
 /// The opt-in Linear tracker (MME-9531). Off unless `--tracker linear` is given. The token

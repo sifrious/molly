@@ -1,0 +1,101 @@
+{
+    "scenario": "normal-single-hotspots",
+    "steps": [
+        {
+            "command": "hotspots",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-hotspots.stdout.json",
+            "report": "01-hotspots.report.json",
+            "metric_rows": {
+                "c4": [
+                    {
+                        "label": "Since",
+                        "value": "2000-01-01",
+                        "indent": false
+                    },
+                    {
+                        "label": "Commits Scanned",
+                        "value": "8",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Touched",
+                        "value": "18",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Support/Clock.php",
+                        "value": "Churn 4 · Code Lines 29",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Models/Invoice.php",
+                        "value": "Churn 3 · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Http/Controllers/InvoiceController.php",
+                        "value": "Churn 2 · Code Lines 38",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Feature.php",
+                        "value": "Churn 1 · Code Lines 41",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Services/Billing.php",
+                        "value": "Churn 1 · Code Lines 41",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/.hidden/Secret.php",
+                        "value": "Churn 1 · Code Lines 17",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Crlf.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Name With Space.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Support/Tiny.php",
+                        "value": "Churn 1 · Code Lines 9",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Views/page.blade.php",
+                        "value": "Churn 1 · Code Lines 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "… 5 more in the report",
+                        "value": "",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files Missing On Disk",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "20",
+                        "indent": false
+                    },
+                    {
+                        "label": "Loc Axis Defense",
+                        "value": "Code lines measure current file size. The probe does not calculate cyclomatic complexity.",
+                        "indent": false
+                    }
+                ]
+            }
+        }
+    ]
+}

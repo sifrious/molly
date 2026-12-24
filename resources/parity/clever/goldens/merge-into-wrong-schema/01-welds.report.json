@@ -1,0 +1,150 @@
+{
+    "schema_version": 1,
+    "generated_at": "1970-01-01T00:00:00+00:00",
+    "app_name": "Parity App",
+    "environment": "testing",
+    "git": {
+        "available": true,
+        "branch": "main",
+        "sha": "6bd5066",
+        "dirty": true
+    },
+    "package_version": "0.0.0-parity",
+    "probes": {
+        "c2": {
+            "key": "c2",
+            "name": "The welded call sites",
+            "prints": "Counts calls to constructors with literal class names and static method calls matched by the printed grep patterns. The report separates recognized facade calls from other static calls.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "welded_new": 5,
+                "bare_static_total": 11,
+                "bare_static_facades": 6,
+                "bare_static_candidates": 5,
+                "files_scanned": 12,
+                "welded_new_sites": [
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 39,
+                        "match": "new Commented("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 42,
+                        "match": "new Invoice("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 46,
+                        "match": "new App\\Models\\Qualified("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 49,
+                        "match": "new Thing("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 50,
+                        "match": "new InString("
+                    }
+                ],
+                "bare_static_sites": [
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 39,
+                        "match": "Foo::commented(",
+                        "class": "Foo",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Cache::get(",
+                        "class": "Cache",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Client::get(",
+                        "class": "Client",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Mail::to(",
+                        "class": "Mail",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Logger::info(",
+                        "class": "Logger",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Special::go(",
+                        "class": "Special",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "DB::table(",
+                        "class": "DB",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 48,
+                        "match": "Invoice::query(",
+                        "class": "Invoice",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 48,
+                        "match": "Invoice::where(",
+                        "class": "Invoice",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 49,
+                        "match": "XFoo::bar(",
+                        "class": "XFoo",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 50,
+                        "match": "Heredoc::inside(",
+                        "class": "Heredoc",
+                        "kind": "candidate"
+                    }
+                ],
+                "sites_truncated": false
+            },
+            "headline": "welded new: 5 / bare static calls: 11",
+            "hand_verify": "grep -rE --include='*.php' -o 'new [A-Z][A-Za-z0-9_\\\\]*\\(' app \\\n  | wc -l | xargs printf 'welded new: %s\\n'\ngrep -rE --include='*.php' -o '\\b[A-Z][A-Za-z0-9_]*::[a-zA-Z_]+\\(' app \\\n  | grep -vE '(self|static|parent)::' | wc -l | xargs printf 'bare static calls: %s\\n'",
+            "pairs_with": "Constructor calls, static calls, and recognized facade calls.",
+            "caveats": [
+                "The constructor pattern excludes new static, variable class names, and fully qualified names with a leading backslash. Review the reported calls before deciding whether dependency injection would help.",
+                "Laravel facades resolve services from the container. Facade calls remain in the static-call total and have a separate count. Eloquent static calls remain candidates unless recognized as facades."
+            ],
+            "notes": [
+                "The grep pattern misses constructor calls with a leading backslash, such as new \\App\\Foo(. The probe uses the same pattern.",
+                "Matches inside comments and strings are counted; grep counts them too.",
+                "The facade split is presented alongside the grep totals, never subtracted from them."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        }
+    }
+}

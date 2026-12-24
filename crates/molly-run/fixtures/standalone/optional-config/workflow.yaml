@@ -1,0 +1,16 @@
+# Standalone fixture optional-config, version 1: one atomic task from intake to receipt.
+# The verification.red stage makes the run prove a meaningful RED on the unpatched base,
+# lock the approved protected files, and only then ask the local model.
+version: 1
+name: standalone-optional-config
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: lexical, max_context_tokens: 8192, require_provenance: true }
+stages:
+  - { id: inspect, uses: graph.retrieve }
+  - { id: reproduce, uses: verification.red }
+  - { id: implement, uses: agent.patch, model: "qwen2.5-coder:7b", max_attempts: 2, request_timeout_s: 900, warmup: true }
+  - { id: verify, uses: verification.independent }
+  - { id: repair, uses: agent.repair, when: verification.failed, retry_to: verify, max_attempts: 1 }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

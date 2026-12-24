@@ -7,7 +7,9 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [December 6 handoff](handoff-2026-12-06.md)
 - [How the verifier contains the commands of a task](verifier-isolation.md)
 - [Local durable execution](durable-local.md)
+- [Clever probes in Rust](clever-probes.md), the `molly-core clever scan` command and its PHP parity checks
 - [The run journal](command-journal.md), the authoritative record of a `molly-core run`
+- [Atomic tasks](atomic-tasks.md): RED, the test lock, recovery, and the standalone coverage suite
 - [Molly first](../operating/molly-first.md), the operating procedure for routing a change through `molly-core run`
 
 Milestone 1 evidence lives under `evidence/`.
