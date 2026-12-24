@@ -16,6 +16,7 @@ use super::navigator::{
     BackpressurePolicy, FrameDecision, FrameScheduler, KeyEvent, NavigationState,
 };
 use super::scene::{RenderClock, RenderMode, SceneContract, SceneId, Viewport, derive_frame};
+use super::unicode::sanitize_json;
 
 /// One frame window on the event clock. At most `--burst-budget` frames render per window.
 pub const FRAME_INTERVAL_MS: u64 = 100;
@@ -317,7 +318,7 @@ fn session(options: &Options, events_text: &str) -> Result<Session, String> {
     } else {
         encoded.split('\n').collect()
     };
-    let report = json!({
+    let report = sanitize_json(json!({
         "format": "molly-term-frame/1",
         "scene": frame.scene.name(),
         "mode": frame.mode.name(),
@@ -345,7 +346,7 @@ fn session(options: &Options, events_text: &str) -> Result<Session, String> {
             "frames": frames,
         },
         "lines": lines,
-    });
+    }));
     let output = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
 
     Ok(Session {

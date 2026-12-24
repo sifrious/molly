@@ -131,7 +131,7 @@ The status scene lists the sessions with their task counts, one row per parallel
 
 In the modes without motion, the same state draws the same frame at every tick. Every state is also written as a word, such as `running` or `blocked`, so color never carries meaning alone. `reduced-motion` with its SGR sequences removed is byte for byte the `colorless` frame.
 
-Text from events goes through `unicode::sanitize`. A tab becomes a space, any other control character becomes U+FFFD and bidirectional overrides are dropped, so an event cannot write an escape sequence to the terminal.
+Text from events goes through `unicode::sanitize`. A tab becomes a space, any other control character becomes U+FFFD and bidirectional overrides are dropped, so an event cannot write an escape sequence to the terminal. The `json` report applies the same rule to every string and object key it prints, including the C1 controls that JSON does not escape, such as U+009B.
 
 `json` prints one object with `scene`, `mode`, `backend` (name, capabilities and available backends), `viewport`, `clock`, `seed`, `frame_digest`, `assets` (the manifest digest and the asset bytes), `workspace`, `navigation`, `backpressure` and `lines`. `workspace` has the number of events applied, the task count for each state including `unreported`, the sessions, the workers and every task with its state, since when, progress, blockers, checks, recovery actions and transitions. `lines` is the `plain` frame. With `--replay-check` the object also has `replay_check`.
 
