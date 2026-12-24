@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::server::{MollyConfig, ToolOutcome};
 use crate::validator::{Failures, Rule, Rules, validate};
 
-const NOT_FOUND: &str = "TASK_NOT_FOUND: No saved task has that name or ID.";
+const NOT_FOUND: &str = "TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.";
 
 fn rules() -> Rules {
     vec![
