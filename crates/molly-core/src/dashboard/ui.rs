@@ -395,30 +395,65 @@ pub fn graph_html(default_workspace: &str, store_path: &str, initial_overview: &
   </div>
   <div id="idx-status" class="mt-12"></div>
 </section>
-<section class="grid mt-16" style="grid-template-columns:minmax(0,1fr) 360px;align-items:start">
+<section class="graph-layout mt-16">
   <div class="card">
     <div class="space-between">
       <h2>Interactive Code &amp; Three-Graph Map</h2>
       <div class="row">
-        <input id="graph-search" type="search" placeholder="Search symbol, file, or task…" style="width:200px">
-        <button class="btn btn-sm" id="zoom-in" type="button">+</button>
+        <div class="chips view-toggle" role="group" aria-label="Graph view mode">
+          <button class="chip active" id="view-canvas-btn" data-view="canvas" aria-pressed="true" type="button">Canvas View</button>
+          <button class="chip" id="view-list-btn" data-view="list" aria-pressed="false" type="button">List &amp; Mobile View</button>
+        </div>
+        <input id="graph-search" type="search" placeholder="Search symbol, file, or task…" style="width:200px" aria-label="Search graph">
+        <span class="canvas-only row"><button class="btn btn-sm" id="zoom-in" type="button">+</button>
         <button class="btn btn-sm" id="zoom-out" type="button">−</button>
-        <button class="btn btn-sm" id="zoom-reset" type="button">Reset</button>
+        <button class="btn btn-sm" id="zoom-reset" type="button">Reset</button></span>
       </div>
     </div>
+    <nav id="graph-breadcrumbs" class="crumbs mt-12" aria-label="Graph navigation"></nav>
+    <p id="graph-summary" class="muted" style="font-size:12px;margin:8px 0 0"></p>
     <div class="chips mt-12" id="ns-filters">
       <button class="chip active" data-ns="all">All Namespaces</button>
       <button class="chip" data-ns="framework">Framework</button>
       <button class="chip" data-ns="application">Application Code</button>
       <button class="chip" data-ns="work">Work / TODO</button>
     </div>
-    <div id="graph-canvas" class="svg-wrap mt-12" style="background:#090d12;border:1px solid var(--border);border-radius:10px;min-height:420px;overflow:auto"></div>
+    <div id="graph-explorer" data-view="auto" class="mt-12">
+      <div id="graph-canvas" class="svg-wrap" style="background:#090d12;border:1px solid var(--border);border-radius:10px;min-height:420px;overflow:auto"></div>
+      <div id="graph-list-view" class="list-view" aria-label="Graph list view without canvas"></div>
+    </div>
+    <div id="nb-controls" class="nb-controls mt-12" aria-label="Bounded neighborhood controls">
+      <strong style="font-size:12px">Bounded Neighborhood</strong>
+      <div class="row mt-12">
+        <label for="nb-depth" style="margin:0">Depth</label>
+        <select id="nb-depth" style="width:auto"><option value="1">1 hop</option><option value="2">2 hops</option><option value="3">3 hops</option></select>
+        <button id="nb-run" class="btn btn-sm" type="button">Expand Neighborhood of Selected Node</button>
+        <span id="nb-status" class="muted" style="font-size:12px"></span>
+      </div>
+      <div id="nb-types" class="chips mt-12" aria-label="Edge type filter"></div>
+    </div>
   </div>
   <aside class="card">
     <h2>Code &amp; Node Inspector</h2>
     <div id="node-inspector"><p class="muted">Click any node in the graph to inspect its symbol type, file path, relationships, and metadata.</p></div>
+    <div class="mt-20"><h3>Relationship &amp; Edge Provenance</h3>
+      <div id="edge-provenance" class="mt-12" aria-live="polite"><p class="muted" style="font-size:12px">Click any relationship (an edge in the map, a node's incoming or outgoing list, or a path hop) to see its persisted provenance and open its frozen source.</p></div>
+    </div>
     <div class="mt-20"><h3>Symbol &amp; Node Breakdown</h3><div id="symbol-breakdown" class="mt-12"></div></div>
   </aside>
+</section>
+<section class="card mt-16" id="path-finder">
+  <h2>Path Finder</h2>
+  <p class="muted" style="margin:0 0 12px;font-size:13px">Finds the shortest persisted path between two indexed nodes. It reads stored edges only and says so when none exists.</p>
+  <div class="grid path-grid">
+    <div><label for="path-from">From (node id or label)</label><input id="path-from" list="path-node-options" autocomplete="off"><div id="path-from-name" class="muted" style="font-size:11px"></div></div>
+    <div><label for="path-to">To (node id or label)</label><input id="path-to" list="path-node-options" autocomplete="off"><div id="path-to-name" class="muted" style="font-size:11px"></div></div>
+    <div><label for="path-depth">Max hops</label><input id="path-depth" type="number" value="8" min="1" max="16"></div>
+    <div><label for="path-directed">Direction</label><select id="path-directed"><option value="false">Either direction</option><option value="true">Follow edge direction</option></select></div>
+    <button id="path-run" class="btn btn-primary" type="button">Find Path</button>
+  </div>
+  <datalist id="path-node-options"></datalist>
+  <div id="path-result" class="mt-16" aria-live="polite"></div>
 </section>
 <section class="card mt-16">
   <h2>Live Three-Graph Evidence Pack Compiler</h2>

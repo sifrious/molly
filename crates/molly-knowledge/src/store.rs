@@ -4,11 +4,12 @@
 //! independently versioned source manifests across `framework`, `application`, and `work`.
 //! Remains round-trip compatible with PHP `GraphSchema` v1 readers.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params_from_iter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params_from_iter};
 use serde_json::{Map, Value};
 
 use crate::graph_query::GraphQuery;
@@ -74,6 +75,58 @@ impl From<String> for StoreError {
 pub struct KnowledgeStore {
     conn: Connection,
     path: Option<PathBuf>,
+    /// Nesting depth of `with_consistent_read`; the outermost call owns the SQLite transaction.
+    read_depth: Cell<u32>,
+}
+
+/// Ends the outermost consistent-read transaction, also when the closure panics.
+struct ReadGuard<'a> {
+    store: &'a KnowledgeStore,
+    owns_transaction: bool,
+}
+
+impl Drop for ReadGuard<'_> {
+    fn drop(&mut self) {
+        let depth = self.store.read_depth.get();
+        self.store.read_depth.set(depth.saturating_sub(1));
+        if self.owns_transaction {
+            let _ = self.store.conn.execute_batch("ROLLBACK");
+        }
+    }
+}
+
+fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// True when a WAL, shared-memory or rollback-journal file exists beside `path`.
+fn has_live_sidecars(path: &Path) -> bool {
+    ["-wal", "-shm", "-journal"]
+        .iter()
+        .any(|suffix| fs::symlink_metadata(sidecar_path(path, suffix)).is_ok())
+}
+
+/// Size and modification time of the main database file.
+fn source_fingerprint(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()))
+}
+
+/// Percent-encodes a path for a SQLite `file:` URI, keeping `/` and unreserved characters.
+fn uri_encode_path(path: &Path) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for byte in path.to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 fn reject_symlinks(path: &Path) -> Result<(), StoreError> {
@@ -132,7 +185,11 @@ impl KnowledgeStore {
     pub fn open_in_memory() -> Result<Self, StoreError> {
         let conn = Connection::open_in_memory()?;
         configure_connection(&conn, false)?;
-        let mut store = Self { conn, path: None };
+        let mut store = Self {
+            conn,
+            path: None,
+            read_depth: Cell::new(0),
+        };
         store.migrate()?;
         store.assert_compatible()?;
         Ok(store)
@@ -168,6 +225,7 @@ impl KnowledgeStore {
         let mut store = Self {
             conn,
             path: Some(path.to_path_buf()),
+            read_depth: Cell::new(0),
         };
         store.migrate()?;
         store.assert_compatible()?;
@@ -184,7 +242,117 @@ impl KnowledgeStore {
         Ok(Self {
             conn,
             path: Some(path.to_path_buf()),
+            read_depth: Cell::new(0),
         })
+    }
+
+    /// Runs `f` inside one deferred read transaction so every read it performs sees the same
+    /// pinned SQLite snapshot generation, even while another connection publishes.
+    ///
+    /// Calls nest: only the outermost call opens and closes the transaction, so
+    /// `compile_evidence`, `retrieve_framework_docs` and `retrieve_work_evidence` can each use
+    /// it without "cannot start a transaction within a transaction" errors. The transaction is
+    /// rolled back on exit (also on error or panic); it never writes.
+    pub fn with_consistent_read<T, E>(
+        &self,
+        f: impl FnOnce(&KnowledgeStore) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
+        let depth = self.read_depth.get();
+        let owns_transaction = depth == 0 && self.conn.is_autocommit();
+        if owns_transaction {
+            self.conn
+                .execute_batch("BEGIN DEFERRED")
+                .map_err(StoreError::from)?;
+            // The first read statement is what pins the snapshot generation.
+            let pinned: Result<i64, rusqlite::Error> = self.conn.query_row(
+                "SELECT COUNT(*) FROM (SELECT 1 FROM sqlite_master LIMIT 1)",
+                [],
+                |r| r.get(0),
+            );
+            if let Err(err) = pinned {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                return Err(StoreError::from(err).into());
+            }
+        }
+        self.read_depth.set(depth + 1);
+        let _guard = ReadGuard {
+            store: self,
+            owns_transaction,
+        };
+        f(self)
+    }
+
+    /// Writes a transactionally consistent copy of the SQLite store at `src` to `dest`.
+    ///
+    /// The source is opened read-only and copied with `VACUUM INTO`, which reads one pinned
+    /// snapshot (including committed WAL content), so a concurrent publication can never yield
+    /// a torn copy. `dest` must not exist. (`rusqlite`'s `backup` feature is not enabled in this
+    /// workspace.)
+    ///
+    /// A read-only connection to a WAL database would create `-wal`/`-shm` files beside the
+    /// source. When none of `-wal`, `-shm` or `-journal` exists, no connection has the
+    /// database open, so the copy opens it `immutable=1` and writes nothing beside the source.
+    /// If the source or its sidecars change while that copy runs, the copy is discarded and
+    /// retried. When sidecars exist, the store is live: the copy opens it normally read-only and
+    /// SQLite's own WAL locking provides the consistent snapshot.
+    pub fn snapshot_file_consistent(src: &Path, dest: &Path) -> Result<(), StoreError> {
+        reject_symlinks(src)?;
+        if fs::symlink_metadata(dest).is_ok() {
+            return Err(StoreError::new(format!(
+                "KNOWLEDGE_SNAPSHOT_INVALID: Snapshot destination '{}' already exists.",
+                dest.display()
+            )));
+        }
+        let Some(dest_str) = dest.to_str() else {
+            return Err(StoreError::new(
+                "KNOWLEDGE_SNAPSHOT_INVALID: Snapshot destination is not valid UTF-8.",
+            ));
+        };
+
+        const ATTEMPTS: usize = 5;
+        for _ in 0..ATTEMPTS {
+            let before = source_fingerprint(src);
+            let quiescent = !has_live_sidecars(src);
+            let conn = if quiescent {
+                let uri = format!("file:{}?immutable=1", uri_encode_path(src));
+                Connection::open_with_flags(
+                    uri,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY
+                        | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                        | OpenFlags::SQLITE_OPEN_URI,
+                )?
+            } else {
+                Connection::open_with_flags(
+                    src,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )?
+            };
+            conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))?;
+            let copied = conn.execute("VACUUM INTO ?1", [dest_str]);
+            drop(conn);
+            let stable =
+                !quiescent || (before == source_fingerprint(src) && !has_live_sidecars(src));
+            match copied {
+                Ok(_) if stable => return Ok(()),
+                Ok(_) => {
+                    let _ = fs::remove_file(dest);
+                }
+                Err(err) if stable => {
+                    let _ = fs::remove_file(dest);
+                    return Err(err.into());
+                }
+                Err(_) => {
+                    let _ = fs::remove_file(dest);
+                }
+            }
+        }
+        Err(StoreError::new(format!(
+            "KNOWLEDGE_SNAPSHOT_UNSTABLE: '{}' kept changing while it was being copied.",
+            src.display()
+        )))
     }
 
     /// Path of the underlying SQLite file, if file-backed.
@@ -484,6 +652,14 @@ impl KnowledgeStore {
         namespace: &str,
         version: &str,
     ) -> Result<Option<GraphSnapshot>, StoreError> {
+        self.with_consistent_read(|store| store.load_snapshot_unpinned(namespace, version))
+    }
+
+    fn load_snapshot_unpinned(
+        &self,
+        namespace: &str,
+        version: &str,
+    ) -> Result<Option<GraphSnapshot>, StoreError> {
         let c = self.counts(namespace, version)?;
         if c.sources == 0 && c.nodes == 0 && c.edges == 0 {
             return Ok(None);
@@ -632,6 +808,10 @@ impl KnowledgeStore {
 
     /// Executes a bounded graph query, mirroring `Graph::query` in `src/Knowledge/Graph.php`.
     pub fn query(&self, query: &GraphQuery) -> Result<GraphResult, StoreError> {
+        self.with_consistent_read(|store| store.query_unpinned(query))
+    }
+
+    fn query_unpinned(&self, query: &GraphQuery) -> Result<GraphResult, StoreError> {
         let seeds = self.seed_ids(query)?;
         if seeds.is_empty() {
             return Ok(GraphResult {
@@ -719,6 +899,15 @@ impl KnowledgeStore {
 
     /// Bounded workspace overview, mirroring `Graph::overview`.
     pub fn overview(
+        &self,
+        namespace: &str,
+        version: &str,
+        limit: usize,
+    ) -> Result<GraphOverview, StoreError> {
+        self.with_consistent_read(|store| store.overview_unpinned(namespace, version, limit))
+    }
+
+    fn overview_unpinned(
         &self,
         namespace: &str,
         version: &str,
