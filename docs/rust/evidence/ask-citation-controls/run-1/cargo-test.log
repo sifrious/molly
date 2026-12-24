@@ -1,0 +1,137 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling version_check v0.9.5
+   Compiling memchr v2.8.4
+   Compiling allocator-api2 v0.2.22
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.3
+   Compiling libc v0.2.191
+   Compiling stable_deref_trait v1.2.1
+   Compiling serde v1.0.229
+   Compiling zmij v1.0.23
+   Compiling smallvec v1.16.6
+   Compiling serde_json v1.0.156
+   Compiling itoa v1.0.19
+   Compiling cfg-if v1.0.5
+   Compiling regex-syntax v0.8.12
+   Compiling typenum v1.20.1
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.18
+   Compiling autocfg v1.5.1
+   Compiling zerocopy v0.8.66
+   Compiling icu_normalizer_data v2.1.1
+   Compiling percent-encoding v2.3.2
+   Compiling once_cell v1.21.4
+   Compiling icu_properties_data v2.1.2
+   Compiling vcpkg v0.2.15
+   Compiling pkg-config v0.3.34
+   Compiling getrandom v0.4.3
+   Compiling parking_lot_core v0.9.12
+   Compiling ref-cast v1.0.27
+   Compiling cc v1.15.0
+   Compiling hashbrown v0.17.2
+   Compiling generic-array v0.14.7
+   Compiling aho-corasick v1.1.5
+   Compiling ahash v0.8.16
+   Compiling molly-phpjson v0.1.0 ($REPO/crates/molly-phpjson)
+   Compiling scopeguard v1.2.0
+   Compiling bit-vec v0.8.0
+   Compiling heck v0.5.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling lock_api v0.4.14
+   Compiling bitflags v2.13.2
+   Compiling unicode-general-category v1.1.0
+   Compiling borrow-or-share v0.2.4
+   Compiling utf_types v1.0.0
+   Compiling num-traits v0.2.19
+   Compiling fallible-iterator v0.3.0
+   Compiling jsonschema-value v0.64.1
+   Compiling bit-set v0.8.0
+   Compiling micromap v0.3.0
+   Compiling vsimd v0.8.0
+   Compiling bytecount v0.6.9
+   Compiling num-cmp v0.1.0
+   Compiling outref v0.5.2
+   Compiling form_urlencoded v1.2.3
+   Compiling data-encoding v2.11.1
+   Compiling utf8_iter v1.1.0
+   Compiling log v0.4.35
+   Compiling ryu v1.0.23
+   Compiling base64 v0.22.1
+   Compiling unsafe-libyaml v0.2.11
+   Compiling base64 v0.23.1
+   Compiling uuid-simd v0.8.0
+   Compiling indexmap v2.14.2
+   Compiling hashlink v0.12.3
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling cpufeatures v0.2.17
+   Compiling digest v0.10.7
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling sha2 v0.10.9
+   Compiling parking_lot v0.12.5
+   Compiling num-integer v0.1.47
+   Compiling regex-automata v0.4.19
+   Compiling jsonschema-regex v0.64.1
+   Compiling libsqlite3-sys v0.40.0
+   Compiling num-bigint v0.4.8
+   Compiling strum_macros v0.28.0
+   Compiling synstructure v0.14.0
+   Compiling serde_derive v1.0.229
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling ref-cast-impl v1.0.27
+   Compiling molly-settings v0.1.0 ($REPO/crates/molly-settings)
+   Compiling molly-bloom v0.1.0 ($REPO/crates/molly-bloom)
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling regex v1.13.2
+   Compiling fancy-regex v0.20.2
+   Compiling strum v0.28.0
+   Compiling zerofrom v0.1.8
+   Compiling molly-redaction v0.1.0 ($REPO/crates/molly-redaction)
+   Compiling molly-complexity v0.1.0 ($REPO/crates/molly-complexity)
+   Compiling yoke v0.8.4
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.1.1
+   Compiling icu_locale_core v2.1.1
+   Compiling fluent-uri v0.4.1
+   Compiling email_address v0.2.10
+   Compiling serde_yaml v0.9.34+deprecated
+   Compiling molly-verify v0.1.0 ($REPO/crates/molly-verify)
+   Compiling icu_provider v2.1.1
+   Compiling referencing v0.64.1
+   Compiling rusqlite v0.43.0
+   Compiling icu_normalizer v2.1.1
+   Compiling icu_properties v2.1.2
+   Compiling jsonschema v0.64.1
+   Compiling molly-knowledge v0.1.0 ($REPO/crates/molly-knowledge)
+   Compiling idna_adapter v1.2.1
+   Compiling idna v1.1.0
+   Compiling url v2.5.9
+   Compiling ureq v2.12.1
+   Compiling molly-run v0.1.0 ($REPO/crates/molly-run)
+   Compiling molly-seams v0.1.0 ($REPO/crates/molly-seams)
+   Compiling molly-mcp v0.1.0 ($REPO/crates/molly-mcp)
+   Compiling molly-core v0.1.0 ($REPO/crates/molly-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.74s
+     Running tests/ask_citation_controls.rs ($CARGO_TARGET_DIR/debug/build/molly-core/2234063c0f64318c/out/ask_citation_controls-2234063c0f64318c)
+
+running 6 tests
+test fixture_digests_match_the_checked_in_list ... ok
+test case_3_disjoint_mandatory_overflow_refuses_before_any_model_call ... ok
+test case_1_topic_slug_snapshot_reports_no_matching_doc_span ... ok
+test control_answers_with_exact_citations_at_the_default_budget ... ok
+test case_3_nested_spans_keep_revision_bound_citations_under_compaction ... ok
+test case_2_adjacent_version_and_sibling_repository_citations_are_rejected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+

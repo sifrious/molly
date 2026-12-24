@@ -1,0 +1,40 @@
+{
+    "compile": {
+        "mode": "ask",
+        "workspace_id": "ws-commit-app",
+        "account_id": "acct-commit-app",
+        "base_revision": "commit-app-rev-2",
+        "grant": {
+            "workspace_id": "ws-commit-app",
+            "account_id": "acct-commit-app",
+            "allowed_namespaces": [
+                "framework",
+                "application",
+                "work"
+            ],
+            "revoked": false,
+            "expired": false
+        },
+        "composer_lock": {
+            "packages": [
+                {
+                    "name": "laravel/framework",
+                    "version": "13.30.0",
+                    "source_reference": "fixture-source-laravel-framework-v13.30.0",
+                    "dist_reference": "fixture-dist-laravel-framework-v13.30.0",
+                    "dev": false
+                }
+            ],
+            "laravel": "13.30.0",
+            "laravel_major": "13",
+            "lock_hash": "b334b4492c0c04a9e3376e128d406d0bbf0913e60e936608f9f9a5186e32c3ad"
+        },
+        "framework_packages": [
+            "laravel/framework"
+        ],
+        "concept": "How does CommitSummarizer::prompt use Illuminate\\Support\\Str::substr?",
+        "explicit_targets": [
+            "App\\Services\\CommitSummarizer::prompt"
+        ]
+    }
+}

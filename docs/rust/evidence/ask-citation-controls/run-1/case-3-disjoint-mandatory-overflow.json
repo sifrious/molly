@@ -1,0 +1,385 @@
+{
+  "ticket": "MME-9974",
+  "case": "case-3-disjoint-mandatory-overflow",
+  "test_command": "cargo test --offline -p molly-core --test ask_citation_controls",
+  "revision": {
+    "head": "28d994fbcedf07adb7d7bc439ab19f663d05466d",
+    "worktree": "uncommitted changes"
+  },
+  "test_source_sha256": "c25df375570fc01ed958e592b4e76fb6a0d92907cc55150f1fbf2ca4bf4e69fd",
+  "fixture_root": "crates/molly-core/tests/fixtures/ask_citation_controls",
+  "fixture_digests": {
+    "application/commit-app-rev-1.json": "65a403f9297eed01408cbaa27a6e828f278cb43dcee7568035c156c27c4e38e5",
+    "application/commit-app-rev-2.json": "731097b0a516f0d84d8e60d1e10528afe8795966b592899ae9d88cb8fb08ff44",
+    "application/ledger-app.json": "4a72c5480ac8adcb252bb2862312da23ebf1aa765b0d31823f04b076921146c0",
+    "application/sibling-app.json": "a2ed807b923d1a85acc53010bf6f38ad9021ac27ac61d6e33066dc792cf5fc98",
+    "framework/laravel-13.30.0-symbols.json": "0fc4e406c64ed8cbf2fb3b37601be9f095f934a801c4de30a0b4537e91a12606",
+    "framework/laravel-13.31.0-symbols.json": "1860f8317d0cc2791d5457699217c0d1e68b06ffc6443e885bddf2423e6e6a9b",
+    "framework/laravel-13.31.0-topics.json": "2ba3328efa5c1dc95afc20a9c50b5c9248e02f22180513726109168ab3095cc5",
+    "locks/laravel-13.30.0.lock.json": "b334b4492c0c04a9e3376e128d406d0bbf0913e60e936608f9f9a5186e32c3ad",
+    "locks/laravel-13.31.0.lock.json": "4d79e57262d3aa6b9b6f29e89111e8fd2372e6f98855087036899ed7af27cd7f",
+    "requests/framework-question-13.30.0.json": "358ff06688472767fe14be24bec0d818bb17c71903086595d60ebbf15b132910",
+    "requests/framework-question-13.31.0.json": "255af650c4fb179e898249b40fb14ca7111deea3c27643545d60ca0c44371187",
+    "requests/ledger-overflow.json": "fe5c999df3c2f6f741f8d12e53456bb7e11ba9e434aeb568dcbfbd7c4e7b5123",
+    "requests/nested-spans-rev-1.json": "84f0a5b2819149d3dcc4ef0779ae5a0b80800defd21916ed9853f080921758fd",
+    "requests/nested-spans-rev-2.json": "cc7653e88f8fc66543732daae7928d4c32b30c44fd84fa4cf5726884cd6021d5",
+    "requests/sibling-framework-question-13.31.0.json": "b35ca88bd7029ab52769abb98eddee05cfbb75e0c9f86f0b52f33c23d298ac14",
+    "sources/commit-app/rev-1/app/Services/CommitSummarizer.php": "b04d2362d31ab8fd518a318ac0f6eb7c3c6223e15669868a04d281290b08001f",
+    "sources/commit-app/rev-2/app/Services/CommitSummarizer.php": "7b4bdbc6fa9a78acc346363e4c0fb3fe198ed6aeadfd46230ac7b4726be64124",
+    "sources/commit-app/tests/Feature/CommitSummarizerTest.php": "2f26171c5d8253e07db429bbd704d6e58f14ce45c457190640a00a4345b79a2c",
+    "sources/ledger-app/app/Services/AuditTrail.php": "b61b1ad4883270706bd532182e25399baf1fd1381801ee27359a1a6117c7cc0e",
+    "sources/ledger-app/app/Services/LedgerExporter.php": "08f3efb00615f3b824608c3cd4742ab7e2928dc3609e5f73fffdbd3650221339",
+    "stores.json": "14cad6af441399079b5de3095a1fe938c48fc3633cb3e6114e4bcab834be568b"
+  },
+  "model_stub_connections": 0,
+  "steps": [
+    {
+      "step": "case 3: disjoint mandatory overflow at the default budget",
+      "boundary": "molly-core ask",
+      "command": "molly-core ask --request crates/molly-core/tests/fixtures/ask_citation_controls/requests/ledger-overflow.json --store $CASE_DIR/disjoint-overflow/knowledge.sqlite --json",
+      "request_sha256": "fe5c999df3c2f6f741f8d12e53456bb7e11ba9e434aeb568dcbfbd7c4e7b5123",
+      "derived_request": null,
+      "expected": {
+        "exit_status": 3,
+        "outcome": "no_answer_found",
+        "blocker_codes": [
+          "MANDATORY_OVER_BUDGET"
+        ],
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true
+      },
+      "observed": {
+        "exit_status": 3,
+        "status": "abstained",
+        "outcome": "no_answer_found",
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true,
+        "pack_sha256": "17198b0c82a850f80de16437ff1cf2e397f93618c25f6bfe28163585109e08ca",
+        "pack_digest_valid": true,
+        "framework_source": {
+          "status": "not_applicable",
+          "compatibility": "unknown",
+          "package_version": null
+        },
+        "application_source": {
+          "status": "available",
+          "revision": "ledger-app-rev-1"
+        },
+        "blocker_codes": [
+          "MANDATORY_OVER_BUDGET"
+        ],
+        "omissions": [
+          {
+            "namespace": "application",
+            "reason": "mandatory_over_budget",
+            "referent": "app/Services/LedgerExporter.php:L1-L114"
+          },
+          {
+            "namespace": "application",
+            "reason": "mandatory_over_budget",
+            "referent": "app/Services/LedgerExporter.php:L5-L114"
+          }
+        ],
+        "framework_item_ids": [],
+        "application_item_count": 4,
+        "violation_codes": [],
+        "claims": [],
+        "fabricated_pointers": 0
+      },
+      "exit_status": 3,
+      "stderr": ""
+    },
+    {
+      "step": "case 3: disjoint mandatory overflow at the default budget",
+      "boundary": "molly-mcp",
+      "command": "tools/call molly_engineering_check on the read-only engineering server (--store $CASE_DIR/disjoint-overflow/knowledge.sqlite --workspace ws-ledger-app --account acct-ledger-app)",
+      "arguments_sha256": "6b400401c32230129887a9c6c6853d7670af46674e0d2f2fd621a00bdbb39d92",
+      "expected": {
+        "read_only": true,
+        "outcome": "no_answer_found",
+        "blocker_codes": [
+          "MANDATORY_OVER_BUDGET"
+        ],
+        "model_calls": 0,
+        "mutations": 0
+      },
+      "observed": {
+        "exit_status": null,
+        "status": "abstained",
+        "outcome": "no_answer_found",
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true,
+        "pack_sha256": "17198b0c82a850f80de16437ff1cf2e397f93618c25f6bfe28163585109e08ca",
+        "pack_digest_valid": true,
+        "framework_source": {
+          "status": "not_applicable",
+          "compatibility": "unknown",
+          "package_version": null
+        },
+        "application_source": {
+          "status": "available",
+          "revision": "ledger-app-rev-1"
+        },
+        "blocker_codes": [
+          "MANDATORY_OVER_BUDGET"
+        ],
+        "omissions": [
+          {
+            "namespace": "application",
+            "reason": "mandatory_over_budget",
+            "referent": "app/Services/LedgerExporter.php:L1-L114"
+          },
+          {
+            "namespace": "application",
+            "reason": "mandatory_over_budget",
+            "referent": "app/Services/LedgerExporter.php:L5-L114"
+          }
+        ],
+        "framework_item_ids": [],
+        "application_item_count": 4,
+        "violation_codes": [],
+        "claims": [],
+        "fabricated_pointers": 0
+      },
+      "exit_status": null,
+      "is_error": false
+    },
+    {
+      "step": "case 3: app/Services/AuditTrail.php alone",
+      "boundary": "molly-core ask",
+      "command": "molly-core ask --request $CASE_DIR/01-case-3-one-file-AuditTrail.php.json --store $CASE_DIR/disjoint-overflow/knowledge.sqlite --json",
+      "request_sha256": "3982a295c203b64aa5e12b9084405645334c6c32141e23968faf17b31075638b",
+      "derived_request": {
+        "compile": {
+          "mode": "ask",
+          "workspace_id": "ws-ledger-app",
+          "account_id": "acct-ledger-app",
+          "base_revision": "ledger-app-rev-1",
+          "grant": {
+            "workspace_id": "ws-ledger-app",
+            "account_id": "acct-ledger-app",
+            "allowed_namespaces": [
+              "framework",
+              "application",
+              "work"
+            ],
+            "revoked": false,
+            "expired": false
+          },
+          "concept": "Which ledger columns and audit events does the export include?",
+          "explicit_targets": [
+            "app/Services/AuditTrail.php"
+          ]
+        }
+      },
+      "expected": {
+        "exit_status": 0,
+        "outcome": "grounded_allowed",
+        "blocker_codes": []
+      },
+      "observed": {
+        "exit_status": 0,
+        "status": "ok",
+        "outcome": "grounded_allowed",
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true,
+        "pack_sha256": "52f488903fb087c8e9788d24b9c912a258931ea11e15244a9b553c1d418ce700",
+        "pack_digest_valid": true,
+        "framework_source": {
+          "status": "not_applicable",
+          "compatibility": "unknown",
+          "package_version": null
+        },
+        "application_source": {
+          "status": "available",
+          "revision": "ledger-app-rev-1"
+        },
+        "blocker_codes": [],
+        "omissions": [],
+        "framework_item_ids": [],
+        "application_item_count": 3,
+        "violation_codes": [],
+        "claims": [],
+        "fabricated_pointers": 0
+      },
+      "exit_status": 0,
+      "stderr": ""
+    },
+    {
+      "step": "case 3: app/Services/AuditTrail.php alone",
+      "boundary": "molly-mcp",
+      "command": "tools/call molly_engineering_check on the read-only engineering server (--store $CASE_DIR/disjoint-overflow/knowledge.sqlite --workspace ws-ledger-app --account acct-ledger-app)",
+      "arguments_sha256": "5a886eed75370ab76d50ad550ac2e125683798ccb878c4e29653322fbc8690ca",
+      "expected": {
+        "blocker_codes": [],
+        "outcome": "grounded_allowed"
+      },
+      "observed": {
+        "exit_status": null,
+        "status": "ok",
+        "outcome": "grounded_allowed",
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true,
+        "pack_sha256": "52f488903fb087c8e9788d24b9c912a258931ea11e15244a9b553c1d418ce700",
+        "pack_digest_valid": true,
+        "framework_source": {
+          "status": "not_applicable",
+          "compatibility": "unknown",
+          "package_version": null
+        },
+        "application_source": {
+          "status": "available",
+          "revision": "ledger-app-rev-1"
+        },
+        "blocker_codes": [],
+        "omissions": [],
+        "framework_item_ids": [],
+        "application_item_count": 3,
+        "violation_codes": [],
+        "claims": [],
+        "fabricated_pointers": 0
+      },
+      "exit_status": null,
+      "is_error": false
+    },
+    {
+      "step": "case 3: app/Services/LedgerExporter.php alone",
+      "boundary": "molly-core ask",
+      "command": "molly-core ask --request $CASE_DIR/02-case-3-one-file-LedgerExporter.php.json --store $CASE_DIR/disjoint-overflow/knowledge.sqlite --json",
+      "request_sha256": "f9184c771e4c5762f362021ed08c0c87d1fb25f09db52ee21ee43be4f00a1f34",
+      "derived_request": {
+        "compile": {
+          "mode": "ask",
+          "workspace_id": "ws-ledger-app",
+          "account_id": "acct-ledger-app",
+          "base_revision": "ledger-app-rev-1",
+          "grant": {
+            "workspace_id": "ws-ledger-app",
+            "account_id": "acct-ledger-app",
+            "allowed_namespaces": [
+              "framework",
+              "application",
+              "work"
+            ],
+            "revoked": false,
+            "expired": false
+          },
+          "concept": "Which ledger columns and audit events does the export include?",
+          "explicit_targets": [
+            "app/Services/LedgerExporter.php"
+          ]
+        }
+      },
+      "expected": {
+        "exit_status": 0,
+        "outcome": "grounded_allowed",
+        "blocker_codes": []
+      },
+      "observed": {
+        "exit_status": 0,
+        "status": "ok",
+        "outcome": "grounded_allowed",
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true,
+        "pack_sha256": "820d62b1a9bd71277a073e9c021bbd7c3a65874df17a836f40b35e3a7c6bffb3",
+        "pack_digest_valid": true,
+        "framework_source": {
+          "status": "not_applicable",
+          "compatibility": "unknown",
+          "package_version": null
+        },
+        "application_source": {
+          "status": "available",
+          "revision": "ledger-app-rev-1"
+        },
+        "blocker_codes": [],
+        "omissions": [],
+        "framework_item_ids": [],
+        "application_item_count": 3,
+        "violation_codes": [],
+        "claims": [],
+        "fabricated_pointers": 0
+      },
+      "exit_status": 0,
+      "stderr": ""
+    },
+    {
+      "step": "case 3: app/Services/LedgerExporter.php alone",
+      "boundary": "molly-mcp",
+      "command": "tools/call molly_engineering_check on the read-only engineering server (--store $CASE_DIR/disjoint-overflow/knowledge.sqlite --workspace ws-ledger-app --account acct-ledger-app)",
+      "arguments_sha256": "6684bf727807fb6dc7b81032c562a86a90f201bb06553eae2199e16547141b1b",
+      "expected": {
+        "blocker_codes": [],
+        "outcome": "grounded_allowed"
+      },
+      "observed": {
+        "exit_status": null,
+        "status": "ok",
+        "outcome": "grounded_allowed",
+        "model_calls": 0,
+        "mutations": 0,
+        "read_only": true,
+        "pack_sha256": "820d62b1a9bd71277a073e9c021bbd7c3a65874df17a836f40b35e3a7c6bffb3",
+        "pack_digest_valid": true,
+        "framework_source": {
+          "status": "not_applicable",
+          "compatibility": "unknown",
+          "package_version": null
+        },
+        "application_source": {
+          "status": "available",
+          "revision": "ledger-app-rev-1"
+        },
+        "blocker_codes": [],
+        "omissions": [],
+        "framework_item_ids": [],
+        "application_item_count": 3,
+        "violation_codes": [],
+        "claims": [],
+        "fabricated_pointers": 0
+      },
+      "exit_status": null,
+      "is_error": false
+    },
+    {
+      "step": "case 3: overflow budget facts",
+      "boundary": "assertion",
+      "facts": {
+        "max_context_tokens": 4096,
+        "estimated_tokens_when_refused": 2938,
+        "mandatory_over_budget_omissions": [
+          {
+            "estimated_tokens": 2518,
+            "id": "application:class:App\\Services\\LedgerExporter",
+            "namespace": "application",
+            "reason": "mandatory_over_budget",
+            "referent": "app/Services/LedgerExporter.php:L5-L114"
+          },
+          {
+            "estimated_tokens": 2528,
+            "id": "application:file:file:app/Services/LedgerExporter.php",
+            "namespace": "application",
+            "reason": "mandatory_over_budget",
+            "referent": "app/Services/LedgerExporter.php:L1-L114"
+          }
+        ],
+        "single_file_estimates": [
+          {
+            "target": "app/Services/AuditTrail.php",
+            "estimated_tokens": 2802
+          },
+          {
+            "target": "app/Services/LedgerExporter.php",
+            "estimated_tokens": 2942
+          }
+        ]
+      }
+    }
+  ]
+}

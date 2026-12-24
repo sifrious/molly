@@ -248,6 +248,37 @@ fn fabricated_id_wrong_span_revision_source_or_digest_fail_closed() {
 }
 
 #[test]
+fn framework_doc_kind_must_resolve_to_a_framework_item() {
+    let pack = three_graph_pack(EvidenceMode::Ask);
+    let app_sha = pack.items[1].source.sha256.clone();
+
+    // Every pointer field matches the application item; only the kind claims framework docs.
+    let response = StructuredResponse::answer(vec![Claim::new(
+        "claim-app-as-docs",
+        "Laravel 12.4.1 documents the auth middleware on /dashboard.",
+        vec![
+            CitationRef::item("app:routes/web.php:L12-L24")
+                .with_source_id("routes/web.php")
+                .with_revision("1832c23a")
+                .with_span("L12-L24")
+                .with_content_sha256(app_sha)
+                .with_kind(CitationKind::FrameworkDoc),
+        ],
+    )]);
+
+    let report = verify_citations(&pack, &response).expect("verify");
+    assert_eq!(report.verdict, CheckVerdict::Fail);
+    assert_eq!(report.claims[0].status, ClaimStatus::Failed);
+    let resolution = &report.claims[0].citations[0];
+    assert_eq!(resolution.state, CitationResolutionState::Unverified);
+    assert_eq!(resolution.namespace, Some(GraphNamespace::Application));
+    assert_eq!(
+        resolution.violation_codes,
+        vec![ViolationCode::CitationKindMismatch]
+    );
+}
+
+#[test]
 fn tampered_evidence_pack_digest_fails_closed_even_for_abstention() {
     let mut tampered = three_graph_pack(EvidenceMode::Ask);
     // Mutate item content after freezing without recomputing pack_sha256.

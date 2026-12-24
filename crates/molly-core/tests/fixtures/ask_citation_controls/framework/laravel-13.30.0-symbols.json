@@ -1,0 +1,116 @@
+{
+    "note": "Case 2 fault. The adjacent Laravel 13.30.0 release with the same symbol mapping and the same page text as the control.",
+    "package": "laravel/framework",
+    "lock": "locks/laravel-13.30.0.lock.json",
+    "docs_release": "13.x",
+    "docs_revision": "laravel-docs-13.30.0-r1",
+    "observed_at": "2026-12-20T00:00:00Z",
+    "entries": [
+        {
+            "doc_key": "helpers",
+            "title": "Helpers",
+            "url_or_path": "https://laravel.com/docs/13.x/helpers",
+            "span": "L1-L14",
+            "content": "Illuminate\\Support\\Str::substr($string, $start, $length = null, $encoding = 'UTF-8') returns the part of a string that starts at the given position, with an optional length. It counts characters, not bytes, so multibyte text is safe to slice.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": [
+                "Illuminate\\Support\\Str"
+            ]
+        },
+        {
+            "doc_key": "container",
+            "title": "Service Container",
+            "url_or_path": "https://laravel.com/docs/13.x/container",
+            "span": "L1-L18",
+            "content": "The service container resolves classes and their dependencies. Type-hint a dependency in a constructor and the container injects it.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        },
+        {
+            "doc_key": "eloquent",
+            "title": "Eloquent ORM",
+            "url_or_path": "https://laravel.com/docs/13.x/eloquent",
+            "span": "L1-L22",
+            "content": "Each database table has a model that is used to query and update the table. Models live in the app/Models directory by default.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        },
+        {
+            "doc_key": "events",
+            "title": "Events",
+            "url_or_path": "https://laravel.com/docs/13.x/events",
+            "span": "L1-L16",
+            "content": "Events decouple parts of an application. A single event can have many listeners that do not depend on each other.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        },
+        {
+            "doc_key": "queues",
+            "title": "Queues",
+            "url_or_path": "https://laravel.com/docs/13.x/queues",
+            "span": "L1-L20",
+            "content": "Queued jobs move slow work out of the request. Configure connections in config/queue.php and run a worker to process jobs.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        },
+        {
+            "doc_key": "routing",
+            "title": "Routing",
+            "url_or_path": "https://laravel.com/docs/13.x/routing",
+            "span": "L1-L19",
+            "content": "Routes are defined in the routes directory. A basic route accepts a URI and a closure or controller action.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        },
+        {
+            "doc_key": "testing",
+            "title": "Testing: Getting Started",
+            "url_or_path": "https://laravel.com/docs/13.x/testing",
+            "span": "L1-L15",
+            "content": "Feature tests exercise a larger portion of the code, including how objects interact and full HTTP requests to JSON endpoints.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        },
+        {
+            "doc_key": "validation",
+            "title": "Validation",
+            "url_or_path": "https://laravel.com/docs/13.x/validation",
+            "span": "L1-L21",
+            "content": "Incoming request data can be validated with the validate method. When validation fails, the user is redirected back with the errors.",
+            "license": "MIT",
+            "acquired_at": "2026-12-20T00:00:00Z",
+            "compatible_versions": [
+                "13.30.0"
+            ],
+            "symbols": []
+        }
+    ]
+}
