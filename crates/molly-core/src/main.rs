@@ -14,6 +14,7 @@ mod runs;
 mod seams_cli;
 mod settings_cli;
 mod task_journal;
+mod term_render;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -73,6 +74,11 @@ const USAGE: &str = "Usage:
   molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
                                                    Like molly:journal: write the task journal, or with --project the project
                                                    journal and glossary, under <workspace>/.molly. Reads the database read-only.
+  molly-core render --scene <evidence-dag|code-trace|molly-status> [--events <path|->]
+                 [--mode <ansi|reduced-motion|colorless|plain|json>] [--width <cols>] [--height <rows>]
+                 [--tick-ms <ms>] [--seed <n>] [--keys <k1,k2,...>] [--burst-budget <n>] [--cache-off]
+                 [--backend <native|name>] [--adapter <name>=<program>] [--replay-check]
+                                                   Draw one terminal frame from workspace events, or the built-in sample.
   molly-core --version";
 
 enum Failure {
@@ -146,6 +152,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
+        ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }
