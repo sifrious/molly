@@ -1,0 +1,426 @@
+{
+    "schema_version": 1,
+    "generated_at": "1970-01-01T00:00:00+00:00",
+    "app_name": "Parity App",
+    "environment": "testing",
+    "git": {
+        "available": true,
+        "branch": "main",
+        "sha": "6bd5066",
+        "dirty": true
+    },
+    "package_version": "0.0.0-parity",
+    "probes": {
+        "c1": {
+            "key": "c1",
+            "name": "The owned diff",
+            "prints": "Counts code, comment, and blank lines in the configured application paths. The report includes file totals and breakdowns by path and extension.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "code_lines": 286,
+                "comment_lines": 13,
+                "blank_lines": 86,
+                "files": 18,
+                "by_path": {
+                    "app": {
+                        "code_lines": 272,
+                        "files": 12
+                    },
+                    "bootstrap": {
+                        "code_lines": 2,
+                        "files": 1
+                    },
+                    "config": {
+                        "code_lines": 7,
+                        "files": 2
+                    },
+                    "resources/js": {
+                        "code_lines": 3,
+                        "files": 2
+                    },
+                    "routes": {
+                        "code_lines": 2,
+                        "files": 1
+                    }
+                },
+                "by_extension": {
+                    "php": {
+                        "code_lines": 278,
+                        "files": 14
+                    },
+                    "json": {
+                        "code_lines": 3,
+                        "files": 1
+                    },
+                    "blade.php": {
+                        "code_lines": 2,
+                        "files": 1
+                    },
+                    "js": {
+                        "code_lines": 2,
+                        "files": 1
+                    },
+                    "css": {
+                        "code_lines": 1,
+                        "files": 1
+                    }
+                },
+                "paths": [
+                    "app",
+                    "bootstrap",
+                    "config",
+                    "database",
+                    "routes",
+                    "resources/js"
+                ]
+            },
+            "headline": "owned diff: 286 lines across 18 files",
+            "hand_verify": "cloc --json app bootstrap config database routes resources/js \\\n  | php -r '$s=json_decode(stream_get_contents(STDIN))->SUM;\n      printf(\"owned diff: %d lines across %d files\\n\",$s->code,$s->nFiles);'",
+            "pairs_with": "Code lines and file counts by path and extension.",
+            "caveats": [
+                "Compare the count with a fresh Laravel application using the same directory list to estimate lines added beyond the application skeleton.",
+                "Set molly-complexity.owned_diff.paths to the directories that contain application code. Line counts do not establish design quality."
+            ],
+            "notes": [
+                "Line classification uses text patterns rather than a PHP parser. Comment markers in strings and heredocs can change the counts. The classifier treats PHP 8 attributes as comments to match cloc. Counts can differ from cloc."
+            ],
+            "warnings": [
+                "Configured path does not exist: database"
+            ],
+            "duration_ms": 0
+        },
+        "c2": {
+            "key": "c2",
+            "name": "The welded call sites",
+            "prints": "Counts calls to constructors with literal class names and static method calls matched by the printed grep patterns. The report separates recognized facade calls from other static calls.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "welded_new": 5,
+                "bare_static_total": 11,
+                "bare_static_facades": 6,
+                "bare_static_candidates": 5,
+                "files_scanned": 12,
+                "welded_new_sites": [
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 39,
+                        "match": "new Commented("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 42,
+                        "match": "new Invoice("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 46,
+                        "match": "new App\\Models\\Qualified("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 49,
+                        "match": "new Thing("
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 50,
+                        "match": "new InString("
+                    }
+                ],
+                "bare_static_sites": [
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 39,
+                        "match": "Foo::commented(",
+                        "class": "Foo",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Cache::get(",
+                        "class": "Cache",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Client::get(",
+                        "class": "Client",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Mail::to(",
+                        "class": "Mail",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Logger::info(",
+                        "class": "Logger",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "Special::go(",
+                        "class": "Special",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 47,
+                        "match": "DB::table(",
+                        "class": "DB",
+                        "kind": "facade"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 48,
+                        "match": "Invoice::query(",
+                        "class": "Invoice",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 48,
+                        "match": "Invoice::where(",
+                        "class": "Invoice",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 49,
+                        "match": "XFoo::bar(",
+                        "class": "XFoo",
+                        "kind": "candidate"
+                    },
+                    {
+                        "file": "app/Services/Billing.php",
+                        "line": 50,
+                        "match": "Heredoc::inside(",
+                        "class": "Heredoc",
+                        "kind": "candidate"
+                    }
+                ],
+                "sites_truncated": false
+            },
+            "headline": "welded new: 5 / bare static calls: 11",
+            "hand_verify": "grep -rE --include='*.php' -o 'new [A-Z][A-Za-z0-9_\\\\]*\\(' app \\\n  | wc -l | xargs printf 'welded new: %s\\n'\ngrep -rE --include='*.php' -o '\\b[A-Z][A-Za-z0-9_]*::[a-zA-Z_]+\\(' app \\\n  | grep -vE '(self|static|parent)::' | wc -l | xargs printf 'bare static calls: %s\\n'",
+            "pairs_with": "Constructor calls, static calls, and recognized facade calls.",
+            "caveats": [
+                "The constructor pattern excludes new static, variable class names, and fully qualified names with a leading backslash. Review the reported calls before deciding whether dependency injection would help.",
+                "Laravel facades resolve services from the container. Facade calls remain in the static-call total and have a separate count. Eloquent static calls remain candidates unless recognized as facades."
+            ],
+            "notes": [
+                "The grep pattern misses constructor calls with a leading backslash, such as new \\App\\Foo(. The probe uses the same pattern.",
+                "Matches inside comments and strings are counted; grep counts them too.",
+                "The facade split is presented alongside the grep totals, never subtracted from them."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        },
+        "c3": {
+            "key": "c3",
+            "name": "The lonely files",
+            "prints": "Lists PHP files with exactly one recorded author, ordered by the number of commits that changed each file. The configured minimum line count and list limit apply.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "top": [
+                    {
+                        "path": "app/Models/Invoice.php",
+                        "commits": 3,
+                        "author": "Ada",
+                        "code_lines": 53
+                    },
+                    {
+                        "path": "app/Http/Controllers/InvoiceController.php",
+                        "commits": 2,
+                        "author": "Ada",
+                        "code_lines": 38
+                    },
+                    {
+                        "path": "app/Feature.php",
+                        "commits": 1,
+                        "author": "Linus",
+                        "code_lines": 41
+                    },
+                    {
+                        "path": "app/Services/Billing.php",
+                        "commits": 1,
+                        "author": "Grace",
+                        "code_lines": 41
+                    },
+                    {
+                        "path": "app/link.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 29
+                    },
+                    {
+                        "path": "app/.hidden/Secret.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "app/cache/Cached.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "storage/Ignored.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "vendor/Ignored.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "app/Support/Tiny.php",
+                        "commits": 1,
+                        "author": "Ada",
+                        "code_lines": 9
+                    }
+                ],
+                "files_with_history": 18,
+                "lonely_total": 17,
+                "filtered_missing": 1,
+                "filtered_tiny": 0,
+                "min_lines": 1,
+                "limit": 10
+            },
+            "headline": "lonely files: 17 of 18 churned php files have exactly one author",
+            "hand_verify": "git log --no-merges --relative --pretty=format:'@%an' --name-only -- '*.php' \\\n  | awk '/^@/ {au=substr($0,2); next}\n         NF {ch[$0]++; if (!seen[$0\",\"au]++) auth[$0]++}\n         END {for (f in ch) if (auth[f]==1) print ch[f], f}' \\\n  | sort -rn | head",
+            "pairs_with": "Commit counts and current code lines for files with one recorded author.",
+            "caveats": [
+                "One author can mean a new file or a small change history. The minimum line count excludes small files but does not establish a maintenance problem.",
+                "Git history must be available in the measured workspace. Merge commits are excluded."
+            ],
+            "notes": [
+                "The shell command lists up to ten files without checking current size. The probe applies the configured list limit and excludes missing, unreadable, binary, and undersized files.",
+                "Author names use the exact %an value from Git. Different spellings count as different authors in both the probe and shell command.",
+                "Runs git with -c core.quotepath=off so non-ASCII paths arrive unescaped; the one-liner does not pass that flag."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        },
+        "c4": {
+            "key": "c4",
+            "name": "The hotspots",
+            "prints": "Lists commit counts alongside current code lines for frequently changed PHP files in the configured application paths. The report keeps both measurements separate.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "since": "2000-01-01",
+                "commits_scanned": 8,
+                "files_touched": 18,
+                "points": [
+                    {
+                        "path": "app/Support/Clock.php",
+                        "churn": 4,
+                        "code_lines": 29
+                    },
+                    {
+                        "path": "app/Models/Invoice.php",
+                        "churn": 3,
+                        "code_lines": 53
+                    },
+                    {
+                        "path": "app/Http/Controllers/InvoiceController.php",
+                        "churn": 2,
+                        "code_lines": 38
+                    },
+                    {
+                        "path": "app/Feature.php",
+                        "churn": 1,
+                        "code_lines": 41
+                    },
+                    {
+                        "path": "app/Services/Billing.php",
+                        "churn": 1,
+                        "code_lines": 41
+                    },
+                    {
+                        "path": "app/.hidden/Secret.php",
+                        "churn": 1,
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "app/Crlf.php",
+                        "churn": 1,
+                        "code_lines": 2
+                    },
+                    {
+                        "path": "app/Name With Space.php",
+                        "churn": 1,
+                        "code_lines": 2
+                    },
+                    {
+                        "path": "app/Support/Tiny.php",
+                        "churn": 1,
+                        "code_lines": 9
+                    },
+                    {
+                        "path": "app/Views/page.blade.php",
+                        "churn": 1,
+                        "code_lines": 2
+                    },
+                    {
+                        "path": "app/cache/Cached.php",
+                        "churn": 1,
+                        "code_lines": 17
+                    },
+                    {
+                        "path": "app/link.php",
+                        "churn": 1,
+                        "code_lines": 29
+                    },
+                    {
+                        "path": "bootstrap/app.php",
+                        "churn": 1,
+                        "code_lines": 2
+                    },
+                    {
+                        "path": "config/app.php",
+                        "churn": 1,
+                        "code_lines": 4
+                    },
+                    {
+                        "path": "routes/web.php",
+                        "churn": 1,
+                        "code_lines": 2
+                    }
+                ],
+                "files_missing_on_disk": 1,
+                "limit": 20,
+                "loc_axis_defense": "Code lines measure current file size. The probe does not calculate cyclomatic complexity."
+            },
+            "headline": "hotspots: churn x lines for the 15 most-churned php files since 2000-01-01",
+            "hand_verify": "git log --no-merges --relative --since='2000-01-01' --pretty=format: --name-only -- '*.php' \\\n  | awk 'NF {ch[$0]++} END {for (f in ch) print ch[f], f}' \\\n  | sort -rn | head -20",
+            "pairs_with": "Commit counts and current code lines by file.",
+            "caveats": [
+                "File size and change frequency describe different properties. The report does not multiply the measurements or produce a complexity score.",
+                "Churn counts commits that touch a path, not the number of changed lines. The scan does not follow files across renames.",
+                "Current line counts describe the working tree. Commit counts describe the configured history period, including commits made before a file became smaller."
+            ],
+            "notes": [
+                "The probe includes only files within molly-complexity.owned_diff.paths. The shell command lists every PHP file under the measured root.",
+                "Runs git with -c core.quotepath=off so non-ASCII paths arrive unescaped; the one-liner does not pass that flag."
+            ],
+            "warnings": [],
+            "duration_ms": 0
+        }
+    }
+}

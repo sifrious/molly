@@ -1,0 +1,295 @@
+{
+    "scenario": "not-a-repo-single-probes",
+    "steps": [
+        {
+            "command": "owned-diff",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-owned-diff.stdout.json",
+            "report": "01-owned-diff.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "56",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "15",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    }
+                ]
+            }
+        },
+        {
+            "command": "welds",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "02-welds.stdout.json",
+            "report": "02-welds.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "56",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "15",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    }
+                ],
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Welded.php",
+                        "value": "Line 3 · Match new Thing(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Welded.php",
+                        "value": "Line 4 · Match Cache::get( · Class Cache · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ]
+            }
+        },
+        {
+            "command": "lonely-files",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "03-lonely-files.stdout.json",
+            "report": "03-lonely-files.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "56",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "15",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    }
+                ],
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Welded.php",
+                        "value": "Line 3 · Match new Thing(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Welded.php",
+                        "value": "Line 4 · Match Cache::get( · Class Cache · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ]
+            }
+        },
+        {
+            "command": "hotspots",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "04-hotspots.stdout.json",
+            "report": "04-hotspots.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "56",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "15",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 56 · Files 2",
+                        "indent": true
+                    }
+                ],
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "app/Welded.php",
+                        "value": "Line 3 · Match new Thing(",
+                        "indent": true
+                    },
+                    {
+                        "label": "app/Welded.php",
+                        "value": "Line 4 · Match Cache::get( · Class Cache · Kind facade",
+                        "indent": true
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ]
+            }
+        }
+    ]
+}
