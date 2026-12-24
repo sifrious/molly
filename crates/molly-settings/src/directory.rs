@@ -174,13 +174,14 @@ pub fn realpath(path: &str) -> Option<String> {
         .map(|resolved| resolved.to_string_lossy().into_owned())
 }
 
-/// `Directory::molly($root)`: `<root>/.molly` after checking that it is not a symbolic link and
-/// does not resolve outside the workspace. Nothing is created.
+/// `Directory::molly($root, $relative)`: `<root>/.molly/<relative>` after checking each segment
+/// that exists: none is a symbolic link, and none resolves outside the workspace. The checks
+/// stop at the first segment that does not exist yet. Nothing is created.
 ///
 /// # Errors
 ///
 /// `WORKSPACE_INVALID` or `WORKSPACE_PATH_ESCAPE`.
-pub fn molly(root: &str) -> Result<String, CodedError> {
+pub fn molly(root: &str, relative: &str) -> Result<String, CodedError> {
     let root = root.replace('\\', "/").trim_end_matches('/').to_owned();
     let workspace = match realpath(&root) {
         Some(resolved) if Path::new(&resolved).is_dir() => resolved,
@@ -191,22 +192,36 @@ pub fn molly(root: &str) -> Result<String, CodedError> {
         }
     };
 
-    let path = format!("{root}/.molly");
-    if Path::new(&path).is_symlink() {
-        let target = realpath(&path)
-            .or_else(|| {
-                fs::read_link(&path)
-                    .ok()
-                    .map(|link| link.to_string_lossy().into_owned())
-            })
-            .filter(|target| !target.is_empty() && target != "0")
-            .unwrap_or_else(|| "a missing target".to_owned());
+    let relative = relative.trim_matches('/');
+    let mut path = root.clone();
+    for segment in std::iter::once(".molly").chain(relative.split('/')) {
+        if segment.is_empty() {
+            continue;
+        }
+        if segment == "." || segment == ".." {
+            return Err(CodedError::new(format!(
+                "WORKSPACE_PATH_ESCAPE: {root}/.molly/{relative} uses relative traversal. Molly keeps its files inside {workspace}."
+            )));
+        }
 
-        return Err(CodedError::new(format!(
-            "WORKSPACE_PATH_ESCAPE: {path} is a symbolic link to {target}. Molly only writes real files and directories inside {workspace}. Replace the link with a real directory or file, then run the command again."
-        )));
-    }
-    if Path::new(&path).exists() {
+        path = format!("{path}/{segment}");
+        if Path::new(&path).is_symlink() {
+            let target = realpath(&path)
+                .or_else(|| {
+                    fs::read_link(&path)
+                        .ok()
+                        .map(|link| link.to_string_lossy().into_owned())
+                })
+                .filter(|target| !target.is_empty() && target != "0")
+                .unwrap_or_else(|| "a missing target".to_owned());
+
+            return Err(CodedError::new(format!(
+                "WORKSPACE_PATH_ESCAPE: {path} is a symbolic link to {target}. Molly only writes real files and directories inside {workspace}. Replace the link with a real directory or file, then run the command again."
+            )));
+        }
+        if !Path::new(&path).exists() {
+            break;
+        }
         let resolved = realpath(&path);
         if !resolved
             .as_deref()
@@ -220,7 +235,9 @@ pub fn molly(root: &str) -> Result<String, CodedError> {
         }
     }
 
-    Ok(path)
+    Ok(format!("{root}/.molly/{relative}")
+        .trim_end_matches('/')
+        .to_owned())
 }
 
 #[cfg(test)]
@@ -240,6 +257,54 @@ mod tests {
         assert_eq!(dirname("c.json"), ".");
         assert_eq!(basename("/a/b/c.json"), "c.json");
         assert_eq!(basename("c.json"), "c.json");
+    }
+
+    #[test]
+    fn molly_checks_every_existing_segment() {
+        let root = std::env::temp_dir().join(format!("molly-directory-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".molly/tasks")).expect("folders");
+        let root_text = root.to_string_lossy().into_owned();
+        let real = realpath(&root_text).expect("real root");
+
+        assert_eq!(
+            molly(&root_text, "").as_deref(),
+            Ok(format!("{root_text}/.molly").as_str())
+        );
+        assert_eq!(
+            molly(&format!("{root_text}/"), "/tasks/a.json/").as_deref(),
+            Ok(format!("{root_text}/.molly/tasks/a.json").as_str())
+        );
+        let traversal = molly(&root_text, "tasks/../x").expect_err("refused");
+        assert!(
+            traversal.0.starts_with("WORKSPACE_PATH_ESCAPE: "),
+            "{}",
+            traversal.0
+        );
+        assert!(
+            traversal
+                .0
+                .ends_with(&format!("Molly keeps its files inside {real}.")),
+            "{}",
+            traversal.0
+        );
+
+        std::os::unix::fs::symlink("/etc/hosts", root.join(".molly/tasks/link.json"))
+            .expect("link");
+        let link = molly(&root_text, "tasks/link.json").expect_err("refused");
+        assert!(
+            link.0.contains("tasks/link.json is a symbolic link to "),
+            "{}",
+            link.0
+        );
+
+        let missing = molly(&format!("{root_text}/nope"), "").expect_err("refused");
+        assert!(
+            missing.0.starts_with("WORKSPACE_INVALID: "),
+            "{}",
+            missing.0
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

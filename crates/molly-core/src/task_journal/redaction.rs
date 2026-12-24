@@ -37,8 +37,8 @@ impl Redaction {
     ///
     /// # Errors
     ///
-    /// `REDACTION_UNSUPPORTED` when the `.env` uses a form this port does not resolve. The journal
-    /// is not written, because a guess could leave a secret in it.
+    /// `REDACTION_UNSUPPORTED` when the `.env` uses a form this port does not resolve. The
+    /// command writes nothing, because a guess could leave a secret in its output.
     fn redactor(&self, workspace: Option<&str>) -> Result<Rc<Redactor>, CodedError> {
         let key = workspace.unwrap_or_default().to_owned();
         if let Some(known) = self.redactors.borrow().get(&key) {
@@ -50,7 +50,7 @@ impl Redaction {
             Err(DotenvError::Invalid) => WorkspaceEnv::Invalid,
             Err(DotenvError::Unsupported(form)) => {
                 return Err(CodedError::new(format!(
-                    "REDACTION_UNSUPPORTED: The workspace .env uses {form}, which molly-core does not resolve. The journal was not written."
+                    "REDACTION_UNSUPPORTED: The workspace .env uses {form}, which molly-core does not resolve, so Molly wrote nothing."
                 )));
             }
         };

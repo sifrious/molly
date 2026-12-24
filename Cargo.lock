@@ -528,6 +528,7 @@ checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 name = "molly-bloom"
 version = "0.1.0"
 dependencies = [
+ "molly-phpjson",
  "serde_json",
 ]
 

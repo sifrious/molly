@@ -8,8 +8,8 @@
 mod digest;
 mod export;
 mod lifecycle;
-mod redaction;
-mod store;
+pub(crate) mod redaction;
+pub(crate) mod store;
 mod time;
 
 use std::path::{Path, PathBuf};
@@ -52,10 +52,12 @@ fn absolute(base: &Path, path: &str) -> PathBuf {
     }
 }
 
-/// The database `--database` names, else `DB_DATABASE`, else `<workspace>/database/database.sqlite`.
-fn database_path(option: Option<&str>, workspace: &Path) -> Result<String, CodedError> {
+/// The database `--database` names, else `DB_DATABASE`, else `<workspace>/database/database.sqlite`
+/// when that file exists.
+pub(crate) fn find_database(option: Option<&str>, workspace: &Path) -> Option<String> {
     let current = std::env::current_dir().unwrap_or_else(|_| workspace.to_path_buf());
-    let chosen = option
+
+    option
         .filter(|path| !path.is_empty())
         .map(|path| absolute(&current, path))
         .or_else(|| {
@@ -67,15 +69,17 @@ fn database_path(option: Option<&str>, workspace: &Path) -> Result<String, Coded
         .or_else(|| {
             let fallback = workspace.join("database/database.sqlite");
             fallback.is_file().then_some(fallback)
-        });
-
-    chosen
-        .map(|path| path.to_string_lossy().into_owned())
-        .ok_or_else(|| {
-            CodedError::new(
-                "DATABASE_UNAVAILABLE: Molly found no SQLite database. Pass --database with the application's SQLite file.",
-            )
         })
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+/// [`find_database`], which the journal needs.
+fn database_path(option: Option<&str>, workspace: &Path) -> Result<String, CodedError> {
+    find_database(option, workspace).ok_or_else(|| {
+        CodedError::new(
+            "DATABASE_UNAVAILABLE: Molly found no SQLite database. Pass --database with the application's SQLite file.",
+        )
+    })
 }
 
 /// One command's result: the JSON document, and the notes the human output shows.
