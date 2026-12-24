@@ -241,6 +241,29 @@ pub fn sanitize(ch: char) -> Option<char> {
     }
 }
 
+/// `text` with the [`sanitize`] rule applied to every character.
+pub fn sanitize_str(text: &str) -> String {
+    text.chars().filter_map(sanitize).collect()
+}
+
+/// `value` with [`sanitize_str`] applied to every string and every object key, at any depth.
+///
+/// JSON escapes C0 controls but not C1 controls such as U+009B, so a decoded string can still
+/// write a control sequence to the terminal when the report is printed.
+pub fn sanitize_json(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => Value::String(sanitize_str(&text)),
+        Value::Array(items) => Value::Array(items.into_iter().map(sanitize_json).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, item)| (sanitize_str(&key), sanitize_json(item)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// Split text into the clusters a terminal draws, after [`sanitize`].
 pub fn clusters(text: &str) -> Vec<Cluster> {
     let mut out = Vec::new();

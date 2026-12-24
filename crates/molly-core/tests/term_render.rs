@@ -1325,3 +1325,120 @@ fn usage_errors_exit_two_and_runtime_errors_exit_one() {
             .starts_with("Cannot read events from /nonexistent/events.jsonl")
     );
 }
+
+#[test]
+fn json_mode_sanitizes_every_string_from_events() {
+    // ESC, BEL, CR, BS, a tab, bidi overrides and isolates, and U+009B (8-bit CSI), which
+    // JSON does not escape.
+    let hostile =
+        |label: &str| format!("{label}\u{1b}[31m\u{7}\r\u{8}\t\u{202E}\u{2066}\u{9b}31m!");
+    let expected =
+        |label: &str| format!("{label}\u{FFFD}[31m\u{FFFD}\u{FFFD}\u{FFFD} \u{FFFD}31m!");
+
+    let mut log = String::new();
+    log += &event(
+        0,
+        json!({"type": "session_started", "session": hostile("s"), "title": hostile("title")}),
+    );
+    log += &event(
+        0,
+        json!({"type": "worker_started", "session": hostile("s"), "worker": hostile("w"), "label": hostile("label")}),
+    );
+    log += &event(
+        1,
+        json!({"type": "task_queued", "session": hostile("s"), "task": hostile("t"), "title": hostile("ttl"), "worker": hostile("w"), "depends_on": [hostile("dep")]}),
+    );
+    log += &event(
+        2,
+        json!({"type": "dependency_blocked", "task": hostile("t"), "blocker": hostile("b"), "reason": hostile("why")}),
+    );
+    log += &event(
+        3,
+        json!({"type": "verification", "task": hostile("t"), "check": hostile("check"), "outcome": "passed", "detail": hostile("detail")}),
+    );
+    log += &event(
+        4,
+        json!({"type": "recovery", "task": hostile("t"), "action": hostile("act"), "attempt": 1}),
+    );
+    log += &event(
+        5,
+        json!({"type": "log", "session": hostile("s"), "task": hostile("t"), "line": hostile("line")}),
+    );
+
+    // Each scene and a key sequence that focuses a session, a worker and a node, so the
+    // navigation block names the hostile ids too.
+    for scene in ["molly-status", "evidence-dag", "code-trace"] {
+        let output = render_with(
+            &[
+                "--events",
+                "-",
+                "--scene",
+                scene,
+                "--mode",
+                "json",
+                "--keys",
+                "enter,enter",
+                "--replay-check",
+            ],
+            Some(&log),
+        );
+        assert!(
+            output.status.success(),
+            "{scene}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        // (a) The raw bytes.
+        let bytes = &output.stdout;
+        assert!(
+            bytes
+                .iter()
+                .all(|b| *b == b'\n' || (*b >= 0x20 && *b != 0x7f)),
+            "{scene}: a raw C0 control byte reached stdout"
+        );
+        assert!(
+            !bytes.windows(2).any(|pair| pair == [0xC2, 0x9B]),
+            "{scene}: a raw U+009B reached stdout"
+        );
+
+        // (b) The decoded strings and keys.
+        let report: Value = serde_json::from_slice(bytes).expect("json mode prints JSON");
+        fn walk(value: &Value, seen: &mut Vec<String>) {
+            match value {
+                Value::String(text) => seen.push(text.clone()),
+                Value::Array(items) => items.iter().for_each(|item| walk(item, seen)),
+                Value::Object(map) => {
+                    for (key, item) in map {
+                        seen.push(key.clone());
+                        walk(item, seen);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut strings = Vec::new();
+        walk(&report, &mut strings);
+        for text in &strings {
+            assert!(
+                !text.chars().any(|c| c.is_control()
+                    || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')),
+                "{scene}: unsafe character in {text:?}"
+            );
+        }
+
+        let workspace = &report["workspace"];
+        assert_eq!(workspace["sessions"][0]["id"], expected("s"));
+        assert_eq!(workspace["sessions"][0]["title"], expected("title"));
+        assert_eq!(workspace["workers"][0]["id"], expected("w"));
+        assert_eq!(workspace["workers"][0]["session"], expected("s"));
+        let task = task_json(&report, &expected("t"));
+        assert_eq!(task["title"], expected("ttl"));
+        assert_eq!(task["depends_on"][0], expected("dep"));
+        assert_eq!(task["blockers"][0]["id"], expected("b"));
+        assert_eq!(task["blockers"][0]["reason"], expected("why"));
+        assert_eq!(task["checks"][0]["name"], expected("check"));
+        assert_eq!(task["recovery"][0]["action"], expected("act"));
+        assert_eq!(report["navigation"]["session"], expected("s"));
+        assert_eq!(report["replay_check"]["identical"], true);
+    }
+}
