@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+use crate::knowledge::validate_input;
+
 /// Validates the request the way Laravel's `$request->validate` does for these rules, in order:
 ///
 /// - `concept`: `required`, `string`, `max:200`
@@ -16,12 +18,13 @@ use serde_json::Value;
 ///
 /// `Ok(())` when everything passes. Otherwise `Err` lists failures as `"field:Rule"` strings
 /// (`"concept:Required"`, `"depth:Between"`, `"relations.1:Regex"`, ...) in the order above, with
-/// each field's rules in their order. Laravel's `integer` accepts a JSON integer or a string of
-/// digits like "2" (PHP `FILTER_VALIDATE_INT`) but not 2.5. `\z` means a trailing newline fails the
-/// regex. `between` and `max` on an integer compare its value; on a string, its character count;
-/// on an array, its item count.
-/// Which later rules still run after an earlier rule on the same field fails is Laravel's behavior;
-/// the tests give the exact failure list for each input.
-pub fn validate_knowledge(_input: &Value) -> Result<(), Vec<String>> {
-    todo!("MME-9516: port MollyKnowledge validation")
+/// each field's rules in their order. The server uses the same rules through
+/// [`crate::validator`], so this function and `tools/call molly_knowledge` agree.
+pub fn validate_knowledge(input: &Value) -> Result<(), Vec<String>> {
+    let failures = validate_input(input);
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.failed_rules())
+    }
 }

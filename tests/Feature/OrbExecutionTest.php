@@ -304,7 +304,7 @@ it('recovers a task whose Orb worker was killed, frees the Orb, and keeps the at
     [, $queued] = orbArtisan($root, ['molly:queue', 'one', '--orb=big']);
     $worker = trackOrbWorker(orbQueueWorker($root, $queued['orb']['id']));
     waitUntil(fn (): bool => orbGenerationCalls($root) !== [], 'the Orb worker reached the model call', 30);
-    posix_kill($worker->getPid(), SIGKILL);
+    posix_kill(livePid($worker->getPid(), 'the Orb worker'), SIGKILL);
     waitUntil(fn (): bool => ! $worker->isRunning(), 'the killed worker exited', 5);
     unlink($root.'/hold');
     $crashed = orbExecutionState($root);
