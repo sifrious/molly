@@ -9,12 +9,14 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\TransitionTask;
+use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\TaskTransitionIllegal;
+use Throwable;
 
 /**
  * Local-only agent-bus claim/lease semantics. No hosted coordinator required.
@@ -208,8 +210,9 @@ final class LocalAgentBus
 
         $running = fn (): HasMany => $task->runs()->where('status', 'running');
         $recoveredAt = Carbon::parse($now ?? now());
+        $settledRunIds = [];
         try {
-            $this->transition->handle($task, TaskTransition::Abandon, ['worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null], $running()->value('id'), function (Task $settled) use ($running, $error, $reason, $workerId, $recoveredAt, $leaseExpiresAt): array {
+            $this->transition->handle($task, TaskTransition::Abandon, ['worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null], $running()->value('id'), function (Task $settled) use ($running, $error, $reason, $workerId, $recoveredAt, $leaseExpiresAt, &$settledRunIds): array {
                 $runs = $running()->get();
                 foreach ($runs as $run) {
                     $run->end($settled->status, [...($run->report ?? []), 'error' => $error, 'recovery' => [
@@ -218,14 +221,39 @@ final class LocalAgentBus
                         'recovered_at' => $recoveredAt->toIso8601String(),
                     ]], $recoveredAt);
                 }
+                $settledRunIds = $runs->modelKeys();
 
-                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $runs->modelKeys()];
+                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $settledRunIds];
             });
         } catch (TaskTransitionIllegal) {
             return false;
         }
 
+        self::discardPestFoldersAfterCommit($settledRunIds);
+
         return true;
+    }
+
+    /**
+     * Delete the Pest folders that a killed worker left in the evidence of its settled runs. The deletion waits for the
+     * outermost commit, so a claim that rolls back deletes nothing, and a failure here never changes the recovery.
+     *
+     * @param  list<string>  $runIds
+     */
+    private static function discardPestFoldersAfterCommit(array $runIds): void
+    {
+        if ($runIds === []) {
+            return;
+        }
+
+        DB::afterCommit(function () use ($runIds): void {
+            foreach ($runIds as $runId) {
+                try {
+                    VerifyChanges::discardLaravelFolders(storage_path('molly/'.$runId));
+                } catch (Throwable) {
+                }
+            }
+        });
     }
 
     public function leaseExpired(Task $task, ?DateTimeInterface $now = null): bool
