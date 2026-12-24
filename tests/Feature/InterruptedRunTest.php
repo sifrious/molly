@@ -62,7 +62,7 @@ function killFixtureRun(Closure $when): string
 {
     $command = fixtureRun();
     waitUntil($when, 'the run reached the step in which it is killed', 30);
-    posix_kill($command->getPid(), SIGKILL);
+    posix_kill(livePid($command->getPid(), 'the molly:run fixture'), SIGKILL);
     waitUntil(fn (): bool => ! $command->isRunning(), 'the killed run exited', 5);
     expect($command->getTermSignal())->toBe(SIGKILL);
 
