@@ -547,6 +547,7 @@ dependencies = [
  "jsonschema",
  "molly-complexity",
  "molly-knowledge",
+ "molly-mcp",
  "molly-redaction",
  "molly-run",
  "molly-verify",
@@ -572,8 +573,13 @@ dependencies = [
 name = "molly-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "molly-knowledge",
+ "molly-phpjson",
  "molly-redaction",
+ "molly-seams",
+ "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

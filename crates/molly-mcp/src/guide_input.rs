@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::guide::validate_input;
+
 /// Validates the request the way Laravel's `$request->validate` does for these rules:
 ///
 /// - `operation`: `required`, `in:graph,source`
@@ -9,9 +11,12 @@ use serde_json::Value;
 ///
 /// `Ok(())` when every rule passes. Otherwise `Err` lists the failures as `"field:Rule"` strings
 /// (Laravel's `failed()` names, such as `"id:RequiredIf"`, `"operation:In"`, `"id:Max"`), ordered by
-/// the rule list above (field first, then rule order within the field). A rule that fails is
-/// listed once. `required` fails for a missing key, null and "" (after PHP `trim`). `max:100` on a
-/// string counts characters. The cases in the tests show which rules run for odd types.
-pub fn validate_guide(_input: &Value) -> Result<(), Vec<String>> {
-    todo!("MME-9516: port MollyGuide validation")
+/// the rule list above (field first, then rule order within the field).
+pub fn validate_guide(input: &Value) -> Result<(), Vec<String>> {
+    let failures = validate_input(input);
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.failed_rules())
+    }
 }
