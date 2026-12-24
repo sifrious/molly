@@ -145,8 +145,6 @@ molly-core ask --request <ask.json> [--store <path>] [--workspace <dir>] [--pack
 molly-core seams list [--workspace <dir>] [--package-root <dir>] --json
 molly-core seams show [--seam <id> | <id>] [--workspace <dir>] [--package-root <dir>] --json
 molly-core seams coverage [--seam <id>] [--family <id>] [--workspace <dir>] [--package-root <dir>] --json
-molly-core knowledge pack --request <request.json> [--store <path>] [--json]
-molly-core ask --request <ask.json> [--store <path>] [--json]
 molly-core settings [--json] [--agent <name>] [--model <name>] [--max-attempts <n>] [--timeout <s>] [--test-timeout <s>]
 molly-core settings-set --patch <json> [--json]
 molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]

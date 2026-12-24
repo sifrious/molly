@@ -527,6 +527,11 @@ it('reads a 12 MB file of dense escapes after an unterminated quote in under thr
         ->and($elapsedMs)->toBeLessThan(3000);
 });
 
+// The 17 MB data set's peak above baseline, measured in its own process (MME-9809). The
+// tolerant parser held every line of the file as a string in one array, and that array
+// costs 29,810,672 bytes on PHP 8.4 but 36,178,648 on PHP 8.5. Before the lines became
+// offsets into the contents: 64,637,024 bytes on PHP 8.4.23 and 67,708,248 on PHP 8.5.12.
+// After: 59,433,456 and 60,299,080. The limit stays 67,108,864.
 it('keeps peak memory within 64 MB of baseline on 12 MB and 17 MB backslash files, measured in its own process', function (string $env, string $secret, string $label) {
     File::put($this->workspace.'/.env', $env);
     [$result, $err] = redactInItsOwnProcess($this->workspace, 'saw '.$secret, '1G');

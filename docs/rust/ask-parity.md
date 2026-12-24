@@ -77,7 +77,7 @@ The application questions report these unknown edges as `unresolved` rather than
 
 `SubscriberController::store` calls `register()` through the constructor-injected `$subscribers` property. The application index (MME-9363) records no edge for a property call, so the answer reads that hop from the cited source text and declares an `EDGE_NOT_INDEXED` gap. If the indexer starts recording it, the test fails and the fixture must be updated.
 
-The applicable seam in `application-behavior` is the route-to-controller seam: `routes/web.php` imports `Illuminate\Support\Facades\Route` (`uses_framework_seam`), and that seam node joins the `routing-controller-actions` doc of the installed version (`symbol_uses_framework_seam`). Citations of the seam catalogue packs in `resources/seams` are not part of this branch's Ask compiler.
+The applicable seam in `application-behavior` is the route-to-controller seam: `routes/web.php` imports `Illuminate\Support\Facades\Route` (`uses_framework_seam`), and that seam node joins the `routing-controller-actions` doc of the installed version (`symbol_uses_framework_seam`). The seam named in the answer comes from the graph. Seam catalogue packs in `resources/seams` reach `ask` through `seam_guidance` (`molly.seam_guidance.v1`) when the request carries a `seams` object. These parity investigations send no `seams` object.
 
 ## Negative controls
 
@@ -196,7 +196,7 @@ Two compiler defects surfaced and were fixed in `crates/molly-knowledge/src/comp
 - This is parity for the capabilities in the matrix only. It is not a claim of full Rust parity with the PHP package.
 - Property calls through injected dependencies are not indexed (MME-9363). Answers read that hop from source text and declare the gap.
 - Receipts and decisions are optional pack items. Under a tight budget a receipt can be omitted, and the recorded outcome is then `UNKNOWN`.
-- Seam catalogue citations are not in this branch's Ask compiler.
+- Seam catalogue packs reach `ask` only through `seam_guidance`, which needs a `seams` object in the request. These parity investigations send none.
 - The MCP adapter is exercised in process through `handle_message`, not by spawning `molly-mcp`.
 - `molly-core capabilities --json` lists `ask`, but `ask` is its own command, so `molly-core call` answers `unsupported` for it. A PHP caller of `RustCore::call('ask', ...)` would see `rust_core_failed`.
 - No Amp session, model call, latency or token count is measured here.
