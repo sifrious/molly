@@ -15,6 +15,7 @@ molly-knowledge = { path = "../molly-knowledge" }
 molly-mcp = { path = "../molly-mcp" }
 molly-redaction.workspace = true
 molly-run.workspace = true
+molly-seams = { path = "../molly-seams" }
 molly-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
