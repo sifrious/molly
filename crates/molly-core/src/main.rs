@@ -14,6 +14,7 @@ mod runs;
 mod seams_cli;
 mod settings_cli;
 mod task_journal;
+mod workspace;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -73,6 +74,19 @@ const USAGE: &str = "Usage:
   molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
                                                    Like molly:journal: write the task journal, or with --project the project
                                                    journal and glossary, under <workspace>/.molly. Reads the database read-only.
+  molly-core workspace daemon --state <dir>        Run the one local workspace authority for <dir>, on <dir>/workspace.sock.
+  molly-core workspace start --state <dir> --name <name> [--kind terminal|task|service] [--cwd <dir>] [--worktree <dir>]
+                 [--cols <n>] [--rows <n>] [--max-scrollback-bytes <n>] [--ready-pattern <text>] [--ready-timeout-ms <n>]
+                 [--depends-on <name>]... [--token <token>] [--json] -- <command> [args...]
+  molly-core workspace attach --state <dir> --name <name> [--snapshot] [--follow-ms <n>] [--token <token>] [--json]
+  molly-core workspace input --state <dir> --name <name> --data <text> [--token <token>] [--json]
+  molly-core workspace resize --state <dir> --name <name> --cols <n> --rows <n> [--token <token>] [--json]
+  molly-core workspace signal --state <dir> --name <name> --signal <INT|TERM|KILL> [--token <token>] [--json]
+  molly-core workspace restart|cancel --state <dir> --name <name> [--ready-timeout-ms <n>] [--token <token>] [--json]
+  molly-core workspace status|journal --state <dir> [--name <name>] [--token <token>] [--json]
+  molly-core workspace shutdown --state <dir> [--token <token>] [--json]
+                                                   Sessions on real terminals that outlive their clients. Exit 0 done,
+                                                   1 refused or no authority. See docs/rust/native-workspace.md.
   molly-core --version";
 
 enum Failure {
@@ -146,6 +160,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
+        ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }

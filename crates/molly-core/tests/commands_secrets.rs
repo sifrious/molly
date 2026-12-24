@@ -76,7 +76,7 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
         // `settings-set` use the settings file, and `journal` reads the saved tasks of an
         // application database and redacts them (`journal_parity.rs` and `journal_golden.rs`).
         "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
-        | "seams" | "settings" | "settings-set" | "journal" => Vec::new(),
+        | "seams" | "settings" | "settings-set" | "journal" | "workspace" => Vec::new(),
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),
