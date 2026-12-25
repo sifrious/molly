@@ -49,6 +49,8 @@ beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-allowed-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
+    File::put($this->workspace.'/artisan', '<?php');
+    File::put($this->workspace.'/composer.json', '{}');
     writeProtectedTest($this->workspace);
     commitGitWorkspace($this->workspace);
     config([
@@ -337,3 +339,27 @@ it('asks doctor to check the provider when the list allows it', function (?strin
     expect(doctorChecks($this->workspace)['Amp account']['status'])->toBe('passed')
         ->and($this->commands)->toContain('amp usage');
 })->with(['no list' => [null], 'ollama' => ['ollama']]);
+
+it('asks no model about a run that MOLLY_PROVIDERS leaves out', function (array $input, string $provider) {
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'molly.ui.enabled' => true, 'molly.providers' => 'claude']);
+    Http::fake();
+    putenv('OPENAI_API_KEY=not-a-key');
+    $run = Run::query()->create([
+        'prompt' => 'Check the list',
+        'workspace' => base_path(),
+        'status' => 'completed',
+        'report' => ['summary' => 'Done.'],
+    ]);
+
+    $this->post("http://localhost/molly/runs/{$run->id}/ask", ['question' => 'What changed?', 'step' => 'model', ...$input])
+        ->assertRedirect("http://localhost/molly/runs/{$run->id}")
+        ->assertSessionHas('ask_result', fn (array $result): bool => $result['status'] === 'not_allowed'
+            && str_starts_with($result['answer'], 'PROVIDER_NOT_ALLOWED: MOLLY_PROVIDERS does not allow '.$provider));
+
+    Http::assertNothingSent();
+    putenv('OPENAI_API_KEY');
+})->with([
+    'local Ollama' => [['provider' => 'ollama'], 'ollama'],
+    'a loopback endpoint' => [['provider' => 'openai_compatible', 'endpoint' => 'http://127.0.0.1:11434/v1/chat/completions'], 'ollama'],
+    'a hosted endpoint' => [['provider' => 'openai_compatible', 'endpoint' => 'https://api.openai.com/v1/chat/completions', 'api_key_env' => 'OPENAI_API_KEY'], 'OPENAI_API_KEY'],
+]);

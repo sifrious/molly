@@ -3,10 +3,11 @@
 
 mod support;
 
-use std::io::ErrorKind;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpListener;
-use std::process::Output;
+use std::process::{Output, Stdio};
 
+use serde_json::json;
 use support::{FIXED, Reply, Run, fake_ollama};
 
 fn run_under(run: &Run, providers: &str) -> Output {
@@ -67,4 +68,91 @@ fn a_list_that_allows_ollama_runs_the_local_model() {
         assert_eq!(model.hits(), 1);
         let _ = std::fs::remove_dir_all(&run.root);
     }
+}
+
+/// `molly-core serve`, killed when the test ends.
+struct Server(std::process::Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn request(address: &str, method: &str, path: &str, body: &str) -> String {
+    let mut stream = std::net::TcpStream::connect(address).expect("connect");
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("request");
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).expect("reply");
+    reply
+}
+
+/// The dashboard lists local models and answers questions about a run. Under a Claude-only list
+/// it connects to no model server, whether the request names Ollama or its `/v1` address.
+#[test]
+fn the_dashboard_asks_no_provider_the_list_leaves_out() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let ollama = format!("http://{}", listener.local_addr().expect("address"));
+    let run = Run::new("allow-serve", &ollama);
+    let state = run.root.join("serve-state");
+    std::fs::create_dir_all(state.join("asked")).expect("run folder");
+    let journal = json!({"type": "run_started", "run_id": "asked", "ts_ms": 1,
+        "task": {"id": "t", "title": "T", "description": "D", "authorized_files": ["a.rs"]}});
+    std::fs::write(state.join("asked/journal.jsonl"), format!("{journal}\n")).expect("journal");
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .args(["serve", "--port", "0", "--state"])
+        .arg(&state)
+        .arg("--evidence")
+        .arg(run.root.join("evidence"))
+        .env("MOLLY_PROVIDERS", "claude")
+        .env("OPENAI_API_KEY", "not-a-key")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("serve");
+    let mut banner = String::new();
+    BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut banner)
+        .expect("banner");
+    let _server = Server(child);
+    let address = banner
+        .trim()
+        .rsplit("http://")
+        .next()
+        .expect("address")
+        .trim_end_matches('/')
+        .to_owned();
+
+    let models = request(&address, "GET", "/api/models", "");
+    assert!(models.contains("\"not_allowed\""), "{models}");
+
+    for (body, provider) in [
+        (
+            json!({"question": "Why?", "provider": "ollama", "endpoint": ollama}),
+            "ollama",
+        ),
+        (
+            json!({"question": "Why?", "provider": "openai_compat", "endpoint": format!("{ollama}/v1/chat/completions")}),
+            "ollama",
+        ),
+        (
+            json!({"question": "Why?", "provider": "openai_compat", "endpoint": "https://api.openai.com/v1/chat/completions", "api_key_env": "OPENAI_API_KEY"}),
+            "OPENAI_API_KEY",
+        ),
+    ] {
+        let reply = request(&address, "POST", "/api/runs/asked/ask", &body.to_string());
+        assert!(
+            reply.contains(&format!("provider_not_allowed:{provider}")),
+            "{reply}"
+        );
+    }
+    let error = listener.accept().expect_err("nothing connected to Ollama");
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    let _ = std::fs::remove_dir_all(&run.root);
 }
