@@ -216,16 +216,18 @@ impl Run {
                 from,
                 about,
                 reason,
-            } => {
-                require(!reason.trim().is_empty(), "not_needed needs a reason")?;
-                self.cites(about)?;
-                let why = format!("{from} may not be skipped");
-                require(from.may_be_not_needed(), &why)?;
-                self.replace(*from, Slot::NotNeeded(reason.clone()));
-                Ok(())
-            }
+            } => self.skip(*from, about, reason),
             _ => Ok(()),
         }
+    }
+
+    fn skip(&mut self, step: Step, about: &str, reason: &str) -> Result<(), Refused> {
+        require(!reason.trim().is_empty(), "not_needed needs a reason")?;
+        self.cites(about)?;
+        let why = format!("{step} may not be skipped");
+        require(step.may_be_not_needed(), &why)?;
+        self.replace(step, Slot::NotNeeded(reason.to_owned()));
+        Ok(())
     }
 
     fn close(&mut self, reason: &str, person: bool) -> Result<(), Refused> {
