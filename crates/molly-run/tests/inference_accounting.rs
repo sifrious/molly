@@ -755,3 +755,92 @@ fn a_warm_up_records_the_ollama_version_it_was_sent_to() {
     );
     assert_eq!(warmups[0]["prompt_tokens_uncached"], Value::Null);
 }
+
+/// A routed request to `provider`, as the run loop journals it: the route, then the `intent`
+/// that `model::request` measures, which names `ollama` for every request.
+fn routed(provider: &str, usage: Option<Value>, lost: bool) -> Vec<Value> {
+    let command = Command::ModelRequest {
+        attempt: 1,
+        stage: "implement".to_owned(),
+        prompt_sha256: sha256_hex(PROMPT.as_bytes()),
+        tier: Some("sonnet".to_owned()),
+    };
+    let route = Command::Route { attempt: 1 };
+    let mut bodies = vec![
+        (
+            1,
+            entry::result(
+                &route,
+                &json!({"route_sha256": null, "decision": {"tier": "sonnet", "provider": provider, "model": "m"}}),
+            ),
+        ),
+        (1, entry::request_intent(&command, request(PROMPT))),
+    ];
+    if lost {
+        bodies.push((2, entry::interrupted(&command, 1)));
+        return journal(bodies);
+    }
+    let mut answered = json!({
+        "response": CODE,
+        "prompt_tokens": 120,
+        "completion_tokens": 45,
+        "total_duration_ns": null,
+        "request_ms": 30,
+    });
+    if let Some(usage) = usage {
+        answered["attempt_usage"] = usage;
+    }
+    bodies.push((1, entry::result(&command, &answered)));
+    bodies.push((1, verified(1, "PASS")));
+    journal(bodies)
+}
+
+fn usage(provider: &str, cost: Value) -> Value {
+    json!({
+        "tier": "sonnet", "provider": provider, "model": "claude-sonnet-5-5",
+        "input_tokens": 120, "output_tokens": 45, "cache_read_tokens": 900,
+        "cache_write_tokens": 30, "cost_usd": cost, "route_sha256": null,
+    })
+}
+
+#[test]
+fn a_routed_claude_request_is_recorded_with_its_provider_and_not_as_local() {
+    let record = requests(&routed("claude-code", Some(usage("claude-code", Value::Null)), false), "PASS").remove(0);
+    assert_eq!(record["provider"], "claude-code");
+    assert_eq!(record["billed_cost_usd"], Value::Null);
+    assert_eq!(record["billed_cost_status"], "subscription");
+    assert_eq!(record["prompt_eval_count_semantics"], "uncached_only");
+
+    let record = requests(&routed("anthropic-api", Some(usage("anthropic-api", json!(0.0123))), false), "PASS").remove(0);
+    assert_eq!(record["provider"], "anthropic-api");
+    assert_eq!(record["billed_cost_usd"], 0.0123);
+    assert_eq!(record["billed_cost_status"], "reported");
+
+    let record = requests(&routed("anthropic-api", Some(usage("anthropic-api", Value::Null)), false), "PASS").remove(0);
+    assert_eq!(record["provider"], "anthropic-api");
+    assert_eq!(record["billed_cost_usd"], Value::Null);
+    assert_eq!(record["billed_cost_status"], "unknown");
+}
+
+#[test]
+fn a_routed_request_without_usage_takes_the_provider_of_its_route() {
+    // The reply names no usage, as a refusal or an unavailable provider does.
+    let record = requests(&routed("claude-code", None, false), "PASS").remove(0);
+    assert_eq!(record["provider"], "claude-code");
+    assert_eq!(record["billed_cost_status"], "subscription");
+
+    // A lost routed request keeps the provider of its route.
+    let record = requests(&routed("anthropic-api", None, true), "NOT_RUN").remove(0);
+    assert_eq!(record["outcome"], "interrupted");
+    assert_eq!(record["provider"], "anthropic-api");
+    assert_eq!(record["billed_cost_usd"], Value::Null);
+    assert_eq!(record["billed_cost_status"], "unknown");
+}
+
+#[test]
+fn a_routed_ollama_request_still_bills_nothing() {
+    let record = requests(&routed("ollama", Some(usage("ollama", Value::Null)), false), "PASS").remove(0);
+    assert_eq!(record["provider"], "ollama");
+    assert_eq!(record["billed_cost_usd"], 0.0);
+    assert_eq!(record["billed_cost_status"], "local_zero");
+}

@@ -108,7 +108,12 @@ pub fn attempts(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Vec<
             let record = answered(model, entry, verified, unchanged);
             measured(record, id, request.epoch, sent, &entry["result"])
         };
-        out.push(record);
+        let reply = if request.lost {
+            &Value::Null
+        } else {
+            &entry["result"]
+        };
+        out.push(executed(record, entries, request, sent, reply));
     }
     out
 }
@@ -343,6 +348,63 @@ fn measured(
     ] {
         record[name] = value;
     }
+    record
+}
+
+/// `record` with the provider that the request went to and what that provider billed.
+///
+/// A routed request journals `model::request` as its `intent`, which names `ollama` and
+/// `local_zero` for every request, so [`measured`] copies those. The provider that answered is
+/// the one its reply names under `attempt_usage`. A routed request whose reply names none (it
+/// was lost, or the provider gave no reply) went to the provider of the route it was asked
+/// under, and names none when the journal holds no such route. A request that was not routed
+/// went to the local Ollama, as its `intent` says.
+///
+/// Ollama on a loopback address bills nothing, `local_zero`. `claude-code` is paid by
+/// subscription and reports no cost for one request, so its cost is `null` and `subscription`.
+/// `anthropic-api` is metered: its cost is the `cost_usd` its reply recorded, `reported`, or
+/// `null` and `unknown` when it recorded none. A routed request whose provider is not known
+/// has a `null` cost and `unknown`.
+fn executed(
+    mut record: Value,
+    entries: &[Value],
+    request: &Settled<'_>,
+    sent: &Value,
+    reply: &Value,
+) -> Value {
+    let routed = matches!(
+        &request.command,
+        Command::ModelRequest { tier: Some(_), .. }
+    );
+    let answered = reply["attempt_usage"]["provider"].as_str();
+    let provider = match answered {
+        Some(provider) => Some(provider.to_owned()),
+        None if routed => crate::steps::route_of(&entries[..=request.index], request.attempt)
+            .and_then(|route| route["decision"]["provider"].as_str().map(str::to_owned)),
+        None => return record,
+    };
+    // The measurements are only the ones of this prompt, as in `measured`.
+    let same_prompt = sent["prompt_sha256"] == record["prompt_sha256"];
+    let (cost, status) = match provider.as_deref() {
+        Some("ollama") => {
+            record["provider"] = json!("ollama");
+            if same_prompt && sent["billed_cost_status"] == "local_zero" {
+                record["billed_cost_usd"] = json!(0.0);
+                record["billed_cost_status"] = json!("local_zero");
+            }
+            return record;
+        }
+        Some("claude-code") => (Value::Null, "subscription"),
+        Some("anthropic-api") => match reply["attempt_usage"]["cost_usd"].as_f64() {
+            Some(cost) => (json!(cost), "reported"),
+            None => (Value::Null, "unknown"),
+        },
+        Some(_) | None if !routed => return record,
+        Some(_) | None => (Value::Null, "unknown"),
+    };
+    record["provider"] = json!(provider);
+    record["billed_cost_usd"] = cost;
+    record["billed_cost_status"] = json!(status);
     record
 }
 
