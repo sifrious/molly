@@ -5,6 +5,7 @@
 //! reads a clock: the caller passes everything in, so the same input always gives the same
 //! answer.
 
+pub mod absence_search;
 pub mod actor;
 pub mod actors;
 pub mod change;
