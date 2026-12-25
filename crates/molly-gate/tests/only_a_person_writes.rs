@@ -99,7 +99,14 @@ fn a_process_without_a_terminal_cannot_record_a_decision() {
         .unwrap();
     assert_eq!(output.status.code(), Some(8), "{output:?}");
     let code = stdout_json(&output)["code"].clone();
-    assert!(code == "AGENT_ANCESTRY" || code == "NO_TERMINAL", "{code}");
+    // Who started the tests decides which check refuses first: an agent, no terminal app (a detached
+    // run, such as `nohup`), or no terminal when the settings of the gate relax the second check.
+    assert!(
+        ["AGENT_ANCESTRY", "NOT_FROM_TERMINAL_APP", "NO_TERMINAL"]
+            .iter()
+            .any(|refusal| code == *refusal),
+        "{code}"
+    );
 }
 
 #[test]
