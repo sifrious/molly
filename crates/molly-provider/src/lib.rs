@@ -17,10 +17,12 @@ pub mod ollama;
 pub mod testing;
 pub mod transport;
 
+mod allow;
 mod build;
 mod http_curl;
 mod text;
 
+pub use allow::{AllowList, AllowListError};
 pub use build::{
     BuildError, DEFAULT_OLLAMA_URL, ProviderConfig, build_providers, build_providers_with,
 };
@@ -400,6 +402,8 @@ pub mod env {
     pub const MOLLY_CLAUDE_BIN: &str = "MOLLY_CLAUDE_BIN";
     /// Ollama URL; must be loopback http (model.rs check_local_model_url). `--ollama` wins over it.
     pub const MOLLY_OLLAMA_URL: &str = "MOLLY_OLLAMA_URL";
+    /// The providers Molly may contact, separated by commas ([`crate::AllowList`]).
+    pub const MOLLY_PROVIDERS: &str = "MOLLY_PROVIDERS";
 }
 
 /// `runtime.inference` values of the workflow file (workflow.schema.json).
