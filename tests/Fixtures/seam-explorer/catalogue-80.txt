@@ -1,0 +1,44 @@
+ ── Seam catalogue ──────────────────────────────────────────────────────────────
+ Graph     004fb7008d4f (seam-graph-1, catalogue scope)
+ Seams     155 in the catalogue: 2 executable, 0 pack unavailable, 0 adapter
+           unregistered, 153 catalogue only.
+ Declared  2 marked executable by the catalogue's own text.
+
+ ✓ MME-6433 Controllers  executable · laravel-framework/controllers
+ ✓ MME-6444 Commands     executable · laravel-framework/commands
+
+ Package                 Seams without a pack
+ ────────────────────────────────────────────
+ laravel/framework       66
+ statamic/cms            16
+ nativephp/mobile        12
+ nativephp/desktop       6
+ nativephp/super-native  5
+ filament/filament       3
+ filament/actions        2
+ filament/support        2
+ laravel/ai              2
+ laravel/mcp             2
+
+ 37 packages with one      filament/forms, filament/infolists,
+ seam each                 filament/notifications, filament/schemas,
+                           filament/tables, filament/widgets,
+                           inertiajs/inertia-laravel, laravel-mix, laravel/boost,
+                           laravel/cashier, laravel/cashier-paddle, laravel/dusk,
+                           laravel/envoy, laravel/folio, laravel/fortify,
+                           laravel/head, laravel/homestead, laravel/horizon,
+                           laravel/jetstream, laravel/nightwatch, laravel/octane,
+                           laravel/pail, laravel/passport, laravel/pennant,
+                           laravel/pint, laravel/prompts, laravel/pulse,
+                           laravel/reverb, laravel/sail, laravel/sanctum,
+                           laravel/scout, laravel/socialite, laravel/telescope,
+                           laravel/tinker, laravel/valet, livewire/livewire,
+                           livewire/volt
+
+ Relations
+ Computed       contains, implements, prerequisite, requires
+ Not requested  attempt_of, declared_in, found_in, instance_of, mutates,
+                reported_by, targets, verifies
+ Unsupported    calls, dataflow, side_effects
+ │ No call, side-effect or dataflow analyzer feeds this projection. Those
+ │ relations are absent, not empty.

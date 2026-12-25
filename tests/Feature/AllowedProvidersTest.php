@@ -77,7 +77,7 @@ afterEach(function (): void {
 function expectNoProviderContact(): void
 {
     Http::assertNothingSent();
-    expect(array_values(preg_grep('/\b(ollama|amp)\b/', test()->commands)))->toBe([]);
+    expect(array_values(preg_grep('/(?<!\.)\b(ollama|amp)\b/', test()->commands)))->toBe([]);
 }
 
 /** @return array<string, array<string, string>> the doctor checks by name */
@@ -313,7 +313,7 @@ it('shows a provider the list leaves out as disabled by policy, also from a save
             }
             expect($usage['claude-code']['availability'])->not->toBe('disabled_by_policy');
         }
-        expect(array_values(preg_grep('/\bollama\b/', $this->commands)))->toBe([]);
+        expect(array_values(preg_grep('/(?<!\.)\bollama\b/', $this->commands)))->toBe([]);
     } finally {
         putenv('MOLLY_HOME');
         File::deleteDirectory($home);

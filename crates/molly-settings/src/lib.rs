@@ -30,4 +30,6 @@ pub use settings::{
     from_overrides_text, merge, to_json, to_pretty_json,
 };
 pub use store::SettingsStore;
-pub use store_path::{HomeEnv, process_home, settings_home, settings_path};
+pub use store_path::{
+    HomeEnv, named_home, process_home, process_named_home, settings_home, settings_path,
+};
