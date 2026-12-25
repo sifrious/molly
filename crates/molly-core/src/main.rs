@@ -212,7 +212,10 @@ fn loop_records(command: &str) -> Result<(String, u8), Failure> {
     use molly_loop::command::{COMMANDS, answer, refused};
 
     let unknown = || Failure::Usage(format!("The loop commands are:\n{COMMANDS}"));
-    if !COMMANDS.lines().any(|line| line.split_whitespace().next() == Some(command)) {
+    if !COMMANDS
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(command))
+    {
         return Err(unknown());
     }
     let input = String::from_utf8(read_stdin()?)

@@ -47,7 +47,11 @@ fn a_refused_document_exits_1_and_an_unknown_command_exits_2() {
     let refused = call(&["loop", "check"], "not json");
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(printed(&refused)["status"], "refused");
-    for arguments in [&["loop"][..], &["loop", "shrug"], &["loop", "next", "extra"]] {
+    for arguments in [
+        &["loop"][..],
+        &["loop", "shrug"],
+        &["loop", "next", "extra"],
+    ] {
         let output = call(arguments, "{}");
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert!(output.stdout.is_empty());

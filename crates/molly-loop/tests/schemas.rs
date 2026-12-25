@@ -127,7 +127,10 @@ fn the_desk_schema_and_the_desk_type_name_the_same_fields() {
     for group in ["clear", "judgment", "stale", "waiting"] {
         serde_json::from_value::<DeskGroup>(json!(group)).unwrap();
     }
-    assert_eq!(schema["properties"]["group"]["enum"], json!(["clear", "judgment", "stale", "waiting"]));
+    assert_eq!(
+        schema["properties"]["group"]["enum"],
+        json!(["clear", "judgment", "stale", "waiting"])
+    );
 }
 
 #[test]
