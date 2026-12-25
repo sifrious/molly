@@ -32,6 +32,7 @@ class Navigation
             'Plans' => 'molly.plans.index',
             'Change impact' => 'molly.change-impact',
             'Learn' => 'molly.learning-paths.index',
+            'Phone components' => 'molly.phone-components',
         ];
 
         return array_map(

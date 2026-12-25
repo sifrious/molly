@@ -38,6 +38,7 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly/tasks/create` | The same form as `molly:create`. |
 | `/molly/plans` and `/molly/plans/{plan}` | Saved plans, the guided questions, and the Jev suggestion when one was requested. |
 | `/molly/graph` | The project graph for a workspace, with one lane for each task: what it may change, its attempts, their checks, and what blocked it or came out. The tables below list every record. |
+| `/molly/phone` | Each component beside its phone twin. See [Phone components](phone-components.md). |
 | `/molly/guide` | The bundled planning guide and its sources. |
 | `/molly/tickets/upcoming` | Every open ticket in a Linear project, grouped by epic: what is in progress, what is ready, what is blocked and by which ticket. The tasks page links here when a project snapshot exists. |
 | `/molly/tickets` | The Linear ticket map as a tracker: counts by state, the critical path, and tickets grouped into Ready, Waiting, Blocked, In progress and Done. Dense shows one line per ticket; Detail adds why each ticket is in its state. |
