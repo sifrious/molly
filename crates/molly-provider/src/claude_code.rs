@@ -75,7 +75,8 @@ impl std::fmt::Debug for ClaudeCode {
 }
 
 impl ClaudeCode {
-    /// The `claude` on PATH, or the binary named by `MOLLY_CLAUDE_BIN`, run for real.
+    /// The `claude` on PATH, or the binary named by `MOLLY_CLAUDE_BIN` in the process
+    /// environment, run for real. [`crate::build_providers`] also reads the Molly env file.
     pub fn system() -> ClaudeCode {
         let program = std::env::var(env::MOLLY_CLAUDE_BIN)
             .ok()
