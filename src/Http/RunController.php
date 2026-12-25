@@ -7,6 +7,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Sifrious\Molly\Actions\ReadLoopRuns;
 use Sifrious\Molly\Actions\ReadWriters;
 use Sifrious\Molly\Actions\ShowRun;
 use Sifrious\Molly\Conversations\ConversationStore;
@@ -417,11 +418,7 @@ class RunController
         if ($runId === '' || str_contains($runId, '/') || str_contains($runId, '..')) {
             return [];
         }
-        $stateDir = config('molly.state_dir');
-        if (! is_string($stateDir) || $stateDir === '') {
-            $stateDir = getenv('MOLLY_STATE_DIR') ?: storage_path('molly/state');
-        }
-        $path = rtrim((string) $stateDir, '/').'/'.$runId.'/prompts.jsonl';
+        $path = app(ReadLoopRuns::class)->stateFolder().'/'.$runId.'/prompts.jsonl';
         if (! is_file($path) || filesize($path) > 4 * 1024 * 1024) {
             return [];
         }

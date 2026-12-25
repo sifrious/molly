@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Loop;
 
+use Sifrious\Molly\Actions\ReadLoopRuns;
+
 /**
  * Reads and writes Molly custom agentic loop steps in the exact JSON format
  * shared with molly-run and molly-core dashboard (<state>/loop-steps.json).
@@ -26,6 +28,8 @@ class CustomStepStore
         'subset',
     ];
 
+    public function __construct(private ReadLoopRuns $runs) {}
+
     public function path(): string
     {
         $configured = config('molly.loop.steps_path');
@@ -33,15 +37,7 @@ class CustomStepStore
             return $configured;
         }
 
-        $stateDir = config('molly.state_dir');
-        if (! is_string($stateDir) || $stateDir === '') {
-            $stateDir = getenv('MOLLY_STATE_DIR') ?: '';
-        }
-        if (is_string($stateDir) && $stateDir !== '') {
-            return rtrim($stateDir, '/').'/'.self::FILENAME;
-        }
-
-        return storage_path('molly/state/'.self::FILENAME);
+        return $this->runs->stateFolder().'/'.self::FILENAME;
     }
 
     /** @return list<array<string, mixed>> */

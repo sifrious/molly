@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Process;
 use PDO;
 use RuntimeException;
 use Sifrious\Molly\Actions\InspectProjectGraph;
+use Sifrious\Molly\Actions\ReadLoopRuns;
 use Sifrious\Molly\Knowledge\Graph;
 use Throwable;
 
@@ -172,11 +173,7 @@ class ProjectGraphController
             }
         }
         if ($data['kind'] === 'work') {
-            $stateDir = config('molly.state_dir');
-            if (! is_string($stateDir) || $stateDir === '') {
-                $stateDir = getenv('MOLLY_STATE_DIR') ?: storage_path('molly/state');
-            }
-            $command = [...$command, '--state', (string) $stateDir];
+            $command = [...$command, '--state', app(ReadLoopRuns::class)->stateFolder()];
         }
 
         try {
