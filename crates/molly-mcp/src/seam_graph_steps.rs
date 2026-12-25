@@ -5,11 +5,11 @@
 //! (`SeamSteps::emptyArguments`). `config('molly-seams.handlers')` is empty in Molly's own
 //! configuration, so every other handler name is `HANDLER_UNAVAILABLE`.
 
+use molly_seams::SeamError;
 use serde_json::{Value, json};
 
 use crate::seam_graph_project::REQUIRED_STEPS;
 use crate::seam_schema;
-use molly_seams::SeamError;
 
 const HANDLER_INTERFACE: &str = "Sifrious\\Molly\\Seams\\StepHandler";
 

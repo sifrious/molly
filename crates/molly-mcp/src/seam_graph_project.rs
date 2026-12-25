@@ -7,11 +7,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use molly_seams::SeamError;
+use molly_seams::declaration_span;
 use serde_json::{Map, Value, json};
 
 use crate::seam_graph_records::{Records, digest, metadata};
-use molly_seams::SeamError;
-use molly_seams::declaration_span;
 
 pub const SCHEMA_VERSION: i64 = 1;
 pub const MAX_ATTEMPTS: usize = 200;

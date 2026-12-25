@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use molly_seams::SeamError;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -16,7 +17,6 @@ use crate::seam;
 use crate::seam_graph;
 use crate::server::{MollyConfig, ToolOutcome};
 use crate::validator::{Rule, Rules, validate};
-use molly_seams::SeamError;
 
 pub const SCHEMA_VERSION: i64 = 1;
 pub const MAP_PATH: &str = "resources/tuitor/lessons.json";

@@ -1,6 +1,7 @@
-//! `ValidateSchema`, ported from `src/Seams/ValidateSchema.php`.
+//! The messages of `ValidateSchema` for a contract that a client sends.
 //!
-//! PHP evaluates the schema with Opis JSON Schema (`max_errors` 1, stop at first error) and formats
+//! [`molly_seams::schema`] checks a pack's own schema, and its messages are not PHP's. `validate`
+//! shows the message to the client, so this module writes the words PHP writes. PHP evaluates the schema with Opis JSON Schema (`max_errors` 1, stop at first error) and formats
 //! the first failure with `ErrorFormatter::format`, which yields `{"/json/pointer": ["message"]}`.
 //! This module evaluates the keywords the bundled packs use and writes the Opis message for each.
 //! A keyword it does not know fails closed with `SEAM_OPERATION_UNAVAILABLE` instead of being
@@ -11,13 +12,12 @@
 //! `required`, `properties`, `additionalProperties`. Annotations (`$schema`, `title`,
 //! `description`, `$comment`, `default`, `examples`) are read and ignored, as Opis ignores them.
 
+use molly_seams::{SeamError, schema};
 use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::php_json::php_assoc;
-use molly_seams::SeamError;
 
-const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const ANNOTATIONS: [&str; 7] = [
     "$schema",
     "title",
@@ -30,109 +30,19 @@ const ANNOTATIONS: [&str; 7] = [
 
 /// `ValidateSchema::handle` for a request value: `{pointer: [messages]}`, empty when the input is valid.
 pub fn handle(input: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
-    let data = objects(&php_assoc(input), schema);
-    evaluate(&data, schema, file)
-}
-
-/// `ValidateSchema::handle(new \stdClass, ...)`: the check `InstructionPacks::load` runs on the schema itself.
-///
-/// PHP discards the result and only needs the schema to parse, so a keyword this checker does not
-/// evaluate is not an error here. Validating a real input against that schema still fails closed.
-pub fn handle_empty_object(schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
-    match evaluate(&Value::Object(Map::new()), schema, file) {
-        Err(failure) if failure.code == "SEAM_OPERATION_UNAVAILABLE" => Ok(Map::new()),
-        other => other,
-    }
-}
-
-fn evaluate(data: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
-    local_references(schema, file)?;
-    let declared = schema.get("$schema");
-    if declared.and_then(Value::as_str) != Some(DRAFT) {
-        return Err(SeamError::new(
-            "INSTRUCTION_SCHEMA_UNSUPPORTED",
-            "Use the supported JSON Schema draft.",
-            file,
-        )
-        .expected(Value::String("2020-12".to_owned()))
-        .observed(declared.cloned().unwrap_or(Value::Null)));
-    }
-    let mut path = Vec::new();
-    match check(schema, data, &mut path) {
+    let data = schema::prepare(&php_assoc(input), schema, file)?;
+    match check(schema, &data, &mut Vec::new()) {
         Ok(None) => Ok(Map::new()),
-        Ok(Some((pointer, message))) => {
-            let mut map = Map::new();
-            map.insert(pointer, Value::Array(vec![Value::String(message)]));
-            Ok(map)
-        }
+        Ok(Some((pointer, message))) => Ok(Map::from_iter([(
+            pointer,
+            Value::Array(vec![Value::String(message)]),
+        )])),
         Err(reason) => Err(SeamError::unavailable(
             "validate",
             &format!(
                 "the input schema uses {reason}, which the Rust schema checker does not evaluate."
             ),
         )),
-    }
-}
-
-/// `ValidateSchema::localReferences`: a `$ref`, `$dynamicRef` or `$recursiveRef` must start with `#`.
-fn local_references(value: &Value, file: &str) -> Result<(), SeamError> {
-    match value {
-        Value::Object(map) => {
-            for (key, item) in map {
-                if ["$ref", "$dynamicRef", "$recursiveRef"].contains(&key.as_str())
-                    && !item.as_str().is_some_and(|text| text.starts_with('#'))
-                {
-                    return Err(SeamError::new(
-                        "INSTRUCTION_PACK_INVALID",
-                        "Schema references must stay inside the same file.",
-                        file,
-                    ));
-                }
-                local_references(item, file)?;
-            }
-            Ok(())
-        }
-        Value::Array(items) => items
-            .iter()
-            .try_for_each(|item| local_references(item, file)),
-        _ => Ok(()),
-    }
-}
-
-/// `ValidateSchema::objects`: an empty PHP array or a map becomes a JSON object where the schema says `object`.
-fn objects(input: &Value, schema: &Value) -> Value {
-    let declared = schema.get("type").and_then(Value::as_str);
-    match input {
-        Value::Array(items) if declared == Some("object") && items.is_empty() => {
-            Value::Object(Map::new())
-        }
-        Value::Object(map) if declared == Some("object") => Value::Object(
-            map.iter()
-                .map(|(key, value)| {
-                    let empty = Value::Object(Map::new());
-                    let sub = schema
-                        .get("properties")
-                        .and_then(|p| p.get(key))
-                        .unwrap_or(&empty);
-                    (key.clone(), objects(value, sub))
-                })
-                .collect(),
-        ),
-        Value::Array(items) if declared == Some("array") => {
-            let empty = Value::Object(Map::new());
-            let sub = schema.get("items").unwrap_or(&empty);
-            Value::Array(items.iter().map(|item| objects(item, sub)).collect())
-        }
-        Value::Object(map) if declared == Some("array") => {
-            let empty = Value::Object(Map::new());
-            let sub = schema.get("items").unwrap_or(&empty);
-            Value::Object(
-                map.iter()
-                    .map(|(key, item)| (key.clone(), objects(item, sub)))
-                    .collect(),
-            )
-        }
-        other => other.clone(),
     }
 }
 
@@ -471,6 +381,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 
     fn schema() -> Value {
         json!({

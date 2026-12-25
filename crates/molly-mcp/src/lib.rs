@@ -35,7 +35,6 @@ pub mod seam_graph_project;
 pub mod seam_graph_records;
 pub mod seam_graph_steps;
 pub mod seam_graph_workspace;
-pub mod seam_packs;
 pub mod seam_preview;
 pub mod seam_run_decision;
 pub mod seam_run_guard;

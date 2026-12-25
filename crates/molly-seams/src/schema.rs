@@ -23,17 +23,7 @@ const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 /// `INSTRUCTION_PACK_INVALID` for a non-local reference or a schema that cannot be evaluated,
 /// `INSTRUCTION_SCHEMA_UNSUPPORTED` for another draft.
 pub fn handle(input: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
-    local_references(schema, file)?;
-    let declared = schema.get("$schema");
-    if declared.and_then(Value::as_str) != Some(DRAFT) {
-        return Err(SeamError::new(
-            "INSTRUCTION_SCHEMA_UNSUPPORTED",
-            "Use the supported JSON Schema draft.",
-            file,
-        )
-        .expected(Value::String("2020-12".to_owned()))
-        .observed(declared.cloned().unwrap_or(Value::Null)));
-    }
+    let data = prepare(input, schema, file)?;
     let cannot = |reason: String| {
         SeamError::new(
             "INSTRUCTION_PACK_INVALID",
@@ -41,7 +31,6 @@ pub fn handle(input: &Value, schema: &Value, file: &str) -> Result<Map<String, V
             file,
         )
     };
-    let data = objects(input, schema);
     // Opis reads a keyword when the input reaches it, so a faulty keyword under a property the
     // input lacks never throws there. Drop what this input cannot reach before compiling.
     let reachable = reachable(schema, &data);
@@ -65,6 +54,28 @@ pub fn handle(input: &Value, schema: &Value, file: &str) -> Result<Map<String, V
     }
 
     Ok(found)
+}
+
+/// The checks PHP makes before it evaluates a schema, and the input as Opis gets it.
+///
+/// # Errors
+///
+/// `INSTRUCTION_PACK_INVALID` for a non-local reference, `INSTRUCTION_SCHEMA_UNSUPPORTED` for
+/// another draft.
+pub fn prepare(input: &Value, schema: &Value, file: &str) -> Result<Value, SeamError> {
+    local_references(schema, file)?;
+    let declared = schema.get("$schema");
+    if declared.and_then(Value::as_str) != Some(DRAFT) {
+        return Err(SeamError::new(
+            "INSTRUCTION_SCHEMA_UNSUPPORTED",
+            "Use the supported JSON Schema draft.",
+            file,
+        )
+        .expected(Value::String("2020-12".to_owned()))
+        .observed(declared.cloned().unwrap_or(Value::Null)));
+    }
+
+    Ok(objects(input, schema))
 }
 
 /// `ValidateSchema::handle(new \stdClass, ...)`: the check `InstructionPacks::load` runs on the schema itself.

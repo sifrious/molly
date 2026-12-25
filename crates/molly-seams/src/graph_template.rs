@@ -72,3 +72,22 @@ fn line_comment_end(bytes: &[u8], start: usize) -> usize {
     }
     index
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn templates_allow_only_the_open_tag_whitespace_and_comments() {
+        assert!(only_tag_whitespace_and_comments(
+            "<?php\n\n// note\n/* a */\n/** b */\n# c\n"
+        ));
+        assert!(only_tag_whitespace_and_comments("<?php\n"));
+        assert!(!only_tag_whitespace_and_comments("\n<?php\n"));
+        assert!(!only_tag_whitespace_and_comments("<?php\necho 1;\n"));
+        assert!(!only_tag_whitespace_and_comments("<?php\n// done ?>\nhtml"));
+        assert!(!only_tag_whitespace_and_comments("<?php\n#[Attr]\n"));
+        assert!(!only_tag_whitespace_and_comments("<?phpx\n"));
+        assert!(!only_tag_whitespace_and_comments("plain text"));
+    }
+}

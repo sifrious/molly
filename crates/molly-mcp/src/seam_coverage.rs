@@ -2,19 +2,19 @@
 //!
 //! Projects every catalogue row into one cell per language, with the five coverage checks,
 //! behavior families and work queues. The catalogue and coverage files are read by
-//! [`crate::seam_packs`]; this module reads nothing and infers no equivalence. Values are the
+//! [`molly_seams::packs`]; this module reads nothing and infers no equivalence. Values are the
 //! JSON the files hold after `json_decode($text, true)`, so an empty object is an empty list.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use molly_seams::SeamError;
+use molly_seams::packs::{self, canonical, encode_plain, sha256_hex};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::php_json::php_assoc;
-use crate::seam_packs::{self, canonical, encode_plain, sha256_hex};
 use crate::server::MollyConfig;
-use molly_seams::SeamError;
 
 const SCHEMA_VERSION: i64 = 1;
 const CATALOGUE_SCHEMA_VERSION: i64 = 1;
@@ -1677,10 +1677,10 @@ pub fn coverage(
     family: Option<&str>,
 ) -> Result<Value, SeamError> {
     let projection = project(
-        &seam_packs::catalogue(config)?,
-        &seam_packs::coverage(config)?,
-        &seam_packs::catalogue_blob(config)?,
-        &seam_packs::bundled_manifests(config)?,
+        &packs::catalogue(&config.package_root)?,
+        &packs::coverage(&config.package_root)?,
+        &packs::catalogue_blob(&config.package_root)?,
+        &packs::bundled_manifests(&config.package_root)?,
     )?;
     view(&projection, seam, family)
 }

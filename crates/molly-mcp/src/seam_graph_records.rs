@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::seam_packs::encode_plain;
 use molly_seams::SeamError;
+use molly_seams::packs::encode_plain;
 
 /// `hash('sha256', ...)` as lowercase hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {

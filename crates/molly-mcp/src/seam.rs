@@ -7,13 +7,14 @@
 //! `molly_seam` keeps PHP's `#[IsDestructive]` flag in its listing; Rust never mutates.
 
 use molly_redaction::Redactor;
+use molly_seams::SeamError;
+use molly_seams::packs;
 use serde_json::{Value, json};
 
 use crate::seam_error::answered;
 use crate::server::{MollyConfig, ToolOutcome};
 use crate::validator::{Rule, Rules, validate};
-use crate::{seam_coverage, seam_graph, seam_packs, seam_preview, seam_runs};
-use molly_seams::SeamError;
+use crate::{seam_coverage, seam_graph, seam_preview, seam_runs};
 
 /// `SeamWorkflow::OPERATIONS`.
 pub const OPERATIONS: [&str; 15] = [
@@ -187,11 +188,11 @@ pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamError>
     let operation = text("operation");
     match operation {
         "list" => Ok(json!({
-            "packs": seam_packs::list(config, text("workspace"))?,
-            "catalogue": seam_packs::catalogue(config)?,
+            "packs": packs::list(&config.package_root, text("workspace"))?,
+            "catalogue": packs::catalogue(&config.package_root)?,
         })),
-        "inspect" => seam_packs::inspect(config, text("workspace"), text("seam"), true),
-        "compare" => seam_packs::compare(config, text("workspace"), text("seam")),
+        "inspect" => packs::inspect(&config.package_root, text("workspace"), text("seam"), true),
+        "compare" => packs::compare(&config.package_root, text("workspace"), text("seam")),
         "validate" => Ok(json!({
             "valid": true,
             "preview": seam_preview::validate(config, text("workspace"), text("seam"), &input["contract"])?,

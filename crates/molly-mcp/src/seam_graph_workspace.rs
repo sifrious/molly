@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
+use molly_seams::SeamError;
 use regex::Regex;
 
 use crate::seam_graph_project::{Lock, Target, closed};
 use crate::seam_graph_records::sha256_hex;
-use molly_seams::SeamError;
 
 /// `config('molly.max_file_bytes')`.
 const MAX_FILE_BYTES: u64 = 65_536;

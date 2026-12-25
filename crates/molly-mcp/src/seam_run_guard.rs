@@ -138,7 +138,12 @@ fn guard(
     if sha256(canonical(snapshot.raw)?.as_bytes()) != revision.digest {
         return Err(code("ARTIFACT_DIGEST_MISMATCH"));
     }
-    match crate::seam_packs::inspect(config, snapshot.workspace, &revision.seam_id, true) {
+    match molly_seams::packs::inspect(
+        &config.package_root,
+        snapshot.workspace,
+        &revision.seam_id,
+        true,
+    ) {
         Err(failure) if failure.code == "SEAM_OPERATION_UNAVAILABLE" => {
             return Err(Stop::Closed(Failure::from(failure)));
         }

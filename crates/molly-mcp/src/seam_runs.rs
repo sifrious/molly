@@ -11,6 +11,7 @@
 
 use molly_phpjson::{Array, Key, Options, Value, encode, key_from_str};
 use molly_redaction::{DotenvError, EnvPair, Redactor, WorkspaceEnv, read_workspace_env};
+use molly_seams::SeamError;
 use rusqlite::Connection;
 use serde_json::{Map, Value as Json, json};
 
@@ -22,7 +23,6 @@ use crate::seam_run_progress::{Progress, Standing, of};
 use crate::seam_run_store::{self as store, Revision};
 use crate::seam_run_value::{Failure, at, canonical, get, is_text, list, sha256, string, to_json};
 use crate::server::MollyConfig;
-use molly_seams::SeamError;
 
 const NOT_FOUND: &str = "No saved seam revision has this ID.";
 

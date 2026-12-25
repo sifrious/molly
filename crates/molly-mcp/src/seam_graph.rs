@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use molly_phpjson::{Key, Value as Php, key_from_str};
+use molly_seams::SeamError;
+use molly_seams::graph_template::template;
+use molly_seams::packs::{self, bundled_path, json_object, read_file, real_directory};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
@@ -19,15 +22,12 @@ use crate::seam_graph_project::{
 use crate::seam_graph_records::sha256_hex;
 use crate::seam_graph_steps;
 use crate::seam_graph_workspace::{read_lock, target};
-use crate::seam_packs::{self, bundled_path, json_object, read_file, real_directory};
-use crate::seam_preview;
 use crate::seam_run_guard::{test_digest, verify_artifacts};
 use crate::seam_run_progress::{Progress, Standing, of};
 use crate::seam_run_store::{self as store, Revision, RunRow};
 use crate::seam_run_value::{Failure, at, canonical, get, text, to_json};
 use crate::seam_runs::{inspect_revision, process_environment, redacted_report};
 use crate::server::MollyConfig;
-use molly_seams::SeamError;
 
 /// `array_keys(PreviewSeamTests::ADAPTERS)`.
 const ADAPTERS: [&str; 2] = ["http", "console"];
@@ -44,8 +44,8 @@ pub fn graph(
     let root = real_directory(Path::new(workspace))?;
     let workspace = root.to_string_lossy().into_owned();
     let lock = read_lock(&root)?;
-    let catalogue = seam_packs::catalogue(config)?;
-    let packs = pack_rows(config, &workspace)?;
+    let catalogue = packs::catalogue(&config.package_root)?;
+    let rows = pack_rows(config, &workspace)?;
     let revision = match revision {
         None => None,
         Some(id) => Some(
@@ -56,7 +56,7 @@ pub fn graph(
 
     project(&Input {
         catalogue: &catalogue,
-        packs: &packs,
+        packs: &rows,
         adapters: &ADAPTERS,
         lock: &lock,
         revision: revision.as_ref(),
@@ -76,7 +76,7 @@ fn unavailable_inside(failure: &SeamError) -> Option<SeamError> {
 /// The catalogue guide of a bundled pack, so a broken override still maps to its seam.
 fn bundled_guide(config: &MollyConfig, id: &str) -> Option<String> {
     let bytes = read_file(
-        &bundled_path(config),
+        &bundled_path(&config.package_root),
         &format!("{id}/manifest.json"),
         "INSTRUCTION_PACK_INVALID",
     )
@@ -105,7 +105,7 @@ fn error_row(id: &str, guide: Option<String>, error: Value) -> PackRow {
 /// A pack counts only when `molly:seam plan` would accept it: it loads, its package is supported,
 /// its steps validate and its template passes the preview rules. Adapter registration is checked by the projection.
 fn pack_rows(config: &MollyConfig, workspace: &str) -> Result<Vec<PackRow>, SeamError> {
-    let listed = seam_packs::list(config, workspace)?;
+    let listed = packs::list(&config.package_root, workspace)?;
     let mut rows = Vec::new();
     for row in listed.as_array().cloned().unwrap_or_default() {
         let id = row
@@ -127,7 +127,7 @@ fn pack_rows(config: &MollyConfig, workspace: &str) -> Result<Vec<PackRow>, Seam
             continue;
         }
         let checked =
-            seam_packs::inspect_pack(config, workspace, &id, true).and_then(|inspected| {
+            packs::inspect_pack(&config.package_root, workspace, &id, true).and_then(|inspected| {
                 let steps = inspected
                     .pack
                     .plan
@@ -136,7 +136,7 @@ fn pack_rows(config: &MollyConfig, workspace: &str) -> Result<Vec<PackRow>, Seam
                     .cloned()
                     .ok_or_else(|| closed("a pack plan has no list of steps."))?;
                 seam_graph_steps::validate(&steps)?;
-                seam_preview::template(&inspected.pack)?;
+                template(&inspected.pack)?;
                 Ok((inspected, steps))
             });
         match checked {
