@@ -133,6 +133,27 @@ class ReadLoopRuns
     }
 
     /**
+     * The folder where a new run keeps its files and reads its custom steps: the state folder when
+     * one is set, else the first of paths() without a wildcard, else the --state default of
+     * `molly-core run`.
+     */
+    public function stateFolder(): string
+    {
+        $configured = config('molly.state_dir') ?: getenv('MOLLY_STATE_DIR');
+        if (is_string($configured) && $configured !== '') {
+            return rtrim($configured, '/');
+        }
+
+        foreach ($this->paths() as $path) {
+            if (strpbrk($path, '*?[') === false) {
+                return rtrim($path, '/');
+            }
+        }
+
+        return base_path('.molly/runs');
+    }
+
+    /**
      * Whether the holder still runs. A killed process leaves its lease unreleased until the time
      * limit, so the process is checked too.
      *

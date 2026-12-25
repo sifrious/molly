@@ -1,11 +1,13 @@
 //! The two resource templates, ported from `SeamPackResource` and `SeamRunResource`.
 
+use molly_seams::SeamError;
+use molly_seams::packs;
 use serde_json::{Value, json};
 
 use crate::php_json::{Slashes, encode, php_assoc};
-use crate::seam_error::SeamFailure;
+use crate::seam_error::answered;
+use crate::seam_runs;
 use crate::server::MollyConfig;
-use crate::{seam_packs, seam_runs};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resource {
@@ -45,8 +47,8 @@ pub fn resolve(uri: &str) -> Option<Resource> {
     None
 }
 
-fn failure_message(failure: SeamFailure) -> String {
-    failure.full_message()
+fn failure_message(failure: SeamError) -> String {
+    answered(failure).full_message()
 }
 
 /// The `contents` entry of a `resources/read` result, or the exception message PHP would raise.
@@ -54,8 +56,8 @@ pub fn read(config: &MollyConfig, resource: &Resource) -> Result<Value, String> 
     let (uri, data) = match resource {
         Resource::SeamPack { uri, package, seam } => (
             uri,
-            seam_packs::inspect(
-                config,
+            packs::inspect(
+                &config.package_root,
                 &config.workspace.to_string_lossy(),
                 &format!("{package}/{seam}"),
                 true,

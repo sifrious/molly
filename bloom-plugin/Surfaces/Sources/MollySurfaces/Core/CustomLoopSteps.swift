@@ -147,12 +147,24 @@ public struct CustomLoopStep: Equatable, Identifiable, Sendable {
 public enum CustomLoopStepStore {
     public static let filename = "loop-steps.json"
 
-    public static func defaultURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+    /// The folder where `molly-core run` keeps the runs of a project and reads its custom steps:
+    /// `MOLLY_STATE_DIR`, else `.molly/runs` in the project, which is the default of `--state`.
+    public static func stateFolder(
+        project: String?,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
         if let stateDir = environment["MOLLY_STATE_DIR"], !stateDir.isEmpty {
-            return URL(fileURLWithPath: stateDir).appendingPathComponent(filename)
+            return URL(fileURLWithPath: stateDir)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".molly/state/\(filename)")
+        let root = project.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser
+        return root.appendingPathComponent(".molly/runs")
+    }
+
+    public static func defaultURL(
+        project: String? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        stateFolder(project: project, environment: environment).appendingPathComponent(filename)
     }
 
     public static func load(from url: URL = defaultURL()) -> [CustomLoopStep] {
@@ -270,14 +282,13 @@ public struct RecordedPromptTurn: Equatable, Identifiable, Sendable {
 }
 
 public enum PromptsSidecarReader {
-    public static func load(runID: String, environment: [String: String] = ProcessInfo.processInfo.environment) -> [RecordedPromptTurn] {
+    public static func load(
+        runID: String,
+        project: String? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [RecordedPromptTurn] {
         guard !runID.isEmpty, !runID.contains("/"), !runID.contains("..") else { return [] }
-        let stateDir: URL
-        if let configured = environment["MOLLY_STATE_DIR"], !configured.isEmpty {
-            stateDir = URL(fileURLWithPath: configured)
-        } else {
-            stateDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".molly/state")
-        }
+        let stateDir = CustomLoopStepStore.stateFolder(project: project, environment: environment)
         let path = stateDir.appendingPathComponent(runID).appendingPathComponent("prompts.jsonl")
         guard let raw = try? String(contentsOf: path, encoding: .utf8) else { return [] }
         var byKey: [String: RecordedPromptTurn] = [:]

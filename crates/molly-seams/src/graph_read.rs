@@ -1,12 +1,12 @@
-//! `ProjectSeamGraph::handle` for the read path without a saved revision. A revision needs the
-//! application database, so `graph --revision` stays in PHP.
+//! `ProjectSeamGraph::handle`: the catalogue, the packs and the lock. A saved revision needs the
+//! application database, so a caller that has one hands it to [`graph_with`].
 
 use std::path::Path;
 
 use serde_json::Value;
 
 use crate::SeamError;
-use crate::graph_project::{Input, PackRow, closed, project};
+use crate::graph_project::{Input, PackRow, RevisionInput, closed, project};
 use crate::graph_steps;
 use crate::graph_template;
 use crate::graph_workspace::read_lock;
@@ -24,17 +24,33 @@ const BUNDLED: &str = "resources/seams/packs";
 ///
 /// A [`SeamError`] when the workspace, catalogue or a pack check cannot be read or evaluated.
 pub fn graph(package_root: &Path, workspace: &str) -> Result<Value, SeamError> {
+    graph_with(package_root, workspace, |_, _| Ok(None))
+}
+
+/// `ProjectSeamGraph::handle` with the saved revision that `revision` reads, for a caller that has
+/// the application database. It gets the workspace as text and as a real path, and runs last, so an
+/// error in the lock, the catalogue or a pack is the one reported.
+///
+/// # Errors
+///
+/// As [`graph`], or the error of `revision`.
+pub fn graph_with(
+    package_root: &Path,
+    workspace: &str,
+    revision: impl FnOnce(&str, &Path) -> Result<Option<RevisionInput>, SeamError>,
+) -> Result<Value, SeamError> {
     let root = real_directory(Path::new(workspace))?;
     let workspace = root.to_string_lossy().into_owned();
     let lock = read_lock(&root)?;
     let catalogue = packs::catalogue(package_root)?;
     let packs = pack_rows(package_root, &workspace)?;
+    let revision = revision(&workspace, &root)?;
     project(&Input {
         catalogue: &catalogue,
         packs: &packs,
         adapters: &ADAPTERS,
         lock: &lock,
-        revision: None,
+        revision: revision.as_ref(),
     })
 }
 

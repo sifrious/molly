@@ -731,6 +731,37 @@ fn a_request_that_got_no_response_is_not_an_attempt() {
 }
 
 #[test]
+fn an_interrupted_request_is_an_attempt_and_one_that_timed_out_is_not() {
+    for (result, attempts) in [
+        (
+            json!({"error": "request interrupted", "error_kind": "interrupted", "request_ms": 0}),
+            1,
+        ),
+        (
+            json!({"error": "provider timed out after 600 s", "request_ms": 0}),
+            0,
+        ),
+        (
+            json!({"error": "over the cap", "error_kind": "token_cap", "request_ms": 0}),
+            0,
+        ),
+    ] {
+        let ask = Command::ModelRequest {
+            attempt: 1,
+            stage: "implement".to_owned(),
+            prompt_sha256: "0".repeat(64),
+            tier: None,
+        };
+        let entries = [
+            entry::seal(entry::intent(&ask), 0, 1, 1000, ""),
+            entry::seal(entry::result(&ask, &result), 1, 1, 1000, ""),
+        ];
+        let prior = Prior::from_journals([entries.as_slice()]);
+        assert_eq!(prior.attempts, attempts, "{result}");
+    }
+}
+
+#[test]
 fn a_failed_command_with_no_tests_has_its_own_fingerprint_that_follows_the_error() {
     let compile = |error: &str| {
         json!({"outcome": "FAIL",
