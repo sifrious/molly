@@ -59,7 +59,10 @@ final class RequestSeamStep
                     throw new SeamError('PLAN_STEP_NOT_ALLOWED', 'The required earlier step has not passed.', $previous);
                 }
             }
-            $previous = Run::where('task_id', $revision->task_id)->where('report->seam->step_id', $stepId)->latest()->first();
+            if (($error = $progress->attemptLimitError($stepId, config('molly-seams.max_step_attempts', 3))) !== null) {
+                throw $error;
+            }
+            $previous = Run::where('task_id', $revision->task_id)->where('report->seam->step_id', $stepId)->latest()->orderByDesc('id')->first();
             $attempt = Run::create(['task_id' => $revision->task_id, 'workspace' => $revision->snapshot['workspace'],
                 'prompt' => 'Verify seam '.$revision->seam_id.' step '.$stepId.'.', 'status' => 'queued', 'report' => ['seam' => [
                     'schema_version' => 1, 'revision_id' => $revision->id, 'revision_digest' => $revision->digest,

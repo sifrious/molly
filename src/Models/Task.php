@@ -199,16 +199,34 @@ class Task extends Model
         return $position + 1;
     }
 
-    /**
-     * Attempts counted against molly.max_attempts. Locking an authored Pest
-     * test starts the implementation scope, so runs made while authoring the
-     * test are not charged to the implementation.
-     */
+    /** Attempts counted against molly.max_attempts, including unsuccessful code-changing attempts. */
     public function attemptsUsed(): int
     {
-        $runIds = $this->runIds();
+        $runs = $this->runs()->toBase()->get(['id', 'report']);
 
-        return count($runIds) - self::runsBefore($runIds, $this->source['test_lock']['after_run'] ?? null);
+        return $runs
+            ->slice($this->runsBeforeLock($runs->pluck('id')->all()))
+            ->reject(fn (object $run): bool => self::isSeamCheck($run->report))
+            ->count();
+    }
+
+    /**
+     * How many runs came before the first test lock. Pass the complete history: the last run before
+     * the lock can be a seam check, so look for it before those are left out.
+     *
+     * @param  list<string>  $runIds
+     */
+    private function runsBeforeLock(array $runIds): int
+    {
+        return self::runsBefore($runIds, $this->source['test_lock']['after_run'] ?? null);
+    }
+
+    /** Whether the saved report is of a seam verification request, which changes no code. */
+    private static function isSeamCheck(mixed $report): bool
+    {
+        $step = json_decode((string) $report, true)['seam']['step_id'] ?? null;
+
+        return is_string($step) && $step !== '';
     }
 
     /**
@@ -223,7 +241,8 @@ class Task extends Model
     {
         $runs = $this->runs()->get();
         $fingerprints = $runs
-            ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
+            ->slice($this->runsBeforeLock($runs->modelKeys()))
+            ->reject(fn (Run $run): bool => self::isSeamCheck($run->getRawOriginal('report')))
             ->filter(fn (Run $run): bool => $run->status === 'failed')
             ->map(fn (Run $run): mixed => $run->report['failure_fingerprint'] ?? null)
             ->filter(fn (mixed $fingerprint): bool => is_string($fingerprint['digest'] ?? null))

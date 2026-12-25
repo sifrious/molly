@@ -1,0 +1,1 @@
+@include($neighbors['partial'], $neighbors)

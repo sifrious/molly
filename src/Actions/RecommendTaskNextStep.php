@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
 use Sifrious\Molly\Contracts\AttemptRefusal;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Verification\AttemptEvidence;
@@ -27,7 +28,7 @@ class RecommendTaskNextStep
         } elseif ($eligible) {
             $started = hrtime(true);
             try {
-                $evaluation = $this->evaluator->handle($evidence);
+                $evaluation = InferenceTrace::within(storage_path('molly/'.$run->id.'/advice-inference'), 'task_advice', fn (): array => $this->evaluator->handle($evidence), $inference);
             } catch (Throwable) {
                 $evaluation = ['status' => 'unavailable', 'reason' => 'provider_unavailable'];
             }
@@ -45,6 +46,7 @@ class RecommendTaskNextStep
             } elseif ($advice['retry_allowed']) {
                 $advice = $this->applyEvaluation($advice, $evaluation, $current);
             }
+            $advice['inference'] = $inference ?? null;
             $run = $latest;
         }
         if ($run?->hasEnded()) {
@@ -223,8 +225,10 @@ class RecommendTaskNextStep
         return $run->getConnection()->transaction(function () use ($run, $advice): bool {
             $task = Task::whereKey($advice['task_id'])->lockForUpdate()->firstOrFail();
             $saved = Run::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            // A new seam check can change the latest evidence without changing the code-attempt count.
+            $latestId = $task->runs()->reorder()->latest()->orderByDesc('id')->value('id');
             if ($task->status !== $advice['observed']['task_status'] || $task->attemptsUsed() !== $advice['observed']['attempt_count']
-                || $task->reference() !== $advice['task_reference'] || $saved->status !== $run->status || $this->reportWithoutAdvice($saved) !== $this->reportWithoutAdvice($run)) {
+                || $latestId !== $run->id || $task->reference() !== $advice['task_reference'] || $saved->status !== $run->status || $this->reportWithoutAdvice($saved) !== $this->reportWithoutAdvice($run)) {
                 return false;
             }
             $saved->timestamps = false;

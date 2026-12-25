@@ -1,0 +1,1 @@
+@include($content['partial'], $content)
