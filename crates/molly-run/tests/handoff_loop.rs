@@ -981,3 +981,19 @@ fn the_list_does_not_turn_on_the_metered_api() {
     assert_eq!(summary.stop.expect("stop")["reason"], "metered_not_allowed");
     assert!(setup.script.sent().is_empty(), "nothing was sent");
 }
+
+#[test]
+fn the_documented_claude_only_workflow_passes_under_a_claude_only_list() {
+    let page = include_str!("../../../docs/providers.md");
+    let workflow = page
+        .split("```yaml\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .expect("a workflow in docs/providers.md");
+    let setup = Setup::with("allow-docs", &["PASS"], workflow, |_| {});
+    setup.script.patch(&both_files());
+    let summary = setup
+        .run_allowing("claude", false, &setup.options())
+        .expect("run");
+    assert_eq!(summary.verdict, "PASS", "{summary:?}");
+}
