@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/change.schema.json",
+  "title": "loop-change.v1",
+  "description": "One incoming change, with the original signal kept word for word. JSON Schema cannot check that id and signal_sha256 follow from the content. molly-loop checks that when it reads the record.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "source",
+    "source_id",
+    "occurred_at",
+    "signal",
+    "signal_sha256",
+    "provenance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "loop-change.v1"
+    },
+    "id": {
+      "description": "Follows from the source, the source id and the digest of the signal.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "source_id": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "occurred_at": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "signal": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "signal_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "provenance": {
+      "$ref": "#/$defs/provenance"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/parent"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "source": {
+        "const": "follow_up"
+      }
+    },
+    "required": [
+      "source"
+    ]
+  },
+  "then": {
+    "required": [
+      "parent"
+    ],
+    "properties": {
+      "parent": {
+        "type": "object"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "parent": {
+        "type": "null"
+      }
+    }
+  },
+  "$defs": {
+    "parent": {
+      "description": "The run that a follow-up came from.",
+      "type": "object",
+      "required": [
+        "change",
+        "depth"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "provenance": {
+      "description": "Who recorded the change, and when.",
+      "type": "object",
+      "required": [
+        "recorded_by",
+        "recorded_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recorded_by": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "recorded_at": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "command_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "locator": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "source": {
+      "description": "Where a signal came from.",
+      "enum": [
+        "merge_request",
+        "telegram",
+        "sentry",
+        "mixpanel",
+        "prompt",
+        "review",
+        "follow_up",
+        "other"
+      ]
+    }
+  }
+}

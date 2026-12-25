@@ -1,0 +1,395 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/decision.schema.json",
+  "title": "molly-loop next",
+  "description": "What molly-loop next prints for a run: the one thing to do now.",
+  "type": "object",
+  "required": [
+    "change",
+    "next",
+    "may_act",
+    "open_questions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "change": {
+      "description": "The id of the change record.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "next": {
+      "$ref": "#/$defs/action"
+    },
+    "may_act": {
+      "description": "Whether hypothesis, evidence and statement all hold, so that a step may change something.",
+      "type": "boolean"
+    },
+    "open_questions": {
+      "description": "Every question that nobody has answered.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    }
+  },
+  "$defs": {
+    "action": {
+      "description": "The one thing to do now.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "action",
+            "step",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "run"
+            },
+            "step": {
+              "$ref": "#/$defs/step"
+            },
+            "reason": {
+              "$ref": "#/$defs/reason"
+            }
+          }
+        },
+        {
+          "description": "Only a person can move the run. Other runs go on.",
+          "type": "object",
+          "required": [
+            "action",
+            "step",
+            "questions",
+            "missing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "ask_person"
+            },
+            "step": {
+              "$ref": "#/$defs/step"
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/question"
+              }
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/missing"
+              }
+            }
+          }
+        },
+        {
+          "description": "The step gave up. Show what is known. A new record of the step starts it again.",
+          "type": "object",
+          "required": [
+            "action",
+            "step",
+            "cause",
+            "known"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "stopped"
+            },
+            "step": {
+              "$ref": "#/$defs/step"
+            },
+            "cause": {
+              "$ref": "#/$defs/stop_cause"
+            },
+            "known": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "action",
+            "ending"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "finished"
+            },
+            "ending": {
+              "$ref": "#/$defs/ending"
+            }
+          }
+        }
+      ]
+    },
+    "ending": {
+      "description": "How a run ends.",
+      "enum": [
+        "fixed",
+        "expectation_wrong",
+        "already_exists",
+        "already_works",
+        "closed_by_person"
+      ]
+    },
+    "missing": {
+      "description": "One thing that a record lacks.",
+      "type": "object",
+      "required": [
+        "field",
+        "why"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "needs_person": {
+          "type": "boolean"
+        }
+      }
+    },
+    "question": {
+      "description": "Something the evidence cannot settle, and the person who can.",
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "owner",
+        "affects_plan"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "affects_plan": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reason": {
+      "description": "Why a step runs now.",
+      "oneOf": [
+        {
+          "description": "It is the next step in the usual order.",
+          "type": "object",
+          "required": [
+            "why"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "in_order"
+            }
+          }
+        },
+        {
+          "description": "The step that receives the record refused it, and lists exactly what is missing.",
+          "type": "object",
+          "required": [
+            "why",
+            "by",
+            "missing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "refused"
+            },
+            "by": {
+              "$ref": "#/$defs/step"
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/missing"
+              }
+            }
+          }
+        },
+        {
+          "description": "Another step sent the record back, or an earlier record changed.",
+          "type": "object",
+          "required": [
+            "why",
+            "because"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "returned"
+            },
+            "because": {
+              "$ref": "#/$defs/return"
+            }
+          }
+        },
+        {
+          "description": "The problem did not appear in anything that was tried.",
+          "type": "object",
+          "required": [
+            "why",
+            "tried"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "not_reproduced"
+            },
+            "tried": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "description": "The finished code has parts that no story needs.",
+          "type": "object",
+          "required": [
+            "why",
+            "parts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "accidental_parts"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "description": "The run ends without a change, and the next run should still find out why.",
+          "type": "object",
+          "required": [
+            "why",
+            "outcome"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "nothing_to_fix"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ending"
+            }
+          }
+        }
+      ]
+    },
+    "return": {
+      "description": "Why a step has to run again.",
+      "oneOf": [
+        {
+          "description": "A record that this one was built on changed.",
+          "type": "object",
+          "required": [
+            "why",
+            "changed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "out_of_date"
+            },
+            "changed": {
+              "$ref": "#/$defs/step"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "why",
+            "from",
+            "missing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "need_context"
+            },
+            "from": {
+              "$ref": "#/$defs/step"
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "why",
+            "from",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "challenge"
+            },
+            "from": {
+              "$ref": "#/$defs/step"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "step": {
+      "description": "A step of the loop. The variants are in the order in which they run.",
+      "enum": [
+        "hypothesis",
+        "evidence",
+        "statement",
+        "inventory",
+        "fix",
+        "system_check",
+        "plan_comparison",
+        "drafts",
+        "publish",
+        "monitor",
+        "compare",
+        "follow_up"
+      ]
+    },
+    "stop_cause": {
+      "description": "Why a step stopped without a record.",
+      "enum": [
+        "crashed",
+        "out_of_budget",
+        "no_progress"
+      ]
+    }
+  }
+}
