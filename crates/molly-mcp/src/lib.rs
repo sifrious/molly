@@ -15,6 +15,7 @@ pub mod tool_descriptors;
 pub mod verify_input;
 
 pub mod engineering;
+pub mod readonly;
 pub mod stdio;
 
 pub mod catalog;
@@ -47,4 +48,5 @@ pub mod seam_schema;
 pub mod seam_semver;
 pub mod server;
 pub mod tools;
+mod validation;
 pub mod validator;

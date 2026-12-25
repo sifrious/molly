@@ -27,6 +27,14 @@ const ENV_ALLOWLIST: &[&str] = &[
     "RUSTUP_TOOLCHAIN",
 ];
 
+/// `PATH` without its relative entries. An empty entry or one like `.` or `bin` is looked up
+/// from the command's own directory, the workspace, where the candidate could put a `cargo` or
+/// a `php` of its own.
+pub(crate) fn absolute_entries(path: &std::ffi::OsStr) -> std::ffi::OsString {
+    std::env::join_paths(std::env::split_paths(path).filter(|entry| entry.is_absolute()))
+        .unwrap_or_default()
+}
+
 /// Replaces local paths in command output so evidence carries no per-user directories.
 pub(crate) struct Scrubber {
     pairs: Vec<(String, &'static str)>,
@@ -81,11 +89,16 @@ pub(crate) struct Output {
     pub times: Option<(String, String)>,
 }
 
+/// The arguments of `kill(1)` for the group led by `pid`. The `--` matters: without it, `kill` of
+/// procps 4.0.4 (Linux) reads `-1234` as process -1 and kills everything this user may signal.
+fn kill_group_args(pid: u32) -> [String; 3] {
+    ["-KILL".to_owned(), "--".to_owned(), format!("-{pid}")]
+}
+
 /// Kill every process in the group led by `pid`.
 pub(crate) fn kill_group(pid: u32) {
     let _ = Command::new("kill")
-        .arg("-KILL")
-        .arg(format!("-{pid}"))
+        .args(kill_group_args(pid))
         .env_clear()
         .env("PATH", "/bin:/usr/bin")
         .stdout(Stdio::null())
@@ -110,7 +123,11 @@ fn process(
         .stderr(Stdio::piped());
     for name in ENV_ALLOWLIST {
         if let Some(value) = std::env::var_os(name) {
-            builder.env(name, value);
+            if *name == "PATH" {
+                builder.env(name, absolute_entries(&value));
+            } else {
+                builder.env(name, value);
+            }
         }
     }
     if let Some(home) = home {

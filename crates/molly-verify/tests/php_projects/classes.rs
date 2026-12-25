@@ -104,6 +104,9 @@ const DOUBLE: [(&str, &str, &str, &str); 4] = [
 /// test classes, or that other files have, are no question.
 #[test]
 fn a_test_class_that_the_program_leaves_out_needs_a_review() {
+    if !super::has_php() {
+        return;
+    }
     let mut files = vec![
         (CALC.to_owned(), WRONG.to_owned()),
         ("tests/Pest.php".to_owned(), "<?php\n".to_owned()),
@@ -165,6 +168,9 @@ fn a_test_class_that_the_program_leaves_out_needs_a_review() {
 /// when it has no test.
 #[test]
 fn a_test_class_that_only_pest_leaves_out_needs_a_review() {
+    if !super::has_php() {
+        return;
+    }
     let it = "it('adds', fn () => expect(\\App\\Calc::add(1, 1))->toBe(2));";
     let file = |code: &str| lines("Unit", &code.replace("IT", it));
     let project = Project::new(
@@ -204,6 +210,9 @@ fn a_test_class_that_only_pest_leaves_out_needs_a_review() {
 /// An entry says that its tests have to run. Pest takes a file without a test and says nothing.
 #[test]
 fn an_entry_without_a_test_needs_a_review() {
+    if !super::has_php() {
+        return;
+    }
     let project = Project::new(
         "php-entries",
         &[
@@ -266,6 +275,9 @@ fn an_entry_without_a_test_needs_a_review() {
 /// whose fault that is.
 #[test]
 fn a_version_of_pest_that_molly_does_not_know_needs_a_review() {
+    if !super::has_php() {
+        return;
+    }
     let project = project("php-unknown");
     let vendor = project.repo().join("vendor");
     let mut changed = String::new();

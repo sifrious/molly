@@ -1,0 +1,13 @@
+{
+  "schema_version": "loop-change.v1",
+  "id": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+  "source": "other",
+  "source_id": "note-1",
+  "occurred_at": "2026-01-05T09:58:00Z",
+  "signal": "An agent asks to start a task that is already queued and is told queued: true.",
+  "signal_sha256": "e655861de0168159e08c15f02f390c9628a0c806b02026692778a7617f79d11c",
+  "provenance": {
+    "recorded_by": "example",
+    "recorded_at": "2026-01-05T10:00:00Z"
+  }
+}

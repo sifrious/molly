@@ -81,7 +81,7 @@ fn a_run_takes_the_packages_from_the_folder_and_says_so() {
     let output = run.command().output().expect("molly-core runs");
 
     assert!(files(&repo) == before, "the run wrote into the repository");
-    let said = String::from_utf8_lossy(&output.stderr);
+    let said = support::after_notice(&String::from_utf8_lossy(&output.stderr));
     assert_eq!(output.status.code(), Some(0), "{said}");
     assert_eq!(
         said,

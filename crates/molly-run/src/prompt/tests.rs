@@ -168,9 +168,10 @@ fn a_prompt_names_the_language_of_the_file() {
     }
 }
 
-/// Only the file that the model writes counts, not the ones that it is shown.
+/// A task with two or more authorized files asks for the files envelope in a ```json block and
+/// names every file it may change. The first file still names the project.
 #[test]
-fn the_other_files_of_a_task_do_not_name_the_language() {
+fn a_task_with_more_files_asks_for_the_files_envelope() {
     let mut task = task_for("src/Calc.php");
     task.authorized_files.push("src/lib.rs".to_owned());
     let text = prompt(&task, &pack(), &[], None);
@@ -178,7 +179,32 @@ fn the_other_files_of_a_task_do_not_name_the_language() {
         text.starts_with("You are fixing a bug in a PHP project.\n"),
         "{text}"
     );
-    assert!(text.contains(" in a single ```php code block "), "{text}");
+    assert!(text.ends_with(
+        "\nReply with a single ```json code block and nothing else. It holds one JSON object: {\"summary\": \"why the files change, in one sentence\", \"files\": [{\"path\": \"the path of the file\", \"content\": \"the complete new contents of the file\"}]}. Name each file that you change once, with its complete new contents, and leave out a file that stays as it is. You may change only the files in [\"src/Calc.php\",\"src/lib.rs\"]. Do not change any other file, and never a test.\n"
+    ), "{text}");
+    assert!(
+        !text.contains("complete new contents of `src/Calc.php`"),
+        "{text}"
+    );
+    assert_eq!(
+        no_code_block(&task),
+        "Your reply had no ```json code block."
+    );
+}
+
+/// The one-file prompt is byte for byte what it was before multi-file edits.
+#[test]
+fn a_task_with_one_file_keeps_its_prompt() {
+    assert_eq!(prompt(&task(), &pack(), &[], None), WHOLE);
+}
+
+/// The trim of the mark of a file never touches the files envelope.
+#[test]
+fn the_files_envelope_is_never_trimmed() {
+    let mut task = task();
+    task.authorized_files.push("src/b.rs".to_owned());
+    let code = "{\"summary\": \"s\", \"files\": []}\n</file>\n".to_owned();
+    assert_eq!(new_contents(&task, &pack(), code.clone()), code);
 }
 
 /// The ends of three replies from 13 December 2026. The code was right, and the compiler refused
@@ -450,5 +476,17 @@ fn base_prompt_framing_bytes_matches_rendered_prompt_framing() {
         rendered.len(),
         framing_bytes + (evidence_only.len() - header_len),
         "base_prompt_framing_bytes must account for exact non-evidence framing plus evidence header"
+    );
+}
+
+/// A path is shown as JSON, so a backtick or a line break in it cannot end the list.
+#[test]
+fn the_paths_of_a_task_are_listed_as_json() {
+    let mut task = task_for("src/a`b.rs");
+    task.authorized_files.push("src/a\nb.rs".to_owned());
+    let text = prompt(&task, &pack(), &[], None);
+    assert!(
+        text.contains("You may change only the files in [\"src/a`b.rs\",\"src/a\\nb.rs\"]."),
+        "{text}"
     );
 }

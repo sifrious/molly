@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/handoff.schema.json",
+  "title": "handoff.json",
+  "x-revision": "1.1",
+  "description": "What Merry hands Molly for one change object, written by M2 after the test is locked (lifecycle stage 7, lock-the-test) and read by Molly's router (R2) and run (molly-core run). It is immutable: a later attempt reuses the same file, and its SHA-256 is quoted in route.json and in the handoff message. task is a complete Molly task.json (molly-run Task, deny_unknown_fields); M2 writes it byte for byte to dispatch.task_file as well.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "handoff_id", "created_at", "producer", "lifecycle_stage", "next_stage", "track", "change", "mapping", "test_lock", "gap_proof", "sensitive", "pinned_tier", "task", "dispatch", "refs"],
+  "properties": {
+    "schema_version": { "const": "handoff.v1" },
+    "handoff_id": { "$ref": "common.schema.json#/$defs/ulid" },
+    "created_at": { "$ref": "common.schema.json#/$defs/datetime" },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "merry_commit", "operation"],
+      "properties": {
+        "system": { "const": "merry" },
+        "merry_commit": { "$ref": "common.schema.json#/$defs/commit" },
+        "operation": { "$ref": "common.schema.json#/$defs/ulid", "description": "The loop.handoff operation that wrote this file." }
+      }
+    },
+    "lifecycle_stage": { "const": "lock-the-test", "description": "The lifecycle stage that writes a hand-off." },
+    "next_stage": { "const": "tarpit-baseline", "description": "The lifecycle stage that reads it first. Route (stage 9) follows." },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "stage", "repository", "ticket"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1, "description": "The track's goals.id." },
+        "kind": { "$ref": "common.schema.json#/$defs/track_kind" },
+        "stage": {
+          "description": "The TrackStages key whose work this hand-off does: the code-writing stage of the track kind (web-port v4-code, mobile fix, design build; 1.1: parity generate).",
+          "type": "string",
+          "enum": ["v4-code", "fix", "build", "generate"]
+        },
+        "repository": { "$ref": "common.schema.json#/$defs/repository_name", "description": "The repository Molly changes (the native side)." },
+        "ticket": {
+          "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/ticket" }]
+        }
+      }
+    },
+    "change": {
+      "description": "The change object from stages 3 and 4 (Analyze, Classify, M1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "verdict", "kind", "summary", "web"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]{0,199}$" },
+        "verdict": {
+          "description": "Only these Classify verdicts reach a hand-off; ported, web_only and sync_carries stop at stage 4. 1.1: device_check (one-branch repository) reaches a hand-off only after a device run failed at prove-the-gap, which gap_proof records.",
+          "type": "string",
+          "enum": ["diverged", "missing", "device_check"]
+        },
+        "kind": { "$ref": "common.schema.json#/$defs/change_kind" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "commit", "merge_request", "files", "lines_added", "lines_removed"],
+          "properties": {
+            "repository": { "$ref": "common.schema.json#/$defs/repository_name" },
+            "commit": { "$ref": "common.schema.json#/$defs/commit" },
+            "merge_request": { "type": ["string", "null"], "pattern": "^![0-9]+$" },
+            "files": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/repo_path" } },
+            "lines_added": { "type": "integer", "minimum": 0 },
+            "lines_removed": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "mapping": {
+      "description": "Stage 5, Confirm mapping. native_files must equal task.authorized_files (same entries, any order); the router counts task.authorized_files.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["native_files", "confirmed_by", "person", "confirmed_at", "one_to_one"],
+      "properties": {
+        "native_files": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/repo_path" } },
+        "confirmed_by": { "type": "string", "enum": ["rule", "person"] },
+        "person": { "type": ["string", "null"], "maxLength": 120 },
+        "confirmed_at": { "$ref": "common.schema.json#/$defs/datetime" },
+        "one_to_one": { "type": "boolean", "description": "True when one web file maps to exactly one native file." }
+      },
+      "if": { "properties": { "confirmed_by": { "const": "person" } } },
+      "then": { "properties": { "person": { "type": "string", "minLength": 1 } } },
+      "else": { "properties": { "person": { "type": "null" } } }
+    },
+    "test_lock": {
+      "description": "The lock record from Molly's gate (R5, port of LockProtectedTest). A hand-off exists only for a locked test whose RED baseline is missing_behavior, the one classification that lets an implementation start (docs/verification.md).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["test_path", "digest", "locked_by", "locked_at", "decision_id", "red_baseline"],
+      "properties": {
+        "test_path": { "$ref": "common.schema.json#/$defs/repo_path", "description": "Must be covered by task.protected and named in task.required_tests." },
+        "digest": { "$ref": "common.schema.json#/$defs/sha256" },
+        "locked_by": { "type": "string", "minLength": 1, "maxLength": 120, "description": "The person who ran the lock command. Never an agent." },
+        "locked_at": { "$ref": "common.schema.json#/$defs/datetime" },
+        "decision_id": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The id of the decision line R5 wrote for the lock." },
+        "red_baseline": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["classification", "junit_sha256", "tests", "failing"],
+          "properties": {
+            "classification": { "const": "missing_behavior" },
+            "junit_sha256": { "$ref": "common.schema.json#/$defs/sha256" },
+            "tests": { "type": "integer", "minimum": 1 },
+            "failing": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    "gap_proof": {
+      "description": "Stage 6, Prove the gap: only a failed run with before shots counts (ReproProof rule).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terrarium_run", "outcome", "device", "persona", "before_shots"],
+      "properties": {
+        "terrarium_run": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "outcome": { "const": "failed" },
+        "device": { "$ref": "common.schema.json#/$defs/device" },
+        "persona": { "$ref": "common.schema.json#/$defs/persona_ref" },
+        "before_shots": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/absolute_path" } }
+      }
+    },
+    "sensitive": {
+      "description": "Sensitive areas Merry found from facts (a migration in the change, an auth middleware on the screen). The router adds its own matches from the sensitive path globs in routing config; both count.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["areas", "facts"],
+      "properties": {
+        "areas": { "type": "array", "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/sensitive_area" } },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["area", "reason"],
+            "properties": {
+              "area": { "$ref": "common.schema.json#/$defs/sensitive_area" },
+              "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+              "path": { "$ref": "common.schema.json#/$defs/repo_path" }
+            }
+          }
+        }
+      }
+    },
+    "pinned_tier": {
+      "description": "A tier a person pinned for this task. Only a person's decision sets it; the router honours it above every other rule.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tier", "pinned_by", "decision_id", "reason"],
+          "properties": {
+            "tier": { "$ref": "common.schema.json#/$defs/tier" },
+            "pinned_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "decision_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+          }
+        }
+      ]
+    },
+    "task": { "$ref": "#/$defs/molly_task" },
+    "dispatch": {
+      "description": "Where M2 puts things for molly-core run (--task, --evidence, --state, --run-id).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_file", "evidence_root", "state_root", "run_id", "merry_folder"],
+      "properties": {
+        "task_file": { "$ref": "common.schema.json#/$defs/absolute_path" },
+        "evidence_root": { "$ref": "common.schema.json#/$defs/absolute_path" },
+        "state_root": { "$ref": "common.schema.json#/$defs/absolute_path" },
+        "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
+        "merry_folder": { "$ref": "common.schema.json#/$defs/absolute_path", "description": "DispatchOperation::folder(track, stage): where M2 writes draft.md, result.json and shots/ for EvidenceStep." }
+      }
+    },
+    "refs": {
+      "description": "Every source behind the hand-off: run:<id>, shot:<path>, operation:<ulid>, ask:<id>, commit:<sha>.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z_]+:.+$", "maxLength": 1000 }
+    }
+  },
+  "$defs": {
+    "molly_task": {
+      "description": "molly-run Task (crates/molly-run/src/lib.rs) at 703ad8e0, field for field. Molly also refuses: empty authorized_files or verification, a required test no protected entry covers, an authorized build-control file, and an authorized .env or target file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "description", "repo", "symbols", "acceptance", "authorized_files", "protected", "verification"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "pattern": "^[^./\\\\\\x00][^/\\\\\\x00]*$" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "repo": { "type": "string", "minLength": 1, "description": "Relative to the task file, or absolute." },
+        "revision": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/commit" }] },
+        "symbols": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "acceptance": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "authorized_files": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/repo_path" } },
+        "protected": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/repo_glob" } },
+        "required_tests": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "common.schema.json#/$defs/repo_path" } }
+          ]
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "properties": {
+              "path": { "$ref": "common.schema.json#/$defs/repo_path" },
+              "lines": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^[1-9][0-9]*-[1-9][0-9]*$" }] }
+            }
+          }
+        },
+        "verification": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cmd", "timeout_s"],
+            "properties": {
+              "cmd": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+              "timeout_s": { "type": "integer", "minimum": 1 },
+              "kind": { "type": "string", "enum": ["test", "gate"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

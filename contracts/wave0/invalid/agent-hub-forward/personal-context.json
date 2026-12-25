@@ -1,0 +1,43 @@
+{
+  "schema_version": "agent-hub-forward.v1",
+  "ask": {
+    "person_ask_id": 5531,
+    "key": "route:01KD3P2Q3R4S5T6V7W8X9Y0Z1A:3",
+    "repository": "patient-portal",
+    "requested_by": "mcp"
+  },
+  "request": {
+    "title": "MOB-412 (!861): Opus failed the checkout consent port on attempt 3; how should the port go on?",
+    "body": "**Feature**\n- Checkout consent step, `app/Livewire/Native/Checkout.php`\n\n**Tried**\n- Sonnet twice, then Opus; all FAIL on `tests/Feature/Native/CheckoutConsentTest.php`\n\n**Recommendation**\n1. Split the payment summary out of `Checkout::render()` as its own task.\n2. Port again against the same locked test.\n\nPass: the locked test passes on the native build.\n\n**Choices**\n1. Simplify Checkout first, then port again\n2. Port as-is with the Tarpit finding recorded\n3. Drop the port",
+    "why": "1. Split the payment summary out of `Checkout::render()` as its own task.\n2. Port again against the same locked test.\n\nPass: the locked test passes on the native build.",
+    "agent": "molly",
+    "model": "claude-opus-5-5",
+    "context": "personal",
+    "source": "merry",
+    "kind": "needs_you",
+    "link": "http://127.0.0.1:3710/projects/patient-portal/todo?open=ticket-MOB-412",
+    "idempotency_key": "merry-ask:5531",
+    "run_id": "mob-412-checkout-a3",
+    "project": "patient-portal",
+    "suggestions": [
+      "Simplify Checkout first, then port again",
+      "Port as-is with the Tarpit finding recorded",
+      "Drop the port"
+    ],
+    "session": {
+      "id": "merry-patient-portal",
+      "title": "Merry asks: patient-portal"
+    }
+  },
+  "request_sha256": "6f8d45e91004b2e7091aeabc1f65ef0432b1ca12711c0ec351a274fa96039d1b",
+  "state": {
+    "status": "pending",
+    "item_id": null,
+    "http_status": null,
+    "attempts": 0,
+    "forwarded_at": null,
+    "last_error": null
+  },
+  "responses": [],
+  "closed_from_merry": null
+}

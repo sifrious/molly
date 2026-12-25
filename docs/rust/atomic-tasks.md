@@ -39,7 +39,7 @@ The journal entries of one atomic task, in order:
 
 | Entry | What it records |
 | --- | --- |
-| `started`, `base_frozen` | The task and workflow digests, and the frozen base commit. |
+| `started`, `base_frozen` | The task and workflow digests, and the frozen base commit. When the copy left out a `.env` file or a link in `vendor/`, `base_frozen` also lists their paths in `left_out`. |
 | `context_selected` | Each file the model gets, by path and SHA-256, what the token budget left out, and `context_sha256`. |
 | `intent` and `result` of `red` | `molly-core verify --red` on the unpatched base. The result holds the RED verdict. |
 | `test_locked` | The protected files at the base as the run read them, as the verifier read them at RED, and as the task approved them, with `lock_sha256`. Only the first lock of a base counts. |

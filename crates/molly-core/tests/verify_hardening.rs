@@ -93,7 +93,18 @@ fn the_child_environment_is_cleared_and_output_is_redacted() {
     let verdict = std::fs::read_to_string(out.join("verdict.json")).expect("verdict");
     let _ = std::fs::remove_dir_all(&root);
 
-    assert!(output.status.success(), "{verdict}");
+    // The candidate writes to stdout past the test program's capture, which could forge its
+    // result lines, so the PASS goes to a person (`output_forgery`); the commands still ran.
+    assert_eq!(output.status.code(), Some(3), "{verdict}");
+    let document: serde_json::Value = serde_json::from_str(&verdict).expect("json");
+    assert_eq!(document["outcome"], "REVIEW_REQUIRED", "{verdict}");
+    assert_eq!(
+        document["blockers"],
+        serde_json::json!([
+            "output_forgery_suspect: src/lib.rs: stdout (writes to standard output directly)"
+        ]),
+        "{verdict}"
+    );
     assert!(
         !verdict.contains(TOKEN),
         "the token reached the evidence: {verdict}"

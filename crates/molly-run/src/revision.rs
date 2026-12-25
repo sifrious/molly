@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use molly_verify::{Base, git, git_bytes, scratch_dir};
 
-use crate::workspace::{MOLLY, left_out, left_out_line};
+use crate::workspace::{MOLLY, left_out, left_out_line, recorded_paths};
 use crate::{RunError, Task, io, is_left_out};
 
 /// Why a run cannot work with the `revision` of this task, if it cannot.
@@ -102,6 +102,12 @@ pub(crate) fn materialize(
     Ok((base, missing))
 }
 
+/// The files of `missing` that the journal records, as paths relative to the repository: the `.env`
+/// files and the links of `vendor/`. Build output is left out without a list.
+pub(crate) fn recorded(missing: &[String]) -> Vec<String> {
+    recorded_paths(&worth_a_word(missing))
+}
+
 /// Copy exactly the commit with this id into the bare repository `to`. `Base::copy` takes any name
 /// of a commit and any directory of a repository, so both are asked here.
 fn copy_commit(repo: &Path, id: &str, to: PathBuf) -> Result<Base, String> {
@@ -186,6 +192,9 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self, RunError> {
+        // A process that was killed in a run left its copy behind. Removing it now is safe, because
+        // the sweep keeps the directory of every process that is still alive.
+        molly_verify::remove_stale_scratch();
         // The name carries the clock in nanoseconds, but parallel runs in one process can
         // read the same instant, so a name that is taken gets a counter instead of failing.
         let base = scratch_dir("revision");

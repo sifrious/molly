@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Classification;
 
+use Sifrious\Molly\Settings\AllowedProviders;
+
 /**
  * The single authoritative Jev gate (MME-5633). Every planning, advice,
  * commit-review, HTTP, Livewire, Artisan, and MCP path asks this class
@@ -14,6 +16,9 @@ final class JevGate
     public const UNAVAILABLE = 'unavailable';
 
     public const UNCONFIGURED = 'unconfigured';
+
+    /** MOLLY_PROVIDERS leaves out typesafe, or is invalid. */
+    public const NOT_ALLOWED = 'not_allowed';
 
     public const READY = 'ready';
 
@@ -28,11 +33,11 @@ final class JevGate
     }
 
     /**
-     * Enabled, and the exact usable classification surface is installed.
+     * Enabled, allowed by MOLLY_PROVIDERS, and the exact usable classification surface is installed.
      */
     public function available(): bool
     {
-        return $this->enabled() && $this->classifier->available();
+        return $this->enabled() && AllowedProviders::refusal('typesafe') === null && $this->classifier->available();
     }
 
     /**
@@ -49,6 +54,7 @@ final class JevGate
     {
         return match (true) {
             ! $this->enabled() => self::DISABLED,
+            AllowedProviders::refusal('typesafe') !== null => self::NOT_ALLOWED,
             ! $this->available() => self::UNAVAILABLE,
             ! $this->ready() => self::UNCONFIGURED,
             default => self::READY,
@@ -62,6 +68,7 @@ final class JevGate
     {
         return match ($this->status()) {
             self::DISABLED => 'jev_disabled',
+            self::NOT_ALLOWED => AllowedProviders::refusalCode((string) AllowedProviders::refusal('typesafe')),
             self::UNAVAILABLE => 'capability_missing',
             self::UNCONFIGURED => 'invalid_config',
             default => null,

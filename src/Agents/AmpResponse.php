@@ -9,6 +9,7 @@ use JsonException;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasStructuredOutput;
 use RuntimeException;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
@@ -17,6 +18,7 @@ class AmpResponse
     /** @return array<string, mixed> */
     public function prompt(Agent&HasStructuredOutput $agent, string $input, RunSettings $settings): array
     {
+        AllowedProviders::fromConfig()->ensure('amp');
         $timeout = $settings->timeoutSeconds;
         if (! is_int($timeout) || $timeout < 1 || $timeout > 3600) {
             throw new RuntimeException('AMP_TIMEOUT_INVALID: Set molly.timeout to an integer from 1 to 3600 seconds.');

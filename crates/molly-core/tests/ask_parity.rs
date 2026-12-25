@@ -711,6 +711,7 @@ fn assert_read_only(doc: &Value, what: &str) {
 
 fn mcp_config(store: &Path) -> ServerConfig {
     ServerConfig {
+        read_tools: None,
         store: store.to_path_buf(),
         workspace: None,
         account: None,
@@ -1444,6 +1445,7 @@ fn run_controls(
         let mut request = ran.l13["application-behavior"].request.clone();
         request["workspace_id"] = json!(l13.workspace);
         let config = ServerConfig {
+            read_tools: None,
             store: env.root().join("no-store-here/knowledge.sqlite"),
             workspace: Some(l12.workspace.clone()),
             account: Some(account.to_owned()),

@@ -1,0 +1,82 @@
+{
+  "schema_version": "list-screens.v1",
+  "list": "screens",
+  "repository": "patient-portal",
+  "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+  "generated_at": "2026-12-21T18:00:00Z",
+  "generator": {
+    "tool": "merry:lists:screens",
+    "tool_version": "1.0.0",
+    "analyzer_version": "0.5.0"
+  },
+  "status": "completed",
+  "source_files": [],
+  "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "previous": null,
+  "items": [
+    {
+      "key": "weight.log",
+      "route": "weight.log",
+      "method": "GET",
+      "uri": "my-progress/weight",
+      "path": "/my-progress/weight",
+      "middleware": [
+        "web",
+        "auth",
+        "verified"
+      ],
+      "handler": {
+        "kind": "livewire_component",
+        "class": "App\\Livewire\\WeightLog"
+      },
+      "views": [
+        "livewire.weight-log"
+      ],
+      "components": [
+        "x-input",
+        "x-button"
+      ],
+      "requires": {
+        "guest": false,
+        "reason": "a signed-in patient with an active plan"
+      },
+      "mobile": {
+        "variant": "native_screen",
+        "native_class": "App\\Livewire\\Native\\WeightLog",
+        "web_view": null,
+        "registry_key": "weight-log"
+      },
+      "devices": [
+        {
+          "platform": "windows",
+          "key": "x"
+        }
+      ],
+      "personas": {
+        "persona_repository": "portal",
+        "default": "journey-phase2",
+        "capable": [
+          "journey-phase2",
+          "journey-phase3"
+        ]
+      },
+      "behaviors": [
+        "page.my-progress-weight"
+      ],
+      "data_changing": false,
+      "unknowns": 0,
+      "citations": [
+        {
+          "path": "routes/web.php",
+          "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+          "lineStart": 88,
+          "lineEnd": 88,
+          "contentSha256": "981439f0fa0528ff7c8fa979b249cbb21f5f40c67b30841875afde4cda0c4eb5"
+        }
+      ],
+      "item_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "gaps": [],
+  "warnings": []
+}

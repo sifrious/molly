@@ -1,0 +1,23 @@
+[package]
+name = "molly-provider"
+description = "Model providers for Molly: Ollama, the Claude Code subscription and the metered Messages API."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+# Fakes (`FakeHttp`, `FakeRunner`, `FakeProvider`) for the crates that consume the trait:
+# `molly-provider = { path = "...", features = ["testing"] }` in their dev-dependencies.
+testing = []
+
+[dependencies]
+molly-redaction.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

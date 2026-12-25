@@ -47,6 +47,20 @@ class GenerateChanges
             ...($previousAttempt === null ? [] : ['previous_attempt' => $previousAttempt]),
         ], $workspace), JSON_THROW_ON_ERROR);
 
+        $proposal = $this->propose($input, $files, $testPath, $settings, $allowTestEdits);
+        foreach ($proposal['files'] as $file) {
+            $this->modelInput->assertNoMask($file['path'], $file['content'], $files[$file['path']]);
+        }
+
+        return $proposal;
+    }
+
+    /**
+     * @param  array<string, string|null>  $files
+     * @return array{summary: string, files: list<array{path: string, content: string}>}
+     */
+    private function propose(string $input, array $files, string $testPath, RunSettings $settings, bool $allowTestEdits): array
+    {
         return $this->validateProposal(
             $this->acquireProposal($input, $settings),
             $files,
@@ -100,7 +114,6 @@ class GenerateChanges
             if (! array_key_exists($file['path'], $files)) {
                 throw $this->rejected($result, 'GENERATION_INVALID: The model proposed a file outside the allowed paths: '.$file['path'].'.');
             }
-            $this->modelInput->assertNoMask($file['path'], $file['content'], $files[$file['path']]);
             if ($allowTestEdits && $file['path'] === $testPath) {
                 $this->pestTestAuthoring->assertAcceptable($file['content']);
             }

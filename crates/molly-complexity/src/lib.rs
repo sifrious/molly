@@ -20,6 +20,7 @@ mod probes;
 mod report;
 mod report_value;
 mod source_files;
+pub mod structure;
 mod weld_scanner;
 
 pub use clever::Clever;

@@ -89,7 +89,7 @@ fn shell_page(title: &str, active_nav: &str, body: &str, script_name: &str) -> S
            (async()=>{{try{{const r=await fetch('/api/models');const d=await r.json();\
              const el=document.getElementById('ollama-pill');\
              if(d.status==='online'){{el.classList.add('online');el.querySelector('span:last-child').textContent='Ollama · '+(d.models||[]).length+' local model(s)';}}\
-             else{{el.querySelector('span:last-child').textContent='Ollama offline';}}\
+             else{{el.querySelector('span:last-child').textContent=d.status==='not_allowed'?'Ollama not allowed by MOLLY_PROVIDERS':'Ollama offline';}}\
            }}catch(_){{}}}})();\
          </script>\
          <script src=\"/assets/{script_name}\"></script></body></html>",

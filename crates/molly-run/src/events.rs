@@ -259,6 +259,7 @@ impl Timeline<'_> {
                 self.add(entry, "verification.started", json!({ "attempt": attempt }));
             }
             Command::Conclude => self.no_progress(entry, earlier),
+            Command::TarpitBaseline | Command::Route { .. } | Command::TarpitDelta { .. } => {}
         }
     }
 
@@ -285,6 +286,25 @@ impl Timeline<'_> {
                 );
             }
             Command::Conclude => self.conclusion(entry),
+            Command::TarpitBaseline => self.add(
+                entry,
+                "tarpit.baseline",
+                json!({ "status": entry["result"]["status"] }),
+            ),
+            Command::Route { attempt } => self.add(
+                entry,
+                "route.decided",
+                json!({
+                    "attempt": attempt,
+                    "status": entry["result"]["decision"]["status"],
+                    "tier": entry["result"]["decision"]["tier"],
+                }),
+            ),
+            Command::TarpitDelta { attempt, .. } => self.add(
+                entry,
+                "tarpit.delta",
+                json!({ "attempt": attempt, "outcome": entry["result"]["outcome"] }),
+            ),
         }
     }
 
@@ -468,7 +488,10 @@ impl Timeline<'_> {
                 self.patch_applied(entry, attempt, &diff_sha256);
                 self.add(entry, "verification.reused", json!({ "attempt": attempt }));
             }
-            Command::Conclude => {}
+            Command::Conclude
+            | Command::TarpitBaseline
+            | Command::Route { .. }
+            | Command::TarpitDelta { .. } => {}
         }
     }
 

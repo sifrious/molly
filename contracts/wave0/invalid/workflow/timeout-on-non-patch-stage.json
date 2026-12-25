@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "name": "parity-local",
+  "runtime": {
+    "execution": "native-rust",
+    "inference": "local-only",
+    "durable": true
+  },
+  "workspace": {
+    "isolation": "required",
+    "protect_tests": true,
+    "freeze_base_revision": true
+  },
+  "retrieval": {
+    "strategy": "lexical",
+    "max_context_tokens": 24000,
+    "require_provenance": true
+  },
+  "stages": [
+    {
+      "id": "retrieve",
+      "uses": "graph.retrieve",
+      "request_timeout_s": 30
+    },
+    {
+      "id": "implement",
+      "uses": "agent.patch",
+      "model": "qwen3-coder:30b",
+      "max_attempts": 2
+    },
+    {
+      "id": "verify",
+      "uses": "verification.independent"
+    },
+    {
+      "id": "finalize",
+      "uses": "evidence.finalize",
+      "requires": "verification.passed"
+    }
+  ],
+  "supervision": {
+    "mode": "exceptions",
+    "report": [
+      "verdict",
+      "accounting"
+    ]
+  }
+}

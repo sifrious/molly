@@ -21,6 +21,23 @@
           "corpus_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       }
+    },
+    "message_turn": {
+      "description": "1 when `molly-core turn` answers a Merry message turn (wave 2, I3); 0 when it refuses every request. Absent in binaries built before wave 2, which Merry treats as 0.",
+      "enum": [0, 1]
+    },
+    "provider_allow_list": {
+      "description": "1 when `molly-core run` obeys MOLLY_PROVIDERS, the list of providers it may contact. Absent in a binary built before the list, which ignores the variable: a caller that needs the limit hands nothing off to it.",
+      "enum": [1]
+    },
+    "gate_home": {
+      "description": "The real path of the gate folder `molly-core run` reads: `~/.molly/gate` of the account the binary runs as, its home taken from the user database. Null when that cannot be read. `run` takes no other folder. A caller that reads the decisions log with `molly-gate audit|show --gate-home` compares the real path of its folder with this one and hands nothing off when they differ. A missing gate_home (a binary built before it) or null counts as different: hand nothing off.",
+      "type": ["string", "null"]
+    },
+    "unsupported": {
+      "description": "For each capability this binary does not serve, the named reason.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
     }
   }
 }

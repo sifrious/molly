@@ -3,6 +3,7 @@
 
 mod support;
 
+use serde_json::{Value, json};
 use support::files::with_own_files;
 use support::secrets::{assert_clean, password, token};
 use support::{Reply, Run, fake_ollama};
@@ -17,7 +18,7 @@ fn run_with_secrets(run_id: &'static str, ollama: &str, file: &str) -> Run {
     )
     .expect(".env");
     let path = repository.join(file);
-    let source = std::fs::read_to_string(&path).expect("source");
+    let source = std::fs::read_to_string(&path).unwrap_or_default();
     std::fs::write(&path, format!("{source}// {} {}\n", token(), password())).expect("secrets");
     run
 }
@@ -67,6 +68,25 @@ fn a_file_that_would_lose_a_secret_is_never_sent() {
     assert_ne!(code, 0);
     assert!(
         error.contains("authorized_file_has_secret: src/lib.rs"),
+        "{document}"
+    );
+    assert_clean(error);
+    assert_eq!(ollama.hits() + ollama.warmups(), 0);
+}
+
+#[test]
+fn every_file_that_the_model_may_change_is_checked() {
+    let ollama = fake_ollama(vec![Reply::Answer("no code")]);
+    let run = run_with_secrets("prompt-second", &ollama.url, "src/extra.rs");
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&run.task).expect("task")).expect("json");
+    task["authorized_files"] = json!(["src/lib.rs", "src/extra.rs"]);
+    std::fs::write(&run.task, task.to_string()).expect("task");
+    let (code, document) = run.once();
+    let error = document["stderr"].as_str().unwrap_or_default();
+    assert_ne!(code, 0);
+    assert!(
+        error.contains("authorized_file_has_secret: src/extra.rs"),
         "{document}"
     );
     assert_clean(error);

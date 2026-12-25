@@ -627,6 +627,7 @@ fn the_receipt_binds_every_stage_by_the_bytes_of_its_file() {
 #[test]
 fn a_model_request_with_a_durable_answer_is_owed_only_its_response() {
     let command = Command::ModelRequest {
+        tier: None,
         attempt: 1,
         stage: "patch".to_owned(),
         prompt_sha256: "p".repeat(64),

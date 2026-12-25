@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Sources;
+use molly_run::wiring::AllowList;
 
 /// One persisted Q&A turn about a run or a specific step.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,10 +63,42 @@ fn save_qa(state_root: &Path, run_id: &str, turns: &[QaTurn]) -> Result<(), Stri
     Ok(())
 }
 
+/// Refuse a provider that `MOLLY_PROVIDERS` leaves out, before anything connects to it.
+fn ensure_allowed(provider: &str) -> Result<(), String> {
+    let list = AllowList::from_env().map_err(|error| error.to_string())?;
+    if list.allows_name(provider) {
+        return Ok(());
+    }
+    Err(format!(
+        "provider_not_allowed:{provider}: MOLLY_PROVIDERS allows only {list}. No model was called."
+    ))
+}
+
+/// The provider an OpenAI-compatible request goes to, as `MOLLY_PROVIDERS` names it. A loopback
+/// endpoint is a local model server and counts as `ollama`. A hosted one is known by its key.
+fn openai_compat_provider<'a>(endpoint: &str, api_key_env: &'a str) -> &'a str {
+    if is_loopback_url(endpoint) {
+        return "ollama";
+    }
+    match api_key_env {
+        "ANTHROPIC_API_KEY" => "anthropic-api",
+        "TYPESAFE_API_KEY" => "typesafe",
+        other => other,
+    }
+}
+
 /// Query local Ollama `/api/tags` to list installed local models.
 #[must_use]
 pub fn list_models(ollama_url: &str) -> Value {
     let base = ollama_url.trim_end_matches('/');
+    if let Err(reason) = ensure_allowed("ollama") {
+        return json!({
+            "ollama_url": base,
+            "status": "not_allowed",
+            "reason": reason,
+            "models": []
+        });
+    }
     let url = format!("{base}/api/tags");
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(2))
@@ -290,8 +323,10 @@ pub fn ask_about_step(
 
     let bearer_token = if provider == "openai_compat" {
         let api_key_env = body["api_key_env"].as_str().unwrap_or_default().trim();
+        ensure_allowed(openai_compat_provider(endpoint, api_key_env))?;
         validate_openai_compat_target(endpoint, api_key_env)?
     } else {
+        ensure_allowed("ollama")?;
         validate_ollama_target(endpoint, default_ollama_url)?;
         None
     };

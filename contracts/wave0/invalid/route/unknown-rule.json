@@ -1,0 +1,61 @@
+{
+  "schema_version": "route.v1",
+  "handoff_id": "01KD3M7Q8R9S0T1V2W3X4Y5Z6A",
+  "handoff_sha256": "1a6b4c7c66dfff582340a5c79bea2e1e6527c6d6b7cfda7274e182899572e579",
+  "routing_config_sha256": "99976c74838450454de0a7363c8305f4c6fff2a0778968747aea2bdace527df0",
+  "routed_at": "2026-12-21T19:02:00Z",
+  "lifecycle_stage": "route",
+  "attempt": {
+    "number": 1,
+    "previous": []
+  },
+  "inputs": {
+    "verdict": "missing",
+    "change_kind": "validation_rule",
+    "authorized_files": 3,
+    "mapping_confirmed_by": "rule",
+    "one_to_one": false,
+    "web_diff_lines": 21,
+    "sensitive_areas": [],
+    "sensitive_matches": [],
+    "tarpit_baseline": {
+      "status": "clean",
+      "receipt_sha256": "47b2d456867db9b43c41624aae13e84d40d3d38017bdad28a07f55e3581ce34d",
+      "accidental": [],
+      "handoff_sha256": "1a6b4c7c66dfff582340a5c79bea2e1e6527c6d6b7cfda7274e182899572e579",
+      "files": [
+        {
+          "path": "app/Livewire/Native/WeightLog.php",
+          "sha256": "7fe2493fe568ef62db6bb475724609fda63e2daf2599f2d3d741084670cba6d3"
+        },
+        {
+          "path": "resources/views/livewire/native/weight-log.blade.php",
+          "sha256": "142f240aff088bbebed2b616b11f2a81748136c89e182e40366e3035e3c5eccd"
+        },
+        {
+          "path": "app/Http/Requests/Native/StoreWeightRequest.php",
+          "sha256": "5b183787dc5c4243bd4758561df438f6cb9a6e3e1c3d434481277b8d8d9376a5"
+        }
+      ]
+    },
+    "pinned_tier": null,
+    "same_fingerprint_count": 0,
+    "fails_by_tier": {
+      "local": 0,
+      "haiku": 0,
+      "sonnet": 0,
+      "opus": 0
+    }
+  },
+  "decision": {
+    "status": "routed",
+    "tier": "sonnet",
+    "provider": "claude-code",
+    "model": "claude-sonnet-5-5",
+    "rule": "model.said.so",
+    "rules_matched": [
+      "model.said.so"
+    ],
+    "reason": "x"
+  }
+}

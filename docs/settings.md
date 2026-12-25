@@ -42,6 +42,8 @@ So `MOLLY_AGENT` or `MOLLY_LOCAL_MODEL` in an application overrides the agent or
 
 `config/molly.php` holds `null` for these five settings, which leaves them to your machine. A copy published by an older Molly holds values such as `'timeout' => 180`. They apply to that application until you change them to `null`.
 
+`MOLLY_PROVIDERS` in an application limits which providers that application may contact, whichever place the agent comes from. Molly refuses a run whose agent is not on the list and does not pick another. See [Providers](providers.md) and [Allowed providers](reference/configuration.md#allowed-providers).
+
 A model belongs to Ollama. When the agent is `amp`, the run has no model, whatever is saved. `molly.command_log` stays in the application's configuration, because it says where an application reports and no run behaves differently because of it.
 
 ## Usage and subscriptions
@@ -54,7 +56,7 @@ Bloom's Settings screen links to **Usage and subscriptions**, which shows `php a
 - whether it is `available`, `busy`, `exhausted`, `unavailable`, `not_configured`, or `disabled_by_policy`,
 - where each number came from, when Molly read it, and whether that reading is `live`, `recent`, or `stale`.
 
-Then it suggests which provider gets the next task. The policy is local first: a free local Ollama model when the Mac has room, then a subscription, and metered APIs only when you turn on `usage.allow_metered`. Unreachable, exhausted, unconfigured, and disabled providers are never suggested.
+Then it suggests which provider gets the next task. The policy is local first: a free local Ollama model when the Mac has room, then a subscription, and metered APIs only when you turn on `usage.allow_metered`. Unreachable, exhausted, unconfigured, and disabled providers are never suggested. A provider that `MOLLY_PROVIDERS` leaves out reads as `disabled_by_policy`.
 
 | Provider | What Molly reads | Credentials |
 | --- | --- | --- |

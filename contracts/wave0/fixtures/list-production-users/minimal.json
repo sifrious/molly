@@ -1,0 +1,33 @@
+{
+    "schema_version": "list-production-users.v1",
+    "list": "production-users",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:production-users",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "completed",
+    "source_files": [],
+    "content_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "previous": null,
+    "items": [],
+    "gaps": [],
+    "warnings": [],
+    "decision_5": "pending",
+    "production_sweep": false,
+    "registry": {
+        "path": null,
+        "owner": null
+    },
+    "guard": {
+        "allowed_methods": [
+            "GET",
+            "HEAD"
+        ],
+        "excluded_routes": [],
+        "seeding": "never"
+    }
+}
