@@ -64,11 +64,13 @@
           "minimum": 0
         },
         "prompt_tokens": {
-          "type": "integer",
+          "description": "The prompt tokens the model evaluated. Null (accounting schema 2, MME-9587) when no request reported them; a partial total is marked in accounting.completeness.",
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "completion_tokens": {
-          "type": "integer",
+          "description": "Null (accounting schema 2, MME-9587) when no request reported them.",
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "wall_ms": {
@@ -135,6 +137,10 @@
               }
             }
           }
+        },
+        "accounting": {
+          "description": "New (accounting schema 2, MME-9587): whether prompt_tokens and completion_tokens count every request, how many requests were interrupted or reported no tokens, the logical input tokens and the billed cost. Absent for a run concluded before accounting schema 2. accounting.json in the evidence holds every counter.",
+          "type": "object"
         },
         "stop": {
           "description": "New (R6): why the run stopped before the verifier could decide. Non-null only with exit 5, and then verdict is NOT_RUN.",

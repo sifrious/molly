@@ -24,6 +24,7 @@ fn scratch(label: &str) -> PathBuf {
 
 fn run_on(workflow: &Path, scratch: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", scratch.join("molly-home")) // ledger of this test only, not ~/.molly
         .arg("run")
         .arg("--task")
         .arg(root().join("fixtures/m1/task.json"))

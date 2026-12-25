@@ -58,6 +58,7 @@ impl Sandbox {
 
     fn run_with(&self, id: &str, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .env("MOLLY_HOME", self.root.join("molly-home")) // ledger of this test only, not ~/.molly
             .args(["run", "--task"])
             .arg(self.task(id))
             .arg("--workflow")

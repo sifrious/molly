@@ -31,6 +31,14 @@ A verdict has no list of paths at `write_scope` any more (MME-9754), because tha
 
 The isolation text was updated for MME-9798 and MME-9801. Recorded limited verdicts name those controls, and `workspace.acquired` points readers to the command containment in `verdict.json`. The journal chains and bundle manifests include the resulting digests.
 
+Accounting schema 2 (MME-9587) changed how the evidence counts model requests. The journals were not changed, so they show that a journal written with schema 1 is still read. In every run with evidence, `accounting.json`, `model-requests.jsonl` and `bundle.sha256` were written again from the unchanged journal:
+
+- Each request has the fields of schema 2 after the fields of schema 1. The prompt measurements, the cost and the provider's cache and duration counters are `null` with the status `unknown`, because schema 1 did not journal them. `request_category` comes from the stage.
+- `accounting.json` has `schema_version`, the warm-ups, the completeness of each total, and a `compatibility` note.
+- In `lost-request-and-failed-warm-up`, the only request was interrupted, so no request reported its tokens. Schema 1 wrote 0 for both token totals. Schema 2 writes `null`, in `accounting.json` and in the `run.concluded` event of `events.jsonl`.
+
+Whether Ollama's `prompt_eval_count` includes a cached prefix depends on its version, so each request and warm-up in `accounting.json` and `model-requests.jsonl` got four fields after the others: `provider_version`, `prompt_eval_count_semantics`, `prompt_input_tokens` and `prompt_tokens_uncached`. The `compatibility` note of `accounting.json` got a sentence about them. The journals hold no Ollama version and no cached count, so every recorded request has `null` for three of them and `unknown` for the semantics. Those two files and `bundle.sha256` were written again from the unchanged journals; nothing else changed.
+
 A verdict names its run since the second re-review of wave 2 (`run_id`, which `molly-gate approve` requires to match `--run-id`). Each `evidence/verdict.json` got that line last, with its digest in `bundle.sha256`; the verdicts under `verify/` and the journals are as they were written.
 
 Do not edit the files. Their digests are part of what the tests check.

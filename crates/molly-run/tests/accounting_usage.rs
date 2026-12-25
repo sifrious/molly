@@ -119,6 +119,33 @@ fn a_legacy_record_plus_its_usage_is_the_fixture() {
     }
 }
 
+/// Accounting schema 2 (MME-9587) fields on `attempts()` and recorded `model-requests.jsonl`
+/// records. `attempt.v1` (`attempts.json`) forbids additional properties and fills `provider`
+/// from usage (defaulting legacy local runs to `"ollama"`), so `with_usage` strips these.
+const SCHEMA_2_FIELDS: &[&str] = &[
+    "request_id",
+    "request_category",
+    "provider",
+    "prompt_bytes",
+    "prompt_chars",
+    "logical_input_tokens",
+    "logical_input_tokens_kind",
+    "tokenizer",
+    "prompt_tokens_evaluated",
+    "prompt_tokens_cached",
+    "prompt_cache_status",
+    "load_duration_ns",
+    "prompt_eval_duration_ns",
+    "eval_duration_ns",
+    "done_reason",
+    "billed_cost_usd",
+    "billed_cost_status",
+    "provider_version",
+    "prompt_eval_count_semantics",
+    "prompt_input_tokens",
+    "prompt_tokens_uncached",
+];
+
 #[test]
 fn the_recorded_attempts_are_valid_attempt_v1_records_with_the_same_numbers() {
     let validator = attempt_schema();
@@ -137,6 +164,9 @@ fn the_recorded_attempts_are_valid_attempt_v1_records_with_the_same_numbers() {
                 panic!("object")
             };
             for (key, value) in old {
+                if SCHEMA_2_FIELDS.contains(&key.as_str()) {
+                    continue;
+                }
                 assert_eq!(&new[key.as_str()], value, "{run}: {key} changed");
             }
             assert_eq!(new["tier"], "local");
@@ -187,6 +217,9 @@ fn the_twenty_recorded_attempts_are_still_valid() {
             panic!("object")
         };
         for (key, value) in old {
+            if SCHEMA_2_FIELDS.contains(&key.as_str()) {
+                continue;
+            }
             assert_eq!(&new[key.as_str()], value, "{key} changed");
         }
     }
