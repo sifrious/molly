@@ -26,6 +26,10 @@ fn agent() -> Value {
     json!({"kind": "agent", "name": "writer"})
 }
 
+fn diff(path: &str) -> String {
+    format!("diff --git a/{path} b/{path}\n-a\n+b\n")
+}
+
 /// The console command clashes, the clash is fixed, and every locked test ran again.
 fn clashing() -> Example {
     let mut run = example()
@@ -36,7 +40,7 @@ fn clashing() -> Example {
     let again = |i: &Value| json!({"story": i["story"], "test_sha256": i["test_sha256"], "runs": i["runs"]});
     let rechecks: Vec<Value> = items.iter().map(again).collect();
     let clash = json!([{"system": "console command", "cause": cause, "fix": "Read the flag once.",
-        "diff": "-a\n+b\n", "files": ["src/Mcp/MollyTask.php"]}]);
+        "diff": diff("src/Mcp/MollyTask.php"), "files": ["src/Mcp/MollyTask.php"]}]);
     run.set(PLAN, "/clashes", clash)
         .set(PLAN, "/rechecks", json!(rechecks))
 }
@@ -101,7 +105,10 @@ fn a_clash_needs_a_fix_and_a_fixed_one_lets_the_run_go_on() {
 
 #[test]
 fn a_clash_fix_stays_inside_the_plan_and_leaves_locked_tests_alone() {
-    let files = |path: &str| clashing().set(PLAN, "/clashes/0/files", json!([path]));
+    let files = |path: &str| {
+        let run = clashing().set(PLAN, "/clashes/0/files", json!([path]));
+        run.set(PLAN, "/clashes/0/diff", json!(diff(path)))
+    };
     let outside = "clashes[console command].files[src/Other.php]";
     assert_eq!(files("src/Other.php").refused().1, [outside]);
     let missing = files("tests/Feature/DuplicateStartTest.php").refused().1;
@@ -242,4 +249,44 @@ fn a_run_without_drafts_goes_on() {
         run = run.entry(json!({"entry": "not_needed", "from": step, "about": about, "reason": "Nothing to tell."}));
         assert!(runs_in_order(&run, next), "{step}: {:?}", run.next());
     }
+}
+
+#[test]
+fn only_a_person_declines_a_draft_and_a_declined_one_did_not_go_out() {
+    let draft = |field: &str| format!("items[{field}].{}", "declined");
+    for (item, name) in [(0, "agents-doc"), (1, "merge-request")] {
+        let declined = |by: Value, run: Example| {
+            let mut run = run;
+            let sha256 = run.record(DRAFTS)["items"][item]["sha256"].clone();
+            run.record(PUBLISH)["items"][item]["declined"] = json!({"by": by, "covers": sha256});
+            run
+        };
+        let unsent = || {
+            let pointer = format!("/items/{item}/receipt");
+            example().until(PUBLISH).set(PUBLISH, &pointer, Value::Null)
+        };
+        assert_eq!(asked(&declined(agent(), unsent())), [draft(name)]);
+        assert!(runs_in_order(
+            &declined(support::person(), unsent()),
+            Step::Monitor
+        ));
+        let sent = declined(support::person(), example().until(PUBLISH));
+        assert_eq!(sent.refused().1, [format!("items[{name}].receipt")]);
+    }
+}
+
+#[test]
+fn an_address_on_this_machine_is_not_permanent() {
+    for url in [
+        "https://127.0.0.1/x",
+        "https://LOCALHOST/x",
+        "https:///x",
+        "https:// ",
+        "http://example.com",
+    ] {
+        let url = url.to_owned();
+        assert!(!Location::Url { url: url.clone() }.is_permanent(), "{url}");
+    }
+    let path = "~/notes/../../var/x".to_owned();
+    assert!(!Location::Folder { path }.is_permanent());
 }

@@ -99,13 +99,32 @@ impl Citation {
             } => {
                 well_formed(path, symbol, commit, sha256)?;
                 let cited = format!("{path} {symbol}");
-                let mut now = context.current.iter();
-                match now.find(|text| text.path == *path && text.symbol == *symbol) {
-                    None => Err(Unusable::Unchecked(cited)),
-                    Some(text) if text.sha256.as_ref() == Some(sha256) => Ok(()),
-                    Some(_) => Err(Unusable::Stale(cited)),
+                let here = |text: &&CurrentText| text.path == *path && text.symbol == *symbol;
+                let mut now = context.current.iter().filter(here).peekable();
+                if now.peek().is_none() {
+                    return Err(Unusable::Unchecked(cited));
+                }
+                // Two answers for one text cannot both be right, so neither counts.
+                if now.all(|text| text.sha256.as_ref() == Some(sha256)) {
+                    Ok(())
+                } else {
+                    Err(Unusable::Stale(cited))
                 }
             }
+        }
+    }
+
+    /// Whether the citation is filled in. It says nothing about whether the text changed.
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        match self {
+            Self::Signal { change, quote } => is_sha256(change) && !quote.trim().is_empty(),
+            Self::Text {
+                path,
+                symbol,
+                commit,
+                sha256,
+            } => well_formed(path, symbol, commit, sha256).is_ok(),
         }
     }
 

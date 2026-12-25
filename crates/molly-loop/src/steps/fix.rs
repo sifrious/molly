@@ -71,7 +71,7 @@ pub struct Fix {
 
 impl Fix {
     pub(super) fn check(&self, earlier: &Earlier<'_>, gaps: &mut Gaps<'_>) {
-        gaps.text("diff", &self.diff);
+        super::check_diff(&self.diff, &self.files, "diff", gaps);
         gaps.some("files", &self.files);
         gaps.need(self.author.is_some(), "author", "not given");
         self.check_delivery(gaps);
@@ -81,6 +81,7 @@ impl Fix {
         for item in earlier.inventory().iter().flat_map(|i| &i.items) {
             self.check_item(item, gaps);
         }
+        self.check_listed(earlier, gaps);
         let why = "the case that worked before does not pass every time";
         gaps.need(self.control.always_passed(), "control", why);
         for (i, removed) in self.removed.iter().enumerate() {
@@ -113,6 +114,19 @@ impl Fix {
         for file in &self.files {
             let planned = statement.plan.files.contains(file);
             gaps.need(planned, format!("files[{file}]"), "outside the plan");
+        }
+    }
+
+    /// Each story of the inventory is listed once, and no other story is.
+    fn check_listed(&self, earlier: &Earlier<'_>, gaps: &mut Gaps<'_>) {
+        for (i, item) in self.items.iter().enumerate() {
+            let field = format!("items[{}]", item.story);
+            let first = self.items[..i].iter().all(|o| o.story != item.story);
+            gaps.need(first, field.as_str(), "the story is listed twice");
+            let inventory = earlier.inventory();
+            let mut stories = inventory.iter().flat_map(|i| &i.items);
+            let known = stories.any(|before| before.story == item.story);
+            gaps.need(known, field, "the inventory has no such story");
         }
     }
 

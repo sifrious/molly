@@ -54,7 +54,10 @@ impl Evidence {
             Some(Outcome::ExpectationWrong) => {
                 gaps.given("corrected", &self.corrected);
                 let why = "nobody with authority corrected the expectation";
-                gaps.need(self.corrected_by.is_some(), "corrected_by", why);
+                match &self.corrected_by {
+                    None => gaps.need(false, "corrected_by", why),
+                    Some(authority) => authority.check("corrected_by", gaps),
+                }
             }
             Some(Outcome::AlreadyExists) => gaps.citation("found_at", self.found_at.as_ref()),
         }

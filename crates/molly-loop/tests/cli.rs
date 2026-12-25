@@ -109,6 +109,7 @@ fn open_prints_a_change_that_starts_the_next_run() {
     let mut follow_up = example.record(Step::FollowUp).clone();
     follow_up.as_object_mut().unwrap().remove("step");
     let parent = example.run["change"].clone();
+    follow_up["work"].as_array_mut().unwrap().truncate(1);
     let mut input = json!({
         "parent": parent, "follow_up": follow_up,
         "provenance": {"recorded_by": "example", "recorded_at": "2026-01-06T10:00:00Z"}

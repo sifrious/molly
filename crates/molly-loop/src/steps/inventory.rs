@@ -104,6 +104,18 @@ impl Inventory {
             gaps.need(count > 0, field.as_str(), "the story has no test");
             gaps.need(count < 2, field.as_str(), "the story is listed twice");
         }
+        let why = "the problem was reproduced, so at least one story fails";
+        gaps.need(self.failing().next().is_some(), "items", why);
+        let captures = self.items.iter().flat_map(|item| &item.captures);
+        for case in earlier.statement().iter().flat_map(|s| &s.after) {
+            let shown = captures.clone().any(|c| c.capture.case == case.case);
+            let field = format!("captures[{}]", case.case);
+            gaps.need(
+                shown,
+                field,
+                "the statement compares it, and nothing shows it",
+            );
+        }
         for item in &self.items {
             let field = format!("items[{}]", item.story);
             match stories.iter().find(|story| story.id == item.story) {

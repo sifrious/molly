@@ -550,7 +550,7 @@
         "record": {
           "step": "fix",
           "delivery": "branch",
-          "diff": "-'queued' => true\n+'queued' => $queued\n",
+          "diff": "diff --git a/src/Mcp/MollyTask.php b/src/Mcp/MollyTask.php\n-'queued' => true\n+'queued' => $queued\n",
           "files": [
             "src/Mcp/MollyTask.php"
           ],
@@ -619,7 +619,7 @@
         "entry": "handoff",
         "record": {
           "step": "system_check",
-          "fix": "f083108b86caac22d92cfa745b04628c6a6ca9def6a82b99eccbd8fbf606c84f",
+          "fix": "6400b254df3a9f3c71bf1f1c67b6e03c024888c54f2e238eacf6880c4cbae98b",
           "results": [
             {
               "system": "console command",
@@ -881,6 +881,16 @@
               "kind": "should_fix",
               "subject": "web pages",
               "text": "The task page says that a start was requested when one is already queued."
+            },
+            {
+              "kind": "parity",
+              "subject": "task page",
+              "text": "The task page changed on the web. Check whether the mobile view needs the same change."
+            },
+            {
+              "kind": "tracking",
+              "subject": "task page",
+              "text": "The task_start_clicked event does not arrive from the task page."
             }
           ]
         }

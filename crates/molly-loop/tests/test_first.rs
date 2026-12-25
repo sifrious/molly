@@ -3,7 +3,7 @@
 mod support;
 
 use molly_loop::change::{Arrival, ChangeRecord, Source};
-use molly_loop::facilitator::{Action, Ending, Reason};
+use molly_loop::facilitator::{Action, Reason};
 use molly_loop::step::Step;
 use molly_loop::steps::Removed;
 use serde_json::{Value, json};
@@ -143,16 +143,36 @@ fn a_story_that_already_works_has_a_test_that_always_passes() {
 }
 
 #[test]
-fn failing_items_lead_to_the_fix_and_without_any_the_run_ends() {
+fn a_reproduced_problem_leaves_at_least_one_failing_story() {
     let run = example().until(Step::Inventory);
     assert_goes_to(&run, Step::Fix);
     let run = run
         .set(Step::Inventory, "/items/0/already_works", json!(true))
         .set(Step::Inventory, "/items/0/test/runs", runs(10, 0));
-    let outcome = Ending::AlreadyWorks;
-    let reason = Reason::NothingToFix { outcome };
-    let step = Step::FollowUp;
-    assert_eq!(run.next(), Action::Run { step, reason });
+    assert_refused(&run, Step::Inventory, &["items"]);
+}
+
+#[test]
+fn a_fix_lists_each_story_once_and_no_other() {
+    for (story, runs) in [("mcp-start", runs(0, 10)), ("web-start", runs(10, 0))] {
+        let mut run = example().until(Step::Fix);
+        let items = run.record(Step::Fix)["items"].as_array_mut().unwrap();
+        let mut extra = items[0].clone();
+        extra["story"] = json!(story);
+        extra["runs"] = runs;
+        items.push(extra);
+        assert_refused(&run, Step::Fix, &[&format!("items[{story}]")]);
+    }
+}
+
+#[test]
+fn a_diff_changes_exactly_the_listed_files() {
+    let hidden = "diff --git a/src/Mcp/MollyTask.php b/src/Mcp/MollyTask.php\n\
+        diff --git a/tests/Feature/DuplicateStartTest.php b/tests/Feature/DuplicateStartTest.php\n";
+    for diff in [hidden, "+ a line without a header", ""] {
+        let run = with(Step::Fix, "/diff", json!(diff));
+        assert!(run.refused().1.contains(&"diff".to_owned()), "{diff}");
+    }
 }
 
 #[test]
@@ -184,10 +204,14 @@ fn the_fix_runs_every_story_again() {
 
 #[test]
 fn the_fix_stays_in_the_plan_and_leaves_the_locked_tests_alone() {
-    let run = with(Step::Fix, "/files", json!(["src/Mcp/Other.php"]));
+    let moved = |path: &str| {
+        let diff = format!("diff --git a/{path} b/{path}\n");
+        with(Step::Fix, "/files", json!([path])).set(Step::Fix, "/diff", json!(diff))
+    };
+    let run = moved("src/Mcp/Other.php");
     assert_refused(&run, Step::Fix, &["files[src/Mcp/Other.php]"]);
     let locked = "tests/Feature/DuplicateStartTest.php";
-    let run = with(Step::Fix, "/files", json!([locked]));
+    let run = moved(locked);
     let outside = format!("files[{locked}]");
     assert_refused(&run, Step::Fix, &[&outside, "items[mcp-start].test"]);
 }

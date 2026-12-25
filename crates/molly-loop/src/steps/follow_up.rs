@@ -1,3 +1,4 @@
+use super::{Earlier, Flag, Monitor};
 use crate::change::{Arrival, ChangeError, ChangeRecord, Parent, Provenance, Source};
 use crate::gaps::Gaps;
 use crate::insight::Insight;
@@ -91,7 +92,10 @@ pub struct FollowUp {
 }
 
 impl FollowUp {
-    pub(super) fn check(&self, gaps: &mut Gaps<'_>) {
+    pub(super) fn check(&self, earlier: &Earlier<'_>, gaps: &mut Gaps<'_>) {
+        if let Some(monitor) = earlier.monitor() {
+            self.check_flags(monitor, gaps);
+        }
         gaps.some("decisions", &self.decisions);
         for (i, decision) in self.decisions.iter().enumerate() {
             gaps.text(format!("decisions[{i}].choice"), &decision.choice);
@@ -104,6 +108,30 @@ impl FollowUp {
             gaps.text(format!("work[{i}].subject"), &item.subject);
             gaps.text(format!("work[{i}].text"), &item.text);
         }
+    }
+
+    /// What the monitor flagged is picked up by a run, so that no flag is lost.
+    fn check_flags(&self, monitor: &Monitor, gaps: &mut Gaps<'_>) {
+        for flag in monitor.flags() {
+            let (kind, page) = match &flag {
+                Flag::Parity { target, .. } => (WorkKind::Parity, &target.page),
+                Flag::Tracking { target, .. } => (WorkKind::Tracking, &target.page),
+                Flag::Changed { .. } | Flag::NotVisited { .. } => continue,
+            };
+            let mut work = self.work.iter();
+            let picked_up = work.any(|w| w.kind == kind && w.subject.contains(page.as_str()));
+            let field = format!("work[{}:{page}]", kind.as_str());
+            gaps.need(
+                picked_up,
+                field,
+                "the monitor flagged it, and no work covers it",
+            );
+        }
+        let failed = monitor.watch.as_ref();
+        let failed = failed.is_some_and(|watch| watch.reading().starts_new_run());
+        let again = self.work.iter().any(|w| w.kind == WorkKind::NewProblem);
+        let why = "the original signal came back, and no new problem is opened";
+        gaps.need(!failed || again, "work[new_problem]", why);
     }
 
     /// Makes one change record for each piece of work that no open run already does.

@@ -56,7 +56,8 @@ impl SystemCheck {
             match result.outcome {
                 None => gaps.need(false, field, "no outcome"),
                 Some(SystemOutcome::Unknown) => {
-                    let unknown = matches!(result.because, Claim::Unknown { .. });
+                    let unknown = matches!(&result.because,
+                        Claim::Unknown { reason } if !reason.trim().is_empty());
                     let why = "an unknown outcome gives its reason as an unknown claim";
                     gaps.need(unknown, field, why);
                 }

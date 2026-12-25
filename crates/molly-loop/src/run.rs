@@ -1,6 +1,7 @@
 //! A run: one change, and the journal of what the steps said about it.
 
 use crate::change::ChangeRecord;
+use crate::claim::Citation;
 use crate::entry::{Entry, StopCause};
 use crate::step::Step;
 use crate::steps::{Evidence, Outcome, Record};
@@ -40,6 +41,11 @@ pub enum Return {
         from: Step,
         reason: String,
     },
+    /// A person answered a question that the plan depends on.
+    Answered {
+        question: String,
+        text: String,
+    },
 }
 
 /// Where a step stands, as far as the journal alone can tell.
@@ -71,7 +77,8 @@ pub struct Run {
     entries: Vec<Entry>,
     slots: BTreeMap<Step, Slot>,
     questions: Vec<Question>,
-    answers: BTreeMap<String, String>,
+    /// Each question that a person answered. A new question with an old id is a new question.
+    answered: Vec<Question>,
     closed: Option<String>,
 }
 
@@ -129,7 +136,7 @@ impl Run {
             entries: Vec::new(),
             slots: BTreeMap::new(),
             questions: Vec::new(),
-            answers: BTreeMap::new(),
+            answered: Vec::new(),
             closed: None,
         }
     }
@@ -162,6 +169,21 @@ impl Run {
     pub fn add(&mut self, entry: Entry) -> Result<(), Refused> {
         match &entry {
             Entry::Handoff { record } => self.hand_over(record.clone()),
+            Entry::Stopped { from, cause, known } => {
+                let (cause, known) = (*cause, known.clone());
+                self.replace(*from, Slot::Stopped { cause, known });
+            }
+            Entry::Answer { question, text, by } => self.answer(question, text, by.is_person())?,
+            Entry::Close { reason, by } => self.close(reason, by.is_person())?,
+            message => self.message(message)?,
+        }
+        self.entries.push(entry);
+        Ok(())
+    }
+
+    /// Takes a message that cites the record it is about.
+    fn message(&mut self, entry: &Entry) -> Result<(), Refused> {
+        match entry {
             Entry::NeedContext {
                 from,
                 about,
@@ -170,7 +192,7 @@ impl Run {
                 let named = missing.iter().any(|m| !m.trim().is_empty());
                 require(named, "need_context names nothing that is missing")?;
                 let (from, missing) = (*from, missing.clone());
-                self.send_back(from, about, Return::NeedContext { from, missing })?;
+                self.send_back(from, about, Return::NeedContext { from, missing })
             }
             Entry::Challenge {
                 from,
@@ -179,15 +201,16 @@ impl Run {
                 citations,
             } => {
                 require(!reason.trim().is_empty(), "a challenge needs a reason")?;
-                require(!citations.is_empty(), "a challenge needs a citation")?;
+                let cited = !citations.is_empty() && citations.iter().all(Citation::is_well_formed);
+                require(cited, "a challenge needs a citation")?;
                 let (from, reason) = (*from, reason.clone());
-                self.send_back(from, about, Return::Challenge { from, reason })?;
+                self.send_back(from, about, Return::Challenge { from, reason })
             }
             Entry::Blocked {
                 about, question, ..
             } => {
                 self.cites(about)?;
-                self.ask(question)?;
+                self.ask(question)
             }
             Entry::NotNeeded {
                 from,
@@ -199,20 +222,17 @@ impl Run {
                 let why = format!("{from} may not be skipped");
                 require(from.may_be_not_needed(), &why)?;
                 self.replace(*from, Slot::NotNeeded(reason.clone()));
+                Ok(())
             }
-            Entry::Stopped { from, cause, known } => {
-                let (cause, known) = (*cause, known.clone());
-                self.replace(*from, Slot::Stopped { cause, known });
-            }
-            Entry::Answer { question, text, by } => self.answer(question, text, by.is_person())?,
-            Entry::Close { reason, by } => {
-                require(by.is_person(), "only a person can close a run")?;
-                require(!reason.trim().is_empty(), "closing a run needs a reason")?;
-                self.closed = Some(reason.clone());
-                self.slots.remove(&Step::FollowUp);
-            }
+            _ => Ok(()),
         }
-        self.entries.push(entry);
+    }
+
+    fn close(&mut self, reason: &str, person: bool) -> Result<(), Refused> {
+        require(person, "only a person can close a run")?;
+        require(!reason.trim().is_empty(), "closing a run needs a reason")?;
+        self.closed = Some(reason.to_owned());
+        self.slots.remove(&Step::FollowUp);
         Ok(())
     }
 
@@ -232,15 +252,13 @@ impl Run {
             _ => &[],
         };
         let all = hypothesis.iter().chain(&self.questions);
-        all.filter(|q| !self.answers.contains_key(&q.id)).collect()
+        all.filter(|q| !self.answered.contains(q)).collect()
     }
 
     /// The questions that a step cannot go on without.
     pub(crate) fn blocking(&self) -> Vec<&Question> {
         let asked = self.questions.iter();
-        asked
-            .filter(|q| !self.answers.contains_key(&q.id))
-            .collect()
+        asked.filter(|q| !self.answered.contains(q)).collect()
     }
 
     fn owner(&self, about: &str) -> Option<Step> {
@@ -258,7 +276,7 @@ impl Run {
         let filled = filled.iter().all(|text| !text.trim().is_empty());
         require(filled, "a question needs an id, a text and an owner")?;
         let known = self.open_questions().iter().any(|q| q.id == question.id);
-        let used = known || self.answers.contains_key(&question.id);
+        let used = known || self.answered.iter().any(|q| q.id == question.id);
         require(!used, "the question id is already used")?;
         self.questions.push(question.clone());
         Ok(())
@@ -267,9 +285,18 @@ impl Run {
     fn answer(&mut self, question: &str, text: &str, person: bool) -> Result<(), Refused> {
         require(person, "only a person can answer a question")?;
         require(!text.trim().is_empty(), "the answer is empty")?;
-        let open = self.open_questions().iter().any(|q| q.id == question);
-        require(open, "no open question has this id")?;
-        self.answers.insert(question.to_owned(), text.to_owned());
+        let open = self.open_questions().into_iter();
+        let open: Vec<Question> = open.filter(|q| q.id == question).cloned().collect();
+        require(!open.is_empty(), "no open question has this id")?;
+        let affects_plan = open.iter().any(|q| q.affects_plan);
+        self.answered.extend(open);
+        // The plan was written before the answer, so its step looks at it again.
+        if affects_plan && self.record(Step::Statement).is_some() {
+            let (question, text) = (question.to_owned(), text.to_owned());
+            let why = Return::Answered { question, text };
+            let sent_back = None;
+            self.replace(Step::Statement, Slot::Returned { why, sent_back });
+        }
         Ok(())
     }
 

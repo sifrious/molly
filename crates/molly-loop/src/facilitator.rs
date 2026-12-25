@@ -47,10 +47,10 @@ pub enum Reason {
 #[serde(rename_all = "snake_case")]
 pub enum Ending {
     Fixed,
+    /// The change went out and the original signal came back. A new run takes it from here.
+    NotFixed,
     ExpectationWrong,
     AlreadyExists,
-    /// Every story already works.
-    AlreadyWorks,
     ClosedByPerson,
 }
 
@@ -95,8 +95,23 @@ pub fn next(run: &Run, texts: &Texts) -> Action {
             return action;
         }
     }
-    let ending = Ending::Fixed;
+    let ending = if came_back(run) {
+        Ending::NotFixed
+    } else {
+        Ending::Fixed
+    };
     Action::Finished { ending }
+}
+
+/// Whether the release watch saw the original signal again.
+fn came_back(run: &Run) -> bool {
+    match run.record(Step::Monitor) {
+        Some(Record::Monitor(monitor)) => {
+            let watch = monitor.watch.as_ref();
+            watch.is_some_and(|watch| watch.reading().starts_new_run())
+        }
+        _ => false,
+    }
 }
 
 /// Decides every run on its own, so a run that waits for a person holds up no other.
@@ -127,7 +142,12 @@ pub fn missing(run: &Run, texts: &Texts, step: Step) -> Vec<Missing> {
     if step >= Step::SystemCheck {
         current.extend(texts.fixed.iter().cloned());
     }
-    current.extend(texts.base.iter().cloned());
+    let base = texts.base.iter().filter(|text| {
+        let mut fixed = current.iter();
+        !fixed.any(|f: &CurrentText| f.path == text.path && f.symbol == text.symbol)
+    });
+    let base: Vec<CurrentText> = base.cloned().collect();
+    current.extend(base);
     let change = run.change();
     let context = Context {
         change,
@@ -200,9 +220,6 @@ fn after(run: &Run, texts: &Texts, record: &Record) -> Option<Action> {
             let questions: Vec<Question> = open.filter(|q| q.affects_plan).cloned().collect();
             let waits = !questions.is_empty();
             waits.then(|| ask(Step::Statement, questions, Vec::new()))
-        }
-        Record::Inventory(inventory) if inventory.failing().next().is_none() => {
-            Some(finish(run, texts, Ending::AlreadyWorks))
         }
         Record::Compare(compare) => {
             let parts = compare.review.accidental().into_iter();

@@ -54,7 +54,9 @@ impl Location {
         let kept = |path: &str| {
             let mut segments = path.split('/');
             let cleared = |s: &str| TEMPORARY.iter().any(|t| t.eq_ignore_ascii_case(s));
-            !path.trim().is_empty() && !segments.any(cleared) && !path.contains("/var/folders/")
+            let machine = path.contains("/var/folders/") || path.starts_with("/run/");
+            let named = path.contains(char::is_alphanumeric);
+            named && !machine && !segments.any(|s| s == ".." || cleared(s))
         };
         match self {
             Self::Repository { repository, path } => {
@@ -63,9 +65,11 @@ impl Location {
             Self::Folder { path } => {
                 (path.starts_with('/') || path.starts_with("~/")) && kept(path)
             }
-            Self::Url { url } => url
-                .strip_prefix("https://")
-                .is_some_and(|rest| !rest.is_empty() && !rest.starts_with("localhost")),
+            Self::Url { url } => url.strip_prefix("https://").is_some_and(|rest| {
+                let host = rest.split(['/', ':', '?', '#']).next().unwrap_or_default();
+                let spaced = host.contains(char::is_whitespace);
+                host.contains('.') && !spaced && !host.starts_with("127.")
+            }),
         }
     }
 }
@@ -190,10 +194,14 @@ impl Publish {
                 continue;
             }
             let item = self.items.iter().find(|item| item.draft == draft.id);
-            if item.is_some_and(|item| item.declined.is_some()) {
+            let receipt = item.and_then(|item| item.receipt.as_ref());
+            if let Some(declined) = item.and_then(|item| item.declined.as_ref()) {
+                let place = format!("{field}.declined");
+                Approval::check(Some(declined), &draft.sha256, &place, gaps);
+                let why = "a declined draft went out";
+                gaps.need(receipt.is_none(), format!("{field}.receipt"), why);
                 continue;
             }
-            let receipt = item.and_then(|item| item.receipt.as_ref());
             let sent = receipt.is_some_and(|r| !r.reference.trim().is_empty());
             gaps.need(sent, format!("{field}.receipt"), "no receipt");
             let same = receipt.is_none_or(|r| r.sha256 == draft.sha256);

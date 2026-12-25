@@ -134,9 +134,9 @@
       "description": "How a run ends.",
       "enum": [
         "fixed",
+        "not_fixed",
         "expectation_wrong",
         "already_exists",
-        "already_works",
         "closed_by_person"
       ]
     },
@@ -360,6 +360,27 @@
               "$ref": "#/$defs/step"
             },
             "reason": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A person answered a question that the plan depends on.",
+          "type": "object",
+          "required": [
+            "why",
+            "question",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "why": {
+              "const": "answered"
+            },
+            "question": {
+              "type": "string"
+            },
+            "text": {
               "type": "string"
             }
           }

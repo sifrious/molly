@@ -7,6 +7,9 @@ use crate::plan_review::PlanReview;
 use crate::watch::Watch;
 use serde::{Deserialize, Serialize};
 
+/// The most minutes between two crawls.
+pub const LONGEST_PAUSE: u32 = 30;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Platform {
@@ -141,7 +144,9 @@ impl Monitor {
     }
 
     pub(super) fn check(&self, gaps: &mut Gaps<'_>) {
-        gaps.need(self.every_minutes > 0, "every_minutes", "not given");
+        let often = (1..=LONGEST_PAUSE).contains(&self.every_minutes);
+        let why = format!("a crawl runs at least every {LONGEST_PAUSE} minutes");
+        gaps.need(often, "every_minutes", why);
         gaps.some("targets", &self.targets);
         gaps.some("crawls", &self.crawls);
         for (i, crawl) in self.crawls.iter().enumerate() {
@@ -149,6 +154,12 @@ impl Monitor {
             for visit in &crawl.visits {
                 let page = &visit.target.page;
                 visit.check(&format!("crawls[{i}].visits[{page}]"), gaps);
+            }
+        }
+        for flag in self.flags() {
+            if let Flag::NotVisited { target } = flag {
+                let field = format!("crawls.visits[{}]", target.page);
+                gaps.need(false, field, "the newest crawl did not reach the page");
             }
         }
         if let Some(watch) = &self.watch {
@@ -164,11 +175,18 @@ impl Visit {
         }
         let target = || self.target.clone();
         let mut flags = vec![Flag::Changed { target: target() }];
-        if let Some(parity @ (Parity::NeedsUpdate | Parity::Unknown)) = self.parity {
+        let web = self.target.platform == Platform::Web;
+        let parity = self.parity.unwrap_or(Parity::Unknown);
+        if web && matches!(parity, Parity::NeedsUpdate | Parity::Unknown) {
             let known = parity == Parity::NeedsUpdate;
-            flags.push(Flag::Parity {
+            let target = target();
+            flags.push(Flag::Parity { target, known });
+        }
+        if self.tracking.is_empty() {
+            flags.push(Flag::Tracking {
                 target: target(),
-                known,
+                event: "not checked".to_owned(),
+                known: false,
             });
         }
         for event in &self.tracking {
@@ -186,6 +204,11 @@ impl Visit {
     fn check(&self, field: &str, gaps: &mut Gaps<'_>) {
         let digest = is_sha256(&self.sha256);
         gaps.need(digest, format!("{field}.sha256"), "not a digest");
+        let previous = self.previous_sha256.as_deref().is_none_or(is_sha256);
+        gaps.need(previous, format!("{field}.previous_sha256"), "not a digest");
+        for (i, event) in self.tracking.iter().enumerate() {
+            gaps.text(format!("{field}.tracking[{i}].event"), &event.event);
+        }
         if !self.changed() {
             return;
         }

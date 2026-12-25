@@ -108,7 +108,7 @@ impl Clash {
         let field = format!("clashes[{}]", self.system);
         gaps.supported(format!("{field}.cause"), &self.cause);
         gaps.text(format!("{field}.fix"), &self.fix);
-        gaps.text(format!("{field}.diff"), &self.diff);
+        super::check_diff(&self.diff, &self.files, &format!("{field}.diff"), gaps);
         gaps.some(format!("{field}.files"), &self.files);
         let planned = earlier.statement().map_or(&[][..], |s| &s.plan.files);
         for file in &self.files {

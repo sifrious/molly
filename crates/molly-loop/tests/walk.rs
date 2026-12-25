@@ -195,8 +195,49 @@ fn a_question_that_affects_the_plan_waits_for_its_answer() {
         |by| json!({"entry": "answer", "question": "q", "text": "The documentation.", "by": by});
     let agent = json!({"kind": "agent", "name": "writer"});
     assert!(ask(true).entry(answer(agent)).load().is_err());
+    // The answer may change the plan, so the statement is handed over again.
     let answered = ask(true).entry(answer(person()));
-    assert!(runs(&answered.next(), Step::Inventory));
+    let because = Return::Answered {
+        question: "q".to_owned(),
+        text: "The documentation.".to_owned(),
+    };
+    let (step, reason) = (Step::Statement, Reason::Returned { because });
+    assert_eq!(answered.next(), Action::Run { step, reason });
+    let confirmed = example().record(Step::Statement).clone();
+    let confirmed = answered.entry(json!({"entry": "handoff", "record": confirmed}));
+    assert!(runs(&confirmed.next(), Step::Inventory));
+}
+
+#[test]
+fn an_old_answer_does_not_settle_a_new_question_with_the_same_id() {
+    let answer = json!({"entry": "answer", "question": "q", "text": "Yes.", "by": person()});
+    let run = example()
+        .until(Step::Hypothesis)
+        .set(Step::Hypothesis, "/triage/open_questions", question(true))
+        .entry(answer);
+    let mut other = example().record(Step::Hypothesis).clone();
+    other["triage"]["open_questions"] = question(true);
+    other["triage"]["open_questions"][0]["text"] = json!("May the fix delete rows?");
+    let mut run = run.entry(json!({"entry": "handoff", "record": other}));
+    for step in [Step::Evidence, Step::Statement] {
+        let record = example().record(step).clone();
+        run = run.entry(json!({"entry": "handoff", "record": record}));
+    }
+    assert!(
+        matches!(run.next(), Action::AskPerson { questions, .. } if questions[0].text == "May the fix delete rows?")
+    );
+}
+
+#[test]
+fn two_digests_for_one_text_support_nothing() {
+    let mut run = example();
+    let mut twice = run.texts.base.clone();
+    for text in &mut twice {
+        text.sha256 = Some("0".repeat(64));
+    }
+    run.texts.base.extend(twice);
+    assert!(!may_act(&run.load().unwrap(), &run.texts));
+    assert_eq!(run.refused().0, Step::Hypothesis);
 }
 
 #[test]

@@ -61,16 +61,16 @@ The steps have three groups: identify (`hypothesis`, `evidence`, `statement`), a
 | `evidence` | An outcome: `reproduced`, `not_reproduced`, `expectation_wrong` or `already_exists`, with its proof | The reproduction never failed or failed for another reason, the control did not pass every time, or the conditions or captures are incomplete |
 | `statement` | The problem in one reading, the user stories, and the plan with its complexity review | A claim is assumed or uncited, a claim contains the word "or", there is no story, or a complexity check did not run or found an accidental part |
 | `inventory` | One locked test per story, failing or marked `already_works`, with its captures | A story has no test, a test fails for another reason than the stated one, or a story with `on_screen` has no screenshot |
-| `fix` | The diff, the files, and the same tests passing | A file is outside the plan, a locked test was edited or replaced, a test passes fewer times than it ran before, or a capture has no counterpart |
+| `fix` | The diff, the files, and the same tests passing | The diff and the listed files differ, a file is outside the plan, a locked test was edited or replaced, a test passes fewer times than it ran before, or a capture has no counterpart |
 | `system_check` | `holds`, `clash` or `unknown` for each system that the plan names | It names another fix, a system was not looked at, or a result has no support |
 | `plan_comparison` | The plan beside the results, and a fix for each clash | A clash has no fix, a difference is not accepted, or the locked tests did not run again after a clash was fixed |
 | `drafts` | Each piece of documentation or communication, with its location and digest | A location is not permanent, such as a path with a `tmp` or `.claude` folder |
 | `publish` | An approval and a receipt for each draft | A person has not approved a draft that others will see, there is no receipt, or what went out is not the draft |
-| `monitor` | The crawls, the targets and the release watch | There is no crawl, or a page changed and nobody checked its tracking or, on the web, whether mobile needs it |
+| `monitor` | The crawls, the targets and the release watch | A crawl runs less often than every 30 minutes, the newest one did not reach every target, or a page changed and nobody checked its tracking or, on the web, whether mobile needs it |
 | `compare` | The finished change beside the plan | It adds more lines or names than planned with no accepted difference |
-| `follow_up` | The receipts, decisions, insights and work for new runs | There is no decision, or an insight has no evidence or usable link |
+| `follow_up` | The receipts, decisions, insights and work for new runs | There is no decision, an insight has no evidence or usable link, or something the monitor flagged has no work item |
 
-A failing item in `inventory` is the expected result of that step. When every item already works, the run goes to `follow_up` and ends with `already_works`.
+A failing item in `inventory` is the expected result of that step. The problem was reproduced, so at least one story has to fail. When none does, the inventory is refused.
 
 ## The journal
 
@@ -84,7 +84,7 @@ A run (`loop-run.v1`) is a change record and a list of entries. The `about` fiel
 | `blocked` | Asks a question that a person must answer before the run goes on. |
 | `not_needed` | Skips a step with a reason. Only `drafts`, `publish`, `monitor` and `compare` can be skipped. |
 | `stopped` | Ends a step without a record: `crashed`, `out_of_budget` or `no_progress`, with what is known. |
-| `answer` | Answers an open question. Only a person can. |
+| `answer` | Answers an open question. Only a person can. When the plan depends on the question, the statement is handed over again with the answer in view. |
 | `close` | Ends the run with a reason. Only a person can. |
 
 A changed or returned record puts every later record out of date, and those steps run again. Handing back the same record that was sent back stops the step with `no_progress`.
@@ -98,7 +98,7 @@ A changed or returned record puts every later record out of date, and those step
 | `run` | Run this step, with the reason: `in_order`, `refused`, `returned`, `not_reproduced`, `accidental_parts` or `nothing_to_fix`. |
 | `ask_person` | Only a person can move the run: a question is open, or everything missing needs a person. |
 | `stopped` | The step gave up. A new record of the step starts it again. |
-| `finished` | The run ended as `fixed`, `expectation_wrong`, `already_exists`, `already_works` or `closed_by_person`. |
+| `finished` | The run ended as `fixed`, `not_fixed` (the release watch saw the original signal again), `expectation_wrong`, `already_exists` or `closed_by_person`. |
 
 `may_act` is true only when the run is not closed, no `blocked` question is open, and `hypothesis`, `evidence` and `statement` are complete with no open question that affects the plan. Check it before you change code.
 
@@ -188,7 +188,7 @@ The step records use some of these modules. No step uses `actors`, `expectations
 
 ## Schemas
 
-The JSON Schemas belong in `resources/contracts/molly-loop/`: change, triage, run, decision and texts. The crate does not read them when it runs.
+The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, run, decision and texts. The crate does not read them when it runs.
 
 ## Limits
 
@@ -198,3 +198,5 @@ The JSON Schemas belong in `resources/contracts/molly-loop/`: change, triage, ru
 - By default, follow-ups go 3 runs deep and one record opens at most 10 runs. Both numbers are choices, and `limits` changes them for one `open` call. Work past a limit is held for a person.
 - `open` finds duplicates only among the change records in `open` and the work in the same record, by kind and subject.
 - The signal is kept word for word and is not redacted. Keep secrets out of it, or mask them before you log a record.
+- The caller keeps the budget. The facilitator notices when a step hands over the same record twice, and does not count rounds with different records. Send `stopped` with `out_of_budget` to end them.
+- A run whose change was released waits in `monitor` only as long as the caller waits to hand over the record. The crate schedules no crawl.

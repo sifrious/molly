@@ -29,6 +29,20 @@ pub enum Authority {
     },
 }
 
+impl Authority {
+    pub fn check(&self, field: &str, gaps: &mut Gaps<'_>) {
+        match self {
+            Self::Person { name, reference } => {
+                gaps.text(format!("{field}.name"), name);
+                gaps.text(format!("{field}.reference"), reference);
+            }
+            Self::Ticket { reference } => gaps.text(format!("{field}.reference"), reference),
+            Self::Story { id } => gaps.text(format!("{field}.id"), id),
+            Self::Rule { citation } => gaps.citation(format!("{field}.citation"), Some(citation)),
+        }
+    }
+}
+
 /// Whether anybody with authority stands behind an expectation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -126,7 +140,7 @@ impl Triage {
 
     /// Checks what a triage record needs before it is kept. An unknown is a valid answer
     /// here, so the list names only claims whose grade is not backed and questions that
-    /// nobody owns.
+    /// nobody owns. Code is never the authority for its own behavior.
     pub fn check(&self, field: &str, gaps: &mut Gaps<'_>) {
         let version = self.schema_version == SCHEMA_VERSION;
         let why = format!("expected {SCHEMA_VERSION}");
@@ -137,9 +151,24 @@ impl Triage {
             gaps.honest(format!("{field}.{name}"), claim);
         }
         if let Some(authority) = &self.authority {
-            self.check_authority(authority, &format!("{field}.authority"), gaps);
+            let place = format!("{field}.authority");
+            authority.check(&place, gaps);
+            if let Authority::Rule { citation } = authority {
+                let mut under_test = self.location.citations().iter().filter_map(Citation::path);
+                let own = citation
+                    .path()
+                    .is_none_or(|rule| under_test.any(|p| p == rule));
+                gaps.need(!own, place, "the code under test is not an authority");
+            }
         }
         for (i, question) in self.open_questions.iter().enumerate() {
+            let mut before = self.open_questions[..i].iter();
+            let first = before.all(|other| other.id != question.id);
+            gaps.need(
+                first,
+                format!("{field}.open_questions[{i}].id"),
+                "used twice",
+            );
             question.check(&format!("{field}.open_questions[{i}]"), gaps);
         }
     }
@@ -158,25 +187,5 @@ impl Triage {
         ];
         claims.extend(self.variant.iter().map(|variant| ("variant", variant)));
         claims
-    }
-
-    /// Code is never the authority for its own behavior.
-    fn check_authority(&self, authority: &Authority, field: &str, gaps: &mut Gaps<'_>) {
-        match authority {
-            Authority::Person { name, reference } => {
-                gaps.text(format!("{field}.name"), name);
-                gaps.text(format!("{field}.reference"), reference);
-            }
-            Authority::Ticket { reference } => gaps.text(format!("{field}.reference"), reference),
-            Authority::Story { id } => gaps.text(format!("{field}.id"), id),
-            Authority::Rule { citation } => {
-                gaps.citation(format!("{field}.citation"), Some(citation));
-                let mut under_test = self.location.citations().iter().filter_map(Citation::path);
-                let own = citation
-                    .path()
-                    .is_none_or(|rule| under_test.any(|p| p == rule));
-                gaps.need(!own, field, "the code under test is not an authority");
-            }
-        }
     }
 }

@@ -108,6 +108,15 @@ impl Statement {
         self.check_stories(gaps);
         self.check_plan(gaps);
         gaps.some("must_not_change", &self.must_not_change);
+        for (i, kept) in self.must_not_change.iter().enumerate() {
+            gaps.text(format!("must_not_change[{i}]"), kept);
+        }
+        for (i, finding) in self.findings.iter().enumerate() {
+            gaps.supported(format!("findings[{i}]"), finding);
+        }
+        for (i, insight) in self.insights.iter().enumerate() {
+            insight.check(&format!("insights[{i}]"), gaps);
+        }
         gaps.some("after", &self.after);
         for (i, case) in self.after.iter().enumerate() {
             gaps.text(format!("after[{i}].case"), &case.case);
@@ -163,6 +172,25 @@ impl Statement {
             gaps.person("plan.undo.agreed_by", "part of the change cannot be undone");
         }
         plan.review.check("plan.review", gaps);
+        self.check_review(gaps);
+    }
+
+    /// The review names every new name, and only stories that the statement has.
+    fn check_review(&self, gaps: &mut Gaps<'_>) {
+        let parts = &self.plan.review.parts;
+        for part in parts {
+            let mut stories = self.stories.iter();
+            let known = |story: &String| stories.any(|s| s.id == *story);
+            let field = format!("plan.review.parts[{}].needed_by", part.name);
+            let named = part.needed_by.as_ref().is_none_or(known);
+            gaps.need(named, field, "the statement has no such story");
+        }
+        for name in &self.plan.new_names {
+            let new = name.split(':').next().unwrap_or_default().trim();
+            let reviewed = parts.iter().any(|part| part.name.contains(new));
+            let field = format!("plan.review.parts[{new}]");
+            gaps.need(reviewed, field, "the complexity review does not name it");
+        }
     }
 
     /// The repository texts that the location names.

@@ -71,7 +71,7 @@ impl<'a> Earlier<'a> {
 
     earlier!(
         hypothesis: Hypothesis, evidence: Evidence, statement: Statement, inventory: Inventory,
-        fix: Fix, system_check: SystemCheck, plan_comparison: PlanComparison, drafts: Drafts
+        fix: Fix, system_check: SystemCheck, plan_comparison: PlanComparison, drafts: Drafts, monitor: Monitor
     );
 }
 
@@ -114,9 +114,25 @@ impl Record {
             Self::Publish(record) => record.check(earlier, gaps),
             Self::Monitor(record) => record.check(gaps),
             Self::Compare(record) => record.check(earlier, gaps),
-            Self::FollowUp(record) => record.check(gaps),
+            Self::FollowUp(record) => record.check(earlier, gaps),
         }
     }
+}
+
+/// Checks that the listed files are exactly the ones that a Git diff changes.
+fn check_diff(diff: &str, files: &[String], field: &str, gaps: &mut Gaps<'_>) {
+    let headers = diff
+        .lines()
+        .filter_map(|line| line.strip_prefix("diff --git a/"));
+    let names = headers.flat_map(|names| names.split(" b/"));
+    let changed: Vec<&str> = names.map(str::trim).collect();
+    gaps.need(!changed.is_empty(), field, "has no `diff --git` header");
+    let listed = |path: &&str| files.iter().any(|file| file == path);
+    let why = "changes a file that is not listed";
+    gaps.need(changed.iter().all(listed), field, why);
+    let in_diff = |file: &String| changed.contains(&file.as_str());
+    let why = "does not change every listed file";
+    gaps.need(files.iter().all(in_diff), field, why);
 }
 
 /// The digest of a fix, as [`Record::sha256`] gives it.
