@@ -285,6 +285,14 @@ class Reports(Fixture):
         self.assertIn("The smallest arm has 2 runs", bench.report(lines))
         self.assertIn("does not tell the arms apart on quality", bench.report(lines))
 
+    def test_a_report_is_saved_as_markdown_and_as_one_html_file(self):
+        self.run_bench()
+        self.assertEqual(bench.main(["report", str(self.out), "--save", str(self.repo / "r")]), 0)
+        text, page = (self.repo / "r.md").read_text(), (self.repo / "r.html").read_text()
+        self.assertIn("| single | 1 | 1 of 1 |", text)
+        self.assertIn("<td>single</td><td>1</td><td>1 of 1</td>", page)
+        self.assertNotRegex(page, r"(src|href)=|<script")
+
     def test_benches_are_never_pooled(self):
         lines, _ = self.run_bench()
         other = [{**line, "bench_id": "second"} for line in lines]

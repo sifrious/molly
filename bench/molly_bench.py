@@ -15,6 +15,7 @@ A token count that a provider did not report is null, never 0 and never a guess.
 import argparse
 import datetime
 import hashlib
+import html
 import json
 import os
 import random
@@ -668,6 +669,33 @@ def report(lines, steps=False):
     return "\n".join(out)
 
 
+def as_html(markdown, title):
+    """The report as one plain HTML file. It reads only the headings, tables and lines that report() writes."""
+    out, rows = [], []
+
+    def close():
+        if rows:
+            head, *body = rows
+            line = lambda tag, cells: "<tr>" + "".join(f"<{tag}>{html.escape(c)}</{tag}>" for c in cells) + "</tr>"
+            out.extend(["<table>", line("th", head), *(line("td", r) for r in body), "</table>"])
+            rows.clear()
+
+    for text in markdown.splitlines() + [""]:
+        if text.startswith("| --- "):
+            continue
+        if text.startswith("| "):
+            rows.append([c.strip() for c in text.strip("|").split(" | ")])
+            continue
+        close()
+        level = len(text) - len(text.lstrip("#"))
+        if level:
+            out.append(f"<h{level}>{html.escape(text[level:].strip())}</h{level}>")
+        elif text:
+            out.append(f"<p>{html.escape(text)}</p>")
+    style = "body{font:16px/1.5 system-ui;max-width:75rem;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse;display:block;overflow-x:auto;margin:1rem 0}td,th{border:1px solid;padding:.3rem .6rem;text-align:left}"
+    return f'<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<title>{html.escape(title)}</title>\n<style>{style}</style>\n' + "\n".join(out) + "\n</html>\n"
+
+
 def main(argv=None):
     top = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = top.add_subparsers(dest="command", required=True)
@@ -696,6 +724,7 @@ def main(argv=None):
     p = commands.add_parser("import-run"); p.add_argument("accounting"); p.add_argument("--case", required=True); p.add_argument("--arm", required=True)
     p.add_argument("--repetition", type=int, required=True); p.add_argument("--out", required=True); name(p)
     p = commands.add_parser("report"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true"); p.add_argument("--steps", action="store_true")
+    p.add_argument("--save", help="write PATH.md and PATH.html in place of printing")
     p = commands.add_parser("validate"); p.add_argument("files", nargs="+")
     a = top.parse_args(argv)
     try:
@@ -721,6 +750,11 @@ def main(argv=None):
             print(f"{len(read_records(a.files))} lines are valid")
         else:
             lines = read_records(a.files)
+            if a.save:
+                text = report(lines, a.steps)
+                Path(f"{a.save}.md").write_text(text)
+                Path(f"{a.save}.html").write_text(as_html(text, "Handoff comparison"))
+                return 0
             print(json.dumps({"arms": summarize(lines), "steps": by_step(lines)}, indent=1) if a.json else report(lines, a.steps))
     except (BenchError, OSError, KeyError) as error:
         print(f"molly_bench: {error}", file=sys.stderr)
