@@ -101,6 +101,57 @@
           "disclose_source": {
             "type": "boolean",
             "description": "Ask for source text. Honored only when the server was started with source disclosure opted in; otherwise content stays withheld. Pass false to keep content withheld."
+          },
+          "seams": {
+            "type": "object",
+            "description": "Optional seam question. Adds draft-only seam_guidance: applicable packs with digest, precedence, compatibility and executable status, the native Laravel idiom with framework citations, advisory Tarpit A-G and Clever C2 evidence from cited spans, and an optional draft handoff. The project directory is fixed by the server (--project).",
+            "properties": {
+              "seam_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "source_guide_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "subjects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64
+              },
+              "handoff": {
+                "type": "object",
+                "properties": {
+                  "seam_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "change"
+                    ]
+                  },
+                  "contract": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "seam_id",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -223,6 +274,57 @@
           "disclose_source": {
             "type": "boolean",
             "description": "Ask for source text. Honored only when the server was started with source disclosure opted in; otherwise content stays withheld. Pass false to keep content withheld."
+          },
+          "seams": {
+            "type": "object",
+            "description": "Optional seam question. Adds draft-only seam_guidance: applicable packs with digest, precedence, compatibility and executable status, the native Laravel idiom with framework citations, advisory Tarpit A-G and Clever C2 evidence from cited spans, and an optional draft handoff. The project directory is fixed by the server (--project).",
+            "properties": {
+              "seam_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "source_guide_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "subjects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64
+              },
+              "handoff": {
+                "type": "object",
+                "properties": {
+                  "seam_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "change"
+                    ]
+                  },
+                  "contract": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "seam_id",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

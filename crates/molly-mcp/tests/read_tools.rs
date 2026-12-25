@@ -812,9 +812,9 @@ fn the_binary_serves_the_read_tools_only_when_asked() {
 }
 
 #[test]
-fn project_flags_need_read_tools() {
+fn read_tool_flags_need_read_tools() {
     let output = Command::new(env!("CARGO_BIN_EXE_molly-mcp"))
-        .args(["--project", "."])
+        .args(["--plans-db", "plans.sqlite"])
         .stdin(Stdio::null())
         .output()
         .unwrap();

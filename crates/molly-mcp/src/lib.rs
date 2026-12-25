@@ -48,4 +48,5 @@ pub mod seam_schema;
 pub mod seam_semver;
 pub mod server;
 pub mod tools;
+mod validation;
 pub mod validator;
