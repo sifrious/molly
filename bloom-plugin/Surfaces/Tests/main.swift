@@ -208,6 +208,9 @@ do {
     ]
     check(unread.allSatisfy { outcome in AskProvider.allCases.allSatisfy { refused($0, loopback, outcome) } }, "a list that cannot be read refuses every provider")
     check(AskProviderList.refusal(.ollama, endpoint: "", outcome: unread[0])?.contains("PROVIDERS_INVALID") == true, "the refusal names an invalid list")
+    check(AskProviderList.refusal(.ollama, endpoint: "", outcome: unread[2])?.hasSuffix("molly:providers exited with 255. PHP Fatal error") == true, "a broken app shows its error text")
+    check(AskProviderList.refusal(.openAICompatible, endpoint: "", outcome: local)?.contains("Enter an OpenAI-compatible endpoint URL") == true, "an empty endpoint is asked for")
+    check(AskProviderList(providers(#"{"status":"ok","limited":true,"allowed":["amp"]}"#))?.offered == [], "a list this panel cannot use offers nobody")
     check(AskProviderList.refusal(.ollama, endpoint: "", outcome: unread[1])?.contains("Update sifrious/molly") == true, "an older Molly asks for an update")
 }
 
@@ -219,7 +222,7 @@ do {
     func ask(_ login: String, _ reply: String, prompt: String = "Why?", model: String = "", timeout: TimeInterval = 20) async -> ClaudeQuestion.Answer {
         try? FileManager.default.removeItem(atPath: dir.path + "/asked")
         let script = "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '\(login)'; exit 0; fi\n/bin/ls -A > \(dir.path)/folder\nenv > \(dir.path)/env\nprintf '%s\\n' \"$@\" > \(dir.path)/args\n/bin/cat > \(dir.path)/asked\n\(reply)\n"
-        FileManager.default.createFile(atPath: fake, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+        _ = FileManager.default.createFile(atPath: fake, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
         let environment = ["HOME": dir.path, "PATH": "/usr/bin:/bin", "MOLLY_CLAUDE_BIN": fake, "ANTHROPIC_API_KEY": "sk-secret", "CLAUDE_CODE_USE_BEDROCK": "1"]
         return await ClaudeQuestion(environment: environment, timeout: timeout).ask(prompt, model: model)
     }
@@ -242,8 +245,21 @@ do {
     }
     let failed = await ask(subscription, #"echo '{"type":"result","is_error":true,"result":"limit reached"}'"#)
     check(failed == .failed("Claude Code returned an error: limit reached"), "an error result is not shown as an answer")
-    let slow = await ask(subscription, "exec sleep 20", timeout: 1)
-    check(slow == .failed("Claude Code did not answer within 1 seconds."), "a slow question is ended")
+    let old = await ask(subscription, "echo 'unknown option --safe-mode' >&2; exit 1")
+    check(old == .failed("Claude Code did not return an answer (exit code 1). unknown option --safe-mode"), "a run without a result shows its error text")
+    let declined = await ask(subscription, #"echo '{"type":"result","is_error":false,"stop_reason":"refusal","result":"No."}'"#)
+    check(declined == .failed("Claude refused the question."), "a refusal is not shown as an answer")
+    var started = Date()
+    let slow = await ask(subscription, "sleep 8; touch \(dir.path)/late", timeout: 1)
+    check(slow == .failed("Claude Code did not answer in 1 s, so Molly stopped it.") && Date().timeIntervalSince(started) < 5, "a slow question is stopped, with a child of claude running")
+    let left = await MollyRunner().run(Invocation(executable: "/bin/sh", arguments: ["-c", "ps -A -o args= | grep -c '^sleep 8$'"], cwd: ""))
+    check(left.stdout == "0\n", "stopping a question ends the processes under it")
+    #if os(macOS)
+    // On Linux, Foundation reports an exit only after every child of the process has ended.
+    started = Date()
+    let leftover = await ask(subscription, "sleep 8 &\n\(good)", timeout: 6)
+    check(leftover == .reply("Because the test failed.") && Date().timeIntervalSince(started) < 5, "a process claude leaves behind does not hold the answer")
+    #endif
     let badModel = await ask(subscription, good, model: "--resume")
     check(badModel == .failed("No model was called, because --resume is not a model name."), "a flag is not a model name")
     let missing = await ClaudeQuestion(environment: ["HOME": dir.path, "MOLLY_CLAUDE_BIN": "/nowhere/claude"]).ask("Why?", model: "")

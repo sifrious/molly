@@ -93,7 +93,7 @@ The panel is compiled into `Surfaces.bundle`. A bundle built before this change 
 
 ## Keep local models
 
-Local models work as before when the list is not set, or when it names `ollama`. `MOLLY_PROVIDERS=claude,ollama` allows both, and the workflow and the routing config choose. `MOLLY_PROVIDERS=ollama` refuses Claude.
+Local models work as before when the list is not set, or when it names `ollama`. The Ask panel in Bloom also needs a Molly in the app that has `molly:providers`. `MOLLY_PROVIDERS=claude,ollama` allows both, and the workflow and the routing config choose. `MOLLY_PROVIDERS=ollama` refuses Claude.
 
 ## Metered requests
 

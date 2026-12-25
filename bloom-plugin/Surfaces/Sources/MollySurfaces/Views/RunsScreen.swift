@@ -473,11 +473,11 @@ struct AskRunModelSection: View {
                 ForEach(offered, id: \.self) { Text($0.title).tag($0) }
             }
             .task(id: MollyModel.shared.host) {
-                providers = AskProviderList(await MollyModel.shared.artisan(AskProviderList.command))
-                if !offered.contains(provider) { provider = offered[0] }
+                let list = AskProviderList(await MollyModel.shared.artisan(AskProviderList.command))
+                if !Task.isCancelled { show(list) }
             }
             if let providers, providers.limited {
-                Text("MOLLY_PROVIDERS allows \(providers.allowed.joined(separator: ", ")) in this app.")
+                Text("MOLLY_PROVIDERS allows \(providers.allowed.joined(separator: ", ")) in this app.\(offered.isEmpty ? " This panel can ask none of them." : "")")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if provider == .claudeCode {
@@ -492,7 +492,7 @@ struct AskRunModelSection: View {
             Button(asking ? "Asking…" : "Ask model") {
                 Task { await submitQuestion() }
             }
-            .disabled(asking || question.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(asking || offered.isEmpty || question.trimmingCharacters(in: .whitespaces).isEmpty)
             if !answer.isEmpty {
                 if answerIsModelReply {
                     OutputBlock(title: "Model answer", text: answer)
@@ -511,9 +511,12 @@ struct AskRunModelSection: View {
         }
     }
 
-    private var offered: [AskProvider] {
-        let offered = providers?.offered ?? []
-        return offered.isEmpty ? AskProvider.allCases : offered
+    /// Every provider until the list is read. `submitQuestion` reads it again before it asks.
+    private var offered: [AskProvider] { providers?.offered ?? AskProvider.allCases }
+
+    private func show(_ list: AskProviderList?) {
+        providers = list
+        if !offered.contains(provider), let first = offered.first { provider = first }
     }
 
     @MainActor
@@ -521,10 +524,11 @@ struct AskRunModelSection: View {
         asking = true
         answerIsModelReply = true
         defer { asking = false }
-        // The form can change while Molly answers, so the question goes where it pointed when asked.
+        // The form can change while Molly answers, so what was asked is read first.
         let provider = provider, endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelName = modelName, claudeModel = claudeModel
+        let modelName = modelName, claudeModel = claudeModel, question = question, step = step
         let outcome = await MollyModel.shared.artisan(AskProviderList.command)
+        show(AskProviderList(outcome))
         if let refusal = AskProviderList.refusal(provider, endpoint: endpoint, outcome: outcome) {
             answerIsModelReply = false
             answer = refusal

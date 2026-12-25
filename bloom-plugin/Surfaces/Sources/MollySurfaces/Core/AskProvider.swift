@@ -56,8 +56,16 @@ struct AskProviderList: Sendable, Equatable {
     /// refuses every provider, because it may leave this one out.
     static func refusal(_ provider: AskProvider, endpoint: String, outcome: CommandOutcome) -> String? {
         guard let list = AskProviderList(outcome) else {
-            let detail = outcome.detail.isEmpty ? outcome.headline : outcome.detail
-            return "No model was called, because Molly could not read which providers this app allows. \(outcome.headline). \(detail)"
+            let detail: String
+            switch outcome.failure {
+            case .none: detail = "The answer of molly:providers was not the one this plugin reads."
+            case .notJSON: detail = "molly:providers exited with \(outcome.exitCode). \(outcome.stderr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))"
+            default: detail = "\(outcome.headline). \(outcome.detail)"
+            }
+            return "No model was called, because Molly could not read which providers this app allows. \(detail)"
+        }
+        if provider == .openAICompatible, endpoint.isEmpty {
+            return AskModelEndpointPolicy.evaluate(endpoint: "", apiKey: "").reason
         }
         let name = provider.listName(endpoint: endpoint)
         guard !list.allows(name) else { return nil }
@@ -118,15 +126,17 @@ struct ClaudeQuestion: Sendable {
         return nil
     }
 
-    static func answer(stdout: String, exitCode: Int32) -> Answer {
+    static func answer(stdout: String, stderr: String, exitCode: Int32) -> Answer {
         let parsed = JSONValue.parse(stdout)
         let result = parsed?.array?.last { $0["type"]?.string == "result" } ?? parsed
         guard let result, let text = result["result"]?.string else {
-            return .failed("Claude Code did not return an answer (exit code \(exitCode)).")
+            let detail = stderr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600)
+            return .failed("Claude Code did not return an answer (exit code \(exitCode)). \(detail)")
         }
         if result["is_error"]?.bool == true || exitCode != 0 {
             return .failed("Claude Code returned an error: \(text.prefix(600))")
         }
+        if result["stop_reason"]?.string == "refusal" { return .failed("Claude refused the question.") }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .failed("Claude Code returned an empty answer.")
         }
@@ -156,21 +166,74 @@ struct ClaudeQuestion: Sendable {
         defer { try? input.close() }
 
         let program = program { files.isExecutableFile(atPath: $0) }
-        let run = { (arguments: [String], stdin: FileHandle, seconds: TimeInterval) in
-            MollyRunner.runBlocking(
-                Invocation(executable: program[0], arguments: Array(program.dropFirst()) + arguments, cwd: work.path),
-                environment: childEnvironment(), stdin: stdin, timeout: seconds
-            )
-        }
-        let login = run(["auth", "status"], .nullDevice, 20)
-        if login.launchError != nil || login.exitCode == 127 {
+        let login = run(program + ["auth", "status"], in: work, stdin: .nullDevice, seconds: min(20, timeout))
+        guard let login, login.exitCode != 127 else {
             return .failed("No model was called, because the `claude` command did not start. Install Claude Code, or set MOLLY_CLAUDE_BIN to its path and relaunch Bloom.")
         }
         if let problem = Self.loginProblem(JSONValue.parse(login.stdout)) {
             return .failed("No model was called, because \(problem).")
         }
-        let output = run(Self.arguments(model: model), input, timeout)
-        if output.timedOut { return .failed("Claude Code did not answer within \(Int(timeout)) seconds.") }
-        return Self.answer(stdout: output.stdout, exitCode: output.exitCode)
+        guard let output = run(program + Self.arguments(model: model), in: work, stdin: input, seconds: timeout) else {
+            return .failed("The `claude` command did not start.")
+        }
+        guard let exitCode = output.exitCode else {
+            return .failed("Claude Code did not answer in \(Int(timeout)) s, so Molly stopped it.")
+        }
+        return Self.answer(stdout: output.stdout, stderr: output.stderr, exitCode: exitCode)
+    }
+
+    /// Runs `command` and waits at most `seconds`. A nil exit code means the time ran out. Output
+    /// goes to files beside `folder`, because a pipe stays open while any child of `claude` lives.
+    private func run(_ command: [String], in folder: URL, stdin: FileHandle, seconds: TimeInterval) -> (exitCode: Int32?, stdout: String, stderr: String)? {
+        let paths = ["out", "err"].map { folder.deletingLastPathComponent().appendingPathComponent("\($0)-\(UUID().uuidString)").path }
+        let handles = paths.compactMap { path in
+            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
+                ? FileHandle(forWritingAtPath: path) : nil
+        }
+        defer { handles.forEach { try? $0.close() } }
+        guard handles.count == 2 else { return nil }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: command[0])
+        process.arguments = Array(command.dropFirst())
+        process.currentDirectoryURL = folder
+        process.environment = childEnvironment()
+        process.standardInput = stdin
+        process.standardOutput = handles[0]
+        process.standardError = handles[1]
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        guard (try? process.run()) != nil else { return nil }
+
+        var exitCode: Int32?
+        if exited.wait(timeout: .now() + seconds) == .success {
+            exitCode = process.terminationStatus
+        } else {
+            for pid in Self.descendants(of: process.processIdentifier).reversed() { kill(pid, SIGKILL) }
+            _ = exited.wait(timeout: .now() + 5)
+        }
+        let text = paths.map { String(decoding: FileManager.default.contents(atPath: $0) ?? Data(), as: UTF8.self) }
+        return (exitCode, text[0], text[1])
+    }
+
+    /// `pid` and every process under it, parents first.
+    private static func descendants(of pid: Int32) -> [Int32] {
+        let list = Process()
+        let out = Pipe()
+        list.executableURL = URL(fileURLWithPath: "/bin/ps")
+        list.arguments = ["-A", "-o", "pid=,ppid="]
+        list.standardOutput = out
+        list.standardError = FileHandle.nullDevice
+        guard (try? list.run()) != nil else { return [pid] }
+        let rows = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .split(separator: "\n").map { $0.split(separator: " ").compactMap { Int32($0) } }.filter { $0.count == 2 }
+        var found = [pid]
+        var index = 0
+        while index < found.count {
+            let parent = found[index]
+            found += rows.filter { $0[1] == parent && !found.contains($0[0]) }.map { $0[0] }
+            index += 1
+        }
+        return found
     }
 }
