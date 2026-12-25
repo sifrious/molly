@@ -42,7 +42,7 @@ use crate::commands::{
 use crate::gate::{
     EXIT_GATE_REFUSED, TaskFacts, check_approval_in, check_before_run_in, check_handoff_in,
 };
-use crate::log::{GateHome, Record, read};
+use crate::log::{GateHome, Record, read, unfinished};
 use crate::person::Person;
 use crate::time::{date, now_ms};
 
@@ -183,17 +183,26 @@ fn confirm_and_record(
 ) -> Result<Vec<Record>, Outcome> {
     let relaxed = crate::log::person_check_relaxed(home)
         .map_err(|failure| failed(&CommandError::from(failure)))?;
-    let person = Person::confirm(by, &summary(home, &prepared)?, relaxed)
+    let refused = |failure| failed(&CommandError::from(failure));
+    let shown = unfinished(home).map_err(refused)?;
+    let person = Person::confirm(by, &summary(shown.as_ref(), &prepared), relaxed)
         .map_err(|refused| not_a_person(&refused))?;
+    // The question can stay open for minutes. Only a line that the person saw is completed.
+    if unfinished(home).map_err(refused)? != shown {
+        return Err(failed(&CommandError {
+            code: "DECISION_LOG_CHANGED".to_owned(),
+            message:
+                "The log changed while Molly asked. Nothing was recorded. Run the command again."
+                    .to_owned(),
+        }));
+    }
     record(home, &person, prepared).map_err(|failure| failed(&failure))
 }
 
 /// What the person confirms. A decision whose write did not finish comes first, because recording
 /// this one makes that one count too.
-pub(crate) fn summary(home: &GateHome, prepared: &Prepared) -> Result<String, Outcome> {
-    let unfinished =
-        crate::log::unfinished(home).map_err(|failure| failed(&CommandError::from(failure)))?;
-    Ok(match unfinished {
+pub(crate) fn summary(unfinished: Option<&Record>, prepared: &Prepared) -> String {
+    match unfinished {
         None => prepared.summary.clone(),
         Some(record) => format!(
             "The write of an earlier decision did not finish: {} by {} at {}. This also completes it:\n{}\nStop here if you did not make that decision, and run molly-gate audit.\n\n{}",
@@ -203,7 +212,7 @@ pub(crate) fn summary(home: &GateHome, prepared: &Prepared) -> Result<String, Ou
             record.body,
             prepared.summary
         ),
-    })
+    }
 }
 
 /// Run one command line (without the program name).

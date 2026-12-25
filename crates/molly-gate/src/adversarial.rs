@@ -21,7 +21,7 @@ use crate::gate::{
     TaskFacts, check_approval_in, check_approval_record_in, check_before_run_in, check_handoff_in,
     resolve_pin_in,
 };
-use crate::log::{GENESIS, GateHome, LogError, append, line, read};
+use crate::log::{GENESIS, GateHome, LogError, append, line, read, unfinished};
 use crate::person::Person;
 use crate::witness::{Entry, compare};
 
@@ -421,7 +421,8 @@ fn the_next_decision_completes_a_write_that_did_not_finish() {
         // The person sees the unfinished decision before they confirm the next one.
         let prepared =
             prepare_choice(&fixture.home, &["next".to_owned()], "accepted", None).unwrap();
-        let shown = crate::cli::summary(&fixture.home, &prepared).unwrap();
+        let left = unfinished(&fixture.home).unwrap();
+        let shown = crate::cli::summary(left.as_ref(), &prepared);
         assert!(
             shown.contains(&format!("dec-{earlier:06}-choice by Ada")),
             "{shown}"
@@ -432,12 +433,7 @@ fn the_next_decision_completes_a_write_that_did_not_finish() {
         let log = read(&fixture.home).unwrap();
         assert_eq!(log.records.len() as u64, earlier + 1);
         assert!(fixture.log_text().starts_with(&text), "no line changed");
-        let prepared =
-            prepare_choice(&fixture.home, &["later".to_owned()], "accepted", None).unwrap();
-        assert_eq!(
-            crate::cli::summary(&fixture.home, &prepared).unwrap(),
-            prepared.summary
-        );
+        assert_eq!(unfinished(&fixture.home), Ok(None));
     }
 }
 
