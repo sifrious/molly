@@ -1,0 +1,941 @@
+{
+  "run": {
+    "schema_version": "loop-run.v1",
+    "change": {
+      "schema_version": "loop-change.v1",
+      "id": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+      "source": "other",
+      "source_id": "note-1",
+      "occurred_at": "2026-01-05T09:58:00Z",
+      "signal": "An agent asks to start a task that is already queued and is told queued: true.",
+      "signal_sha256": "e655861de0168159e08c15f02f390c9628a0c806b02026692778a7617f79d11c",
+      "provenance": {
+        "recorded_by": "example",
+        "recorded_at": "2026-01-05T10:00:00Z"
+      }
+    },
+    "entries": [
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "hypothesis",
+          "triage": {
+            "schema_version": "loop-triage.v1",
+            "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+            "actor": {
+              "grade": "observed",
+              "text": "agent.mcp",
+              "citations": [
+                {
+                  "kind": "signal",
+                  "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+                  "quote": "An agent"
+                }
+              ]
+            },
+            "variant": null,
+            "motion": {
+              "grade": "observed",
+              "text": "starts a task",
+              "citations": [
+                {
+                  "kind": "signal",
+                  "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+                  "quote": "asks to start a task"
+                }
+              ]
+            },
+            "condition": {
+              "grade": "observed",
+              "text": "a start of that task is already queued",
+              "citations": [
+                {
+                  "kind": "signal",
+                  "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+                  "quote": "already queued"
+                }
+              ]
+            },
+            "expected": {
+              "grade": "observed",
+              "text": "the reply says queued: false",
+              "citations": [
+                {
+                  "kind": "text",
+                  "path": "docs/agents.md",
+                  "symbol": "A queued reply",
+                  "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                  "sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd"
+                }
+              ]
+            },
+            "observed": {
+              "grade": "observed",
+              "text": "the reply says queued: true",
+              "citations": [
+                {
+                  "kind": "signal",
+                  "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+                  "quote": "told queued: true"
+                }
+              ]
+            },
+            "location": {
+              "grade": "inferred",
+              "text": "MollyTask::dispatchQueue() writes the reply",
+              "citations": [
+                {
+                  "kind": "text",
+                  "path": "src/Mcp/MollyTask.php",
+                  "symbol": "MollyTask::dispatchQueue",
+                  "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                  "sha256": "c26358b8360abd848f8c69cbdec99749e313433925653ad6969cd45c63cfcd8f"
+                }
+              ]
+            },
+            "authority": {
+              "kind": "rule",
+              "citation": {
+                "kind": "text",
+                "path": "docs/agents.md",
+                "symbol": "A queued reply",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd"
+              }
+            },
+            "impact": {
+              "actors": {
+                "grade": "inferred",
+                "text": "agents over MCP",
+                "citations": [
+                  {
+                    "kind": "text",
+                    "path": "src/Mcp/MollyTask.php",
+                    "symbol": "MollyTask::dispatchQueue",
+                    "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                    "sha256": "c26358b8360abd848f8c69cbdec99749e313433925653ad6969cd45c63cfcd8f"
+                  }
+                ]
+              },
+              "frequency": {
+                "grade": "unknown",
+                "reason": "no production records were read"
+              },
+              "data_at_risk": {
+                "grade": "unknown",
+                "reason": "nobody looked yet"
+              }
+            },
+            "history": {
+              "found": [
+                {
+                  "grade": "observed",
+                  "text": "the console command already reports already_queued",
+                  "citations": [
+                    {
+                      "kind": "text",
+                      "path": "src/Console/MollyQueueCommand.php",
+                      "symbol": "MollyQueueCommand::handle",
+                      "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                      "sha256": "fcc3c95b9442c246627b18f02ae722231d9de77733aab3e1b865e5f5173a424a"
+                    }
+                  ]
+                }
+              ],
+              "searches": []
+            },
+            "open_questions": [
+              {
+                "id": "web-pages",
+                "text": "Should the web pages change in the same fix?",
+                "owner": "maintainer",
+                "affects_plan": false
+              }
+            ]
+          },
+          "motive": {
+            "grade": "inferred",
+            "text": "the agent waits for a job that does not exist",
+            "citations": [
+              {
+                "kind": "text",
+                "path": "docs/agents.md",
+                "symbol": "A queued reply",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd"
+              }
+            ]
+          },
+          "environment": [
+            "queue.driver=database",
+            "worker=stopped"
+          ],
+          "seam_options": [
+            "MCP Tools"
+          ],
+          "pattern_options": [
+            "none needed"
+          ],
+          "overlap": {
+            "found": [],
+            "searches": [
+              {
+                "kind": "text",
+                "tool": "rg",
+                "query": "QueueTask",
+                "scope": "src",
+                "results": 0,
+                "control": {
+                  "looked_for": "StartSavedTask",
+                  "found": true
+                },
+                "cannot_see": [],
+                "candidates": []
+              }
+            ]
+          },
+          "absence": null
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "evidence",
+          "outcome": "reproduced",
+          "reproduction": {
+            "path": "tests/Feature/DuplicateStartTest.php",
+            "sha256": "97838785823ab390e7c381dac79c917398dea1ca240e2f9d996367129159af9c",
+            "command": "vendor/bin/pest tests/Feature/DuplicateStartTest.php",
+            "stated_reason": "true is identical to false",
+            "output": "Failed asserting that true is identical to false.",
+            "runs": {
+              "passed": 0,
+              "failed": 10
+            }
+          },
+          "control": {
+            "passed": 10,
+            "failed": 0
+          },
+          "conditions": {
+            "cases": [
+              {
+                "name": "second start waits",
+                "facts": {
+                  "driver": "database",
+                  "lock": "held"
+                },
+                "happens": true,
+                "observed": "queued: true, one job",
+                "is_control": false
+              },
+              {
+                "name": "first start",
+                "facts": {
+                  "driver": "database",
+                  "lock": "free"
+                },
+                "happens": false,
+                "observed": "queued: true, one job",
+                "is_control": true
+              }
+            ]
+          },
+          "before": {
+            "environment": {
+              "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+              "level": "local_real_parts",
+              "versions": {
+                "php": "8.4"
+              },
+              "configuration": {
+                "queue.driver": "database"
+              },
+              "seed_data": "one pending task",
+              "actor": "agent.mcp",
+              "device": null,
+              "replay_command": "vendor/bin/pest --filter=duplicate",
+              "secrets": [],
+              "differs_from_real": [
+                "SQLite instead of the production database"
+              ]
+            },
+            "captures": [
+              {
+                "case": "second-start",
+                "kind": "output",
+                "is_control": false,
+                "path": "evidence/second-start-before.txt",
+                "sha256": "1a4582f6fb49b0697d038f44a784dd868423175fe123f04405c9633b3e3fb713",
+                "description": "queued: true and one job",
+                "story": null,
+                "checked_for_secrets": true
+              },
+              {
+                "case": "first-start",
+                "kind": "output",
+                "is_control": true,
+                "path": "evidence/first-start.txt",
+                "sha256": "47fdeff1202bb29f40b31fa5641d57f6a7e3e42df1ea329502b7a3aadad490b1",
+                "description": "queued: true and one job",
+                "story": null,
+                "checked_for_secrets": true
+              }
+            ]
+          },
+          "tried": [],
+          "corrected": {
+            "grade": "unknown",
+            "reason": "not given"
+          },
+          "corrected_by": null,
+          "found_at": null,
+          "absence": null
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "statement",
+          "actor": {
+            "grade": "observed",
+            "text": "an agent",
+            "citations": [
+              {
+                "kind": "signal",
+                "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+                "quote": "An agent"
+              }
+            ]
+          },
+          "motion": {
+            "grade": "observed",
+            "text": "starts a task",
+            "citations": [
+              {
+                "kind": "signal",
+                "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+                "quote": "asks to start a task"
+              }
+            ]
+          },
+          "condition": {
+            "grade": "observed",
+            "text": "the unique lock for that start is held",
+            "citations": [
+              {
+                "kind": "text",
+                "path": "src/Jobs/StartSavedTask.php",
+                "symbol": "StartSavedTask::uniqueId",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "8839d26fd264fc2ffe706fda9ee40bcaba2901e18b17d62f47a129850f054549"
+              }
+            ]
+          },
+          "expected": {
+            "grade": "observed",
+            "text": "MollyTask::dispatchQueue() replies queued: false",
+            "citations": [
+              {
+                "kind": "text",
+                "path": "docs/agents.md",
+                "symbol": "A queued reply",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd"
+              }
+            ]
+          },
+          "observed": {
+            "grade": "observed",
+            "text": "it replies queued: true although no job was added",
+            "citations": [
+              {
+                "kind": "text",
+                "path": "src/Mcp/MollyTask.php",
+                "symbol": "MollyTask::dispatchQueue",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "c26358b8360abd848f8c69cbdec99749e313433925653ad6969cd45c63cfcd8f"
+              }
+            ]
+          },
+          "location": {
+            "grade": "observed",
+            "text": "MollyTask::dispatchQueue()",
+            "citations": [
+              {
+                "kind": "text",
+                "path": "src/Mcp/MollyTask.php",
+                "symbol": "MollyTask::dispatchQueue",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "c26358b8360abd848f8c69cbdec99749e313433925653ad6969cd45c63cfcd8f"
+              }
+            ]
+          },
+          "disproved_by": "tests/Feature/DuplicateStartTest.php",
+          "stories": [
+            {
+              "id": "mcp-start",
+              "expectation": "start-reports-whether-a-job-was-added",
+              "text": "An agent starts a queued task again and reads queued: false.",
+              "on_screen": false
+            },
+            {
+              "id": "terminal-queue",
+              "expectation": "start-reports-whether-a-job-was-added",
+              "text": "A developer queues it again and reads already_queued.",
+              "on_screen": false
+            }
+          ],
+          "plan": {
+            "id": "use-request",
+            "change": "Call QueueTask::request() in MollyTask::dispatchQueue() and return its flag.",
+            "files": [
+              "src/Mcp/MollyTask.php",
+              "tests/Unit/Mcp/MollyTaskContractTest.php"
+            ],
+            "seam": "MCP Tools",
+            "pattern": "none needed",
+            "lines_added": 2,
+            "new_names": [],
+            "systems": [
+              "console command",
+              "web pages"
+            ],
+            "risk": "An agent could read queued: false as a failure. The reply still includes the task.",
+            "undo": {
+              "how": "Revert the commit.",
+              "permanent": [],
+              "agreed_by": null
+            },
+            "review": {
+              "checks_run": [
+                "A",
+                "B",
+                "C",
+                "D",
+                "E",
+                "F",
+                "G"
+              ],
+              "skipped": [],
+              "baseline": [],
+              "parts": [
+                {
+                  "name": "Pass through the flag from QueueTask::request()",
+                  "label": "essential",
+                  "check": null,
+                  "reason": "The reply needs the answer that the lock already gives.",
+                  "needed_by": "mcp-start",
+                  "agreed_by": null
+                }
+              ]
+            }
+          },
+          "rejected": [
+            {
+              "plan": "Change the unique lock",
+              "reason": "The lock works. Only the reply is wrong."
+            }
+          ],
+          "must_not_change": [
+            "the lock on StartSavedTask",
+            "the reply to a first start"
+          ],
+          "after": [
+            {
+              "case": "second-start",
+              "before": "queued: true, one job",
+              "after": "queued: false, one job"
+            }
+          ],
+          "signals": {
+            "original": "duplicate start reported as queued: true",
+            "fix_worked": "duplicate start reported as queued: false",
+            "where_logged": "the application log"
+          },
+          "findings": [],
+          "insights": []
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "inventory",
+          "items": [
+            {
+              "story": "mcp-start",
+              "already_works": false,
+              "test": {
+                "path": "tests/Feature/DuplicateStartTest.php",
+                "sha256": "97838785823ab390e7c381dac79c917398dea1ca240e2f9d996367129159af9c",
+                "command": "vendor/bin/pest tests/Feature/DuplicateStartTest.php",
+                "stated_reason": "true is identical to false",
+                "output": "Failed asserting that true is identical to false.",
+                "runs": {
+                  "passed": 0,
+                  "failed": 10
+                }
+              },
+              "captures": [
+                {
+                  "capture": {
+                    "case": "second-start",
+                    "kind": "output",
+                    "is_control": false,
+                    "path": "evidence/second-start-before.txt",
+                    "sha256": "1a4582f6fb49b0697d038f44a784dd868423175fe123f04405c9633b3e3fb713",
+                    "description": "queued: true and one job",
+                    "story": null,
+                    "checked_for_secrets": true
+                  },
+                  "confirmed_by": {
+                    "kind": "program",
+                    "name": "pest"
+                  }
+                }
+              ]
+            },
+            {
+              "story": "terminal-queue",
+              "already_works": true,
+              "test": {
+                "path": "tests/Feature/QueueCommandTest.php",
+                "sha256": "978838de8aa46d5484caf078a6cebf46314b685ce8f41e73dec2fe5c538c1b44",
+                "command": "vendor/bin/pest tests/Feature/QueueCommandTest.php",
+                "stated_reason": "",
+                "output": "",
+                "runs": {
+                  "passed": 10,
+                  "failed": 0
+                }
+              },
+              "captures": []
+            }
+          ],
+          "callers": [
+            {
+              "grade": "observed",
+              "text": "MollyQueueCommand::handle() reads the flag",
+              "citations": [
+                {
+                  "kind": "text",
+                  "path": "src/Console/MollyQueueCommand.php",
+                  "symbol": "MollyQueueCommand::handle",
+                  "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                  "sha256": "fcc3c95b9442c246627b18f02ae722231d9de77733aab3e1b865e5f5173a424a"
+                }
+              ]
+            }
+          ],
+          "searches": [
+            {
+              "kind": "text",
+              "tool": "rg",
+              "query": "QueueTask",
+              "scope": "src",
+              "results": 0,
+              "control": {
+                "looked_for": "StartSavedTask",
+                "found": true
+              },
+              "cannot_see": [],
+              "candidates": []
+            }
+          ],
+          "already_failing": []
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "fix",
+          "delivery": "branch",
+          "diff": "diff --git a/src/Mcp/MollyTask.php b/src/Mcp/MollyTask.php\n-'queued' => true\n+'queued' => $queued\n",
+          "files": [
+            "src/Mcp/MollyTask.php"
+          ],
+          "lines_added": 2,
+          "author": {
+            "kind": "agent",
+            "name": "writer"
+          },
+          "given": [
+            "statement",
+            "inventory"
+          ],
+          "removed": [
+            {
+              "what": "the literal 'queued' => true",
+              "reason": "It is the wrong claim.",
+              "citation": {
+                "kind": "text",
+                "path": "src/Mcp/MollyTask.php",
+                "symbol": "MollyTask::dispatchQueue",
+                "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                "sha256": "c26358b8360abd848f8c69cbdec99749e313433925653ad6969cd45c63cfcd8f"
+              },
+              "protected": false,
+              "approval": null
+            }
+          ],
+          "items": [
+            {
+              "story": "mcp-start",
+              "test_sha256": "97838785823ab390e7c381dac79c917398dea1ca240e2f9d996367129159af9c",
+              "runs": {
+                "passed": 10,
+                "failed": 0
+              },
+              "after": [
+                {
+                  "case": "second-start",
+                  "kind": "output",
+                  "is_control": false,
+                  "path": "evidence/second-start-after.txt",
+                  "sha256": "56e4b201e1e598d6c956ced798086d56040d7f4e06d4ac1ff613d6a481f0009d",
+                  "description": "queued: false and one job",
+                  "story": null,
+                  "checked_for_secrets": true
+                }
+              ]
+            },
+            {
+              "story": "terminal-queue",
+              "test_sha256": "978838de8aa46d5484caf078a6cebf46314b685ce8f41e73dec2fe5c538c1b44",
+              "runs": {
+                "passed": 10,
+                "failed": 0
+              },
+              "after": []
+            }
+          ],
+          "control": {
+            "passed": 10,
+            "failed": 0
+          }
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "system_check",
+          "fix": "6400b254df3a9f3c71bf1f1c67b6e03c024888c54f2e238eacf6880c4cbae98b",
+          "results": [
+            {
+              "system": "console command",
+              "outcome": "holds",
+              "because": {
+                "grade": "observed",
+                "text": "It still reports already_queued.",
+                "citations": [
+                  {
+                    "kind": "text",
+                    "path": "src/Console/MollyQueueCommand.php",
+                    "symbol": "MollyQueueCommand::handle",
+                    "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                    "sha256": "fcc3c95b9442c246627b18f02ae722231d9de77733aab3e1b865e5f5173a424a"
+                  }
+                ]
+              }
+            },
+            {
+              "system": "web pages",
+              "outcome": "unknown",
+              "because": {
+                "grade": "unknown",
+                "reason": "No test covers a second click."
+              }
+            }
+          ]
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "plan_comparison",
+          "resolutions": [
+            {
+              "planned": "the reply says queued: false",
+              "observed": {
+                "grade": "observed",
+                "text": "the reply carries the flag of the queue",
+                "citations": [
+                  {
+                    "kind": "text",
+                    "path": "src/Mcp/MollyTask.php",
+                    "symbol": "MollyTask::dispatchQueue",
+                    "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                    "sha256": "59abf737e11bc5b7797f8f58e3c02a94446acf3d6283d2cb10b3a2940cc0660f"
+                  }
+                ]
+              },
+              "follows": true,
+              "accepted_because": null
+            }
+          ],
+          "clashes": [],
+          "open": [
+            {
+              "system": "web pages",
+              "next": "a follow-up run"
+            }
+          ],
+          "rechecks": []
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "drafts",
+          "items": [
+            {
+              "id": "agents-doc",
+              "kind": "documentation",
+              "title": "What a queued reply means",
+              "purpose": "An agent author reads what queued: false says.",
+              "location": {
+                "kind": "repository",
+                "repository": "sifrious/molly",
+                "path": "docs/agents.md"
+              },
+              "sha256": "46b42b4229cd7a39c564e780bb665a8bde4fdf722007e8473f167fe53ed4b995",
+              "seen_by_others": false
+            },
+            {
+              "id": "merge-request",
+              "kind": "merge_request",
+              "title": "Report whether a start added a job",
+              "purpose": "The maintainer reviews the change.",
+              "location": {
+                "kind": "repository",
+                "repository": "sifrious/molly",
+                "path": "docs/plans/start-reply.md"
+              },
+              "sha256": "79032b8a85663acddd601fd25371b7cb91f3ee6fbe68215f3cf6d4736bcbeea9",
+              "seen_by_others": true
+            }
+          ]
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "publish",
+          "items": [
+            {
+              "draft": "agents-doc",
+              "approval": null,
+              "receipt": {
+                "reference": "commit",
+                "at": "2026-01-05T12:00:00Z",
+                "sha256": "46b42b4229cd7a39c564e780bb665a8bde4fdf722007e8473f167fe53ed4b995"
+              },
+              "declined": null
+            },
+            {
+              "draft": "merge-request",
+              "approval": {
+                "by": {
+                  "kind": "person",
+                  "name": "Sample Reviewer"
+                },
+                "covers": "79032b8a85663acddd601fd25371b7cb91f3ee6fbe68215f3cf6d4736bcbeea9"
+              },
+              "receipt": {
+                "reference": "merge request 1",
+                "at": "2026-01-05T12:05:00Z",
+                "sha256": "79032b8a85663acddd601fd25371b7cb91f3ee6fbe68215f3cf6d4736bcbeea9"
+              },
+              "declined": null
+            }
+          ]
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "monitor",
+          "every_minutes": 30,
+          "targets": [
+            {
+              "page": "task page",
+              "account": "member",
+              "platform": "web"
+            },
+            {
+              "page": "task page",
+              "account": "member",
+              "platform": "ios"
+            }
+          ],
+          "crawls": [
+            {
+              "at": "2026-01-05T12:30:00Z",
+              "visits": [
+                {
+                  "target": {
+                    "page": "task page",
+                    "account": "member",
+                    "platform": "web"
+                  },
+                  "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+                  "previous_sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+                  "parity": "needs_update",
+                  "tracking": [
+                    {
+                      "event": "task_start_clicked",
+                      "tracked": "missing"
+                    }
+                  ]
+                },
+                {
+                  "target": {
+                    "page": "task page",
+                    "account": "member",
+                    "platform": "ios"
+                  },
+                  "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+                  "previous_sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+                  "parity": null,
+                  "tracking": []
+                }
+              ]
+            }
+          ],
+          "watch": null
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "compare",
+          "lines_added": 2,
+          "new_names": [],
+          "differences": [],
+          "review": {
+            "checks_run": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G"
+            ],
+            "skipped": [],
+            "baseline": [],
+            "parts": [
+              {
+                "name": "Pass through the flag from QueueTask::request()",
+                "label": "essential",
+                "check": null,
+                "reason": "The reply needs the answer that the lock already gives.",
+                "needed_by": "mcp-start",
+                "agreed_by": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "entry": "handoff",
+        "record": {
+          "step": "follow_up",
+          "receipts": [
+            "vendor/bin/pest tests/Feature/DuplicateStartTest.php: passed 10 times"
+          ],
+          "decisions": [
+            {
+              "choice": "Return the flag of QueueTask::request()",
+              "reason": "It is the smallest change that solves the statement."
+            }
+          ],
+          "insights": [
+            {
+              "text": "Calling a route twice is not the same as clicking twice.",
+              "evidence": {
+                "grade": "observed",
+                "text": "The button is gone after the first click.",
+                "citations": [
+                  {
+                    "kind": "text",
+                    "path": "src/Http/TaskController.php",
+                    "symbol": "TaskController::start",
+                    "commit": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+                    "sha256": "cfa6fba1a10ef5dcb172659ad1f7fa95f92712e7dc88be910deb16c93450e5b5"
+                  }
+                ]
+              },
+              "applies_to": [
+                {
+                  "kind": "code",
+                  "path": "src/Http/TaskController.php",
+                  "symbol": "TaskController::start"
+                }
+              ],
+              "still_holds": true
+            }
+          ],
+          "work": [
+            {
+              "kind": "should_fix",
+              "subject": "web pages",
+              "text": "The task page says that a start was requested when one is already queued."
+            },
+            {
+              "kind": "parity",
+              "subject": "task page",
+              "text": "The task page changed on the web. Check whether the mobile view needs the same change."
+            },
+            {
+              "kind": "tracking",
+              "subject": "task page",
+              "text": "The task_start_clicked event does not arrive from the task page."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "texts": {
+    "base": [
+      {
+        "path": "src/Mcp/MollyTask.php",
+        "symbol": "MollyTask::dispatchQueue",
+        "sha256": "c26358b8360abd848f8c69cbdec99749e313433925653ad6969cd45c63cfcd8f"
+      },
+      {
+        "path": "src/Actions/QueueTask.php",
+        "symbol": "QueueTask::request",
+        "sha256": "ccd3cccf1a46e3b52ec1684523d9ef0c80da7af73d97154dc5d529121d347157"
+      },
+      {
+        "path": "docs/agents.md",
+        "symbol": "A queued reply",
+        "sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd"
+      },
+      {
+        "path": "src/Jobs/StartSavedTask.php",
+        "symbol": "StartSavedTask::uniqueId",
+        "sha256": "8839d26fd264fc2ffe706fda9ee40bcaba2901e18b17d62f47a129850f054549"
+      },
+      {
+        "path": "src/Console/MollyQueueCommand.php",
+        "symbol": "MollyQueueCommand::handle",
+        "sha256": "fcc3c95b9442c246627b18f02ae722231d9de77733aab3e1b865e5f5173a424a"
+      },
+      {
+        "path": "src/Http/TaskController.php",
+        "symbol": "TaskController::start",
+        "sha256": "cfa6fba1a10ef5dcb172659ad1f7fa95f92712e7dc88be910deb16c93450e5b5"
+      }
+    ],
+    "fixed": [
+      {
+        "path": "src/Mcp/MollyTask.php",
+        "symbol": "MollyTask::dispatchQueue",
+        "sha256": "59abf737e11bc5b7797f8f58e3c02a94446acf3d6283d2cb10b3a2940cc0660f"
+      }
+    ]
+  }
+}

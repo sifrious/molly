@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/texts.schema.json",
+  "title": "molly-loop cited texts",
+  "description": "The digests that the cited texts have now. The caller reads them, because molly-loop reads no files.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "base": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/current_text"
+      }
+    },
+    "fixed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/current_text"
+      }
+    }
+  },
+  "$defs": {
+    "current_text": {
+      "description": "The digest that a cited text has now.",
+      "type": "object",
+      "required": [
+        "path",
+        "symbol"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

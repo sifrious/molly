@@ -1,0 +1,19 @@
+{
+  "schema_version": "molly-bench-case.v1",
+  "id": "word-count",
+  "fixture": "crates/molly-run/fixtures/m1/words",
+  "task": "crates/molly-run/fixtures/m1/words-task.json",
+  "context": [
+    "src/lib.rs",
+    "tests/words.rs"
+  ],
+  "expected": "fixed",
+  "runnable": true,
+  "note": "One line is wrong. The locked check fails on the shipped code.",
+  "known_fix": {
+    "path": "src/lib.rs",
+    "from": "split(' ')",
+    "to": "split_whitespace()"
+  },
+  "known_fix_note": "Used only by the fake runner. No prompt contains it."
+}

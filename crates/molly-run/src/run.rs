@@ -76,6 +76,9 @@ pub fn run_with_knowledge(
         });
     }
     found.check_resumable(&inputs)?;
+    // The verifier and the copy of a killed process are left behind in the temp directory. The
+    // sweep takes only the ones of processes that are gone, so this run leaves the live ones alone.
+    molly_verify::remove_stale_scratch();
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;

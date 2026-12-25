@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::RunError;
 use crate::Task;
 use crate::preflight::Code;
-use crate::workspace::left_out_line;
+use crate::workspace::{left_out_line, recorded_paths};
 use molly_verify::{copy_vendor, needs_vendor};
 
 /// The packages named by a `composer.lock` or an `installed.json`.
@@ -269,8 +269,9 @@ pub(crate) fn compare_copy(copy: &Path) -> Result<Option<usize>, Problem> {
 }
 
 /// Copy the packages of the repository `repo` into the checkout `trusted` of a commit, when they
-/// are the ones that `composer.lock` of the commit names. Says on stderr which files stay out.
-/// Writes nothing into `repo`. `program` is the one that needs the packages.
+/// are the ones that `composer.lock` of the commit names. Says on stderr which files stay out, and
+/// gives their paths relative to `repo`. Writes nothing into `repo`. `program` is the one that
+/// needs the packages.
 ///
 /// Other packages are not copied, and the run goes on: its preflight asks [`compare`] again and
 /// ends the run with `NOT_RUN` and the code of the problem, before the model is asked.
@@ -278,9 +279,9 @@ pub(crate) fn compare_copy(copy: &Path) -> Result<Option<usize>, Problem> {
 /// # Errors
 ///
 /// Returns [`RunError::Io`] when the disk fails while it copies.
-pub(crate) fn bring(repo: &Path, trusted: &Path, program: &str) -> Result<(), RunError> {
+pub(crate) fn bring(repo: &Path, trusted: &Path, program: &str) -> Result<Vec<String>, RunError> {
     if compare(repo, trusted).is_err() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let left_out = copy_vendor(&repo.join("vendor"), &trusted.join("vendor")).map_err(|error| {
         RunError::Io(format!(
@@ -295,10 +296,11 @@ pub(crate) fn bring(repo: &Path, trusted: &Path, program: &str) -> Result<(), Ru
         }
         reported.push(Path::new("vendor").join(path));
     }
+    let names = recorded_paths(&reported);
     if let Some(line) = left_out_line(reported) {
         eprintln!("{line}");
     }
-    Ok(())
+    Ok(names)
 }
 
 #[cfg(test)]
