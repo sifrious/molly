@@ -100,9 +100,16 @@ impl AllowList {
     /// Whether Molly may contact `kind`.
     #[must_use]
     pub fn allows(&self, kind: ProviderKind) -> bool {
+        self.allows_name(kind.as_str())
+    }
+
+    /// Whether Molly may contact the provider `name`. A provider that no list can name, such as
+    /// a hosted endpoint of the dashboard's Ask panel, is allowed only without a list.
+    #[must_use]
+    pub fn allows_name(&self, name: &str) -> bool {
         self.names
             .as_ref()
-            .is_none_or(|names| names.contains(&kind.as_str()))
+            .is_none_or(|names| names.contains(&name))
     }
 
     /// Why `what` (a stage or a route) may not use `kind`, or `None` when it may.
