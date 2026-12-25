@@ -8,6 +8,7 @@
 pub mod actor;
 pub mod actors;
 pub mod change;
+pub mod chunk;
 pub mod claim;
 pub mod digest;
 pub mod expectations;
