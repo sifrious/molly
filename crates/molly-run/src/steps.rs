@@ -10,6 +10,7 @@ use std::time::Duration;
 use molly_provider::{
     AttemptUsage, Availability, Provider, ProviderError, ProviderKind, Request, Tier,
 };
+use molly_redaction::Redactor;
 use molly_tarpit::{BaselineReceipt, DirCache, Framing, Reviewer};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
@@ -20,7 +21,7 @@ use crate::model::DEFAULT_REQUEST_TIMEOUT_S;
 use crate::plan::Plan;
 use crate::wiring::{Wiring, allowed};
 use crate::workflow::{ModelSource, Stage, Workflow};
-use crate::{RunError, io};
+use crate::{RunError, Task, io};
 
 /// The largest reply a routed request asks for when the stage profile sets no cap.
 pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 16_384;
@@ -47,7 +48,7 @@ impl RouteInputs {
 }
 
 /// Where a step of a run reads and writes: the plan, the wiring, the frozen hand-off and
-/// routing config, the run folder, the frozen base and the state root.
+/// routing config, the run folder, the frozen base, the state root and what masks its secrets.
 pub struct Step<'a> {
     pub plan: &'a Plan,
     pub wiring: &'a Wiring<'a>,
@@ -55,10 +56,11 @@ pub struct Step<'a> {
     pub run_dir: &'a Path,
     pub trusted: &'a Path,
     pub state_root: &'a Path,
+    pub redactor: &'a Redactor,
 }
 
 /// Each authorized file at the base, with its bytes; a file the base does not have is empty.
-fn base_files(plan: &Plan, trusted: &Path) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn base_files(plan: &Plan, trusted: &Path) -> Vec<(String, Vec<u8>)> {
     plan.inputs
         .task
         .authorized_files
@@ -210,6 +212,7 @@ pub fn baseline(step: &Step<'_>) -> Value {
         run_dir,
         trusted,
         state_root,
+        ..
     } = *step;
     let routing = route.map(|inputs| inputs.routing.as_slice());
     let review = match review_for(plan, wiring, "tarpit.baseline", routing) {
@@ -312,13 +315,7 @@ pub fn ask(
     command: &Command,
     prompt: &str,
 ) -> Result<Value, RunError> {
-    let Command::ModelRequest {
-        attempt,
-        stage,
-        prompt_sha256,
-        ..
-    } = command
-    else {
+    let Command::ModelRequest { attempt, stage, .. } = command else {
         return Err(RunError::Io(
             "a routed ask needs a model request".to_owned(),
         ));
@@ -388,7 +385,7 @@ pub fn ask(
         model: model.to_owned(),
         system: None,
         prompt: prompt.to_owned(),
-        prompt_sha256: prompt_sha256.clone(),
+        prompt_sha256: sha256_hex(prompt.as_bytes()),
         max_output_tokens: profile
             .token_cap
             .map_or(DEFAULT_MAX_OUTPUT_TOKENS, |cap| cap.completion_tokens),
@@ -435,11 +432,9 @@ pub fn ask(
 }
 
 /// The task text the Tarpit delta reviews the change against.
-fn delta_task(plan: &Plan) -> String {
-    format!(
-        "{}\n\n{}",
-        plan.inputs.task.title, plan.inputs.task.description
-    )
+fn delta_task(task: &Task, redactor: &Redactor) -> String {
+    let text = format!("{}\n\n{}", task.title, task.description);
+    String::from_utf8_lossy(&redactor.text(text.as_bytes())).into_owned()
 }
 
 /// Stage 12: review the candidate a verifier passed against the baseline. `code` is the code
@@ -456,6 +451,7 @@ pub fn delta(step: &Step<'_>, entries: &[Value], code: &str, attempt: usize) -> 
         run_dir,
         trusted,
         state_root,
+        redactor,
     } = *step;
     let failed =
         |error: String| json!({"outcome": "review_failed", "error": error, "new_accidental": []});
@@ -519,7 +515,7 @@ pub fn delta(step: &Step<'_>, entries: &[Value], code: &str, attempt: usize) -> 
     };
     let receipt = molly_tarpit::delta(
         &reviewer,
-        &delta_task(plan),
+        &delta_task(&plan.inputs.task, redactor),
         &before,
         &after,
         &baseline,

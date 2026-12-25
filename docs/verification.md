@@ -55,7 +55,12 @@ Molly replaces secrets with `[redacted:NAME]` before it saves or prints run evid
 
 The pass runs on the run report and `effective_config` when they are saved and again when they are read, so reports saved by an older Molly are also redacted in `molly:show`, `molly:task`, the web pages, MCP, journals, and handoffs. It also runs on receipts before the evidence digest is computed, on lifecycle event payloads, on exported journals, on the Bloom contract request, on saved conversations, and on command error messages. Files in `storage/molly/RUN_ID`, such as the raw JUnit report, are kept as the tools wrote them. Task and run prompts are stored as typed, because the model needs them. Everywhere Molly shows a prompt, it is redacted: the output of `molly:create`, `molly:task`, `molly:tasks`, and `molly:inspect`, MCP results, the web pages, journals, and the Bloom contract. Journals are redacted before Markdown escaping, because an escaped secret such as `sk\-...` no longer matches. The context of a handoff is redacted before the envelope is printed or saved.
 
-`molly-core run` replaces the same variables and token shapes in its evidence, but it does not read a `.env`. It leaves that file out of the run instead. [Secrets in a run](operating/molly-first.md#secrets-in-a-run) says which texts it keeps as they were.
+Molly also masks a prompt before it sends it to a model, whether Ollama, Amp, Jev or the model that you ask about a run. A model that returns whole files could write a mask over the real value, so Molly stops instead:
+
+- `SECRET_MASKED`: a returned file holds a mask that the file did not have before. Nothing is written. Move the value to `.env`, or change that file by hand.
+- `SECRETS_UNREADABLE`: Molly cannot tell which values in the workspace `.env` are secret. Nothing is sent.
+
+`molly-core run` replaces the same variables and token shapes in its evidence and prompts. It reads the `.env` of the repository only to know what to hide from the model, and it leaves that file out of the run. [Secrets in a run](operating/molly-first.md#secrets-in-a-run) says which texts it keeps as they were.
 
 ## The Pest check
 
