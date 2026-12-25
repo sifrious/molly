@@ -449,6 +449,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             })?,
         None => 10_000,
     };
+    // The providers this run may contact, whatever its files name. A value that is not a list of
+    // providers stops here: it never means that every provider is allowed.
+    let allow_list = molly_run::wiring::AllowList::from_env()
+        .map_err(|error| Failure::Read(error.to_string()))?;
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
     // The loop runs git and the verifier in other directories, so relative paths are
     // resolved against the caller's directory once, here.
@@ -519,6 +523,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             &molly_run::wiring::NoProviders
         },
         allow_metered: gated && providers.allow_metered,
+        allow_list,
         resolve_pin: &molly_gate::gate::resolve_pin,
         ledger_index: molly_home()
             .filter(|home| home.is_dir())

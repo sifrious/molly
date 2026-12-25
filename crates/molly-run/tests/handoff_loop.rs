@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use molly_gate::testing::TestGate;
-use molly_provider::{Availability, Provider, ProviderError, ProviderKind, Reply, Request, Usage};
+use molly_provider::{
+    AllowList, Availability, Provider, ProviderError, ProviderKind, Reply, Request, Usage,
+};
 use molly_run::wiring::{Providers, Refused, Wiring};
 use molly_run::workflow::Workflow;
 use molly_run::{Options, RunError, Summary, run_wired};
@@ -371,6 +373,16 @@ impl Setup {
     }
 
     fn run_with(&self, allow_metered: bool) -> Result<Summary, RunError> {
+        self.run_allowing("", allow_metered, &self.options())
+    }
+
+    /// A run under `MOLLY_PROVIDERS` = `providers`.
+    fn run_allowing(
+        &self,
+        providers: &str,
+        allow_metered: bool,
+        options: &Options,
+    ) -> Result<Summary, RunError> {
         let gate = &self.gate;
         let resolve = move |pin: &Value, repo: &Path, task: &str| gate.resolve_pin(pin, repo, task);
         let wiring = Wiring {
@@ -378,10 +390,11 @@ impl Setup {
             routing: Some(self.routing.clone()),
             providers: &self.fakes,
             allow_metered,
+            allow_list: AllowList::parse(providers).expect("list"),
             resolve_pin: &resolve,
             ledger_index: None,
         };
-        run_wired(&self.options(), None, &wiring)
+        run_wired(options, None, &wiring)
     }
 
     fn run_dir(&self) -> PathBuf {
@@ -745,6 +758,7 @@ fn a_routed_workflow_without_a_hand_off_is_refused_before_any_request() {
         routing: None,
         providers: &setup.fakes,
         allow_metered: false,
+        allow_list: AllowList::default(),
         resolve_pin: &|_: &Value, _: &Path, _: &str| Err("none".to_owned()),
         ledger_index: None,
     };
@@ -810,4 +824,160 @@ fn only_a_persons_pin_of_this_task_routes() {
     );
     let lower = json!({"tier": "haiku", "pinned_by": "Mary", "decision_id": own, "reason": "r"});
     assert!(setup.gate.resolve_pin(&lower, &repo, task_id).is_err());
+}
+
+/// A listener on a loopback port that nothing should reach, and what connected to it.
+fn unvisited_ollama() -> (String, std::net::TcpListener) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let url = format!("http://{}", listener.local_addr().expect("address"));
+    (url, listener)
+}
+
+fn assert_unvisited(listener: &std::net::TcpListener) {
+    let error = listener.accept().expect_err("nothing connected to Ollama");
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+}
+
+/// A routing config whose local tier takes a small change, and a hand-off of such a change.
+fn small_local_change(label: &str, workflow: &str) -> Setup {
+    let setup = Setup::with(label, &["PASS"], workflow, |handoff| {
+        handoff["change"]["kind"] = json!("copy");
+    });
+    let mut routing = fixture("routing-config/minimal.json");
+    routing["models"]["local"] = json!("qwen3-coder:30b");
+    routing["local"] =
+        json!({"enabled": true, "change_kinds": ["copy"], "max_authorized_files": 2});
+    std::fs::write(&setup.routing, routing.to_string()).expect("routing");
+    setup
+}
+
+#[test]
+fn a_claude_only_run_passes_and_never_contacts_ollama() {
+    let setup = Setup::new("allow-claude", &["PASS"]);
+    setup.script.patch(&both_files());
+    let (url, ollama) = unvisited_ollama();
+    let options = Options {
+        ollama_url: url,
+        ..setup.options()
+    };
+    let summary = setup.run_allowing("claude", false, &options).expect("run");
+    assert_eq!(summary.verdict, "PASS", "{summary:?}");
+    let asked = setup.fakes.asked.lock().expect("lock").clone();
+    assert!(!asked.is_empty());
+    assert!(
+        asked.iter().all(|kind| *kind == ProviderKind::ClaudeCode),
+        "{asked:?}"
+    );
+    assert_unvisited(&ollama);
+}
+
+#[test]
+fn a_tarpit_stage_with_a_local_model_is_refused_before_any_request() {
+    let workflow = WORKFLOW
+        .replace(
+            "inference: claude, providers: [claude-code]",
+            "inference: mixed, providers: [ollama, claude-code]",
+        )
+        .replace("claude-sonnet-5-5", "qwen3-coder:30b");
+    let setup = Setup::with("allow-tarpit", &["PASS"], &workflow, |_| {});
+    let (url, ollama) = unvisited_ollama();
+    let options = Options {
+        ollama_url: url,
+        ..setup.options()
+    };
+    let error = setup
+        .run_allowing("claude", false, &options)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        error.contains(
+            "provider_not_allowed:ollama: stage baseline asks ollama for model qwen3-coder:30b"
+        ),
+        "{error}"
+    );
+    assert!(setup.fakes.asked.lock().expect("lock").is_empty());
+    assert_unvisited(&ollama);
+
+    // A new run of the task goes ahead once the list allows its providers.
+    setup.script.patch(&both_files());
+    let options = Options {
+        run_id: Some("handoff-2".to_owned()),
+        ..options
+    };
+    let summary = setup
+        .run_allowing("claude,ollama", false, &options)
+        .expect("run");
+    assert_eq!(summary.verdict, "PASS", "{summary:?}");
+}
+
+#[test]
+fn a_route_to_the_local_model_is_refused_before_any_request() {
+    // A `mixed` workflow that lists both, so only MOLLY_PROVIDERS stands in the way.
+    let workflow = WORKFLOW.replace("inference: claude", "inference: mixed");
+    let setup = small_local_change("allow-route", &workflow);
+    let error = setup
+        .run_allowing("claude", false, &setup.options())
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        error.contains("provider_not_allowed:ollama: the route (rule local.tier_zero) asks ollama for model qwen3-coder:30b"),
+        "{error}"
+    );
+    assert!(setup.script.sent().is_empty(), "nothing was sent");
+    assert!(setup.fakes.asked.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn a_local_route_still_reaches_ollama_when_the_list_allows_it() {
+    let workflow = WORKFLOW
+        .replace(
+            "inference: claude, providers: [claude-code]",
+            "inference: mixed, providers: [ollama, claude-code]",
+        )
+        .replace("claude-sonnet-5-5", "qwen3-coder:30b");
+    for providers in ["", "all", "ollama"] {
+        let setup = small_local_change("allow-local", &workflow);
+        setup.script.patch(&both_files());
+        let summary = setup
+            .run_allowing(providers, false, &setup.options())
+            .expect("run");
+        assert_eq!(summary.verdict, "PASS", "{providers:?}: {summary:?}");
+        let asked = setup.fakes.asked.lock().expect("lock").clone();
+        assert!(
+            asked.iter().all(|kind| *kind == ProviderKind::Ollama),
+            "{asked:?}"
+        );
+    }
+}
+
+#[test]
+fn a_local_only_list_refuses_a_claude_stage() {
+    let setup = Setup::new("allow-ollama", &["PASS"]);
+    let error = setup
+        .run_allowing("ollama", false, &setup.options())
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        error.contains("provider_not_allowed:claude-code: stage baseline"),
+        "{error}"
+    );
+    assert!(setup.script.sent().is_empty(), "nothing was sent");
+}
+
+#[test]
+fn the_list_does_not_turn_on_the_metered_api() {
+    let workflow = WORKFLOW.replace(
+        "providers: [claude-code]",
+        "providers: [claude-code, anthropic-api]",
+    );
+    let setup = Setup::with("allow-metered", &["PASS"], &workflow, |_| {});
+    let mut routing = fixture("routing-config/minimal.json");
+    routing["transport"]["claude"] = json!("anthropic-api");
+    std::fs::write(&setup.routing, routing.to_string()).expect("routing");
+    let summary = setup
+        .run_allowing("claude", false, &setup.options())
+        .expect("run");
+    assert_eq!(summary.stop.expect("stop")["reason"], "metered_not_allowed");
+    assert!(setup.script.sent().is_empty(), "nothing was sent");
 }

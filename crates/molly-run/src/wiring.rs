@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub use molly_provider::AllowList;
 use molly_provider::{
     Inference as ProviderInference, Provider, ProviderConfig, ProviderKind, build_providers,
 };
@@ -55,8 +56,9 @@ pub trait Providers {
 }
 
 /// Whether `workflow` may send a request to `kind`: its `runtime.inference` allows it, its
-/// `runtime.providers` lists it, and a metered provider also needs `allow_metered`, which is
-/// true only for the JSON value `true` in molly-settings.
+/// `runtime.providers` lists it, `MOLLY_PROVIDERS` (`list`) does not leave it out, and a metered
+/// provider also needs `allow_metered`, which is true only for the JSON value `true` in
+/// molly-settings.
 ///
 /// # Errors
 ///
@@ -64,6 +66,7 @@ pub trait Providers {
 pub fn allowed(
     workflow: &Workflow,
     kind: ProviderKind,
+    list: &AllowList,
     allow_metered: bool,
 ) -> Result<(), Refused> {
     let id = kind.as_str();
@@ -76,6 +79,11 @@ pub fn allowed(
     if !workflow.providers().iter().any(|listed| listed == id) {
         return Err(Refused::NotAllowed(format!(
             "runtime.providers does not list {id}"
+        )));
+    }
+    if !list.allows(kind) {
+        return Err(Refused::NotAllowed(format!(
+            "provider_not_allowed:{id}: MOLLY_PROVIDERS allows only {list}"
         )));
     }
     if kind == ProviderKind::AnthropicApi && !allow_metered {
@@ -148,6 +156,9 @@ pub struct Wiring<'a> {
     pub providers: &'a dyn Providers,
     /// molly-settings `usage.allow_metered` is JSON `true`.
     pub allow_metered: bool,
+    /// The providers this run may contact (`MOLLY_PROVIDERS`), whatever the workflow and the
+    /// routing config name. The default allows every provider.
+    pub allow_list: AllowList,
     pub resolve_pin: ResolvePin<'a>,
     /// Where each task's state root is bound (`run::bind_state`): `molly-core run` gives
     /// `<Molly home>/task-ledgers` when the Molly home exists. `None` binds nothing.
@@ -167,6 +178,7 @@ impl Wiring<'static> {
             routing: None,
             providers: &NoProviders,
             allow_metered: false,
+            allow_list: AllowList::default(),
             resolve_pin: &no_pin,
             ledger_index: None,
         }

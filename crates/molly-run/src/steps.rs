@@ -161,7 +161,7 @@ fn review_for(
         reviewer_parts(workflow, stage, routing).map_err(|error| (error, None))?;
     let refusal =
         |refused: crate::wiring::Refused| (refused.detail().to_owned(), Some(refused.kind()));
-    allowed(workflow, kind, wiring.allow_metered).map_err(refusal)?;
+    allowed(workflow, kind, &wiring.allow_list, wiring.allow_metered).map_err(refusal)?;
     let provider = wiring.providers.get(workflow, kind).map_err(refusal)?;
     let (output, prompt, timeout) = caps(stage);
     Ok(Review {
@@ -266,28 +266,10 @@ pub fn route(step: &Step<'_>, budget: &Budget, entries: &[Value], attempt: usize
         .map(|receipt| receipt["route_input"].clone())
         .and_then(|input| serde_json::from_value::<molly_route::Baseline>(input).ok())
         .unwrap_or_else(molly_route::Baseline::missing);
-    let history = budget.attempts(&plan.run_id, entries).to_value();
-    let attempts: molly_route::Attempts = match serde_json::from_value(history) {
-        Ok(attempts) => attempts,
-        Err(error) => return json!({"error": format!("attempt history: {error}")}),
-    };
-    let current = base_files(plan, trusted)
-        .iter()
-        .map(|(path, bytes)| molly_route::FileHash {
-            path: path.clone(),
-            sha256: sha256_hex(bytes),
-        })
-        .collect();
-    let document = match molly_route::route(&molly_route::Request {
-        handoff_bytes: &route.handoff,
-        config_bytes: &route.routing,
-        baseline,
-        attempts,
-        routed_at: None,
-        current_files: Some(current),
-    }) {
+    let files = base_files(plan, trusted);
+    let document = match made_route(plan, route, &files, baseline, budget, entries) {
         Ok(document) => document,
-        Err(error) => return json!({"error": format!("route: {error}")}),
+        Err(error) => return json!({"error": error}),
     };
     let file = format!("route-{attempt}.json");
     let mut bytes = serde_json::to_vec_pretty(&document).unwrap_or_default();
@@ -368,7 +350,7 @@ pub fn ask(
         ));
     };
     let route_sha256 = route["route_sha256"].as_str().map(str::to_owned);
-    if let Err(refusal) = allowed(workflow, kind, wiring.allow_metered) {
+    if let Err(refusal) = allowed(workflow, kind, &wiring.allow_list, wiring.allow_metered) {
         return Ok(refused(refusal.kind(), refusal.detail().to_owned()));
     }
     let provider = match wiring.providers.get(workflow, kind) {
@@ -567,6 +549,116 @@ pub fn delta(step: &Step<'_>, entries: &[Value], code: &str, attempt: usize) -> 
         "file": file,
         "new_accidental": new,
     })
+}
+
+/// Refuse a run that would ask a provider `MOLLY_PROVIDERS` leaves out, before its first request
+/// or warm-up: a Tarpit stage's reviewer, a patch stage that no route decides (always the local
+/// model), and the provider the next route would choose. The route is worked out with a clean
+/// baseline, because the real one needs a model; [`ask`] checks the route that is made.
+///
+/// # Errors
+///
+/// [`RunError::Task`] with `provider_not_allowed:<provider>`, the stage or route, and the model.
+pub fn check_allow_list(
+    plan: &Plan,
+    wiring: &Wiring<'_>,
+    route: Option<&RouteInputs>,
+    trusted: &Path,
+    budget: &Budget,
+    entries: &[Value],
+) -> Result<(), RunError> {
+    let list = &wiring.allow_list;
+    let workflow = &plan.inputs.workflow;
+    let refuse = |what: &str, kind: ProviderKind, model: &str| {
+        list.refusal(what, kind, model)
+            .map_or(Ok(()), |refusal| Err(RunError::Task(refusal)))
+    };
+    let routing = route.map(|inputs| inputs.routing.as_slice());
+    for stage in &workflow.stages {
+        if stage.uses.starts_with("tarpit.") {
+            // A reviewer that cannot be worked out is refused by the stage itself.
+            if let Ok((kind, _, model)) = reviewer_parts(workflow, stage, routing) {
+                refuse(&format!("stage {}", stage.id), kind, &model)?;
+            }
+        }
+    }
+    // Without a route every request goes to the local model, and so does the warm-up of a patch
+    // stage that names its own model.
+    let unrouted = workflow.stage("route.select").is_none();
+    if unrouted || (workflow.warms_up() && !workflow.patch_model_from_route()) {
+        let id = workflow
+            .stage("agent.patch")
+            .map_or("agent.patch", |stage| stage.id.as_str());
+        refuse(
+            &format!("stage {id}"),
+            ProviderKind::Ollama,
+            workflow.model(),
+        )?;
+    }
+    if unrouted {
+        return Ok(());
+    }
+    let Some(route) = route else { return Ok(()) };
+    let files = base_files(plan, trusted);
+    let clean = json!({
+        "status": "clean",
+        "receipt_sha256": sha256_hex(b""),
+        "accidental": [],
+        "handoff_sha256": route.handoff_sha256(),
+        "files": file_hashes(&files),
+    });
+    // A route that cannot be made is refused by the route stage, which asks no model.
+    let decision = serde_json::from_value(clean)
+        .map_err(|error| error.to_string())
+        .and_then(|baseline| made_route(plan, route, &files, baseline, budget, entries));
+    let Ok(decision) = decision.map(|document| document["decision"].clone()) else {
+        return Ok(());
+    };
+    match (
+        decision["provider"].as_str().and_then(ProviderKind::parse),
+        decision["model"].as_str(),
+    ) {
+        (Some(kind), Some(model)) => refuse(
+            &format!(
+                "the route (rule {})",
+                decision["rule"].as_str().unwrap_or("?")
+            ),
+            kind,
+            model,
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// `route.json` for the next attempt, from the frozen hand-off and routing config, `baseline`
+/// and every earlier attempt of the task.
+fn made_route(
+    plan: &Plan,
+    route: &RouteInputs,
+    files: &[(String, Vec<u8>)],
+    baseline: molly_route::Baseline,
+    budget: &Budget,
+    entries: &[Value],
+) -> Result<Value, String> {
+    let history = budget.attempts(&plan.run_id, entries).to_value();
+    let attempts: molly_route::Attempts =
+        serde_json::from_value(history).map_err(|error| format!("attempt history: {error}"))?;
+    let current = files
+        .iter()
+        .map(|(path, bytes)| molly_route::FileHash {
+            path: path.clone(),
+            sha256: sha256_hex(bytes),
+        })
+        .collect();
+    molly_route::route(&molly_route::Request {
+        handoff_bytes: &route.handoff,
+        config_bytes: &route.routing,
+        baseline,
+        attempts,
+        routed_at: None,
+        current_files: Some(current),
+    })
+    .map_err(|error| format!("route: {error}"))
 }
 
 /// Freeze the hand-off and routing config in the run folder once, and refuse a resumed run

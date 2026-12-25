@@ -407,6 +407,7 @@ impl Handoff {
             routing: Some(self.routing.clone()),
             providers: &fakes,
             allow_metered: false,
+            allow_list: molly_provider::AllowList::default(),
             resolve_pin: &resolve,
             ledger_index: None,
         };
