@@ -82,6 +82,12 @@ These files merged without a textual conflict and did not compile or agree until
 
 31. **The headers of `plan_input.rs` and `verify_input.rs`.** They said the Rust server serves neither tool, which is true of `molly-core mcp` only. They now also name `molly-mcp --read-tools`.
 
+32. **`crates/molly-run/src/standalone_suite.rs` (main) and join's task lease.** Main's suite starts two clean runs of each fixture at once in one state root. Join allows one live run per task in a state root (the task lease of `run_wired`, R6 decision 24), so the second run was refused with `AlreadyLeased` and `two_clean_runs_of_each_fixture_agree_and_count_once_per_input` failed. Kept the lease as it is. The suite now gives each run id its own state root under `<root>/state`. A retry names the same run id and finds the same root. Two clean runs also no longer share one attempt ledger, which is what a comparison of two clean runs needs.
+
+## Tests on a loaded machine
+
+`crates/molly-redaction/tests/php_parity.rs` has three wall-clock limits (`large_files_with_many_values_are_read_in_linear_time`, `a_huge_line_of_backslashes_is_read_quickly`, `dense_backslash_files_are_read_in_linear_time`). They failed while other sessions ran builds on the same machine (load average above 60). `crates/molly-redaction` is byte-identical to both parents of the merge, so the merge changed nothing they measure. They were not rerun on a quiet machine.
+
 ## The pre-commit hook
 
 The merge commit was made with `--no-verify`. The hook runs Pest on every staged file under `tests/`, and the merge stages 109 of main's PHP test files. This task was told not to run PHP migrations, and those tests run them. `src/` and `tests/` are identical to main, where they were committed through the same hook. `composer validate --strict` and `bin/molly-docs-check` were run by hand and passed. Pint and Pest were not run for the merge commit. The commits after it went through the hook.
@@ -90,6 +96,7 @@ The merge commit was made with `--no-verify`. The hook runs Pest on every staged
 
 - `contracts/wave0` does not describe a dispatch: `workflow_id`, `AWAITING_APPROVAL` and `RED_NOT_PROVEN` (decision 7). It does not name the `seams` input either (decision 29).
 - Pest was not run on the merged tree (see the pre-commit hook above).
+- The three timing tests of `molly-redaction` were not rerun on a quiet machine.
 - RED takes no tool directory from the settings (decision 26).
 - molly-mcp has two validation engines for the same PHP rules (decision 11).
 - Provider selection was not touched. `feat/claude-only-env` owns `crates/molly-provider` and is not merged here.
