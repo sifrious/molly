@@ -678,6 +678,154 @@ fn a_graph_workflow_fails_closed_without_a_store_or_a_graph() {
     assert!(!prompt.contains("namespace=\"work\""), "{prompt}");
 }
 
+/// Everything under DIR, sorted, or nothing when DIR does not exist.
+fn written_under(dir: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                walk(&path, found);
+            }
+            found.push(path);
+        }
+    }
+    let mut found = Vec::new();
+    walk(dir, &mut found);
+    found.sort();
+    found
+}
+
+#[test]
+fn a_named_or_dispatched_graph_run_without_a_store_is_refused_before_anything_is_written() {
+    let fixture = Fixture::new("closed-named");
+    let workflow = fixture.workflow("three_graph");
+
+    // A fresh --run-id names a new run: refused before the state root is made.
+    let model = fake_ollama(vec![Reply::Answer("must not be asked")]);
+    let output = fixture.run(&workflow, "probe-rid", &model, &[], &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("knowledge_store_missing"), "{stderr}");
+    assert_eq!(model.hits() + model.warmups(), 0);
+    assert_eq!(
+        written_under(&fixture.root.join("state")),
+        Vec::<PathBuf>::new(),
+        "--run-id: nothing is written"
+    );
+    assert_eq!(
+        written_under(&fixture.root.join("evidence")),
+        Vec::<PathBuf>::new(),
+        "--run-id: no evidence is written"
+    );
+
+    // A task with a workflow section, without --run-id, is a new run too.
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(fixture.root.join("task.json")).expect("task"))
+            .expect("task json");
+    task["required_tests"] = json!(["tests/totals.rs"]);
+    task["workflow"] = json!({
+        "id": "wf-all-graphs-closed-1",
+        "mode": "red-to-green",
+        "contract_sha256": "5d1c0ad5a2b8f6e4c3d9e7f1a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6",
+        "source_revision": fixture.base,
+        "stages": ["red", "freeze", "approve", "implement", "green", "receipt"],
+        "approval_boundary": "fixture",
+        "protected_tests": [{"path": "tests/totals.rs", "sha256": "0".repeat(64)}],
+        "red": {"expect": "fail", "required_tests": ["tests/totals.rs"]},
+    });
+    let dispatched = fixture.root.join("dispatched-task.json");
+    std::fs::write(&dispatched, task.to_string()).expect("dispatched task");
+    let model = fake_ollama(vec![Reply::Answer("must not be asked")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .arg("run")
+        .arg("--task")
+        .arg(&dispatched)
+        .arg("--workflow")
+        .arg(&workflow)
+        .arg("--evidence")
+        .arg(fixture.root.join("evidence"))
+        .arg("--state")
+        .arg(fixture.root.join("state"))
+        .args(["--ollama", &model.url])
+        .env_remove("MOLLY_KNOWLEDGE_STORE")
+        .env("MOLLY_HOME", fixture.root.join("home-without-store"))
+        .output()
+        .expect("molly-core runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("knowledge_store_missing"), "{stderr}");
+    assert_eq!(model.hits() + model.warmups(), 0);
+    assert_eq!(
+        written_under(&fixture.root.join("state")),
+        Vec::<PathBuf>::new(),
+        "workflow section: nothing is written"
+    );
+}
+
+#[test]
+fn a_resumed_graph_run_keeps_its_frozen_pack_when_the_store_is_gone() {
+    let fixture = Fixture::new("resume-graph");
+    let store = fixture.root.join("pinned.sqlite");
+    fixture.store(&store, "repo", true);
+    let pinned = store.to_str().expect("path").to_owned();
+    let workflow = fixture.workflow("three_graph");
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(NO_CODE)]);
+    let mut child = fixture
+        .command(
+            &workflow,
+            "resume-graph-1",
+            &model,
+            &["--knowledge", &pinned],
+            &[],
+        )
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn molly-core");
+    wait_until("the first request", || model.hits() >= 1);
+    kill_9(&mut child);
+
+    let before = fixture.journal("resume-graph-1");
+    assert!(!before.is_empty(), "the interrupted run recorded entries");
+    let digest = phase(&before, "evidence_pack_frozen")["pack_sha256"]
+        .as_str()
+        .expect("digest")
+        .to_owned();
+    std::fs::remove_file(&store).expect("remove the store");
+    let lease = fixture.root.join("state/resume-graph-1/lease.json");
+    let mut held: Value =
+        serde_json::from_slice(&std::fs::read(&lease).expect("lease.json")).expect("lease");
+    held["renewed_at_ms"] = Value::from(0);
+    std::fs::write(&lease, held.to_string()).expect("expire the lease");
+
+    // The store is gone, but the run has recorded entries: it resumes from its frozen pack.
+    let output = fixture.run(&workflow, "resume-graph-1", &model, &[], &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("knowledge_store_missing"),
+        "a resumed run is not refused as a new one: {stderr}"
+    );
+    let result = summary(&output);
+    assert_eq!(result["model_requests"], 2, "{result} {stderr}");
+    let after = fixture.journal("resume-graph-1");
+    assert_eq!(phase(&after, "started")["knowledge"]["store"], "found");
+    assert_eq!(
+        after
+            .iter()
+            .filter(|entry| entry["phase"] == "evidence_pack_frozen")
+            .count(),
+        1,
+        "the frozen pack is reused"
+    );
+    assert_eq!(
+        phase(&after, "evidence_pack_frozen")["pack_sha256"],
+        digest.as_str()
+    );
+}
+
 #[test]
 fn a_lexical_run_without_a_store_records_the_fallback() {
     let fixture = Fixture::new("absent");

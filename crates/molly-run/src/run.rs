@@ -130,7 +130,10 @@ fn run_with(
     let (config, knowledge_record) = match knowledge {
         Knowledge::Given(config) => (config.cloned(), None),
         Knowledge::Resolved(resolution) => {
-            let new_run = options.run_id.is_none() && inputs.task.workflow.is_none();
+            // A run is new when its journal has no recorded entries yet, whatever names it: a
+            // fresh --run-id or a task with a workflow section is a new run too.
+            let new_run =
+                !crate::found::has_recorded_entries(options, inputs.task.workflow.as_ref())?;
             let (config, record) = knowledge::ordinary(
                 resolution,
                 &setup::repository(options, &inputs.task),
