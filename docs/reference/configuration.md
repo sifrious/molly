@@ -92,6 +92,8 @@ MOLLY_PROVIDERS=claude,ollama
 
 When the variable is not set or is empty, Molly limits nothing. Values are case-sensitive, and spaces around them are ignored.
 
+The Laravel package reads the list from the configuration of its application. `molly-core` reads it from its own environment, and otherwise from a line of `~/.molly/.env`. See [The Molly env file](../providers.md#the-molly-env-file).
+
 Molly checks the list before it sends a request or starts a process for a provider. It refuses a provider that is not on the list with `PROVIDER_NOT_ALLOWED` and never switches to another one. For Ollama that covers model prompts, downloads, version and model lists, and `ollama --version`. `molly:preflight` reports those facts as `unknown` with the reason.
 
 The PHP loop writes only with `ollama` or `amp`. With `MOLLY_PROVIDERS=claude`, `molly:start` and `molly:run` refuse before they change a file. Use `molly-core run` with a Claude workflow instead.
@@ -293,6 +295,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_WORKER_PHP_BINARY` | PHP binary for `molly:worker` |
 | `MOLLY_RUST_CORE` | Path to the optional `molly-core` binary. Unset keeps everything in PHP |
 | `MOLLY_HOME` | Where global settings, conversations, the graph cache, local model records, and the decisions from the Needs you inbox live. Defaults to `~/.molly`. |
+| `MOLLY_ENV_FILE` | The absolute path of the env file `molly-core` reads in place of `.env` in `MOLLY_HOME`. The Laravel package does not read either file. See [The Molly env file](../providers.md#the-molly-env-file) |
 | `APP_ENV`, `QUEUE_CONNECTION` | The application's environment and queue |
 
 PHP task timeouts, PHP file-size limits, the model memory headroom, the attempt limit, parallel checks, and the route prefix are set in the published PHP files, not through environment variables. The four `MOLLY_VERIFY_MAX_*` variables apply only to commands run by the Rust verifier on macOS.
