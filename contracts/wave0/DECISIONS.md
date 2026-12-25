@@ -10,6 +10,7 @@ Mary's answers to the wave 0 decisions, as the coordinator gave them to agent 0A
 4. Routing: Opus when the hand-off authorizes 4 or more files, or touches a sensitive area (auth, payments, patient data, migrations, production guards, human gates), and on the third attempt; otherwise Sonnet; Haiku for the tier named in the plan. Thresholds and the sensitive path list live in a config block, not in code.
 7. The fast shooter (V2) is a Rust crate inside the Merry repository, a tool of Merry's, writing the same output files as SnapTools.
 8. Mobile targets: iOS simulator only; keep the device field open so Android can be added later.
+   Changed on 2026-12-25: Mary turned on failed Android runs for the hand-off's failed device run. The screen lists and the sweep stay on web and the iOS simulator.
 
 Not answered yet:
 

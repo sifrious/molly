@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use super::is_tier_zero;
+use molly_redaction::Redactor;
+
+use super::{delta_task, is_tier_zero};
 
 #[test]
 fn a_route_to_the_deterministic_step_is_tier_zero_and_a_local_model_is_not() {
@@ -16,4 +18,19 @@ fn a_route_to_the_deterministic_step_is_tier_zero_and_a_local_model_is_not() {
     assert!(!is_tier_zero(
         &json!({"tier": "sonnet", "provider": "claude-code", "model": "claude-sonnet-5-5"})
     ));
+}
+
+#[test]
+fn a_review_masks_the_secrets_in_the_text_of_its_task() {
+    let token = format!("ghp_{}", "a1".repeat(18));
+    let task = json!({
+        "id": "t", "title": "Fix the call", "description": format!("It sends {token}."),
+        "repo": "r", "symbols": [], "acceptance": [], "authorized_files": ["src/lib.rs"],
+        "protected": [], "verification": [{"cmd": ["cargo", "test"], "timeout_s": 1}],
+    });
+    let task = serde_json::from_value(task).expect("a task");
+    assert_eq!(
+        delta_task(&task, &Redactor::of_process()),
+        "Fix the call\n\nIt sends [redacted:github_token]."
+    );
 }

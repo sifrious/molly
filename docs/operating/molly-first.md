@@ -347,7 +347,11 @@ On a shared machine, keep `-j 2` and `--test-threads=2` in the verification comm
 
 `molly-core` replaces secrets with `[redacted:NAME]` in everything that it hands out: every file of the evidence bundle, `molly-core show`, the dashboard and the comments in the tracker. It knows the values of the variables with a secret name in the environment of its own process, and the token shapes that [Secret redaction](../verification.md#secret-redaction) lists. The digests in `bundle.sha256` are those of the files without the secrets.
 
-The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has the replies of the model and the diffs as they were, because a process that takes over a run decides from them. Do not publish that directory. A repair prompt has the exact diff too. It goes to the local model only, and the journal keeps its digest, not its text.
+The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has the replies of the model and the diffs as they were, because a process that takes over a run decides from them. Do not publish that directory. The journal keeps the digest of a prompt as it was before masking.
+
+The model gets every prompt with its secrets masked, those in the `.env` of the repository included. `run` stops before it asks the model in two cases: `authorized_file_has_secret` when the file to rewrite holds a secret, because the model would return the file without it, and `secrets_unreadable` when it cannot read that `.env`. Correct the file, then start a new run.
+
+The prompt shows each file between `<file>` tags. A file that holds `</file>` itself gets a tag with part of its digest, so its text cannot end the block and pass for instructions.
 
 Keep these limits in mind:
 
