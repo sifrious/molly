@@ -15,9 +15,11 @@ use serde_json::{Map, Value};
 use crate::graph_query::GraphQuery;
 use crate::graph_result::GraphResult;
 use crate::graph_schema::{
-    BUSY_TIMEOUT_MS, DDL, JOURNAL_MODE, MANIFEST_DDL, METADATA_KEY, VERSION,
+    ADDITIVE_TABLES, BUSY_TIMEOUT_MS, DDL, HISTORY_DDL, JOURNAL_MODE, MANIFEST_DDL, METADATA_KEY,
+    VERSION,
 };
 use crate::graph_snapshot::GraphSnapshot;
+use crate::index_history::{Before, IndexChange, RevisionFiles};
 use crate::namespaces::{GraphNamespace, SourceManifest, SourceStatus, VersionCompatibility};
 use crate::record_ids::{edge_id, node_id, source_id};
 
@@ -113,6 +115,23 @@ fn source_fingerprint(path: &Path) -> Option<(u64, Option<std::time::SystemTime>
     fs::metadata(path)
         .ok()
         .map(|m| (m.len(), m.modified().ok()))
+}
+
+/// How often a read of a store that nobody has open starts again when it changes meanwhile.
+const READ_ONLY_ATTEMPTS: usize = 5;
+
+/// Opens a store that only gets read. With `quiescent`, no connection has it open, and SQLite
+/// reads the one file and makes none beside it.
+fn open_read_only(path: &Path, quiescent: bool) -> Result<Connection, StoreError> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = if quiescent {
+        let uri = format!("file:{}?immutable=1", uri_encode_path(path));
+        Connection::open_with_flags(uri, flags | OpenFlags::SQLITE_OPEN_URI)?
+    } else {
+        Connection::open_with_flags(path, flags)?
+    };
+    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))?;
+    Ok(conn)
 }
 
 /// Percent-encodes a path for a SQLite `file:` URI, keeping `/` and unreserved characters.
@@ -312,25 +331,10 @@ impl KnowledgeStore {
             ));
         };
 
-        const ATTEMPTS: usize = 5;
-        for _ in 0..ATTEMPTS {
+        for _ in 0..READ_ONLY_ATTEMPTS {
             let before = source_fingerprint(src);
             let quiescent = !has_live_sidecars(src);
-            let conn = if quiescent {
-                let uri = format!("file:{}?immutable=1", uri_encode_path(src));
-                Connection::open_with_flags(
-                    uri,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY
-                        | OpenFlags::SQLITE_OPEN_NO_MUTEX
-                        | OpenFlags::SQLITE_OPEN_URI,
-                )?
-            } else {
-                Connection::open_with_flags(
-                    src,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )?
-            };
-            conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))?;
+            let conn = open_read_only(src, quiescent)?;
             let copied = conn.execute("VACUUM INTO ?1", [dest_str]);
             drop(conn);
             let stable =
@@ -353,6 +357,56 @@ impl KnowledgeStore {
             "KNOWLEDGE_SNAPSHOT_UNSTABLE: '{}' kept changing while it was being copied.",
             src.display()
         )))
+    }
+
+    /// Runs `read` on the store at `path` without copying it and without writing to it or beside
+    /// it. Every read of the closure sees the same generation of the store. When a writer opens a
+    /// store that nobody had open, `read` runs again.
+    ///
+    /// Use this for a few rows. `snapshot_file_consistent` copies the whole store.
+    pub fn read_only<T>(
+        path: &Path,
+        read: impl Fn(&KnowledgeStore) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        reject_symlinks(path)?;
+        for _ in 0..READ_ONLY_ATTEMPTS {
+            let before = source_fingerprint(path);
+            let quiescent = !has_live_sidecars(path);
+            let store = Self {
+                conn: open_read_only(path, quiescent)?,
+                path: Some(path.to_path_buf()),
+                read_depth: Cell::new(0),
+            };
+            let result = store.with_consistent_read(|store| {
+                store.assert_compatible()?;
+                read(store)
+            });
+            drop(store);
+            if !quiescent || (before == source_fingerprint(path) && !has_live_sidecars(path)) {
+                return result;
+            }
+        }
+        Err(StoreError::new(format!(
+            "KNOWLEDGE_SNAPSHOT_UNSTABLE: '{}' kept changing while it was being read.",
+            path.display()
+        )))
+    }
+
+    pub(crate) fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// Whether the store has all of these tables.
+    pub(crate) fn has_tables(&self, names: &[&str]) -> Result<bool, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        )?;
+        for name in names {
+            if !stmt.query_row([name], |r| r.get::<_, bool>(0))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Path of the underlying SQLite file, if file-backed.
@@ -406,16 +460,8 @@ impl KnowledgeStore {
                 )));
             }
             if current == VERSION {
-                // Ensure additive source_manifests table exists on databases initialized by PHP.
-                let has_manifests: bool = self
-                    .conn
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_manifests')",
-                        [],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(false);
-                if has_manifests {
+                // The additive tables are missing in a store that PHP or an older Molly made.
+                if self.has_tables(&ADDITIVE_TABLES)? {
                     return Ok(());
                 }
             }
@@ -426,6 +472,7 @@ impl KnowledgeStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(DDL)?;
         tx.execute_batch(MANIFEST_DDL)?;
+        tx.execute_batch(HISTORY_DDL)?;
         tx.execute(
             "INSERT INTO schema_metadata (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -465,12 +512,38 @@ impl KnowledgeStore {
     /// Atomically publishes both a validated `GraphSnapshot` and its content-addressed
     /// `SourceManifest` in one `BEGIN IMMEDIATE` transaction. The manifest becomes the latest
     /// pointer for its `(workspace_id, namespace, scope_version)`; an earlier manifest for the
-    /// same key is replaced.
+    /// same key is replaced. For the application graph, the same transaction records which files
+    /// changed since that earlier manifest.
     pub fn publish_snapshot_with_manifest(
         &mut self,
         snapshot: &GraphSnapshot,
         manifest: &SourceManifest,
     ) -> Result<SnapshotCounts, StoreError> {
+        self.publish(snapshot, manifest, None)
+            .map(|(counts, _)| counts)
+    }
+
+    /// Publishes an application graph like `publish_snapshot_with_manifest`, and returns what
+    /// changed. `previous` names the files to compare with. Without it, they are the ones that
+    /// the store holds.
+    pub fn publish_application(
+        &mut self,
+        snapshot: &GraphSnapshot,
+        manifest: &SourceManifest,
+        previous: Option<&RevisionFiles>,
+    ) -> Result<IndexChange, StoreError> {
+        let (_, change) = self.publish(snapshot, manifest, previous)?;
+        change.ok_or_else(|| {
+            StoreError::new("KNOWLEDGE_MANIFEST_INVALID: Manifest is not for an application graph.")
+        })
+    }
+
+    fn publish(
+        &mut self,
+        snapshot: &GraphSnapshot,
+        manifest: &SourceManifest,
+        previous: Option<&RevisionFiles>,
+    ) -> Result<(SnapshotCounts, Option<IndexChange>), StoreError> {
         let validated = GraphSnapshot::new(
             snapshot.namespace.clone(),
             snapshot.version.clone(),
@@ -494,15 +567,25 @@ impl KnowledgeStore {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let before = match manifest.namespace {
+            GraphNamespace::Application => {
+                Some(Before::read(&tx, &validated.namespace, manifest, previous)?)
+            }
+            GraphNamespace::Framework | GraphNamespace::Work => None,
+        };
         write_snapshot_in_tx(&tx, &validated)?;
         write_manifest_in_tx(&tx, manifest)?;
+        let change = before
+            .map(|before| before.record(&tx, &validated.namespace, manifest))
+            .transpose()?;
         tx.commit()?;
 
-        Ok(SnapshotCounts {
+        let counts = SnapshotCounts {
             sources: validated.sources.len(),
             nodes: validated.nodes.len(),
             edges: validated.edges.len(),
-        })
+        };
+        Ok((counts, change))
     }
 
     /// Atomically deletes all sources, nodes, and edges for a `(namespace, version)` scope,

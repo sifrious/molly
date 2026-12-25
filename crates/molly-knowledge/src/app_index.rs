@@ -1,7 +1,7 @@
 //! Deterministic, standalone Rust application symbol and dependency indexing and retrieval
 //! under `GraphNamespace::Application` (`application:<workspace_id>`) (MME-9363 / MME-9525).
 //!
-//! Indexes allowlisted, tracked workspace source files for a frozen revision into
+//! Indexes allowlisted source files of a directory, for one revision, into
 //! `.molly/knowledge.sqlite` via `KnowledgeStore::publish_snapshot_with_manifest`.
 //! Produces deterministic file/symbol/route/binding/test nodes, static and explicitly
 //! unresolved dependency edges, exact line/byte spans, and SHA-256 content provenance.
@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::evidence::{EvidenceItem, EvidenceSourceRef};
 use crate::graph_query::GraphQuery;
 use crate::graph_snapshot::GraphSnapshot;
+use crate::index_history::{IndexChange, RevisionFiles};
 use crate::namespaces::{
     GraphNamespace, SourceManifest, SourceStatus, VersionCompatibility, scoped_namespace,
 };
@@ -30,6 +31,12 @@ use crate::store::{KnowledgeStore, StoreError};
 /// manifest's `revision` field, so stale revision checks return `SourceStatus::Stale` and
 /// deleted/renamed files and their dependent edges are invalidated immediately.
 pub const APP_SCOPE_VERSION: &str = "workspace";
+
+/// The version of this indexer, recorded in the manifest beside where the files came from.
+///
+/// Raise it when the same files give other nodes or edges than before, or when other files are
+/// collected. An index of a commit is only built again when this number differs.
+pub const APP_INDEXER_VERSION: &str = "1";
 
 /// Default maximum source file size indexed (512 KiB).
 pub const DEFAULT_MAX_FILE_BYTES: usize = 512 * 1024;
@@ -154,6 +161,61 @@ pub struct ApplicationIndexStats {
 pub struct ApplicationIndexReport {
     pub manifest: SourceManifest,
     pub stats: ApplicationIndexStats,
+    /// How the indexed files differ from the ones indexed before, or from the named revision.
+    pub change: IndexChange,
+}
+
+/// Where the files of an application index were read from. The manifest records it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AppIndexOrigin {
+    /// The caller did not say, and the manifest does not claim anything, not even the version of
+    /// the indexer.
+    #[default]
+    Unstated,
+    /// The files on disk. `dirty` says whether Git reported a difference with the revision, and
+    /// is `None` when Git could not tell.
+    WorkingTree { dirty: Option<bool> },
+    /// Exactly the files of the commit that the revision names.
+    Commit {
+        /// The branch or tag that the caller gave for the commit.
+        reference: Option<String>,
+        /// The directory of the commit that was indexed. Empty for the whole commit.
+        directory: String,
+        /// The files to compare with. `None` compares with what the store holds.
+        previous: Option<RevisionFiles>,
+    },
+}
+
+impl AppIndexOrigin {
+    /// The manifest of an unstated origin stays as it was before there were origins, because its
+    /// digest is part of evidence packs that are already recorded.
+    fn describe(&self, metadata: &mut serde_json::Map<String, Value>) {
+        let source = match self {
+            Self::Unstated => return,
+            Self::WorkingTree { dirty } => {
+                metadata.insert("dirty".to_owned(), json!(dirty));
+                "working_tree"
+            }
+            Self::Commit {
+                reference,
+                directory,
+                ..
+            } => {
+                metadata.insert("ref".to_owned(), json!(reference));
+                metadata.insert("directory".to_owned(), json!(directory));
+                "commit"
+            }
+        };
+        metadata.insert("source".to_owned(), json!(source));
+        metadata.insert("indexer_version".to_owned(), json!(APP_INDEXER_VERSION));
+    }
+
+    fn previous(&self) -> Option<&RevisionFiles> {
+        match self {
+            Self::Commit { previous, .. } => previous.as_ref(),
+            Self::Unstated | Self::WorkingTree { .. } => None,
+        }
+    }
 }
 
 /// Compact edge summary surfaced alongside retrieved application evidence.
@@ -2019,6 +2081,25 @@ pub fn index_application(
     files: &[AppSourceFile],
     observed_at: &str,
 ) -> Result<ApplicationIndexReport, StoreError> {
+    index_application_from(
+        store,
+        workspace_id,
+        revision,
+        files,
+        observed_at,
+        &AppIndexOrigin::Unstated,
+    )
+}
+
+/// Indexes like `index_application`, and records where the files came from.
+pub fn index_application_from(
+    store: &mut KnowledgeStore,
+    workspace_id: &str,
+    revision: &str,
+    files: &[AppSourceFile],
+    observed_at: &str,
+    origin: &AppIndexOrigin,
+) -> Result<ApplicationIndexReport, StoreError> {
     if workspace_id.trim().is_empty() {
         return Err(StoreError::from(
             "KNOWLEDGE_SCOPE_INVALID: Application indexing requires a non-empty workspace_id."
@@ -2303,6 +2384,16 @@ pub fn index_application(
         framework_seams: framework_seams_seen.len(),
     };
 
+    let mut metadata = serde_json::Map::new();
+    metadata.insert("files_indexed".to_owned(), json!(stats.files_indexed));
+    metadata.insert("symbols_indexed".to_owned(), json!(stats.symbols_indexed));
+    metadata.insert("routes_indexed".to_owned(), json!(stats.routes_indexed));
+    metadata.insert("tests_indexed".to_owned(), json!(stats.tests_indexed));
+    metadata.insert("resolved_edges".to_owned(), json!(stats.resolved_edges));
+    metadata.insert("unresolved_edges".to_owned(), json!(stats.unresolved_edges));
+    metadata.insert("framework_seams".to_owned(), json!(stats.framework_seams));
+    origin.describe(&mut metadata);
+
     let manifest = SourceManifest {
         workspace_id: workspace_id.to_string(),
         namespace: GraphNamespace::Application,
@@ -2318,20 +2409,16 @@ pub fn index_application(
         status: SourceStatus::Available,
         snapshot_sha256,
         manifest_sha256: String::new(),
-        metadata: json!({
-            "files_indexed": stats.files_indexed,
-            "symbols_indexed": stats.symbols_indexed,
-            "routes_indexed": stats.routes_indexed,
-            "tests_indexed": stats.tests_indexed,
-            "resolved_edges": stats.resolved_edges,
-            "unresolved_edges": stats.unresolved_edges,
-            "framework_seams": stats.framework_seams,
-        }),
+        metadata: Value::Object(metadata),
     }
     .with_computed_digest();
 
-    store.publish_snapshot_with_manifest(&snapshot, &manifest)?;
-    Ok(ApplicationIndexReport { manifest, stats })
+    let change = store.publish_application(&snapshot, &manifest, origin.previous())?;
+    Ok(ApplicationIndexReport {
+        manifest,
+        stats,
+        change,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2390,9 +2477,81 @@ pub fn index_workspace_directory(
     config: &AppIndexConfig,
     observed_at: &str,
 ) -> Result<(ApplicationIndexReport, Vec<SkippedFile>), StoreError> {
+    index_workspace_directory_from(
+        store,
+        workspace_id,
+        revision,
+        root,
+        config,
+        observed_at,
+        &AppIndexOrigin::Unstated,
+    )
+}
+
+/// Indexes like `index_workspace_directory`, and records where the directory came from.
+pub fn index_workspace_directory_from(
+    store: &mut KnowledgeStore,
+    workspace_id: &str,
+    revision: &str,
+    root: &Path,
+    config: &AppIndexConfig,
+    observed_at: &str,
+    origin: &AppIndexOrigin,
+) -> Result<(ApplicationIndexReport, Vec<SkippedFile>), StoreError> {
     let collected = collect_workspace_files(root, config)?;
-    let report = index_application(store, workspace_id, revision, &collected.files, observed_at)?;
+    let report = index_application_from(
+        store,
+        workspace_id,
+        revision,
+        &collected.files,
+        observed_at,
+        origin,
+    )?;
     Ok((report, collected.skipped))
+}
+
+/// The files that an index of `root` would hold, with the digests that it would record.
+pub fn directory_digests(
+    root: &Path,
+    config: &AppIndexConfig,
+) -> Result<BTreeMap<String, String>, StoreError> {
+    let collected = collect_workspace_files(root, config)?;
+    Ok(collected
+        .files
+        .into_iter()
+        .map(|file| (file.path, sha256_hex(file.content.as_bytes())))
+        .collect())
+}
+
+/// The manifest of the stored index when it holds exactly `directory` of the commit `revision`,
+/// and its graph is complete and unchanged. It says nothing about the version of the indexer.
+pub fn commit_index(
+    store: &KnowledgeStore,
+    workspace_id: &str,
+    revision: &str,
+    directory: &str,
+) -> Result<Option<SourceManifest>, StoreError> {
+    store.with_consistent_read(|store| {
+        let Some(manifest) =
+            store.get_manifest(workspace_id, GraphNamespace::Application, APP_SCOPE_VERSION)?
+        else {
+            return Ok(None);
+        };
+        let holds_it = manifest.verify_digest()
+            && manifest.revision == revision
+            && manifest.metadata["source"] == "commit"
+            && manifest.metadata["directory"] == directory;
+        if !holds_it {
+            return Ok(None);
+        }
+        // A graph that cannot be read back is damaged, and indexing again repairs it.
+        let namespace = scoped_namespace(workspace_id, GraphNamespace::Application);
+        let intact = matches!(
+            store.load_snapshot(&namespace, APP_SCOPE_VERSION),
+            Ok(Some(snapshot)) if snapshot.snapshot_digest() == manifest.snapshot_sha256
+        );
+        Ok(intact.then_some(manifest))
+    })
 }
 
 // ---------------------------------------------------------------------------

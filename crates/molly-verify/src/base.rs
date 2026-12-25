@@ -65,5 +65,11 @@ impl Base {
     }
 }
 
+/// Whether `text` is the full id of a commit: 40 or 64 lowercase hex bytes.
+#[must_use]
+pub fn is_full_id(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 #[cfg(test)]
 mod tests;

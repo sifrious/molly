@@ -1,10 +1,9 @@
 //! The frozen base that comes from a commit of a real repository. A task names the commit by its
 //! full id, so its file says exactly what a run works on.
 
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
-use molly_verify::{Base, git, git_bytes, scratch_dir};
+use molly_verify::{Base, Scratch, git, git_bytes, is_full_id};
 
 use crate::workspace::{MOLLY, left_out, left_out_line, recorded_paths};
 use crate::{RunError, Task, io, is_left_out};
@@ -18,11 +17,6 @@ pub(crate) fn problem(task: &Task) -> Option<String> {
         ));
     }
     None
-}
-
-/// Whether `text` is the full id of a commit: 40 or 64 lowercase hex bytes.
-pub(crate) fn is_full_id(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The sentence that both refusals end with.
@@ -87,9 +81,10 @@ pub(crate) fn materialize(
     revision: &str,
     trusted: &Path,
 ) -> Result<(String, Vec<String>), RunError> {
-    let scratch = Scratch::new()?;
+    let scratch = Scratch::new("revision").map_err(io("scratch directory"))?;
     let repo_error = |error: String| RunError::Io(format!("repo {}: {error}", repo.display()));
-    let source = copy_commit(repo, revision, scratch.0.join("repository")).map_err(repo_error)?;
+    let source =
+        copy_commit(repo, revision, scratch.path().join("repository")).map_err(repo_error)?;
     let listing = git_bytes(&source.repository, &["ls-tree", "-r", "-z", revision])
         .map_err(io("git ls-tree"))?;
     let listing = String::from_utf8(listing).map_err(io("a path in the commit"))?;
@@ -184,46 +179,6 @@ fn changed_file(trusted: &Path, commit: &str) -> Result<Option<String>, RunError
     git(trusted, &["read-tree", commit]).map_err(io("git read-tree"))?;
     let changed = git(trusted, &["diff", "--name-only", "-z"]).map_err(io("git diff"))?;
     Ok(changed.split_terminator('\0').next().map(str::to_owned))
-}
-
-/// A directory in the temp directory that only its owner can read, because a commit can have
-/// secrets in it that the run must not have. It goes away with this value.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Result<Self, RunError> {
-        // A process that was killed in a run left its copy behind. Removing it now is safe, because
-        // the sweep keeps the directory of every process that is still alive.
-        molly_verify::remove_stale_scratch();
-        // The name carries the clock in nanoseconds, but parallel runs in one process can
-        // read the same instant, so a name that is taken gets a counter instead of failing.
-        let base = scratch_dir("revision");
-        for attempt in 0..1024u32 {
-            let path = if attempt == 0 {
-                base.clone()
-            } else {
-                let name = base
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                base.with_file_name(format!("{name}-{attempt}"))
-            };
-            match std::fs::DirBuilder::new().mode(0o700).create(&path) {
-                Ok(()) => return Ok(Scratch(path)),
-                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(err) => return Err(io("scratch directory")(err)),
-            }
-        }
-        Err(RunError::Io(
-            "scratch directory: every candidate name is taken".to_owned(),
-        ))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 #[cfg(test)]

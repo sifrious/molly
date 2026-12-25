@@ -324,16 +324,3 @@ fn a_link_in_the_commit_is_refused_with_its_path() {
     );
     assert!(!dir.0.join("refused").exists(), "nothing is made");
 }
-
-#[test]
-fn only_the_owner_can_read_the_first_copy_and_it_goes_away() {
-    let scratch = Scratch::new().expect("a directory");
-    let path = scratch.0.clone();
-    assert_eq!(
-        path.metadata().expect("there").permissions().mode() & 0o777,
-        0o700
-    );
-    write(&path, &[("repository/a", "a")]);
-    drop(scratch);
-    assert!(!path.exists());
-}

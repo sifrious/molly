@@ -13,6 +13,8 @@ mod dashboard;
 mod demo;
 mod git_checkout;
 mod knowledge_cli;
+mod knowledge_revision;
+mod knowledge_status;
 mod runs;
 mod seams_cli;
 mod settings_cli;
@@ -67,6 +69,16 @@ const USAGE: &str = "Usage:
   molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
                  [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
                                                    Write one of the three graphs into the SQLite knowledge store.
+                                                   application reads the files on disk, also uncommitted ones.
+  molly-core knowledge index application --revision <sha> [--ref <name>] [--previous <sha>] [--store <path>]
+                 [--workspace <dir>] [--workspace-id <id>]
+                                                   Index exactly the files of a commit, never the files on disk.
+                                                   Does nothing when the store already holds that commit.
+  molly-core knowledge status [--store <path>] [--workspace <dir>] [--workspace-id <id>] [--expect <sha>]
+                                                   Read-only: which revision each graph holds, as JSON. With --expect,
+                                                   application.current says whether it is exactly that commit.
+  molly-core knowledge history [--store <path>] [--workspace <dir>] [--workspace-id <id>] [--limit <n, default 10>]
+                 [--files <n, default 200>]        Read-only: what the last application indexes changed, as JSON.
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
                                                    Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
   molly-core ask --request <ask.json> [--store <path>] [--workspace <dir>] [--package-root <dir>] [--json]
@@ -189,6 +201,8 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["loop", command] => loop_records(command),
         ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
         ["state", "quarantine", folder, rest @ ..] => quarantine(folder, rest),
+        ["knowledge", "status", rest @ ..] => knowledge_status(rest),
+        ["knowledge", "history", rest @ ..] => knowledge_history(rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
@@ -886,11 +900,110 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
     Ok((String::new(), 0))
 }
 
+/// Where the knowledge commands find the store, the workspace and its id.
+struct KnowledgePlace {
+    store: std::path::PathBuf,
+    workspace: std::path::PathBuf,
+    workspace_id: String,
+}
+
+impl KnowledgePlace {
+    fn new(pairs: &[(&str, &str)]) -> Self {
+        use std::path::{Path, PathBuf};
+        let store = option(pairs, "--store").map_or_else(
+            || {
+                std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        Path::new(option(pairs, "--state").unwrap_or(".molly/runs"))
+                            .parent()
+                            .unwrap_or_else(|| Path::new(".molly"))
+                            .join("knowledge.sqlite")
+                    })
+            },
+            PathBuf::from,
+        );
+        let workspace = option(pairs, "--workspace")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        let workspace_id = dashboard::graph_api::workspace_id_of(
+            &workspace,
+            option(pairs, "--workspace-id").unwrap_or(""),
+        );
+        Self {
+            store,
+            workspace,
+            workspace_id,
+        }
+    }
+
+    /// The JSON answer of a command that reads the store: exit 0, or 1 when it cannot be read.
+    fn answer(&self, result: Result<serde_json::Value, String>) -> (String, u8) {
+        let (mut value, code) = match result {
+            Ok(value) => (value, 0),
+            Err(error) => (serde_json::json!({"ok": false, "error": error}), 1),
+        };
+        value["store"] = self.store.display().to_string().into();
+        (value.to_string(), code)
+    }
+}
+
+fn option<'a>(pairs: &[(&str, &'a str)], name: &str) -> Option<&'a str> {
+    pairs
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, value)| *value)
+}
+
+/// `molly-core knowledge status`: what the store holds for one workspace.
+fn knowledge_status(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(
+        args,
+        &["--store", "--workspace", "--workspace-id", "--expect"],
+    )?;
+    let place = KnowledgePlace::new(&pairs);
+    Ok(place.answer(knowledge_status::status(
+        &place.store,
+        &place.workspace_id,
+        option(&pairs, "--expect"),
+    )))
+}
+
+/// `molly-core knowledge history`: what the last application indexes changed.
+fn knowledge_history(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(
+        args,
+        &[
+            "--store",
+            "--workspace",
+            "--workspace-id",
+            "--limit",
+            "--files",
+        ],
+    )?;
+    let number = |name: &str, default: usize| {
+        option(&pairs, name).map_or(Ok(default), |text| {
+            text.parse::<u32>()
+                .map(|n| n as usize)
+                .map_err(|_| Failure::Usage(format!("{name} must be a whole number.")))
+        })
+    };
+    let (limit, files) = (number("--limit", 10)?, number("--files", 200)?);
+    let place = KnowledgePlace::new(&pairs);
+    Ok(place.answer(knowledge_status::history(
+        &place.store,
+        &place.workspace_id,
+        limit,
+        files,
+    )))
+}
+
 /// `molly-core knowledge index <application|framework-docs|work>`: writes one of the three
 /// graphs into the SQLite knowledge store with the same functions the dashboard's
 /// `/api/graph/index*` controls call, so the Laravel and Bloom UIs can offer the same buttons.
 fn knowledge_index(kind: &str, args: &[&str]) -> Result<(String, u8), Failure> {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     let pairs = flags(
         args,
         &[
@@ -901,37 +1014,49 @@ fn knowledge_index(kind: &str, args: &[&str]) -> Result<(String, u8), Failure> {
             "--docs",
             "--state",
             "--evidence",
+            "--revision",
+            "--ref",
+            "--previous",
         ],
     )?;
-    let optional = |name: &str| {
-        pairs
-            .iter()
-            .find(|(known, _)| *known == name)
-            .map(|(_, value)| *value)
-    };
+    let optional = |name: &str| option(&pairs, name);
+    let revision = optional("--revision");
+    if kind != "application" && revision.is_some() {
+        return Err(Failure::Usage(
+            "--revision is only for knowledge index application.".to_owned(),
+        ));
+    }
+    if revision.is_none()
+        && let Some(name) = ["--ref", "--previous"]
+            .into_iter()
+            .find(|name| optional(name).is_some())
+    {
+        return Err(Failure::Usage(format!("{name} needs --revision.")));
+    }
     let sources = dashboard::Sources {
         state: optional("--state").unwrap_or(".molly/runs").into(),
         evidence: optional("--evidence").unwrap_or(".molly/evidence").into(),
     };
-    let store: PathBuf = match optional("--store") {
-        Some(path) => path.into(),
-        None => std::env::var_os("MOLLY_KNOWLEDGE_STORE")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                sources
-                    .state
-                    .parent()
-                    .unwrap_or_else(|| Path::new(".molly"))
-                    .join("knowledge.sqlite")
-            }),
-    };
-    let workspace: PathBuf = optional("--workspace")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let KnowledgePlace {
+        store,
+        workspace,
+        workspace_id: named,
+    } = KnowledgePlace::new(&pairs);
     let workspace_id = optional("--workspace-id").unwrap_or("");
     let result = match kind {
-        "application" => dashboard::graph_api::index_workspace(&store, &workspace, workspace_id),
+        "application" => match revision {
+            Some(revision) => {
+                knowledge_revision::index_commit(&knowledge_revision::CommitRequest {
+                    store: &store,
+                    workspace: &workspace,
+                    workspace_id: &named,
+                    revision,
+                    reference: optional("--ref"),
+                    previous: optional("--previous"),
+                })
+            }
+            None => dashboard::graph_api::index_workspace(&store, &workspace, workspace_id),
+        },
         "framework-docs" => {
             let docs: PathBuf = optional("--docs")
                 .map(PathBuf::from)
