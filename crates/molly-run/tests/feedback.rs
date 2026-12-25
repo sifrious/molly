@@ -194,6 +194,7 @@ fn a_command_that_the_verifier_blocks_is_not_passed_over() {
             diff: NEW_FILE,
             task: &task,
             scratch: &scratch,
+            tools: &molly_verify::NO_TOOLS,
         };
         let verdict = verify(&request);
         assert_eq!(verdict.outcome, Outcome::Fail, "{:?}", verdict.blockers);

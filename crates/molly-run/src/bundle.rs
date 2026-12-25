@@ -29,8 +29,36 @@ pub fn bundle(
     at_ms: u64,
     redactor: &Redactor,
 ) -> Vec<(String, Vec<u8>)> {
+    bundle_with(
+        plan,
+        entries,
+        conclusion,
+        wall_ms,
+        at_ms,
+        redactor,
+        Vec::new(),
+    )
+}
+
+/// [`bundle`] with the files the route and Tarpit steps wrote (`route-<n>.json`,
+/// `tarpit-baseline.json`, `tarpit-delta-<n>.json`), each as written, before `bundle.sha256`.
+#[must_use]
+pub fn bundle_with(
+    plan: &Plan,
+    entries: &[Value],
+    conclusion: &Conclusion,
+    wall_ms: u64,
+    at_ms: u64,
+    redactor: &Redactor,
+    stage_files: Vec<(String, Vec<u8>)>,
+) -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<(String, Vec<u8>)> = contents(plan, entries, conclusion, wall_ms, at_ms)
         .into_iter()
+        .chain(
+            stage_files
+                .into_iter()
+                .map(|(path, bytes)| (path, Content::Given(bytes))),
+        )
         .map(|(path, content)| (path, content.bytes(redactor)))
         .collect();
     if let Some(receipt) = workflow::receipt(plan, entries, conclusion, &files) {
@@ -113,6 +141,14 @@ fn contents(
             .into_iter()
             .map(|(path, record)| (path, Document(record))),
     );
+    // A workflow.v1 run records every attempt as attempt.v1, with what each tier spent. Older
+    // workflows keep the bundle they always had.
+    if plan.inputs.workflow.schema_version.is_some() {
+        files.push(file(
+            "attempts.json",
+            Document(attempt_records(plan, entries, conclusion)),
+        ));
+    }
     files.extend([
         file("verdict.json", Document(verdict(plan, conclusion))),
         file("accounting.json", Document(accounting)),
@@ -120,6 +156,20 @@ fn contents(
         file("run-state.json", Document(state)),
     ]);
     files
+}
+
+/// `attempts.json`: every attempt as an `attempt.v1` record (R7's `try_with_usage`, else the
+/// legacy record with the reason in `note`), the totals per tier, and every usage the journal
+/// holds that failed its check.
+fn attempt_records(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Value {
+    let (usages, problems) = crate::accounting::usages_and_problems(entries);
+    let records = crate::accounting::attempts_with_usage(plan, entries, conclusion, &usages);
+    let totals = crate::accounting::totals_by_tier(&records);
+    json!({
+        "attempts": records,
+        "totals_by_tier": totals,
+        "usage_problems": problems,
+    })
 }
 
 /// What a reader of `source_revision` has to know when the packages are not from that commit.
@@ -153,6 +203,8 @@ fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
             }
         }
     }
+    // The run the verdict belongs to: `molly-gate approve` requires it to match --run-id.
+    object.insert("run_id".to_string(), json!(plan.run_id));
     with_revision(plan, value)
 }
 

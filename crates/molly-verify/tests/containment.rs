@@ -118,6 +118,7 @@ impl Project {
             diff: diff.as_bytes(),
             task: &self.task,
             scratch: &self.scratch(),
+            tools: &molly_verify::NO_TOOLS,
         })
     }
 
@@ -131,6 +132,7 @@ impl Project {
                 diff: b"",
                 task: &self.task,
                 scratch: &self.scratch(),
+                tools: &molly_verify::NO_TOOLS,
             })
             .to_string()
     }

@@ -1,0 +1,31 @@
+[package]
+name = "molly-gate"
+description = "Molly's human gates: lock a test with its RED baseline, approve a file digest, and the decisions log only a person's command writes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "molly-gate"
+path = "src/main.rs"
+
+[features]
+# Test support for other crates' tests (`molly_gate::testing`). Only dev-dependencies turn it on.
+testing = []
+
+[dependencies]
+molly-phpjson = { path = "../molly-phpjson" }
+molly-verify.workspace = true
+molly-redaction.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true

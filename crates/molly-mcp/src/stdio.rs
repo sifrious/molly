@@ -9,6 +9,7 @@ use std::io::{BufRead, Write};
 use serde_json::{Value, json};
 
 use crate::engineering::{ServerConfig, TOOLS, call_tool, tool_list};
+use crate::readonly;
 
 /// Largest request line accepted, in bytes.
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -83,7 +84,16 @@ pub fn handle_message(config: &ServerConfig, message: Value) -> Option<Value> {
             ))
         }
         "ping" => Some(result(id, json!({}))),
-        "tools/list" => Some(result(id, json!({ "tools": tool_list() }))),
+        "tools/list" => {
+            let mut tools = tool_list();
+            if config.read_tools.is_some()
+                && let (Some(list), Value::Array(more)) =
+                    (tools.as_array_mut(), readonly::tool_list())
+            {
+                list.extend(more);
+            }
+            Some(result(id, json!({ "tools": tools })))
+        }
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return Some(error(
@@ -92,6 +102,20 @@ pub fn handle_message(config: &ServerConfig, message: Value) -> Option<Value> {
                     "Invalid params: tools/call needs a tool name.",
                 ));
             };
+            if let Some(read_tools) = &config.read_tools
+                && readonly::READ_TOOLS.contains(&name)
+            {
+                let arguments = match params.get("arguments") {
+                    None | Some(Value::Null) => json!({}),
+                    Some(value) => value.clone(),
+                };
+                return Some(
+                    match readonly::call_read_tool(config, read_tools, name, arguments) {
+                        Ok(value) => result(id, tool_result(value, false)),
+                        Err(failure) => result(id, tool_result(failure.to_json(), true)),
+                    },
+                );
+            }
             if !TOOLS.contains(&name) {
                 let failure = call_tool(config, name, json!({}))
                     .err()

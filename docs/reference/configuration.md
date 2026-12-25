@@ -21,6 +21,7 @@ Restart queue workers after configuration changes.
 | --- | --- | --- |
 | `molly.agent` | `null` (`ollama`) | `ollama` or `amp`. Environment: `MOLLY_AGENT`. |
 | `molly.model` | `null` | The exact local Ollama model name. Environment: `MOLLY_LOCAL_MODEL`. |
+| `molly.providers` | `null` (no limit) | The providers Molly may contact, as a comma-separated list. Environment: `MOLLY_PROVIDERS`. See [Allowed providers](#allowed-providers). |
 | `molly.timeout` | `null` (`180`) | Seconds allowed for each model request. A request that runs longer fails with `PROVIDER_TIMEOUT`. |
 | `molly.memory.headroom_gb` | `11` | Gigabytes (10^9 bytes) that must stay free beyond an Ollama model's size, both when the fit decision checks total memory and before Molly lets Ollama load the model. See [Memory](#memory). |
 | `molly.test_timeout` | `null` (`120`) | Seconds allowed for the required Pest test. |
@@ -70,6 +71,36 @@ False-green detection is off until you enable it:
 | `molly.false_green.timeout_seconds` | `30` | Budget for each probe run. |
 
 [Verification](../verification.md) explains what each verifier checks.
+
+## Allowed providers
+
+`MOLLY_PROVIDERS` lists the providers Molly may contact, separated by commas:
+
+```dotenv
+MOLLY_PROVIDERS=claude,ollama
+```
+
+| Value | Allows |
+| --- | --- |
+| `claude-code` | Claude Code, through `molly-core` |
+| `anthropic-api` | The Anthropic API, through `molly-core` or the question form of a run |
+| `ollama` | The local Ollama API and its command-line tool |
+| `amp` | The Amp command-line tool |
+| `typesafe` | [Jev](#jev) requests to TypeSafe |
+| `claude` | `claude-code` and `anthropic-api` |
+| `all` | Every provider |
+
+When the variable is not set or is empty, Molly limits nothing. Values are case-sensitive, and spaces around them are ignored.
+
+Molly checks the list before it sends a request or starts a process for a provider. It refuses a provider that is not on the list with `PROVIDER_NOT_ALLOWED` and never switches to another one. For Ollama that covers model prompts, downloads, version and model lists, and `ollama --version`. `molly:preflight` reports those facts as `unknown` with the reason.
+
+The PHP loop writes only with `ollama` or `amp`. With `MOLLY_PROVIDERS=claude`, `molly:start` and `molly:run` refuse before they change a file. Use `molly-core run` with a Claude workflow instead.
+
+An unknown value or an empty item, as in `claude,,ollama`, fails with `PROVIDERS_INVALID`, and Molly contacts no provider until you correct it. `molly:doctor` reports either problem as a failed check.
+
+The question form of a run page and of `molly-core serve` follows the list too. A loopback endpoint counts as `ollama`, whatever serves it. A hosted endpoint is known by its key: `ANTHROPIC_API_KEY` counts as `anthropic-api` and `TYPESAFE_API_KEY` as `typesafe`. Any other hosted endpoint works only without a list. The Ask panel of the Bloom plugin reads the list with `molly:providers --json`. See [The Ask panel in Bloom](../providers.md#the-ask-panel-in-bloom).
+
+The list does not grant permission to spend. A run that uses a metered API also needs [`usage.allow_metered`](../settings.md#what-is-in-it). The question form does not check that setting, as before. After a change, run `php artisan config:clear` and restart the queue worker. See [Providers](../providers.md) for the workflows of each provider.
 
 ## Ollama
 
@@ -149,6 +180,7 @@ One class decides whether a request may classify, and every transport reports th
 | Gate | Laravel AI | Result |
 | --- | --- | --- |
 | Off (default) | Any | No request. Status `disabled`, reason `jev_disabled`. |
+| On, without `typesafe` in `MOLLY_PROVIDERS` | Any | No request. Status `disabled`, reason `provider_not_allowed`, or `providers_invalid` when Molly cannot read the list. |
 | On | No classification API | No request. Status `unavailable`, reason `capability_missing`. Advice falls back, `molly:review-commit` exits `1`, plan suggestions are refused. Never reported as success. |
 | On | Present, key missing or policy invalid | No request. Status `needs_review`, reason `invalid_config`. |
 | On | Present and configured | A request to TypeSafe. Status `evaluated` with the choice, confidence, and probabilities recorded. |
@@ -157,7 +189,7 @@ One class decides whether a request may classify, and every transport reports th
 | On | Confidence below the threshold | Status `needs_review`, reason `low_confidence`, confidence recorded. Exactly at the threshold passes. |
 | Any | A deterministic check failed | That failure stands regardless of Jev. |
 
-`molly:doctor` reports the gate as `jev_disabled`, `jev_capability_missing`, `jev_unconfigured`, or `jev_ready`. Jev never changes the provider, model, or execution target on its own, and a Jev answer is advice: it cannot start, retry, or complete a task.
+`molly:doctor` reports the gate as `jev_disabled`, `jev_capability_missing`, `jev_unconfigured`, `provider_not_allowed`, `providers_invalid`, or `jev_ready`. Jev never changes the provider, model, or execution target on its own, and a Jev answer is advice: it cannot start, retry, or complete a task.
 
 ## Knowledge and previews
 
@@ -233,6 +265,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | --- | --- |
 | `MOLLY_AGENT` | `ollama` or `amp` |
 | `MOLLY_LOCAL_MODEL` | Installed Ollama model name |
+| `MOLLY_PROVIDERS` | The providers Molly may contact. Not set means no limit. See [Allowed providers](#allowed-providers) |
 | `OLLAMA_URL` | Local Ollama endpoint |
 | `OLLAMA_MODELS` | The models directory `molly:preflight` and `molly:install-model` measure when `--destination` is not given |
 | `MOLLY_SANDBOX_ALLOW_UNSAFE` | Run without the Linux sandbox |

@@ -161,6 +161,7 @@ impl Run {
     fn command_with(&self, evidence: &Path) -> Command {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
         let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
+        command.env("MOLLY_HOME", self.root.join("molly-home"));
         command
             .args(["run", "--task"])
             .arg(fixtures.join("task.json"))
@@ -510,6 +511,7 @@ fn a_changed_task_cannot_resume_a_killed_run() {
     // Point the same run id at a different task.
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", run.root.join("molly-home"))
         .args(["run", "--task"])
         .arg(fixtures.join("words-task.json"))
         .arg("--workflow")
@@ -694,6 +696,7 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
 
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", cwd.join("molly-home"))
         .current_dir(&cwd)
         .args(["run", "--task"])
         .arg(fixtures.join("task.json"))

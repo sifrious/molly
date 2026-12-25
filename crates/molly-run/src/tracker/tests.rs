@@ -188,6 +188,7 @@ fn asked() -> Value {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "p".to_owned(),
+        tier: None,
     };
     entry::seal(entry::intent(&command), 0, 1, 1000, "")
 }

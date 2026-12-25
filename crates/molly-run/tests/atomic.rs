@@ -113,6 +113,7 @@ fn locked(plan: &Plan) -> Vec<Value> {
 
 fn model_request(attempt: usize) -> Value {
     let command = Command::ModelRequest {
+        tier: None,
         attempt,
         stage: "implement".to_owned(),
         prompt_sha256: format!("{attempt:064}"),
@@ -347,6 +348,7 @@ fn lost_model_requests_count_against_the_budget() {
     );
     let ask = Action::Ask {
         command: Command::ModelRequest {
+            tier: None,
             attempt: 1,
             stage: "implement".to_owned(),
             prompt_sha256: "f".repeat(64),

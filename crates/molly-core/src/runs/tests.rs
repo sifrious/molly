@@ -174,6 +174,7 @@ fn an_unfinished_run_has_stages_and_a_timeline_but_no_result() {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "p".to_owned(),
+        tier: None,
     };
     let reply =
         json!({"response": "code", "prompt_tokens": 100, "completion_tokens": 10, "request_ms": 4});

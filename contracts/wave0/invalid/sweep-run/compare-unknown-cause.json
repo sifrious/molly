@@ -1,0 +1,281 @@
+{
+  "schema_version": "sweep-run.v1",
+  "operation": "01KD3T0A1B2C3D4E5F6G7H8J9K",
+  "repository": "patient-portal",
+  "started_at": "2026-12-21T19:30:00Z",
+  "finished_at": "2026-12-21T19:41:12Z",
+  "snapshots": {
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "seeders": "c9905b82cab11d14a56a3fb905a5140719625570996d42f59fd80e10a3547c7b",
+    "screens": "e0709cca0eb42b2da551bf448b8ce554546eb1b8a192ff56e94607cb42bdd007",
+    "error_handling": null,
+    "production_users": null
+  },
+  "matrix": {
+    "mode": "full_matrix",
+    "mode_source": "config",
+    "devices": [
+      {
+        "platform": "web",
+        "key": "web"
+      },
+      {
+        "platform": "ios",
+        "key": "iphone-18-pro-max"
+      }
+    ]
+  },
+  "budget": {
+    "screens": 40,
+    "errors": 0,
+    "production": 0,
+    "max_age_hours": 24
+  },
+  "cells": [
+    {
+      "key": "weight.log|journey-phase3|web",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase3",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase3@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "changed",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-web-p3.png"
+      ],
+      "diff_ratio": 0.041,
+      "failure_path": null,
+      "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+      "gaps": [],
+      "compare": {
+        "schema": "merry-compare-1",
+        "threshold": 0.01,
+        "sizes_differ": false,
+        "space": {
+          "scale": 0.5,
+          "width": 600,
+          "height": 1734
+        },
+        "regions": [
+          {
+            "x": 24,
+            "y": 312,
+            "width": 552,
+            "height": 96,
+            "changed": 18211,
+            "ratio": 0.343712
+          }
+        ],
+        "code": {
+          "from_commit": "4690ba6bfdbf7393957eb0184a3a53dff43bd3f2",
+          "to_commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+          "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+          "known": true,
+          "why": null,
+          "paths": [],
+          "global_only": false,
+          "reaches_page": true
+        },
+        "findings": [
+          {
+            "code": "visual_change_without_code_change",
+            "message": "/my-progress/weight as journey-phase3 on web changed 4.1% and no code change since 4690ba6bfdbf reaches it.",
+            "subject": "weight.log|journey-phase3|web"
+          }
+        ],
+        "cause": "device_changed"
+      }
+    },
+    {
+      "key": "weight.log|journey-phase2|web",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "changed",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-web.png"
+      ],
+      "diff_ratio": 0.02,
+      "failure_path": null,
+      "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+      "gaps": [
+        {
+          "code": "code_changes_unknown",
+          "message": "git could not diff 4690ba6bfdbf to the tip (tip_unavailable).",
+          "subject": "weight.log|journey-phase2|web"
+        }
+      ],
+      "compare": {
+        "schema": "merry-compare-1",
+        "threshold": 0.01,
+        "sizes_differ": false,
+        "space": {
+          "scale": 0.5,
+          "width": 600,
+          "height": 1734
+        },
+        "regions": [
+          {
+            "x": 24,
+            "y": 312,
+            "width": 552,
+            "height": 96,
+            "changed": 18211,
+            "ratio": 0.343712
+          }
+        ],
+        "code": {
+          "from_commit": null,
+          "to_commit": null,
+          "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+          "known": false,
+          "why": "git could not diff 4690ba6bfdbf to the tip (tip_unavailable).",
+          "paths": [],
+          "global_only": false,
+          "reaches_page": true
+        },
+        "findings": []
+      }
+    },
+    {
+      "key": "weight.log|journey-phase2|iphone-18-pro-max",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "ios",
+        "key": "iphone-18-pro-max"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "unchanged",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-ios.png"
+      ],
+      "diff_ratio": 0.0,
+      "failure_path": null,
+      "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+      "gaps": [],
+      "compare": {
+        "schema": "merry-compare-1",
+        "threshold": 0.01,
+        "sizes_differ": false,
+        "space": {
+          "scale": 0.5,
+          "width": 600,
+          "height": 1734
+        },
+        "regions": [],
+        "code": {
+          "from_commit": "4690ba6bfdbf7393957eb0184a3a53dff43bd3f2",
+          "to_commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+          "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+          "known": true,
+          "why": null,
+          "paths": [
+            "resources/views/livewire/native/weight-log.blade.php"
+          ],
+          "global_only": false,
+          "reaches_page": true
+        },
+        "findings": [
+          {
+            "code": "code_change_without_visual_change",
+            "message": "1 changed file(s) reach /my-progress/weight as journey-phase2 on iphone-18-pro-max and its shot did not change.",
+            "subject": "weight.log|journey-phase2|iphone-18-pro-max"
+          }
+        ]
+      }
+    },
+    {
+      "key": "login|guest|web",
+      "class": "screen",
+      "screen": "login",
+      "behavior": "page.my-progress-weight",
+      "route": "login",
+      "path": "/my-progress/weight",
+      "persona": null,
+      "email": null,
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "unchanged",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/login-web.png"
+      ],
+      "diff_ratio": 0.0,
+      "failure_path": null,
+      "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+      "gaps": [
+        {
+          "code": "page_unreachable_by_graph",
+          "message": "The code graph holds no route or screen for /login, so a missing code change on it proves nothing.",
+          "subject": "login|guest|web"
+        }
+      ],
+      "compare": {
+        "schema": "merry-compare-1",
+        "threshold": 0.01,
+        "sizes_differ": false,
+        "space": {
+          "scale": 0.5,
+          "width": 600,
+          "height": 1734
+        },
+        "regions": [],
+        "code": {
+          "from_commit": "4690ba6bfdbf7393957eb0184a3a53dff43bd3f2",
+          "to_commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+          "baseline_commit": "7dea950963c69efdc8756733e641e7af9ee0856c",
+          "known": true,
+          "why": null,
+          "paths": [
+            "config/app.php"
+          ],
+          "global_only": true,
+          "reaches_page": false
+        },
+        "findings": []
+      }
+    }
+  ],
+  "gaps": []
+}

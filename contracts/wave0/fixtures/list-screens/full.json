@@ -1,0 +1,228 @@
+{
+    "schema_version": "list-screens.v1",
+    "list": "screens",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:screens",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "partial",
+    "source_files": [
+        {
+            "path": "routes/web.php",
+            "sha256": "193e04aa1705f6f3e484d7efca8f45fe4d19d0ece3b6e6880d3ea070938a1fad"
+        },
+        {
+            "path": "routes/auth.php",
+            "sha256": "e31441e64f6c0825103e9d48ee7e82cefb4975350e8946e3b2b757b944ef3a17"
+        },
+        {
+            "path": "app/Livewire/WeightLog.php",
+            "sha256": "096000fa5a8ca0f45a2d0434d62a40879664b7e534a8b53b1064452d36516b3b"
+        },
+        {
+            "path": "app/Native/Screens.php",
+            "sha256": "3b058b0d5542314fbe6256c533a52561eee16a8e18e2cbbd72feb50d2d2e9180"
+        }
+    ],
+    "content_sha256": "20d392fe61070883c55ebf4b99ca8ada4c44f9801a7d546b85588052b25ae0a7",
+    "previous": {
+        "commit": "355f28f2c0c387add6231fd1a568b9377fd2fb37",
+        "content_sha256": "dc238beb8fff00dd7bc12880e58c6492bb416331721f87d0a2406bc2f101eabe"
+    },
+    "items": [
+        {
+            "key": "login",
+            "route": "login",
+            "method": "GET",
+            "uri": "login",
+            "path": "/login",
+            "middleware": [
+                "web",
+                "guest"
+            ],
+            "handler": {
+                "kind": "view",
+                "class": null
+            },
+            "views": [
+                "auth.login"
+            ],
+            "components": [],
+            "requires": {
+                "guest": true,
+                "reason": "guest"
+            },
+            "mobile": {
+                "variant": "web_view",
+                "native_class": null,
+                "web_view": "login",
+                "registry_key": null
+            },
+            "devices": [
+                {
+                    "platform": "web",
+                    "key": "web"
+                },
+                {
+                    "platform": "ios",
+                    "key": "iphone-18-pro-max"
+                }
+            ],
+            "personas": {
+                "persona_repository": "portal",
+                "default": "guest",
+                "capable": [
+                    "guest"
+                ]
+            },
+            "behaviors": [
+                "page.login"
+            ],
+            "data_changing": false,
+            "unknowns": 0,
+            "citations": [
+                {
+                    "path": "routes/auth.php",
+                    "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                    "lineStart": 12,
+                    "lineEnd": 12,
+                    "contentSha256": "55e08f973078a587cb7a5b56538d2fdbbb6fd7a8875a702a9b7b63a53b1ebeda"
+                }
+            ],
+            "item_sha256": "28295e64d9270fd77736b635b179fb40a54ce879e3197dacc41c082dbfe15b0c"
+        },
+        {
+            "key": "weight.log",
+            "route": "weight.log",
+            "method": "GET",
+            "uri": "my-progress/weight",
+            "path": "/my-progress/weight",
+            "middleware": [
+                "web",
+                "auth",
+                "verified"
+            ],
+            "handler": {
+                "kind": "livewire_component",
+                "class": "App\\Livewire\\WeightLog"
+            },
+            "views": [
+                "livewire.weight-log"
+            ],
+            "components": [
+                "x-input",
+                "x-button"
+            ],
+            "requires": {
+                "guest": false,
+                "reason": "a signed-in patient with an active plan"
+            },
+            "mobile": {
+                "variant": "native_screen",
+                "native_class": "App\\Livewire\\Native\\WeightLog",
+                "web_view": null,
+                "registry_key": "weight-log"
+            },
+            "devices": [
+                {
+                    "platform": "web",
+                    "key": "web"
+                },
+                {
+                    "platform": "ios",
+                    "key": "iphone-18-pro-max"
+                }
+            ],
+            "personas": {
+                "persona_repository": "portal",
+                "default": "journey-phase2",
+                "capable": [
+                    "journey-phase2",
+                    "journey-phase3"
+                ]
+            },
+            "behaviors": [
+                "page.my-progress-weight"
+            ],
+            "data_changing": false,
+            "unknowns": 0,
+            "citations": [
+                {
+                    "path": "routes/web.php",
+                    "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                    "lineStart": 88,
+                    "lineEnd": 88,
+                    "contentSha256": "981439f0fa0528ff7c8fa979b249cbb21f5f40c67b30841875afde4cda0c4eb5"
+                }
+            ],
+            "item_sha256": "e87ab89580b13331380029e00a8c2f31aa5cb7e2f225f9478bcadcf3f6563854"
+        },
+        {
+            "key": "weight.store",
+            "route": "weight.store",
+            "method": "POST",
+            "uri": "my-progress/weight",
+            "path": null,
+            "middleware": [
+                "web",
+                "auth",
+                "verified"
+            ],
+            "handler": {
+                "kind": "controller",
+                "class": "App\\Http\\Controllers\\WeightController"
+            },
+            "views": [],
+            "components": [],
+            "requires": {
+                "guest": false,
+                "reason": "a signed-in patient with an active plan"
+            },
+            "mobile": {
+                "variant": "unknown",
+                "native_class": null,
+                "web_view": null,
+                "registry_key": null
+            },
+            "devices": [
+                {
+                    "platform": "web",
+                    "key": "web"
+                }
+            ],
+            "personas": {
+                "persona_repository": "portal",
+                "default": "journey-phase2",
+                "capable": [
+                    "journey-phase2",
+                    "journey-phase3"
+                ]
+            },
+            "behaviors": [],
+            "data_changing": true,
+            "unknowns": 0,
+            "citations": [
+                {
+                    "path": "routes/web.php",
+                    "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                    "lineStart": 89,
+                    "lineEnd": 89,
+                    "contentSha256": "b03077bead2df5d4db9de97b5f1a808b3c4263cc0ca6832e468453d90d71aeec"
+                }
+            ],
+            "item_sha256": "59a5ebc2d56a67ef71c09bcc1d2a8794d12384346f0359121d12e1211bff687e"
+        }
+    ],
+    "gaps": [
+        {
+            "code": "no_capable_persona",
+            "message": "No seeded persona meets a patient with a cancelled plan.",
+            "subject": "plan.reactivate"
+        }
+    ],
+    "warnings": []
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": "list-error-handling.v1",
+  "list": "error-handling",
+  "repository": "patient-portal",
+  "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+  "generated_at": "2026-12-21T18:00:00Z",
+  "generator": {
+    "tool": "merry:lists:error-handling",
+    "tool_version": "1.0.0",
+    "analyzer_version": "0.5.0"
+  },
+  "status": "completed",
+  "source_files": [],
+  "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "previous": null,
+  "items": [
+    {
+      "screen": "login",
+      "failure_paths": [],
+      "none_reason": null,
+      "item_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "gaps": [],
+  "warnings": [],
+  "screens_content_sha256": "e0709cca0eb42b2da551bf448b8ce554546eb1b8a192ff56e94607cb42bdd007"
+}

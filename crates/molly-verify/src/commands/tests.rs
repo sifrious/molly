@@ -84,6 +84,9 @@ fn check<'a>(verdict: &'a Verdict, name: &str) -> Option<&'a Value> {
 
 #[test]
 fn a_candidate_that_passes_every_protected_php_test_is_a_pass() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let verdict = verdict(&repository("commands-pass", &[PEST]), RIGHT);
 
     assert_eq!(
@@ -118,6 +121,9 @@ fn a_candidate_that_passes_every_protected_php_test_is_a_pass() {
 
 #[test]
 fn a_class_that_two_programs_run_is_named_once() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let commands = [PEST, "vendor/bin/phpunit tests"];
     let verdict = verdict(&repository("commands-both", &commands), RIGHT);
 
@@ -135,6 +141,9 @@ fn a_class_that_two_programs_run_is_named_once() {
 /// Pest has another name for this class than PHPUnit, in its list and in its report.
 #[test]
 fn each_program_is_judged_by_its_own_list() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let commands = [PEST, "vendor/bin/phpunit tests"];
     let mut repository = repository("commands-lists", &commands);
     repository.base = repository.commit(&[("tests/HTTP/ATest.php", "Tests\\HTTP\\ATest one\n")]);
@@ -150,6 +159,9 @@ fn each_program_is_judged_by_its_own_list() {
 
 #[test]
 fn the_report_of_a_run_decides_and_not_its_exit_code() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("commands-report", &[PEST]);
     for (code, says) in [
         (
@@ -182,6 +194,9 @@ fn the_report_of_a_run_decides_and_not_its_exit_code() {
 /// A report that another command left must not speak for a run that ended early.
 #[test]
 fn each_command_has_a_report_of_its_own() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let commands = [PEST, "vendor/bin/phpunit tests"];
     let repository = repository("commands-two", &commands);
     let code = "outcome() { :; }\n[ -e ran ] && exit 0\ntouch ran\n";
@@ -196,6 +211,9 @@ fn each_command_has_a_report_of_its_own() {
 
 #[test]
 fn a_command_has_to_run_every_protected_class() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("commands-class", &["vendor/bin/pest tests/ATest.php"]);
     assert_eq!(
         blocker(&repository, RIGHT),
@@ -208,6 +226,9 @@ fn a_command_has_to_run_every_protected_class() {
 
 #[test]
 fn pint_is_a_gate_next_to_the_tests() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let pint = "vendor/bin/pint --test src";
     let both = [pint, PEST];
     let passed = verdict(&repository("commands-gate", &both), RIGHT);
@@ -285,6 +306,9 @@ fn a_protected_file_that_git_cannot_show_stops_the_verification() {
 
 #[test]
 fn a_run_without_a_protected_php_test_needs_a_review() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-unprotected", &[PEST]);
     repository.task.protected = list(&["src/guard.rs"]);
     assert_eq!(
@@ -298,6 +322,9 @@ fn a_run_without_a_protected_php_test_needs_a_review() {
 
 #[test]
 fn a_program_that_nobody_can_read_needs_a_review() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let commands = [PEST, "vendor/bin/other"];
     let (outcome, says) = blocker(&repository("commands-other", &commands), RIGHT);
     assert_eq!(outcome, Outcome::ReviewRequired);
@@ -309,6 +336,9 @@ fn a_program_that_nobody_can_read_needs_a_review() {
 
 #[test]
 fn every_command_runs_also_after_one_that_failed() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let commands = ["vendor/bin/other", "bin/missing", PEST];
     let repository = repository("commands-all", &commands);
     let verdict = verdict(&repository, "outcome() { echo failure; }\n");
@@ -333,6 +363,9 @@ mod rust;
 /// denies the change on macOS. Elsewhere the digest check catches it.
 #[test]
 fn a_protected_file_cannot_change_while_a_command_runs() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("commands-protected", &[PEST]);
     for code in [
         "outcome() { :; }\nprintf x >> src/guard.rs\n",
@@ -365,6 +398,9 @@ fn a_protected_file_cannot_change_while_a_command_runs() {
 /// Seatbelt, the digest checks name each changed file and the command that changed it.
 #[test]
 fn protected_writes_from_gates_and_tests_do_not_pass() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let gate = "vendor/bin/gate --test src/code.sh";
     let mut repository = repository("commands-protected-two", &[gate, PEST]);
     repository.program("vendor/bin/gate", "#!/bin/sh\n. ./src/code.sh\n");
@@ -394,6 +430,9 @@ fn protected_writes_from_gates_and_tests_do_not_pass() {
 /// directory, and a file that is not protected change nothing.
 #[test]
 fn a_new_file_and_a_file_that_is_not_protected_change_nothing() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("commands-protected-other", &[PEST]);
     let code = "outcome() { :; }\necho x > tests/new.txt\necho x >> src/code.sh\n";
 

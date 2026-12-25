@@ -78,7 +78,7 @@ fn a_run_says_once_that_it_leaves_out_the_dotenv_file_of_the_commit() {
     let output = run.command().output().expect("molly-core runs");
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
+        support::after_notice(&String::from_utf8_lossy(&output.stderr)),
         "repo.warn: left out .env. A run works without the .env files of its repository, so that no value in them reaches the model or the evidence, and without the links in its vendor/. A check that needs one of them fails.\n"
     );
     let base = run.state().join("work/trusted-e1");

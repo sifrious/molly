@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use DateTimeImmutable;
 use Sifrious\Molly\Hardware\HardwareProbe;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\MollySettings;
 use Sifrious\Molly\Settings\SettingsStore;
 use Sifrious\Molly\Usage\ClaudeCodeUsageCollector;
@@ -68,6 +69,12 @@ final class GetProviderUsage
             $observedAt = ProviderUsage::iso($now);
         }
 
+        // Apply the list to a saved snapshot too, because it can change after the snapshot was taken.
+        $records = array_map(function (array $record): array {
+            $refusal = AllowedProviders::refusal((string) ($record['provider'] ?? ''));
+
+            return $refusal === null ? $record : [...$record, 'availability' => ProviderUsage::DISABLED_BY_POLICY, 'notes' => [$refusal]];
+        }, $records);
         $advice = $this->advisor->advise($records, $allowMetered);
         $payload = $this->scrubber()->walk([
             'schema' => ProviderUsage::SCHEMA,

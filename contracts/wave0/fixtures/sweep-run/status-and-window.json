@@ -1,0 +1,159 @@
+{
+  "schema_version": "sweep-run.v1",
+  "operation": "01KD3T0A1B2C3D4E5F6G7H8J9K",
+  "repository": "patient-portal",
+  "started_at": "2026-12-21T19:30:00Z",
+  "finished_at": "2026-12-21T19:41:12Z",
+  "snapshots": {
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "seeders": "c9905b82cab11d14a56a3fb905a5140719625570996d42f59fd80e10a3547c7b",
+    "screens": null,
+    "error_handling": null,
+    "production_users": null
+  },
+  "matrix": {
+    "mode": "default_persona",
+    "mode_source": "pending_decision_6",
+    "devices": [
+      {
+        "platform": "web",
+        "key": "web"
+      },
+      {
+        "platform": "ios",
+        "key": "iphone-18-pro-max"
+      }
+    ]
+  },
+  "budget": {
+    "screens": 40,
+    "errors": 0,
+    "production": 0,
+    "max_age_hours": 24
+  },
+  "cells": [
+    {
+      "key": "weight.log|journey-phase2|web",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "shot",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-web.png"
+      ],
+      "diff_ratio": null,
+      "failure_path": null,
+      "baseline_commit": null,
+      "gaps": [
+        {
+          "code": "baseline_missing",
+          "message": "No baseline shot of /my-progress/weight exists for journey-phase2 on web; this shot becomes the baseline and nothing was compared.",
+          "subject": "weight.log|journey-phase2|web"
+        },
+        {
+          "code": "code_changes_unknown",
+          "message": "No earlier sweep recorded a commit, so there is nothing to diff the code against.",
+          "subject": "weight.log|journey-phase2|web"
+        }
+      ],
+      "compare": {
+        "schema": "merry-compare-1",
+        "threshold": 0.01,
+        "sizes_differ": false,
+        "space": {
+          "scale": 0.5,
+          "width": 600,
+          "height": 1734
+        },
+        "regions": [],
+        "code": {
+          "from_commit": null,
+          "to_commit": null,
+          "baseline_commit": null,
+          "known": false,
+          "why": "No earlier sweep recorded a commit, so there is nothing to diff the code against.",
+          "paths": [],
+          "global_only": false,
+          "reaches_page": null
+        },
+        "findings": []
+      }
+    },
+    {
+      "key": "weight.history|journey-phase2|web",
+      "class": "screen",
+      "screen": "weight.history",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.history",
+      "path": "/my-progress/weight/history",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "gap",
+      "gap": "snap_pending",
+      "shots": [],
+      "diff_ratio": null,
+      "failure_path": null,
+      "baseline_commit": null,
+      "gaps": [
+        {
+          "code": "sweep_window_exceeded",
+          "message": "The sweep window ended before this cell was shot; it waits for the next sweep.",
+          "subject": "weight.history|journey-phase2|web"
+        }
+      ],
+      "compare": {
+        "schema": "merry-compare-1",
+        "threshold": 0.01,
+        "sizes_differ": false,
+        "space": {
+          "scale": 0.5,
+          "width": 600,
+          "height": 1734
+        },
+        "regions": [],
+        "code": {
+          "from_commit": null,
+          "to_commit": null,
+          "baseline_commit": null,
+          "known": false,
+          "why": "No earlier sweep recorded a commit, so there is nothing to diff the code against.",
+          "paths": [],
+          "global_only": false,
+          "reaches_page": null
+        },
+        "findings": []
+      }
+    }
+  ],
+  "gaps": [
+    {
+      "code": "screens_list_missing",
+      "message": "No screens list was stored at this commit, so the sweep planned from the route map.",
+      "subject": "33049b9706ab9ca47848a6f13553cb41122b1350"
+    }
+  ],
+  "status": "incomplete"
+}

@@ -97,6 +97,8 @@ pub(crate) fn summary_from(
                     .collect()
             })
             .unwrap_or_default(),
+        stop: crate::budget::stop_of(conclusion).cloned(),
+        warnings: Vec::new(),
     }
 }
 

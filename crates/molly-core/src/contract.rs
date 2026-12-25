@@ -91,12 +91,26 @@ pub fn capabilities() -> Value {
         }));
     }
 
+    // Merry's message turns (wave 2, I3) start only when this says 1. `molly-core turn` is not
+    // built yet, so it says 0 and names why.
     json!({
         "contract": CONTRACT,
         "core_version": CORE_VERSION,
         "capabilities": capabilities,
+        "message_turn": 0,
+        // `run` obeys MOLLY_PROVIDERS. An older binary ignores the variable and has no key.
+        "provider_allow_list": 1,
+        // The real path of the gate folder `run` reads (`~/.molly/gate` of this account).
+        // Merry compares it with the folder it audits and hands nothing off when they differ.
+        "gate_home": molly_gate::gate::this_users_gate_home()
+            .map(|home| home.to_string_lossy().into_owned()),
+        "unsupported": {"message_turn": TURN_UNSUPPORTED},
     })
 }
+
+/// Why `molly-core turn` refuses every request: the command, its read-only profile and its
+/// result file are not built (`docs/rust/wave2/requests/molly-to-merry.md`).
+pub const TURN_UNSUPPORTED: &str = "turn_not_built";
 
 /// Answer one request envelope given as raw stdin bytes.
 #[must_use]

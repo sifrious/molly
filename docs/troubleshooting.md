@@ -46,6 +46,8 @@ Stop queue workers before you update Molly, and start them again after `php arti
 | `memory_headroom_invalid` | Set `molly.memory.headroom_gb` to a number of gigabytes, 0 or more. |
 | `ollama_config_invalid` | Use a loopback HTTP URL, the Ollama driver, and a positive `molly.timeout`. |
 | `settings_invalid` | Molly could not read `settings.json` in `MOLLY_HOME`. The message names the file. Fix its JSON or move the file away, then run doctor again. |
+| `provider_not_allowed` | `MOLLY_PROVIDERS` does not name the provider this application uses. Add it to the list or choose another agent, then run `php artisan config:clear`. See [Allowed providers](reference/configuration.md#allowed-providers). |
+| `providers_invalid` | `MOLLY_PROVIDERS` has an unknown value or an empty item. The message names it. Molly contacts no provider until you correct the list. |
 | `amp_unavailable` | Run `amp usage` and log in to Amp. |
 | `clever_disabled` | Use the `local` or `testing` environment, or remove an explicit `false` in `config/molly-complexity.php`. |
 | `clever_unavailable` | Check the package install and the application log. Runs still proceed and record Clever as `unavailable`. |

@@ -28,6 +28,7 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 | [Tuitor lessons](lessons.md) | You want the Tuitor lesson for a Tarpit check, a seam, or a saved finding. |
 | [Execution targets](execution-targets.md) | You want to know where a run executes, or to run tasks on local Orbs in separate worktrees. |
 | [Amp thread links](connections.md) | You want to tie a task to an Amp conversation. |
+| [Providers](providers.md) | You want to limit Molly to Claude, to local models, or to both. |
 | [Settings](settings.md) | You want global defaults across projects. |
 | [Compatibility](compatibility.md) | You want the tested PHP, Laravel, and Pest versions. |
 | [Troubleshooting](troubleshooting.md) | Something failed and you want the code explained. |

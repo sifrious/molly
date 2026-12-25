@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/workflow.schema.json",
+  "title": "Molly workflow file with agent profiles",
+  "x-revision": "1.1",
+  "description": "The workflow file molly-run's load_workflow reads (crates/molly-run/src/workflow.rs at 703ad8e0), as JSON (a JSON document is valid YAML, so the fixtures load as they are). Everything load_workflow accepts today is kept. New, owned by R7 (with R1 for runtime.inference and runtime.providers): runtime.inference values claude and mixed, runtime.providers, schema_version, the stage types route.select, tarpit.baseline and tarpit.delta, and the profile block on a stage. Rules load_workflow checks in code and this schema cannot express: stage ids and stage types are unique (ids after trimming and ASCII case folding), and retry_to names a stage.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "runtime", "workspace", "retrieval", "stages", "supervision"],
+  "properties": {
+    "schema_version": { "const": "workflow.v1", "description": "New and optional: a file without it is the format load_workflow reads today. A file with any profile must carry it." },
+    "version": { "const": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution", "inference", "durable"],
+      "properties": {
+        "execution": { "const": "native-rust" },
+        "inference": {
+          "description": "local-only (existing): only Ollama, only on a loopback http URL (model.rs check_local_model_url), and no Claude provider is built. claude (new): only Claude providers; no Ollama is needed (decision 2, a Claude-only setup is valid). mixed (new): Ollama and Claude, chosen per attempt by route.json.",
+          "type": "string",
+          "enum": ["local-only", "claude", "mixed"]
+        },
+        "providers": {
+          "description": "New. The providers this workflow may build. Defaults: local-only [ollama]; claude [claude-code]; mixed [ollama, claude-code]. anthropic-api must be listed here and also allowed by molly-settings usage.allow_metered, or the run stops with metered_not_allowed.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/provider" }
+        },
+        "durable": { "type": "boolean" },
+        "max_file_bytes": { "description": "1.1 (R3, R7). The size limit of one file in a reply, in bytes. Absent means 65536, PHP's molly.max_file_bytes. A larger file is refused as file_too_large.", "type": "integer", "minimum": 1, "maximum": 1048576 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "inference": { "const": "local-only" } } },
+          "then": { "properties": { "providers": { "items": { "const": "ollama" } } } }
+        },
+        {
+          "if": { "properties": { "inference": { "const": "claude" } } },
+          "then": { "properties": { "providers": { "items": { "enum": ["claude-code", "anthropic-api"] } } } }
+        }
+      ]
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["isolation", "protect_tests", "freeze_base_revision"],
+      "properties": {
+        "isolation": { "const": "required" },
+        "protect_tests": { "const": true },
+        "freeze_base_revision": { "const": true }
+      }
+    },
+    "retrieval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["strategy", "max_context_tokens", "require_provenance"],
+      "properties": {
+        "strategy": { "type": "string", "enum": ["lexical", "three_graph"] },
+        "max_context_tokens": { "type": "integer", "minimum": 1 },
+        "require_provenance": { "const": true }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/stage" },
+      "allOf": [
+        { "contains": { "properties": { "uses": { "const": "verification.independent" } }, "required": ["uses"] } },
+        { "contains": { "properties": { "uses": { "const": "evidence.finalize" }, "requires": { "const": "verification.passed" } }, "required": ["uses", "requires"] } },
+        {
+          "not": {
+            "contains": { "properties": { "uses": { "const": "evidence.finalize" }, "requires": { "not": { "const": "verification.passed" } } }, "required": ["uses"] }
+          }
+        }
+      ]
+    },
+    "supervision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "report"],
+      "properties": {
+        "mode": { "type": "string" },
+        "report": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "stages": { "contains": { "required": ["profile"] } } }, "required": ["stages"] },
+      "then": { "required": ["schema_version"] }
+    },
+    {
+      "if": { "properties": { "runtime": { "properties": { "inference": { "const": "local-only" } } } } },
+      "then": { "properties": { "stages": { "items": { "properties": { "profile": { "properties": { "model_source": { "not": { "const": "route" } } } } } } } } }
+    }
+  ],
+  "$defs": {
+    "stage_id": { "type": "string", "pattern": "^\\s*[A-Za-z0-9_-]+\\s*$" },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "uses"],
+      "properties": {
+        "id": { "$ref": "#/$defs/stage_id" },
+        "uses": {
+          "description": "KNOWN_STAGES today: graph.retrieve, agent.patch, verification.independent, agent.repair, evidence.finalize. New (R7 adds them to KNOWN_STAGES): route.select (R2), tarpit.baseline and tarpit.delta (R4).",
+          "type": "string",
+          "enum": ["graph.retrieve", "agent.patch", "verification.independent", "agent.repair", "evidence.finalize", "route.select", "tarpit.baseline", "tarpit.delta"]
+        },
+        "model": { "type": ["string", "null"] },
+        "request_timeout_s": { "type": ["integer", "null"], "minimum": 1, "maximum": 86400 },
+        "keep_alive": { "type": ["integer", "null"], "minimum": -1 },
+        "warmup": { "type": ["boolean", "null"] },
+        "max_attempts": { "type": ["integer", "null"], "minimum": 1 },
+        "when": { "type": ["string", "null"], "description": "Parsed, not read yet; R6 wires it (README.md)." },
+        "retry_to": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/stage_id" }], "description": "Parsed, not read yet; R6 wires it." },
+        "requires": { "type": ["string", "null"] },
+        "profile": { "$ref": "#/$defs/profile" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "uses": { "not": { "const": "agent.patch" } } } },
+          "then": {
+            "properties": {
+              "request_timeout_s": { "type": "null" },
+              "keep_alive": { "type": "null" },
+              "warmup": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "uses": { "const": "agent.patch" } },
+            "not": { "properties": { "profile": { "properties": { "model_source": { "const": "route" } }, "required": ["model_source"] } }, "required": ["profile"] }
+          },
+          "then": { "required": ["model"], "properties": { "model": { "type": "string", "minLength": 1 } } }
+        },
+        {
+          "if": { "properties": { "uses": { "enum": ["graph.retrieve", "verification.independent", "evidence.finalize", "route.select"] } } },
+          "then": { "properties": { "model": { "description": "1.1 (R7): a deterministic stage calls no model, so it names none.", "type": "null" }, "profile": { "properties": { "tools": { "maxItems": 0 }, "write_paths": { "maxItems": 0 }, "model_source": { "const": "none" } } } } }
+        }
+      ]
+    },
+    "profile": {
+      "description": "New (R7): what one stage's model call may do. Molly applies every edit itself, so a patch stage gets no tools; tools are for read-only live turns (I3) and review stages. Deterministic stages (retrieve, verify, finalize, route) have model_source none, no tools and no write paths: they never call a model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_source", "tools", "write_paths", "token_cap", "output_schema"],
+      "properties": {
+        "model_source": {
+          "description": "route: the model comes from route.json for this attempt. stage: Stage.model. none: the stage calls no model.",
+          "type": "string",
+          "enum": ["route", "stage", "none"]
+        },
+        "tools": {
+          "description": "Claude Code tool names the claude-code provider passes with --tools/--allowedTools, or MCP tools as mcp__<server>__<tool>. Write, Edit, NotebookEdit and Bash are never allowed: Molly writes files itself.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "anyOf": [
+              { "enum": ["Read", "Glob", "Grep"] },
+              { "description": "1.1 (R7): only tools of the read-only molly-engineering server, named exactly. No *, and no other server, so no MCP tool can write a file.", "pattern": "^mcp__molly-engineering__[A-Za-z0-9_]+$" }
+            ]
+          }
+        },
+        "write_paths": {
+          "description": "Globs the stage's output may change. The effective set is the intersection with the task's authorized_files; the token authorized_files stands for all of them. Protected files are refused whatever is written here.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "1.1 (R7): no whitespace, as Molly's loader requires; repo_glob already refuses a backslash.",
+            "not": { "pattern": "\\s" },
+            "anyOf": [
+              { "const": "authorized_files" },
+              { "$ref": "common.schema.json#/$defs/repo_glob" }
+            ]
+          }
+        },
+        "token_cap": {
+          "description": "Per attempt. A request that would pass it is not sent, and the run stops with token_cap_reached (exit 5).",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["prompt_tokens", "completion_tokens"],
+              "properties": {
+                "prompt_tokens": { "type": "integer", "minimum": 1 },
+                "completion_tokens": { "type": "integer", "minimum": 1 }
+              }
+            }
+          ]
+        },
+        "output_schema": {
+          "description": "The reply schema the stage parses. molly.patch.v1 is today's single-file code block; molly.multi_patch.v1 is R3's multi-file reply; tarpit.review.v1 is TarpitReviewer::schema(); none for deterministic stages.",
+          "type": "string",
+          "enum": ["molly.patch.v1", "molly.multi_patch.v1", "tarpit.review.v1", "none"]
+        }
+      },
+      "if": { "properties": { "model_source": { "const": "none" } } },
+      "then": { "properties": { "tools": { "maxItems": 0 }, "token_cap": { "type": "null" }, "output_schema": { "const": "none" } } }
+    }
+  }
+}

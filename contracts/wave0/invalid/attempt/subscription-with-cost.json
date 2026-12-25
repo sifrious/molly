@@ -1,0 +1,25 @@
+{
+  "schema_version": "attempt.v1",
+  "attempt": 1,
+  "stage": "implement",
+  "model": "claude-sonnet-5-5",
+  "prompt_sha256": "7e5b8ad56422e58bca8c8272a62ab32bb2721fc72d0a13e765a175c028432069",
+  "prompt_tokens": 9120,
+  "completion_tokens": 840,
+  "total_duration_ns": 41000000000,
+  "request_ms": 41210,
+  "response_sha256": "2ea550d1b9d20fe048fb3aa27aa97006df31550f69b5d1b881e72927aeb0e4fd",
+  "outcome": "patch_proposed",
+  "verdict": "FAIL",
+  "tier": "sonnet",
+  "provider": "claude-code",
+  "usage": {
+    "input_tokens": 9120,
+    "output_tokens": 840,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "cost_class": "subscription",
+    "cost_usd": 0.4
+  },
+  "route_sha256": null
+}
