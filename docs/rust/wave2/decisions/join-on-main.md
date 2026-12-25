@@ -84,9 +84,14 @@ These files merged without a textual conflict and did not compile or agree until
 
 32. **`crates/molly-run/src/standalone_suite.rs` (main) and join's task lease.** Main's suite starts two clean runs of each fixture at once in one state root. Join allows one live run per task in a state root (the task lease of `run_wired`, R6 decision 24), so the second run was refused with `AlreadyLeased` and `two_clean_runs_of_each_fixture_agree_and_count_once_per_input` failed. Kept the lease as it is. The suite now gives each run id its own state root under `<root>/state`. A retry names the same run id and finds the same root. Two clean runs also no longer share one attempt ledger, which is what a comparison of two clean runs needs.
 
-## Tests on a loaded machine
+## How the tests were run
 
-`crates/molly-redaction/tests/php_parity.rs` has three wall-clock limits (`large_files_with_many_values_are_read_in_linear_time`, `a_huge_line_of_backslashes_is_read_quickly`, `dense_backslash_files_are_read_in_linear_time`). They failed while other sessions ran builds on the same machine (load average above 60). `crates/molly-redaction` is byte-identical to both parents of the merge, so the merge changed nothing they measure. They were not rerun on a quiet machine.
+The machine was shared with other sessions' builds (load average above 60), so one `cargo test --offline --workspace` run did not finish in the time given. It was stopped inside `molly-core`, and the rest ran as `cargo test -p` runs per crate and, for the last 21 test files of `molly-core`, per file. Every test target of the workspace ran once this way. The targets that failed were fixed and run again by themselves (decisions 29, 30 and 32). `molly-run` was not run as a whole again after decision 32 changed `standalone_suite.rs`; its `standalone_suite` tests and `molly-core`'s `standalone_coverage` were.
+
+Two failures came from the load and from this session's own work, not from the merge, and passed when run again by themselves:
+
+- `crates/molly-redaction/tests/php_parity.rs` has three wall-clock limits (`large_files_with_many_values_are_read_in_linear_time`, `a_huge_line_of_backslashes_is_read_quickly`, `dense_backslash_files_are_read_in_linear_time`). They failed while four test runs of this session were going at once. `crates/molly-redaction` is byte-identical to both parents of the merge.
+- `every_catalogue_entry_matches_php` (`crates/molly-core/tests/seams_cli.rs`) failed once while this session rebuilt `molly-core` and committed during the run.
 
 ## The pre-commit hook
 
@@ -96,7 +101,7 @@ The merge commit was made with `--no-verify`. The hook runs Pest on every staged
 
 - `contracts/wave0` does not describe a dispatch: `workflow_id`, `AWAITING_APPROVAL` and `RED_NOT_PROVEN` (decision 7). It does not name the `seams` input either (decision 29).
 - Pest was not run on the merged tree (see the pre-commit hook above).
-- The three timing tests of `molly-redaction` were not rerun on a quiet machine.
+- One uninterrupted `cargo test --offline --workspace` run on a quiet machine.
 - RED takes no tool directory from the settings (decision 26).
 - molly-mcp has two validation engines for the same PHP rules (decision 11).
 - Provider selection was not touched. `feat/claude-only-env` owns `crates/molly-provider` and is not merged here.
