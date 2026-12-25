@@ -1,0 +1,1 @@
+@include($page['partial'], $page)
