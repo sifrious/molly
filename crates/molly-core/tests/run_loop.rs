@@ -131,6 +131,45 @@ fn a_run_that_the_loop_allows_hands_back_its_fix() {
     let _ = std::fs::remove_dir_all(&started.run.root);
 }
 
+/// Gives the story that already works a test file of its own, which the task does not require.
+fn with_a_working_test(document: &mut Value) -> &'static str {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1/calc");
+    let sha256 = sha256_hex(&std::fs::read(manifest.join("Cargo.toml")).expect("manifest"));
+    let test = &mut document["run"]["entries"][3]["record"]["items"][1]["test"];
+    test["path"] = json!("Cargo.toml");
+    test["sha256"] = json!(sha256);
+    "terminal-queue"
+}
+
+#[test]
+fn a_test_that_already_passes_is_protected_and_not_required() {
+    let mut document = ready();
+    let story = with_a_working_test(&mut document);
+    let started = start("loop-working", &document, vec![Reply::Answer(FIXED)]);
+    assert_eq!(started.code, 0, "{}", started.printed);
+    let result = started.result();
+    let items = &result["entry"]["record"]["items"];
+    assert_eq!(items[0]["runs"]["passed"], 1);
+    assert_eq!(items[1]["story"], story);
+    assert_eq!(items[1]["runs"]["passed"], 0);
+    let missing = result["missing"].to_string();
+    assert!(missing.contains("items[terminal-queue].runs"), "{missing}");
+    let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+#[test]
+fn a_test_that_already_passes_has_to_be_protected() {
+    let mut document = ready();
+    let test = &mut document["run"]["entries"][3]["record"]["items"][1]["test"];
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1/calc/src/lib.rs");
+    test["path"] = json!("src/lib.rs");
+    test["sha256"] = json!(sha256_hex(&std::fs::read(source).expect("source")));
+    let refused = start("loop-open", &document, Vec::new()).refused("task_outside_loop");
+    let problem = "protected of the task does not name src/lib.rs";
+    assert_eq!(refused["problems"], json!([problem]));
+}
+
 #[test]
 fn a_run_without_a_pass_hands_back_why_it_stopped() {
     let started = start("loop-fail", &ready(), vec![Reply::Answer(WRONG)]);
