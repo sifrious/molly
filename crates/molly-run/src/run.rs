@@ -495,7 +495,7 @@ pub(crate) fn bind_state(index: &Path, key: &TaskKey, state_root: &Path) -> Resu
 
 /// The profile of the stage whose reply is being applied: the last model request says which
 /// (`implement` is the patch stage, `repair` the repair stage).
-fn writing_profile(workflow: &Workflow, entries: &[Value]) -> Profile {
+pub(crate) fn writing_profile(workflow: &Workflow, entries: &[Value]) -> Profile {
     let stage = entries
         .iter()
         .rev()
@@ -510,10 +510,8 @@ fn writing_profile(workflow: &Workflow, entries: &[Value]) -> Profile {
     }
 }
 
-/// Read the files out of `code`, and write them to the candidate when every one may be written:
-/// each file is at most `max_file_bytes`, and the stage profile may write it (R7
-/// `Profile::may_write`, the intersection of its `write_paths` and the authorized files). The
-/// workspace then refuses protected paths, links and paths outside the task (R3).
+/// Read the files out of `code`, and write them to the candidate when every one may be written
+/// ([`checked_edits`]). The workspace then refuses links and other spellings on the disk (R3).
 fn apply(
     workspace: &Workspace,
     task: &Task,
@@ -521,43 +519,17 @@ fn apply(
     max_file_bytes: usize,
     code: &str,
 ) -> Result<Candidate, RunError> {
-    let named = match edits_within(task, code, max_file_bytes) {
+    let named = match checked_edits(task, profile, max_file_bytes, code) {
         Ok(named) => named,
-        Err(blockers) => {
+        Err(refused) => {
             return Ok(Candidate {
-                refused: Some(blockers),
-                ..Candidate::default()
+                diff: String::new(),
+                refused: Some(refused.blockers),
+                files: refused.files,
             });
         }
     };
     let files: Vec<Value> = named.iter().map(file_record).collect();
-    // R3's scope refusals first, so a reply hears the most exact reason (protected_path,
-    // path_escape); the stage profile is checked on what is left.
-    let scope = crate::workspace::scope::refusals(task, &named);
-    if !scope.is_empty() {
-        return Ok(Candidate {
-            diff: String::new(),
-            refused: Some(scope),
-            files,
-        });
-    }
-    let not_writable: Vec<String> = named
-        .iter()
-        .filter(|edit| !profile.may_write(&edit.path, &task.authorized_files))
-        .map(|edit| {
-            format!(
-                "not_writable: {}",
-                crate::workspace::scope::shown(&edit.path)
-            )
-        })
-        .collect();
-    if !not_writable.is_empty() {
-        return Ok(Candidate {
-            diff: String::new(),
-            refused: Some(not_writable),
-            files,
-        });
-    }
     Ok(match workspace.apply(task, &named)? {
         Applied::Diff(diff) => Candidate {
             diff,
@@ -572,9 +544,59 @@ fn apply(
     })
 }
 
+/// A reply that may not be written: why, and the files it named when it could be read.
+#[derive(Debug)]
+pub(crate) struct RefusedReply {
+    pub blockers: Vec<String>,
+    pub files: Vec<Value>,
+}
+
+/// The files of a reply, when every one may be written: each is at most `max_file_bytes`, its
+/// path is in the task's scope, and the stage profile may write it (R7 `Profile::may_write`, the
+/// intersection of its `write_paths` and the authorized files). The loop and an atomic task both
+/// apply a reply through this check, so neither writes what the other refuses.
+///
+/// # Errors
+///
+/// [`RefusedReply`] with a blocker for each reason. Nothing is written.
+pub(crate) fn checked_edits(
+    task: &Task,
+    profile: &Profile,
+    max_file_bytes: usize,
+    code: &str,
+) -> Result<Vec<FileEdit>, RefusedReply> {
+    let named = edits_within(task, code, max_file_bytes).map_err(|blockers| RefusedReply {
+        blockers,
+        files: Vec::new(),
+    })?;
+    // R3's scope refusals first, so a reply hears the most exact reason (protected_path,
+    // path_escape); the stage profile is checked on what is left.
+    let mut blockers = crate::workspace::scope::refusals(task, &named);
+    if blockers.is_empty() {
+        blockers = named
+            .iter()
+            .filter(|edit| !profile.may_write(&edit.path, &task.authorized_files))
+            .map(|edit| {
+                format!(
+                    "not_writable: {}",
+                    crate::workspace::scope::shown(&edit.path)
+                )
+            })
+            .collect();
+    }
+    if blockers.is_empty() {
+        Ok(named)
+    } else {
+        Err(RefusedReply {
+            blockers,
+            files: named.iter().map(file_record).collect(),
+        })
+    }
+}
+
 /// What the journal says about one file of a reply: its path, and the digest and size of what
 /// the reply has for it. The contents are in the reply already, and the change in the diff.
-fn file_record(edit: &FileEdit) -> Value {
+pub(crate) fn file_record(edit: &FileEdit) -> Value {
     json!({
         "path": edit.path,
         "sha256": sha256_hex(edit.content.as_bytes()),

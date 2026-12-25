@@ -16,7 +16,8 @@ use super::workflow;
 use crate::command::Command;
 use crate::journal::Journal;
 use crate::plan::Plan;
-use crate::reply::FileEdit;
+use crate::reply::wants_files;
+use crate::run::{checked_edits, file_record, writing_profile};
 use crate::workspace::{Applied, Workspace};
 use crate::{Options, RunError, view};
 
@@ -139,7 +140,8 @@ fn recorded(entry: Option<&Value>, stage: &str) -> Result<String, RunError> {
         .ok_or_else(|| RunError::Io(format!("workflow: the {stage} record is missing")))
 }
 
-/// Apply `code` once for its attempt, and give the diff. An apply that an earlier process
+/// Apply `code` once for its attempt, and give the diff. The size limit, the scope of the task and
+/// the stage profile decide what may be written, as in the loop ([`checked_edits`]). An apply that an earlier process
 /// recorded is not done again: its diff is the answer.
 ///
 /// # Errors
@@ -155,43 +157,57 @@ pub(crate) fn apply(
     if let Some(diff) = applied(journal.entries(), &effect) {
         return Ok(diff);
     }
-    let file = plan
-        .inputs
-        .task
+    let task = &plan.inputs.task;
+    let workflow = &plan.inputs.workflow;
+    let file = task
         .authorized_files
         .first()
         .ok_or_else(|| RunError::Task("the task names no authorized file".to_owned()))?;
+    let profile = writing_profile(workflow, journal.entries());
     journal.append(effect::intent(&effect))?;
-    let (diff, refused) = match workspace.link_on_the_way(file) {
-        Some(link) => (
-            String::new(),
-            Some(format!(
-                "{file} leads through the link {link} in the candidate, so writing it could change another file"
-            )),
-        ),
-        None => {
-            let edit = FileEdit {
-                path: file.clone(),
-                content: code.to_owned(),
-            };
-            match workspace.apply(&plan.inputs.task, &[edit])? {
-                Applied::Diff(diff) => (diff, None),
-                Applied::Refused(reasons) => (String::new(), Some(reasons.join("; "))),
+    let (named, files) = match checked_edits(task, &profile, workflow.max_file_bytes(), code) {
+        Ok(edits) => {
+            let files = edits.iter().map(file_record).collect();
+            (Ok(edits), files)
+        }
+        Err(refused) => (Err(refused.blockers.join("; ")), refused.files),
+    };
+    let (diff, refused) = match named {
+        Err(refused) => (String::new(), Some(refused)),
+        Ok(edits) => {
+            let link = edits.iter().find_map(|edit| {
+                workspace
+                    .link_on_the_way(&edit.path)
+                    .map(|link| (&edit.path, link))
+            });
+            match link {
+                Some((path, link)) => (
+                    String::new(),
+                    Some(format!(
+                        "{path} leads through the link {link} in the candidate, so writing it could change another file"
+                    )),
+                ),
+                None => match workspace.apply(task, &edits)? {
+                    Applied::Diff(diff) => (diff, None),
+                    Applied::Refused(reasons) => (String::new(), Some(reasons.join("; "))),
+                },
             }
         }
     };
-    let protected_sha256 = workspace.protected_in_candidate(&plan.inputs.task)?;
-    journal.append(effect::result(
-        &effect,
-        &json!({
-            "effect_id": effect.id(&plan.run_id),
-            "file": file,
-            "diff": diff,
-            "diff_sha256": molly_verify::sha256_hex(diff.as_bytes()),
-            "protected_sha256": protected_sha256,
-            "refused": refused,
-        }),
-    ))?;
+    let protected_sha256 = workspace.protected_in_candidate(task)?;
+    let mut result = json!({
+        "effect_id": effect.id(&plan.run_id),
+        "file": file,
+        "diff": diff,
+        "diff_sha256": molly_verify::sha256_hex(diff.as_bytes()),
+        "protected_sha256": protected_sha256,
+        "refused": refused,
+    });
+    // A task of one file keeps the record it always had: `file` names it.
+    if wants_files(task) {
+        result["files"] = Value::Array(files);
+    }
+    journal.append(effect::result(&effect, &result))?;
     Ok(diff)
 }
 
