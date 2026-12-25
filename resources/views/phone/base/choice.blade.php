@@ -1,0 +1,1 @@
+<native:select :label="$label" :options="$options" :value="$value" :placeholder="$placeholder" :supporting="$error" :is-error="$error !== null" :disabled="$disabled" @change="{{ $change }}" :ref="$ref" />

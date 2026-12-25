@@ -16,7 +16,7 @@ use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
 use crate::journal::Journal;
 use crate::knowledge::ThreeGraphConfig;
-use crate::next::{Action, next_with};
+use crate::next::{Action, Conclusion, next_with};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
 use crate::reply::{FileEdit, edits_within, wants_files};
@@ -231,7 +231,15 @@ pub fn run_wired(
                 journal.append(entry::interrupted(&command, lost_epoch))?;
             }
             Action::Ask { command, prompt } => {
-                journal.append(entry::intent(&command))?;
+                // A routed request goes to the provider that its route chose. Any other goes to
+                // the local Ollama, whose version says how to read its prompt counters.
+                let routed = matches!(command, Command::ModelRequest { tier: Some(_), .. });
+                let request = if routed {
+                    model::request(&prompt)
+                } else {
+                    model::local_request(&options.ollama_url, &prompt)
+                };
+                journal.append(entry::request_intent(&command, request))?;
                 // A dispatch brackets the request: an open one is a model effect nobody can rule out.
                 let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
                 if let Some(id) = &request_id {
@@ -242,11 +250,10 @@ pub fn run_wired(
                     String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
-                let reply = match &command {
-                    Command::ModelRequest { tier: Some(_), .. } => {
-                        steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
-                    }
-                    _ => model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt),
+                let reply = if routed {
+                    steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
+                } else {
+                    model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt)
                 };
                 record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
@@ -362,12 +369,17 @@ pub fn run_wired(
     task_lease.release()?;
     workspace.remove();
     let conclusion = if waiting {
-        json!({
-            "verdict": "AWAITING_APPROVAL",
-            "wall_ms": elapsed_ms(started),
-            "epoch": plan.epoch,
-            "resumed": plan.epoch > 1,
-        })
+        // The counts are of the requests journaled so far: none, because the model is not asked
+        // before consent.
+        let pending = Conclusion {
+            verdict: json!({"outcome": "AWAITING_APPROVAL"}),
+            diff: String::new(),
+        };
+        let requests = attempts(&plan, journal.entries(), &pending);
+        let mut waiting = summary(&requests, &pending, elapsed_ms(started));
+        waiting["epoch"] = json!(plan.epoch);
+        waiting["resumed"] = json!(plan.epoch > 1);
+        waiting
     } else {
         view::conclusion(journal.entries()).unwrap_or_default()
     };

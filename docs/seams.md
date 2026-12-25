@@ -133,7 +133,7 @@ Fields use underscores in MCP and hyphenated CLI options. CLI `--contract` reads
 
 MCP advance always queues. Use a persistent queue connection with `retry_after` greater than the worker's 3600-second job timeout and run the existing worker. CLI `--wait` performs one bounded step locally. All paths preserve Molly's sandbox refusal. An unavailable sandbox or platform remains a blocker; this workflow does not change isolation configuration.
 
-After reconnecting, read `status`. Repeat an uncertain request with the same key to retrieve its saved attempt. A failed check requires a new key for a linked retry. `resume` requeues an active attempt. If a worker stopped while running, recovery records `NOT_RUN` and requires a new attempt; it never silently reruns the interrupted test. When a worker dies after it saved a result, nothing has to be repaired: Molly works out the next step, the status and the results of a plan from its saved attempts each time. An attempt that ended without a result, for example because its task was stopped, is not active any more, so the step can be requested with a new key.
+After reconnecting, read `status`. Repeat an uncertain request with the same key to retrieve its saved attempt. A failed check requires a new key for a linked retry. Each revision permits at most `molly-seams.max_step_attempts` distinct saved requests per step (default 3, range 1–10), including failed, stopped and interrupted requests. Repeating the same key or resuming an existing run never spends another slot, even at the limit. At exhaustion, `SEAM_ATTEMPT_LIMIT_REACHED` blocks new requests for that step; review the evidence before an operator explicitly changes the live limit or starts a new reviewed plan. No verification request spends `molly.max_attempts` or `molly.repair.per_failure`, including the step called `implementation`, which checks scope rather than editing code. `resume` requeues an active attempt. If a worker stopped while running, recovery records `NOT_RUN` and requires a new attempt; it never silently reruns the interrupted test. When a worker dies after it saved a result, nothing has to be repaired: Molly works out the next step, the status and the results of a plan from its saved attempts each time. An attempt that ended without a result, for example because its task was stopped, is not active any more, so the step can be requested with a new key.
 
 Cancellation preserves generated tests and evidence. A running bounded check finishes or times out, cleans up, and cannot advance the cancelled revision. This is cooperative cancellation, not a promise of immediate process termination. Cancelling a completed or superseded revision changes nothing. When the cancellation arrives while the last step finishes, the revision is `cancelled`, and its passed steps stay readable.
 
@@ -257,6 +257,43 @@ The `blob` check hashes the exact bytes of `catalogue.json`, so reformatting the
 `queues` groups every cell that still needs work by its primary family and language, so each open cell appears once, by ID. `actions` counts the queue's cells by next action: `review` for stale evidence, `adjudicate` for an `unknown` disposition, `implement` for a claimed variant without an executable adapter, and `verify` when the adapter exists and verification has not run. A cell is closed only when it is adjudicated as `no_equivalent` or `not_applicable` under an owner issue, or when it is claimed, executable and verified.
 
 `issues` counts the queue's cells by the issue that already tracks them: the catalogue's generator, verification or parent issue for a derived PHP cell, and the cell's owner otherwise. `untracked` counts cells no issue covers; it appears only when `default_owner` is refused. Read a queue's cells with `--seam` or `--family` before creating any issue, and create at most one per queue rather than one per cell.
+
+## Seam explorer
+
+`molly:seam-explore` draws the seam graph for a person. It reads the graph `molly:seam graph` returns, turns it into one view, and draws every screen from that view, so `--json` and the screens always agree.
+
+```bash
+php artisan molly:seam-explore
+php artisan molly:seam-explore --seam=MME-6433
+php artisan molly:seam-explore --revision=REVISION_ID --section=steps
+```
+
+| Section | Shows |
+| --- | --- |
+| `overview` | Catalogue counts by capability, each seam that has a pack, seams without a pack by package, disagreements with the catalogue text, and which relations were computed. |
+| `seam` | One catalogue entry with `--seam`: its guide, upstream test, tickets, declared and derived state, the pack that decided it with that pack's plan, and any other pack that names the seam. |
+| `revision` | Freshness, snapshot state, verification path, the RED proof, the next step, allowed actions and open checks. |
+| `contract` | The target symbol and its declaration span, each file's baseline and current hash, the behavior cases and the negative control. |
+| `steps` | Every frozen step in order with its state, recorded result, artifact check, attempt count and prerequisites. |
+| `review` | Each Tarpit review in recorded order: the seven checks and every finding with whether it links to a revision file. |
+
+Each step shows one state, in words as well as a glyph:
+
+| State | Meaning |
+| --- | --- |
+| `passed` | A recorded PASS whose artifacts verified while the revision is current. |
+| `failed` | A recorded FAIL. |
+| `stale` | A recorded PASS or REVIEW_REQUIRED whose artifacts changed, or that was recorded before the revision stopped being current. A FAIL stays `failed`. |
+| `review_required` | A recorded REVIEW_REQUIRED, such as a lock that waits for a person to run `molly:lock-test --approve`. |
+| `next` | The step the revision would run now, including one whose last attempt recorded NOT_RUN because it could not run. |
+| `blocked` | The next step while the revision guard fails. |
+| `not_run` | Any other step without a result, or with a recorded NOT_RUN. |
+
+On `baseline_red`, PRE passes only when every case failed for missing behavior, so the revision screen reports RED as proven by PRE. When PRE's evidence is no longer current, it reports the proof as stale and names the freshness reason. On `already_implemented`, it says PRE did not prove RED and that `historical_red` is false. When the snapshot failed its digest check, completion, open checks, allowed actions and RED read as unknown, and every finding's link reads `revision files unknown`.
+
+The graph keeps the newest 200 attempts and 500 findings. When it left any out, the revision, steps and review screens say so, because attempt counts and reviews then cover only what the graph kept.
+
+The explorer is read-only. It names the allowed `molly:seam` actions but runs none of them. It draws no animation, so reduced-motion settings change nothing, and it has no cache to turn off. The screens use the Molly terminal components, which wrap at word boundaries and never split a word. `--width` above 96 draws at 96 columns. A word longer than its column, such as a URL, a file path or a rule name, stays whole so it can be copied, and that one line runs past the width. At 38 columns that happens to most paths.
 
 ## Frozen revisions and extensions
 

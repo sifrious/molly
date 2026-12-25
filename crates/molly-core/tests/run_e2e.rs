@@ -96,6 +96,7 @@ fn evidence_root(label: &str) -> PathBuf {
 fn run_with_workflow(ollama: &str, label: &str, workflow: &Path) -> (i32, Value, PathBuf) {
     let root = evidence_root(label);
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--task"])
         .arg(fixtures().join("task.json"))
         .arg("--workflow")

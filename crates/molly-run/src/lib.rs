@@ -1,11 +1,11 @@
-//! Molly's standalone Rust task loop, Milestone 1 (MME-9517).
+//! Molly's standalone Rust task loop (MME-9517).
 //!
 //! One structured task runs end to end with no PHP: the task and workflow are frozen,
 //! the fixture is committed into a fresh repository (the base revision), a candidate
-//! workspace is checked out, a bounded context pack is retrieved lexically, a local
-//! Ollama model proposes new contents for the authorized files, and the independent
-//! verifier (`molly-core verify`, a separate process) decides. The loop never decides
-//! PASS. Everything is written to an evidence bundle.
+//! workspace is checked out, a bounded context pack is retrieved from the files or from the
+//! three knowledge graphs ([`knowledge`]), a model proposes new contents for the authorized
+//! files, and the independent verifier (`molly-core verify`, a separate process) decides. The
+//! loop never decides PASS. Everything is written to an evidence bundle.
 //!
 //! Runs are durable (MME-9526): a run killed mid-way resumes. `journal.jsonl` is
 //! the only record of a run. [`next`] decides from it what a run does now, and
@@ -21,9 +21,11 @@
 //! A task with a `workflow` section is one single dispatch of Burdgen's `molly.atomic-workflow.v1`
 //! (MME-9861, [`dispatch`]): the same run proves RED on the original source, freezes the contract,
 //! waits at a human boundary until `--consent` approves exactly that contract, implements, has
-//! GREEN verified independently and writes a receipt that binds every stage record. The dashboard
-//! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
-//! customization beyond this subset (MME-9524) are not here.
+//! GREEN verified independently and writes a receipt that binds every stage record.
+//!
+//! [`custom_steps`] adds the person's own instructions to a prompt. [`flow`] holds the engine for
+//! declarative workflows (MME-9524), which no command runs yet. The dashboard (MME-9527) is in
+//! `molly-core`.
 
 pub mod accounting;
 pub mod atomic;
@@ -43,7 +45,7 @@ pub mod knowledge;
 pub mod legacy;
 mod local_url;
 pub mod loop_gate;
-mod model;
+pub mod model;
 pub mod next;
 pub mod pack;
 mod packages;
@@ -164,9 +166,16 @@ pub struct Summary {
     pub failed_attempts: usize,
     /// Every model request sent, whatever became of it.
     pub model_requests: usize,
-    /// Tokens across every request, failed attempts included.
-    pub prompt_tokens: u64,
-    pub completion_tokens: u64,
+    /// The prompt tokens that the model evaluated, across every request, failed attempts
+    /// included. `None` when no request reported them.
+    pub prompt_tokens: Option<u64>,
+    /// The completion tokens across every request, `None` when no request reported them.
+    pub completion_tokens: Option<u64>,
+    /// The conclusion's `accounting` (MME-9587): whether `prompt_tokens` and
+    /// `completion_tokens` count every request, how many requests were interrupted or reported
+    /// no tokens, the logical input tokens and the billed cost. `Value::Null` for a run
+    /// concluded before accounting schema 2.
+    pub accounting: serde_json::Value,
     pub wall_ms: u64,
     /// The lease epoch that concluded the run: 1 unless it was recovered.
     pub epoch: u64,

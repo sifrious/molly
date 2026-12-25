@@ -8,4 +8,6 @@ return [
     // Extra names select StepHandler implementations through Laravel's container.
     'handlers' => [],
     'step_timeout' => 300,
+    // Distinct saved requests per step; replaying the same key never spends another slot.
+    'max_step_attempts' => 3,
 ];

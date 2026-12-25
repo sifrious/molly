@@ -1,4 +1,5 @@
 {
+  "schema_version": 2,
   "outcome": "FAIL",
   "attempts": [
     {
@@ -12,7 +13,29 @@
       "request_ms": 0,
       "response_sha256": "c3b16a6e0b55ff30639e0258716274abbe606653fcd9fc3850ba8693795ae971",
       "outcome": "patch_proposed",
-      "verdict": "FAIL"
+      "verdict": "FAIL",
+      "request_id": "model-001-e1",
+      "epoch": 1,
+      "request_category": "implementation",
+      "provider": null,
+      "prompt_bytes": null,
+      "prompt_chars": null,
+      "logical_input_tokens": null,
+      "logical_input_tokens_kind": "unknown",
+      "tokenizer": null,
+      "prompt_tokens_evaluated": 100,
+      "prompt_tokens_cached": null,
+      "prompt_cache_status": "unknown",
+      "load_duration_ns": null,
+      "prompt_eval_duration_ns": null,
+      "eval_duration_ns": null,
+      "done_reason": null,
+      "billed_cost_usd": null,
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
     },
     {
       "attempt": 2,
@@ -25,7 +48,29 @@
       "request_ms": 1,
       "response_sha256": "53d0fbad4744103fa9c94ef716b51869e7ad86d935ae368ca61a7858a77385e6",
       "outcome": "invalid_output",
-      "verdict": "NOT_RUN"
+      "verdict": "NOT_RUN",
+      "request_id": "model-002-e1",
+      "epoch": 1,
+      "request_category": "repair",
+      "provider": null,
+      "prompt_bytes": null,
+      "prompt_chars": null,
+      "logical_input_tokens": null,
+      "logical_input_tokens_kind": "unknown",
+      "tokenizer": null,
+      "prompt_tokens_evaluated": 100,
+      "prompt_tokens_cached": null,
+      "prompt_cache_status": "unknown",
+      "load_duration_ns": null,
+      "prompt_eval_duration_ns": null,
+      "eval_duration_ns": null,
+      "done_reason": null,
+      "billed_cost_usd": null,
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
     },
     {
       "attempt": 3,
@@ -38,7 +83,63 @@
       "request_ms": 0,
       "response_sha256": "153f124f56622e5fa34f0969b08e9306a684e28e8c070e6b10365b1b76b5631d",
       "outcome": "patch_proposed",
-      "verdict": "FAIL"
+      "verdict": "FAIL",
+      "request_id": "model-003-e1",
+      "epoch": 1,
+      "request_category": "repair",
+      "provider": null,
+      "prompt_bytes": null,
+      "prompt_chars": null,
+      "logical_input_tokens": null,
+      "logical_input_tokens_kind": "unknown",
+      "tokenizer": null,
+      "prompt_tokens_evaluated": 100,
+      "prompt_tokens_cached": null,
+      "prompt_cache_status": "unknown",
+      "load_duration_ns": null,
+      "prompt_eval_duration_ns": null,
+      "eval_duration_ns": null,
+      "done_reason": null,
+      "billed_cost_usd": null,
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
+    }
+  ],
+  "warmups": [
+    {
+      "stage": "warmup",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4",
+      "prompt_sha256": null,
+      "outcome": "loaded",
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "total_duration_ns": null,
+      "request_ms": 0,
+      "request_id": "warmup-e1",
+      "epoch": 1,
+      "request_category": "warmup",
+      "provider": null,
+      "prompt_bytes": null,
+      "prompt_chars": null,
+      "logical_input_tokens": null,
+      "logical_input_tokens_kind": "unknown",
+      "tokenizer": null,
+      "prompt_tokens_evaluated": null,
+      "prompt_tokens_cached": null,
+      "prompt_cache_status": "unknown",
+      "load_duration_ns": null,
+      "prompt_eval_duration_ns": null,
+      "eval_duration_ns": null,
+      "done_reason": null,
+      "billed_cost_usd": null,
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
     }
   ],
   "totals": {
@@ -50,7 +151,105 @@
     "completion_tokens": 30,
     "model_ns": 3000000,
     "wall_ms_this_epoch": 1660,
-    "epochs": 1
+    "epochs": 1,
+    "completeness": "complete",
+    "logical_input_tokens_kind": "unknown",
+    "tokenizers": [],
+    "counters": {
+      "logical_input_tokens": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "prompt_tokens_evaluated": {
+        "sum": 300,
+        "known_requests": 3,
+        "unknown_requests": 0,
+        "completeness": "complete"
+      },
+      "prompt_tokens_cached": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "completion_tokens": {
+        "sum": 30,
+        "known_requests": 3,
+        "unknown_requests": 0,
+        "completeness": "complete"
+      },
+      "prompt_bytes": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "prompt_chars": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "request_ms": {
+        "sum": 1,
+        "known_requests": 3,
+        "unknown_requests": 0,
+        "completeness": "complete"
+      },
+      "total_duration_ns": {
+        "sum": 3000000,
+        "known_requests": 3,
+        "unknown_requests": 0,
+        "completeness": "complete"
+      },
+      "load_duration_ns": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "prompt_eval_duration_ns": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "eval_duration_ns": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      },
+      "billed_cost_usd": {
+        "sum": null,
+        "known_requests": 0,
+        "unknown_requests": 3,
+        "completeness": "unknown"
+      }
+    },
+    "by_category": {
+      "implementation": {
+        "requests": 1,
+        "completeness": "complete",
+        "logical_input_tokens": null,
+        "prompt_tokens_evaluated": 100,
+        "prompt_tokens_cached": null,
+        "completion_tokens": 10,
+        "billed_cost_usd": null
+      },
+      "repair": {
+        "requests": 2,
+        "completeness": "complete",
+        "logical_input_tokens": null,
+        "prompt_tokens_evaluated": 200,
+        "prompt_tokens_cached": null,
+        "completion_tokens": 20,
+        "billed_cost_usd": null
+      }
+    }
   },
-  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash. A counter that a request did not report is null and counts under unknown_requests, never as 0, and a sum over some of the requests is partial. logical_input_tokens, prompt_tokens_evaluated and prompt_tokens_cached overlap, so they are never added together. A receipt reused after a restart, or a result journaled twice, is counted once. Warm-ups are listed apart and are not in the totals.",
+  "compatibility": "Schema 2 (MME-9587) adds the prompt measurements, the provider's cache and duration counters, the request category, the billed cost and the completeness of each total. prompt_tokens keeps its schema 1 meaning, Ollama's prompt_eval_count, and equals prompt_tokens_evaluated. A request journaled before schema 2 has null prompt_bytes, prompt_chars, logical_input_tokens and billed_cost_usd, with logical_input_tokens_kind and billed_cost_status unknown. Schema 1 wrote 0 for a total that no request reported; schema 2 writes null. Whether prompt_eval_count includes a cached prefix depends on the Ollama version: prompt_eval_count_semantics says whole_prompt, uncached_only or unknown, from the provider, the Ollama version in provider_version and the counters. prompt_input_tokens and prompt_tokens_uncached follow from it, are null when they cannot be known, and are in no total. A request journaled without an Ollama version has a null provider_version."
 }

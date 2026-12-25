@@ -665,8 +665,9 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             })?,
         None => 60_000,
     };
-    // The providers this run may contact, whatever its files name. A value that is not a list of
-    // providers stops here: it never means that every provider is allowed.
+    // The providers this run may contact, whatever its files name: MOLLY_PROVIDERS of this
+    // process, else of the Molly env file. A value that is not a list of providers, or an env
+    // file that cannot be read, stops here: it never means that every provider is allowed.
     let allow_list = molly_run::wiring::AllowList::from_env()
         .map_err(|error| Failure::Read(error.to_string()))?;
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
@@ -786,6 +787,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     let (mut document, code) = molly_run::result::run_result(&summary);
     if let Some(workflow_id) = &summary.workflow_id {
         document["workflow_id"] = serde_json::json!(workflow_id);
+    }
+    // A run concluded before accounting schema 2 prints what it printed then.
+    if !summary.accounting.is_null() {
+        document["accounting"] = summary.accounting.clone();
     }
     let sources = dashboard::Sources {
         state: options.state_root.clone(),

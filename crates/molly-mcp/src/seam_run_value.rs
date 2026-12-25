@@ -5,13 +5,13 @@
 use molly_phpjson::{Array, Key, Value, key_from_str};
 use serde_json::{Map, Number, Value as Json};
 
-use crate::seam_error::SeamFailure;
+use molly_seams::SeamError;
 
 /// Why a saved-revision read stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Failure {
     /// The error PHP reports as a `SeamError` (`PLAN_REVISION_STALE` for an unknown revision).
-    Seam(Box<SeamFailure>),
+    Seam(Box<SeamError>),
     /// PHP would answer, but Rust cannot do it with the same bytes. The reason names the gap.
     Closed(String),
 }
@@ -22,16 +22,16 @@ impl Failure {
     }
 
     /// The error a tool reports. A closed state becomes `SEAM_OPERATION_UNAVAILABLE`.
-    pub fn into_seam(self, operation: &str) -> SeamFailure {
+    pub fn into_seam(self, operation: &str) -> SeamError {
         match self {
             Self::Seam(failure) => *failure,
-            Self::Closed(reason) => SeamFailure::unavailable(operation, &reason),
+            Self::Closed(reason) => SeamError::unavailable(operation, &reason),
         }
     }
 }
 
-impl From<SeamFailure> for Failure {
-    fn from(failure: SeamFailure) -> Self {
+impl From<SeamError> for Failure {
+    fn from(failure: SeamError) -> Self {
         Self::Seam(Box::new(failure))
     }
 }

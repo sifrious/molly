@@ -88,6 +88,42 @@ fn the_plan_holds_what_the_model_gets_to_see() {
     assert!(plan.dropped.is_empty());
 }
 
+/// One hook that Molly does not know used to drop every step without a word.
+#[test]
+fn a_steps_file_that_cannot_be_read_stops_the_run() {
+    let dir = Dir::new("setup-steps");
+    let mut process = Process::new(&dir);
+    let file = crate::custom_steps::store_path(&process.options.state_root);
+    let step = |hook: &str| json!({"id": "s", "name": "Rule", "hook": hook, "scope_kind": "install", "instructions": "Follow it."});
+    for text in [
+        json!([step("before_implement"), step("before_lunch")]).to_string(),
+        "[{".to_owned(),
+        String::new(),
+    ] {
+        std::fs::write(&file, &text).expect("write");
+        let inputs = read_inputs(&process.options).expect("inputs");
+        let epoch = process.lease.epoch;
+        let error = prepare(
+            &process.options,
+            &process.found,
+            inputs,
+            epoch,
+            &mut process.journal,
+        )
+        .map(|_| ())
+        .expect_err(&text)
+        .to_string();
+        assert!(
+            error.starts_with(&format!("custom_steps_invalid: {}: ", file.display())),
+            "{error}"
+        );
+    }
+
+    std::fs::write(&file, json!([step("before_implement")]).to_string()).expect("write");
+    let (plan, _) = process.prepare();
+    assert_eq!(plan.custom_steps.len(), 1, "the corrected file is used");
+}
+
 #[test]
 fn a_later_process_works_on_the_same_base() {
     let dir = Dir::new("setup-later");

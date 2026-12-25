@@ -31,6 +31,9 @@ pub use fingerprint::Fingerprint;
 pub const DEFAULT_LIMIT: usize = 3;
 pub const MAX_LIMIT: usize = 10;
 
+/// The `error_kind` of a request whose provider was stopped by a signal while it worked.
+pub(crate) const INTERRUPTED: &str = "interrupted";
+
 /// Why a run stopped. The strings are `stop_reason` in `run-result.schema.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -535,12 +538,16 @@ impl Prior {
         }
         for (attempt, tier) in sent {
             // A request that got no response (the model could not be reached) used nothing.
-            // A request with no result at all was lost, and counts.
+            // A request with no result at all was lost, and counts. So does one whose provider
+            // was interrupted while it worked.
             let no_response = entries
                 .iter()
                 .rev()
                 .find(|entry| crate::view::is_reply(entry, attempt))
-                .is_some_and(|entry| entry["result"]["error"].is_string());
+                .is_some_and(|entry| {
+                    entry["result"]["error"].is_string()
+                        && entry["result"]["error_kind"] != INTERRUPTED
+                });
             if no_response {
                 continue;
             }

@@ -152,6 +152,7 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
     let model = fake_ollama(vec![WRONG.to_owned(), FIXED.to_owned()]);
 
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--demo", "--run-id", "dash-demo-1", "--task"])
         .arg(fixtures().join("task.json"))
         .arg("--workflow")
@@ -307,6 +308,7 @@ fn the_index_page_scrubs_a_real_run_title_that_holds_a_home_path() {
 
     let model = fake_ollama(vec![FIXED.to_owned()]);
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--run-id", "repro-1", "--task"])
         .arg(&task_path)
         .arg("--workflow")

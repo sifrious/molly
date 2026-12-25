@@ -21,6 +21,7 @@ fn a_spent_task_exits_five_with_its_stop_on_stdout() {
     std::fs::copy(fixtures.join("m1/task.json"), earlier.join("task.json")).expect("task");
 
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--task"])
         .arg(fixtures.join("m1/task.json"))
         .arg("--workflow")

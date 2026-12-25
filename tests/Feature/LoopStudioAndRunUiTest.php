@@ -88,6 +88,19 @@ it('creates, resolves, toggles, reorders, and deletes scoped custom loop steps i
     expect($store->all())->toHaveCount(2);
 });
 
+it('saves a step in the folder where a run reads it', function (?string $state, ?string $paths, string $folder): void {
+    config()->set('molly.loop.steps_path', null);
+    config()->set('molly.state_dir', $state);
+    config()->set('molly.runs.paths', $paths);
+
+    expect(app(CustomStepStore::class)->path())->toBe(str_replace('<base>', base_path(), $folder).'/loop-steps.json');
+})->with([
+    'a state folder' => ['/tmp/state/', '/tmp/runs', '/tmp/state'],
+    'the first run folder without a wildcard' => [null, '/tmp/one/*/runs, /tmp/two/runs/, /tmp/three', '/tmp/two/runs'],
+    'only wildcards' => [null, '/tmp/one/*', '<base>/.molly/runs'],
+    'no run folder' => [null, null, '<base>/.molly/runs'],
+]);
+
 it('opens the empty-state details section and exposes graph retrieval filters on /molly/graph (MME-9834)', function () {
     $this->get('http://localhost/molly/graph?q=nonexistent')
         ->assertOk()

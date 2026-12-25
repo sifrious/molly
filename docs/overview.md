@@ -17,6 +17,7 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 | [Acceptance criteria to Pest todos](github-todos.md) | You want a GitHub issue's acceptance criteria as a Pest file that the model fills in. |
 | [Customize a step](customize-steps.md) | You want Molly's change writer, reviewer, or story step to use your own Laravel AI agent class. |
 | [Web interface](web-interface.md) | You want to read and start tasks in a browser, or check whether a workspace is ready. |
+| [Phone components](phone-components.md) | You want a component as a NativePHP partial, or you add a component and its phone twin is missing. |
 | [Planning](planning.md) | A request is too big for one task. |
 | [Task advice](task-advice.md) | You want to know what a task allows next. |
 | [Project graph](project-graph.md) | You want to know why a task is blocked or what a run touched. |
@@ -43,7 +44,7 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 
 - [Molly first](operating/molly-first.md) is the operating procedure for routing a change through `molly-core run` and the independent verifier.
 - The Rust rebuild plan, ticket graph and verifier isolation notes are indexed in [docs/rust](rust/README.md).
-- [Contributing](contributing.md) covers the package tests and CI.
+- [Contributing](contributing.md) covers the package tests and the checks that run before a push. No GitHub Actions run here.
 - [Publishing](publishing.md) covers the docs link check and the checklist for switching the install line to v1.
 - [Work packages](work-packages.md) is the alpha backlog.
 - [Workflow map](workflows.md) names the action and states behind each command that still has no screen.
@@ -66,7 +67,7 @@ Molly owns the task, the protected test, verification, the Tarpit review, the Cl
 | Bloom | Owns the checkout, diff, and pull request screens when you use it. | Optional. The plugin is built against Bloom commit `1599f05f`; host-level acceptance is pending. See [Molly with Bloom](bloom.md) |
 | Tuitor | Teaches the lessons `molly:lesson` names, and keeps the learner's attempts and hints. Molly reads only pack folder names and file hashes from Tuitor's local packs folder, and records no learning evidence. | Optional. Molly works without it. See [Tuitor lessons](lessons.md) |
 | Orbs | Local Orbs run tasks on this machine, one task per Orb, each in its own Git worktree. Hosted Orbs would run them on another machine. | Local Orbs supported. Hosted Orbs not shipped. See [Execution targets](execution-targets.md#local-orbs) |
-| Prism | None. Molly has no Prism dependency and no Prism code; model calls go through Laravel AI. | Not supported. The MME-5211 documentation outline lists optional Prism routing, but no code exists and no release includes it |
+| Prism | None. Molly has no Prism dependency and no Prism code; model calls go through Laravel AI. | Planned. Molly should take as many models of any type as wanted, hosted or local, through Prism or something similar. Not built, and no release includes it |
 | Rudy and Super Native | None. No Rudy or Super Native client exists, and Molly has no code for one. A future client would use the interfaces Molly has today: Artisan commands with `--json`, the MCP server, and the local web routes. | Planned. The MME-5211 outline lists a future client. Not built, and no release includes it |
 
 ## How Molly decides

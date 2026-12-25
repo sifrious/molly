@@ -1,0 +1,1 @@
+@include($plate['partial'], $plate)

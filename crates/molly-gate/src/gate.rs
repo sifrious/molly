@@ -209,14 +209,11 @@ fn read_log(home: &GateHome, repo: &Path, code: &'static str) -> Result<Log, Ref
     })?;
     read(home).map_err(|error| Refusal {
         code: match error {
-            LogError::Tampered(_) => "DECISION_LOG_INVALID",
+            LogError::Tampered(_) | LogError::Interrupted(_) => "DECISION_LOG_INVALID",
             LogError::Io(_) => code,
         },
         message: error.to_string(),
-        command: match error {
-            LogError::Tampered(_) => "molly-gate audit".to_owned(),
-            LogError::Io(_) => "molly-gate audit".to_owned(),
-        },
+        command: "molly-gate audit".to_owned(),
     })
 }
 

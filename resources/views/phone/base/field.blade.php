@@ -1,0 +1,1 @@
+<native:outlined-text-input :value="$value" :label="$label" :placeholder="$placeholder" keyboard="{{ $keyboard }}" :multiline="$lines > 1" :min-lines="$lines" :supporting="$error ?? $hint" :is-error="$error !== null" :disabled="$disabled" @change="{{ $change }}" :ref="$ref" />
