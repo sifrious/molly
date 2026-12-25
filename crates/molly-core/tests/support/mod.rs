@@ -80,6 +80,32 @@ impl FakeOllama {
     }
 }
 
+/// Whether a request asks Ollama for its list of models, as a run does before its first request.
+pub fn is_list(head: &str) -> bool {
+    head.starts_with("GET /api/tags ")
+}
+
+/// The answer to `GET /api/tags`: the list of these models, or `404` for a scripted model that
+/// gives no list. Either way it is no request to the model.
+pub fn list_answer(models: Option<&[&str]>) -> String {
+    match models {
+        Some(models) => {
+            let models: Vec<Value> = models
+                .iter()
+                .map(|name| json!({"name": name, "model": name}))
+                .collect();
+            let payload = json!({"models": models}).to_string();
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            )
+        }
+        None => {
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+        }
+    }
+}
+
 /// A warm-up request is an empty prompt that asks for one token.
 fn is_warmup(body: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(body)
@@ -106,6 +132,15 @@ fn read_request(stream: &std::net::TcpStream) -> (String, Vec<u8>) {
 }
 
 pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
+    fake_ollama_listing(script, None)
+}
+
+/// A fake Ollama that lists these models at `/api/tags`. [`fake_ollama`] gives no list, like a
+/// scripted model.
+pub fn fake_ollama_listing(
+    script: Vec<Reply>,
+    models: Option<&'static [&'static str]>,
+) -> FakeOllama {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let hits = Arc::new(AtomicUsize::new(0));
@@ -126,7 +161,11 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             let script = Arc::clone(&script);
             let held = held.clone();
             std::thread::spawn(move || {
-                let (_, body) = read_request(&stream);
+                let (head, body) = read_request(&stream);
+                if is_list(&head) {
+                    let _ = write!(stream, "{}", list_answer(models));
+                    return;
+                }
                 if is_warmup(&body) {
                     loaded.fetch_add(1, Ordering::SeqCst);
                     let payload = json!({"response": "", "done": true}).to_string();

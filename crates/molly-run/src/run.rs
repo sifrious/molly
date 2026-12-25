@@ -18,8 +18,8 @@ use crate::next::{Action, next};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
 use crate::{
-    Options, RunError, Summary, check_local_model_url, entry, io, model, runid, setup, tracker,
-    view,
+    Options, RunError, Summary, check_local_model_url, entry, io, model, preflight, runid, setup,
+    tracker, view,
 };
 
 /// Run a task end to end, durably. A run with an existing state directory resumes:
@@ -79,7 +79,7 @@ pub fn run_with_knowledge(
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;
-    let (plan, workspace) = match setup::prepare_with_knowledge(
+    let (mut plan, workspace) = match setup::prepare_with_knowledge(
         options,
         knowledge,
         &found,
@@ -94,10 +94,15 @@ pub fn run_with_knowledge(
             return Err(error);
         }
     };
+    // Before anything is asked: can this machine run the commands of the task? A failed check
+    // ends the run in `next` with `NOT_RUN`, and no model request is sent (MME-9774).
+    let fixture = setup::fixture(options, &plan.inputs.task);
+    plan.preflight = preflight::check(options, &found.dir, &fixture, &plan, &workspace.trusted);
     let atomic = crate::atomic::applies(&plan);
     let dispatched = plan.inputs.task.workflow.is_some();
     let mut applied: Option<String> = None;
     let mut waiting = false;
+    let mut model_checked = false;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
         let action = if atomic {
@@ -121,6 +126,18 @@ pub fn run_with_knowledge(
         } else {
             next(&plan, journal.entries(), applied.take().as_deref())
         };
+        // The model is checked once in each process, right before it is first needed, so that a
+        // run waiting at its human boundary is not ended by a model that it does not ask yet.
+        if !model_checked && matches!(action, Action::Warm | Action::Ask { .. }) {
+            model_checked = true;
+            let check = preflight::model(&options.ollama_url, plan.inputs.workflow.model());
+            let failed = !check.failures.is_empty();
+            plan.preflight.add(check);
+            if failed {
+                // `next` decides again, and ends the run without a request.
+                continue;
+            }
+        }
         match action {
             Action::Warm => {
                 journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;

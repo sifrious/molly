@@ -11,7 +11,7 @@ use crate::checkout::Checkout;
 use crate::command::Scrubber;
 use crate::contain::Containment;
 use crate::listing::{Listing, list_cases};
-use crate::packages::copy_vendor;
+use crate::packages::{LeftOut, copy_vendor, left_out_message, left_out_packages};
 use crate::runner::{Php, TestRunner, needs_vendor, test_runner};
 use crate::{Request, Run, VerificationCommand};
 
@@ -45,7 +45,19 @@ pub(crate) fn prepare(
     std::fs::create_dir_all(request.scratch.join("home"))
         .map_err(|error| ("vendor", format!("io: {error}")))?;
     let left_out = bring_vendor(vendor, workspace)?;
-    run.pass("vendor", json!({"left_out": left_out}));
+    let packages = left_out_packages(vendor, &workspace.join("vendor"));
+    if let Some(blocker) = needed_blocker(&packages) {
+        return Err(("vendor", blocker));
+    }
+    let mut detail = json!({"left_out": left_out});
+    if !packages.is_empty() {
+        let names: Vec<&str> = packages
+            .iter()
+            .map(|package| package.name.as_str())
+            .collect();
+        detail["packages_left_out"] = json!(names);
+    }
+    run.pass("vendor", detail);
     let runs = php_runs(request);
     if runs.is_empty() {
         return Ok(Listings::new());
@@ -65,6 +77,28 @@ pub(crate) fn prepare(
         .collect();
     run.pass("protected_tests", json!(numbers));
     Ok(listings)
+}
+
+/// The blocker about packages that the tests load and that the copy of `vendor/` does not have,
+/// if there are any. Their absence says nothing about the candidate, so the verdict is `NOT_RUN`
+/// and not `FAIL` (MME-9774). A package of a `path` repository is a link, and the copy leaves links
+/// out.
+fn needed_blocker(packages: &[LeftOut]) -> Option<String> {
+    let (linked, absent): (Vec<&LeftOut>, Vec<&LeftOut>) = packages
+        .iter()
+        .filter(|package| package.needed())
+        .partition(|package| package.linked);
+    let mut said = Vec::new();
+    if !linked.is_empty() {
+        said.push(format!(
+            "linked_package_missing: {}",
+            left_out_message(&linked)
+        ));
+    }
+    if !absent.is_empty() {
+        said.push(format!("vendor_unavailable: {}", left_out_message(&absent)));
+    }
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 /// The program, its kind and the command, for each command of the task that runs Pest or

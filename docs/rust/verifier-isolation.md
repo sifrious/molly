@@ -252,7 +252,7 @@ The paths are inside the repository. With an option, or with another way to star
 
 The verifier prepares such a task before anything of the candidate runs:
 
-1. It copies the `vendor/` of the repository into the workspace. Links, `.env` files and `.git` entries stay out, and the check `vendor` in the verdict names each one. A repository without a `vendor/` ends in `NOT_RUN` with `vendor_unavailable`. Run `composer install` there.
+1. It copies the `vendor/` of the repository into the workspace. Links, `.env` files and `.git` entries stay out, and the check `vendor` in the verdict names each one. A repository without a `vendor/` ends in `NOT_RUN` with `vendor_unavailable`. Run `composer install` there. A package that `vendor/composer/installed.json` names and that the copy does not have ends in `NOT_RUN` too, when the tests load it: through its `autoload`, a Laravel provider in `extra.laravel.providers`, or a line of `vendor/composer/autoload_files.php`. A link gives `linked_package_missing`, and a directory that is gone gives `vendor_unavailable`. Their absence says nothing about the candidate, so the verdict is not `FAIL`. A package that nothing loads is named in `packages_left_out` of the check `vendor`.
 2. It checks out the frozen base a second time, in a directory that the candidate never touches. There it asks the program for the tests in the `.php` files that [have to run](#which-tests-have-to-run), with `--list-tests-xml`. The check `protected_tests` has the answer: the number of tests in each class. Each row of a dataset counts as a test.
 
 For this question the program starts as its first line says, with `/usr/bin/env php`, and with one setting more: `auto_prepend_file` is a script in the scratch directory of the verifier. When the program ends, the script writes down which test classes the program has loaded. So a file that the `php.ini` of this machine loads first is not loaded here, and a `vendor/bin/pest` with another first line ends in `NOT_RUN` with `tests_not_listed`. The commands of the task start as you wrote them.
@@ -306,7 +306,7 @@ Keep these points in mind when you choose the tests that have to run:
 And these when you install the packages:
 
 * Without a `revision` in the task, `molly-core run` refuses a directory with a `.git` in it, and a package that Composer installed from source has one. Install with `composer install --prefer-dist`. With a `revision` the `.git` stays out of the copy.
-* Composer links a package from a `path` repository into `vendor/`, and a link is not copied. Install with `COMPOSER_MIRROR_PATH_REPOS=1`, so that Composer copies it.
+* Composer links a package from a `path` repository into `vendor/`, and a link is not copied. Install with `COMPOSER_MIRROR_PATH_REPOS=1`, so that Composer copies it. `molly-core run` refuses such a package before the model is asked, and `molly-core verify` before any command runs ([what a run checks before the model is asked](preflight.md)).
 * Pest reads its plugins from `vendor/pest-plugins.json`. Composer writes this file when `pestphp/pest-plugin` is in `allow-plugins` of `composer.json`. Without it Pest does not know `--ci`, and the task ends in `NOT_RUN`.
 
 ## Gates

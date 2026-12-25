@@ -105,6 +105,7 @@ fn plan(boundary: &str, consent: Option<Consent>) -> Plan {
         vendor_from_folder: false,
         evidence_pack: None,
         custom_steps: Vec::new(),
+        preflight: Default::default(),
     }
 }
 

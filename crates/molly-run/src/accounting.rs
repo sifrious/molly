@@ -61,7 +61,7 @@ pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Val
     let model_requests = requests.len();
     let prompt_tokens = sum(requests, "prompt_tokens");
     let completion_tokens = sum(requests, "completion_tokens");
-    json!({
+    let mut summary = json!({
         "verdict": verdict,
         "attempts": attempts,
         "failed_attempts": failed_attempts,
@@ -69,7 +69,13 @@ pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Val
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "wall_ms": wall_ms,
-    })
+    });
+    // The codes of the checks that ended the run before the model was asked (MME-9774).
+    let failed = &conclusion.verdict["preflight"]["failed"];
+    if failed.as_array().is_some_and(|codes| !codes.is_empty()) {
+        summary["preflight"] = failed.clone();
+    }
+    summary
 }
 
 /// What one result entry says about the request it belongs to.

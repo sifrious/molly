@@ -310,3 +310,48 @@ fn a_report_is_read_and_the_names_in_it_are_clean() {
         }])
     );
 }
+
+/// MME-9774: a package of a path repository that the tests load is a link, and the copy of
+/// `vendor/` leaves it out. That says nothing about the candidate, so nothing runs.
+#[test]
+fn a_linked_package_that_the_tests_load_stops_the_verification() {
+    let repository = repository("php-linked", &["vendor/bin/pest tests"], LISTS);
+    let list = json!({"packages": [
+        {"name": "acme/linked", "install-path": "../acme/linked",
+         "autoload": {"psr-4": {"Acme\\Linked\\": "src/"}}},
+        {"name": "acme/assets", "install-path": "../acme/assets"},
+    ]});
+    repository.write(&[
+        ("vendor/composer/installed.json", &list.to_string()),
+        ("packages/linked/src/A.php", "<?php"),
+    ]);
+    let vendor = repository.path().join("vendor");
+    std::fs::create_dir_all(vendor.join("acme")).expect("mkdir");
+    std::os::unix::fs::symlink("../../packages/linked", vendor.join("acme/linked")).expect("link");
+
+    let (counts, checks) = prepared(&repository);
+
+    let (check, blocker) = counts.expect_err("refused");
+    assert_eq!(check, "vendor");
+    assert!(
+        blocker.starts_with("linked_package_missing: acme/linked (vendor/acme/linked: autoload). "),
+        "{blocker}"
+    );
+    assert!(
+        blocker.contains("COMPOSER_MIRROR_PATH_REPOS=1 composer install"),
+        "{blocker}"
+    );
+    assert_eq!(checks, Vec::<Value>::new());
+    assert!(calls(&repository).is_empty(), "no program ran");
+
+    // Without the autoload section nothing loads it, and the check names it.
+    let list = json!({"packages": [{"name": "acme/linked", "install-path": "../acme/linked"}]});
+    repository.write(&[("vendor/composer/installed.json", &list.to_string())]);
+    std::fs::remove_dir_all(repository.scratch()).ok();
+    let (counts, checks) = prepared(&repository);
+    counts.expect("the counts");
+    assert_eq!(
+        checks[0]["detail"]["packages_left_out"],
+        json!(["acme/linked"])
+    );
+}

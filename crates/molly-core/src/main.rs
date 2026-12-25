@@ -529,6 +529,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     if let Some(workflow_id) = &summary.workflow_id {
         document["workflow_id"] = serde_json::json!(workflow_id);
     }
+    // The codes of the checks that ended the run before the model was asked (MME-9774).
+    if !summary.preflight.is_empty() {
+        document["preflight"] = serde_json::json!(summary.preflight);
+    }
     let code = molly_verify::Outcome::parse(&summary.verdict).exit_code();
     let sources = dashboard::Sources {
         state: options.state_root.clone(),

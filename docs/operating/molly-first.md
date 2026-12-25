@@ -77,21 +77,23 @@ On the way, the whole commit is in a directory `molly-revision-…` in the temp 
 
 A commit does not have the packages that Composer installs. So when a command of the task runs a program from `vendor/bin/`, the run copies `vendor/` from the folder that `repo` names. The packages there have to be the ones that the commit names. `molly-core` compares `vendor/composer/installed.json` in the folder with `composer.lock` in the commit: the name, the version and the reference of each package, the development packages too. Another branch can be checked out in the folder, and its own `composer.lock` does not matter.
 
-When the packages are not the same, the run ends with exit code 1 before the model is asked. This happens after a `git pull` without a `composer install`:
+When the packages are not the same, the run copies nothing and ends with `NOT_RUN` and exit code 3 before the model is asked. This happens after a `git pull` without a `composer install`. The summary names the code in `preflight`, and `verdict.json` has the blocker:
 
 ```text
-repo /path/to/project: verification runs vendor/bin/pest, and vendor/ does not have the packages that composer.lock of this commit names: acme/more 2.0.0 is too much, acme/tool is 1.3.0 and not 1.2.0. Check out this commit, here or in a worktree, run composer install there, and name that directory in repo.
+composer_lock_mismatch: repo /path/to/project: verification runs vendor/bin/pest, and vendor/ does not have the packages that composer.lock of this commit names: acme/more 2.0.0 is too much, acme/tool is 1.3.0 and not 1.2.0. Check out this commit, here or in a worktree, run composer install there, and name that directory in repo.
 ```
 
-These end the run in the same way:
+These end the run in the same way, each with a code of its own:
 
-* The commit has no `composer.lock`. Composer advises this for a package that other projects install, and then nothing says which packages the commit needs. Commit the file, or give the task [a clean copy](#a-clean-copy) with its `vendor/`.
-* The folder has no `vendor/composer/installed.json`, or one that cannot be read. A bare repository never has it.
-* `vendor/` is a link, as some people make it in a worktree. It can lead to the packages of another commit. Remove the link, and run `composer install` in the worktree.
+* The commit has no `composer.lock`, with `composer_lock_missing`. Composer advises this for a package that other projects install, and then nothing says which packages the commit needs. Commit the file, or give the task [a clean copy](#a-clean-copy) with its `vendor/`.
+* The folder has no `vendor/composer/installed.json`, or one that cannot be read, with `vendor_unavailable`. A bare repository never has it.
+* `vendor/` is a link, as some people make it in a worktree, with `vendor_unavailable`. It can lead to the packages of another commit. Remove the link, and run `composer install` in the worktree.
 
-`molly-core` never starts Composer, and it writes nothing into your folder. Links, `.env` files and `.git` entries in `vendor/` stay out of the copy. It names the links and the `.env` files on stderr. A package from a `path` repository is such a link, so the run does not have it. Install with `COMPOSER_MIRROR_PATH_REPOS=1 composer install`, and Composer copies the package.
+Earlier versions ended these runs with exit code 1 and wrote no evidence. [What a run checks before the model is asked](../rust/preflight.md) lists every check and its code.
 
-When the commit has a `vendor/composer/installed.json` itself, it brings its own packages, and the folder is not asked.
+`molly-core` never starts Composer, and it writes nothing into your folder. Links, `.env` files and `.git` entries in `vendor/` stay out of the copy. It names the links and the `.env` files on stderr. A package from a `path` repository is such a link, so the run does not have it. When the tests load such a package, through its `autoload`, a Laravel provider in `extra.laravel.providers` or a line of `vendor/composer/autoload_files.php`, the run ends with `NOT_RUN` and `linked_package_missing` before the model is asked, with a `revision` and without one. Install with `COMPOSER_MIRROR_PATH_REPOS=1 composer install`, and Composer copies the package. A linked package that nothing loads only gets a warning.
+
+When the commit has a `vendor/composer/installed.json` itself, it brings its own packages, and the folder is not asked. They have to be the ones that `composer.lock` of the commit names, else the run ends with `NOT_RUN` and `composer_lock_mismatch`.
 
 The comparison does not see these:
 
@@ -111,7 +113,7 @@ rsync -a --exclude .git --exclude target --exclude vendor --exclude node_modules
   <worktree>/ <pilot>/<task>/repo/
 ```
 
-A task with PHP commands needs the packages, so copy `vendor/` too: leave out `--exclude vendor`, and run `composer install --prefer-dist` in the worktree first. The loop copies the packages into the run, and the verifier copies them from there into its own workspace. Both leave out links and `.env` files. A link refuses the repository everywhere but in the `vendor/` at the root.
+A task with PHP commands needs the packages, so copy `vendor/` too: leave out `--exclude vendor`, and run `composer install --prefer-dist` in the worktree first. The loop copies the packages into the run, and the verifier copies them from there into its own workspace. Both leave out links and `.env` files. A link refuses the repository everywhere but in the `vendor/` at the root. The packages in the copy have to be the ones that its `composer.lock` names, else the run ends with `NOT_RUN` and `composer_lock_mismatch`.
 
 `molly-core` looks at every name before it copies the first file. When it finds an entry named `.git`, as a directory, a file or a link, at any depth and in any case of letters, it copies nothing and the run ends with exit code 1:
 

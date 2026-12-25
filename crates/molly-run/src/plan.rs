@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::custom_steps::CustomStep;
 use crate::dispatch::Consent;
 use crate::knowledge::FrozenEvidencePack;
+use crate::preflight::Preflight;
 use crate::{PackItem, Task, Workflow};
 
 /// The task and the workflow, as the caller gave them and as Molly reads them.
@@ -40,4 +41,7 @@ pub struct Plan {
     pub evidence_pack: Option<FrozenEvidencePack>,
     /// Scoped custom loop steps loaded from <state>/loop-steps.json.
     pub custom_steps: Vec<CustomStep>,
+    /// What this process found out about the machine before the model is asked. A failed check
+    /// ends the run with `NOT_RUN` (MME-9774).
+    pub preflight: Preflight,
 }

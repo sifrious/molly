@@ -3,7 +3,7 @@
 
 use molly_verify::{base_files, git, has_to_run, required, sha256_hex};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::dispatch::{Boundary, Dispatch, read_consent};
 use crate::durable::{self, Lease, Previous};
@@ -14,6 +14,7 @@ use crate::knowledge::{self, ThreeGraphConfig};
 use crate::pack;
 use crate::packages;
 use crate::plan::{Inputs, Plan};
+use crate::preflight::Preflight;
 use crate::revision;
 use crate::workspace::{Workspace, materialize, test_left_out};
 use crate::{Options, RunError, Task, WorkflowError, io, load_task, retrieve, view};
@@ -143,10 +144,7 @@ pub(crate) fn prepare_with_knowledge(
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
     freeze_inputs(&found.dir, &inputs, journal)?;
-    let fixture = match options.task.parent() {
-        Some(dir) => dir.join(&inputs.task.repo),
-        None => Path::new(".").join(&inputs.task.repo),
-    };
+    let fixture = fixture(options, &inputs.task);
     let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
     let plan = plan_with_knowledge(
@@ -159,6 +157,14 @@ pub(crate) fn prepare_with_knowledge(
         journal,
     )?;
     Ok((plan, workspace))
+}
+
+/// The repository of the task: `repo`, relative to the directory of the task file.
+pub(crate) fn fixture(options: &Options, task: &Task) -> PathBuf {
+    match options.task.parent() {
+        Some(dir) => dir.join(&task.repo),
+        None => Path::new(".").join(&task.repo),
+    }
 }
 
 /// What a process works from, when the base is frozen and checked out.
@@ -225,6 +231,7 @@ fn plan_with_knowledge(
             .parent()
             .and_then(|root| crate::custom_steps::load_steps(root).ok())
             .unwrap_or_default(),
+        preflight: Preflight::default(),
     })
 }
 
@@ -477,6 +484,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         vendor_from_folder,
         evidence_pack: None,
         custom_steps: Vec::new(),
+        preflight: Preflight::default(),
     })
 }
 

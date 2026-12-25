@@ -46,6 +46,7 @@ pub mod next;
 mod pack;
 mod packages;
 pub mod plan;
+pub mod preflight;
 mod prompt;
 pub mod reference;
 mod replay;
@@ -171,6 +172,9 @@ pub struct Summary {
     pub state: PathBuf,
     /// The canonical workflow id of a single dispatch, `None` for other tasks.
     pub workflow_id: Option<String>,
+    /// The codes of the checks that failed before the model was asked, such as
+    /// `vendor_unavailable`. Empty when the preflight passed.
+    pub preflight: Vec<String>,
 }
 
 /// Errors that stop a run before the verifier can be asked.

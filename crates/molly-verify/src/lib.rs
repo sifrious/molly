@@ -77,7 +77,10 @@ pub use contain::{
 };
 pub use git::{git, git_bytes};
 pub use outcome::Outcome;
-pub use packages::{copy_vendor, is_dotenv};
+pub use packages::{
+    LOADED_BY_AUTOLOAD, LOADED_BY_FILES, LOADED_BY_PROVIDER, LeftOut, copy_vendor, is_dotenv,
+    left_out_message, left_out_packages,
+};
 pub use protected::base_files;
 pub use red::{BaseRequest, Red, RedReason, verify_red};
 pub use required::{Required, has_to_run, required, uncovered};

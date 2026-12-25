@@ -26,6 +26,7 @@ fn fake_ollama(replies: Vec<String>) -> String {
             let Ok(mut stream) = stream else { continue };
             let mut reader = BufReader::new(stream.try_clone().expect("clone"));
             let mut length = 0usize;
+            let mut head = String::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -34,9 +35,18 @@ fn fake_ollama(replies: Vec<String>) -> String {
                 if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                     length = value.trim().parse().unwrap_or(0);
                 }
+                head.push_str(&line);
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            // A scripted model gives no list of models, so the run does not check it.
+            if head.starts_with("GET /api/tags ") {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
             if is_warmup(&body) {
                 let payload = json!({"response": "", "done": true}).to_string();
                 let _ = write!(
