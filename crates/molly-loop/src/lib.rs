@@ -6,6 +6,7 @@
 //! answer.
 
 pub mod actor;
+pub mod actors;
 pub mod change;
 pub mod claim;
 pub mod digest;
