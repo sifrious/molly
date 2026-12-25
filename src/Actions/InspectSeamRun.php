@@ -49,6 +49,11 @@ final class InspectSeamRun
         if ($current === null) {
             $allowed = ['report', 'revise'];
         }
+        if ($step !== null && in_array('advance', $allowed, true)
+            && ($error = $progress->attemptLimitError($step['id'], config('molly-seams.max_step_attempts', 3))) !== null) {
+            $blockers[] = $error->errorCode;
+            $allowed = ['report', 'cancel'];
+        }
         $result = ['revision_id' => $revision->id, 'plan_id' => $revision->plan_id, 'seam_id' => $revision->seam_id,
             'revision' => $revision->number, 'revision_digest' => $revision->digest, 'status' => $progress->status,
             'completed' => $progress->status === 'completed' && $step === null && $decision['completed'] && $blockers === [], 'task_id' => $revision->task_id,
