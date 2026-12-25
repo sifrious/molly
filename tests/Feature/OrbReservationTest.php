@@ -187,9 +187,11 @@ it('waits for a claim of the same task before it takes a place back, on a databa
     // where one write waits for another, so this reads what is sent to a database with row locks.
     $default = config('database.default');
     config(['database.default' => 'pgsql']);
+    DB::connection()->setPdo(new PDO('sqlite::memory:'));
     try {
         $sent = DB::connection()->pretend(fn () => Orb::withdraw('task', 'orb', 2));
     } finally {
+        DB::purge('pgsql');
         config(['database.default' => $default]);
     }
 

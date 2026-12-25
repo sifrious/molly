@@ -15,6 +15,8 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/SourceCode.php';
+
 beforeEach(function (): void {
     $this->nicknameWorkspace = sys_get_temp_dir().'/molly-nicknames-'.Str::uuid();
     File::ensureDirectoryExists($this->nicknameWorkspace);
