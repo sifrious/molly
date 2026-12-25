@@ -140,6 +140,48 @@ The exit code is 0 for an answer, 1 for a refused document and 2 for a usage err
 
 `molly-core capabilities --json` prints `"loop_records": 1` when `molly-core loop` answers these commands. An older `molly-core` exits 2.
 
+## Start a run from the loop
+
+`molly-core run --loop <file>` asks the facilitator before it does anything else. The file is the `{run, texts}` document that `next` reads. No one has to be at the keyboard: the run starts, or it exits 7 and prints why it did not.
+
+```bash
+molly-core run --loop loop.json --task task.json --workflow workflow.yaml --evidence evidence --run-id queue-reply-1
+```
+
+The run starts when all of these hold:
+
+- The next action is to run `fix`. So `hypothesis`, `evidence`, `statement` and `inventory` are complete, and no question that the plan depends on is open.
+- Each file in the task's `authorized_files` is in the plan.
+- The task protects and runs each test of the inventory, and the test still has the digest that the inventory locked. Molly reads the test from the task's repository, at its `revision` when it has one.
+
+Otherwise the exit code is 7. No model was asked and no folder was made, so the same `--run-id` can start later. The document has everything `next` prints, and also:
+
+| Field | What it holds |
+| --- | --- |
+| `code` | `needs_person`, `step_unfinished`, `step_stopped`, `loop_finished` or `task_outside_loop` |
+| `needs_person` | `true` when only a person can go on |
+| `problems` | Each question, missing field or difference, one to an entry |
+| `message` | The same in one sentence |
+
+```json
+{
+  "error": "loop_not_ready",
+  "code": "needs_person",
+  "message": "Molly did not start: Which reply do agents expect?",
+  "needs_person": true,
+  "problems": ["Which reply do agents expect?"]
+}
+```
+
+A finished run writes `loop-result.json` to its evidence folder. Its `entry` is ready for `molly-core loop add`:
+
+- After `PASS`, it hands over a `fix` record with the diff, the files and one passing run of each locked test. `missing` lists what the caller still has to add: the captures from after the change, the runs of the case that worked before, and more runs when a test ran more than once before the change.
+- After any other verdict, it is a `stopped` entry with the verdict, the number of attempts and the reasons. The cause is `out_of_budget` for a budget stop and `no_progress` otherwise. Add it when nobody will try again. While the loop has this entry, a new run exits 7 with `step_stopped`.
+
+A run that waits for consent has no `loop-result.json` yet. Standard output and the other exit codes stay the same. The other checks of a run still apply, so a run with `--handoff` also needs its locked test on record. Without `--loop`, `molly-core run` does not ask the facilitator.
+
+`molly-core capabilities --json` prints `"loop_run": 1` when `run` takes `--loop`. An older `molly-core` exits 2. The exit code 7 and both documents are described here and in `resources/contracts/molly-loop`, not in `contracts/wave0/exit-codes.json`.
+
 ## Example: the queue reply
 
 The signal is "An agent asks to start a task that is already queued and is told queued: true." The complete run is in `crates/molly-loop/tests/fixtures/queue-reply.json`. The outputs below come from that file, shortened to its first entries and formatted here for reading.
@@ -207,11 +249,11 @@ The step records use some of these modules. No step uses `actors`, `expectations
 
 ## Schemas
 
-The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-triage, run, check, decision and texts. The crate does not read them when it runs.
+The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-triage, run, check, decision, texts, run-refusal and run-result. The crate does not read them when it runs.
 
 ## Limits
 
-- `molly-core run` does not use these records. The caller runs the steps, stores the run and schedules the crawls.
+- `molly-core run --loop` carries out only `fix`. The caller runs the other steps, stores the run and schedules the crawls.
 - The caller vouches for who is a person. The crate sees only `"kind": "person"` and a name.
 - The caller supplies the current text digests. The crate does not read repository state, so it cannot tell that a commit, file, diff or test result is real.
 - By default, follow-ups go 3 runs deep and one record opens at most 10 runs. Both numbers are choices, and `limits` changes them for one `open` call. Work past a limit is held for a person.

@@ -659,6 +659,7 @@ dependencies = [
  "jsonschema",
  "molly-gate",
  "molly-knowledge",
+ "molly-loop",
  "molly-phpjson",
  "molly-provider",
  "molly-redaction",

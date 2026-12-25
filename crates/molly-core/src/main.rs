@@ -22,6 +22,7 @@ mod term_render;
 mod workspace;
 
 use std::io::{self, Read};
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
@@ -43,11 +44,15 @@ const USAGE: &str = "Usage:
                     [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
+                 [--loop <loop.json>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
                                                    A task with a workflow section stops after RED and its frozen
                                                    contract with AWAITING_APPROVAL (exit 3) until --consent approves
                                                    that contract; a refused consent exits 2.
+                                                   With --loop, the loop's records decide first. Unless the next
+                                                   step is the fix, nothing starts and the exit is 7 with what is
+                                                   open. A finished run writes loop-result.json to its evidence.
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
@@ -212,7 +217,10 @@ fn loop_records(command: &str) -> Result<(String, u8), Failure> {
     use molly_loop::command::{COMMANDS, answer, refused};
 
     let unknown = || Failure::Usage(format!("The loop commands are:\n{COMMANDS}"));
-    if !COMMANDS.lines().any(|line| line.split_whitespace().next() == Some(command)) {
+    if !COMMANDS
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(command))
+    {
         return Err(unknown());
     }
     let input = String::from_utf8(read_stdin()?)
@@ -624,6 +632,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--tracker-token-env",
             "--handoff",
             "--routing",
+            "--loop",
         ],
     )?;
     let optional = |name: &str| {
@@ -670,6 +679,19 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         tracker: tracker_config(&pairs)?,
         consent: optional("--consent").map(absolute).transpose()?,
     };
+    // The loop decides first: until its earlier steps are complete, nothing else is read or asked.
+    let loop_gate = optional("--loop")
+        .map(|path| molly_run::loop_gate::LoopGate::read(Path::new(path)))
+        .transpose()
+        .map_err(|error| Failure::Read(error.to_string()))?;
+    if let Some(gate) = &loop_gate {
+        let refusal = gate
+            .refusal(&options.task)
+            .map_err(|error| Failure::Read(error.to_string()))?;
+        if let Some(document) = refusal {
+            return Ok((document.to_string(), molly_run::loop_gate::REFUSED_EXIT));
+        }
+    }
     // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
     // file and its test lock is a person's decision in the decisions log. A refusal is the
     // `gate_refusal` document of run-result.v1 and exit 6, before any model call.
@@ -737,6 +759,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
+    if let Some(gate) = &loop_gate {
+        gate.report(&options, &summary)
+            .map_err(|error| Failure::Read(error.to_string()))?;
+    }
     // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
     let (mut document, code) = molly_run::result::run_result(&summary);
     if let Some(workflow_id) = &summary.workflow_id {

@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 molly-knowledge = { path = "../molly-knowledge" }
+molly-loop = { path = "../molly-loop" }
 molly-phpjson = { path = "../molly-phpjson" }
 molly-provider = { path = "../molly-provider" }
 molly-route = { path = "../molly-route" }

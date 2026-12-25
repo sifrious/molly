@@ -34,6 +34,10 @@
       "description": "1 when `molly-core loop` answers the commands of `molly-loop`, such as `loop check` and `loop next`. Absent in an older binary, which exits 2 on `loop`.",
       "enum": [1]
     },
+    "loop_run": {
+      "description": "1 when `molly-core run` takes `--loop`, so that the loop's records decide whether the run starts. Absent in an older binary, which exits 2 on the option.",
+      "enum": [1]
+    },
     "gate_home": {
       "description": "The real path of the gate folder `molly-core run` reads: `~/.molly/gate` of the account the binary runs as, its home taken from the user database. Null when that cannot be read. `run` takes no other folder. A caller that reads the decisions log with `molly-gate audit|show --gate-home` compares the real path of its folder with this one and hands nothing off when they differ. A missing gate_home (a binary built before it) or null counts as different: hand nothing off.",
       "type": ["string", "null"]

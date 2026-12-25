@@ -42,6 +42,7 @@ pub mod journal;
 pub mod knowledge;
 pub mod legacy;
 mod local_url;
+pub mod loop_gate;
 mod model;
 pub mod next;
 pub mod pack;
