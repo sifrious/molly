@@ -6,6 +6,10 @@
 //! [`Http`] and [`Runner`] traits, so tests use fakes and recorded replies and never
 //! reach a model or the network.
 //!
+//! `MOLLY_PROVIDERS` narrows the providers a process may build ([`AllowList`]), and the four
+//! provider settings may come from the Molly env file ([`Settings`]). A provider the list
+//! leaves out is never built, so nothing is sent to it.
+//!
 //! Every attempt produces one [`AttemptUsage`]; R7 writes it into accounting.json
 //! (`attempt.schema.json`: `tier`, `provider`, `usage`). A provider never logs a prompt,
 //! a reply or a credential.
@@ -17,12 +21,21 @@ pub mod ollama;
 pub mod testing;
 pub mod transport;
 
+mod allow;
 mod build;
 mod http_curl;
+mod settings;
 mod text;
 
+pub use allow::{
+    AllowList, AllowListError, Excluded, PROVIDER_EXCLUDED, PROVIDERS_SETTING_INVALID, Source,
+};
 pub use build::{
-    BuildError, DEFAULT_OLLAMA_URL, ProviderConfig, build_providers, build_providers_with,
+    BuildError, DEFAULT_OLLAMA_URL, ProviderConfig, build_providers, build_providers_under,
+    build_providers_with,
+};
+pub use settings::{
+    ENV_FILE_INVALID, ENV_FILE_UNREADABLE, FILE_NAMES, SettingError, Settings, check_run,
 };
 pub use transport::{Http, HttpResponse, Runner, SystemHttp, SystemRunner, TransportError};
 
@@ -392,7 +405,8 @@ impl fmt::Display for Secret {
     }
 }
 
-/// Environment variables the providers read. Nothing else carries a credential.
+/// Environment variables the providers read. Nothing else carries a credential. Each of
+/// [`FILE_NAMES`] may also be a line of the Molly env file; the process environment wins.
 pub mod env {
     /// Metered API key (decision 2). Read only when `anthropic-api` is built.
     pub const ANTHROPIC_API_KEY: &str = "ANTHROPIC_API_KEY";
@@ -400,6 +414,13 @@ pub mod env {
     pub const MOLLY_CLAUDE_BIN: &str = "MOLLY_CLAUDE_BIN";
     /// Ollama URL; must be loopback http (model.rs check_local_model_url). `--ollama` wins over it.
     pub const MOLLY_OLLAMA_URL: &str = "MOLLY_OLLAMA_URL";
+    /// The allow-list of providers this process may build: `ollama`, `claude-code`,
+    /// `anthropic-api` and `claude` (both Claude transports), separated by commas. Unset or
+    /// empty is every provider.
+    pub const MOLLY_PROVIDERS: &str = "MOLLY_PROVIDERS";
+    /// The absolute path of the Molly env file. Unset: `.env` in the Molly home. Read from the
+    /// process environment only.
+    pub const MOLLY_ENV_FILE: &str = "MOLLY_ENV_FILE";
 }
 
 /// `runtime.inference` values of the workflow file (workflow.schema.json).
