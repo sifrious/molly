@@ -11,5 +11,6 @@ pub mod change;
 pub mod claim;
 pub mod digest;
 pub mod gaps;
+pub mod manifest;
 pub mod search;
 pub mod step;
