@@ -1,0 +1,200 @@
+# The loop records and the facilitator
+
+`crates/molly-loop` holds the records of one change on its way from an incoming signal to a recorded result, and the program that decides which step runs next. That program is called the facilitator. The crate also builds the `molly-loop` command, for callers that are not written in Rust.
+
+The crate calls no model, opens no file and reads no clock. It runs no test, takes no screenshot and publishes nothing. The caller does that work, passes the records in, and gets an answer. The same input always gives the same answer.
+
+```bash
+cargo run -q -p molly-loop -- change < arrival.json
+cargo run -q -p molly-loop -- next < run.json
+```
+
+## The change record
+
+A change record (`loop-change.v1`) keeps one incoming signal word for word. Later steps quote the signal itself, so no summary replaces it.
+
+| Field | What it holds |
+| --- | --- |
+| `source` | `merge_request`, `telegram`, `sentry`, `mixpanel`, `prompt`, `review`, `follow_up` or `other` |
+| `source_id` | The ID that the source gives the item |
+| `occurred_at` | When it happened at the source |
+| `signal`, `signal_sha256` | The original text and its SHA-256 |
+| `provenance` | `recorded_by` and `recorded_at`, and optionally `command_id` and `locator` |
+| `parent` | The parent's change ID and the `depth`. A `follow_up` must have one, and no other source may. |
+| `id` | A digest of `source`, `source_id` and `signal_sha256` |
+
+Two arrivals with the same source, source ID and signal get the same `id`, whatever their times and provenance are. `Changes::add` keeps the first record and returns `false` for a repeat. A stored record whose digest or ID does not match its contents is refused when it loads.
+
+Use `review` for another person's pull or merge request. In such a run the fix must have `"delivery": "proposal"`, and a draft of kind `push` is refused, so their branch is not changed.
+
+## The triage record
+
+A triage record (`loop-triage.v1`) restates one problem: the `actor`, an optional `variant`, the `motion` (what the actor does), the `condition`, the `expected` and `observed` results, the `location`, the `authority` behind the expected result, the `impact`, the `history` and the `open_questions`. A change with two problems gets two records.
+
+Most of these fields are claims, and each claim has a grade:
+
+| Grade | Needs | Can support another claim |
+| --- | --- | --- |
+| `observed` | Text and at least one citation that holds | Yes |
+| `inferred` | Text and at least one citation that holds | Yes |
+| `assumed` | Text | No |
+| `unknown` | A reason | No |
+
+A claim that is left out loads as `unknown` with the reason `not given`.
+
+A citation has one of two kinds. `signal` quotes words of this run's change record, exactly. `text` pins a repository text by `path`, `symbol`, full `commit` and `sha256`. The caller supplies the current digest of each cited text in `texts`:
+
+- `texts.base` holds the texts on the base branch.
+- `texts.fixed` holds them with this run's change. The steps from `system_check` on look there first.
+
+A citation is stale when the current digest differs, or when `sha256` is `null` because the text is gone. It is unchecked when `texts` does not list the path and symbol. Neither counts as support.
+
+The `authority` is a `person`, a `ticket`, a `rule` or a `story`. Without one, the expectation is only proposed and the `hypothesis` step is refused. A `rule` that cites the same file as the `location` is refused, because code is not the authority for its own behavior.
+
+## The steps
+
+The steps have three groups: identify (`hypothesis`, `evidence`, `statement`), act (`inventory` to `publish`) and maintain (`monitor`, `compare`, `follow_up`). A refusal lists every missing field at once. The table names the main causes.
+
+| Step | Hands over | Refused when |
+| --- | --- | --- |
+| `hypothesis` | The triage, the motive, the environment, and the searches for earlier and overlapping work | A main claim is unknown, no authority is named, or nobody looked for history or overlap |
+| `evidence` | An outcome: `reproduced`, `not_reproduced`, `expectation_wrong` or `already_exists`, with its proof | The reproduction never failed or failed for another reason, the control did not pass every time, or the conditions or captures are incomplete |
+| `statement` | The problem in one reading, the user stories, and the plan with its complexity review | A claim is assumed or uncited, a claim contains the word "or", there is no story, or a complexity check did not run or found an accidental part |
+| `inventory` | One locked test per story, failing or marked `already_works`, with its captures | A story has no test, a test fails for another reason than the stated one, or a story with `on_screen` has no screenshot |
+| `fix` | The diff, the files, and the same tests passing | A file is outside the plan, a locked test was edited or replaced, a test passes fewer times than it ran before, or a capture has no counterpart |
+| `system_check` | `holds`, `clash` or `unknown` for each system that the plan names | It names another fix, a system was not looked at, or a result has no support |
+| `plan_comparison` | The plan beside the results, and a fix for each clash | A clash has no fix, a difference is not accepted, or the locked tests did not run again after a clash was fixed |
+| `drafts` | Each piece of documentation or communication, with its location and digest | A location is not permanent, such as a path with a `tmp` or `.claude` folder |
+| `publish` | An approval and a receipt for each draft | A person has not approved a draft that others will see, there is no receipt, or what went out is not the draft |
+| `monitor` | The crawls, the targets and the release watch | There is no crawl, or a page changed and nobody checked its tracking or, on the web, whether mobile needs it |
+| `compare` | The finished change beside the plan | It adds more lines or names than planned with no accepted difference |
+| `follow_up` | The receipts, decisions, insights and work for new runs | There is no decision, or an insight has no evidence or usable link |
+
+A failing item in `inventory` is the expected result of that step. When every item already works, the run goes to `follow_up` and ends with `already_works`.
+
+## The journal
+
+A run (`loop-run.v1`) is a change record and a list of entries. The `about` field of a message names the digest of a current record, as `molly-loop digest` prints it. `blocked` and `not_needed` can also name the change ID.
+
+| Entry | What it does |
+| --- | --- |
+| `handoff` | Adds the record of a step. An incomplete record is kept in the journal, and the facilitator refuses it. |
+| `need_context` | Sends an earlier record back with the paths, symbols or rules that are missing. |
+| `challenge` | Sends an earlier record back with a reason and at least one citation. |
+| `blocked` | Asks a question that a person must answer before the run goes on. |
+| `not_needed` | Skips a step with a reason. Only `drafts`, `publish`, `monitor` and `compare` can be skipped. |
+| `stopped` | Ends a step without a record: `crashed`, `out_of_budget` or `no_progress`, with what is known. |
+| `answer` | Answers an open question. Only a person can. |
+| `close` | Ends the run with a reason. Only a person can. |
+
+A changed or returned record puts every later record out of date, and those steps run again. Handing back the same record that was sent back stops the step with `no_progress`.
+
+## How the facilitator decides
+
+`next` first looks at whether a person closed the run, then at unanswered `blocked` questions. After that it goes through the steps in order and stops at the first one that is not finished. It answers with one action:
+
+| Action | Meaning |
+| --- | --- |
+| `run` | Run this step, with the reason: `in_order`, `refused`, `returned`, `not_reproduced`, `accidental_parts` or `nothing_to_fix`. |
+| `ask_person` | Only a person can move the run: a question is open, or everything missing needs a person. |
+| `stopped` | The step gave up. A new record of the step starts it again. |
+| `finished` | The run ended as `fixed`, `expectation_wrong`, `already_exists`, `already_works` or `closed_by_person`. |
+
+`may_act` is true only when the run is not closed, no `blocked` question is open, and `hypothesis`, `evidence` and `statement` are complete with no open question that affects the plan. Check it before you change code.
+
+An approval, an answer or a used-up budget cannot pass a failed early step. The facilitator checks the records again on each call and reaches the failed step before it looks at any later entry. These three steps cannot be skipped, and `stopped` makes the action `stopped`, so it does not move the run on.
+
+## The commands
+
+Each command reads one JSON document from standard input and prints one line of JSON.
+
+| Command | Input | Prints |
+| --- | --- | --- |
+| `change` | An arrival: a change record without `schema_version`, `id` and `signal_sha256` | The change record |
+| `start` | A change record | An empty run |
+| `add` | `{run, entry}` | The run with the entry |
+| `next` | `{run, texts}` | `next`, `may_act` and `open_questions` |
+| `triage` | `{change, triage, texts}` | What the triage record lacks, as `missing` |
+| `digest` | A step record, with its `step` field | The digest that `about` cites |
+| `flags` | A monitor record, without a `step` field | What a person should look at after the newest crawl |
+| `open` | `{parent, follow_up, open, provenance, limits}`, with `follow_up` without a `step` field | The runs to open, already open, or held for a person |
+
+The exit code is 0 for an answer, 1 for a refused document and 2 for a usage error. A refused document prints `{"status":"refused","error":"..."}`. A step record that lacks something is an answer, so `next` and `triage` exit 0 and list what is missing.
+
+## Example: the queue reply
+
+The signal is "An agent asks to start a task that is already queued and is told queued: true." The complete run is in `crates/molly-loop/tests/fixtures/queue-reply.json`. The outputs below come from that file, shortened to its first entries and formatted here for reading.
+
+With no entries, `next` prints:
+
+```json
+{
+  "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+  "next": {"action": "run", "step": "hypothesis", "reason": {"why": "in_order"}},
+  "may_act": false,
+  "open_questions": []
+}
+```
+
+With the first three records, `next` is `{"action":"run","step":"inventory","reason":{"why":"in_order"}}` and `may_act` is `true`. The open question about the web pages has `"affects_plan": false`, so it is listed and does not stop the run.
+
+Remove `condition` from the statement, and `next` refuses it by name (`open_questions` left out):
+
+```json
+{
+  "change": "062ffd353c0d57c76bb6679a866f40101e9c6460198aed2925fd36300523e422",
+  "next": {
+    "action": "run",
+    "step": "statement",
+    "reason": {
+      "why": "refused",
+      "by": "inventory",
+      "missing": [{"field": "condition", "why": "unknown: not given", "needs_person": false}]
+    }
+  },
+  "may_act": false
+}
+```
+
+The answer is the same when all later records and approvals are in the journal. With an assumed condition, `why` is `assumed, and an assumption supports nothing`. When the same incomplete statement is handed over again, the step stops:
+
+```json
+{"action": "stopped", "step": "statement", "cause": "no_progress", "known": "still missing: condition"}
+```
+
+An attempt to skip the statement with `add` exits 1:
+
+```json
+{"status":"refused","error":"statement may not be skipped"}
+```
+
+The complete run prints `{"action":"finished","ending":"fixed"}`. Its follow-up record leaves work for the web pages, and `open` makes a change record for it with the source ID `should_fix:web pages` and `depth` 1.
+
+## Modules you can use alone
+
+The step records use some of these modules. No step uses `actors`, `expectations`, `absence_search` or `chunk`: the caller calls them. None has a command.
+
+| Module | What it does |
+| --- | --- |
+| `actors` | Keeps the list of roles and their variants, and finds entries without a story, a create command or current evidence. |
+| `expectations` | Links expectations, stories and tests, works out whether an expectation is supported, and lists what needs a recheck. |
+| `absence_search` | Searches supplied texts and closed lists, with a control that the same search must find. |
+| `chunk` | Holds one unit of code, documentation, ticket, trace or story at three sizes, splits long units and compares two readings. |
+| `watch` | Counts the original signal and the fix-worked signal after a release. Two zero counts read as `not_seen_yet`. |
+| `insight` | Saves short lessons with evidence, and finds them by code or by the words of a situation. |
+| `repeat` | Counts repeated runs, and finds the facts that turn a problem on or off. |
+| `manifest` | Describes captures and their environment, and pairs the captures of two runs. |
+| `plan_review` | Holds the seven complexity checks and the labels `essential`, `pragmatic` and `accidental`. |
+
+## Schemas
+
+The JSON Schemas belong in `resources/contracts/molly-loop/`: change, triage, run, decision and texts. The crate does not read them when it runs.
+
+## Limits
+
+- Nothing in `molly-core run` calls this crate yet. The caller runs the steps, stores the run and schedules the crawls.
+- The caller vouches for who is a person. The crate sees only `"kind": "person"` and a name.
+- The caller supplies the current text digests. The crate does not read repository state, so it cannot tell that a commit, file, diff or test result is real.
+- By default, follow-ups go 3 runs deep and one record opens at most 10 runs. Both numbers are choices, and `limits` changes them for one `open` call. Work past a limit is held for a person.
+- `open` finds duplicates only among the change records in `open` and the work in the same record, by kind and subject.
+- The signal is kept word for word and is not redacted. Keep secrets out of it, or mask them before you log a record.
