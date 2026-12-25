@@ -497,6 +497,13 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             return Ok((document.to_string(), 6));
         }
     }
+    // MOLLY_PROVIDERS (docs/rust/provider-allow-list.md): a setting that cannot be used, or a
+    // workflow whose every provider the allow-list leaves out, stops here, before any contact.
+    let listed = std::fs::read(&options.workflow)
+        .ok()
+        .and_then(|bytes| molly_run::workflow::load_workflow_v1(&bytes).ok())
+        .map(|workflow| workflow.providers());
+    molly_provider::check_run(listed.as_deref()).map_err(Failure::Read)?;
     // A run from a hand-off asks the providers the route chooses. A metered one is used only
     // when molly-settings says `usage.allow_metered: true`; a settings file that is missing or
     // cannot be read allows nothing metered.

@@ -13,6 +13,7 @@ base64.workspace = true
 molly-complexity.workspace = true
 molly-gate = { path = "../molly-gate" }
 molly-knowledge = { path = "../molly-knowledge" }
+molly-provider = { path = "../molly-provider" }
 molly-redaction.workspace = true
 molly-run.workspace = true
 molly-settings = { path = "../molly-settings" }
