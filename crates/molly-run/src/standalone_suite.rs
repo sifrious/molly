@@ -300,7 +300,9 @@ impl Suite {
             evidence_root: self.root.join("evidence"),
             verifier: self.verifier.clone(),
             ollama_url: transport.url().to_owned(),
-            state_root: self.root.join("state"),
+            // A state root holds one live run of a task, and its ledger counts the attempts of the
+            // others. Independent runs need a root of their own.
+            state_root: self.root.join("state").join(run_id),
             run_id: Some(run_id.to_owned()),
             lease_ttl_ms: self.lease_ttl_ms,
             tracker: None,
