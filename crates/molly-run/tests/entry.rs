@@ -93,6 +93,7 @@ fn every_phase_a_run_writes_is_known() {
         "base_frozen",
         "warmup",
         "tracker",
+        "tracker_status",
         "tracker_failed",
         "torn_tail_discarded",
     ]

@@ -473,6 +473,10 @@ fn failures_around_the_run_are_shown_with_their_reason() {
             1,
             json!({"phase": "tracker_failed", "kind": "verdict", "error": "500"}),
         ),
+        (
+            1,
+            json!({"phase": "tracker_failed", "step": "issue_update", "target": "In Review", "error": "refused"}),
+        ),
     ]);
     let lines = timeline(&bodies);
     assert_eq!(
@@ -492,6 +496,38 @@ fn failures_around_the_run_are_shown_with_their_reason() {
         [
             &json!({"step": "resolve_issue", "error": "404"}),
             &json!({"kind": "verdict", "error": "500"}),
+            &json!({"step": "issue_update", "target": "In Review", "error": "refused"}),
+        ]
+    );
+}
+
+#[test]
+fn status_changes_are_shown_applied_or_skipped() {
+    let mut bodies = opening();
+    let concluded_key = Command::Conclude.key(RUN);
+    bodies.extend([
+        (1, entry::intent(&ask(1))),
+        (
+            1,
+            json!({"phase": "tracker_status", "subject": "started", "target": "In Progress", "outcome": "applied", "state_id": "s-progress", "updated": true}),
+        ),
+        concluded(1, "PASS"),
+        (
+            1,
+            json!({"phase": "tracker_status", "subject": concluded_key, "target": "In Review", "outcome": "skipped", "reason": "no_state"}),
+        ),
+    ]);
+    let lines = timeline(&bodies);
+    let changed: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["event"] == "tracker.status")
+        .map(|line| &line["data"])
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            &json!({"target": "In Progress", "outcome": "applied", "updated": true}),
+            &json!({"target": "In Review", "outcome": "skipped", "reason": "no_state"}),
         ]
     );
 }

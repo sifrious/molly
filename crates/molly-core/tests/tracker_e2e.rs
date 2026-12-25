@@ -1,16 +1,57 @@
-//! MME-9531: the opt-in Linear tracker, fed from the journal, against a fake Linear.
+//! MME-9531 and MME-10103: the opt-in Linear tracker, fed from the journal, against a fake
+//! Linear. It posts comments and moves the issue between workflow states.
+//!
+//! Every run here has its own Molly home (`MOLLY_HOME`, set by `Run::new`) inside its temp
+//! folder, so no test reads the account's settings or writes to its `task-ledgers`.
 
 mod support;
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
+use serde_json::Value;
 use support::{
-    FIXED, Reply, Run, WRONG, fake_linear, fake_linear_holding_first_comment,
-    fake_linear_holding_first_request, fake_ollama, kill_9, wait_until,
+    FIXED, Reply, Run, Team, WRONG, fake_linear, fake_linear_holding_first_comment,
+    fake_linear_holding_first_request, fake_linear_with, fake_ollama, kill_9, wait_until,
 };
 
 const TOKEN: &str = "lin_api_TESTTOKEN0123456789abcdef";
+
+/// The journal's status records, each as `[target, outcome, reason or state id]`.
+fn statuses(run: &Run) -> Vec<[String; 3]> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    run.journal()
+        .iter()
+        .filter(|entry| entry["phase"] == "tracker_status")
+        .map(|entry| {
+            let detail = if entry["outcome"] == "applied" {
+                format!("{} updated={}", text(&entry["state_id"]), entry["updated"])
+            } else {
+                text(&entry["reason"])
+            };
+            [text(&entry["target"]), text(&entry["outcome"]), detail]
+        })
+        .collect()
+}
+
+fn status(target: &str, outcome: &str, detail: &str) -> [String; 3] {
+    [target, outcome, detail].map(str::to_owned)
+}
+
+fn moves(linear: &support::FakeLinear) -> Vec<String> {
+    linear.moves.lock().expect("lock").clone()
+}
+
+fn state(linear: &support::FakeLinear) -> String {
+    linear.state.lock().expect("lock").clone()
+}
+
+/// A second process for the same run folder, with the tracker at `url`.
+fn again(run: &Run, ollama: &str, url: &str) -> Run {
+    let mut later = Run::new(run.run_id, ollama);
+    later.root = run.root.clone();
+    later.with_tracker(url, TOKEN)
+}
 
 fn all_state_text(run: &Run) -> String {
     let mut text = String::new();
@@ -53,7 +94,7 @@ fn a_tracker_flag_without_a_token_is_refused_before_anything_runs() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let mut run =
         Run::new("tracker-no-token", &model.url).with_tracker("http://127.0.0.1:9/graphql", "x");
-    run.env.clear();
+    run.env.retain(|(name, _)| name != "LINEAR_API_KEY");
     let output = run
         .command()
         .env_remove("LINEAR_API_KEY")
@@ -142,16 +183,194 @@ fn it_posts_start_each_verdict_and_the_conclusion_once_with_evidence_and_digests
         ]
     );
 
-    // A finished run replays: nothing more is posted.
+    // The issue moved to In Progress when the run started and to In Review when it passed.
+    // It is never moved to Done.
+    assert_eq!(moves(&linear), ["state-in-progress", "state-in-review"]);
+    assert_eq!(state(&linear), "state-in-review");
+    assert_eq!(
+        statuses(&run),
+        [
+            status("In Progress", "applied", "state-in-progress updated=true"),
+            status("In Review", "applied", "state-in-review updated=true"),
+        ]
+    );
+    let events = run.events();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| *event == "tracker.status")
+            .count(),
+        2,
+        "{events:?}"
+    );
+
+    // A finished run replays: nothing more is posted or moved.
     let calls = linear.calls.load(Ordering::SeqCst);
     let (code, replay) = run.once();
     assert_eq!(code, 0, "{replay}");
     assert_eq!(replay["replayed"], true);
     assert_eq!(linear.bodies().len(), 4);
+    assert_eq!(moves(&linear).len(), 2);
     assert_eq!(
         linear.calls.load(Ordering::SeqCst),
         calls,
         "nothing pending, nothing sent"
+    );
+}
+
+#[test]
+fn a_failing_run_leaves_its_issue_in_progress() {
+    let model = fake_ollama(vec![Reply::Answer(WRONG)]);
+    let linear = fake_linear(false);
+    let run = Run::new("tracker-failing", &model.url).with_tracker(&linear.url, TOKEN);
+    let (code, summary) = run.once();
+    assert_eq!(code, 1, "{summary}");
+    assert_eq!(summary["verdict"], "FAIL");
+    assert_eq!(moves(&linear), ["state-in-progress"]);
+    assert_eq!(state(&linear), "state-in-progress");
+    assert_eq!(
+        statuses(&run),
+        [status(
+            "In Progress",
+            "applied",
+            "state-in-progress updated=true"
+        )]
+    );
+
+    let calls = linear.calls.load(Ordering::SeqCst);
+    let (code, _) = run.once();
+    assert_eq!(code, 1);
+    assert_eq!(
+        linear.calls.load(Ordering::SeqCst),
+        calls,
+        "nothing pending"
+    );
+}
+
+#[test]
+fn a_team_without_in_review_leaves_the_issue_in_progress_and_replay_settles() {
+    let mut team = Team::mme();
+    team.states.retain(|(_, name, _)| *name != "In Review");
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let linear = fake_linear_with(team);
+    let run = Run::new("tracker-no-review", &model.url).with_tracker(&linear.url, TOKEN);
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(moves(&linear), ["state-in-progress"], "never Done");
+    assert_eq!(
+        statuses(&run),
+        [
+            status("In Progress", "applied", "state-in-progress updated=true"),
+            status("In Review", "skipped", "no_state"),
+        ]
+    );
+
+    let calls = linear.calls.load(Ordering::SeqCst);
+    let (code, replay) = run.once();
+    assert_eq!(code, 0, "{replay}");
+    assert_eq!(
+        linear.calls.load(Ordering::SeqCst),
+        calls,
+        "a skip is recorded, so a replay does not ask again"
+    );
+}
+
+#[test]
+fn an_issue_already_in_progress_is_not_updated_again() {
+    let mut team = Team::mme();
+    team.start = "state-in-progress";
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let linear = fake_linear_with(team);
+    let run = Run::new("tracker-already", &model.url).with_tracker(&linear.url, TOKEN);
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(moves(&linear), ["state-in-review"]);
+    assert_eq!(
+        statuses(&run),
+        [
+            status("In Progress", "applied", "state-in-progress updated=false"),
+            status("In Review", "applied", "state-in-review updated=true"),
+        ]
+    );
+}
+
+#[test]
+fn a_refused_status_change_never_changes_the_verdict_and_a_replay_finishes_it() {
+    let mut team = Team::mme();
+    team.refused_moves = usize::MAX;
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let refusing = fake_linear_with(team);
+    let run = Run::new("tracker-refused-move", &model.url).with_tracker(&refusing.url, TOKEN);
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(summary["verdict"], "PASS");
+    assert_eq!(refusing.bodies().len(), 3, "the comments do not wait");
+    assert!(moves(&refusing).is_empty());
+    assert!(statuses(&run).is_empty());
+    let failed: Vec<Value> = run
+        .journal()
+        .into_iter()
+        .filter(|entry| entry["phase"] == "tracker_failed" && entry["step"] == "issue_update")
+        .collect();
+    assert!(!failed.is_empty());
+    for entry in &failed {
+        assert_eq!(entry["error"], "issueUpdate refused for <token>", "{entry}");
+    }
+    assert!(run.events().contains(&"tracker.failed".to_owned()));
+    assert!(!all_state_text(&run).contains(TOKEN));
+
+    // Only status changes are pending. The replay takes the lease, moves the issue to
+    // In Review alone, and does not move it back to In Progress.
+    let linear = fake_linear(false);
+    let later = again(&run, &model.url, &linear.url);
+    let (code, replay) = later.once();
+    assert_eq!(code, 0, "{replay}");
+    assert_eq!(replay["replayed"], true);
+    assert!(
+        linear.bodies().is_empty(),
+        "every comment was posted already"
+    );
+    assert_eq!(moves(&linear), ["state-in-review"]);
+    assert_eq!(
+        statuses(&run),
+        [
+            status("In Review", "applied", "state-in-review updated=true"),
+            status("In Progress", "skipped", "superseded"),
+        ]
+    );
+    let calls = linear.calls.load(Ordering::SeqCst);
+    let (code, _) = later.once();
+    assert_eq!(code, 0);
+    assert_eq!(
+        linear.calls.load(Ordering::SeqCst),
+        calls,
+        "and then it stays settled"
+    );
+}
+
+#[test]
+fn a_status_change_lost_before_its_record_is_not_sent_twice() {
+    // The first update lands, and the holder sees a 500: killed between update and record.
+    let mut team = Team::mme();
+    team.lose_first_move = true;
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let linear = fake_linear_with(team);
+    let run = Run::new("tracker-lost-move", &model.url).with_tracker(&linear.url, TOKEN);
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    assert!(
+        run.journal()
+            .iter()
+            .any(|entry| entry["phase"] == "tracker_failed" && entry["step"] == "issue_update")
+    );
+    // The next post finds the issue in progress and records it without a second update.
+    assert_eq!(moves(&linear), ["state-in-progress", "state-in-review"]);
+    assert_eq!(
+        statuses(&run),
+        [
+            status("In Progress", "applied", "state-in-progress updated=false"),
+            status("In Review", "applied", "state-in-review updated=true"),
+        ]
     );
 }
 
@@ -193,6 +412,8 @@ fn kill_9_and_recovery_never_double_post() {
     unique.sort();
     unique.dedup();
     assert_eq!(ids.len(), unique.len());
+    // The killed holder moved the issue to In Progress; the recovery does not do it again.
+    assert_eq!(moves(&linear), ["state-in-progress", "state-in-review"]);
 }
 
 #[test]
@@ -235,14 +456,21 @@ fn an_unreachable_tracker_never_changes_the_verdict_and_is_retried_later() {
     assert!(run.events().contains(&"tracker.failed".to_owned()));
     assert!(!all_state_text(&run).contains(TOKEN));
 
-    // Later it is reachable: a replay posts what was missed.
+    // Later it is reachable: a replay posts what was missed, and moves the issue straight
+    // to In Review without passing through In Progress.
     let linear = fake_linear(false);
-    let mut later = Run::new("tracker-down", &model.url);
-    later.root = run.root.clone();
-    let later = later.with_tracker(&linear.url, TOKEN);
+    let later = again(&run, &model.url, &linear.url);
     let (code, replay) = later.once();
     assert_eq!(code, 0, "{replay}");
     assert_eq!(linear.bodies().len(), 3);
+    assert_eq!(moves(&linear), ["state-in-review"]);
+    assert_eq!(
+        statuses(&run),
+        [
+            status("In Review", "applied", "state-in-review updated=true"),
+            status("In Progress", "skipped", "superseded"),
+        ]
+    );
 }
 
 fn refused_tracker_url(url: &str) -> (i32, String) {
@@ -438,6 +666,11 @@ fn a_finished_replay_with_nothing_pending_skips_the_lease() {
     assert_eq!(code, 0, "{summary}");
     let posted = linear.calls.load(Ordering::SeqCst);
     assert!(posted >= 2, "expected posts, got {posted}");
+    assert_eq!(
+        statuses(&first).len(),
+        2,
+        "every comment and status change is recorded"
+    );
 
     let state = first.state();
     let mode = std::fs::metadata(&state).expect("stat").permissions();

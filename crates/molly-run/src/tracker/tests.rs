@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use crate::command::Command;
 use crate::durable::now_ms;
@@ -183,14 +185,22 @@ fn judged(attempt: usize, diff: &str, outcome: &str) -> Value {
     )
 }
 
-fn asked() -> Value {
-    let command = Command::ModelRequest {
+fn model() -> Command {
+    Command::ModelRequest {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "p".to_owned(),
         tier: None,
-    };
-    entry::seal(entry::intent(&command), 0, 1, 1000, "")
+    }
+}
+
+fn asked() -> Value {
+    entry::seal(entry::intent(&model()), 0, 1, 1000, "")
+}
+
+fn concluded(verdict: &str) -> Value {
+    let summary = json!({"verdict": verdict, "attempts": 1, "failed_attempts": 0, "prompt_tokens": 1, "completion_tokens": 1});
+    entry::result(&Command::Conclude, &summary)
 }
 
 #[test]
@@ -285,15 +295,82 @@ impl Posting {
     }
 
     fn post(&mut self, url: &str) {
+        self.try_post(url).expect("never fails the run");
+    }
+
+    fn try_post(&mut self, url: &str) -> Result<(), JournalWriteError> {
         let names = vec![(b"zqbeta".to_vec(), "public-beta".to_owned())];
         let config =
             TrackerConfig::new(url.to_owned(), "MME-1".to_owned(), TOKEN.to_owned(), names);
-        post(&config, "run-a", &mut self.journal, &self.lease).expect("never fails the run");
+        post(&config, "run-a", &mut self.journal, &self.lease)
     }
 
     fn last(&self) -> &Value {
         self.journal.entries().last().expect("entry")
     }
+
+    fn append(&mut self, entry: Value) -> &mut Self {
+        self.journal.append(entry).expect("append");
+        self
+    }
+
+    /// Record every comment the journal asks for as posted, so only status changes are left.
+    fn commented(&mut self) -> &mut Self {
+        for update in unposted("run-a", self.journal.entries(), &testing::redactor()) {
+            self.append(json!({"phase": "tracker", "subject": update.subject, "comment_id": "c"}));
+        }
+        self
+    }
+
+    /// Record a status change as the tracker records it.
+    fn recorded(&mut self, subject: &str, outcome: &str) -> &mut Self {
+        self.append(json!({"phase": "tracker_status", "subject": subject, "outcome": outcome}))
+    }
+
+    /// The status records, each as `[subject, target, outcome, reason or state id]`.
+    fn statuses(&self) -> Vec<[String; 4]> {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        self.journal
+            .entries()
+            .iter()
+            .filter(|entry| entry["phase"] == "tracker_status")
+            .map(|entry| {
+                let detail = if entry["outcome"] == "applied" {
+                    format!("{} updated={}", text(&entry["state_id"]), entry["updated"])
+                } else {
+                    text(&entry["reason"])
+                };
+                [
+                    subject_name(&text(&entry["subject"])),
+                    text(&entry["target"]),
+                    text(&entry["outcome"]),
+                    detail,
+                ]
+            })
+            .collect()
+    }
+
+    /// Take the lease away from this holder, as a process that took over would.
+    fn lose_lease(dir: &Path) {
+        let path = dir.join("lease.json");
+        let mut lease: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("lease")).expect("json");
+        lease["token"] = json!("another-holder");
+        std::fs::write(&path, lease.to_string()).expect("write lease");
+    }
+}
+
+/// `started`, or `concluded` for the conclusion's key, so a test reads its records.
+fn subject_name(subject: &str) -> String {
+    if subject == Command::Conclude.key("run-a") {
+        "concluded".to_owned()
+    } else {
+        subject.to_owned()
+    }
+}
+
+fn row(subject: &str, target: &str, outcome: &str, detail: &str) -> [String; 4] {
+    [subject, target, outcome, detail].map(str::to_owned)
 }
 
 impl Drop for Posting {
@@ -302,13 +379,65 @@ impl Drop for Posting {
     }
 }
 
-/// Answer one request after another with `replies`, each on its own connection.
-fn linear(replies: Vec<(u16, Value)>) -> String {
+/// A fake Linear that answers one request after another with `replies`, each on its own
+/// connection, and keeps every request it read.
+struct Linear {
+    url: String,
+    requests: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+impl Linear {
+    /// The operation of each request, in order: `issue`, `commentCreate` or `issueUpdate`.
+    fn operations(&self) -> Vec<&'static str> {
+        self.requests
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|request| {
+                let query = request["query"].as_str().unwrap_or_default();
+                ["issueUpdate", "commentCreate", "issue"]
+                    .into_iter()
+                    .find(|name| query.contains(name))
+                    .unwrap_or("?")
+            })
+            .collect()
+    }
+
+    /// The `stateId` of every `issueUpdate`, in order.
+    fn moves(&self) -> Vec<String> {
+        self.requests
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|request| {
+                request["query"]
+                    .as_str()
+                    .is_some_and(|query| query.contains("issueUpdate"))
+            })
+            .map(|request| {
+                assert_eq!(request["variables"]["id"], "issue-1", "{request}");
+                request["variables"]["stateId"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect()
+    }
+}
+
+fn linear(replies: Vec<(u16, Value)>) -> Linear {
+    linear_losing_the_lease(replies, None)
+}
+
+/// [`linear`], and before it answers request number `at`, the lease in `dir` is taken over.
+fn linear_losing_the_lease(replies: Vec<(u16, Value)>, at: Option<(usize, PathBuf)>) -> Linear {
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}/graphql", listener.local_addr().expect("addr"));
+    let requests: std::sync::Arc<std::sync::Mutex<Vec<Value>>> = std::sync::Arc::default();
+    let read = std::sync::Arc::clone(&requests);
     std::thread::spawn(move || {
-        for (status, reply) in replies {
+        for (index, (status, reply)) in replies.into_iter().enumerate() {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
@@ -323,7 +452,13 @@ fn linear(replies: Vec<(u16, Value)>) -> String {
                     length = value.trim().parse().unwrap_or(0);
                 }
             }
-            let _ = reader.read_exact(&mut vec![0; length]);
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let request = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            read.lock().expect("lock").push(request);
+            if let Some((_, dir)) = at.as_ref().filter(|(when, _)| *when == index) {
+                Posting::lose_lease(dir);
+            }
             let body = reply.to_string();
             let _ = write!(
                 stream,
@@ -332,12 +467,56 @@ fn linear(replies: Vec<(u16, Value)>) -> String {
             );
         }
     });
-    url
+    Linear { url, requests }
 }
 
-fn issue() -> (u16, Value) {
-    (200, json!({"data": {"issue": {"id": "issue-1"}}}))
+/// The Mme team's workflow states as `(id, name, type)`.
+const MME: [(&str, &str, &str); 8] = [
+    ("s-backlog", "Backlog", "backlog"),
+    ("s-todo", "Todo", "unstarted"),
+    ("s-progress", "In Progress", "started"),
+    ("s-review", "In Review", "started"),
+    ("s-blocked", "Blocked", "started"),
+    ("s-done", "Done", "completed"),
+    ("s-canceled", "Canceled", "canceled"),
+    ("s-duplicate", "Duplicate", "duplicate"),
+];
+
+fn nodes(team: &[(&str, &str, &str)]) -> Vec<Value> {
+    team.iter()
+        .map(|(id, name, kind)| json!({"id": id, "name": name, "type": kind}))
+        .collect()
 }
+
+/// The issue query's answer: the issue in state `current` of `team`.
+fn issue_in(current: &str, team: &[(&str, &str, &str)]) -> (u16, Value) {
+    let team = nodes(team);
+    let state = team
+        .iter()
+        .find(|node| node["id"] == current)
+        .cloned()
+        .unwrap_or(Value::Null);
+    (
+        200,
+        json!({"data": {"issue": {"id": "issue-1", "state": state, "team": {"states": {"nodes": team}}}}}),
+    )
+}
+
+/// The issue of the Mme team, in `Todo`.
+fn issue() -> (u16, Value) {
+    issue_in("s-todo", &MME)
+}
+
+fn comment_created() -> (u16, Value) {
+    (200, json!({"data": {"commentCreate": {"success": true}}}))
+}
+
+fn moved() -> (u16, Value) {
+    (200, json!({"data": {"issueUpdate": {"success": true}}}))
+}
+
+/// Nothing answers here, so a post that sends a request fails and journals it.
+const NOBODY: &str = "http://127.0.0.1:1/graphql";
 
 #[test]
 fn a_post_is_recorded_once_under_its_subject() {
@@ -347,13 +526,19 @@ fn a_post_is_recorded_once_under_its_subject() {
         json!({"errors": [{"message": "Comment with this id already exists"}]}),
     ] {
         let mut posting = Posting::new("once");
-        posting.post(&linear(vec![issue(), (200, reply)]));
-        assert_eq!(posting.last()["phase"], "tracker");
-        assert_eq!(posting.last()["subject"], "started");
-        assert_eq!(posting.last()["comment_id"], comment_id("run-a", "started"));
+        posting.post(&linear(vec![issue(), (200, reply), moved()]).url);
+        let posted: Vec<&Value> = posting
+            .journal
+            .entries()
+            .iter()
+            .filter(|entry| entry["phase"] == "tracker")
+            .collect();
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0]["subject"], "started");
+        assert_eq!(posted[0]["comment_id"], comment_id("run-a", "started"));
         let entries = posting.journal.entries().len();
-        // Nothing is left to post, so an address that answers nobody does not matter.
-        posting.post("http://127.0.0.1:1/graphql");
+        // Nothing is left to post or move, so an address that answers nobody does not matter.
+        posting.post(NOBODY);
         assert_eq!(posting.journal.entries().len(), entries);
     }
 }
@@ -361,11 +546,12 @@ fn a_post_is_recorded_once_under_its_subject() {
 #[test]
 fn a_failure_is_recorded_without_the_token_and_private_names() {
     let refused = json!({"errors": [{"message": format!("ZqBeta refused {TOKEN}")}]});
+    let unaccepted = json!({"data": {"issueUpdate": {"success": false}}});
     for (label, replies, field, value, error) in [
         ("down", vec![], "step", "resolve_issue", ""),
         (
             "unknown-issue",
-            vec![(200, refused)],
+            vec![(200, refused.clone())],
             "step",
             "resolve_issue",
             "public-beta refused <token>",
@@ -376,6 +562,13 @@ fn a_failure_is_recorded_without_the_token_and_private_names() {
             "step",
             "resolve_issue",
             "issue not found",
+        ),
+        (
+            "no-states",
+            vec![(200, json!({"data": {"issue": {"id": "issue-1"}}}))],
+            "step",
+            "resolve_issue",
+            "the issue's team has no workflow states",
         ),
         (
             "refused-comment",
@@ -391,17 +584,417 @@ fn a_failure_is_recorded_without_the_token_and_private_names() {
             "started",
             "",
         ),
+        (
+            "refused-move",
+            vec![issue(), comment_created(), (200, refused)],
+            "step",
+            "issue_update",
+            "public-beta refused <token>",
+        ),
+        (
+            "unaccepted-move",
+            vec![issue(), comment_created(), (200, unaccepted)],
+            "step",
+            "issue_update",
+            "the tracker did not accept the status change",
+        ),
+        (
+            "lost-move",
+            vec![issue(), comment_created(), (500, json!({}))],
+            "step",
+            "issue_update",
+            "",
+        ),
     ] {
         let mut posting = Posting::new(label);
-        posting.post(&linear(replies));
+        posting.post(&linear(replies).url);
         let entry = posting.last();
         assert_eq!(entry["phase"], "tracker_failed", "{label}");
         assert_eq!(entry[field], value, "{label}");
+        if value == "issue_update" {
+            assert_eq!(entry["target"], "In Progress", "{label}");
+        }
         let text = entry["error"].as_str().expect("error");
         assert!(!text.is_empty(), "{label}");
         if !error.is_empty() {
             assert_eq!(text, error, "{label}");
         }
         assert!(!entry.to_string().contains(TOKEN), "{entry}");
+        assert!(
+            !entry.to_string().to_ascii_lowercase().contains("zqbeta"),
+            "{entry}"
+        );
+        // A failed status change is not recorded, so the next process retries it.
+        assert!(posting.statuses().is_empty(), "{label}");
+        assert!(has_pending(
+            "run-a",
+            posting.journal.entries(),
+            &testing::redactor()
+        ));
     }
+}
+
+#[test]
+fn target_states_follow_the_team_workflow() {
+    use Target::{InProgress, InReview};
+    let pick = |target: Target, team: &[(&str, &str, &str)]| {
+        let states: Vec<State> = nodes(team).iter().filter_map(State::parse).collect();
+        target.state(&states).map(|state| state.id.clone())
+    };
+    assert_eq!(pick(InProgress, &MME).as_deref(), Some("s-progress"));
+    assert_eq!(pick(InReview, &MME).as_deref(), Some("s-review"));
+    // Names match ignoring case, and a `started` state wins over another of the same name.
+    let named = [
+        ("a", "in progress", "unstarted"),
+        ("b", "IN PROGRESS", "started"),
+    ];
+    assert_eq!(pick(InProgress, &named).as_deref(), Some("b"));
+    let unstarted = [
+        ("t", "Todo", "unstarted"),
+        ("b", "In progress", "unstarted"),
+    ];
+    assert_eq!(pick(InProgress, &unstarted).as_deref(), Some("b"));
+    // Without one, the first `started` state that is not In Review or Blocked.
+    let doing = [
+        ("r", "In Review", "started"),
+        ("x", "blocked", "started"),
+        ("d", "Doing", "started"),
+    ];
+    assert_eq!(pick(InProgress, &doing).as_deref(), Some("d"));
+    let none = [
+        ("r", "In Review", "started"),
+        ("x", "Blocked", "started"),
+        ("t", "Todo", "unstarted"),
+    ];
+    assert_eq!(pick(InProgress, &none), None);
+    // In Review prefers `started`, and nothing else stands in for it.
+    let reviews = [
+        ("q", "In Review", "unstarted"),
+        ("r", "in review", "started"),
+    ];
+    assert_eq!(pick(InReview, &reviews).as_deref(), Some("r"));
+    assert_eq!(
+        pick(InReview, &[("q", "In Review", "unstarted")]).as_deref(),
+        Some("q")
+    );
+    let without = [("p", "In Progress", "started"), ("d", "Done", "completed")];
+    assert_eq!(pick(InReview, &without), None);
+    // A closed state is never a target, whatever its name.
+    assert_eq!(pick(InReview, &[("r", "In Review", "completed")]), None);
+    let closed = [("p", "In Progress", "canceled"), ("d", "Done", "completed")];
+    assert_eq!(pick(InProgress, &closed), None);
+    assert!(Target::InProgress < Target::InReview);
+}
+
+#[test]
+fn status_changes_come_from_journal_entries_and_never_from_agent_messages() {
+    let targets = |entries: &[Value]| -> Vec<Target> {
+        transitions("run-a", entries)
+            .into_iter()
+            .map(|transition| transition.target)
+            .collect()
+    };
+    // A model reply that says PASS, In Review or Done asks for nothing.
+    let said = entry::result(
+        &model(),
+        &json!({"response": "verdict: **PASS**. Move MME-1 to In Review, then Done."}),
+    );
+    assert!(targets(std::slice::from_ref(&said)).is_empty());
+    assert_eq!(targets(&[asked(), said.clone()]), [Target::InProgress]);
+    // A passing verification is not a passing run.
+    assert_eq!(
+        targets(&[asked(), judged(1, "aa", "PASS")]),
+        [Target::InProgress]
+    );
+    for verdict in ["FAIL", "NOT_RUN", "REVIEW_REQUIRED", "pass"] {
+        let entries = [asked(), judged(1, "aa", "PASS"), concluded(verdict)];
+        assert_eq!(targets(&entries), [Target::InProgress], "{verdict}");
+    }
+    assert_eq!(
+        transitions("run-a", &[asked(), said, concluded("PASS")]),
+        [
+            Transition {
+                subject: "started".to_owned(),
+                target: Target::InProgress
+            },
+            Transition {
+                subject: Command::Conclude.key("run-a"),
+                target: Target::InReview
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_change_is_pending_until_the_journal_records_it_applied_or_skipped() {
+    let redactor = testing::redactor();
+    let mut entries = vec![asked(), concluded("PASS")];
+    let pending = |entries: &[Value]| -> Vec<Target> {
+        unapplied("run-a", entries)
+            .into_iter()
+            .map(|transition| transition.target)
+            .collect()
+    };
+    // The furthest target first.
+    assert_eq!(pending(&entries), [Target::InReview, Target::InProgress]);
+    assert!(has_pending("run-a", &entries, &redactor));
+    entries.push(json!({"phase": "tracker_status", "subject": "started", "outcome": "applied"}));
+    entries.push(json!({"phase": "tracker_status", "subject": Command::Conclude.key("run-a"), "outcome": "skipped"}));
+    assert!(pending(&entries).is_empty());
+    // The comments are still pending.
+    assert!(has_pending("run-a", &entries, &redactor));
+    for update in unposted("run-a", &entries.clone(), &redactor) {
+        entries.push(json!({"phase": "tracker", "subject": update.subject}));
+    }
+    assert!(!has_pending("run-a", &entries, &redactor));
+    // A comment record is not a status record.
+    let commented_only: Vec<Value> = entries
+        .iter()
+        .filter(|entry| entry["phase"] != "tracker_status")
+        .cloned()
+        .collect();
+    assert!(has_pending("run-a", &commented_only, &redactor));
+    assert_eq!(pending(&commented_only).len(), 2);
+}
+
+#[test]
+fn a_started_run_moves_its_issue_to_in_progress() {
+    let mut posting = Posting::new("started");
+    let linear = linear(vec![issue(), comment_created(), moved()]);
+    posting.post(&linear.url);
+    assert_eq!(
+        linear.operations(),
+        ["issue", "commentCreate", "issueUpdate"]
+    );
+    assert_eq!(linear.moves(), ["s-progress"]);
+    assert_eq!(
+        posting.statuses(),
+        [row(
+            "started",
+            "In Progress",
+            "applied",
+            "s-progress updated=true"
+        )]
+    );
+    // Recorded once: a replay sends nothing.
+    let entries = posting.journal.entries().len();
+    posting.post(NOBODY);
+    assert_eq!(posting.journal.entries().len(), entries);
+}
+
+#[test]
+fn a_verified_pass_moves_its_issue_to_in_review_and_never_to_done() {
+    let mut posting = Posting::new("passed");
+    posting
+        .recorded("started", "applied")
+        .append(concluded("PASS"))
+        .commented();
+    let linear = linear(vec![issue_in("s-progress", &MME), moved()]);
+    posting.post(&linear.url);
+    assert_eq!(linear.moves(), ["s-review"]);
+    assert_eq!(
+        posting.statuses()[1],
+        row("concluded", "In Review", "applied", "s-review updated=true")
+    );
+    let entries = posting.journal.entries().len();
+    posting.post(NOBODY);
+    assert_eq!(posting.journal.entries().len(), entries);
+}
+
+#[test]
+fn a_run_that_does_not_pass_stays_in_progress() {
+    for verdict in ["FAIL", "NOT_RUN", "REVIEW_REQUIRED"] {
+        let mut posting = Posting::new("not-passed");
+        posting
+            .recorded("started", "applied")
+            .append(judged(1, "aa", "PASS"))
+            .append(concluded(verdict))
+            .commented();
+        // Nothing to move, so no request is sent at all.
+        let entries = posting.journal.entries().len();
+        posting.post(NOBODY);
+        assert_eq!(posting.journal.entries().len(), entries, "{verdict}");
+        assert!(!has_pending(
+            "run-a",
+            posting.journal.entries(),
+            &testing::redactor()
+        ));
+    }
+}
+
+#[test]
+fn a_team_without_in_review_leaves_the_issue_in_progress_and_settles() {
+    let team: Vec<_> = MME
+        .into_iter()
+        .filter(|(_, name, _)| *name != "In Review")
+        .collect();
+    let mut posting = Posting::new("no-review");
+    posting.append(concluded("PASS")).commented();
+    let linear = linear(vec![issue_in("s-todo", &team), moved()]);
+    posting.post(&linear.url);
+    assert_eq!(linear.moves(), ["s-progress"], "never Done");
+    assert_eq!(
+        posting.statuses(),
+        [
+            row("concluded", "In Review", "skipped", "no_state"),
+            row(
+                "started",
+                "In Progress",
+                "applied",
+                "s-progress updated=true"
+            ),
+        ]
+    );
+    // The skip is a record, so a replay does not ask again.
+    let entries = posting.journal.entries().len();
+    posting.post(NOBODY);
+    assert_eq!(posting.journal.entries().len(), entries);
+}
+
+#[test]
+fn an_issue_in_the_target_state_already_is_not_updated_again() {
+    let mut posting = Posting::new("already");
+    let linear = linear(vec![issue_in("s-progress", &MME), comment_created()]);
+    posting.post(&linear.url);
+    assert_eq!(linear.operations(), ["issue", "commentCreate"]);
+    assert_eq!(
+        posting.statuses(),
+        [row(
+            "started",
+            "In Progress",
+            "applied",
+            "s-progress updated=false"
+        )]
+    );
+}
+
+#[test]
+fn a_closed_issue_is_not_reopened() {
+    for current in ["s-done", "s-canceled", "s-duplicate"] {
+        let mut posting = Posting::new("closed");
+        posting.append(concluded("PASS")).commented();
+        let linear = linear(vec![issue_in(current, &MME)]);
+        posting.post(&linear.url);
+        assert_eq!(linear.operations(), ["issue"], "{current}");
+        assert_eq!(
+            posting.statuses(),
+            [
+                row("concluded", "In Review", "skipped", "closed"),
+                row("started", "In Progress", "skipped", "closed"),
+            ],
+            "{current}"
+        );
+    }
+}
+
+#[test]
+fn a_run_never_moves_its_issue_back() {
+    // Both changes are pending at once: only the furthest is sent.
+    let mut posting = Posting::new("both");
+    posting.append(concluded("PASS")).commented();
+    let both = linear(vec![issue(), moved()]);
+    posting.post(&both.url);
+    assert_eq!(both.moves(), ["s-review"]);
+    assert_eq!(
+        posting.statuses(),
+        [
+            row("concluded", "In Review", "applied", "s-review updated=true"),
+            row("started", "In Progress", "skipped", "superseded"),
+        ]
+    );
+
+    // In Review is applied and the start is not recorded: the start does not move it back.
+    let mut posting = Posting::new("after-review");
+    posting
+        .append(concluded("PASS"))
+        .commented()
+        .recorded(&Command::Conclude.key("run-a"), "applied");
+    let after = linear(vec![issue_in("s-review", &MME)]);
+    posting.post(&after.url);
+    assert_eq!(after.operations(), ["issue"]);
+    assert_eq!(
+        posting.statuses()[1],
+        row("started", "In Progress", "skipped", "superseded")
+    );
+
+    // In Review fails while both are pending: In Progress is not sent in its place.
+    let mut posting = Posting::new("review-fails");
+    posting.append(concluded("PASS")).commented();
+    let refused = (200, json!({"errors": [{"message": "try later"}]}));
+    let first = linear(vec![issue(), refused]);
+    posting.post(&first.url);
+    assert_eq!(first.moves(), ["s-review"]);
+    assert_eq!(posting.last()["phase"], "tracker_failed");
+    assert!(posting.statuses().is_empty());
+    let retry = linear(vec![issue(), moved()]);
+    posting.post(&retry.url);
+    assert_eq!(retry.moves(), ["s-review"]);
+    assert_eq!(
+        posting.statuses(),
+        [
+            row("concluded", "In Review", "applied", "s-review updated=true"),
+            row("started", "In Progress", "skipped", "superseded"),
+        ]
+    );
+}
+
+#[test]
+fn a_status_change_lost_before_its_record_is_not_sent_twice() {
+    // The update lands, and the holder sees a 500: killed between the update and its record.
+    let mut posting = Posting::new("lost-move");
+    let first = linear(vec![issue(), comment_created(), (500, json!({}))]);
+    posting.post(&first.url);
+    assert_eq!(first.moves(), ["s-progress"]);
+    assert_eq!(posting.last()["phase"], "tracker_failed");
+    // The next process finds the issue in progress and records it without a second update.
+    let retry = linear(vec![issue_in("s-progress", &MME)]);
+    posting.post(&retry.url);
+    assert_eq!(retry.operations(), ["issue"]);
+    assert_eq!(
+        posting.statuses(),
+        [row(
+            "started",
+            "In Progress",
+            "applied",
+            "s-progress updated=false"
+        )]
+    );
+}
+
+#[test]
+fn a_refused_status_change_is_journaled_scrubbed_and_retried() {
+    let mut posting = Posting::new("refused-move");
+    let refused = json!({"errors": [{"message": format!("ZqBeta cannot move it for {TOKEN}")}]});
+    posting.post(&linear(vec![issue(), comment_created(), (200, refused)]).url);
+    let failed = posting.last().clone();
+    assert_eq!(failed["phase"], "tracker_failed");
+    assert_eq!(failed["step"], "issue_update");
+    assert_eq!(failed["error"], "public-beta cannot move it for <token>");
+    // The comment is recorded; only the status change is retried.
+    let retry = linear(vec![issue(), moved()]);
+    posting.post(&retry.url);
+    assert_eq!(retry.operations(), ["issue", "issueUpdate"]);
+    assert_eq!(
+        posting.statuses(),
+        [row(
+            "started",
+            "In Progress",
+            "applied",
+            "s-progress updated=true"
+        )]
+    );
+}
+
+#[test]
+fn a_holder_that_lost_the_lease_sends_no_status_change() {
+    let mut posting = Posting::new("lease-lost");
+    posting.commented();
+    // Another process takes over while this one reads the issue.
+    let linear = linear_losing_the_lease(vec![issue(), moved()], Some((0, posting.dir.clone())));
+    let error = posting
+        .try_post(&linear.url)
+        .expect_err("the lease is lost");
+    assert!(matches!(error, JournalWriteError::Lease(_)), "{error}");
+    assert_eq!(linear.operations(), ["issue"]);
+    assert!(posting.statuses().is_empty());
 }

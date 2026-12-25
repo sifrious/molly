@@ -177,6 +177,10 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
 /// the way a unique key would, and can lose the response to the first comment (the post
 /// lands, the caller sees a 500) to model a holder killed between post and record.
 ///
+/// The issue belongs to a team with the workflow states of [`Team`]. The issue query
+/// returns the issue's current state and the team's states, and `issueUpdate` moves the
+/// issue to a state of that team.
+///
 /// Each request is handled on its own thread so a held response does not block a later
 /// holder. `fake_linear_holding_first_comment` and `fake_linear_holding_first_request`
 /// withhold that HTTP response until [`FakeLinear::release`].
@@ -185,27 +189,75 @@ pub struct FakeLinear {
     pub comments: Arc<Mutex<Vec<(String, String)>>>,
     pub calls: Arc<AtomicUsize>,
     pub auth: Arc<Mutex<Vec<String>>>,
+    /// The state id of every `issueUpdate` that moved the issue, in order.
+    pub moves: Arc<Mutex<Vec<String>>>,
+    /// The issue's current state id.
+    pub state: Arc<Mutex<String>>,
     hold: Gate,
 }
 
+/// The Mme team's workflow states as `(id, name, type)`, as Linear names and types them.
+pub const MME_STATES: [(&str, &str, &str); 8] = [
+    ("state-backlog", "Backlog", "backlog"),
+    ("state-todo", "Todo", "unstarted"),
+    ("state-in-progress", "In Progress", "started"),
+    ("state-in-review", "In Review", "started"),
+    ("state-blocked", "Blocked", "started"),
+    ("state-done", "Done", "completed"),
+    ("state-canceled", "Canceled", "canceled"),
+    ("state-duplicate", "Duplicate", "duplicate"),
+];
+
+/// The team of the fake Linear's issue, and how it answers `issueUpdate`.
+#[derive(Clone)]
+pub struct Team {
+    /// `(id, name, type)` of each workflow state.
+    pub states: Vec<(&'static str, &'static str, &'static str)>,
+    /// The issue's state id before the run.
+    pub start: &'static str,
+    /// How many `issueUpdate` requests to refuse before accepting one. The refusal echoes
+    /// the Authorization header, so a test can check that the token is scrubbed.
+    pub refused_moves: usize,
+    /// Move the issue on the first `issueUpdate` and answer it with a 500, like a holder
+    /// killed between the update and its journal record.
+    pub lose_first_move: bool,
+}
+
+impl Team {
+    /// The Mme team, with the issue in `Todo`.
+    pub fn mme() -> Self {
+        Self {
+            states: MME_STATES.to_vec(),
+            start: "state-todo",
+            refused_moves: 0,
+            lose_first_move: false,
+        }
+    }
+}
+
 pub fn fake_linear(lose_first_response: bool) -> FakeLinear {
-    fake_linear_inner(lose_first_response, Hold::None)
+    fake_linear_inner(lose_first_response, Hold::None, Team::mme())
+}
+
+/// A fake Linear whose issue belongs to `team`.
+pub fn fake_linear_with(team: Team) -> FakeLinear {
+    fake_linear_inner(false, Hold::None, team)
 }
 
 /// Record the first comment, then hold the HTTP response until [`FakeLinear::release`].
 pub fn fake_linear_holding_first_comment() -> FakeLinear {
-    fake_linear_inner(false, Hold::FirstComment)
+    fake_linear_inner(false, Hold::FirstComment, Team::mme())
 }
 
 /// Record the comment about the conclusion, then hold its HTTP response until release.
 /// The run has journaled its conclusion by then and has not exited.
 pub fn fake_linear_holding_the_conclusion() -> FakeLinear {
-    fake_linear_inner(false, Hold::Conclusion)
+    fake_linear_inner(false, Hold::Conclusion, Team::mme())
 }
 
 /// Hold the first HTTP response (the issue query on a tracker retry) until release.
 pub fn fake_linear_holding_first_request() -> FakeLinear {
-    fake_linear_inner(false, Hold::FirstRequest)
+    fake_linear_inner(false, Hold::FirstRequest, Team::mme())
 }
 
 #[derive(Clone, Copy)]
@@ -216,12 +268,21 @@ enum Hold {
     Conclusion,
 }
 
-fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
+fn fake_linear_inner(lose_first_response: bool, hold: Hold, team: Team) -> FakeLinear {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}/graphql", listener.local_addr().expect("addr"));
     let comments: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let calls = Arc::new(AtomicUsize::new(0));
     let auth: Arc<Mutex<Vec<String>>> = Arc::default();
+    let moves: Arc<Mutex<Vec<String>>> = Arc::default();
+    let state = Arc::new(Mutex::new(team.start.to_owned()));
+    let issue = Issue {
+        moves: Arc::clone(&moves),
+        state: Arc::clone(&state),
+        refused: Arc::new(Mutex::new(team.refused_moves)),
+        lose: Arc::new(std::sync::atomic::AtomicBool::new(team.lose_first_move)),
+        states: team.states,
+    };
     let hold_kind = hold;
     let hold = Gate::new(!matches!(hold_kind, Hold::None));
     let (c, n, a, h) = (
@@ -238,7 +299,7 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let (c, n, a, h, lose, still, hold_kind) = (
+            let (c, n, a, h, lose, still, hold_kind, issue) = (
                 Arc::clone(&c),
                 Arc::clone(&n),
                 Arc::clone(&a),
@@ -246,20 +307,26 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
                 Arc::clone(&lose),
                 Arc::clone(&still_holding_first),
                 hold_kind,
+                issue.clone(),
             );
             std::thread::spawn(move || {
                 let mut stream = stream;
                 let (head, body) = read_request(&stream);
                 n.fetch_add(1, Ordering::SeqCst);
+                let mut authorization = String::new();
                 for line in head.lines() {
                     if let Some(value) = line.to_ascii_lowercase().strip_prefix("authorization:") {
                         a.lock().expect("lock").push(value.trim().to_owned());
+                        authorization = line["authorization:".len()..].trim().to_owned();
                     }
                 }
                 let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
                 let query = request["query"].as_str().unwrap_or_default();
                 let variables = &request["variables"];
-                let (status, payload, wait) = if query.contains("commentCreate") {
+                let (status, payload, wait) = if query.contains("issueUpdate") {
+                    let (status, payload) = issue.update(variables, &authorization);
+                    (status, payload, false)
+                } else if query.contains("commentCreate") {
                     let id = variables["id"].as_str().unwrap_or_default().to_owned();
                     let body = variables["body"].as_str().unwrap_or_default().to_owned();
                     let held = match hold_kind {
@@ -290,11 +357,7 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
                 } else {
                     let wait = matches!(hold_kind, Hold::FirstRequest)
                         && still.swap(false, Ordering::SeqCst);
-                    (
-                        200,
-                        json!({"data": {"issue": {"id": "00000000-0000-4000-8000-000000000001"}}}),
-                        wait,
-                    )
+                    (200, issue.query(), wait)
                 };
                 if wait {
                     h.wait();
@@ -313,7 +376,69 @@ fn fake_linear_inner(lose_first_response: bool, hold: Hold) -> FakeLinear {
         comments,
         calls,
         auth,
+        moves,
+        state,
         hold,
+    }
+}
+
+/// The fake Linear's issue: its state, its team's states, and what `issueUpdate` does.
+#[derive(Clone)]
+struct Issue {
+    moves: Arc<Mutex<Vec<String>>>,
+    state: Arc<Mutex<String>>,
+    refused: Arc<Mutex<usize>>,
+    lose: Arc<std::sync::atomic::AtomicBool>,
+    states: Vec<(&'static str, &'static str, &'static str)>,
+}
+
+impl Issue {
+    const ID: &'static str = "00000000-0000-4000-8000-000000000001";
+
+    fn node(&self, id: &str) -> Value {
+        self.states
+            .iter()
+            .find(|(known, _, _)| *known == id)
+            .map_or(
+                Value::Null,
+                |(id, name, kind)| json!({"id": id, "name": name, "type": kind}),
+            )
+    }
+
+    /// The answer to the issue query: the issue, its state, and its team's states.
+    fn query(&self) -> Value {
+        let current = self.state.lock().expect("lock").clone();
+        let nodes: Vec<Value> = self.states.iter().map(|(id, _, _)| self.node(id)).collect();
+        json!({"data": {"issue": {
+            "id": Self::ID,
+            "state": self.node(&current),
+            "team": {"states": {"nodes": nodes}},
+        }}})
+    }
+
+    /// The answer to `issueUpdate`, after moving the issue when the update is accepted.
+    fn update(&self, variables: &Value, authorization: &str) -> (u16, Value) {
+        let target = variables["stateId"].as_str().unwrap_or_default().to_owned();
+        let refused = {
+            let mut left = self.refused.lock().expect("lock");
+            let refuse = *left > 0;
+            *left = left.saturating_sub(1);
+            refuse
+        };
+        if refused {
+            let message = format!("issueUpdate refused for {authorization}");
+            return (200, json!({"errors": [{"message": message}]}));
+        }
+        if variables["id"] != Self::ID || self.node(&target).is_null() {
+            return (200, json!({"errors": [{"message": "Entity not found"}]}));
+        }
+        *self.state.lock().expect("lock") = target.clone();
+        self.moves.lock().expect("lock").push(target);
+        if self.lose.swap(false, Ordering::SeqCst) {
+            (500, json!({"errors": [{"message": "lost"}]}))
+        } else {
+            (200, json!({"data": {"issueUpdate": {"success": true}}}))
+        }
     }
 }
 
@@ -372,17 +497,24 @@ impl Run {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
+        let root = std::env::temp_dir().join(format!(
+            "molly-jt-{run_id}-{}-{nanos}-{made}",
+            std::process::id()
+        ));
         Self {
-            root: std::env::temp_dir().join(format!(
-                "molly-jt-{run_id}-{}-{nanos}-{made}",
-                std::process::id()
-            )),
             task: fixtures().join("task.json"),
             workflow: fixtures().join("workflow.yaml"),
             run_id,
             ollama: ollama.to_owned(),
             extra: Vec::new(),
-            env: Vec::new(),
+            // A Molly home inside the run's folder that does not exist, so no test reads the
+            // account's settings or binds a task in its `task-ledgers`. Every run of the m1
+            // fixture is the same task, and a binding left there refuses the next test.
+            env: vec![(
+                "MOLLY_HOME".to_owned(),
+                root.join("molly-home").to_string_lossy().into_owned(),
+            )],
+            root,
             lease_ttl_ms: DEFAULT_LEASE_TTL_MS,
         }
     }

@@ -1,15 +1,19 @@
-//! Opt-in Linear tracker adapter (MME-9531), fed from the command journal.
+//! Opt-in Linear tracker adapter (MME-9531, MME-10103), fed from the command journal.
 //!
 //! Off unless [`Options::tracker`](crate::Options) is set. When on, it posts one comment
 //! per journal subject: the run starting, each independent verdict, and the conclusion.
-//! Everything posted is derived from journal entries, never from agent messages.
+//! It also moves the issue: to `In Progress` when the run starts, and to `In Review` when
+//! the run concludes with a verified PASS. It never moves an issue to `Done`.
+//! Everything posted or moved is derived from journal entries, never from agent messages.
 //!
 //! Idempotency has two layers:
 //! - A post is recorded in the journal (`tracker` entry, keyed by the subject), so a
-//!   replay or recovery skips subjects already posted.
+//!   replay or recovery skips subjects already posted. A status change is recorded the
+//!   same way as a `tracker_status` entry, whether it was applied or skipped.
 //! - The comment id is derived from the subject's key, so if a holder is killed *between*
 //!   the post and the journal record, the retry sends the same id and Linear refuses the
-//!   duplicate, which this adapter treats as already posted.
+//!   duplicate, which this adapter treats as already posted. A status change needs no id:
+//!   the retry finds the issue in the target state and records it without a request.
 //!
 //! A tracker failure never changes a run's verdict: it is journaled as
 //! `tracker_failed` and retried by the next process that posts. The token is read from
@@ -17,6 +21,7 @@
 //! and is removed from any error text. Linear error text in `tracker_failed` is also
 //! passed through the scrub map.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -29,7 +34,7 @@ use crate::bundle::document;
 use crate::command::Command;
 use crate::durable::Lease;
 use crate::journal::{Journal, JournalWriteError};
-use crate::local_url;
+use crate::{local_url, view};
 
 /// Where and how to post. `Debug` hides the token.
 #[derive(Clone)]
@@ -194,6 +199,178 @@ pub fn unposted(run_id: &str, entries: &[Value], redactor: &Redactor) -> Vec<Upd
         .collect()
 }
 
+/// A Linear workflow state that Molly moves an issue to. A later variant is further along,
+/// and a run never moves its issue back to an earlier one. There is no `Done`: a person
+/// marks an issue done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Target {
+    /// The run started.
+    InProgress,
+    /// The run concluded with a verified PASS.
+    InReview,
+}
+
+impl Target {
+    /// The workflow state name that this target matches, ignoring ASCII case.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Target::InProgress => "In Progress",
+            Target::InReview => "In Review",
+        }
+    }
+
+    /// The team's workflow state for this target, or `None` when the team has none.
+    ///
+    /// `In Progress` is the state of that name with type `started`, else any state of that
+    /// name, else the first `started` state that is not `In Review` or `Blocked`.
+    /// `In Review` is the state of that name, preferring type `started`. A state of type
+    /// `completed`, `canceled` or `duplicate` is never chosen, whatever its name.
+    fn state(self, states: &[State]) -> Option<&State> {
+        let open = || states.iter().filter(|state| !state.is_closed());
+        let named = |state: &&State| state.name.eq_ignore_ascii_case(self.name());
+        let started = |state: &&State| state.kind == "started";
+        open()
+            .find(|state| named(state) && started(state))
+            .or_else(|| open().find(named))
+            .or_else(|| match self {
+                Target::InProgress => open().find(|state| {
+                    started(state)
+                        && !["In Review", "Blocked"]
+                            .iter()
+                            .any(|name| state.name.eq_ignore_ascii_case(name))
+                }),
+                Target::InReview => None,
+            })
+    }
+}
+
+/// One status change that the journal asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transition {
+    /// The journal subject that asks for it: `started`, or the conclusion's key.
+    pub subject: String,
+    pub target: Target,
+}
+
+/// Derive the status changes from journal entries: `In Progress` once the run has an
+/// `intent`, and `In Review` once the run has concluded with a verified `PASS`. A
+/// conclusion of `FAIL`, `NOT_RUN` or any other verdict asks for nothing, so the issue
+/// stays `In Progress`.
+#[must_use]
+pub fn transitions(run_id: &str, entries: &[Value]) -> Vec<Transition> {
+    let mut found = Vec::new();
+    if entries.iter().any(|entry| entry["phase"] == "intent") {
+        found.push(Transition {
+            subject: "started".to_owned(),
+            target: Target::InProgress,
+        });
+    }
+    if view::conclusion(entries).is_some_and(|conclusion| conclusion["verdict"] == "PASS") {
+        found.push(Transition {
+            subject: Command::Conclude.key(run_id),
+            target: Target::InReview,
+        });
+    }
+    found
+}
+
+/// Status changes that do not yet have a `tracker_status` journal record, the furthest
+/// target first.
+#[must_use]
+pub fn unapplied(run_id: &str, entries: &[Value]) -> Vec<Transition> {
+    let mut pending: Vec<Transition> = transitions(run_id, entries)
+        .into_iter()
+        .filter(|transition| status_record(entries, &transition.subject).is_none())
+        .collect();
+    pending.sort_by_key(|transition| Reverse(transition.target));
+    pending
+}
+
+/// True when a comment or a status change has no journal record yet. A replay of a
+/// concluded run takes the lease only when this is true.
+#[must_use]
+pub fn has_pending(run_id: &str, entries: &[Value], redactor: &Redactor) -> bool {
+    !unposted(run_id, entries, redactor).is_empty() || !unapplied(run_id, entries).is_empty()
+}
+
+fn status_record<'a>(entries: &'a [Value], subject: &str) -> Option<&'a Value> {
+    entries
+        .iter()
+        .find(|entry| entry["phase"] == "tracker_status" && entry["subject"] == subject)
+}
+
+/// A workflow state of the issue's team, as Linear returns it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct State {
+    id: String,
+    name: String,
+    /// Linear's state type: `triage`, `backlog`, `unstarted`, `started`, `completed`,
+    /// `canceled` or `duplicate`.
+    kind: String,
+}
+
+impl State {
+    fn parse(node: &Value) -> Option<Self> {
+        Some(Self {
+            id: node["id"].as_str()?.to_owned(),
+            name: node["name"].as_str()?.to_owned(),
+            kind: node["type"].as_str()?.to_owned(),
+        })
+    }
+
+    /// Done, canceled or a duplicate.
+    fn is_closed(&self) -> bool {
+        matches!(self.kind.as_str(), "completed" | "canceled" | "duplicate")
+    }
+}
+
+/// The issue as Linear returned it when this process started to post.
+#[derive(Debug)]
+struct Issue {
+    id: String,
+    state: Option<State>,
+    states: Vec<State>,
+}
+
+/// What one status change does, decided from the journal and the issue alone.
+#[derive(Debug, PartialEq, Eq)]
+enum Step<'a> {
+    /// Record the change as skipped for this reason, and send nothing.
+    Skip(&'static str),
+    /// The issue is in the target state already: record the change as applied, and send
+    /// nothing.
+    Already(&'a State),
+    /// Send `issueUpdate` to move the issue to this state.
+    Move(&'a State),
+}
+
+fn step<'a>(
+    run_id: &str,
+    entries: &[Value],
+    issue: &'a Issue,
+    transition: &Transition,
+) -> Step<'a> {
+    // A run never moves its issue back: once a further target is applied, this one is done.
+    let superseded = transitions(run_id, entries).iter().any(|other| {
+        other.target > transition.target
+            && status_record(entries, &other.subject)
+                .is_some_and(|record| record["outcome"] == "applied")
+    });
+    if superseded {
+        return Step::Skip("superseded");
+    }
+    let Some(state) = transition.target.state(&issue.states) else {
+        return Step::Skip("no_state");
+    };
+    match &issue.state {
+        Some(current) if current.id == state.id => Step::Already(state),
+        // A person closed the issue, and Molly does not reopen it.
+        Some(current) if current.is_closed() => Step::Skip("closed"),
+        _ => Step::Move(state),
+    }
+}
+
 /// Why `--tracker-url` was refused, if it was.
 #[must_use]
 pub fn tracker_url_error(url: &str) -> Option<String> {
@@ -345,9 +522,10 @@ fn first_error(document: &Value) -> Option<String> {
         .map(|error| error["message"].as_str().unwrap_or("error").to_owned())
 }
 
-/// Post every journal subject that has no tracker record yet, in order, stopping at
-/// the first failure. A failure is journaled as `tracker_failed` and never changes the
-/// run's verdict; the next process that posts retries.
+/// Post every journal subject that has no tracker record yet, in order, then apply the
+/// status changes that have no record, the furthest target first. Stops at the first
+/// failure. A failure is journaled as `tracker_failed` and never changes the run's
+/// verdict; the next process that posts retries.
 ///
 /// # Errors
 ///
@@ -359,13 +537,14 @@ pub fn post(
     lease: &Lease,
 ) -> Result<(), JournalWriteError> {
     let pending: Vec<Update> = unposted(run_id, journal.entries(), &Redactor::of_process());
-    if pending.is_empty() {
+    let moves = unapplied(run_id, journal.entries());
+    if pending.is_empty() && moves.is_empty() {
         return Ok(());
     }
     let scrub_error = |error: &str| apply_names(&config.names, &scrub(&config.token, error));
     lease.check()?;
     let issue = match resolve_issue(config) {
-        Ok(id) => id,
+        Ok(issue) => issue,
         Err(error) => {
             journal.append(
                 json!({"phase": "tracker_failed", "step": "resolve_issue", "error": scrub_error(&error)}),
@@ -377,7 +556,7 @@ pub fn post(
         lease.check()?;
         let id = comment_id(run_id, &update.subject);
         let body = apply_names(&config.names, &update.body);
-        match create_comment(config, &issue, &id, &body) {
+        match create_comment(config, &issue.id, &id, &body) {
             Ok(()) => journal.append(
                 json!({"phase": "tracker", "subject": &update.subject, "comment_id": &id}),
             )?,
@@ -389,18 +568,68 @@ pub fn post(
             }
         }
     }
+    for transition in moves {
+        let (subject, target) = (&transition.subject, transition.target.name());
+        let record = match step(run_id, journal.entries(), &issue, &transition) {
+            Step::Skip(reason) => json!({
+                "phase": "tracker_status", "subject": subject, "target": target,
+                "outcome": "skipped", "reason": reason,
+            }),
+            Step::Already(state) => json!({
+                "phase": "tracker_status", "subject": subject, "target": target,
+                "outcome": "applied", "state_id": &state.id, "updated": false,
+            }),
+            Step::Move(state) => {
+                lease.check()?;
+                if let Err(error) = update_issue(config, &issue.id, &state.id) {
+                    journal.append(json!({
+                        "phase": "tracker_failed", "step": "issue_update", "target": target,
+                        "error": scrub_error(&error),
+                    }))?;
+                    return Ok(());
+                }
+                json!({
+                    "phase": "tracker_status", "subject": subject, "target": target,
+                    "outcome": "applied", "state_id": &state.id, "updated": true,
+                })
+            }
+        };
+        journal.append(record)?;
+    }
     Ok(())
 }
 
-fn resolve_issue(config: &TrackerConfig) -> Result<String, String> {
+fn resolve_issue(config: &TrackerConfig) -> Result<Issue, String> {
     let document = graphql(
         config,
-        "query($id: String!) { issue(id: $id) { id } }",
+        "query($id: String!) { issue(id: $id) { id state { id name type } team { states { nodes { id name type } } } } }",
         &json!({"id": config.issue}),
     )?;
-    match document["data"]["issue"]["id"].as_str() {
-        Some(id) => Ok(id.to_owned()),
-        None => Err(first_error(&document).unwrap_or_else(|| "issue not found".to_owned())),
+    let issue = &document["data"]["issue"];
+    let Some(id) = issue["id"].as_str() else {
+        return Err(first_error(&document).unwrap_or_else(|| "issue not found".to_owned()));
+    };
+    let Some(nodes) = issue["team"]["states"]["nodes"].as_array() else {
+        return Err(first_error(&document)
+            .unwrap_or_else(|| "the issue's team has no workflow states".to_owned()));
+    };
+    Ok(Issue {
+        id: id.to_owned(),
+        state: State::parse(&issue["state"]),
+        states: nodes.iter().filter_map(State::parse).collect(),
+    })
+}
+
+fn update_issue(config: &TrackerConfig, issue: &str, state: &str) -> Result<(), String> {
+    let document = graphql(
+        config,
+        "mutation($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }",
+        &json!({"id": issue, "stateId": state}),
+    )?;
+    match first_error(&document) {
+        Some(message) => Err(message),
+        None if document["data"]["issueUpdate"]["success"] == true => Ok(()),
+        None => Err("the tracker did not accept the status change".to_owned()),
     }
 }
 

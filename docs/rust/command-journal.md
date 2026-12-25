@@ -27,7 +27,8 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `intent` | A command is about to run. | `command`, `inputs` |
 | `result` | The command finished. | `command`, `inputs`, `result`, `result_sha256` |
 | `interrupted` | A request was sent by a process that was killed before the reply. | `command`, `inputs`, `lost_epoch` |
-| `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
+| `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting or a status change failed. | See [the Linear tracker](linear-tracker.md) |
+| `tracker_status` | A status change on the tracker issue was applied or skipped. | `subject`, `target`, `outcome`, and `state_id` and `updated` or `reason`. See [status changes](linear-tracker.md#status-changes) |
 | `torn_tail_discarded` | A crash cut off the last line and the next process dropped it. | `bytes` |
 
 `program_sha256` is the digest of the `molly-core` file that the process runs. When it differs between two processes, the second one may have sent another prompt for the same task, and then it asked the model again. It is `null` when the file was gone, and a journal from an earlier version does not have it.

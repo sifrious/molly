@@ -147,6 +147,7 @@ impl Timeline<'_> {
             ),
             Some("warmup") => self.warmup(entry),
             Some("tracker") => self.tracker_posted(entry),
+            Some("tracker_status") => self.tracker_status(entry),
             Some("tracker_failed") => self.tracker_failed(entry),
             Some("context_selected") => self.add(
                 entry,
@@ -399,9 +400,19 @@ impl Timeline<'_> {
         );
     }
 
+    fn tracker_status(&mut self, entry: &Value) {
+        let mut data = serde_json::Map::new();
+        for field in ["target", "outcome", "reason", "updated"] {
+            if let Some(value) = entry.get(field) {
+                data.insert(field.to_owned(), value.clone());
+            }
+        }
+        self.add(entry, "tracker.status", Value::Object(data));
+    }
+
     fn tracker_failed(&mut self, entry: &Value) {
         let mut data = serde_json::Map::new();
-        for field in ["step", "kind", "error"] {
+        for field in ["step", "kind", "target", "error"] {
             if let Some(value) = entry.get(field) {
                 data.insert(field.to_owned(), value.clone());
             }

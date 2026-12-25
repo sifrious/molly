@@ -1,5 +1,5 @@
 //! A run that is already concluded: its summary, read from the journal, and the posts
-//! that an earlier process missed.
+//! and status changes that an earlier process missed.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,7 @@ use crate::journal::{Journal, JournalWriteError};
 use crate::{Options, RunError, Summary, tracker};
 
 /// Replay a concluded run from its journal: nothing is re-run, and the tracker
-/// only posts what an earlier replay missed.
+/// only posts and moves what an earlier replay missed.
 pub(crate) fn replay(
     options: &Options,
     run_id: &str,
@@ -19,12 +19,12 @@ pub(crate) fn replay(
     entries: &[Value],
     conclusion: &Value,
 ) -> Result<Summary, RunError> {
-    // Replaying changes nothing about the run. A tracker that missed a post
-    // earlier gets another try, under the lease, and posts only what is missing.
-    // When nothing is pending, skip the lease so concurrent replays exit 0 and a
-    // read-only state directory still returns the receipt.
+    // Replaying changes nothing about the run. A tracker that missed a post or a
+    // status change earlier gets another try, under the lease, and does only what is
+    // missing. When no comment and no status change is pending, skip the lease so
+    // concurrent replays exit 0 and a read-only state directory still returns the receipt.
     if let Some(config) = &options.tracker {
-        if !tracker::unposted(run_id, entries, &Redactor::of_process()).is_empty() {
+        if tracker::has_pending(run_id, entries, &Redactor::of_process()) {
             post_what_is_missing(config, run_id, dir, options.lease_ttl_ms)?;
         }
     }
@@ -37,7 +37,7 @@ pub(crate) fn replay(
     ))
 }
 
-/// Post, under the lease, what an earlier process did not post.
+/// Post and move, under the lease, what an earlier process did not.
 fn post_what_is_missing(
     config: &tracker::TrackerConfig,
     run_id: &str,

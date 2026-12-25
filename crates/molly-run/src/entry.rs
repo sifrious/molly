@@ -147,6 +147,7 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         | "loop_bound"
         | "warmup"
         | "tracker"
+        | "tracker_status"
         | "tracker_failed"
         | "torn_tail_discarded"
         | "context_selected"

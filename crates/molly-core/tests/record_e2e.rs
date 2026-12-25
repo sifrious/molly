@@ -210,11 +210,16 @@ fn lines(bytes: &[u8]) -> Vec<Value> {
 
 /// The names of the events in order, and the shape of each event's line. The tracker's
 /// events are left out of the order: the start is now journaled before it is posted.
+/// `tracker.status` is left out altogether: the old layout predates status changes
+/// (MME-10103).
 fn event_shapes(bytes: &[u8]) -> (Vec<String>, BTreeMap<String, Value>) {
     let mut order = Vec::new();
     let mut shapes = BTreeMap::new();
     for mut line in lines(bytes) {
         let name = line["event"].as_str().expect("event").to_owned();
+        if name == "tracker.status" {
+            continue;
+        }
         if let Some(data) = line["data"].as_object_mut() {
             data.remove("php_on_path");
         }
