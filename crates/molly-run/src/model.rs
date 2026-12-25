@@ -310,5 +310,75 @@ fn ollama(
         .map_err(|error| error.to_string())
 }
 
+/// How long Ollama may take to list its models. Listing loads no model.
+const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What the endpoint says about the model of a workflow, before a run asks it anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Listed {
+    /// `/api/tags` lists the model.
+    Installed,
+    /// `/api/tags` lists the models of Ollama, and this one is not among them.
+    Missing,
+    /// The endpoint gives no list at `/api/tags`, like a scripted model that only answers
+    /// `/api/generate`. Nobody knows then, and the first request tells.
+    NoList,
+    /// Nothing answered at the endpoint, with what went wrong. The text has no URL, because a URL
+    /// can hold a password.
+    Unreachable(String),
+}
+
+/// Ask Ollama at `url` whether it has `model`, with `GET /api/tags`. This loads no model and
+/// costs no token.
+pub(crate) fn listed(url: &str, model: &str) -> Listed {
+    if check_local_model_url(url).is_err() {
+        return Listed::Unreachable("the address is not http:// on a loopback address".to_owned());
+    }
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(LIST_TIMEOUT)
+        .build();
+    let response = match agent.get(&format!("{url}/api/tags")).call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(..)) => return Listed::NoList,
+        Err(ureq::Error::Transport(transport)) => {
+            let mut said = transport.kind().to_string();
+            if let Some(cause) = std::error::Error::source(&transport) {
+                said = format!("{said}: {cause}");
+            }
+            return Listed::Unreachable(said);
+        }
+    };
+    let Ok(list) = response.into_json::<Value>() else {
+        return Listed::NoList;
+    };
+    let Some(models) = list["models"].as_array() else {
+        return Listed::NoList;
+    };
+    let wanted = tagged(model);
+    let named = |entry: &Value| {
+        ["name", "model"].iter().any(|key| {
+            entry[*key]
+                .as_str()
+                .is_some_and(|name| tagged(name) == wanted)
+        })
+    };
+    if models.iter().any(named) {
+        Listed::Installed
+    } else {
+        Listed::Missing
+    }
+}
+
+/// A model name with its tag. Ollama gives a name without one the tag `latest`.
+fn tagged(name: &str) -> String {
+    let last = name.rsplit('/').next().unwrap_or(name);
+    if last.contains(':') {
+        name.to_owned()
+    } else {
+        format!("{name}:latest")
+    }
+}
+
 #[cfg(test)]
 mod tests;

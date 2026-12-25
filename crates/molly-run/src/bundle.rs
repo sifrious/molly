@@ -190,6 +190,21 @@ fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
             lines.push(json!(FROM_FOLDER));
         }
     }
+    // A run whose preflight failed has the whole report in its verdict. Otherwise each warning,
+    // such as a linked package that nothing loads, is a line of `uncertainty`.
+    if !object.contains_key("preflight") {
+        let warnings: Vec<Value> = plan
+            .preflight
+            .warnings()
+            .map(|warning| json!(format!("preflight: {}", warning.blocker())))
+            .collect();
+        if !warnings.is_empty() {
+            let lines = object.entry("uncertainty").or_insert_with(|| json!([]));
+            if let Some(lines) = lines.as_array_mut() {
+                lines.extend(warnings);
+            }
+        }
+    }
     // The run the verdict belongs to: `molly-gate approve` requires it to match --run-id.
     object.insert("run_id".to_string(), json!(plan.run_id));
     with_revision(plan, value)

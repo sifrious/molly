@@ -15,6 +15,7 @@ use crate::knowledge::{self, ThreeGraphConfig};
 use crate::pack;
 use crate::packages;
 use crate::plan::{Inputs, Plan};
+use crate::preflight::Preflight;
 use crate::revision;
 use crate::workflow::{LoopCaps, load_workflow_v1};
 use crate::workspace::{Workspace, materialize_with_left_out, test_left_out};
@@ -229,6 +230,14 @@ pub(crate) fn prepare_with_knowledge(
     Ok((plan, workspace))
 }
 
+/// The repository of the task: `repo`, relative to the directory of the task file.
+pub(crate) fn fixture(options: &Options, task: &Task) -> PathBuf {
+    match options.task.parent() {
+        Some(dir) => dir.join(&task.repo),
+        None => Path::new(".").join(&task.repo),
+    }
+}
+
 /// What a process works from, when the base is frozen and checked out.
 ///
 /// # Errors
@@ -292,6 +301,7 @@ fn plan_with_knowledge(
         vendor_from_folder,
         evidence_pack,
         custom_steps,
+        preflight: Preflight::default(),
     })
 }
 
@@ -583,6 +593,7 @@ fn plan(run_id: &str, inputs: Inputs, workspace: &Workspace) -> Result<Plan, Run
         vendor_from_folder,
         evidence_pack: None,
         custom_steps: Vec::new(),
+        preflight: Preflight::default(),
     })
 }
 

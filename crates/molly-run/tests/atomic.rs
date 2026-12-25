@@ -47,6 +47,7 @@ fn plan(epoch: u64) -> Plan {
         vendor_from_folder: false,
         evidence_pack: None,
         custom_steps: Vec::new(),
+        preflight: Default::default(),
     }
 }
 

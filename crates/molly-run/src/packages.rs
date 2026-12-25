@@ -8,6 +8,7 @@ use std::path::Path;
 
 use crate::RunError;
 use crate::Task;
+use crate::preflight::Code;
 use crate::workspace::{left_out_line, recorded_paths};
 use molly_verify::{copy_vendor, needs_vendor};
 
@@ -132,6 +133,11 @@ const A_COPY: &str =
     "Leave out revision, and give the task a copy of the repository with its vendor/.";
 /// What to do when the folder does not have the packages of the commit.
 const INSTALL: &str = "Check out this commit, here or in a worktree, run composer install there, and name that directory in repo.";
+/// What to do when the copy of a folder does not have the packages of its own lock.
+const INSTALL_HERE: &str = "Run composer install in repo.";
+
+/// What is wrong with the packages, as the preflight reports it: its code and the sentence.
+pub(crate) type Problem = (Code, String);
 
 /// The program that needs the packages from the folder of the repository, if one does: the task
 /// names a commit, a command runs a program of Composer, and the commit does not have the packages
@@ -149,62 +155,117 @@ pub(crate) fn from_folder<'a>(task: &'a Task, base: &[String]) -> Option<&'a str
     None
 }
 
-/// The packages that `composer.lock` of the commit names.
-fn locked(trusted: &Path) -> Result<Packages, String> {
-    let path = trusted.join("composer.lock");
+/// The packages that `composer.lock` in `root` names. `whose` says whose lock it is in the
+/// sentences, such as `of this commit`.
+fn locked(root: &Path, whose: &str) -> Result<Packages, Problem> {
+    let path = root.join("composer.lock");
     let text = match std::fs::read(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(
-                "this commit has no composer.lock, so it does not say which packages it needs."
-                    .to_owned(),
-            );
+            let owner = whose.strip_prefix("of ").unwrap_or(whose);
+            return Err((
+                Code::ComposerLockMissing,
+                format!(
+                    "{owner} has no composer.lock, so it does not say which packages it needs."
+                ),
+            ));
         }
         Err(error) => {
-            return Err(format!(
-                "composer.lock of this commit cannot be read: {error}."
+            return Err((
+                Code::ComposerLockMissing,
+                format!("composer.lock {whose} cannot be read: {error}."),
             ));
         }
     };
     listed(&text).map_err(|place| {
-        format!(
-            "composer.lock of this commit has no list of packages that a run can read ({place})."
+        (
+            Code::ComposerLockMissing,
+            format!("composer.lock {whose} has no list of packages that a run can read ({place})."),
         )
     })
 }
 
-/// The packages that `vendor/composer/installed.json` of the folder has.
-fn installed(repo: &Path) -> Result<Packages, String> {
+/// The packages that `vendor/composer/installed.json` of the folder `repo` has.
+fn installed(repo: &Path) -> Result<Packages, Problem> {
+    let unavailable = |text: String| (Code::VendorUnavailable, text);
     let vendor = repo.join("vendor");
     if vendor.is_symlink() {
-        return Err("vendor/ is a link. A run does not follow it, because it can lead to the packages of another commit. Remove the link.".to_owned());
+        return Err(unavailable("vendor/ is a link. A run does not follow it, because it can lead to the packages of another commit. Remove the link.".to_owned()));
     }
     let path = repo.join(INSTALLED);
     let text = match std::fs::read(&path) {
         Ok(text) => text,
         Err(error) => {
-            return Err(format!(
+            return Err(unavailable(format!(
                 "vendor/composer/installed.json cannot be read: {error}."
-            ));
+            )));
         }
     };
+    if serde_json::from_slice::<serde_json::Value>(&text).is_ok_and(|value| value.is_array()) {
+        return Err(unavailable(
+            "vendor/composer/installed.json is a list that Composer 1 wrote. A run reads the list of Composer 2.".to_owned(),
+        ));
+    }
     listed(&text).map_err(|place| {
-        format!(
+        unavailable(format!(
             "vendor/composer/installed.json has no list of packages that a run can read ({place})."
-        )
+        ))
     })
 }
 
-/// Whether the packages of the folder are the ones that the commit names.
-fn compare(repo: &Path, trusted: &Path) -> Result<(), String> {
-    let wanted = locked(trusted).map_err(|error| format!("{error} {A_COPY}"))?;
-    let there = installed(repo).map_err(|error| format!("{error} {INSTALL}"))?;
+/// Whether the packages of the folder `repo` are the ones that `composer.lock` of the commit in
+/// `trusted` names. Gives the number of packages when they are.
+///
+/// # Errors
+///
+/// Returns the code and the sentence about what differs and what to do.
+pub(crate) fn compare(repo: &Path, trusted: &Path) -> Result<usize, Problem> {
+    let wanted = locked(trusted, "of this commit")
+        .map_err(|(code, error)| (code, format!("{error} {A_COPY}")))?;
+    let there = installed(repo).map_err(|(code, error)| (code, format!("{error} {INSTALL}")))?;
     if let Some(differs) = difference(&wanted, &there) {
-        return Err(format!(
-            "vendor/ does not have the packages that composer.lock of this commit names: {differs}. {INSTALL}"
+        return Err((
+            Code::ComposerLockMismatch,
+            format!(
+                "vendor/ does not have the packages that composer.lock of this commit names: {differs}. {INSTALL}"
+            ),
         ));
     }
-    Ok(())
+    Ok(there.len())
+}
+
+/// Whether the copy `copy` of a folder has the packages that its own `composer.lock` names, for a
+/// task without a commit, or a commit with its own `vendor/`. Gives the number of packages, and
+/// `None` for a copy without a lock: nothing says which packages it needs then.
+///
+/// # Errors
+///
+/// Returns the code and the sentence about what differs and what to do.
+pub(crate) fn compare_copy(copy: &Path) -> Result<Option<usize>, Problem> {
+    if !copy.join("vendor").is_dir() {
+        return Err((
+            Code::VendorUnavailable,
+            format!("repo has no vendor/, so no program of Composer is there. {INSTALL_HERE}"),
+        ));
+    }
+    let there =
+        installed(copy).map_err(|(code, error)| (code, format!("{error} {INSTALL_HERE}")))?;
+    let wanted = match locked(copy, "of repo") {
+        Ok(wanted) => wanted,
+        Err((Code::ComposerLockMissing, _)) if !copy.join("composer.lock").exists() => {
+            return Ok(None);
+        }
+        Err(problem) => return Err(problem),
+    };
+    if let Some(differs) = difference(&wanted, &there) {
+        return Err((
+            Code::ComposerLockMismatch,
+            format!(
+                "vendor/ does not have the packages that composer.lock names: {differs}. {INSTALL_HERE}"
+            ),
+        ));
+    }
+    Ok(Some(there.len()))
 }
 
 /// Copy the packages of the repository `repo` into the checkout `trusted` of a commit, when they
@@ -212,19 +273,22 @@ fn compare(repo: &Path, trusted: &Path) -> Result<(), String> {
 /// gives their paths relative to `repo`. Writes nothing into `repo`. `program` is the one that
 /// needs the packages.
 ///
+/// Other packages are not copied, and the run goes on: its preflight asks [`compare`] again and
+/// ends the run with `NOT_RUN` and the code of the problem, before the model is asked.
+///
 /// # Errors
 ///
-/// Returns [`RunError::Io`] with what differs and what to do, and when the disk fails.
+/// Returns [`RunError::Io`] when the disk fails while it copies.
 pub(crate) fn bring(repo: &Path, trusted: &Path, program: &str) -> Result<Vec<String>, RunError> {
-    let message = |text: String| {
+    if compare(repo, trusted).is_err() {
+        return Ok(Vec::new());
+    }
+    let left_out = copy_vendor(&repo.join("vendor"), &trusted.join("vendor")).map_err(|error| {
         RunError::Io(format!(
-            "repo {}: verification runs {program}, and {text}",
+            "repo {}: verification runs {program}, and vendor/ cannot be copied: {error}.",
             repo.display()
         ))
-    };
-    compare(repo, trusted).map_err(&message)?;
-    let left_out = copy_vendor(&repo.join("vendor"), &trusted.join("vendor"))
-        .map_err(|error| message(format!("vendor/ cannot be copied: {error}.")))?;
+    })?;
     let mut reported = Vec::new();
     for path in left_out {
         if path.ends_with(".git") {

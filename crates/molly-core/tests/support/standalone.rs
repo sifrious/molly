@@ -72,14 +72,28 @@ pub fn document(run: &Run, path: &str) -> serde_json::Value {
     serde_json::from_slice(&bytes).expect("json")
 }
 
-/// A model server that accepts every connection and never answers, not even a warm-up.
+/// A model server that accepts every connection and never answers, not even a warm-up. It
+/// gives no list of models either, like a scripted model.
 pub fn silent_model() -> String {
+    use std::io::{BufRead as _, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming().flatten() {
-            held.push(stream);
+        let held = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        for mut stream in listener.incoming().flatten() {
+            let held = std::sync::Arc::clone(&held);
+            std::thread::spawn(move || {
+                let mut first = String::new();
+                let reader = stream.try_clone().map(std::io::BufReader::new);
+                if let Ok(mut reader) = reader {
+                    let _ = reader.read_line(&mut first);
+                }
+                if super::is_list(&first) {
+                    let _ = write!(stream, "{}", super::list_answer(None));
+                    return;
+                }
+                held.lock().expect("lock").push(stream);
+            });
         }
     });
     url

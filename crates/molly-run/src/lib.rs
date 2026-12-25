@@ -56,6 +56,7 @@ pub mod next;
 pub mod pack;
 mod packages;
 pub mod plan;
+pub mod preflight;
 mod prompt;
 pub mod reference;
 mod replay;
@@ -194,6 +195,9 @@ pub struct Summary {
     pub state: PathBuf,
     /// The canonical workflow id of a single dispatch, `None` for other tasks.
     pub workflow_id: Option<String>,
+    /// The codes of the checks that failed before the model was asked, such as
+    /// `vendor_unavailable`. Empty when the preflight passed.
+    pub preflight: Vec<String>,
     /// Why the run stopped on a budget (exit code 5), as `run-result.v1` `stop`.
     pub stop: Option<serde_json::Value>,
     /// What the run noticed and did not stop for, as `run-result.v1` `warnings`.

@@ -816,6 +816,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     if !summary.accounting.is_null() {
         document["accounting"] = summary.accounting.clone();
     }
+    // The codes of the checks that ended the run before the model was asked (MME-9774).
+    if !summary.preflight.is_empty() {
+        document["preflight"] = serde_json::json!(summary.preflight);
+    }
     let sources = dashboard::Sources {
         state: options.state_root.clone(),
         evidence: options.evidence_root.clone(),

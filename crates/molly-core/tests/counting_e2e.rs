@@ -40,10 +40,15 @@ fn a_lost_request_is_counted_when_the_next_process_cannot_load_the_model() {
     assert_eq!(summary["verdict"], "NOT_RUN");
     assert_eq!(summary["attempts"], 1);
     assert_eq!(summary["model_requests"], 1);
-    assert_eq!(
-        evidence(&run, "verdict.json")["blockers"],
-        json!(["local_model_unavailable", "warmup_failed"])
+    // The second process asks Ollama for its models before it warms the model up (MME-9774).
+    let blockers = evidence(&run, "verdict.json")["blockers"].clone();
+    assert_eq!(blockers.as_array().map(Vec::len), Some(1), "{blockers}");
+    assert!(
+        blockers[0].as_str().is_some_and(|said| said
+            .starts_with("model_unavailable: nothing answers at the address of --ollama (")),
+        "{blockers}"
     );
+    assert_eq!(summary["preflight"], json!(["model_unavailable"]));
     let accounting = evidence(&run, "accounting.json");
     assert_eq!(accounting["totals"]["model_requests"], 1);
     assert_eq!(accounting["totals"]["interrupted_requests"], 1);

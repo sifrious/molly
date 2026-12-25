@@ -91,7 +91,7 @@ fn a_run_says_once_that_it_leaves_out_the_dotenv_file_of_the_commit() {
 #[test]
 fn a_commit_that_no_run_can_work_with_is_refused_before_the_model_is_asked() {
     type Edit = fn(&Run, &Path, &str);
-    let cases: [(&str, bool, &str, Edit); 10] = [
+    let cases: [(&str, bool, &str, Edit); 9] = [
         (
             "a branch",
             false,
@@ -106,16 +106,6 @@ fn a_commit_that_no_run_can_work_with_is_refused_before_the_model_is_asked() {
             "Give the full id of a commit",
             |run, _, id| {
                 edit_task(run, |task| task["revision"] = json!(id[..12]));
-            },
-        ),
-        (
-            "a program of Composer",
-            true,
-            "verification runs vendor/bin/pest, and this commit has no composer.lock",
-            |run, _, _| {
-                edit_task(run, |task| {
-                    task["verification"][0]["cmd"] = json!(["vendor/bin/pest"])
-                });
             },
         ),
         (
@@ -227,6 +217,42 @@ fn a_commit_that_no_run_can_work_with_is_refused_before_the_model_is_asked() {
         assert_eq!(left_in_temp(&run), Vec::<PathBuf>::new(), "{label}");
         let _ = std::fs::remove_dir_all(&run.root);
     }
+}
+
+/// Nothing says which packages a commit without a `composer.lock` needs. That is about the
+/// repository and not about the task file, so the run starts, and its preflight ends it with
+/// `NOT_RUN` before the model is asked (MME-9774).
+#[test]
+fn a_commit_without_a_lock_for_a_program_of_composer_is_not_run() {
+    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let (run, repo, _) = of_a_commit("commit-no-lock", &model);
+    edit_task(&run, |task| {
+        task["verification"][0]["cmd"] = json!(["vendor/bin/pest"])
+    });
+    let before = files(&repo);
+    let (code, summary) = run.once();
+    assert_eq!(
+        (code, summary["verdict"].as_str(), &summary["preflight"]),
+        (3, Some("NOT_RUN"), &json!(["composer_lock_missing"])),
+        "{summary}"
+    );
+    assert_eq!((model.hits(), model.warmups()), (0, 0));
+    let verdict = run
+        .root
+        .join("evidence")
+        .join(run.run_id)
+        .join("verdict.json");
+    let verdict: Value =
+        serde_json::from_slice(&std::fs::read(verdict).expect("verdict.json")).expect("json");
+    assert_eq!(
+        verdict["blockers"],
+        json!([
+            "composer_lock_missing: repo calc: verification runs vendor/bin/pest, and this commit has no composer.lock, so it does not say which packages it needs. Leave out revision, and give the task a copy of the repository with its vendor/."
+        ])
+    );
+    assert!(files(&repo) == before);
+    assert_eq!(left_in_temp(&run), Vec::<PathBuf>::new());
+    let _ = std::fs::remove_dir_all(&run.root);
 }
 
 /// The text says that a commit is the other way, and what a run does not see then.
