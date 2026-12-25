@@ -66,6 +66,12 @@ pub(crate) fn verify_commands(
         with_questions(decide(&findings), questions(request.task, &tests, &passed));
     if outcome == Outcome::Pass {
         run.pass("commands", confirmed(request.task, &tests, &passed));
+        // The candidate ran inside the test programs: a line of it that could print their
+        // pass, or end them early, goes to a person.
+        let suspects = crate::forgery::suspects(request.diff);
+        if !suspects.is_empty() {
+            return run.finish(Outcome::ReviewRequired, "output_forgery", suspects);
+        }
     }
     run.finish(outcome, "commands", blockers)
 }

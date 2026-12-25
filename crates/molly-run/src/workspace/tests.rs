@@ -8,7 +8,7 @@ use crate::command::Command as Step;
 use crate::testing::{self, Dir};
 
 /// A run directory whose base is frozen, as the process with this epoch finds it.
-fn workspace(dir: &Dir, epoch: u64) -> Workspace {
+pub(super) fn workspace(dir: &Dir, epoch: u64) -> Workspace {
     let trusted = dir.0.join("work/trusted-e1");
     let base = if trusted.is_dir() {
         git(&trusted, &["rev-parse", "HEAD"])
@@ -21,6 +21,7 @@ fn workspace(dir: &Dir, epoch: u64) -> Workspace {
     Workspace {
         dir: dir.0.clone(),
         trusted,
+        origin: dir.0.join("repo"),
         base,
         epoch,
     }
@@ -70,27 +71,57 @@ fn a_checkout_that_is_there_is_kept() {
     assert!(note.is_file());
 }
 
+/// A task that may write these files, with the protected entries of the fixture task.
+pub(super) fn task(authorized: &[&str]) -> Task {
+    serde_json::from_value(json!({
+        "id": "t", "title": "t", "description": "d", "repo": "calc",
+        "symbols": [], "acceptance": [],
+        "authorized_files": authorized,
+        "protected": ["tests/**", "Cargo.toml"],
+        "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 180}]
+    }))
+    .expect("task")
+}
+
+/// The edits of a reply, path and contents.
+pub(super) fn edits(files: &[(&str, &str)]) -> Vec<FileEdit> {
+    files
+        .iter()
+        .map(|(path, content)| FileEdit {
+            path: (*path).to_owned(),
+            content: (*content).to_owned(),
+        })
+        .collect()
+}
+
+/// Write one file of a task that authorizes only it, and give the diff.
+fn apply_one(workspace: &Workspace, file: &str, code: &str) -> String {
+    match workspace
+        .apply(&task(&[file]), &edits(&[(file, code)]))
+        .expect("apply")
+    {
+        Applied::Diff(diff) => diff,
+        Applied::Refused(blockers) => panic!("{file} refused: {blockers:?}"),
+    }
+}
+
 #[test]
 fn the_diff_is_against_the_frozen_base() {
     let dir = Dir::new("diff");
     let workspace = workspace(&dir, 1);
     workspace.check_out().expect("checkout");
-    let diff = workspace
-        .apply("src/lib.rs", "pub fn one() {}\n")
-        .expect("diff");
+    let diff = apply_one(&workspace, "src/lib.rs", "pub fn one() {}\n");
     assert!(diff.contains("+pub fn one() {}"), "{diff}");
 
     // The second attempt starts from the base too, not from the first one.
-    let diff = workspace
-        .apply("src/lib.rs", "pub fn two() {}\n")
-        .expect("diff");
+    let diff = apply_one(&workspace, "src/lib.rs", "pub fn two() {}\n");
     assert!(diff.contains("+pub fn two() {}"), "{diff}");
     assert!(!diff.contains("pub fn one"), "{diff}");
 
     assert!(!diff.contains("new file"), "{diff}");
 
     let unchanged = std::fs::read_to_string(workspace.trusted.join("src/lib.rs")).expect("file");
-    assert_eq!(workspace.apply("src/lib.rs", &unchanged).expect("diff"), "");
+    assert_eq!(apply_one(&workspace, "src/lib.rs", &unchanged), "");
 }
 
 /// Git says nothing about a file that its index does not have. The directory is missing too, and
@@ -107,7 +138,7 @@ fn a_file_that_is_not_there_yet_is_a_new_file_in_every_diff() {
         workspace.check_out().expect("checkout");
         std::fs::write(workspace.candidate().join(".gitignore"), "made/\n").expect("write");
         for code in ["pub fn one() {}", "pub fn two() {}"] {
-            let diff = workspace.apply(file, &format!("{code}\n")).expect("diff");
+            let diff = apply_one(&workspace, file, &format!("{code}\n"));
             let body = format!("--- /dev/null\n+++ b/{file}\n@@ -0,0 +1 @@\n+{code}\n");
             assert!(diff.contains("new file mode 100644\n"), "{file}: {diff}");
             assert!(diff.ends_with(&body), "{file}: {diff}");
@@ -116,14 +147,25 @@ fn a_file_that_is_not_there_yet_is_a_new_file_in_every_diff() {
     }
 }
 
+/// A path whose directory is a file, or that is a directory, is refused before anything is
+/// written.
 #[test]
-fn code_that_cannot_be_written_is_an_error() {
+fn a_path_that_is_no_file_on_the_disk_is_refused() {
     let dir = Dir::new("unwritable");
     let workspace = workspace(&dir, 1);
     workspace.check_out().expect("checkout");
-    for file in ["src/lib.rs/new.rs", "src"] {
-        let error = workspace.apply(file, "x").expect_err(file).to_string();
-        assert!(error.starts_with("write candidate: "), "{file}: {error}");
+    for (file, blocker) in [
+        ("src/lib.rs/new.rs", "not_a_directory_on_the_way"),
+        ("src", "not_a_regular_file"),
+    ] {
+        let applied = workspace
+            .apply(&task(&[file]), &edits(&[(file, "x")]))
+            .expect("apply");
+        assert_eq!(
+            applied,
+            Applied::Refused(vec![format!("{blocker}: {file}")]),
+            "{file}"
+        );
     }
 }
 
@@ -148,11 +190,13 @@ fn the_verifier_gets_the_trusted_copy_the_base_and_the_diff() {
     assert_eq!(
         verdict["arguments"],
         format!(
-            "verify --repo {} --base {base} --candidate-base {base} --task {} --diff {} --out {}",
+            "verify --repo {} --base {base} --candidate-base {base} --task {} --diff {} --out {} --state {} --origin {}",
             workspace.trusted.display(),
             dir.0.join("task.json").display(),
             out.join("candidate.diff").display(),
-            out.display()
+            out.display(),
+            options.state_root.display(),
+            workspace.origin.display()
         )
     );
 }

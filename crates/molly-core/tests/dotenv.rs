@@ -10,7 +10,9 @@ use molly_run::materialize;
 use molly_verify::{Outcome, Request, Task, scratch_dir, verify};
 use serde_json::{Value, json};
 use support::files::with_own_files;
-use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama, fixtures, kill_9, wait_until};
+use support::{
+    FIXED, FIXED_FILES, FakeOllama, Reply, Run, WRONG, fake_ollama, fixtures, kill_9, wait_until,
+};
 
 /// No name of a variable and no shape gives this value away.
 const VALUE: &str = "only-in-the-dotenv-file";
@@ -47,7 +49,17 @@ fn run_with(
 fn finish(run: &Run) -> (Option<i32>, String) {
     let output = run.command().output().expect("molly-core run");
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    (output.status.code(), stderr)
+    (output.status.code(), after_notice(&stderr))
+}
+
+/// Stderr after the line every run without a hand-off starts with.
+fn after_notice(stderr: &str) -> String {
+    let (first, rest) = stderr.split_once('\n').unwrap_or((stderr, ""));
+    assert!(
+        first.starts_with("molly-core run: no gate ran."),
+        "{stderr}"
+    );
+    rest.to_owned()
 }
 
 /// No file below `dir` holds the value.
@@ -107,7 +119,7 @@ fn the_files_that_were_left_out_are_said_once() {
     kill_9(&mut first);
     let stderr = std::io::read_to_string(first.stderr.take().expect("stderr"));
     assert_eq!(
-        stderr.expect("text"),
+        after_notice(&stderr.expect("text")),
         warning(".env, a/b/.env, tests/.env"),
         "before the model answers"
     );
@@ -154,7 +166,8 @@ fn a_task_that_may_change_a_file_that_the_copy_leaves_out_is_refused() {
 /// The task may name a pattern that could match a `.env`, and it may protect one.
 #[test]
 fn a_task_that_only_protects_a_dotenv_file_runs() {
-    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    // Three authorized entries: the reply is the files envelope (R3).
+    let model = fake_ollama(vec![Reply::Answer(FIXED_FILES)]);
     let run = run_with("protected", &model, &[".env"], |task| {
         task["authorized_files"] = json!(["src/lib.rs", "config/**", ".env.example"]);
         task["protected"] = json!(["tests/**", ".env"]);
@@ -182,6 +195,7 @@ fn a_patch_that_makes_a_protected_dotenv_file_is_refused() {
         diff: b"diff --git a/.env b/.env\nnew file mode 100644\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+A=b\n",
         task: &task,
         scratch: &root,
+        tools: &molly_verify::NO_TOOLS,
     });
     assert_eq!(verdict.outcome, Outcome::Fail);
     assert_eq!(verdict.blockers, ["protected_path: .env"]);

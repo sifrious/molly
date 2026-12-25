@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/routing-config.schema.json",
+  "title": "Routing config",
+  "x-revision": "1.1",
+  "description": "The thresholds, sensitive paths and tier models the router (R2, molly-route) applies. Decision 4: these live here, not in code. Molly reads it from the file named by `molly-core route --routing <file>` (default .molly/routing.json). Its SHA-256 is recorded in every route.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "models",
+    "transport",
+    "opus",
+    "haiku",
+    "escalation",
+    "budget",
+    "sensitive_paths"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "routing-config.v1"
+    },
+    "models": {
+      "description": "The model each tier sends. local is optional: without it the local tier is never chosen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "haiku",
+        "sonnet",
+        "opus"
+      ],
+      "properties": {
+        "local": {
+          "$ref": "common.schema.json#/$defs/model_id"
+        },
+        "haiku": {
+          "$ref": "common.schema.json#/$defs/model_id"
+        },
+        "sonnet": {
+          "$ref": "common.schema.json#/$defs/model_id"
+        },
+        "opus": {
+          "$ref": "common.schema.json#/$defs/model_id"
+        }
+      }
+    },
+    "transport": {
+      "description": "Decision 2: which Claude provider sends haiku, sonnet and opus. claude-code is the default; anthropic-api is used only when molly-settings usage.allow_metered is true, and the run refuses otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claude",
+        "fallback"
+      ],
+      "properties": {
+        "claude": {
+          "type": "string",
+          "enum": [
+            "claude-code",
+            "anthropic-api"
+          ]
+        },
+        "fallback": {
+          "description": "What happens when the chosen Claude provider is unavailable (no login, usage window exhausted). none: stop with a named reason. anthropic-api: try the metered API, only if allowed. Never a silent switch to a local model.",
+          "type": "string",
+          "enum": [
+            "none",
+            "anthropic-api"
+          ]
+        }
+      }
+    },
+    "opus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_authorized_files",
+        "from_attempt",
+        "on_sensitive_area",
+        "on_diverged",
+        "on_person_mapping",
+        "on_tarpit_accidental"
+      ],
+      "properties": {
+        "min_authorized_files": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "Decision 4: 4. Awaiting Mary's confirmation against the lifecycle page's 'more than 5'."
+        },
+        "from_attempt": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 3,
+          "description": "Decision 4: Opus on the third attempt."
+        },
+        "on_sensitive_area": {
+          "type": "boolean"
+        },
+        "on_diverged": {
+          "type": "boolean",
+          "description": "Lifecycle page: verdict diverged."
+        },
+        "on_person_mapping": {
+          "type": "boolean",
+          "description": "Lifecycle page: a person had to confirm the mapping at stage 5."
+        },
+        "on_tarpit_accidental": {
+          "type": "boolean",
+          "description": "Lifecycle page: the Tarpit baseline found accidental complexity in a target file."
+        }
+      }
+    },
+    "haiku": {
+      "description": "Haiku is picked only when every condition holds (lifecycle page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "max_authorized_files",
+        "change_kinds",
+        "max_web_diff_lines",
+        "require_one_to_one",
+        "require_clean_tarpit_baseline"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_authorized_files": {
+          "type": "integer",
+          "const": 1
+        },
+        "change_kinds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/change_kind"
+          }
+        },
+        "max_web_diff_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "lines_added + lines_removed of the web change."
+        },
+        "require_one_to_one": {
+          "type": "boolean"
+        },
+        "require_clean_tarpit_baseline": {
+          "type": "boolean"
+        }
+      }
+    },
+    "local": {
+      "description": "The tier-zero step (R7). Off unless enabled and models.local is set. Never picked for a sensitive area. 1.1: limits. Absent limits default to max_authorized_files 1, max_web_diff_lines equal to haiku.max_web_diff_lines, and require_clean_tarpit_baseline true; tier zero is also never picked on a verdict other than missing or a mapping a person confirmed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "change_kinds"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "change_kinds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/change_kind"
+          }
+        },
+        "max_authorized_files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1.1. Most authorized files the local tier may take."
+        },
+        "max_web_diff_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1.1. Most web diff lines (added plus removed) the local tier may take."
+        },
+        "require_clean_tarpit_baseline": {
+          "type": "boolean",
+          "description": "1.1. Pick the local tier only on a clean Tarpit baseline."
+        }
+      }
+    },
+    "escalation": {
+      "description": "Lifecycle page ladder: one FAIL on haiku moves to sonnet; two FAILs on sonnet, or the same failure fingerprint twice, move to opus; a FAIL on opus becomes a Needs-you ask.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "haiku_fails_to_sonnet",
+        "sonnet_fails_to_opus",
+        "same_fingerprint_to_opus",
+        "opus_fail"
+      ],
+      "properties": {
+        "haiku_fails_to_sonnet": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sonnet_fails_to_opus": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "same_fingerprint_to_opus": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "opus_fail": {
+          "const": "ask"
+        }
+      }
+    },
+    "budget": {
+      "description": "R6's attempt budgets. The router refuses with budget_exhausted when either is spent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempts_per_task",
+        "attempts_per_fingerprint"
+      ],
+      "properties": {
+        "attempts_per_task": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempts_per_fingerprint": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "sensitive_paths": {
+      "description": "Globs of the native repository's files per sensitive area. An authorized file that matches makes the area count. Globs match ASCII case-insensitively (1.1); see common repo_glob. Matches are recorded in route.json inputs.sensitive_matches by the precedence in README.md 'Routing rules'.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "area",
+          "globs"
+        ],
+        "properties": {
+          "area": {
+            "$ref": "common.schema.json#/$defs/sensitive_area"
+          },
+          "globs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "common.schema.json#/$defs/repo_glob"
+            }
+          }
+        }
+      }
+    },
+    "prices": {
+      "description": "1.1, optional. Metered prices per model, in US dollars per million tokens, so anthropic-api attempts can carry cost_usd and R6 can enforce a dollar budget. A model with no entry has cost_usd null. Never used for claude-code or ollama.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/model_id"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "input_per_mtok",
+          "output_per_mtok"
+        ],
+        "properties": {
+          "input_per_mtok": {
+            "type": "number",
+            "minimum": 0
+          },
+          "output_per_mtok": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cache_read_per_mtok": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cache_write_per_mtok": {
+            "type": "number",
+            "minimum": 0
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": "When the price was read; prices change, so a person keeps them."
+          }
+        }
+      }
+    }
+  }
+}

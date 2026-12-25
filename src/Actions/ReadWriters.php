@@ -7,6 +7,7 @@ use RuntimeException;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Work\Writer;
 
@@ -52,17 +53,19 @@ class ReadWriters
         $rows = [];
         $settings = $this->next();
         $tasks = Writer::describe($settings?->agent, $settings?->model);
+        $allowed = $settings === null || AllowedProviders::refusal($settings->agent) === null;
+        $note = $allowed ? '' : '; MOLLY_PROVIDERS does not allow it';
         $loop = $this->runs->handle(1)[0]['writer'] ?? null;
 
         if ($loop === $tasks) {
-            $rows[] = [...$tasks, 'use' => 'Saved tasks and loop runs', 'ready' => true];
+            $rows[] = [...$tasks, 'use' => 'Saved tasks and loop runs'.$note, 'ready' => $allowed];
         } else {
-            $rows[] = [...$tasks, 'use' => 'Saved tasks', 'ready' => true];
+            $rows[] = [...$tasks, 'use' => 'Saved tasks'.$note, 'ready' => $allowed];
             if ($loop !== null) {
                 $rows[] = [...$loop, 'use' => 'Loop runs', 'ready' => true];
             }
         }
-        if ($settings?->agent === 'ollama') {
+        if ($settings?->agent === 'ollama' && AllowedProviders::refusal('amp') === null) {
             $rows[] = [...Writer::describe('amp'), 'use' => 'Not in use; php artisan molly:setup --agent=amp switches to it', 'ready' => false];
         }
 
@@ -87,7 +90,7 @@ class ReadWriters
             return Orb::query()->whereNull('revoked_at')->orderBy('name')->get()->map(fn (Orb $orb): array => [
                 ...Writer::describe($orb->runtime, $orb->model, $orb->name),
                 'use' => ucfirst($orb->availability()).($orb->activeTask() === null ? '' : ', holds '.$orb->activeTask()->reference()),
-                'ready' => in_array($orb->availability(), ['available', 'busy'], true),
+                'ready' => in_array($orb->availability(), ['available', 'busy'], true) && AllowedProviders::refusal($orb->runtime) === null,
             ])->all();
         } catch (QueryException) {
             // The health checks report missing tables.

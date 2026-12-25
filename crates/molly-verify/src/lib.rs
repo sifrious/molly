@@ -28,6 +28,7 @@
 //! [`verify_red`] runs the same commands on the unpatched base, before any code changes, and says
 //! whether the protected tests fail there for a reason that the task can fix (`red`).
 
+mod account;
 mod base;
 mod cargo;
 mod cases;
@@ -37,6 +38,7 @@ mod command;
 mod commands;
 mod contain;
 mod finding;
+mod forgery;
 mod git;
 mod hints;
 mod listed;
@@ -56,6 +58,7 @@ mod scratch;
 mod task;
 #[cfg(test)]
 mod testing;
+mod tools;
 mod xml;
 
 use std::path::Path;
@@ -71,6 +74,7 @@ use scope::{
     does_not_apply, numstat_paths, path_blockers, protected_changes, refused_lines, tree_scope,
 };
 
+pub use account::account_home;
 pub use base::Base;
 pub use contain::{
     ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, MAX_CPU_SECONDS, MAX_FILE_MB, MAX_MEMORY_MB,
@@ -86,6 +90,7 @@ pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
 pub use scratch::{remove_stale_scratch, scratch_dir};
 pub use task::{Kind, Task, VerificationCommand};
+pub use tools::{NO_TOOLS, ToolSettings, Tools, found_dirs, path_dirs_of_settings};
 
 /// What the verifier was asked to check.
 #[derive(Debug, Clone)]
@@ -100,6 +105,9 @@ pub struct Request<'a> {
     pub task: &'a Task,
     /// A directory the verifier owns for its workspace. It must not exist yet.
     pub scratch: &'a Path,
+    /// `verifier.path_dirs` from the settings of the person who runs Molly ([`NO_TOOLS`] for
+    /// none). Never from the task, the workflow or the model.
+    pub tools: &'a ToolSettings,
 }
 
 /// The verdict and the evidence behind it.
@@ -133,6 +141,9 @@ impl Verdict {
         })
     }
 }
+
+/// The `uncertainty` line of every PASS: what a PASS says and what it does not.
+pub const PASS_MEANS: &str = "pass_means: the test programs reported success for the required tests on this candidate. The candidate ran inside them, so a PASS does not show the code is correct. The output_forgery check is a tripwire, not a proof: text built at run time or code read from a data file still passes it. Read the diff (docs/rust/verifier-isolation.md, What it does not stop).";
 
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -184,6 +195,9 @@ impl Run {
     }
 
     fn finish(mut self, outcome: Outcome, name: &str, blockers: Vec<String>) -> Verdict {
+        if outcome == Outcome::Pass {
+            self.uncertainty.push(PASS_MEANS.to_owned());
+        }
         if outcome != Outcome::Pass {
             self.checks
                 .push(json!({"check": name, "result": outcome.as_str(), "detail": blockers}));
@@ -275,6 +289,11 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
         return run.finish(stop.outcome, check, stop.blockers);
     }
 
+    let tools = match checked_tools(request, workspace.path(), &mut run) {
+        Ok(tools) => tools,
+        Err(refusal) => return run.finish(Outcome::NotRun, "path_dirs", vec![refusal]),
+    };
+
     // Nothing of the candidate has run yet. On macOS nothing runs without the sandbox.
     let protected = match protected::protected_files(&own) {
         Ok(files) => files
@@ -289,20 +308,24 @@ fn verify_candidate(request: &Request<'_>, mut run: Run) -> Verdict {
             );
         }
     };
-    let contain =
-        match Containment::start(request.scratch, request.repo, workspace.path(), &protected) {
-            Ok(contain) => contain,
-            Err(error) => {
-                let reason =
-                    Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
-                run.isolate(Isolation::Unavailable(reason.clone()));
-                return run.finish(
-                    Outcome::NotRun,
-                    "isolation",
-                    vec![format!("isolation_unavailable: {reason}")],
-                );
-            }
-        };
+    let contain = match Containment::start(
+        request.scratch,
+        request.repo,
+        workspace.path(),
+        &protected,
+        &tools,
+    ) {
+        Ok(contain) => contain,
+        Err(error) => {
+            let reason = Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());
+            run.isolate(Isolation::Unavailable(reason.clone()));
+            return run.finish(
+                Outcome::NotRun,
+                "isolation",
+                vec![format!("isolation_unavailable: {reason}")],
+            );
+        }
+    };
     run.isolate(contain.isolation());
 
     let vendor = request.repo.join("vendor");
@@ -360,3 +383,25 @@ pub fn matches_entry(entry: &str, path: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+/// The tool directories of the settings, checked before anything runs. The home folder comes from
+/// the user database, never from `$HOME`. The directories that are used are recorded in `run`.
+fn checked_tools(request: &Request<'_>, workspace: &Path, run: &mut Run) -> Result<Tools, String> {
+    let home = account_home();
+    let temp = std::env::temp_dir();
+    let fenced = [workspace, request.scratch, request.repo, temp.as_path()];
+    // The scratch directory is the verifier's own, so its owner is the user it runs as.
+    let owner = std::fs::metadata(request.scratch)
+        .map_or(0, |metadata| std::os::unix::fs::MetadataExt::uid(&metadata));
+    let tools = tools::checked(request.tools, &fenced, home.as_deref(), owner)?;
+    if !tools.path.is_empty() {
+        let scrubber = Scrubber::new(request.scratch, workspace);
+        let shown: Vec<String> = tools
+            .path
+            .iter()
+            .map(|dir| scrubber.clean(dir.as_os_str().as_encoded_bytes()))
+            .collect();
+        run.pass("path_dirs", json!(shown));
+    }
+    Ok(tools)
+}

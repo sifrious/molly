@@ -1,0 +1,15 @@
+{
+  "run_id": "mob-412-weight-log-z6a",
+  "verdict": "pass",
+  "evidence": "/Users/mme/tools/merry/storage/app/merry/loop/track-412/v4-code/molly/evidence/mob-412-weight-log-z6a",
+  "attempts": 1,
+  "failed_attempts": 0,
+  "model_requests": 1,
+  "prompt_tokens": 18234,
+  "completion_tokens": 2210,
+  "wall_ms": 94120,
+  "epoch": 1,
+  "resumed": false,
+  "replayed": false,
+  "state": "/Users/mme/tools/merry/storage/app/merry/loop/molly-state/mob-412-weight-log-z6a"
+}

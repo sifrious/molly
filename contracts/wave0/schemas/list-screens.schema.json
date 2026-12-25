@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/list-screens.schema.json",
+  "title": "Screen list snapshot",
+  "description": "List 3 of sources/graph-generated-lists-plan.md, built by M5 from route, screen and screen-registry facts (App\\Analysis\\ScreenFacts, ScreenRegistryFacts, ScreenGraphs::summary) for one commit. The sweep builds its matrix of screens, personas and devices from it. Each screen carries both a default persona and every capable persona, so either answer to decision 6 (one default persona per page each half hour, or the full matrix) can be built from the same snapshot.",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/list_snapshot_header" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "schema_version": { "const": "list-screens.v1" },
+    "list": { "const": "screens" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "route", "method", "uri", "path", "middleware", "handler", "views", "components", "requires", "mobile", "devices", "personas", "behaviors", "data_changing", "unknowns", "citations", "item_sha256"],
+        "properties": {
+          "key": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The route name, or 'METHOD /uri' for an unnamed route, as Sweeps and SweepMatrix key pages." },
+          "route": { "type": ["string", "null"], "maxLength": 300 },
+          "method": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "ANY", "OPTIONS"] },
+          "uri": { "type": ["string", "null"], "maxLength": 1000 },
+          "path": { "type": ["string", "null"], "pattern": "^/", "maxLength": 1000, "description": "A path the shooter can open; null when the uri has a parameter with no stored value." },
+          "middleware": { "type": "array", "items": { "type": "string" } },
+          "handler": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "class"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["livewire_component", "nativephp_component", "controller", "screen", "view", "closure", "unknown"] },
+              "class": { "type": ["string", "null"] }
+            }
+          },
+          "views": { "type": "array", "items": { "type": "string" } },
+          "components": { "type": "array", "items": { "type": "string" } },
+          "requires": {
+            "description": "TestPlan::requirement for the page: guest, or the reason a persona must meet.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["guest", "reason"],
+            "properties": {
+              "guest": { "type": "boolean" },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          },
+          "mobile": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["variant", "native_class", "web_view", "registry_key"],
+            "properties": {
+              "variant": { "type": "string", "enum": ["native_screen", "web_view", "none", "unknown"] },
+              "native_class": { "type": ["string", "null"] },
+              "web_view": { "type": ["string", "null"] },
+              "registry_key": { "type": ["string", "null"] }
+            }
+          },
+          "devices": {
+            "description": "Devices this screen is shot on. Decision 8: web and the iOS simulator.",
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "common.schema.json#/$defs/device" }
+          },
+          "personas": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["persona_repository", "default", "capable"],
+            "properties": {
+              "persona_repository": { "$ref": "common.schema.json#/$defs/repository_name", "description": "The test_personas.repository the keys belong to; may differ from the snapshot's repository." },
+              "default": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,99}$", "description": "guest for a guest page; null when no persona is capable (gap no_capable_persona)." },
+              "capable": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,99}$" } }
+            }
+          },
+          "behaviors": { "type": "array", "items": { "type": "string" }, "description": "test_behaviors keys that cover the screen." },
+          "data_changing": { "type": "boolean", "description": "True for a method other than GET or HEAD. The production guard (M6) leaves these out." },
+          "unknowns": { "type": "integer", "minimum": 0 },
+          "citations": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/citation" } },
+          "item_sha256": { "$ref": "common.schema.json#/$defs/sha256" }
+        }
+      }
+    }
+  }
+}

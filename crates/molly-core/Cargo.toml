@@ -12,6 +12,7 @@ rust-version.workspace = true
 base64.workspace = true
 molly-complexity.workspace = true
 molly-bloom = { path = "../molly-bloom" }
+molly-gate = { path = "../molly-gate" }
 molly-knowledge = { path = "../molly-knowledge" }
 molly-mcp = { path = "../molly-mcp" }
 molly-phpjson = { path = "../molly-phpjson" }
@@ -28,6 +29,8 @@ ureq.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
+molly-gate = { path = "../molly-gate", features = ["testing"] }
+molly-provider = { path = "../molly-provider" }
 
 # The workspace forbids unsafe code. The workspace authority needs it for POSIX calls that std
 # does not wrap: a pseudo-terminal pair, window sizes, signals to a process group and advisory

@@ -54,6 +54,7 @@ pub fn finished(reply: &Value, diff: &str, verdict: &Value) -> Vec<Value> {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "p".to_owned(),
+        tier: None,
     };
     let verify = Command::Verify {
         attempt: 1,

@@ -167,20 +167,22 @@ fn a_file_that_the_copy_leaves_out_is_refused_in_any_letters() {
     }
 }
 
-/// The copy has a directory that is named like this, so the model sees the file.
+/// The copy has a directory that is named like this, so the model sees the file. The scope check
+/// folds case for the names a copy leaves out (R3 decision 9b), so a reply that writes it is
+/// refused: on a Mac `src/Target/` and `src/target/` are one folder.
 #[test]
-fn a_file_in_a_directory_named_target_with_a_capital_letter_is_a_file_like_any_other() {
+fn a_file_in_a_directory_named_target_with_a_capital_letter_is_refused_when_written() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let run = run_with("capital", &model, |repo, task| {
         move_the_code(repo, "Target/aim.rs");
         task["authorized_files"] = json!(["src/Target/aim.rs"]);
     });
     let (code, summary) = run.once();
-    assert_eq!(code, 0, "{summary}");
-    let patch = std::fs::read_to_string(run.root.join("evidence/capital/candidate.diff"));
-    let patch = patch.expect("candidate.diff");
-    assert!(patch.contains("--- a/src/Target/aim.rs\n"), "{patch}");
-    assert!(patch.contains("-pub fn untested() {}\n"), "{patch}");
+    assert_eq!(code, 1, "{summary}");
+    let journal =
+        std::fs::read_to_string(run.root.join("state/capital/journal.jsonl")).expect("journal");
+    assert!(journal.contains("candidate_refused"), "{journal}");
+    assert!(journal.contains("left_out_path"), "{journal}");
     let _ = std::fs::remove_dir_all(&run.root);
 }
 

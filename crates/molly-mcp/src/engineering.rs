@@ -70,6 +70,9 @@ pub struct ServerConfig {
     pub project: Option<PathBuf>,
     /// The Molly checkout holding `resources/seams` and `resources/planning`.
     pub package_root: PathBuf,
+    /// When set, the server also serves the read-only `molly_knowledge`, `molly_plan` and
+    /// `molly_verify` tools (`readonly.rs`). Unset keeps the three engineering tools alone.
+    pub read_tools: Option<crate::readonly::ReadToolsConfig>,
 }
 
 /// The Molly checkout this binary was built from.
@@ -88,6 +91,7 @@ impl Default for ServerConfig {
             disclose_source: false,
             project: None,
             package_root: default_package_root(),
+            read_tools: None,
         }
     }
 }
@@ -95,14 +99,17 @@ impl Default for ServerConfig {
 /// A tool failure returned as an `isError` tool result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolFailure {
-    pub code: &'static str,
+    pub code: std::borrow::Cow<'static, str>,
     pub message: String,
 }
 
 impl ToolFailure {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(
+        code: impl Into<std::borrow::Cow<'static, str>>,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
-            code,
+            code: code.into(),
             message: message.into(),
         }
     }
@@ -120,7 +127,7 @@ impl ToolFailure {
 }
 
 /// Quotes caller text for a message, escaping control characters.
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let mut out = String::from("\"");
     for ch in text.chars().take(200) {
         if ch.is_control() {
@@ -360,9 +367,9 @@ fn load(tool: Tool, arguments: Value) -> Result<Loaded, ToolFailure> {
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// A private temporary copy of the store, removed when dropped.
-struct StoreCopy {
-    dir: PathBuf,
-    db: PathBuf,
+pub(crate) struct StoreCopy {
+    pub(crate) dir: PathBuf,
+    pub(crate) db: PathBuf,
 }
 
 impl Drop for StoreCopy {
@@ -377,13 +384,26 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn store_unavailable(message: impl Into<String>) -> ToolFailure {
+pub(crate) fn store_unavailable(message: impl Into<String>) -> ToolFailure {
     ToolFailure::new("STORE_UNAVAILABLE", message)
 }
 
 /// Copies the store and any WAL/SHM sidecars into a fresh temporary directory.
 /// The original files are only read. Same rules as `molly-core knowledge pack`.
-fn copy_store_read_only(store: &Path) -> Result<StoreCopy, ToolFailure> {
+pub(crate) fn copy_store_read_only(store: &Path) -> Result<StoreCopy, ToolFailure> {
+    copy_database_read_only(store, "knowledge store")
+}
+
+/// Copies a SQLite database and any WAL/SHM sidecars into a fresh temporary directory, read
+/// only. `label` names the database in messages ("knowledge store", "plans database").
+pub(crate) fn copy_database_read_only(store: &Path, label: &str) -> Result<StoreCopy, ToolFailure> {
+    let capitalized = {
+        let mut chars = label.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+            .unwrap_or_default()
+    };
     let shown = quote(&store.display().to_string());
     for candidate in [
         store.to_path_buf(),
@@ -394,7 +414,7 @@ fn copy_store_read_only(store: &Path) -> Result<StoreCopy, ToolFailure> {
             && meta.file_type().is_symlink()
         {
             return Err(store_unavailable(format!(
-                "Refusing symlinked knowledge store path {}.",
+                "Refusing symlinked {label} path {}.",
                 quote(&candidate.display().to_string())
             )));
         }
@@ -404,20 +424,19 @@ fn copy_store_read_only(store: &Path) -> Result<StoreCopy, ToolFailure> {
         && std::fs::symlink_metadata(parent).is_ok_and(|meta| meta.file_type().is_symlink())
     {
         return Err(store_unavailable(format!(
-            "Refusing knowledge store in a symlinked directory {shown}."
+            "Refusing {label} in a symlinked directory {shown}."
         )));
     }
-    let meta = std::fs::metadata(store).map_err(|error| {
-        store_unavailable(format!("Cannot open knowledge store {shown}: {error}"))
-    })?;
+    let meta = std::fs::metadata(store)
+        .map_err(|error| store_unavailable(format!("Cannot open {label} {shown}: {error}")))?;
     if !meta.is_file() {
         return Err(store_unavailable(format!(
-            "Knowledge store {shown} is not a regular file."
+            "{capitalized} {shown} is not a regular file."
         )));
     }
     if meta.len() == 0 {
         return Err(store_unavailable(format!(
-            "Knowledge store {shown} is empty."
+            "{capitalized} {shown} is empty."
         )));
     }
 
@@ -429,28 +448,57 @@ fn copy_store_read_only(store: &Path) -> Result<StoreCopy, ToolFailure> {
         "molly-mcp-engineering-ro-{}-{nanos}-{unique}",
         std::process::id()
     ));
-    std::fs::create_dir(&dir).map_err(|error| {
-        store_unavailable(format!("Cannot create a temporary directory: {error}"))
-    })?;
+    {
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&dir).map_err(|error| {
+            store_unavailable(format!("Cannot create a temporary directory: {error}"))
+        })?;
+    }
     let copy = StoreCopy {
         db: dir.join("knowledge.sqlite"),
         dir,
     };
-    std::fs::copy(store, &copy.db).map_err(|error| {
-        store_unavailable(format!("Cannot read knowledge store {shown}: {error}"))
-    })?;
-    for suffix in ["-wal", "-shm"] {
-        let source = sidecar(store, suffix);
-        if source.is_file() {
-            std::fs::copy(&source, sidecar(&copy.db, suffix)).map_err(|error| {
-                store_unavailable(format!("Cannot read knowledge store sidecar: {error}"))
-            })?;
+    // A writer can change the database between copying the main file and its WAL. Note the size
+    // and modification time of each source, copy, and copy once more if any of them moved.
+    let stamp = |paths: &[PathBuf]| -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {
+        paths
+            .iter()
+            .map(|path| {
+                std::fs::metadata(path)
+                    .ok()
+                    .map(|meta| (meta.len(), meta.modified().ok()))
+            })
+            .collect()
+    };
+    let sources = [
+        store.to_path_buf(),
+        sidecar(store, "-wal"),
+        sidecar(store, "-shm"),
+    ];
+    for attempt in 0..2 {
+        let before = stamp(&sources);
+        std::fs::copy(store, &copy.db)
+            .map_err(|error| store_unavailable(format!("Cannot read {label} {shown}: {error}")))?;
+        for (suffix, source) in [("-wal", &sources[1]), ("-shm", &sources[2])] {
+            let target = sidecar(&copy.db, suffix);
+            if source.is_file() {
+                std::fs::copy(source, &target).map_err(|error| {
+                    store_unavailable(format!("Cannot read {label} sidecar: {error}"))
+                })?;
+            } else {
+                let _ = std::fs::remove_file(&target);
+            }
+        }
+        if attempt == 1 || stamp(&sources) == before {
+            break;
         }
     }
     Ok(copy)
 }
 
-fn open_copy(copy: &StoreCopy) -> Result<KnowledgeStore, ToolFailure> {
+pub(crate) fn open_copy(copy: &StoreCopy) -> Result<KnowledgeStore, ToolFailure> {
     let store = KnowledgeStore::open_existing_raw(&copy.db).map_err(|error| {
         store_unavailable(format!(
             "Knowledge store cannot be opened: {}",

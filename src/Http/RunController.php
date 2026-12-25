@@ -10,6 +10,7 @@ use Sifrious\Molly\Actions\ReadWriters;
 use Sifrious\Molly\Actions\ShowRun;
 use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Throwable;
 
 class RunController
@@ -71,6 +72,16 @@ class RunController
                 ]);
             }
 
+            // A loopback endpoint is a local model server and counts as ollama.
+            $refusal = AllowedProviders::refusal($loopback ? 'ollama' : match ($envVar) {
+                'ANTHROPIC_API_KEY' => 'anthropic-api',
+                'TYPESAFE_API_KEY' => 'typesafe',
+                default => $envVar,
+            });
+            if ($refusal !== null) {
+                return $this->notAllowed($record, 'openai_compatible', $model, $stepLabel, $data['question'], $refusal);
+            }
+
             if (! $loopback) {
                 $validation = $this->validateConfiguredProvider($endpoint, $envVar);
                 if (! $validation['ok']) {
@@ -122,6 +133,10 @@ class RunController
 
         $ollamaUrl = rtrim((string) config('molly.ollama.url', 'http://127.0.0.1:11434'), '/');
         $model = trim((string) ($data['model'] ?? ''));
+        $refusal = AllowedProviders::refusal('ollama');
+        if ($refusal !== null) {
+            return $this->notAllowed($record, 'ollama', $model, $stepLabel, $data['question'], $refusal);
+        }
         if ($model === '') {
             $models = $this->discoverLocalModels();
             $model = $models[0] ?? 'nemotron-3.5-super:120b-a12b-nvfp4';
@@ -154,6 +169,19 @@ class RunController
                 'answer' => 'Could not reach local Ollama at '.$ollamaUrl.': '.$e->getMessage(),
             ]);
         }
+    }
+
+    /** Answers the question with the reason MOLLY_PROVIDERS gives, without a request. */
+    private function notAllowed(Run $record, string $provider, string $model, string $step, string $question, string $refusal): RedirectResponse
+    {
+        return redirect()->route('molly.runs.show', $record->id)->with('ask_result', [
+            'provider' => $provider,
+            'model' => $model,
+            'step' => $step,
+            'question' => $question,
+            'status' => 'not_allowed',
+            'answer' => $refusal,
+        ]);
     }
 
     /** @param array<string, mixed> $report @return list<array{key: string, label: string, status: string, detail: string}> */
@@ -246,7 +274,7 @@ class RunController
     /** @return list<string> */
     private function discoverLocalModels(): array
     {
-        if (app()->runningUnitTests()) {
+        if (app()->runningUnitTests() || AllowedProviders::refusal('ollama') !== null) {
             return [];
         }
         try {

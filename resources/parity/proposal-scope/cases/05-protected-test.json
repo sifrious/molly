@@ -1,0 +1,21 @@
+{
+  "authorized_files": [
+    "app/Livewire/Native/WeightLog.php",
+    "resources/views/livewire/native/weight-log.blade.php",
+    "lang/en/weight.php"
+  ],
+  "required_test": "tests/Feature/Native/WeightLogValidationTest.php",
+  "proposal": {
+    "summary": "s",
+    "files": [
+      {
+        "path": "app/Livewire/Native/WeightLog.php",
+        "content": "<?php\n"
+      },
+      {
+        "path": "tests/Feature/Native/WeightLogValidationTest.php",
+        "content": "<?php it('passes');\n"
+      }
+    ]
+  }
+}

@@ -76,6 +76,7 @@ impl Repo {
             diff,
             task: &task,
             scratch: &scratch,
+            tools: &molly_verify::NO_TOOLS,
         })
     }
 
@@ -95,6 +96,7 @@ impl Repo {
             diff,
             task,
             scratch: &scratch,
+            tools: &molly_verify::NO_TOOLS,
         })
     }
 }

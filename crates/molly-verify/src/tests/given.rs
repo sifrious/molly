@@ -38,6 +38,9 @@ fn verdict(repository: &Repository, base: &str, diff: &str) -> Verdict {
 /// filter the wrong code would be right.
 #[test]
 fn a_setting_of_the_given_repository_starts_nothing_and_changes_no_verdict() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("given-settings");
     let right = repository.diff(&[("src/code.sh", "outcome() { :; }\n")]);
     let wrong = repository.diff(&[("src/code.sh", "outcome() { echo error; }\n")]);
@@ -77,6 +80,9 @@ fn a_setting_of_the_given_repository_starts_nothing_and_changes_no_verdict() {
 /// What the verdict calls the base stays the name that the caller gave.
 #[test]
 fn a_base_can_have_the_name_of_a_branch() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("given-branch");
     let diff = repository.diff(&[("src/code.sh", "outcome() { :; }\n")]);
     repository.program("vendor/bin/pest", PROGRAM);

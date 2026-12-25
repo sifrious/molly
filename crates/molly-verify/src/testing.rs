@@ -171,6 +171,7 @@ impl Repository {
             diff: b"",
             task: &self.task,
             scratch: &self.scratch(),
+            tools: tools(),
         })
     }
 }
@@ -190,8 +191,46 @@ pub(crate) fn contained(request: &Request<'_>, workspace: &Path) -> Containment 
         .map(|file| workspace.join(file))
         .filter(|file| file.exists())
         .collect::<Vec<_>>();
-    Containment::start(request.scratch, request.repo, workspace, &protected)
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let owner = std::os::unix::fs::MetadataExt::uid(
+        &std::fs::metadata(request.scratch).expect("the scratch directory"),
+    );
+    let tools = crate::tools::checked(
+        request.tools,
+        &[request.scratch, request.repo, workspace],
+        home.as_deref(),
+        owner,
+    )
+    .expect("the tool directories pass their checks");
+    Containment::start(request.scratch, request.repo, workspace, &protected, &tools)
         .expect("the sandbox passes its self-test")
+}
+
+/// The tool settings of these tests: the directory of `php` as this test process finds it
+/// (`MOLLY_TEST_PATH_DIRS`, else its own `PATH`), as a person names it in `verifier.path_dirs`.
+/// Laravel Herd keeps PHP under the home directory, which the sandbox denies otherwise.
+pub(crate) fn tools() -> &'static crate::ToolSettings {
+    static TOOLS: std::sync::OnceLock<crate::ToolSettings> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let (dirs, missing) = crate::found_dirs(&["php"]);
+        for program in missing {
+            eprintln!("skipped: {program} is not on this machine, so no test can run it");
+        }
+        crate::ToolSettings {
+            path_dirs: dirs.iter().map(|dir| dir.display().to_string()).collect(),
+            state_root: None,
+            fenced: Vec::new(),
+        }
+    })
+}
+
+/// Whether `php` was found. A test that needs it says `skipped: php` and passes when not.
+pub(crate) fn has_php() -> bool {
+    let found = !tools().path_dirs.is_empty();
+    if !found {
+        eprintln!("skipped: php is not on this machine");
+    }
+    found
 }
 
 pub(crate) fn write(path: &Path, text: &str) {

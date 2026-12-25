@@ -1,0 +1,24 @@
+{
+    "schema_version": "list-screens.v1",
+    "list": "screens",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:screens",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "completed",
+    "source_files": [
+        {
+            "path": "routes/web.php",
+            "sha256": "193e04aa1705f6f3e484d7efca8f45fe4d19d0ece3b6e6880d3ea070938a1fad"
+        }
+    ],
+    "content_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "previous": null,
+    "items": [],
+    "gaps": [],
+    "warnings": []
+}

@@ -6,21 +6,28 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use crate::pack::unseen_tests;
+use crate::reply::wants_files;
 use crate::{PackItem, Task};
 use molly_knowledge::compiler::{
     ProjectedSourceFile, render_evidence_pack_for_prompt, render_evidence_section_header,
 };
 use molly_knowledge::evidence::{EvidencePack, SCHEMA_V2};
 
-/// What the prompt calls the repository, and the word behind the three backticks.
+/// What the prompt calls the repository, and the word behind the three backticks. A task with
+/// more than one authorized file asks for the files envelope, which is JSON.
 fn language(task: &Task) -> (&'static str, &'static str) {
     let target = &task.authorized_files[0];
-    if target.ends_with(".rs") {
+    let (project, block) = if target.ends_with(".rs") {
         ("a small Rust crate", "rust")
     } else if target.ends_with(".php") {
         ("a PHP project", "php")
     } else {
         ("a repository", "")
+    };
+    if wants_files(task) {
+        (project, "json")
+    } else {
+        (project, block)
     }
 }
 
@@ -91,10 +98,19 @@ pub(crate) fn prompt_with_evidence_and_steps(
         );
     }
 
-    let _ = write!(
-        text,
-        "\nReply with the complete new contents of `{target}` in a single ```{block} code block and nothing else. Do not change any other file.\n"
-    );
+    if wants_files(task) {
+        // JSON, so that a backtick or a line break in a path cannot change what the prompt says.
+        let paths = serde_json::to_string(&task.authorized_files).unwrap_or_default();
+        let _ = write!(
+            text,
+            "\nReply with a single ```json code block and nothing else. It holds one JSON object: {{\"summary\": \"why the files change, in one sentence\", \"files\": [{{\"path\": \"the path of the file\", \"content\": \"the complete new contents of the file\"}}]}}. Name each file that you change once, with its complete new contents, and leave out a file that stays as it is. You may change only the files in {paths}. Do not change any other file, and never a test.\n"
+        );
+    } else {
+        let _ = write!(
+            text,
+            "\nReply with the complete new contents of `{target}` in a single ```{block} code block and nothing else. Do not change any other file.\n"
+        );
+    }
 
     text
 }
@@ -197,10 +213,14 @@ pub fn extract_code(reply: &str) -> Option<String> {
     None
 }
 
-/// The new contents of the file that the model was asked for. The prompt puts an empty line
-/// and `</file>` behind each file that it shows, and a model can copy both to the end of its
-/// code. A file that itself ends with that line keeps it.
+/// The new contents of the file that the model was asked for, or the files envelope unchanged.
+/// The prompt puts an empty line and `</file>` behind each file that it shows, and a model can
+/// copy both to the end of its code. A file that itself ends with that line keeps it.
 pub(crate) fn new_contents(task: &Task, pack: &[PackItem], code: String) -> String {
+    // The files envelope is JSON, and its files are inside it.
+    if wants_files(task) {
+        return code;
+    }
     let target = &task.authorized_files[0];
     let file_ends_with_mark = pack
         .iter()

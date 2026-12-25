@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Process;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
@@ -17,6 +18,9 @@ class MollyChatCommand extends Command
 
     public function handle(ExecutableFinder $finder): int
     {
+        if (($refusal = AllowedProviders::refusal('amp')) !== null) {
+            return $this->reportFailure($refusal, ['status' => 'failed', 'error' => $refusal]);
+        }
         $amp = $finder->find('amp');
         if ($amp === null) {
             $message = 'AMP_MISSING: Amp is not on PATH. Install it from https://ampcode.com, then run molly:setup --agent=amp.';

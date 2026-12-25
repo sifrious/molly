@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::dispatch::{Boundary, Dispatch, read_consent};
 use crate::durable::{self, Lease, Previous};
-use crate::flow::project::load_run_workflow;
+use crate::flow::project::{RunWorkflow, is_flow_format, load_run_workflow};
 use crate::found::Found;
 use crate::journal::Journal;
 use crate::knowledge::{self, ThreeGraphConfig};
@@ -15,6 +15,7 @@ use crate::pack;
 use crate::packages;
 use crate::plan::{Inputs, Plan};
 use crate::revision;
+use crate::workflow::{LoopCaps, load_workflow_v1};
 use crate::workspace::{Workspace, materialize_with_left_out, test_left_out};
 use crate::{Options, RunError, Task, WorkflowError, io, load_task, retrieve, view};
 
@@ -43,7 +44,22 @@ pub(crate) fn absolute(options: &Options) -> Result<Options, RunError> {
 pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
     let (task, task_file) = load_task(&options.task)?;
     let workflow_file = std::fs::read(&options.workflow).map_err(io("read workflow"))?;
-    let loaded = load_run_workflow(&workflow_file).map_err(RunError::Workflow)?;
+    // A MOLLY-FLOW file is projected onto the runner's own stages. Any other file is read as
+    // workflow.v1, only together with the check that refuses what the loop cannot run yet
+    // (R7 decision 12): the refusal comes before any run starts, the "nothing ran" exit 1.
+    let loaded = if is_flow_format(&workflow_file) {
+        load_run_workflow(&workflow_file).map_err(RunError::Workflow)?
+    } else {
+        RunWorkflow {
+            workflow: load_workflow_v1(&workflow_file).map_err(RunError::Workflow)?,
+            approvals: Vec::new(),
+        }
+    };
+    loaded
+        .workflow
+        .require_supported(&LoopCaps::integrated())
+        .and_then(|()| crate::steps::unwired(&loaded.workflow))
+        .map_err(|refusal| RunError::Workflow(WorkflowError::Policy(refusal)))?;
     let workflow = loaded.workflow;
     if workflow.stage("agent.patch").is_none() {
         return Err(RunError::Workflow(WorkflowError::Policy(
@@ -142,7 +158,7 @@ pub(crate) fn prepare_with_knowledge(
     lease: Option<&Lease>,
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
-    freeze_inputs(&found.dir, &inputs, journal)?;
+    freeze_inputs(&found.dir, &options.task, &inputs, journal)?;
     let fixture = match options.task.parent() {
         Some(dir) => dir.join(&inputs.task.repo),
         None => Path::new(".").join(&inputs.task.repo),
@@ -231,7 +247,12 @@ fn plan_with_knowledge(
 /// Freeze the task and workflow files once, recording their digests in the journal.
 ///
 /// The files come first, so a journal that says started has them.
-fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(), RunError> {
+fn freeze_inputs(
+    dir: &Path,
+    task_file: &Path,
+    inputs: &Inputs,
+    journal: &mut Journal,
+) -> Result<(), RunError> {
     if view::started(journal.entries()).is_some() {
         return Ok(());
     }
@@ -240,6 +261,7 @@ fn freeze_inputs(dir: &Path, inputs: &Inputs, journal: &mut Journal) -> Result<(
     let mut started = json!({
         "phase": "started",
         "task_sha256": sha256_hex(&inputs.task_file),
+        "task_key": crate::budget::TaskKey::of_task_at(&inputs.task, task_file, None).to_value(),
         "workflow_sha256": sha256_hex(&inputs.workflow_file),
     });
     if let Some(dispatch) = &inputs.task.workflow {
@@ -289,6 +311,7 @@ fn freeze_base(
             return Ok(Workspace {
                 dir: dir.to_path_buf(),
                 trusted,
+                origin: fixture.to_path_buf(),
                 base: revision.to_owned(),
                 epoch,
             });
@@ -316,6 +339,7 @@ fn freeze_base(
     Ok(Workspace {
         dir: dir.to_path_buf(),
         trusted,
+        origin: fixture.to_path_buf(),
         base,
         epoch,
     })

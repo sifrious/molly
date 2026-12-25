@@ -16,7 +16,8 @@ use super::workflow;
 use crate::command::Command;
 use crate::journal::Journal;
 use crate::plan::Plan;
-use crate::workspace::Workspace;
+use crate::reply::FileEdit;
+use crate::workspace::{Applied, Workspace};
 use crate::{Options, RunError, view};
 
 /// Do what the gate asks for. `Refuse`, `Await` and `Open` ask for nothing here: the caller
@@ -168,7 +169,16 @@ pub(crate) fn apply(
                 "{file} leads through the link {link} in the candidate, so writing it could change another file"
             )),
         ),
-        None => (workspace.apply(file, code)?, None),
+        None => {
+            let edit = FileEdit {
+                path: file.clone(),
+                content: code.to_owned(),
+            };
+            match workspace.apply(&plan.inputs.task, &[edit])? {
+                Applied::Diff(diff) => (diff, None),
+                Applied::Refused(reasons) => (String::new(), Some(reasons.join("; "))),
+            }
+        }
     };
     let protected_sha256 = workspace.protected_in_candidate(&plan.inputs.task)?;
     journal.append(effect::result(
