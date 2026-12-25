@@ -90,6 +90,16 @@ pub(crate) fn summary_from(
         replayed,
         state: dir.to_owned(),
         workflow_id: None,
+        preflight: conclusion["preflight"]
+            .as_array()
+            .map(|codes| {
+                codes
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
         stop: crate::budget::stop_of(conclusion).cloned(),
         warnings: Vec::new(),
     }

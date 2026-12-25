@@ -25,8 +25,8 @@ use crate::wiring::Wiring;
 use crate::workflow::{Profile, Workflow};
 use crate::workspace::{Applied, Workspace};
 use crate::{
-    Options, RunError, Summary, Task, check_local_model_url, entry, io, model, runid, setup,
-    tracker, view,
+    Options, RunError, Summary, Task, check_local_model_url, entry, io, model, preflight, runid,
+    setup, tracker, view,
 };
 
 /// Run a task end to end, durably. A run with an existing state directory resumes:
@@ -122,13 +122,17 @@ pub fn run_wired(
         let redactor = setup::prompt_redactor(options, &plan, &workspace.trusted)?;
         Ok((plan, workspace, redactor))
     });
-    let (plan, workspace, redactor) = match prepared {
+    let (mut plan, workspace, redactor) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             let _ = lease.release();
             return Err(error);
         }
     };
+    // Before anything is asked: can this machine run the commands of the task? A failed check
+    // ends the run in `next` with `NOT_RUN`, and no model request is sent (MME-9774).
+    let fixture = setup::fixture(options, &plan.inputs.task);
+    plan.preflight = preflight::check(options, &found.dir, &fixture, &plan, &workspace.trusted);
     if let Some(gate) = wiring.loop_gate {
         if let Err(error) = gate.bind(&plan.inputs.task, &workspace, &mut journal) {
             let _ = lease.release();
@@ -180,16 +184,8 @@ pub fn run_wired(
         let _ = task_lease.release();
         return Err(error);
     }
-    let step = || steps::Step {
-        plan: &plan,
-        wiring,
-        route: route_inputs.as_ref(),
-        run_dir: &found.dir,
-        trusted: &workspace.trusted,
-        state_root: &options.state_root,
-        redactor: &redactor,
-    };
     let mut applied: Option<Candidate> = None;
+    let mut model_checked = false;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
         task_lease.check()?;
@@ -219,6 +215,38 @@ pub fn run_wired(
             }
         } else {
             decide(&journal)
+        };
+        // The model is checked once in each process, right before it is first needed, so that a
+        // run waiting at its human boundary is not ended by a model that it does not ask yet.
+        // Routed requests (tier: Some(_)) go through steps::ask and its configured provider,
+        // not the local Ollama URL.
+        let uses_ollama = matches!(
+            &action,
+            Action::Warm
+                | Action::Ask {
+                    command: Command::ModelRequest { tier: None, .. },
+                    ..
+                }
+        );
+        if !model_checked && uses_ollama {
+            model_checked = true;
+            let check = preflight::model(&options.ollama_url, plan.inputs.workflow.model());
+            let failed = !check.failures.is_empty();
+            plan.preflight.add(check);
+            if failed {
+                // `next` decides again, and ends the run without a request.
+                continue;
+            }
+        }
+        // Built in each pass, after the model check, so that the check can add to the plan.
+        let step = || steps::Step {
+            plan: &plan,
+            wiring,
+            route: route_inputs.as_ref(),
+            run_dir: &found.dir,
+            trusted: &workspace.trusted,
+            state_root: &options.state_root,
+            redactor: &redactor,
         };
         match action {
             Action::Warm => {

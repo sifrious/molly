@@ -45,6 +45,7 @@ fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
             let Ok(mut stream) = stream else { continue };
             let mut reader = BufReader::new(stream.try_clone().expect("clone"));
             let mut length = 0usize;
+            let mut head = String::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -53,9 +54,18 @@ fn fake_ollama(replies: Vec<(String, u64, u64)>) -> FakeOllama {
                 if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                     length = value.trim().parse().unwrap_or(0);
                 }
+                head.push_str(&line);
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            // A scripted model gives no list of models, so the run does not check it.
+            if head.starts_with("GET /api/tags ") {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
             if is_warmup(&body) {
                 warm_counter.fetch_add(1, Ordering::SeqCst);
                 let payload = json!({"response": "", "done": true}).to_string();
@@ -180,6 +190,7 @@ fn missing_model_server() -> (String, Arc<AtomicUsize>) {
             let Ok(mut stream) = stream else { continue };
             let mut reader = BufReader::new(stream.try_clone().expect("clone"));
             let mut length = 0usize;
+            let mut head = String::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -188,9 +199,18 @@ fn missing_model_server() -> (String, Arc<AtomicUsize>) {
                 if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                     length = value.trim().parse().unwrap_or(0);
                 }
+                head.push_str(&line);
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            // A scripted model gives no list of models, so the run does not check it.
+            if head.starts_with("GET /api/tags ") {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
             counter.fetch_add(1, Ordering::SeqCst);
             let payload = json!({"error": "model not found"}).to_string();
             let _ = write!(
@@ -357,12 +377,20 @@ fn an_unreachable_model_is_not_run_not_fail() {
     let workflow = workflow_without_warmup("offline");
     let (code, summary, evidence) = run_with_workflow("http://127.0.0.1:9", "offline", &workflow);
 
+    // The run asks Ollama for its models before the first request (MME-9774), so nothing was
+    // sent and nothing failed.
     assert_eq!(code, 3, "{summary}");
     assert_eq!(summary["verdict"], "NOT_RUN");
-    assert_eq!(summary["model_requests"], 1);
-    assert_eq!(summary["failed_attempts"], 1);
+    assert_eq!(summary["model_requests"], 0);
+    assert_eq!(summary["failed_attempts"], 0);
     assert_eq!(
-        read_json(&evidence.join("verdict.json"))["blockers"][0],
-        "local_model_unavailable"
+        summary["preflight"],
+        serde_json::json!(["model_unavailable"])
+    );
+    let blocker = read_json(&evidence.join("verdict.json"))["blockers"][0].clone();
+    assert!(
+        blocker.as_str().is_some_and(|said| said
+            .starts_with("model_unavailable: nothing answers at the address of --ollama (")),
+        "{blocker}"
     );
 }

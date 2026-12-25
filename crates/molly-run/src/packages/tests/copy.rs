@@ -61,15 +61,22 @@ fn entries(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
-/// Why these packages are refused, after the part that names the folder and the program. Nothing
-/// is copied then, and the folder stays as it is.
+/// Why these packages are refused. Nothing is copied then, the folder stays as it is, and the
+/// preflight of the run ends it with the code of the problem (MME-9774).
 fn refused(repo: &Path, trusted: &Path) -> String {
+    refused_with(repo, trusted).1
+}
+
+/// The code and the sentence of the refusal.
+fn refused_with(repo: &Path, trusted: &Path) -> (Code, String) {
     let before = (entries(repo), entries(trusted));
-    let error = bring(repo, trusted, PEST).expect_err("refused").to_string();
-    assert_eq!((entries(repo), entries(trusted)), before, "{error}");
-    let begin = format!("repo {}: verification runs {PEST}, and ", repo.display());
-    let why = error.strip_prefix(&begin);
-    why.unwrap_or_else(|| panic!("{error}")).to_owned()
+    bring(repo, trusted, PEST).expect("no copy, and no error");
+    assert_eq!(
+        (entries(repo), entries(trusted)),
+        before,
+        "nothing was copied"
+    );
+    compare(repo, trusted).expect_err("refused")
 }
 
 /// Another branch can be checked out in the folder, with a lock that names other packages.
@@ -150,11 +157,7 @@ fn a_folder_without_a_list_of_its_packages_is_refused() {
     let whole = std::fs::read(&list).expect("a list");
     let cut = &whole[..whole.len() / 2];
     let end = format!("line 1, column {}", cut.len());
-    for (text, place) in [
-        (&b""[..], "line 1, column 0"),
-        (cut, end.as_str()),
-        (br#"[{"name": "acme/tool"}]"#, "line 1, column 1"),
-    ] {
+    for (text, place) in [(&b""[..], "line 1, column 0"), (cut, end.as_str())] {
         std::fs::write(&list, text).expect("write");
         assert_eq!(
             refused(&repo, &trusted),
@@ -163,6 +166,13 @@ fn a_folder_without_a_list_of_its_packages_is_refused() {
             )
         );
     }
+    std::fs::write(&list, br#"[{"name": "acme/tool"}]"#).expect("write");
+    assert_eq!(
+        refused(&repo, &trusted),
+        format!(
+            "vendor/composer/installed.json is a list that Composer 1 wrote. A run reads the list of Composer 2. {INSTALL}"
+        )
+    );
     for gone in [&list, &repo.join("vendor")] {
         let _ = std::fs::remove_file(gone);
         let _ = std::fs::remove_dir_all(gone);
@@ -272,4 +282,61 @@ fn the_packages_come_from_the_folder_only_when_the_commit_needs_and_lacks_them()
         assert!(asked(Some(id), &pint, &[file]).is_some(), "{file}");
     }
     assert_eq!(asked(Some(id), &[program("composer")], &[]), None);
+}
+
+/// Each problem has the code that the preflight reports for it.
+#[test]
+fn each_problem_has_its_code() {
+    let dir = Dir::new("packages-codes");
+    let (repo, trusted) = folder_and_checkout(&dir);
+    assert_eq!(compare(&repo, &trusted), Ok(1));
+
+    let other = installed(&[package("acme/tool", "1.3.0", Some("cc33"))]);
+    write(&repo, &[("vendor/composer/installed.json", &other)]);
+    assert_eq!(refused_with(&repo, &trusted).0, Code::ComposerLockMismatch);
+
+    std::fs::remove_file(repo.join("vendor/composer/installed.json")).expect("remove");
+    assert_eq!(refused_with(&repo, &trusted).0, Code::VendorUnavailable);
+
+    std::fs::remove_file(trusted.join("composer.lock")).expect("remove");
+    assert_eq!(refused_with(&repo, &trusted).0, Code::ComposerLockMissing);
+}
+
+/// Without a commit, the copy of the folder has to have the packages of its own lock.
+#[test]
+fn a_copy_is_compared_with_its_own_lock() {
+    let dir = Dir::new("packages-copy-lock");
+    let copy = dir.0.join("copy");
+    let tool = [package("acme/tool", "1.2.0", Some("aa11"))];
+    write(
+        &copy,
+        &[
+            ("composer.lock", &lock(&tool, &[])),
+            ("vendor/composer/installed.json", &installed(&tool)),
+        ],
+    );
+    assert_eq!(compare_copy(&copy), Ok(Some(1)));
+
+    let other = installed(&[package("acme/tool", "1.3.0", Some("aa11"))]);
+    write(&copy, &[("vendor/composer/installed.json", &other)]);
+    assert_eq!(
+        compare_copy(&copy),
+        Err((
+            Code::ComposerLockMismatch,
+            "vendor/ does not have the packages that composer.lock names: acme/tool is 1.3.0 and not 1.2.0. Run composer install in repo.".to_owned()
+        ))
+    );
+
+    std::fs::remove_file(copy.join("composer.lock")).expect("remove");
+    assert_eq!(
+        compare_copy(&copy),
+        Ok(None),
+        "nothing says which packages it needs"
+    );
+
+    std::fs::remove_dir_all(copy.join("vendor")).expect("remove");
+    assert_eq!(
+        compare_copy(&copy).map_err(|(code, _)| code),
+        Err(Code::VendorUnavailable)
+    );
 }

@@ -198,6 +198,11 @@ pub fn summary(requests: &[Value], conclusion: &Conclusion, wall_ms: u64) -> Val
             "billed_cost_usd": cost["sum"],
         },
     });
+    // The codes of the checks that ended the run before the model was asked (MME-9774).
+    let failed = &conclusion.verdict["preflight"]["failed"];
+    if failed.as_array().is_some_and(|codes| !codes.is_empty()) {
+        summary["preflight"] = failed.clone();
+    }
     if let Some(stop) = crate::budget::stop_of(&conclusion.verdict) {
         summary["stop"] = stop.clone();
     }

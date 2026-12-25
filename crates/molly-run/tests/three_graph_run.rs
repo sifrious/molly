@@ -304,13 +304,14 @@ fn mock_ollama(
     })
     .to_string();
     thread::spawn(move || {
-        for _ in 0..max_requests {
+        let mut served = 0;
+        while served < max_requests {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
-            count_thread.fetch_add(1, Ordering::SeqCst);
             let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
             let mut length = 0usize;
+            let mut head = String::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -319,7 +320,18 @@ fn mock_ollama(
                 if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                     length = value.trim().parse().unwrap_or(0);
                 }
+                head.push_str(&line);
             }
+            // A scripted model gives no list of models, and the list is no model request.
+            if head.starts_with("GET /api/tags ") {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            served += 1;
+            count_thread.fetch_add(1, Ordering::SeqCst);
             let mut body = vec![0u8; length];
             let _ = reader.read_exact(&mut body);
             let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);

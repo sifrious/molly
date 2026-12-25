@@ -44,12 +44,14 @@ fn model(responses: Vec<String>) -> (String, Receiver<String>) {
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let (sender, receiver) = channel();
     thread::spawn(move || {
-        for response in responses {
+        let mut responses = responses.into_iter();
+        loop {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
             let mut reader = BufReader::new(stream.try_clone().expect("clone"));
             let mut length = 0usize;
+            let mut head = String::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -58,7 +60,19 @@ fn model(responses: Vec<String>) -> (String, Receiver<String>) {
                 if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                     length = value.trim().parse().unwrap_or(0);
                 }
+                head.push_str(&line);
             }
+            // A scripted model gives no list of models, and the list is no model request.
+            if head.starts_with("GET /api/tags ") {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            let Some(response) = responses.next() else {
+                break;
+            };
             let mut body = vec![0u8; length];
             let _ = reader.read_exact(&mut body);
             let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);

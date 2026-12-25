@@ -6,6 +6,7 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [Ticket graph](ticket-graph.md)
 - [December 6 handoff](handoff-2026-12-06.md)
 - [How the verifier contains the commands of a task](verifier-isolation.md)
+- [What a run checks before the model is asked](preflight.md): the seven checks, their codes, linked Composer packages and the `NOT_RUN` that a failed check leaves
 - [Local durable execution](durable-local.md)
 - [Clever probes in Rust](clever-probes.md), the `molly-core clever scan` command and its PHP parity checks
 - [Ask parity](ask-parity.md): the three cited Laravel investigations through `molly-core ask` and `molly_engineering_check`, the PHP graph reader, the capability matrix and the negative controls

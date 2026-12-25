@@ -70,6 +70,7 @@ fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().expect("clone"));
                 let mut length = 0usize;
+                let mut head = String::new();
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -78,9 +79,18 @@ fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
                     if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                         length = value.trim().parse().unwrap_or(0);
                     }
+                    head.push_str(&line);
                 }
                 let mut body = vec![0; length];
                 let _ = reader.read_exact(&mut body);
+                // A scripted model gives no list of models, so the run does not check it.
+                if head.starts_with("GET /api/tags ") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    return;
+                }
                 if is_warmup(&body) {
                     warm_counter.fetch_add(1, Ordering::SeqCst);
                     let payload = json!({"response": "", "done": true}).to_string();
@@ -686,6 +696,7 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
 
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+        .env("MOLLY_HOME", cwd.join("molly-home"))
         .current_dir(&cwd)
         .env("MOLLY_HOME", cwd.join("molly-home"))
         .args(["run", "--task"])

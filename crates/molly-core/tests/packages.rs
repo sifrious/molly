@@ -111,6 +111,8 @@ fn a_run_takes_the_packages_from_the_folder_and_says_so() {
 fn a_commit_with_its_own_packages_needs_none_of_the_folder() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let (run, repo, _) = with_packages("packages-own", &model);
+    // The packages of the commit are the ones that its own lock names (MME-9774).
+    write(&repo, "composer.lock", &list("1.2.0"));
     git(&repo, &["add", "--force", "vendor"]).expect("add");
     git(&repo, &["checkout", "-q", "--", "src/lib.rs"]).expect("checkout");
     let id = commit(&repo);
@@ -126,22 +128,31 @@ fn a_commit_with_its_own_packages_needs_none_of_the_folder() {
     let _ = std::fs::remove_dir_all(&run.root);
 }
 
+/// The packages are about the machine and not about the candidate, so the run ends with `NOT_RUN`
+/// and the code of the problem, before the model is asked (MME-9774). Nothing is copied.
 #[test]
-fn wrong_packages_are_refused_before_the_model_is_asked() {
+fn wrong_packages_are_not_run_before_the_model_is_asked() {
     type Edit = fn(&Run, &Path);
-    let cases: [(&str, &str, Edit); 4] = [
+    let cases: [(&str, &str, &str, Edit); 4] = [
         (
             "other packages",
+            "composer_lock_mismatch",
             "vendor/ does not have the packages that composer.lock of this commit names: acme/tool is 1.3.0 and not 1.2.0. Check out this commit, ",
             |_, repo| write(repo, INSTALLED, &list("1.3.0")),
         ),
-        ("a link", "vendor/ is a link. ", |_, repo| {
-            let (vendor, beside) = (repo.join("vendor"), repo.with_file_name("beside"));
-            std::fs::rename(&vendor, &beside).expect("rename");
-            symlink(beside, vendor).expect("link");
-        }),
+        (
+            "a link",
+            "vendor_unavailable",
+            "vendor/ is a link. ",
+            |_, repo| {
+                let (vendor, beside) = (repo.join("vendor"), repo.with_file_name("beside"));
+                std::fs::rename(&vendor, &beside).expect("rename");
+                symlink(beside, vendor).expect("link");
+            },
+        ),
         (
             "a bare repository",
+            "vendor_unavailable",
             "vendor/composer/installed.json cannot be read: No such file or directory (os error 2). Check out this commit, ",
             |_, repo| {
                 let whole = repo.with_file_name("whole");
@@ -152,6 +163,7 @@ fn wrong_packages_are_refused_before_the_model_is_asked() {
         ),
         (
             "no lock",
+            "composer_lock_missing",
             "this commit has no composer.lock, so it does not say which packages it needs. Leave out revision, ",
             |run, repo| {
                 git(repo, &["rm", "-q", "--force", "composer.lock"]).expect("rm");
@@ -160,19 +172,25 @@ fn wrong_packages_are_refused_before_the_model_is_asked() {
             },
         ),
     ];
-    for (label, expected, edit) in cases {
+    for (label, problem, expected, edit) in cases {
         let model = fake_ollama(vec![Reply::Answer(FIXED)]);
         let (run, repo, _) = with_packages("packages-refused", &model);
         edit(&run, &repo);
         let before = files(&repo);
-        let (code, output) = run.once();
-        let said = output["stderr"].as_str().unwrap_or_default();
-        let named = format!("my calc: verification runs vendor/bin/pint, and {expected}");
-        assert!(
-            code == 1 && said.contains(&named),
-            "{label}: {code} {output}"
+        let (code, summary) = run.once();
+        assert_eq!(
+            (code, summary["verdict"].as_str(), &summary["preflight"]),
+            (3, Some("NOT_RUN"), &json!([problem])),
+            "{label}: {summary}"
         );
+        assert_eq!(summary["model_requests"], 0, "{label}");
+        let blocker = verdict(&run)["blockers"][0].to_string();
+        let named =
+            format!("{problem}: repo my calc: verification runs vendor/bin/pint, and {expected}");
+        assert!(blocker.contains(&named), "{label}: {blocker}");
         assert_eq!((model.hits(), model.warmups()), (0, 0), "{label}");
+        let copy = run.state().join("work/trusted-e1/vendor");
+        assert!(!copy.exists(), "{label}: nothing was copied");
         assert!(files(&repo) == before, "{label}");
         assert_eq!(left_in_temp(&run), Vec::<PathBuf>::new(), "{label}");
         let _ = std::fs::remove_dir_all(&run.root);

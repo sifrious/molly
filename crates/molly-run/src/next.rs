@@ -94,7 +94,13 @@ pub fn next_with(plan: &Plan, entries: &[Value], diff: Option<&str>, budget: &Bu
     let reasons = hopeless(plan);
     if !reasons.is_empty() {
         let blockers: Vec<&str> = reasons.iter().map(String::as_str).collect();
-        return not_run(&blockers, String::new());
+        let mut action = not_run(&blockers, String::new());
+        if let Action::Conclude(conclusion) = &mut action {
+            if plan.preflight.failed() {
+                conclusion.verdict["preflight"] = plan.preflight.to_json();
+            }
+        }
+        return action;
     }
     if let Some(warmup) = &warmup {
         if warmup.get("error").and_then(Value::as_str).is_some() {
@@ -471,9 +477,11 @@ fn unfollowable(workflow: &Workflow) -> Vec<String> {
     blockers
 }
 
-/// Why no patch can pass, whatever the model writes. Empty when the model can be asked.
+/// Why no patch can pass, whatever the model writes. Empty when the model can be asked. A check
+/// of the preflight that failed comes first: the machine cannot run the commands of the task.
 pub(crate) fn hopeless(plan: &Plan) -> Vec<String> {
-    let mut blockers = plan.missing_tests.clone();
+    let mut blockers = plan.preflight.blockers();
+    blockers.extend(plan.missing_tests.iter().cloned());
     blockers.extend(unfollowable(&plan.inputs.workflow));
     if let Some(frozen) = &plan.evidence_pack {
         for blocker in &frozen.pack.blockers {
