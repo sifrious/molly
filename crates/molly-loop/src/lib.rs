@@ -12,6 +12,7 @@ pub mod claim;
 pub mod digest;
 pub mod expectations;
 pub mod gaps;
+pub mod insight;
 pub mod manifest;
 pub mod repeat;
 pub mod search;
