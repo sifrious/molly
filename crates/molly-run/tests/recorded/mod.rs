@@ -70,6 +70,7 @@ pub fn inputs(from: &str, to: &str) -> Inputs {
         task_file,
         workflow: load_workflow(&workflow_file).expect("workflow"),
         workflow_file,
+        consent: None,
     }
 }
 
@@ -97,6 +98,8 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
         dropped: Vec::new(),
         missing_tests: Vec::new(),
         vendor_from_folder: false,
+        evidence_pack: None,
+        custom_steps: Vec::new(),
     }
 }
 
@@ -116,8 +119,14 @@ pub fn with_evidence() -> Vec<&'static str> {
 /// How a recorded run ended, from its evidence.
 pub fn conclusion(run: &str) -> Conclusion {
     let files = evidence(run);
+    // The bundle adds `run_id` to the verdict the run concluded with; the conclusion has none.
+    let mut verdict: serde_json::Value =
+        serde_json::from_slice(&files["verdict.json"]).expect("verdict.json");
+    if let Some(object) = verdict.as_object_mut() {
+        object.shift_remove("run_id");
+    }
     Conclusion {
-        verdict: serde_json::from_slice(&files["verdict.json"]).expect("verdict.json"),
+        verdict,
         diff: files
             .get("candidate.diff")
             .map_or_else(String::new, |diff| {

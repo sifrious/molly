@@ -8,6 +8,7 @@ use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
 use Sifrious\Molly\Inference\InferenceAttempt;
 use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Settings\AllowedProviders;
 
 /**
  * Molly's only Laravel AI classification call. The provider is always
@@ -30,6 +31,7 @@ final class LaravelAiChoiceClassifier implements ChoiceClassifier
 
     private function executeChoice(array $state, string $question, string $instructions, array $criteria, string $model, int $timeout, InferenceAttempt $attempt): ?ChoiceClassification
     {
+        AllowedProviders::fromConfig()->ensure('typesafe');
         $attempt->dispatch();
         $response = Classification::of($state)
             ->question($question, new Choice($instructions, $criteria))

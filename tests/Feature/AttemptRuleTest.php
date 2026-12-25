@@ -14,6 +14,8 @@ use Sifrious\Molly\Mcp\MollyTask;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\MollyHome;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * The claim, molly:advice, the inbox and the next step of a test-authoring task answer the same
  * question: may this task have another attempt? AttemptRefusal::of() decides it for all four.
@@ -22,6 +24,7 @@ use Sifrious\Molly\Settings\MollyHome;
 beforeEach(function (): void {
     config(['molly.ui.enabled' => true, 'app.key' => 'base64:'.base64_encode(str_repeat('a', 32)), 'session.driver' => 'array']);
     $this->workspace = sys_get_temp_dir().'/molly-attempt-rule-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

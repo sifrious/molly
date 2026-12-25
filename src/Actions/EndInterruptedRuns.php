@@ -26,7 +26,21 @@ final class EndInterruptedRuns
     {
         return Run::query()->whereNull('task_id')->where('status', 'running')->get()
             ->filter(fn (Run $run): bool => $run->mustHoldRunLockOf($workspace, $checkoutId))
-            ->each(fn (Run $run) => $run->endInterrupted('failed'));
+            ->each(function (Run $run): void {
+                $run->endInterrupted('failed');
+                $this->discardPestFolders($run);
+            });
+    }
+
+    /**
+     * Delete the Pest folders that a killed molly:run left in its evidence. A failure never changes the ended run.
+     */
+    private function discardPestFolders(Run $run): void
+    {
+        try {
+            VerifyChanges::discardLaravelFolders(storage_path('molly/'.$run->id));
+        } catch (Throwable) {
+        }
     }
 
     /**

@@ -23,9 +23,13 @@ class StartSavedTask implements ShouldBeUnique, ShouldQueue
     /** The Orb this start runs on, or null for the machine that runs the queue worker. */
     public ?string $orbId = null;
 
-    public function __construct(public string $taskId, public bool $retry = false, ?string $orbId = null)
+    /** Why molly:queue placed the start on that Orb, naming the Orb. Null for jobs queued before this was recorded. */
+    public ?string $selectionReason = null;
+
+    public function __construct(public string $taskId, public bool $retry = false, ?string $orbId = null, ?string $selectionReason = null)
     {
         $this->orbId = $orbId;
+        $this->selectionReason = $selectionReason;
     }
 
     public function uniqueId(): string
@@ -41,7 +45,7 @@ class StartSavedTask implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $target = new ExecutionTargetRequest(ExecutionTargetKind::Orb, $this->orbId, 'The start was queued for this Orb.');
+        $target = new ExecutionTargetRequest(ExecutionTargetKind::Orb, $this->orbId, $this->selectionReason ?? 'The start was queued for this Orb.');
         $this->retry ? $retry->handle($this->taskId, target: $target) : $start->handle($this->taskId, target: $target);
     }
 }

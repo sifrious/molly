@@ -1,0 +1,7 @@
+{
+  "schema_version": "run-result.v1",
+  "error": "gate_refused",
+  "code": "DECISION_LOG_INVALID",
+  "message": "DECISION_LOG_INVALID: Line 2: its prev hash does not match the line before it.",
+  "command": "molly-gate audit"
+}

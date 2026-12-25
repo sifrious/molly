@@ -7,6 +7,7 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -15,12 +16,22 @@ use Sifrious\Molly\Mcp\MollyTask;
 use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-lock-test-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     $this->before = writeProtectedTest($this->workspace);
     commitGitWorkspace($this->workspace);
+    // This workspace has no Pest, so its check would fail on the environment. These tests cover the lock itself,
+    // so a usable red run stands in for the check. LockEnvironmentFailureTest covers the environment refusal.
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->andReturn([
+        'status' => 'failed', 'reason' => 'tests_failed', 'identified_required_test' => true, 'output' => '',
+        'tests' => 1, 'assertions' => 0, 'failures' => 0, 'errors' => 1, 'skipped' => 0,
+        'failing_tests' => [['name' => 'returns Hello', 'file' => 'tests/GreetingTest.php', 'kind' => 'error', 'type' => 'Error', 'message' => 'Class "App\\Greeting" not found']],
+    ]);
 });
 
 afterEach(function () {

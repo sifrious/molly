@@ -1,0 +1,472 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/triage.schema.json",
+  "title": "loop-triage.v1",
+  "description": "The triage of one problem in one change. A change with two problems gets two records.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "change",
+    "actor",
+    "motion",
+    "condition",
+    "expected",
+    "observed",
+    "location",
+    "impact",
+    "history",
+    "open_questions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "loop-triage.v1"
+    },
+    "change": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "actor": {
+      "$ref": "#/$defs/claim"
+    },
+    "variant": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/claim"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "motion": {
+      "$ref": "#/$defs/claim"
+    },
+    "condition": {
+      "$ref": "#/$defs/claim"
+    },
+    "expected": {
+      "$ref": "#/$defs/claim"
+    },
+    "observed": {
+      "$ref": "#/$defs/claim"
+    },
+    "location": {
+      "$ref": "#/$defs/claim"
+    },
+    "authority": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/authority"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "impact": {
+      "$ref": "#/$defs/impact"
+    },
+    "history": {
+      "$ref": "#/$defs/related"
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    }
+  },
+  "$defs": {
+    "authority": {
+      "description": "Who or what says that an expected result is right.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "reference"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "person"
+            },
+            "name": {
+              "type": "string"
+            },
+            "reference": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "reference"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ticket"
+            },
+            "reference": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A rule in the documentation.",
+          "type": "object",
+          "required": [
+            "kind",
+            "citation"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "rule"
+            },
+            "citation": {
+              "$ref": "#/$defs/citation"
+            }
+          }
+        },
+        {
+          "description": "A user story that a person accepted.",
+          "type": "object",
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "story"
+            },
+            "id": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "candidate": {
+      "description": "A search result that somebody read.",
+      "type": "object",
+      "required": [
+        "is",
+        "citation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "is": {
+          "$ref": "#/$defs/match"
+        },
+        "citation": {
+          "$ref": "#/$defs/citation"
+        }
+      }
+    },
+    "citation": {
+      "description": "Text that backs a claim, pinned so that a later reader can tell whether it changed.",
+      "oneOf": [
+        {
+          "description": "Text in a repository: code, documentation, a test or a stored capture.",
+          "type": "object",
+          "required": [
+            "kind",
+            "path",
+            "symbol",
+            "commit",
+            "sha256"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "path": {
+              "type": "string"
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "commit": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Words of the original signal.",
+          "type": "object",
+          "required": [
+            "kind",
+            "change",
+            "quote"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "signal"
+            },
+            "change": {
+              "type": "string"
+            },
+            "quote": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "claim": {
+      "description": "One thing that a record says, and how it is known.",
+      "oneOf": [
+        {
+          "description": "Somebody or something saw it.",
+          "type": "object",
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "const": "observed"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/citation"
+              }
+            }
+          }
+        },
+        {
+          "description": "It follows from what was seen.",
+          "type": "object",
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "const": "inferred"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/citation"
+              }
+            }
+          }
+        },
+        {
+          "description": "Nobody has shown it. An assumed claim supports nothing.",
+          "type": "object",
+          "required": [
+            "grade",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "const": "assumed"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Nobody can cite an answer. The reason says what was tried or who might know.",
+          "type": "object",
+          "required": [
+            "grade",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "control": {
+      "description": "Something known to exist that the same search should find.",
+      "type": "object",
+      "required": [
+        "looked_for",
+        "found"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "looked_for": {
+          "type": "string"
+        },
+        "found": {
+          "type": "boolean"
+        }
+      }
+    },
+    "impact": {
+      "description": "Which actors are affected, how often, and what data is at risk.",
+      "type": "object",
+      "required": [
+        "actors",
+        "frequency",
+        "data_at_risk"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "actors": {
+          "$ref": "#/$defs/claim"
+        },
+        "frequency": {
+          "$ref": "#/$defs/claim"
+        },
+        "data_at_risk": {
+          "$ref": "#/$defs/claim"
+        }
+      }
+    },
+    "match": {
+      "description": "How a search result compares with the behavior that was looked for.",
+      "enum": [
+        "same",
+        "partial",
+        "different"
+      ]
+    },
+    "question": {
+      "description": "Something the evidence cannot settle, and the person who can.",
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "owner",
+        "affects_plan"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "affects_plan": {
+          "type": "boolean"
+        }
+      }
+    },
+    "related": {
+      "description": "Earlier or parallel work, with the searches that looked for it. An empty list with no search means that nobody looked.",
+      "type": "object",
+      "required": [
+        "found",
+        "searches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "found": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/claim"
+          }
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/search"
+          }
+        }
+      }
+    },
+    "search": {
+      "description": "One query, saved so that no step repeats it.",
+      "type": "object",
+      "required": [
+        "kind",
+        "tool",
+        "query",
+        "scope",
+        "results"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/search_kind"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "results": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "control": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/control"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cannot_see": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        }
+      }
+    },
+    "search_kind": {
+      "description": "What was searched.",
+      "enum": [
+        "closed_list",
+        "text",
+        "history",
+        "graph",
+        "semantic"
+      ]
+    }
+  }
+}

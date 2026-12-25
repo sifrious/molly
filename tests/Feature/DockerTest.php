@@ -102,7 +102,7 @@ it('runs check-container.php once through the run it is given, in a directory of
         ->and(array_column($this->processes, 'verb'))->toBe(['version', 'inspect']);
 });
 
-it('names the image unfit with the first line of what PHP printed on either stream', function (array $result, string $words) {
+it('names the image unfit with the lines of what PHP printed on either stream', function (array $result, string $words) {
     answerDockerClient($this);
 
     $problem = $this->docker->problem('molly-verifier:local', $this->workspace, fn () => $result);
@@ -110,10 +110,20 @@ it('names the image unfit with the first line of what PHP printed on either stre
     expect($problem)->toBe('SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: '.$words.' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag molly-verifier:local '.dirname(__DIR__, 2).'/docker/verifier')
         ->and(glob(storage_path('molly/container-check-*')))->toBe([]);
 })->with([
-    'on standard error' => [['exit_code' => 255, 'output' => '', 'error' => "PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host.\nmore", 'timed_out' => false, 'isolation' => 'container'], 'PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host.'],
-    'on standard output only' => [['exit_code' => 255, 'output' => "Fatal error: Composer detected issues in your platform.\nmore", 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'Fatal error: Composer detected issues in your platform.'],
+    'on standard error' => [['exit_code' => 255, 'output' => '', 'error' => "PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host.\nmore", 'timed_out' => false, 'isolation' => 'container'], 'PHP Fatal error:  Uncaught RuntimeException: SANDBOX_UNAVAILABLE: Landlock is not available on this host. more'],
+    'on standard output only' => [['exit_code' => 255, 'output' => "Fatal error: Composer detected issues in your platform.\nmore", 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'Fatal error: Composer detected issues in your platform. more'],
+    'a header and the reason Composer gives' => [['exit_code' => 255, 'output' => "Composer detected issues in your platform:\n\n- Your Composer dependencies require a PHP version \">= 8.4.0\". You are running 8.3.6.\n", 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'Composer detected issues in your platform: - Your Composer dependencies require a PHP version ">= 8.4.0". You are running 8.3.6.'],
     'on neither' => [['exit_code' => 1, 'output' => '', 'error' => '', 'timed_out' => false, 'isolation' => 'container'], 'no message'],
 ]);
+
+it('bounds the reason of an unfit image to 600 bytes', function () {
+    answerDockerClient($this);
+
+    $problem = $this->docker->problem('molly-verifier:local', $this->workspace, fn () => ['exit_code' => 255, 'output' => str_repeat('x', 1000), 'error' => '', 'timed_out' => false, 'isolation' => 'container']);
+
+    expect($problem)->toStartWith('SANDBOX_CONTAINER_UNFIT: The image molly-verifier:local cannot hold a run of this workspace: '.str_repeat('x', 600).' The image needs')
+        ->and(mb_check_encoding($problem, 'UTF-8'))->toBeTrue();
+});
 
 it('gives the message of a trial run that was refused, and removes its directory', function () {
     answerDockerClient($this);
@@ -140,16 +150,46 @@ it('gives back the result of a command that Docker started, and asks Docker noth
         ->and($this->processes)->toBe([]);
 })->with([0, 1, 124, 126, 255]);
 
-it('refuses with the words of Docker when Docker started no container', function (string $error, string $words) {
+it('refuses with the words of Docker when Docker started no container', function (string $error, string $message) {
     answerDockerClient($this);
 
     expect(fn () => $this->docker->finish(containerResult(125, $error), $this->evidence.'/pest-a1'))
-        ->toThrow(RuntimeException::class, 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$words.'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.');
+        ->toThrow(RuntimeException::class, $message);
     expect($this->processes)->toBe([]);
 })->with([
-    'one line' => ["docker: Error response from daemon: bind source path does not exist: /var/folders/x\n\nRun 'docker run --help' for more information", 'docker: Error response from daemon: bind source path does not exist: /var/folders/x'],
-    'no words' => ['', 'no message'],
+    'a folder that Docker cannot see' => [
+        "docker: Error response from daemon: bind source path does not exist: /var/folders/x\n\nRun 'docker run --help' for more information",
+        'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: bind source path does not exist: /var/folders/x). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.',
+    ],
+    'a folder that is not shared' => [
+        'docker: Error response from daemon: Mounts denied: The path /Users/ada/x is not shared from the host and is not known to Docker.',
+        'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: Mounts denied: The path /Users/ada/x is not shared from the host and is not known to Docker.). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.',
+    ],
+    'no words' => ['', 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (no message).'],
 ]);
+
+it('says that two mount paths resolve to one folder for a duplicate mount point, and does not ask to share folders', function () {
+    answerDockerClient($this);
+
+    try {
+        $this->docker->finish(containerResult(125, "docker: Error response from daemon: Duplicate mount point: /x/workspace\n\nRun 'docker run --help' for more information"), $this->evidence.'/pest-a1');
+        $message = '';
+    } catch (RuntimeException $exception) {
+        $message = $exception->getMessage();
+    }
+
+    expect($message)->toBe('SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: Duplicate mount point: /x/workspace). Two mount paths of the command resolve to the same folder.')
+        ->and($message)->not->toContain('shares')
+        ->and($message)->not->toContain('share the workspace')
+        ->and($this->processes)->toBe([]);
+});
+
+it('does not ask to share folders for a reason that is not about a folder Docker cannot see', function () {
+    answerDockerClient($this);
+
+    expect(fn () => $this->docker->finish(containerResult(125, 'docker: Error response from daemon: invalid mount config for type "bind"'), $this->evidence.'/pest-a1'))
+        ->toThrow(RuntimeException::class, 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container (docker: Error response from daemon: invalid mount config for type "bind").');
+});
 
 it('keeps the words of Docker valid UTF-8 and cuts them at 300 bytes', function () {
     try {
@@ -158,7 +198,7 @@ it('keeps the words of Docker valid UTF-8 and cuts them at 300 bytes', function 
     } catch (RuntimeException $exception) {
         $message = $exception->getMessage();
     }
-    $words = Str::between($message, 'Docker did not start the container (', '). Docker sees only');
+    $words = Str::between($message, 'Docker did not start the container (', ').');
 
     expect(mb_check_encoding($message, 'UTF-8'))->toBeTrue()
         ->and($words)->toStartWith('docker: Error ? response: éé')

@@ -1,0 +1,1 @@
+{"task_id":null,"status":"written","journal_path":"<workspace>/.molly/JOURNAL.md","glossary_path":"<workspace>/.molly/GLOSSARY.md","checked_at":"<time>"}

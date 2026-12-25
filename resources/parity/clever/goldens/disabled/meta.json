@@ -1,0 +1,21 @@
+{
+    "scenario": "disabled",
+    "steps": [
+        {
+            "command": "scan",
+            "exit_code": 1,
+            "exception": null,
+            "stdout": null,
+            "report": null,
+            "metric_rows": null
+        },
+        {
+            "command": "hotspots",
+            "exit_code": 1,
+            "exception": null,
+            "stdout": null,
+            "report": null,
+            "metric_rows": null
+        }
+    ]
+}

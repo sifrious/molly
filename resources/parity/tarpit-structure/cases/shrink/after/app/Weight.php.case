@@ -1,0 +1,11 @@
+<?php
+
+namespace App;
+
+class Weight
+{
+    public function log(array $rows): int
+    {
+        return count($rows);
+    }
+}

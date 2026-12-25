@@ -12,6 +12,8 @@ use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 const MOLLY_TODO_ISSUE = 'https://github.com/sifrious/molly-demo/issues/42';
 
 function todoFixture(string $name): string
@@ -66,6 +68,8 @@ function lockReadyIssue(): void
 
 beforeEach(function () {
     $this->workspace = laravelShapedWorkspace();
+    writeLaravelApplicationFiles($this->workspace);
+    commitGitWorkspace($this->workspace, 'Add the Laravel application files');
     config(['ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434'], 'molly.agent' => 'ollama']);
 });
 

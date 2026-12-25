@@ -13,7 +13,9 @@ use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\RejectedProposal;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 use Sifrious\Molly\Workspace;
@@ -57,6 +59,7 @@ class RunTask
      */
     public function handle(string $prompt, string $workspace, array $paths, string $testPath, RunSettings $settings, ?Closure $progress = null, ?string $taskId = null, ?Closure $shouldStop = null, ?array $previousAttempt = null, ?Closure $heartbeat = null, ?Closure $prepared = null, ?array $executionTarget = null): Run
     {
+        AllowedProviders::fromConfig()->ensure($settings->agent);
         $files = new Workspace($workspace);
         $task = $taskId === null ? null : Task::find($taskId);
         [$paths, $testDigest] = $this->refuseUnready($prompt, $files, $paths, $testPath, $task);
@@ -102,6 +105,7 @@ class RunTask
      */
     public function refuseUnready(string $prompt, Workspace $files, array $paths, string $testPath, ?Task $task): array
     {
+        $files->assertLaravelApplication();
         if ($task !== null) {
             app(GuardSeamRevision::class)->beforeImplementation($task);
         }
@@ -153,7 +157,7 @@ class RunTask
             $stage = $allowTestEdits ? 'test_authoring' : ($previousAttempt === null ? 'generation' : 'repair');
             $report['inference_expected'] = [$stage];
             try {
-                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray()));
+                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray(), $workspace->path));
             } finally {
                 $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000), $settings);
                 $run->update(['report' => $report]);
@@ -202,7 +206,7 @@ class RunTask
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after, $settings));
+                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after, $settings, $workspace->path));
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);
@@ -279,6 +283,9 @@ class RunTask
     private function persistTerminatedFinalization(Run $run, array &$report, Throwable $exception, Workspace $workspace, array $before): void
     {
         $report['error'] = $exception->getMessage();
+        if ($exception instanceof RejectedProposal) {
+            $report['rejected_proposal'] = $exception->summary;
+        }
         try {
             $observed = $workspace->read(array_keys($before));
             $report['changes'] = $workspace->changes($before, $observed);

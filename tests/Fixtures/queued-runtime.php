@@ -110,6 +110,7 @@ Artisan::command('fixture:setup', function () use ($root, $settings, $kernel): v
         $table->longText('exception');
         $table->timestamp('failed_at')->useCurrent();
     });
+    file_put_contents($root.'/composer.json', json_encode(['name' => 'example/app', 'require' => ['laravel/framework' => '^13.0']], JSON_THROW_ON_ERROR));
     $task = app(CreateTask::class)->handle('Return true from the flag.', $root, ['app/Flag.php'], 'tests/QueuedFlagTest.php');
     Queue::push(new StartSavedTask($task->id));
     if ($settings['duplicate']) {

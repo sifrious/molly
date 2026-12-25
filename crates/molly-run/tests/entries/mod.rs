@@ -12,6 +12,7 @@ pub fn implement() -> Command {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: PROMPT.to_owned(),
+        tier: None,
     }
 }
 

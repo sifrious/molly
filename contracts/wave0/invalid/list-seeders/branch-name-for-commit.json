@@ -1,0 +1,19 @@
+{
+  "schema_version": "list-seeders.v1",
+  "list": "seeders",
+  "repository": "patient-portal",
+  "commit": "main",
+  "generated_at": "2026-12-21T18:00:00Z",
+  "generator": {
+    "tool": "merry:lists:seeders",
+    "tool_version": "1.0.0",
+    "analyzer_version": "0.5.0"
+  },
+  "status": "completed",
+  "source_files": [],
+  "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "previous": null,
+  "items": [],
+  "gaps": [],
+  "warnings": []
+}

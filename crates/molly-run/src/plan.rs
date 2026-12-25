@@ -2,6 +2,9 @@
 
 use serde_json::Value;
 
+use crate::custom_steps::CustomStep;
+use crate::dispatch::Consent;
+use crate::knowledge::FrozenEvidencePack;
 use crate::{PackItem, Task, Workflow};
 
 /// The task and the workflow, as the caller gave them and as Molly reads them.
@@ -11,6 +14,8 @@ pub struct Inputs {
     pub task_file: Vec<u8>,
     pub workflow: Workflow,
     pub workflow_file: Vec<u8>,
+    /// The consent that approves the frozen contract of a workflow, checked against the task.
+    pub consent: Option<Consent>,
 }
 
 /// Everything that decides what a run does, besides its journal.
@@ -31,4 +36,8 @@ pub struct Plan {
     /// Whether `vendor/` came from the folder of the repository, and not from the commit that the
     /// task names. Each process works it out again.
     pub vendor_from_folder: bool,
+    /// Frozen three-graph evidence pack when native three-graph retrieval is enabled.
+    pub evidence_pack: Option<FrozenEvidencePack>,
+    /// Scoped custom loop steps loaded from <state>/loop-steps.json.
+    pub custom_steps: Vec<CustomStep>,
 }

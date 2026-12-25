@@ -6,10 +6,36 @@
 
 use serde_json::{Value, json};
 
+use crate::atomic::{Effect, lock_problems, workflow};
 use crate::command::Command;
 use crate::reply::Reply;
 use crate::view;
 use crate::workflow::Workflow;
+
+/// What the event of a single dispatch's stage says: the fields of its entry, without the record,
+/// the request inputs and the fields that chain the journal.
+fn stage_data(entry: &Value) -> Value {
+    const LEFT_OUT: [&str; 7] = [
+        "phase",
+        "record",
+        "inputs",
+        "seq",
+        "epoch",
+        "at_ms",
+        "prev_sha256",
+    ];
+    let fields: serde_json::Map<String, Value> = entry
+        .as_object()
+        .map(|fields| {
+            fields
+                .iter()
+                .filter(|(key, _)| !LEFT_OUT.contains(&key.as_str()))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Object(fields)
+}
 
 /// The events of a run, in order. What cannot be known without `workflow` or
 /// `pack` is null.
@@ -71,6 +97,10 @@ impl Timeline<'_> {
 
     /// The event of an entry that names no command.
     fn fact(&mut self, entry: &Value) {
+        if let Some(effect) = Effect::parse(entry) {
+            self.effect(entry, &effect);
+            return;
+        }
         match entry["phase"].as_str() {
             Some("lease_acquired") | Some("lease_recovered") => self.lease(entry),
             Some("started") => {
@@ -87,6 +117,29 @@ impl Timeline<'_> {
                 );
             }
             Some("base_frozen") => self.add(entry, "base.frozen", json!({ "base": entry["base"] })),
+            Some("loop_bound") => self.add(
+                entry,
+                "loop.bound",
+                json!({
+                    "change": entry["change"],
+                    "statement_sha256": entry["statement_sha256"],
+                    "inventory_sha256": entry["inventory_sha256"],
+                }),
+            ),
+            Some("evidence_pack_frozen") => self.add(
+                entry,
+                "evidence_pack.frozen",
+                json!({
+                    "schema": entry["schema"],
+                    "pack_sha256": entry["pack_sha256"],
+                    "canonical_bytes_sha256": entry["canonical_bytes_sha256"],
+                    "policy_sha256": entry["policy_sha256"],
+                    "base": entry["base"],
+                    "items": entry["items"],
+                    "omissions": entry["omissions"],
+                    "blockers": entry["blockers"],
+                }),
+            ),
             Some("torn_tail_discarded") => self.add(
                 entry,
                 "checkpoint.torn_tail_discarded",
@@ -95,8 +148,86 @@ impl Timeline<'_> {
             Some("warmup") => self.warmup(entry),
             Some("tracker") => self.tracker_posted(entry),
             Some("tracker_failed") => self.tracker_failed(entry),
+            Some("context_selected") => self.add(
+                entry,
+                "context.selected",
+                json!({
+                    "base": entry["base"],
+                    "items": entry["items"].as_array().map(Vec::len),
+                    "dropped": entry["dropped"].as_array().map(Vec::len),
+                    "context_sha256": entry["context_sha256"],
+                }),
+            ),
+            Some("test_locked") => self.add(
+                entry,
+                "test_lock.recorded",
+                json!({
+                    "base": entry["base"],
+                    "lock_sha256": entry["lock_sha256"],
+                    "approved_by": entry["approved_by"],
+                    "files": entry["protected_sha256"].as_object().map(serde_json::Map::len),
+                    "problems": lock_problems(entry),
+                }),
+            ),
+            Some("reconciled") => self.add(
+                entry,
+                "verification.reconciled",
+                json!({
+                    "attempt": entry["attempt"],
+                    "diff_sha256": entry["diff_sha256"],
+                    "lost_epoch": entry["lost_epoch"],
+                }),
+            ),
+            Some(phase) if workflow::ALL_PHASES.contains(&phase) => {
+                self.add(entry, &format!("workflow.{phase}"), stage_data(entry));
+            }
             _ => {}
         }
+    }
+
+    /// The event of an atomic-task effect: the RED verification or an apply.
+    fn effect(&mut self, entry: &Value, effect: &Effect) {
+        let id = effect.id(self.run_id);
+        let (event, data) = match (effect, entry["phase"].as_str()) {
+            (Effect::Red { base }, Some("intent")) => {
+                ("red.started", json!({ "base": base, "id": id }))
+            }
+            (Effect::Red { .. }, Some("result")) => {
+                let red = &entry["result"]["verdict"]["red"];
+                (
+                    "red.verdict",
+                    json!({
+                        "meaningful": red["meaningful"],
+                        "reason": red["reason"],
+                        "failing_tests": red["failing_tests"],
+                        "blockers": entry["result"]["verdict"]["blockers"],
+                    }),
+                )
+            }
+            (Effect::Apply { attempt, .. }, Some("intent")) => (
+                "apply.started",
+                json!({ "attempt": attempt, "effect_id": id }),
+            ),
+            (Effect::Apply { attempt, .. }, Some("result")) => (
+                "apply.recorded",
+                json!({
+                    "attempt": attempt,
+                    "effect_id": id,
+                    "diff_sha256": entry["result"]["diff_sha256"],
+                    "refused": entry["result"]["refused"],
+                }),
+            ),
+            (_, Some("interrupted")) => (
+                if effect.kind() == "red" {
+                    "red.interrupted"
+                } else {
+                    "apply.interrupted"
+                },
+                json!({ "effect_id": id, "lost_epoch": entry["lost_epoch"] }),
+            ),
+            _ => return,
+        };
+        self.add(entry, event, data);
     }
 
     /// The event of an entry that names a command.
@@ -137,6 +268,7 @@ impl Timeline<'_> {
                 self.add(entry, "verification.started", json!({ "attempt": attempt }));
             }
             Command::Conclude => self.no_progress(entry, earlier),
+            Command::TarpitBaseline | Command::Route { .. } | Command::TarpitDelta { .. } => {}
         }
     }
 
@@ -163,6 +295,25 @@ impl Timeline<'_> {
                 );
             }
             Command::Conclude => self.conclusion(entry),
+            Command::TarpitBaseline => self.add(
+                entry,
+                "tarpit.baseline",
+                json!({ "status": entry["result"]["status"] }),
+            ),
+            Command::Route { attempt } => self.add(
+                entry,
+                "route.decided",
+                json!({
+                    "attempt": attempt,
+                    "status": entry["result"]["decision"]["status"],
+                    "tier": entry["result"]["decision"]["tier"],
+                }),
+            ),
+            Command::TarpitDelta { attempt, .. } => self.add(
+                entry,
+                "tarpit.delta",
+                json!({ "attempt": attempt, "outcome": entry["result"]["outcome"] }),
+            ),
         }
     }
 
@@ -269,8 +420,31 @@ impl Timeline<'_> {
         }
         self.prepared(entry);
         let epoch = entry["epoch"].as_i64().unwrap_or(0) as u64;
+        self.atomic_reused(entry, earlier, epoch);
         for result_entry in view::reused(self.entries, epoch) {
             self.reused(entry, result_entry);
+        }
+    }
+
+    /// The RED and the test lock that an earlier process of an atomic task recorded on this
+    /// base, which this process goes on from.
+    fn atomic_reused(&mut self, entry: &Value, earlier: &[Value], epoch: u64) {
+        let since = view::since_base(earlier);
+        let older = |found: &&Value| found["epoch"].as_u64().is_some_and(|own| own < epoch);
+        let red = since.iter().filter(older).find(|found| {
+            found["phase"] == "result" && Effect::parse(found).is_some_and(|e| e.kind() == "red")
+        });
+        if let Some(red) = red {
+            let data = json!({ "base": red["inputs"]["base"], "epoch": red["epoch"] });
+            self.add(entry, "red.reused", data);
+        }
+        let lock = since
+            .iter()
+            .filter(older)
+            .find(|found| found["phase"] == "test_locked");
+        if let Some(lock) = lock {
+            let data = json!({ "lock_sha256": lock["lock_sha256"], "epoch": lock["epoch"] });
+            self.add(entry, "test_lock.reused", data);
         }
     }
 
@@ -323,7 +497,10 @@ impl Timeline<'_> {
                 self.patch_applied(entry, attempt, &diff_sha256);
                 self.add(entry, "verification.reused", json!({ "attempt": attempt }));
             }
-            Command::Conclude => {}
+            Command::Conclude
+            | Command::TarpitBaseline
+            | Command::Route { .. }
+            | Command::TarpitDelta { .. } => {}
         }
     }
 

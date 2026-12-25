@@ -1,6 +1,6 @@
 //! What the output of a verification command says about the candidate.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -15,12 +15,19 @@ pub(crate) enum Finding {
     Confirmed,
     /// A gate exited 0, which says nothing about the tests.
     GatePassed,
-    /// The command never ran, which says nothing about the candidate.
+    /// The command never ran, or the sandbox kept it from a connection that its tests need. Either
+    /// says nothing about the candidate.
     Unavailable(String),
     /// The candidate did not pass this command.
     Blocked(String),
     /// The command exited 0, and nobody confirmed the tests.
     Review(String),
+    /// A `cargo test` command exited 0, and these are the results of its Rust test programs for
+    /// each file. Only `combine` decides it, with the other `cargo test` commands of the task.
+    Cargo {
+        name: String,
+        files: BTreeMap<String, Ran>,
+    },
 }
 
 /// The protected tests that a command has to confirm, and where it says what became of them.
@@ -91,6 +98,16 @@ pub(crate) fn classify(
         return Finding::Blocked(format!("process_escaped_group: {name} ({why})"));
     }
     if record["exit_code"].as_i64() != Some(0) {
+        // The sandbox kept the tests from what they need, so they say nothing about the
+        // candidate. An assertion that failed still does.
+        if let Some(line) = record["network_denied"].as_str() {
+            if !assertion_failed(expected) {
+                return Finding::Unavailable(format!(
+                    "infrastructure_unavailable: {name} could not connect because the macOS sandbox denies the network (exit {}; {line})",
+                    exit(record)
+                ));
+            }
+        }
         return Finding::Blocked(failed(&name, record, expected));
     }
     if command.kind == Kind::Gate {
@@ -108,13 +125,28 @@ fn processes(count: u64) -> String {
     }
 }
 
-/// The blocker about a command that did not exit 0, with the tests that failed.
-fn failed(name: &str, record: &Value, expected: &Expected<'_>) -> String {
-    let exit = match record["exit_code"].as_i64() {
+/// The exit code of a command, or `none` when a signal ended it.
+fn exit(record: &Value) -> String {
+    match record["exit_code"].as_i64() {
         Some(exit) => exit.to_string(),
         None => "none".to_owned(),
-    };
-    let mut message = format!("command_failed: {name} (exit {exit})");
+    }
+}
+
+/// Whether the report of Pest or PHPUnit has a case whose assertion failed. An error, such as an
+/// exception about a connection, is no failed assertion.
+fn assertion_failed(expected: &Expected<'_>) -> bool {
+    match expected {
+        Expected::Cases(_, Ok(cases)) => cases
+            .iter()
+            .any(|case| case.problem.as_deref() == Some("failure")),
+        _ => false,
+    }
+}
+
+/// The blocker about a command that did not exit 0, with the tests that failed.
+fn failed(name: &str, record: &Value, expected: &Expected<'_>) -> String {
+    let mut message = format!("command_failed: {name} (exit {})", exit(record));
     let names = match expected {
         Expected::Cases(_, Ok(cases)) => crate::cases::failing(cases),
         _ => failing_tests(record["stdout_tail"].as_str().unwrap_or_default()).join(", "),
@@ -145,7 +177,10 @@ fn confirm(name: &str, stdout: &[u8], expected: &Expected<'_>) -> Finding {
         Expected::Files(Err(reason)) => Finding::Review(format!(
             "tests_unknown: {name} exited 0, and nobody knows which tests ran: {reason}"
         )),
-        Expected::Files(Ok(files)) => confirm_files(name, files),
+        Expected::Files(Ok(files)) => Finding::Cargo {
+            name: name.to_owned(),
+            files: files.clone(),
+        },
         Expected::Cases(numbers, report) => {
             let stdout = String::from_utf8_lossy(stdout);
             confirm_cases(name, &stdout, report, numbers)
@@ -190,19 +225,116 @@ fn confirm_files(name: &str, files: &BTreeMap<String, Ran>) -> Finding {
     Finding::Confirmed
 }
 
-/// The outcome of all commands with its blockers: the worst kind of finding decides. A PASS
-/// needs a command that confirmed the tests.
+/// What the `cargo test` commands that exited 0 say about the protected Rust tests, together. A
+/// file that one command ran and passed is confirmed for the run, also when another command does
+/// not run it, for example a `--test` command that does not build the file. The other findings
+/// keep their order, and the combined finding takes the place of the first `cargo test` command.
+pub(crate) fn combine(findings: &[Finding]) -> Vec<Finding> {
+    let mut answer = Vec::new();
+    let mut commands: Vec<(&str, &BTreeMap<String, Ran>)> = Vec::new();
+    let mut first = None;
+    for finding in findings {
+        match finding {
+            Finding::Cargo { name, files } => {
+                if first.is_none() {
+                    first = Some(answer.len());
+                }
+                commands.push((name, files));
+            }
+            other => answer.push(other.clone()),
+        }
+    }
+    if let Some(at) = first {
+        answer.insert(at, together(&commands));
+    }
+    answer
+}
+
+/// What the `cargo test` commands say together. One command decides as it does alone. With more,
+/// a file that any command passed is confirmed. Otherwise the file is not confirmed when some
+/// command does not run its tests, and the blocker names the tests that the answers agree on. A
+/// file that no command passed and that some command cannot read gives a review.
+fn together(commands: &[(&str, &BTreeMap<String, Ran>)]) -> Finding {
+    if let [(name, files)] = commands {
+        return confirm_files(name, files);
+    }
+    let mut by_file: BTreeMap<&str, Vec<&Ran>> = BTreeMap::new();
+    for (_, files) in commands {
+        for (file, ran) in *files {
+            by_file.entry(file.as_str()).or_default().push(ran);
+        }
+    }
+    let mut not_confirmed: Vec<String> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
+    for (file, rans) in by_file {
+        if rans.iter().any(|ran| matches!(ran, Ran::Passed(_))) {
+            continue;
+        }
+        let mut named: Vec<BTreeSet<String>> = Vec::new();
+        for ran in rans {
+            match ran {
+                Ran::Not(names) if names.is_empty() => {
+                    named.push(BTreeSet::from([file.to_owned()]))
+                }
+                Ran::Not(names) => named.push(names.iter().cloned().collect()),
+                Ran::Nowhere => named.push(BTreeSet::from([file.to_owned()])),
+                Ran::Unknown(reason) => unknown.push(format!("{file} ({reason})")),
+                Ran::Passed(_) => {}
+            }
+        }
+        not_confirmed.extend(agreed(named));
+    }
+    not_confirmed.sort();
+    not_confirmed.dedup();
+    if !not_confirmed.is_empty() {
+        return Finding::Blocked(format!(
+            "tests_not_confirmed: no cargo test command reported these protected tests as ok: {}",
+            not_confirmed.join(", ")
+        ));
+    }
+    unknown.sort();
+    unknown.dedup();
+    if !unknown.is_empty() {
+        return Finding::Review(format!(
+            "tests_unknown: cargo test commands exited 0, and nobody knows whether all protected tests ran: {}",
+            unknown.join(", ")
+        ));
+    }
+    Finding::Confirmed
+}
+
+/// The tests of one file that every answer for it leaves unconfirmed. A command that runs none of
+/// the file names all its tests, and one that runs the file names only its ignored tests, so the
+/// names in common are the ones that every command leaves out. When there are none in common,
+/// the names of all answers are reported.
+fn agreed(answers: Vec<BTreeSet<String>>) -> Vec<String> {
+    let common = answers.iter().skip(1).fold(
+        answers.first().cloned().unwrap_or_default(),
+        |common, names| common.intersection(names).cloned().collect(),
+    );
+    if common.is_empty() {
+        answers.into_iter().flatten().collect()
+    } else {
+        common.into_iter().collect()
+    }
+}
+
+/// The outcome of all commands with its blockers: the worst kind of finding decides, after
+/// `combine` has decided the `cargo test` commands together. A PASS needs a command that
+/// confirmed the tests.
 pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
+    let findings = combine(findings);
     let mut unavailable: Vec<String> = Vec::new();
     let mut blocked: Vec<String> = Vec::new();
     let mut review: Vec<String> = Vec::new();
 
-    for finding in findings {
+    for finding in &findings {
         match finding {
             Finding::Confirmed | Finding::GatePassed => {}
             Finding::Unavailable(text) => unavailable.push(text.clone()),
             Finding::Blocked(text) => blocked.push(text.clone()),
             Finding::Review(text) => review.push(text.clone()),
+            Finding::Cargo { .. } => unreachable!("combine decides every cargo test command"),
         }
     }
 
@@ -230,7 +362,7 @@ pub(crate) fn decide(findings: &[Finding]) -> (Outcome, Vec<String>) {
 }
 
 /// Test names from cargo's `test <name> ... FAILED` lines.
-fn failing_tests(stdout: &str) -> Vec<String> {
+pub(crate) fn failing_tests(stdout: &str) -> Vec<String> {
     stdout
         .lines()
         .filter_map(|line| {

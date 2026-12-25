@@ -9,6 +9,12 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+molly-knowledge = { path = "../molly-knowledge" }
+molly-loop = { path = "../molly-loop" }
+molly-phpjson = { path = "../molly-phpjson" }
+molly-provider = { path = "../molly-provider" }
+molly-route = { path = "../molly-route" }
+molly-tarpit = { path = "../molly-tarpit" }
 molly-redaction.workspace = true
 molly-verify.workspace = true
 serde.workspace = true
@@ -16,6 +22,11 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 ureq.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+molly-gate = { path = "../molly-gate", features = ["testing"] }
+molly-provider = { path = "../molly-provider", features = ["testing"] }
 
 [lints]
 workspace = true

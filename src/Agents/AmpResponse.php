@@ -11,6 +11,7 @@ use Laravel\Ai\Contracts\HasStructuredOutput;
 use RuntimeException;
 use Sifrious\Molly\Inference\InferenceAttempt;
 use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
@@ -25,6 +26,7 @@ class AmpResponse
 
     private function executePrompt(Agent&HasStructuredOutput $agent, string $input, RunSettings $settings, InferenceAttempt $attempt): array
     {
+        AllowedProviders::fromConfig()->ensure('amp');
         $timeout = $settings->timeoutSeconds;
         if (! is_int($timeout) || $timeout < 1 || $timeout > 3600) {
             throw new RuntimeException('AMP_TIMEOUT_INVALID: Set molly.timeout to an integer from 1 to 3600 seconds.');

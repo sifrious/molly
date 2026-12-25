@@ -200,7 +200,7 @@ class RecordRedBaseline
                 default => null,
             };
 
-            return $this->result('bootstrap_error', $reason ?? 'unknown', $cause === null ? [] : [$cause => []], $cause === null ? $reason ?? 'unknown' : null);
+            return $this->result('bootstrap_error', $reason ?? 'unknown', $cause === null ? [] : [$cause => []], $cause === null ? $this->environment($reason ?? 'unknown', $verification) : null);
         }
         if (($verification['identified_required_test'] ?? false) !== true) {
             return $this->result('bootstrap_error', 'required_test_not_identified', ['no_tests' => []]);
@@ -242,6 +242,22 @@ class RecordRedBaseline
         }
 
         return [...$this->result('missing_behavior', 'tests_failed'), 'classified_tests' => $tests];
+    }
+
+    /**
+     * The reason a run did not finish, with the folder that could not be created or the first line
+     * of the system's message, so a person can fix what failed.
+     *
+     * @param  array<string, mixed>  $verification
+     */
+    private function environment(string $reason, array $verification): string
+    {
+        if ($reason === 'evidence_directory_unwritable' && is_string($verification['junit'] ?? null)) {
+            return $reason.': Molly could not create '.dirname($verification['junit']).'.';
+        }
+        $message = $reason === 'test_process_failed' ? trim((string) strtok((string) ($verification['output'] ?? ''), "\n")) : '';
+
+        return $message === '' ? $reason : $reason.': '.mb_substr($message, 0, 200);
     }
 
     /**

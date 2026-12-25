@@ -137,6 +137,10 @@ After reconnecting, read `status`. Repeat an uncertain request with the same key
 
 Cancellation preserves generated tests and evidence. A running bounded check finishes or times out, cleans up, and cannot advance the cancelled revision. This is cooperative cancellation, not a promise of immediate process termination. Cancelling a completed or superseded revision changes nothing. When the cancellation arrives while the last step finishes, the revision is `cancelled`, and its passed steps stay readable.
 
+## Seam guidance in Ask
+
+`molly-core ask` and the read-only `molly-mcp` engineering tools answer seam questions from the same packs. A request with a `seams` object returns `seam_guidance`: each applicable pack with its digest, `application` or `package` origin, Composer compatibility and executable status, the pack's own cases and negative control as suggested verification, the native Laravel idiom cited from installed-version docs, and advisory Tarpit and Clever evidence from the cited spans. A broken or incompatible application pack is reported as `pack_unavailable` and never replaced by the bundled pack. A requested handoff is a draft: it writes nothing, creates no revision and approves nothing. See [Seam guidance](amp-engineering-skill.md#seam-guidance).
+
 ## Seam graph
 
 `graph` projects the catalogue, the installed packs and, optionally, one saved revision into a single read-only graph. It writes nothing, holds no lock and makes no model call. The CLI and the `molly_seam_read` MCP tool return the same JSON.

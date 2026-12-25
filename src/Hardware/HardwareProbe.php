@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Hardware;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Throwable;
 
 /**
@@ -221,6 +222,10 @@ class HardwareProbe
     /** @return array<string, array<string, mixed>> */
     private function ollama(): array
     {
+        if (($refusal = AllowedProviders::refusal('ollama')) !== null) {
+            return array_fill_keys(['binary_path', 'cli_version', 'api_url', 'api_version'], $this->unknown($refusal, 'config molly.providers')) + $this->modelLists('', false);
+        }
+
         $facts = [];
         $binary = $this->run('command -v ollama');
         $path = $binary['ok'] ? trim($binary['output']) : '';
@@ -262,6 +267,10 @@ class HardwareProbe
     /** @return array{installed_models: array<string, mixed>, loaded_models: array<string, mixed>} */
     private function modelLists(string $base, bool $loopback): array
     {
+        if (($refusal = AllowedProviders::refusal('ollama')) !== null) {
+            return array_fill_keys(['installed_models', 'loaded_models'], $this->unknown($refusal, 'config molly.providers'));
+        }
+
         return [
             'installed_models' => $this->models($base, '/api/tags', $loopback, fn (array $model): array => [
                 'name' => $model['name'] ?? null,

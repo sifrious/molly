@@ -5,8 +5,11 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 it('persists Molly workspace identity on create and keeps path as metadata', function () {
     $workspace = sys_get_temp_dir().'/molly-identity-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Hello.php', '<?php');
     writeProtectedTest($workspace, 'tests/Hello.php');
@@ -25,6 +28,7 @@ it('persists Molly workspace identity on create and keeps path as metadata', fun
 
 it('does not fabricate identity ids from the absolute path string', function () {
     $workspace = sys_get_temp_dir().'/molly-identity-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Hello.php', '<?php');
     writeProtectedTest($workspace, 'tests/Hello.php');

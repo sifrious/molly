@@ -48,7 +48,7 @@ fn passed(classes: &[&str]) -> Result<Vec<Case>, String> {
     let case = |class: &&str| Case {
         class: (*class).to_owned(),
         name: "it works".to_owned(),
-        problem: None,
+        ..Case::default()
     };
     Ok(classes.iter().map(case).collect())
 }
@@ -299,3 +299,4 @@ fn the_worst_finding_decides() {
 
 mod files;
 mod gates;
+mod network;

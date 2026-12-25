@@ -35,6 +35,9 @@ class MollyStartCommand extends Command implements SignalableCommandInterface
                 : $action->handle((string) $this->argument('task'), $progress, target: $target);
             if ($this->option('json')) {
                 $this->writeJson(['id' => $run->id, 'task_id' => $run->task_id, 'status' => $run->status, 'report' => $run->report, ...array_filter(['next' => $report->next($run)])]);
+                if ($run->status !== 'completed') {
+                    $this->reportRunFailure($run->status, $run->report);
+                }
             } else {
                 $report->show($run, $this->output->isVerbose());
             }

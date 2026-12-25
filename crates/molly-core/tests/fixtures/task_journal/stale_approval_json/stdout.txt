@@ -1,0 +1,1 @@
+{"path":"<workspace>/.molly/journal/aaaaaaaa-4444-4444-8444-000000000004.md","task_id":"aaaaaaaa-4444-4444-8444-000000000004","attempt_count":1}

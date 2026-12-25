@@ -69,7 +69,7 @@ impl Status {
 /// The `capabilities --json` document.
 #[must_use]
 pub fn capabilities() -> Value {
-    let capabilities: Vec<Value> = CAPABILITIES
+    let mut capabilities: Vec<Value> = CAPABILITIES
         .iter()
         .map(|capability| {
             json!({
@@ -80,12 +80,41 @@ pub fn capabilities() -> Value {
         })
         .collect();
 
+    // Read-only commands served outside the call contract (MME-9853). They are listed in
+    // the same capability shape, naming the corpus that describes their request and output.
+    let corpus_sha256 = format!("{:x}", Sha256::digest(crate::knowledge_cli::CLI_CORPUS));
+    for id in ["knowledge.pack", "ask"] {
+        capabilities.push(json!({
+            "id": id,
+            "corpus": "crates/molly-core/contracts/knowledge-cli.json",
+            "corpus_sha256": corpus_sha256,
+        }));
+    }
+
+    // Merry's message turns (wave 2, I3) start only when this says 1. `molly-core turn` is not
+    // built yet, so it says 0 and names why.
     json!({
         "contract": CONTRACT,
         "core_version": CORE_VERSION,
         "capabilities": capabilities,
+        "message_turn": 0,
+        // `run` obeys MOLLY_PROVIDERS. An older binary ignores the variable and has no key.
+        "provider_allow_list": 1,
+        // `loop check` and `loop next` answer. An older binary has no key and exits 2.
+        "loop_records": 1,
+        // `run --loop` lets the loop's records decide first. An older binary exits 2 on it.
+        "loop_run": 1,
+        // The real path of the gate folder `run` reads (`~/.molly/gate` of this account).
+        // Merry compares it with the folder it audits and hands nothing off when they differ.
+        "gate_home": molly_gate::gate::this_users_gate_home()
+            .map(|home| home.to_string_lossy().into_owned()),
+        "unsupported": {"message_turn": TURN_UNSUPPORTED},
     })
 }
+
+/// Why `molly-core turn` refuses every request: the command, its read-only profile and its
+/// result file are not built (`docs/rust/wave2/requests/molly-to-merry.md`).
+pub const TURN_UNSUPPORTED: &str = "turn_not_built";
 
 /// Answer one request envelope given as raw stdin bytes.
 #[must_use]

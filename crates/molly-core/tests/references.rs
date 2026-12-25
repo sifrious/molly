@@ -3,6 +3,7 @@
 
 mod support;
 
+use molly_run::data_tag;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use support::files::with_own_files;
@@ -112,24 +113,30 @@ fn a_repair_and_a_resumed_run_show_the_lines_of_the_frozen_base() {
         "{summary}"
     );
 
-    let blocks = "
-<file path=\"notes/a b.rs\" lines=\"2-3\">
-fn gr\u{fc}n() {}\r
+    let first = data_tag("file", "fn gr\u{fc}n() {}\r\n// </file>\r\n");
+    let second = data_tag("file", "// </file>\r\n// four");
+    assert!(first.starts_with("file-"), "{first}");
+    assert!(second.starts_with("file-"), "{second}");
+    let blocks = format!(
+        "
+<{first} path=\"notes/a b.rs\" lines=\"2-3\">
+fn gr\u{fc}n() {{}}\r
 // </file>\r
 
-</file>
+</{first}>
 
-<file path=\"notes/a b.rs\" lines=\"3-4\">
+<{second} path=\"notes/a b.rs\" lines=\"3-4\">
 // </file>\r
 // four
-</file>
+</{second}>
 
 <file path=\"tests/arith.rs\">
-";
+"
+    );
     let prompts = model.prompts.lock().expect("lock").clone();
     assert_eq!(prompts.len(), 3);
     for prompt in &prompts {
-        assert_eq!(prompt.matches(blocks).count(), 1, "{prompt}");
+        assert_eq!(prompt.matches(&blocks).count(), 1, "{prompt}");
     }
     assert!(prompts[1].contains("failed independent verification"));
     assert_eq!(prompts[1], prompts[2]);

@@ -1,0 +1,159 @@
+{
+  "schema_version": "route.v1",
+  "handoff_id": "01KD3N0A1B2C3D4E5F6G7H8J9K",
+  "handoff_sha256": "9e1d8de23af50c6ccf693016c4565a74072c259e91accfe5ceb79c4a2485e670",
+  "routing_config_sha256": "99976c74838450454de0a7363c8305f4c6fff2a0778968747aea2bdace527df0",
+  "routed_at": "2026-12-21T19:02:00Z",
+  "lifecycle_stage": "route",
+  "attempt": {
+    "number": 3,
+    "previous": [
+      {
+        "attempt": 1,
+        "run_id": "mob-412-checkout-a1",
+        "tier": "sonnet",
+        "outcome": "FAIL",
+        "fingerprint": {
+          "digest": "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a",
+          "inputs": {
+            "verifiers": [
+              "pest:FAIL"
+            ],
+            "error": null,
+            "pest": {
+              "reason": "tests_failed",
+              "tests": [
+                "CheckoutConsentTest.php::it asks for consent before charging::"
+              ]
+            },
+            "tarpit": [],
+            "false_green": null
+          }
+        }
+      },
+      {
+        "attempt": 2,
+        "run_id": "mob-412-checkout-a2",
+        "tier": "sonnet",
+        "outcome": "FAIL",
+        "fingerprint": {
+          "digest": "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a",
+          "inputs": {
+            "verifiers": [
+              "pest:FAIL"
+            ],
+            "error": null,
+            "pest": {
+              "reason": "tests_failed",
+              "tests": [
+                "CheckoutConsentTest.php::it asks for consent before charging::"
+              ]
+            },
+            "tarpit": [],
+            "false_green": null
+          }
+        }
+      }
+    ]
+  },
+  "inputs": {
+    "verdict": "diverged",
+    "change_kind": "livewire_component",
+    "authorized_files": 5,
+    "mapping_confirmed_by": "person",
+    "one_to_one": false,
+    "web_diff_lines": 251,
+    "sensitive_areas": [
+      "auth",
+      "payments",
+      "patient_data",
+      "migrations"
+    ],
+    "sensitive_matches": [
+      {
+        "path": "app/Http/Middleware/EnsurePatientConsent.php",
+        "area": "auth",
+        "source": "handoff"
+      },
+      {
+        "path": "app/Livewire/Native/Checkout.php",
+        "area": "payments",
+        "source": "glob:app/Livewire/**/Checkout*.php"
+      },
+      {
+        "path": "app/Services/Payments/ChargeCard.php",
+        "area": "payments",
+        "source": "glob:app/Services/Payments/**"
+      },
+      {
+        "path": "database/migrations/2026_12_20_000001_add_consent_to_orders.php",
+        "area": "migrations",
+        "source": "handoff"
+      }
+    ],
+    "tarpit_baseline": {
+      "status": "accidental_found",
+      "receipt_sha256": "43380f08944a863fe1ab8956e717e485a5a17dd0bcdc59d4e0fce8672c3dea43",
+      "accidental": [
+        {
+          "code": "F",
+          "classification": "accidental",
+          "severity": "blocking",
+          "path": "app/Livewire/Native/Checkout.php",
+          "line": 88,
+          "problem": "render() is 112 lines with nesting 5.",
+          "recommendation": "Split the payment summary into its own component before porting."
+        }
+      ],
+      "handoff_sha256": "9e1d8de23af50c6ccf693016c4565a74072c259e91accfe5ceb79c4a2485e670",
+      "files": [
+        {
+          "path": "app/Http/Middleware/EnsurePatientConsent.php",
+          "sha256": "2cdf950c74fce997b9b6112febcf8b1ac1f04c5e4b595fbde4bdb4438d9e2ef9"
+        },
+        {
+          "path": "app/Livewire/Native/Checkout.php",
+          "sha256": "be877e0482053389a1d9721781e71d183adbca2d641e175fc7ef912083ab1587"
+        },
+        {
+          "path": "resources/views/livewire/native/checkout.blade.php",
+          "sha256": "05aa88ec5bc3847b465be9e70c520c2229a982e762a2cc17caf1b91300f74716"
+        },
+        {
+          "path": "app/Services/Payments/ChargeCard.php",
+          "sha256": "8113fac9ad60522c80b8cae3edb2019aff94bf17264cd66ec67e4f45da112d83"
+        },
+        {
+          "path": "database/migrations/2026_12_20_000001_add_consent_to_orders.php",
+          "sha256": "4e5a6c1ed7cf3cef6687ed697b03a85654684b6e1172d11f10c9cbf3bffc427a"
+        }
+      ]
+    },
+    "pinned_tier": "opus",
+    "same_fingerprint_count": 2,
+    "fails_by_tier": {
+      "local": 0,
+      "haiku": 0,
+      "sonnet": 2,
+      "opus": 0
+    }
+  },
+  "decision": {
+    "status": "routed",
+    "tier": "opus",
+    "provider": "claude-code",
+    "model": "claude-opus-5-5",
+    "rule": "pinned",
+    "rules_matched": [
+      "pinned",
+      "opus.attempt",
+      "escalate.sonnet_to_opus",
+      "opus.files",
+      "opus.sensitive",
+      "opus.diverged",
+      "opus.person_mapping",
+      "opus.tarpit_accidental"
+    ],
+    "reason": "Mary pinned Opus; attempt 3, two Sonnet FAILs with one fingerprint, 5 files and four sensitive areas also send it to Opus."
+  }
+}

@@ -9,8 +9,11 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace\BindWorkspaceReference;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-nogit-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::ensureDirectoryExists($this->workspace.'/tests');
     File::put($this->workspace.'/app/Hello.php', '<?php');
@@ -136,6 +139,7 @@ it('refuses to bind the Testbench skeleton and adds no repository to it', functi
 function monorepoWithApp(): array
 {
     $root = sys_get_temp_dir().'/molly-mono-'.Str::uuid();
+    writeLaravelApplicationFiles($root.'/backend');
     File::ensureDirectoryExists($root.'/backend/app');
     File::ensureDirectoryExists($root.'/backend/tests');
     File::put($root.'/README.md', "# mono\n");
@@ -309,6 +313,7 @@ function monorepoWithUntrackedApp(): array
     File::ensureDirectoryExists($root);
     File::put($root.'/README.md', "# mono\n");
     commitGitWorkspace($root);
+    writeLaravelApplicationFiles($root.'/backend');
     File::ensureDirectoryExists($root.'/backend/app');
     File::ensureDirectoryExists($root.'/backend/tests');
     File::put($root.'/backend/app/Hello.php', '<?php');

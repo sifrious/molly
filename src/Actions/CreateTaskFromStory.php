@@ -10,6 +10,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Redaction\ModelInput;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
@@ -26,15 +27,17 @@ class CreateTaskFromStory
         private AmpResponse $amp,
         private LocalOllama $ollama,
         private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+        private ModelInput $modelInput,
     ) {}
 
     /** @param  list<string>  $paths */
     public function handle(string $story, string $workspace, array $paths, string $testPath, ?string $nickname = null): Task
     {
+        $files = new Workspace($workspace);
+        $files->assertLaravelApplication();
         if (trim($story) === '' || strlen($story) > 4000 || ! mb_check_encoding($story, 'UTF-8')) {
             throw new RuntimeException('STORY_INVALID: Describe the story in 1 to 4000 UTF-8 bytes.');
         }
-        $files = new Workspace($workspace);
         $files->taskPaths($paths, $testPath, true);
         if ($nickname !== null && trim($nickname) !== '') {
             Task::validateNickname($nickname);
@@ -43,12 +46,12 @@ class CreateTaskFromStory
         $settings = $this->resolveEffectiveRunConfig->handle();
         $agent = AcceptanceWriter::make();
         $livewire = LivewireLayout::forWorkspace($files->path);
-        $input = json_encode([
+        $input = json_encode($this->modelInput->mask([
             'story' => $story,
             'test_path' => $testPath,
             'existing_files' => $files->sourceFiles(),
             'livewire' => $livewire->toArray(),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        ], $files->path), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         [$result, $criteria, $scope] = InferenceTrace::within(storage_path('molly/inference'), 'story', function () use ($agent, $input, $files, $paths, $testPath, $livewire, $settings): array {
             $result = $this->acquire($agent, $input, $settings);
 

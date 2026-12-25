@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Enums\Lab;
 use Sifrious\Molly\Inference\InferenceAttempt;
 use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Throwable;
 
 final class LaravelAiClassificationAdapter implements ClassificationAdapter
@@ -19,12 +20,17 @@ final class LaravelAiClassificationAdapter implements ClassificationAdapter
 
     public function available(): bool
     {
-        return $this->gate->enabled() && $this->detect->supportsDecide();
+        return $this->gate->enabled() && AllowedProviders::refusal('typesafe') === null && $this->detect->supportsDecide();
     }
 
     public function classify(array $evidence): ClassificationDecision
     {
         $status = $evidence['verification']['status'] ?? null;
+        if (($refusal = AllowedProviders::refusal('typesafe')) !== null) {
+            InferenceTrace::notRequested('provider_not_allowed');
+
+            return $this->decision($evidence, false, $status, AllowedProviders::refusalCode($refusal));
+        }
         $encoded = json_encode($evidence, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         if (! is_string($encoded)) {

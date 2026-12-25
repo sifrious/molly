@@ -7,16 +7,19 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::accounting::{accounting, attempts, summary};
+use crate::atomic::{self, workflow};
 use crate::command::Command;
 use crate::entry::{result, seal};
 use crate::events;
+use crate::knowledge::per_source_stats;
 use crate::next::Conclusion;
 use crate::plan::Plan;
 use crate::view;
 
 /// The files of the bundle by their path inside it, `bundle.sha256` last. `wall_ms` is how
 /// long this process worked on the run, and `at_ms` is when it concluded.
-/// Every file goes through `redactor` before its digest is made.
+/// Every file goes through `redactor` before its digest is made. The receipt of a single dispatch,
+/// `workflow/receipt.json`, binds the digests of the other files as they are written.
 #[must_use]
 pub fn bundle(
     plan: &Plan,
@@ -26,7 +29,70 @@ pub fn bundle(
     at_ms: u64,
     redactor: &Redactor,
 ) -> Vec<(String, Vec<u8>)> {
+    bundle_with(
+        plan,
+        entries,
+        conclusion,
+        wall_ms,
+        at_ms,
+        redactor,
+        Vec::new(),
+    )
+}
+
+/// [`bundle`] with the files the route and Tarpit steps wrote (`route-<n>.json`,
+/// `tarpit-baseline.json`, `tarpit-delta-<n>.json`), each as written, before `bundle.sha256`.
+#[must_use]
+pub fn bundle_with(
+    plan: &Plan,
+    entries: &[Value],
+    conclusion: &Conclusion,
+    wall_ms: u64,
+    at_ms: u64,
+    redactor: &Redactor,
+    stage_files: Vec<(String, Vec<u8>)>,
+) -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<(String, Vec<u8>)> = contents(plan, entries, conclusion, wall_ms, at_ms)
+        .into_iter()
+        .chain(
+            stage_files
+                .into_iter()
+                .map(|(path, bytes)| (path, Content::Given(bytes))),
+        )
+        .map(|(path, content)| (path, content.bytes(redactor)))
+        .collect();
+    if let Some(receipt) = workflow::receipt(plan, entries, conclusion, &files) {
+        files.push((
+            "workflow/receipt.json".to_owned(),
+            document(redactor, &receipt),
+        ));
+    }
+    files.push(("bundle.sha256".to_string(), manifest(&files)));
+    files
+}
+
+/// The bundle of a single dispatch that waits at its human boundary: the task, the workflow, the
+/// RED record, the frozen contract and a verdict of `AWAITING_APPROVAL`. The run is not concluded,
+/// and its bundle is written again when it is.
+#[must_use]
+pub fn paused(plan: &Plan, entries: &[Value], redactor: &Redactor) -> Vec<(String, Vec<u8>)> {
+    use Content::{Document, Given};
+
+    let since = view::since_base(entries);
+    let mut contents = vec![
+        file("task.json", Given(plan.inputs.task_file.clone())),
+        file("workflow.yaml", Given(plan.inputs.workflow_file.clone())),
+    ];
+    contents.extend(
+        workflow::records(since)
+            .into_iter()
+            .map(|(path, record)| (path, Document(record))),
+    );
+    if let Some(dispatch) = &plan.inputs.task.workflow {
+        let verdict = workflow::awaiting_verdict(plan, dispatch);
+        contents.push(file("verdict.json", Document(with_revision(plan, verdict))));
+    }
+    let mut files: Vec<(String, Vec<u8>)> = contents
         .into_iter()
         .map(|(path, content)| (path, content.bytes(redactor)))
         .collect();
@@ -65,6 +131,24 @@ fn contents(
         ));
     }
     files.extend(verifications(entries));
+    files.extend(
+        atomic::receipt::files(plan, entries, conclusion)
+            .into_iter()
+            .map(|(path, value)| (path, Document(value))),
+    );
+    files.extend(
+        workflow::records(view::since_base(entries))
+            .into_iter()
+            .map(|(path, record)| (path, Document(record))),
+    );
+    // A workflow.v1 run records every attempt as attempt.v1, with what each tier spent. Older
+    // workflows keep the bundle they always had.
+    if plan.inputs.workflow.schema_version.is_some() {
+        files.push(file(
+            "attempts.json",
+            Document(attempt_records(plan, entries, conclusion)),
+        ));
+    }
     files.extend([
         file("verdict.json", Document(verdict(plan, conclusion))),
         file("accounting.json", Document(accounting)),
@@ -72,6 +156,20 @@ fn contents(
         file("run-state.json", Document(state)),
     ]);
     files
+}
+
+/// `attempts.json`: every attempt as an `attempt.v1` record (R7's `try_with_usage`, else the
+/// legacy record with the reason in `note`), the totals per tier, and every usage the journal
+/// holds that failed its check.
+fn attempt_records(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Value {
+    let (usages, problems) = crate::accounting::usages_and_problems(entries);
+    let records = crate::accounting::attempts_with_usage(plan, entries, conclusion, &usages);
+    let totals = crate::accounting::totals_by_tier(&records);
+    json!({
+        "attempts": records,
+        "totals_by_tier": totals,
+        "usage_problems": problems,
+    })
 }
 
 /// What a reader of `source_revision` has to know when the packages are not from that commit.
@@ -90,10 +188,17 @@ fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
             lines.push(json!(FROM_FOLDER));
         }
     }
-    if let Some(revision) = &plan.inputs.task.revision {
+    // The run the verdict belongs to: `molly-gate approve` requires it to match --run-id.
+    object.insert("run_id".to_string(), json!(plan.run_id));
+    with_revision(plan, value)
+}
+
+/// A verdict with the commit of the real repository that it was made for, if the task names one.
+fn with_revision(plan: &Plan, mut verdict: Value) -> Value {
+    if let (Some(object), Some(revision)) = (verdict.as_object_mut(), &plan.inputs.task.revision) {
         object.insert("source_revision".to_string(), json!(revision));
     }
-    value
+    verdict
 }
 
 /// What a file holds before it is written. Only `Content::bytes` makes the bytes of a file,
@@ -172,7 +277,48 @@ fn pack(plan: &Plan) -> Value {
             entry
         })
         .collect();
-    json!({"strategy": "lexical", "items": items, "dropped": plan.dropped})
+    let Some(frozen) = &plan.evidence_pack else {
+        return json!({"strategy": "lexical", "items": items, "dropped": plan.dropped});
+    };
+    let evidence_items: Vec<Value> = frozen
+        .pack
+        .items
+        .iter()
+        .map(|item| {
+            json!({
+                "id": item.id,
+                "namespace": item.namespace.as_str(),
+                "kind": item.kind,
+                "mandatory": item.mandatory,
+                "selection_reason": item.selection_reason,
+                "source": {
+                    "id": item.source.id,
+                    "revision": item.source.revision,
+                    "span": item.source.span,
+                    "sha256": item.source.sha256,
+                },
+                "bytes": item.content.len(),
+            })
+        })
+        .collect();
+    json!({
+        "strategy": "three_graph",
+        "schema": frozen.pack.schema,
+        "canonical_pack_sha256": frozen.pack.pack_sha256,
+        "canonical_bytes_sha256": frozen.canonical_bytes_sha256,
+        "policy_sha256": frozen.policy_sha256,
+        "reused_from_freeze": frozen.reused_from_freeze,
+        "scope": frozen.pack.scope,
+        "sources": frozen.pack.sources,
+        "manifest_digests": frozen.manifest_digests,
+        "budget": frozen.pack.budget,
+        "per_source_stats": per_source_stats(&frozen.pack),
+        "items": items,
+        "evidence_items": evidence_items,
+        "omissions": frozen.pack.omissions,
+        "blockers": frozen.pack.blockers,
+        "dropped": plan.dropped,
+    })
 }
 
 /// Every verified diff with its verdict.

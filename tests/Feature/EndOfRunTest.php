@@ -23,6 +23,8 @@ use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 require_once __DIR__.'/../Support/OrbFixtures.php';
 
 /*
@@ -48,6 +50,7 @@ function taskToEnd(string $place): Task
         return orbTargetingTask(orbTargetingWorktree('ready'), 'ready');
     }
     $workspace = sys_get_temp_dir().'/molly-end-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($workspace);

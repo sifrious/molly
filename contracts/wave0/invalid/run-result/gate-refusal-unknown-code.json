@@ -1,0 +1,7 @@
+{
+  "schema_version": "run-result.v1",
+  "error": "gate_refused",
+  "code": "AGENT_SAID_OK",
+  "message": "x",
+  "command": "x"
+}

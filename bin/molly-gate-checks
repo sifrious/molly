@@ -5,6 +5,7 @@
     molly-gate-checks codename [--message-file FILE | --range A..B [--pushed]]
     molly-gate-checks tests    [--range A..B]
     molly-gate-checks ui       [--range A..B]
+    molly-gate-checks gate-tests [--range A..B]
     molly-gate-checks tested
 
 refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or Resolves
@@ -29,6 +30,12 @@ ui        Fails when resources/dist is not what npm run build makes from the pag
           when a page file changed in the range. It fails when node_modules is missing, when
           node_modules is not what package-lock.json of that commit asks for, and when the
           build fails.
+gate-tests Runs the gate check tests in tests/Gates, which take about 17 s, and only when the range
+          changes a file that they read or that decides a push check: bin/molly-gate-checks,
+          bin/molly_gate_reads.py, bin/molly-semgrep, .semgrep/, .githooks/, lefthook.yml or
+          tests/Gates/. Otherwise it prints one line and exits 0. When the range cannot be read,
+          as when origin/main is missing, it runs the tests, so a gate change never passes
+          unseen. Its exit code is the exit code of the suite.
 tested    Fails when the push brings a commit that the push jobs do not test, because they test the
           files in this folder. Standard input has the refs of the push, as Git gives them to
           the pre-push hook. Each one has to lead to the commit that is checked out, or to one
@@ -69,6 +76,9 @@ TEST_PATH = re.compile(r'^(tests/.+|crates/[^/]+/tests/.+)$')
 RUST_TEST_LINE = re.compile(r'#\[(?:cfg\(test\)|test\b|[a-z_:]+::test\b)')
 PAGE_FILE = re.compile(r'^(resources/(js|css|fonts|dist)/.+|vite\.config\.js|package(-lock)?\.json)$')
 BUILT = 'resources/dist'
+# MME-9721. The files that the gate check tests read, and the files that decide a push check.
+GATE_FILE = re.compile(r'^(bin/molly-gate-checks|bin/molly_gate_reads\.py|bin/molly-semgrep|lefthook\.yml|\.semgrep/.+|\.githooks/.+|tests/Gates/.+)$')
+GATE_ROOT = Path(__file__).resolve().parent.parent
 
 
 def check_refs_text(label, text, findings):
@@ -267,6 +277,26 @@ def command_ui(args):
     return 0
 
 
+def command_gate_tests(args):
+    value = args.range or 'origin/main..HEAD'
+    base, separator, head = value.partition('..')
+    names = None
+    if separator:
+        # A range that Git cannot read gives no names, and then the tests run. Skipping them there
+        # would let a gate change pass unseen, so this does not call split_range, which exits.
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        listed = subprocess.run(['git', 'diff', '--name-only', '-z', '--no-renames', f'{base}...{head or "HEAD"}'], capture_output=True, text=True, env=env)
+        if listed.returncode == 0:
+            names = listed.stdout.split('\0')
+    if names is not None and not any(GATE_FILE.match(name) for name in names):
+        print('molly-gate-checks gate-tests: no gate check file changed. Gate check tests skipped.')
+        return 0
+    if names is None:
+        print(f'molly-gate-checks gate-tests: {value} cannot be read, so the gate check tests run.', file=sys.stderr)
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    return subprocess.run(['python3', '-m', 'unittest', 'discover', '-s', 'tests/Gates', '-p', 'test_*.py'], cwd=GATE_ROOT, env=env).returncode
+
+
 def untested(commits, head, new):
     """The pushed refs, as (name, commit), whose commit is neither checked out nor in main."""
     return [(name, commit) for name, commit in commits.items() if commit != head and commit in new]
@@ -362,9 +392,11 @@ def main():
     tests.add_argument('--range')
     ui = sub.add_parser('ui')
     ui.add_argument('--range')
+    gate = sub.add_parser('gate-tests')
+    gate.add_argument('--range')
     sub.add_parser('tested')
     args = parser.parse_args()
-    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests, 'ui': command_ui, 'tested': command_tested}[args.command](args)
+    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests, 'ui': command_ui, 'gate-tests': command_gate_tests, 'tested': command_tested}[args.command](args)
 
 
 if __name__ == '__main__':

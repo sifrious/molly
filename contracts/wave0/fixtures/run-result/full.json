@@ -1,0 +1,58 @@
+{
+  "run_id": "mob-412-weight-log-z6a",
+  "verdict": "NOT_RUN",
+  "evidence": "/Users/mme/tools/merry/storage/app/merry/loop/track-412/v4-code/molly/evidence/mob-412-weight-log-z6a",
+  "attempts": 3,
+  "failed_attempts": 3,
+  "model_requests": 3,
+  "prompt_tokens": 18234,
+  "completion_tokens": 2210,
+  "wall_ms": 94120,
+  "epoch": 1,
+  "resumed": false,
+  "replayed": false,
+  "state": "/Users/mme/tools/merry/storage/app/merry/loop/molly-state/mob-412-weight-log-z6a",
+  "schema_version": "run-result.v1",
+  "handoff_id": "01KD3N0A1B2C3D4E5F6G7H8J9K",
+  "tiers": [
+    {
+      "attempt": 1,
+      "tier": "sonnet",
+      "provider": "claude-code",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "attempt": 2,
+      "tier": "sonnet",
+      "provider": "claude-code",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "attempt": 3,
+      "tier": "opus",
+      "provider": "claude-code",
+      "model": "claude-opus-5-5"
+    }
+  ],
+  "stop": {
+    "reason": "escalation_exhausted",
+    "detail": "Opus returned FAIL on attempt 3; a Needs-you ask is raised.",
+    "fingerprint": {
+      "digest": "376c22e663cca10376528c3a9903a003f29e7ca650b3977c2075c0f9caf2214a",
+      "inputs": {
+        "verifiers": [
+          "pest:FAIL"
+        ],
+        "error": null,
+        "pest": {
+          "reason": "tests_failed",
+          "tests": [
+            "CheckoutConsentTest.php::it asks for consent before charging::"
+          ]
+        },
+        "tarpit": [],
+        "false_green": null
+      }
+    }
+  }
+}

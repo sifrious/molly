@@ -15,6 +15,9 @@ fn program(end: &str) -> String {
 /// The list is there each time, and the answer about the classes is not. The candidate is right.
 #[test]
 fn a_right_candidate_needs_a_review_when_nobody_knows_the_test_classes() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-unknown", &[PEST]);
     repository.task.required_tests = Some(list(&["tests/**"]));
     for (end, says) in [
@@ -50,6 +53,9 @@ fn a_right_candidate_needs_a_review_when_nobody_knows_the_test_classes() {
 /// Each program answers for itself.
 #[test]
 fn every_program_that_leaves_a_class_out_is_named() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let commands = [PEST, "vendor/bin/phpunit tests"];
     let repository = repository("commands-left-out", &commands);
     let more = "$GLOBALS['loaded'] = json_decode(file_get_contents($answer), true);
@@ -77,6 +83,9 @@ fn every_program_that_leaves_a_class_out_is_named() {
 /// `FAIL`, so that one has no other reason in it.
 #[test]
 fn a_wrong_candidate_fails_whatever_the_programs_leave_out() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let mut repository = repository("commands-wrong", &[PEST]);
     repository.task.required_tests = Some(list(&["tests/**"]));
     for end in [
@@ -129,6 +138,7 @@ fn each_language_is_asked_about_its_own_files() {
         Ok(Found {
             files: list(files).into_iter().collect(),
             left_out: BTreeSet::new(),
+            classes: BTreeMap::new(),
         })
     };
     let unknown =

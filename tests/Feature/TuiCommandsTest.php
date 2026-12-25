@@ -13,6 +13,8 @@ use Sifrious\Molly\Console\Tui\Text;
 use Sifrious\Molly\Hardware\HardwareSnapshot;
 use Sifrious\Molly\Journal\JournalRenderer;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * Parity: the Molly terminal components only draw when stdout is a color terminal. Plain, piped,
  * --json, --no-ansi, NO_COLOR and non-TTY runs keep the output they had before the
@@ -104,6 +106,7 @@ it('keeps molly:demo plain output unchanged', function (): void {
     File::ensureDirectoryExists($this->tuiWorkspace.'/app');
     File::ensureDirectoryExists($this->tuiWorkspace.'/tests/Feature');
     File::put($this->tuiWorkspace.'/.gitignore', "/vendor/\n");
+    writeLaravelApplicationFiles($this->tuiWorkspace);
     commitGitWorkspace($this->tuiWorkspace);
 
     [$exit, $output] = tuiRun('molly:demo', ['--workspace' => $this->tuiWorkspace]);
@@ -270,6 +273,7 @@ it('draws molly:demo as a flow of steps', function (int $columns): void {
     File::ensureDirectoryExists($this->tuiWorkspace.'/app');
     File::ensureDirectoryExists($this->tuiWorkspace.'/tests/Feature');
     File::put($this->tuiWorkspace.'/.gitignore', "/vendor/\n");
+    writeLaravelApplicationFiles($this->tuiWorkspace);
     commitGitWorkspace($this->tuiWorkspace);
 
     [$exit, $output] = tuiRun('molly:demo', ['--workspace' => $this->tuiWorkspace]);

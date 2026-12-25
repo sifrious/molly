@@ -1,0 +1,22 @@
+{
+    "_readme": [
+        "Fixture excerpt of composer.lock for the Ask citation controls.",
+        "Only laravel/framework is listed. The references are placeholders, not upstream commits."
+    ],
+    "packages": [
+        {
+            "name": "laravel/framework",
+            "version": "v13.31.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/framework.git",
+                "reference": "fixture-source-laravel-framework-v13.31.0"
+            },
+            "dist": {
+                "type": "zip",
+                "reference": "fixture-dist-laravel-framework-v13.31.0"
+            }
+        }
+    ],
+    "packages-dev": []
+}

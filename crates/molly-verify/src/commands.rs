@@ -7,9 +7,11 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::cargo::{Roots, roots, run_cargo_test};
+use crate::cases::Case;
 use crate::command::{Output, Scrubber, run_command};
 use crate::contain::Containment;
 use crate::finding::{Expected, Finding, classify, decide};
+use crate::listing::Listing;
 use crate::php::{Listings, prepare, read_report};
 use crate::protected::{Sources, base_files, changed, digests, protected_files, rust_sources};
 use crate::ran::{Program, Ran, chosen, doubt, ran};
@@ -64,6 +66,12 @@ pub(crate) fn verify_commands(
         with_questions(decide(&findings), questions(request.task, &tests, &passed));
     if outcome == Outcome::Pass {
         run.pass("commands", confirmed(request.task, &tests, &passed));
+        // The candidate ran inside the test programs: a line of it that could print their
+        // pass, or end them early, goes to a person.
+        let suspects = crate::forgery::suspects(request.diff);
+        if !suspects.is_empty() {
+            return run.finish(Outcome::ReviewRequired, "output_forgery", suspects);
+        }
     }
     run.finish(outcome, "commands", blockers)
 }
@@ -106,6 +114,10 @@ fn run_commands(
         );
         if command.kind == Kind::Gate {
             output.record["kind"] = json!("gate");
+        }
+        if let Some((started, finished)) = output.times.as_ref().filter(|_| run.times) {
+            output.record["started_at"] = json!(started);
+            output.record["finished_at"] = json!(finished);
         }
         findings.push(classify(command, &output.record, &output.stdout, &expected));
         let after = digests(workspace, &tests.protected);
@@ -171,18 +183,36 @@ fn run_one<'a>(
         Some(TestRunner::Php(_)) => {
             let report = request.scratch.join(format!("report-{number}.xml"));
             let added = report_options(&report.to_string_lossy());
-            let output = run_command(workspace, request.scratch, command, &added, scrub, contain);
+            let mut output =
+                run_command(workspace, request.scratch, command, &added, scrub, contain);
             let listing = command
                 .cmd
                 .first()
                 .and_then(|word| tests.listings.get(word));
+            let cases = read_report(&report, scrub);
+            if let Ok(cases) = &cases {
+                output.record["cases"] = with_files(cases, listing);
+            }
             let expected = match listing {
-                Some(listing) => Expected::Cases(&listing.numbers, read_report(&report, scrub)),
+                Some(listing) => Expected::Cases(&listing.numbers, cases),
                 None => Expected::Files(Ok(BTreeMap::new())),
             };
             (output, expected)
         }
     }
+}
+
+/// The cases of a report, each with the file of its class when the listing knows it.
+fn with_files(cases: &[Case], listing: Option<&Listing>) -> Value {
+    let classes = listing.and_then(|listing| listing.found.as_ref().ok());
+    cases
+        .iter()
+        .map(|case| {
+            let mut value = case.to_json();
+            value["file"] = json!(classes.and_then(|found| found.classes.get(&case.class)));
+            value
+        })
+        .collect()
 }
 
 /// What became of the tests in each Rust file, in the programs of one command. A file without a

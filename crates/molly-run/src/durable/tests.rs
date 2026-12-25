@@ -54,6 +54,55 @@ fn the_heartbeat_keeps_a_lease_past_its_ttl_and_release_frees_it() {
 }
 
 #[test]
+fn stopping_a_lease_with_a_long_ttl_does_not_wait_out_the_heartbeat_interval() {
+    // A 60 s TTL gives a 20 s heartbeat interval. Stopping the heartbeat must wake it
+    // at once, not after the interval, so release and drop return in well under a second.
+    let dir = dir("lease-stop-fast");
+    let (lease, _) = Lease::acquire(&dir, "r", 60_000).expect("lease");
+    let started = Instant::now();
+    lease.release().expect("release");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "release took {:?}",
+        started.elapsed()
+    );
+
+    let (lease, _) = Lease::acquire(&dir, "r", 60_000).expect("lease again");
+    let started = Instant::now();
+    drop(lease);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "drop took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn the_heartbeat_renews_on_wall_clock_time_before_the_ttl_runs_out() {
+    // With a 1500 ms TTL the heartbeat renews every 500 ms. At 1200 ms it must have
+    // renewed at least once, and the lease must still be live. Each renewal leaves
+    // about 1000 ms of slack, so a late heartbeat on a busy machine still passes.
+    let ttl = 1500;
+    let dir = dir("lease-wall-clock");
+    let (lease, _) = Lease::acquire(&dir, "r", ttl).expect("lease");
+    let first = read_lease(&dir.join("lease.json"))
+        .expect("readable")
+        .expect("there")["renewed_at_ms"]
+        .as_u64()
+        .expect("renewed_at_ms");
+
+    std::thread::sleep(Duration::from_millis(ttl * 4 / 5));
+
+    let renewed = read_lease(&dir.join("lease.json"))
+        .expect("readable")
+        .expect("there")["renewed_at_ms"]
+        .as_u64()
+        .expect("renewed_at_ms");
+    assert!(renewed > first, "renewed_at_ms did not advance");
+    lease.check().expect("still live");
+}
+
+#[test]
 fn a_corrupt_lease_file_is_an_error_not_no_lease() {
     for (label, bytes) in [
         ("garbage", b"{ not json".as_slice()),

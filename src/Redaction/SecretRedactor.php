@@ -270,7 +270,8 @@ final class SecretRedactor
             return false;
         }
         $multiline = false;
-        foreach (preg_split('/\r\n|\r|\n/', $contents) ?: [] as $line) {
+        foreach ($this->lineStarts($contents) as $start) {
+            $line = $this->lineAt($contents, $start);
             if ($multiline) {
                 $name = $this->dotenvLineName($line);
                 if ($name !== null && self::isSecretName($name)) {
@@ -332,18 +333,15 @@ final class SecretRedactor
         if (str_starts_with($contents, "\xEF\xBB\xBF")) {
             $contents = substr($contents, 3);
         }
-        $lines = preg_split("/(\r\n|\n|\r)/", $contents);
-        if ($lines === false) {
-            throw new InvalidFileException('Failed to parse dotenv file. Could not split into separate lines.');
-        }
+        $starts = $this->lineStarts($contents);
 
         // Without "${" in the file no value refers to another, and the loader would set
         // each name to its characters in order (or clear it, for a name with no `=`).
         $interpolates = str_contains($contents, '${');
-        $referenced = $interpolates ? $this->referencedDotenvNames($lines) : [];
+        $referenced = $interpolates ? $this->referencedDotenvNames($contents, $starts) : [];
         $entries = [];
         $variables = [];
-        foreach ($this->dotenvEntryLines($lines) as $raw) {
+        foreach ($this->dotenvEntryLines($contents, $starts) as $raw) {
             $entry = $this->parseDotenvEntry($raw);
             if ($entry === null) {
                 throw new InvalidFileException('Failed to parse dotenv file.');
@@ -364,18 +362,17 @@ final class SecretRedactor
     /**
      * Lines::process() from phpdotenv 5.8.1: comments and blank lines dropped, and a
      * double-quoted value that runs across lines joined into one entry. Each line is
-     * released from $lines once read, so a large file is not held twice.
+     * read from $contents when it is reached, so a large file is not held line by line.
      *
-     * @param  list<string>  $lines
+     * @param  list<int>  $lineStarts  the offset each line starts at, from lineStarts()
      * @return Generator<int, string>
      */
-    private function dotenvEntryLines(array &$lines): Generator
+    private function dotenvEntryLines(string $contents, array $lineStarts): Generator
     {
         $multiline = false;
         $buffer = [];
-        for ($i = 0, $count = count($lines); $i < $count; $i++) {
-            $line = $lines[$i];
-            unset($lines[$i]);
+        foreach ($lineStarts as $start) {
+            $line = $this->lineAt($contents, $start);
             $starts = ! $multiline && $this->looksLikeDotenvMultilineStart($line);
             if ($starts) {
                 $multiline = true;
@@ -402,13 +399,14 @@ final class SecretRedactor
      * unless a variable can run on into the text after it (DOTENV_RUN_ON): then any
      * name may be read, and null says so.
      *
-     * @param  array<int, string>  $lines
+     * @param  list<int>  $lineStarts  the offset each line starts at, from lineStarts()
      * @return array<string, true>|null
      */
-    private function referencedDotenvNames(array $lines): ?array
+    private function referencedDotenvNames(string $contents, array $lineStarts): ?array
     {
         $referenced = [];
-        foreach ($lines as $line) {
+        foreach ($lineStarts as $start) {
+            $line = $this->lineAt($contents, $start);
             if (! str_contains($line, '$')) {
                 continue;
             }
@@ -665,24 +663,60 @@ final class SecretRedactor
      */
     private function parseEnvironmentTolerantly(string $contents): Generator
     {
-        // Split on CRLF, CR or LF in one pass and drop a leading byte order mark from the first
-        // line, rather than copying the whole file twice.
-        $lines = preg_split('/\r\n|\r|\n/', $contents) ?: [''];
-        if (str_starts_with($lines[0], "\u{FEFF}")) {
-            $lines[0] = substr($lines[0], 3);
-        }
+        // Lines are held as their offsets in $contents, not as strings, so a file of many
+        // lines costs a few bytes per line rather than a copy of each one.
+        $starts = $this->lineStarts($contents);
 
         // A secret name is part of its line, so only lines holding one of the words in
         // SECRET_NAME can assign one. Without "${" no value refers to another name, and
-        // only those lines need to be read.
-        $candidates = preg_grep(self::SECRET_NAME_WORDS, $lines);
-        if ($candidates === false) {
-            $candidates = $lines;
+        // only those lines need to be read. A line the match cannot judge stays a candidate.
+        $candidates = [];
+        foreach ($starts as $i => $start) {
+            if (preg_match(self::SECRET_NAME_WORDS, $this->lineAt($contents, $start)) !== 0) {
+                $candidates[] = $i;
+            }
         }
         $interpolates = str_contains($contents, '${');
 
-        yield from $this->lenientEnvironmentPairs($candidates, $lines);
-        yield from $this->exactEnvironmentPairs($interpolates ? $lines : $candidates, $lines, $interpolates);
+        yield from $this->lenientEnvironmentPairs($candidates, $contents, $starts);
+        yield from $this->exactEnvironmentPairs($interpolates ? array_keys($starts) : $candidates, $contents, $starts, $interpolates);
+    }
+
+    /**
+     * The offset each line of $contents starts at. Lines split on CRLF, CR or LF as
+     * preg_split() splits them, so a trailing line break leaves an empty last line. A
+     * leading byte order mark is not part of the first line.
+     *
+     * @return list<int>
+     */
+    private function lineStarts(string $contents): array
+    {
+        $start = str_starts_with($contents, "\u{FEFF}") ? 3 : 0;
+        $starts = [$start];
+        $length = strlen($contents);
+        while (($end = $start + strcspn($contents, "\r\n", $start)) < $length) {
+            $start = $end + ($contents[$end] === "\r" && ($contents[$end + 1] ?? '') === "\n" ? 2 : 1);
+            $starts[] = $start;
+        }
+
+        return $starts;
+    }
+
+    /** The line that starts at $start in $contents, without its line break. */
+    private function lineAt(string $contents, int $start): string
+    {
+        return substr($contents, $start, strcspn($contents, "\r\n", $start));
+    }
+
+    /** Lines $first to $last, by index into $lineStarts, joined with "\n" as Lines::process() joins them. */
+    private function joinedLines(string $contents, array $lineStarts, int $first, int $last): string
+    {
+        $lines = [];
+        for ($i = $first; $i <= $last; $i++) {
+            $lines[] = $this->lineAt($contents, $lineStarts[$i]);
+        }
+
+        return implode("\n", $lines);
     }
 
     /**
@@ -690,14 +724,15 @@ final class SecretRedactor
      * without reading its value, and never consumes the lines after it. Only a
      * quote that does not close on its own line is looked for on later lines.
      *
-     * @param  array<int, string>  $candidates  the lines that may assign a secret name, by index
-     * @param  list<string>  $lines
+     * @param  list<int>  $candidates  the indices of the lines that may assign a secret name
+     * @param  list<int>  $lineStarts  the offset each line starts at, from lineStarts()
      * @return Generator<int, array{0: string, 1: string}>
      */
-    private function lenientEnvironmentPairs(array $candidates, array $lines): Generator
+    private function lenientEnvironmentPairs(array $candidates, string $contents, array $lineStarts): Generator
     {
         $open = [];
-        foreach ($candidates as $i => $line) {
+        foreach ($candidates as $i) {
+            $line = $this->lineAt($contents, $lineStarts[$i]);
             $assignment = $this->splitEnvironmentAssignment($line);
             if ($assignment === null || ! self::isSecretName($assignment[0])) {
                 continue;
@@ -716,7 +751,7 @@ final class SecretRedactor
             if ($i < $next) {
                 continue;
             }
-            $parsed = $this->parseMultilineQuotedAssignment($assignment, $lines, $i);
+            $parsed = $this->parseMultilineQuotedAssignment($assignment, $contents, $lineStarts, $i);
             if ($parsed === null) {
                 continue;
             }
@@ -733,24 +768,25 @@ final class SecretRedactor
      * closing line stops at the first line holding a double quote, and every start
      * line holds one, so each line is searched at most once and the pass is linear.
      *
-     * @param  array<int, string>  $starts  the lines to read, by index: every line when a
-     *                                      value may refer to another, else the candidates
-     * @param  list<string>  $lines
+     * @param  list<int>  $indices  the indices of the lines to read: every line when a
+     *                              value may refer to another, else the candidates
+     * @param  list<int>  $lineStarts  the offset each line starts at, from lineStarts()
      * @return Generator<int, array{0: string, 1: string}>
      */
-    private function exactEnvironmentPairs(array $starts, array $lines, bool $interpolates): Generator
+    private function exactEnvironmentPairs(array $indices, string $contents, array $lineStarts, bool $interpolates): Generator
     {
-        $count = count($lines);
+        $count = count($lineStarts);
         // Without "${" no value refers to another, so nothing needs to be remembered.
         // With it, only the names some ${NAME} refers to are, since resolving a value
         // reads no others, and a value under any other name that is not secret is
         // never read.
         $repository = $interpolates ? $this->dotenvRepository() : null;
-        $referenced = $interpolates ? $this->referencedDotenvNames($lines) : [];
+        $referenced = $interpolates ? $this->referencedDotenvNames($contents, $lineStarts) : [];
         $history = [];
         $budget = ['resolves' => self::TOLERANT_RESOLVES_MAX, 'bytes' => self::TOLERANT_HISTORY_MAX_BYTES];
 
-        foreach ($starts as $i => $line) {
+        foreach ($indices as $i) {
+            $line = $this->lineAt($contents, $lineStarts[$i]);
             if (! $this->dotenvCommentOrWhitespace($line)) {
                 $entry = $this->parseDotenvEntry($line, $referenced);
                 if ($entry !== null && $entry[1] !== null) {
@@ -763,8 +799,8 @@ final class SecretRedactor
                 continue;
             }
             for ($j = $i + 1; $j < $count; $j++) {
-                if ($this->looksLikeDotenvMultilineStop($lines[$j], false)) {
-                    $joined = implode("\n", array_slice($lines, $i, $j - $i + 1));
+                if ($this->looksLikeDotenvMultilineStop($this->lineAt($contents, $lineStarts[$j]), false)) {
+                    $joined = $this->joinedLines($contents, $lineStarts, $i, $j);
                     $entry = $this->dotenvCommentOrWhitespace($joined) ? null : $this->parseDotenvEntry($joined, $referenced);
                     if ($entry !== null && $entry[1] !== null) {
                         foreach ($this->dotenvValueForms($entry[0], $entry[1], $repository, $history, $referenced, $budget) as $form) {
@@ -996,17 +1032,17 @@ final class SecretRedactor
      * A quoted value that closes on a later line: its forms and the lines it took.
      *
      * @param  array{0: string, 1: string}  $assignment
-     * @param  list<string>  $lines
+     * @param  list<int>  $lineStarts  the offset each line starts at, from lineStarts()
      * @return array{0: list<string>, 1: int}|null
      */
-    private function parseMultilineQuotedAssignment(array $assignment, array $lines, int $index): ?array
+    private function parseMultilineQuotedAssignment(array $assignment, string $contents, array $lineStarts, int $index): ?array
     {
         $raw = $assignment[1];
         if ($raw === '' || ($raw[0] !== '"' && $raw[0] !== "'")) {
             return null;
         }
 
-        return $this->parseQuotedEnvironmentValue($raw[0], substr($raw, 1), $lines, $index);
+        return $this->parseQuotedEnvironmentValue($raw[0], substr($raw, 1), $contents, $lineStarts, $index);
     }
 
     /**
@@ -1033,17 +1069,17 @@ final class SecretRedactor
      * quote stays linear. Stop after FALLBACK_QUOTE_MAX_LINES or
      * FALLBACK_QUOTE_MAX_BYTES and treat the assignment as unterminated.
      *
-     * @param  list<string>  $lines
+     * @param  list<int>  $lineStarts  the offset each line starts at, from lineStarts()
      * @return array{0: list<string>, 1: int}|null
      */
-    private function parseQuotedEnvironmentValue(string $quote, string $body, array $lines, int $index): ?array
+    private function parseQuotedEnvironmentValue(string $quote, string $body, string $contents, array $lineStarts, int $index): ?array
     {
         // A quote that closes on its own line is the single-line pass's to read.
         if ($this->closingQuoteOffset($body, $quote) !== null) {
             return null;
         }
 
-        $count = count($lines);
+        $count = count($lineStarts);
         $value = $body;
         $bytes = strlen($body);
         $escapePending = $this->endsWithUnescapedBackslash($body);
@@ -1054,7 +1090,7 @@ final class SecretRedactor
                 return null;
             }
 
-            $line = $lines[$next];
+            $line = $this->lineAt($contents, $lineStarts[$next]);
             $bytes += 1 + strlen($line);
             if ($bytes > self::FALLBACK_QUOTE_MAX_BYTES) {
                 return null;

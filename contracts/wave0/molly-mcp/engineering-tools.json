@@ -1,0 +1,445 @@
+{
+  "schema_version": "molly-mcp-tools.v1",
+  "source": "crates/molly-mcp/src/engineering.rs tool_list() and compile_schema() at Molly 703ad8e0, copied value for value. Served by the molly-mcp binary (server name molly-engineering-readonly, stdio.rs SERVER_NAME).",
+  "status": "ported",
+  "server": "molly-engineering-readonly",
+  "skill_version": "molly-laravel-engineering/1",
+  "result_schemas": {
+    "molly_engineering_retrieve": "molly.engineering_retrieve.v1",
+    "molly_engineering_check": "molly.engineering_check.v1",
+    "molly_engineering_read_source": "molly.engineering_read_source.v1",
+    "error": "molly.engineering_error.v1"
+  },
+  "error_codes": [
+    "INVALID_ARGUMENTS",
+    "STORE_UNAVAILABLE",
+    "TOOL_NOT_ALLOWED",
+    "CHECK_FAILED",
+    "SCOPE_UNAUTHORIZED"
+  ],
+  "tools": [
+    {
+      "name": "molly_engineering_retrieve",
+      "description": "Read-only: compile Molly's three-graph evidence pack (framework docs, application index, work graph) for one explicit workspace. Returns item ids, citation pointers, blockers and the pack digest. Source text is included only when source disclosure is opted in. Never writes, starts, approves, or calls a model.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compile": {
+            "type": "object",
+            "description": "Three-graph compile request, the same document molly-core knowledge pack and ask read. mode defaults to ask.",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "ask",
+                  "plan",
+                  "execute"
+                ]
+              },
+              "workspace_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "account_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "base_revision": {
+                "type": "string"
+              },
+              "grant": {
+                "type": "object",
+                "description": "Scope grant for this workspace and account. A grant that does not authorize the workspace is refused with SCOPE_UNAUTHORIZED before ranking."
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "composer_lock": {
+                "type": "object",
+                "description": "Detailed composer.lock summary pinning the framework version."
+              },
+              "framework_packages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "concept": {
+                "type": "string"
+              },
+              "explicit_targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "explicit_references": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "required_tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "workspace_id",
+              "account_id",
+              "base_revision",
+              "grant"
+            ],
+            "additionalProperties": false
+          },
+          "policy": {
+            "type": "object",
+            "description": "Optional compiler policy overrides."
+          },
+          "disclose_source": {
+            "type": "boolean",
+            "description": "Ask for source text. Honored only when the server was started with source disclosure opted in; otherwise content stays withheld. Pass false to keep content withheld."
+          },
+          "seams": {
+            "type": "object",
+            "description": "Optional seam question. Adds draft-only seam_guidance: applicable packs with digest, precedence, compatibility and executable status, the native Laravel idiom with framework citations, advisory Tarpit A-G and Clever C2 evidence from cited spans, and an optional draft handoff. The project directory is fixed by the server (--project).",
+            "properties": {
+              "seam_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "source_guide_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "subjects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64
+              },
+              "handoff": {
+                "type": "object",
+                "properties": {
+                  "seam_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "change"
+                    ]
+                  },
+                  "contract": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "seam_id",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "compile"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "molly_engineering_check",
+      "description": "Read-only: compile the Ask pack and run Molly's citation checker (molly.citation_check.v1, strict content digests) on a structured candidate answer. Without a candidate it reports whether grounded answering is allowed or no_answer_found. Reports unsupported, uncited, fabricated and unresolved citations; never upgrades an unsupported claim.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compile": {
+            "type": "object",
+            "description": "Three-graph compile request, the same document molly-core knowledge pack and ask read. mode defaults to ask.",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "ask",
+                  "plan",
+                  "execute"
+                ]
+              },
+              "workspace_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "account_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "base_revision": {
+                "type": "string"
+              },
+              "grant": {
+                "type": "object",
+                "description": "Scope grant for this workspace and account. A grant that does not authorize the workspace is refused with SCOPE_UNAUTHORIZED before ranking."
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "composer_lock": {
+                "type": "object",
+                "description": "Detailed composer.lock summary pinning the framework version."
+              },
+              "framework_packages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "concept": {
+                "type": "string"
+              },
+              "explicit_targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "explicit_references": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "required_tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "workspace_id",
+              "account_id",
+              "base_revision",
+              "grant"
+            ],
+            "additionalProperties": false
+          },
+          "policy": {
+            "type": "object",
+            "description": "Optional compiler policy overrides."
+          },
+          "candidate": {
+            "type": "object",
+            "description": "Structured candidate answer: {kind: \"answer\"|\"no_answer_found\", claims: [{id, text, citations: [{item_id, span?, source_id?, revision?, content_sha256?}]}], gaps?, abstention_reason?}.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "answer",
+                  "no_answer_found"
+                ]
+              },
+              "claims": {
+                "type": "array"
+              },
+              "gaps": {
+                "type": "array"
+              },
+              "abstention_reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "disclose_source": {
+            "type": "boolean",
+            "description": "Ask for source text. Honored only when the server was started with source disclosure opted in; otherwise content stays withheld. Pass false to keep content withheld."
+          },
+          "seams": {
+            "type": "object",
+            "description": "Optional seam question. Adds draft-only seam_guidance: applicable packs with digest, precedence, compatibility and executable status, the native Laravel idiom with framework citations, advisory Tarpit A-G and Clever C2 evidence from cited spans, and an optional draft handoff. The project directory is fixed by the server (--project).",
+            "properties": {
+              "seam_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "source_guide_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16
+              },
+              "subjects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64
+              },
+              "handoff": {
+                "type": "object",
+                "properties": {
+                  "seam_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "change"
+                    ]
+                  },
+                  "contract": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "seam_id",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "compile"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "molly_engineering_read_source",
+      "description": "Read-only: resolve one evidence item id inside the pack compiled for this request and return its citation pointer. The span text is returned only when source disclosure is opted in and secret redaction leaves it unchanged. An id outside the authorized pack is unresolved.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compile": {
+            "type": "object",
+            "description": "Three-graph compile request, the same document molly-core knowledge pack and ask read. mode defaults to ask.",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "ask",
+                  "plan",
+                  "execute"
+                ]
+              },
+              "workspace_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "account_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "base_revision": {
+                "type": "string"
+              },
+              "grant": {
+                "type": "object",
+                "description": "Scope grant for this workspace and account. A grant that does not authorize the workspace is refused with SCOPE_UNAUTHORIZED before ranking."
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "composer_lock": {
+                "type": "object",
+                "description": "Detailed composer.lock summary pinning the framework version."
+              },
+              "framework_packages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "concept": {
+                "type": "string"
+              },
+              "explicit_targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "explicit_references": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "required_tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "workspace_id",
+              "account_id",
+              "base_revision",
+              "grant"
+            ],
+            "additionalProperties": false
+          },
+          "policy": {
+            "type": "object",
+            "description": "Optional compiler policy overrides."
+          },
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "disclose_source": {
+            "type": "boolean",
+            "description": "Ask for source text. Honored only when the server was started with source disclosure opted in; otherwise content stays withheld. Pass false to keep content withheld."
+          }
+        },
+        "required": [
+          "compile",
+          "item_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

@@ -329,6 +329,7 @@ fn started(written: &Written, state_root: &Path) -> Result<Summary, RunError> {
         run_id: None,
         lease_ttl_ms: 60_000,
         tracker: None,
+        consent: None,
     })
 }
 

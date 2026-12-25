@@ -55,6 +55,7 @@ fn a_run_directory_holds_the_inputs_the_journal_and_the_lease() {
         [
             "journal.jsonl",
             "lease.json",
+            "prompts.jsonl",
             "task.json",
             "work",
             "workflow.yaml"
@@ -88,7 +89,13 @@ fn a_finished_run_replays_from_the_journal_alone() {
     assert_eq!(code, 0, "{first}");
     let view = run.view();
 
-    let kept = ["journal.jsonl", "lease.json", "task.json", "workflow.yaml"];
+    let kept = [
+        "journal.jsonl",
+        "lease.json",
+        "prompts.jsonl",
+        "task.json",
+        "workflow.yaml",
+    ];
     for name in names(&run.state()) {
         if !kept.contains(&name.as_str()) {
             std::fs::remove_dir_all(run.state().join(name)).expect("remove");
@@ -236,7 +243,18 @@ fn assert_same_bundle(evidence: &Path, fixture: &str) {
             assert_eq!(shapes(new), shapes(bytes), "{name}");
         } else if name.ends_with(".json") {
             let parsed = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).expect("json");
-            assert_eq!(shape(&parsed(new)), shape(&parsed(bytes)), "{name}");
+            let mut now = parsed(new);
+            // A verdict names its run since the old layout was recorded (decision 53): the one
+            // key it adds, with the run's id.
+            if name == "verdict.json" {
+                let object = now.as_object_mut().expect("an object");
+                assert!(
+                    object
+                        .shift_remove("run_id")
+                        .is_some_and(|id| id.is_string())
+                );
+            }
+            assert_eq!(shape(&now), shape(&parsed(bytes)), "{name}");
         } else if name == "bundle.sha256" {
             let mut manifest = String::new();
             for (file, content) in written.iter().filter(|(file, _)| *file != name) {

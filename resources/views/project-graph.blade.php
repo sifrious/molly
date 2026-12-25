@@ -18,6 +18,25 @@
         'blocker' => ['Blocked by '.($item['node']['metadata']['verifier'] ?? 'a check'), $item['node']['label']],
         default => [$types[$item['node']['type']] ?? $item['node']['type'], $item['node']['label']],
     };
+    $typeCounts = [];
+    foreach ($nodes as $n) {
+        $t = (string) ($n['type'] ?? 'other');
+        $typeCounts[$t] = ($typeCounts[$t] ?? 0) + 1;
+    }
+    arsort($typeCounts);
+    $maxTypeCount = $typeCounts === [] ? 1 : max($typeCounts);
+    $typeRows = [];
+    $rowIdx = 0;
+    foreach ($typeCounts as $typeKey => $cnt) {
+        $bw = max(8, (int) round(($cnt / $maxTypeCount) * 320));
+        $typeRows[] = [
+            'label' => $types[$typeKey] ?? $typeKey,
+            'count' => $cnt,
+            'bw' => $bw,
+            'y' => 8 + $rowIdx * 26,
+        ];
+        $rowIdx++;
+    }
 @endphp
 <div class="head">
     <p class="kicker">{{ count($board['lanes']) }} {{ count($board['lanes']) === 1 ? 'task' : 'tasks' }} · {{ count($nodes) }} records · {{ count($blockers) }} {{ count($blockers) === 1 ? 'blocker' : 'blockers' }}</p>
@@ -98,7 +117,129 @@
     </table></div>
     @endif
 </section>
-<details>
+<section class="plate" aria-label="Graph retrieval and code search">
+    <div class="plate-head"><h2 class="label">Graph retrieval &amp; code representation explorer</h2><a href="{{ route('molly.loop.index') }}">Customize agentic loop &rarr;</a></div>
+    <div class="plate-body">
+        <form method="get" action="{{ route('molly.graph') }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
+            <input type="hidden" name="workspace" value="{{ $workspace }}">
+            <label>Search nodes / code files / symbols<br><input type="text" name="q" value="{{ $query ?? '' }}" placeholder="e.g. RunController, file, blocker" style="min-width:240px"></label>
+            <label>Node type<br>
+                <select name="type">
+                    <option value="">All types</option>
+                    @foreach(array_keys($typeCounts) as $tk)
+                        <option value="{{ $tk }}" {{ ($typeFilter ?? '') === $tk ? 'selected' : '' }}>{{ $types[$tk] ?? $tk }} ({{ $typeCounts[$tk] }})</option>
+                    @endforeach
+                </select>
+            </label>
+            <button type="submit">Filter graph</button>
+            @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
+                <a href="{{ route('molly.graph', ['workspace' => $workspace]) }}">Clear</a>
+            @endif
+        </form>
+        @php($shownNodes = $matchedNodes ?? $nodes)
+        @if(session('index_result'))
+            @php($indexResult = session('index_result'))
+            <p class="notice graph-index-result" role="status" style="border-left:4px solid {{ !empty($indexResult['ok']) ? '#2da44e' : '#cf222e' }};padding-left:10px">
+                <strong>{{ !empty($indexResult['ok']) ? 'Indexed' : 'Not indexed' }}:</strong> {{ $indexResult['message'] ?? '' }}
+            </p>
+        @endif
+        <details class="graph-index-controls" open style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:10px;margin-bottom:12px">
+            <summary style="cursor:pointer;font-weight:600">Populate Three-Graph Knowledge Store</summary>
+            <form method="post" action="{{ route('molly.graph.index') }}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;align-items:end;margin-top:8px">
+                @csrf
+                <label>Workspace directory<br><input class="field" type="text" name="workspace" value="{{ $workspace }}" required maxlength="4096" style="width:100%"></label>
+                <label>Workspace ID<br><input class="field" type="text" name="workspace_id" value="molly" maxlength="200" style="width:100%"></label>
+                <label>Composer package (optional, auto from composer.lock)<br><input class="field" type="text" name="package_name" placeholder="e.g. laravel/framework" maxlength="200" style="width:100%"></label>
+                <label>Framework docs directory (optional, defaults to workspace docs/)<br><input class="field" type="text" name="docs_dir" placeholder="{{ rtrim($workspace, '/') }}/docs" maxlength="4096" style="width:100%"></label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1">
+                    <button class="button" type="submit" name="kind" value="application">Index Application Code</button>
+                    <button class="button" type="submit" name="kind" value="framework-docs">Index Framework Docs</button>
+                    <button class="button" type="submit" name="kind" value="work">Index Work / Runs Graph</button>
+                </div>
+            </form>
+            <p class="muted" style="font-size:12px;margin-top:6px">Each button writes that graph into the shared SQLite knowledge store shown in the coverage cards below, using the same indexing as the Rust dashboard.</p>
+        </details>
+        @if(!empty($threeGraphCoverage ?? []))
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
+                @foreach(['framework' => 'Framework Docs Graph', 'application' => 'Application Code Graph', 'work' => 'Work / Project Graph'] as $k => $title)
+                    <div style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:10px">
+                        <div style="font-size:11px;text-transform:uppercase;opacity:0.75">{{ $title }}</div>
+                        <div style="font-size:20px;font-weight:700">{{ $threeGraphCoverage[$k]['nodes'] ?? 0 }} nodes</div>
+                        <div class="muted" style="font-size:12px">{{ $threeGraphCoverage[$k]['edges'] ?? 0 }} edges</div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+        <p class="muted">Showing {{ count($shownNodes) }} of {{ count($nodes) }} indexed nodes · {{ count($edges) }} relationships. Click any node below to inspect its source code and relationships.</p>
+        @if(!empty($selectedNode))
+            <div style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:12px;margin:12px 0;background:#f6f8fa">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <div>
+                        <span class="chip">{{ strtoupper((string) ($selectedNode['type'] ?? 'node')) }}</span>
+                        <strong style="margin-left:6px">{{ $selectedNode['label'] ?? $selectedNode['id'] }}</strong>
+                    </div>
+                    <small class="muted">ID: <code>{{ $selectedNode['id'] ?? '' }}</code></small>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px;font-size:12px">
+                    <div>
+                        <strong>Outgoing ({{ count($selectedOutgoing ?? []) }})</strong>
+                        @forelse($selectedOutgoing ?? [] as $oe)
+                            <div>&rarr; <code>{{ $oe['relation'] }}</code> <a href="{{ route('molly.graph', ['workspace' => $workspace, 'node' => $oe['to'], 'q' => $query ?? '', 'type' => $typeFilter ?? '']) }}">{{ $labels[$oe['to']] ?? $oe['to'] }}</a></div>
+                        @empty
+                            <div class="muted">None</div>
+                        @endforelse
+                    </div>
+                    <div>
+                        <strong>Incoming ({{ count($selectedIncoming ?? []) }})</strong>
+                        @forelse($selectedIncoming ?? [] as $ie)
+                            <div>&larr; <a href="{{ route('molly.graph', ['workspace' => $workspace, 'node' => $ie['from'], 'q' => $query ?? '', 'type' => $typeFilter ?? '']) }}">{{ $labels[$ie['from']] ?? $ie['from'] }}</a> <code>{{ $ie['relation'] }}</code></div>
+                        @empty
+                            <div class="muted">None</div>
+                        @endforelse
+                    </div>
+                </div>
+                @if(!empty($selectedSource))
+                    <div style="margin-top:10px">
+                        <strong style="font-size:12px">Source Code (<code>{{ $selectedSource['path'] }}</code>)</strong>
+                        <span class="chip" style="margin-left:6px;font-size:11px">{{ ($selectedSource['source_kind'] ?? 'live_preview') === 'frozen_indexed_node' ? 'Frozen indexed source' : 'Live workspace preview (not citation evidence)' }}</span>
+                        <pre style="white-space:pre;overflow:auto;max-height:260px;margin:6px 0 0;padding:10px;background:#fff;border:1px solid #d0d7de;border-radius:6px;font-size:12px">{{ $selectedSource['lines'] }}</pre>
+                    </div>
+                @endif
+            </div>
+        @endif
+        @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
+            <div class="table-wrap" style="margin-bottom:12px"><table class="ledger">
+                <thead><tr><th>Type</th><th>Label / Path</th><th>ID</th></tr></thead>
+                <tbody>
+                @forelse($shownNodes as $mn)
+                    <tr><td>{{ $types[$mn['type'] ?? ''] ?? ($mn['type'] ?? 'other') }}</td><td><code>{{ $mn['label'] ?? '' }}</code></td><td><small>{{ $mn['id'] ?? '' }}</small></td></tr>
+                @empty
+                    <tr><td colspan="3" class="muted">No nodes match that filter.</td></tr>
+                @endforelse
+                </tbody>
+            </table></div>
+        @endif
+    </div>
+</section>
+
+<section class="plate" aria-label="Graph and code representation summary">
+    <div class="plate-head"><h2 class="label">Graph &amp; code representation breakdown</h2><a href="{{ route('molly.loop.index') }}">Customize agentic loop &rarr;</a></div>
+    <div class="plate-body">
+        @if($typeRows === [])
+            <p class="muted">No indexed nodes yet. Run a task or index a workspace to populate code, verification, and task nodes.</p>
+        @else
+            <svg viewBox="0 0 560 {{ count($typeRows) * 26 + 12 }}" width="100%" style="max-width:560px;height:auto" role="img" aria-label="Node counts by type">
+                @foreach($typeRows as $row)
+                    <text x="0" y="{{ $row['y'] + 13 }}" font-size="12" fill="currentColor">{{ $row['label'] }}</text>
+                    <rect x="160" y="{{ $row['y'] + 2 }}" width="{{ $row['bw'] }}" height="14" rx="4" fill="#0969da" opacity="0.85"></rect>
+                    <text x="{{ 168 + $row['bw'] }}" y="{{ $row['y'] + 13 }}" font-size="12" fill="currentColor">{{ $row['count'] }}</text>
+                @endforeach
+            </svg>
+        @endif
+    </div>
+</section>
+
+<details {{ $edges === [] ? 'open' : '' }}>
     <summary>Every record and relationship</summary>
     <div class="columns">
         <div class="table-wrap"><table class="ledger">
@@ -117,7 +258,7 @@
             <thead><tr><th scope="col">Type</th><th scope="col">Name</th></tr></thead>
             <tbody>
             @foreach($nodes as $node)
-                <tr><th scope="row">{{ $node['type'] }}</th><td>{{ $node['label'] }}</td></tr>
+                <tr><th scope="row">{{ $node['type'] }}</th><td><a href="{{ route('molly.graph', ['workspace' => $workspace, 'node' => $node['id'], 'q' => $query ?? '', 'type' => $typeFilter ?? '']) }}">{{ $node['label'] }}</a></td></tr>
             @endforeach
             </tbody>
         </table></div>

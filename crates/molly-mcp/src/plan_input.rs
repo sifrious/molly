@@ -2,10 +2,73 @@
 
 use serde_json::Value;
 
-/// Validates the request the way Laravel's `$request->validate` does for the rules in the PHP
-/// method cited above. `Ok(())` when every rule passes. Otherwise `Err` lists the failures as
-/// `"field:Rule"` strings (Laravel's `failed()` names), ordered by the rule list (field first,
-/// then rule order within the field). A rule that fails is listed once.
-pub fn validate_plan(_input: &Value) -> Result<(), Vec<String>> {
-    todo!("MME-9516: port MollyPlan validation")
+use crate::validation::{Field, Rule, validate};
+
+const FIELDS: &[Field] = &[
+    Field {
+        name: "operation",
+        rules: &[
+            Rule::Required,
+            Rule::In(&["create", "show", "answer", "suggest"]),
+        ],
+        each: &[],
+    },
+    Field {
+        name: "description",
+        rules: &[
+            Rule::RequiredIf("operation", &["create"]),
+            Rule::String,
+            Rule::Max(1500),
+        ],
+        each: &[],
+    },
+    Field {
+        name: "guided",
+        rules: &[Rule::Sometimes, Rule::Boolean],
+        each: &[],
+    },
+    Field {
+        name: "id",
+        rules: &[
+            Rule::RequiredIf("operation", &["show", "answer", "suggest"]),
+            Rule::String,
+            Rule::Max(100),
+        ],
+        each: &[],
+    },
+    Field {
+        name: "step",
+        rules: &[
+            Rule::RequiredIf("operation", &["answer"]),
+            Rule::In(&["outcome", "state", "laravel", "boundaries", "verification"]),
+        ],
+        each: &[],
+    },
+    Field {
+        name: "answer",
+        rules: &[
+            Rule::RequiredIf("operation", &["answer"]),
+            Rule::String,
+            Rule::Max(600),
+        ],
+        each: &[],
+    },
+];
+
+/// Validates the request the way Laravel's `$request->validate` does for the rules in
+/// `MollyPlan::handle`:
+///
+/// - `operation`: `required`, `in:create,show,answer,suggest`
+/// - `description`: `required_if:operation,create`, `string`, `max:1500`
+/// - `guided`: `sometimes`, `boolean`
+/// - `id`: `required_if:operation,show,answer,suggest`, `string`, `max:100`
+/// - `step`: `required_if:operation,answer`, `in:outcome,state,laravel,boundaries,verification`
+/// - `answer`: `required_if:operation,answer`, `string`, `max:600`
+///
+/// `Ok(())` when every rule passes. Otherwise `Err` lists the failures as `"field:Rule"` strings
+/// (Laravel's `failed()` names), ordered by the rule list (field first, then rule order within
+/// the field). A rule that fails is listed once. This checks the whole PHP rule set, including
+/// the write operations; the read-only server refuses those after validation (`readonly.rs`).
+pub fn validate_plan(input: &Value) -> Result<(), Vec<String>> {
+    validate(input, FIELDS)
 }

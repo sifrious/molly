@@ -110,6 +110,7 @@ fn a_receipt_belongs_to_one_exact_command() {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "another prompt".to_owned(),
+        tier: None,
     };
     assert_eq!(view::receipt(&entries, &other), None);
     assert_eq!(view::receipt(&journal(&[asked(1)]), &implement()), None);

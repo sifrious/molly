@@ -23,6 +23,9 @@ class ImportGitHubIssue
      */
     public function handle(string $issueUrl, string $workspace, array $paths, string $testPath, ?string $nickname = null, bool $allowTestEdits = false, bool $todos = false): Task
     {
+        $files = new Workspace($workspace);
+        $files->assertLaravelApplication();
+
         if (! preg_match('~\Ahttps://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)/issues/([1-9][0-9]*)\z~D', $issueUrl, $matches)
             || in_array($matches[2], ['.', '..'], true)
             || filter_var($matches[3], FILTER_VALIDATE_INT) === false) {
@@ -33,8 +36,8 @@ class ImportGitHubIssue
             throw new RuntimeException('TODOS_NEED_TEST_EDITS: Pest todos are replaced by a test-authoring run. Pass --allow-test-edits with --todos.');
         }
 
-        // Check the workspace, files, and test before asking GitHub for the issue.
-        (new Workspace($workspace))->taskPaths($paths, $testPath, $allowTestEdits);
+        // Check the files and test before asking GitHub for the issue.
+        $files->taskPaths($paths, $testPath, $allowTestEdits);
 
         $repository = $matches[1].'/'.$matches[2];
         $number = (int) $matches[3];

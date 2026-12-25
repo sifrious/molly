@@ -16,10 +16,13 @@ use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\LifecycleEventRow;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 require_once __DIR__.'/../Support/LifecycleRecords.php';
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-approve-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

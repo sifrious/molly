@@ -180,6 +180,39 @@ it('fails molly:project-init with a code naming the .molly file it could not wri
     'identified checkout' => [true, 'PROJECT_RECORD_UNWRITABLE', 'project.json'],
 ]);
 
+it('fails molly:project-init with DIRECTORY_UNWRITABLE naming storage/molly when storage is read-only', function (): void {
+    $root = laravelRoot($this->directory.'/app');
+    File::put($root.'/config/molly.php', "<?php\n\nreturn [];\n");
+    $storage = $this->directory.'/storage';
+    File::ensureDirectoryExists($storage);
+    $this->app->useStoragePath($storage);
+    chmod($storage, 0555);
+
+    $result = initProject($root, $this->directory.'/home');
+
+    expect($result['exit'])->toBe(1)
+        ->and($result['error'])->toStartWith('DIRECTORY_UNWRITABLE: Molly could not create '.$storage.'/molly (Permission denied).')
+        ->and(File::exists($root.'/.molly/project.json'))->toBeFalse()
+        ->and(File::exists($this->directory.'/home/projects.json'))->toBeFalse()
+        ->and(File::exists($storage.'/molly'))->toBeFalse();
+});
+
+it('fails molly:project-init with DIRECTORY_UNWRITABLE naming storage/molly when that folder is read-only', function (): void {
+    $root = laravelRoot($this->directory.'/app');
+    File::put($root.'/config/molly.php', "<?php\n\nreturn [];\n");
+    $storage = $this->directory.'/storage';
+    File::ensureDirectoryExists($storage.'/molly');
+    $this->app->useStoragePath($storage);
+    chmod($storage.'/molly', 0555);
+
+    $result = initProject($root, $this->directory.'/home');
+
+    expect($result['exit'])->toBe(1)
+        ->and($result['error'])->toStartWith('DIRECTORY_UNWRITABLE: Molly could not create '.$storage.'/molly (Permission denied).')
+        ->and(File::exists($root.'/.molly/project.json'))->toBeFalse()
+        ->and(File::exists($this->directory.'/home/projects.json'))->toBeFalse();
+});
+
 it('fails molly:project-init with CONFIG_UNWRITABLE naming config/molly.php when config is read-only', function (): void {
     $root = laravelRoot($this->directory.'/app');
     chmod($root.'/config', 0555);
@@ -205,6 +238,7 @@ it('fails molly:project-init with PROJECT_INDEX_UNWRITABLE naming projects.json 
 
 it('fails molly:create with DATABASE_UNWRITABLE naming the database when it is read-only', function (): void {
     $workspace = $this->directory.'/app';
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     writeProtectedTest($workspace, 'tests/Feature/GreetingTest.php');
     commitGitWorkspace($workspace);

@@ -65,6 +65,8 @@ pub(crate) struct Seatbelt {
     tmp: PathBuf,
     cargo_home: Option<PathBuf>,
     rustup_home: Option<PathBuf>,
+    /// `verifier.path_dirs`, checked: readable and first on `PATH`.
+    tool_dirs: Vec<PathBuf>,
     limits: ResourceLimits,
 }
 
@@ -81,7 +83,7 @@ struct Places {
 }
 
 impl Places {
-    fn of(scratch: &Path, given: &Path) -> Result<Self, String> {
+    fn of(scratch: &Path, given: &Path, tool_reads: &[PathBuf]) -> Result<Self, String> {
         let scratch = real(scratch)
             .ok_or_else(|| "the scratch directory of the verifier is not there".to_owned())?;
         let home = std::env::var_os("HOME").and_then(|home| real(Path::new(&home)));
@@ -108,6 +110,8 @@ impl Places {
         let mut readable = vec![scratch.clone()];
         readable.extend(cargo_home.clone());
         readable.extend(rustup_home.clone());
+        // Read and execute only: writes stay denied everywhere but the scratch directory.
+        readable.extend(tool_reads.iter().cloned());
 
         let mut above = BTreeSet::new();
         for path in &readable {
@@ -241,12 +245,13 @@ impl Seatbelt {
         given: &Path,
         workspace: &Path,
         protected: &[PathBuf],
+        tools: &crate::Tools,
         limits: ResourceLimits,
     ) -> Result<Self, String> {
         if !program.is_file() {
             return Err(format!("{} is not there", program.display()));
         }
-        let places = Places::of(scratch, given)?;
+        let places = Places::of(scratch, given, &tools.reads)?;
         let workspace = real(workspace)
             .ok_or_else(|| "the workspace of the verifier is not there".to_owned())?;
         let mut protected_paths = Vec::new();
@@ -324,6 +329,7 @@ impl Seatbelt {
             tmp,
             cargo_home: places.cargo_home.clone(),
             rustup_home: places.rustup_home.clone(),
+            tool_dirs: tools.path.clone(),
             limits,
         };
         seatbelt.self_test(&places, &deny)?;
@@ -374,6 +380,18 @@ impl Seatbelt {
         }
         if let Some(path) = &self.rustup_home {
             variables.push(("RUSTUP_HOME", path.clone().into_os_string()));
+        }
+        if !self.tool_dirs.is_empty() {
+            let inherited =
+                crate::command::absolute_entries(&std::env::var_os("PATH").unwrap_or_default());
+            let path = std::env::join_paths(
+                self.tool_dirs
+                    .iter()
+                    .cloned()
+                    .chain(std::env::split_paths(&inherited)),
+            )
+            .unwrap_or(inherited);
+            variables.push(("PATH", path));
         }
         variables
     }

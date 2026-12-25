@@ -47,6 +47,7 @@ pub fn options(root: &Path) -> Options {
         run_id: None,
         lease_ttl_ms: 60_000,
         tracker: None,
+        consent: None,
     }
 }
 

@@ -228,7 +228,9 @@ fn kill_9_during_verification_reuses_the_model_result_and_verifies_once() {
 #[test]
 fn a_finished_run_replays_without_touching_the_journal() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let run = Run::new("journal-replay", &model.url);
+    let mut run = Run::new("journal-replay", &model.url);
+    // Explicit long lease so the replay never depends on machine load (MME-9608).
+    run.lease_ttl_ms = 60_000;
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
     let before = std::fs::read(run.state().join("journal.jsonl")).expect("journal");
@@ -376,7 +378,9 @@ fn a_hostile_journal_receipt_name_stops_the_run_and_writes_nothing_outside() {
 #[test]
 fn a_finished_run_replay_detects_a_tampered_journal() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let run = Run::new("journal-replay-tamper", &model.url);
+    let mut run = Run::new("journal-replay-tamper", &model.url);
+    // Explicit long lease so the replay never depends on machine load (MME-9608).
+    run.lease_ttl_ms = 60_000;
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
     let path = run.state().join("journal.jsonl");

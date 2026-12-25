@@ -1,0 +1,94 @@
+{
+    "schema_version": 1,
+    "generated_at": "1970-01-01T00:00:00+00:00",
+    "app_name": "Parity App",
+    "environment": "testing",
+    "git": {
+        "available": true,
+        "branch": "main",
+        "sha": "6bd5066",
+        "dirty": true
+    },
+    "package_version": "0.0.0-parity",
+    "probes": {
+        "c1": {
+            "key": "c1",
+            "name": "The owned diff",
+            "prints": "Counts code, comment, and blank lines in the configured application paths. The report includes file totals and breakdowns by path and extension.",
+            "status": "ok",
+            "skip_reason": null,
+            "metrics": {
+                "code_lines": 286,
+                "comment_lines": 13,
+                "blank_lines": 86,
+                "files": 18,
+                "by_path": {
+                    "app": {
+                        "code_lines": 272,
+                        "files": 12
+                    },
+                    "bootstrap": {
+                        "code_lines": 2,
+                        "files": 1
+                    },
+                    "config": {
+                        "code_lines": 7,
+                        "files": 2
+                    },
+                    "resources/js": {
+                        "code_lines": 3,
+                        "files": 2
+                    },
+                    "routes": {
+                        "code_lines": 2,
+                        "files": 1
+                    }
+                },
+                "by_extension": {
+                    "php": {
+                        "code_lines": 278,
+                        "files": 14
+                    },
+                    "json": {
+                        "code_lines": 3,
+                        "files": 1
+                    },
+                    "blade.php": {
+                        "code_lines": 2,
+                        "files": 1
+                    },
+                    "js": {
+                        "code_lines": 2,
+                        "files": 1
+                    },
+                    "css": {
+                        "code_lines": 1,
+                        "files": 1
+                    }
+                },
+                "paths": [
+                    "app",
+                    "bootstrap",
+                    "config",
+                    "database",
+                    "routes",
+                    "resources/js"
+                ]
+            },
+            "headline": "owned diff: 286 lines across 18 files",
+            "hand_verify": "cloc --json app bootstrap config database routes resources/js \\\n  | php -r '$s=json_decode(stream_get_contents(STDIN))->SUM;\n      printf(\"owned diff: %d lines across %d files\\n\",$s->code,$s->nFiles);'",
+            "pairs_with": "Code lines and file counts by path and extension.",
+            "caveats": [
+                "Compare the count with a fresh Laravel application using the same directory list to estimate lines added beyond the application skeleton.",
+                "Set molly-complexity.owned_diff.paths to the directories that contain application code. Line counts do not establish design quality."
+            ],
+            "notes": [
+                "Line classification uses text patterns rather than a PHP parser. Comment markers in strings and heredocs can change the counts. The classifier treats PHP 8 attributes as comments to match cloc. Counts can differ from cloc."
+            ],
+            "warnings": [
+                "Configured path does not exist: database"
+            ],
+            "duration_ms": 0
+        }
+    }
+}

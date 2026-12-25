@@ -10,6 +10,8 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\BindWorkspaceReference;
 
+require_once __DIR__.'/../../Support/LaravelApplicationFixture.php';
+
 it('injects Sandbox and run config collaborators into RunTask', function () {
     $action = app(RunTask::class);
     $reflection = new ReflectionClass($action);
@@ -27,6 +29,7 @@ it('injects Sandbox and run config collaborators into RunTask', function () {
 
 it('builds the initial run report from one leased task snapshot', function () {
     $root = sys_get_temp_dir().'/molly-run-task-'.uniqid('', true);
+    writeLaravelApplicationFiles($root);
     mkdir($root.'/routes', 0700, true);
     file_put_contents($root.'/routes/web.php', "<?php\n");
     $digest = writeProtectedTest($root, 'tests/Feature/ExampleTest.php');

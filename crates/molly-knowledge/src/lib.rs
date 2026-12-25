@@ -1,11 +1,16 @@
-//! Knowledge-graph records for Molly, ported from `src/Knowledge` (MME-9513).
-//!
-//! Each module mirrors one PHP class. The port is in progress: a function whose body is
-//! still `todo!()` has not been ported yet, and its PHP-parity test lands with the port.
+//! Native Rust knowledge-graph store, three-graph namespaces, versioned evidence schema,
+//! exact-version framework documentation retrieval, application source indexing, shared
+//! citation verification, and three-graph evidence compilation for Molly
+//! (MME-9513 / MME-9363 / MME-9525 / MME-9606).
 
+pub mod app_index;
 pub mod citation;
+pub mod citation_check;
+pub mod compiler;
 pub mod composer_lock;
 pub mod context_pack;
+pub mod evidence;
+pub mod framework_docs;
 pub mod graph_cache;
 pub mod graph_cache_entry;
 pub mod graph_manifest;
@@ -13,7 +18,11 @@ pub mod graph_query;
 pub mod graph_result;
 pub mod graph_schema;
 pub mod graph_snapshot;
+pub mod index_history;
 pub mod laravel_version;
 pub mod manifest_freshness;
 pub mod manifest_units;
+pub mod namespaces;
 pub mod record_ids;
+pub mod store;
+pub mod work_graph;

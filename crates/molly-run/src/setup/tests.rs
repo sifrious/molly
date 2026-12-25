@@ -18,7 +18,7 @@ impl Process {
     fn new(dir: &Dir) -> Self {
         let mut options = testing::options(&dir.0);
         options.run_id = Some("run-a".to_owned());
-        let found = find(&options, "t").expect("found");
+        let found = find(&options, "t", None).expect("found");
         let (lease, _) = Lease::acquire(&found.dir, "run-a", 60_000).expect("lease");
         let journal = Journal::open(&found.dir, "run-a", &lease).expect("journal");
         Self {
@@ -310,6 +310,58 @@ fn a_workflow_that_asks_for_no_patch_is_refused() {
     assert!(error.contains("no agent.patch stage"), "{error}");
 }
 
+#[test]
+fn a_flow_approval_needs_a_task_with_a_human_boundary() {
+    let dir = Dir::new("setup-flow-approval");
+    let mut options = testing::options(&dir.0);
+    let refactor = Path::new(env!("CARGO_MANIFEST_DIR")).join("workflows/refactor.yaml");
+    options.workflow = dir.0.join("refactor.yaml");
+    std::fs::copy(refactor, &options.workflow).expect("copy the flow");
+    // The test task approves itself at a fixture boundary, so the approval before `implement`
+    // cannot be given.
+    let error = read_inputs(&options).expect_err("refused").to_string();
+    assert!(
+        error.contains("waits for a person's approval before implement"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_flow_approval_passes_read_inputs_with_a_human_boundary() {
+    let dir = Dir::new("setup-flow-human");
+    let mut options = testing::options(&dir.0);
+    let refactor = Path::new(env!("CARGO_MANIFEST_DIR")).join("workflows/refactor.yaml");
+    options.workflow = dir.0.join("refactor.yaml");
+    std::fs::copy(refactor, &options.workflow).expect("copy the flow");
+    // A human boundary can give the approval, so read_inputs accepts the flow. The consent gate
+    // itself is the runner's: without `--consent` it stops at `awaiting_approval` before
+    // implement, as the Milestone 1 dispatch tests check for the same gate.
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&options.task).expect("task")).expect("json");
+    let object = task.as_object_mut().expect("an object");
+    object.insert("revision".to_owned(), json!("2".repeat(40)));
+    object.insert("required_tests".to_owned(), json!(["tests/cli.rs"]));
+    object.insert(
+        "workflow".to_owned(),
+        json!({
+            "id": "wf-setup-flow-human",
+            "mode": "red-to-green",
+            "contract_sha256": "0".repeat(64),
+            "source_revision": "1".repeat(40),
+            "stages": ["red", "freeze", "approve", "implement", "green", "receipt"],
+            "approval_boundary": "human",
+            "protected_tests": [{"path": "tests/cli.rs", "sha256": "0".repeat(64)}],
+            "red": {"expect": "fail", "required_tests": ["tests/cli.rs"]},
+        }),
+    );
+    options.task = dir.0.join("task.json");
+    std::fs::write(&options.task, task.to_string()).expect("write the task");
+    let inputs = read_inputs(&options).expect("a human boundary reads the flow");
+    assert!(inputs.workflow.stage("agent.patch").is_some());
+    assert!(inputs.consent.is_none());
+}
+
 mod commit;
+mod left_out;
 mod packages;
 mod required;

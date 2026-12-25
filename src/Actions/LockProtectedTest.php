@@ -53,6 +53,10 @@ class LockProtectedTest
         if (($check['test_broken'] ?? false) === true) {
             throw new AuthoredTestBroken($task, $check, $this->attempts->authoringNextStep($task, $check));
         }
+        // A check that failed on the environment says nothing about the test, so nothing is locked on it.
+        if (($failure = $this->environmentFailure($check)) !== null) {
+            throw new RuntimeException('TEST_LOCK_ENVIRONMENT_FAILED: Molly did not lock '.$task->test_path.' because its check failed on the environment. '.$failure.' Fix the environment and lock again.');
+        }
 
         $before = is_string($task->test_digest) && $task->test_digest !== '' ? $task->test_digest : null;
         [$paths, $scopeSource] = $this->scope($task, $implementationPaths);
@@ -84,6 +88,25 @@ class LockProtectedTest
         $baseline = $this->redBaseline->record($task, [...$check, 'test_digest' => $after]);
 
         return $this->result($task->id, $task->test_path, $before, $after, true, $baseline, $paths, $scopeSource);
+    }
+
+    /**
+     * The explanation of the check's environment failure, or null when the check ran a usable test.
+     *
+     * @param  array<string, mixed>  $check
+     */
+    private function environmentFailure(array $check): ?string
+    {
+        if (($check['classification'] ?? null) === 'not_recorded') {
+            return 'The check did not run ('.($check['reason'] ?? 'unknown').').';
+        }
+        foreach ($check['causes'] ?? [] as $cause) {
+            if (is_array($cause) && ($cause['cause'] ?? null) === 'pest_run_failed') {
+                return (string) $cause['explanation'];
+            }
+        }
+
+        return null;
     }
 
     /**

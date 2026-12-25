@@ -14,6 +14,7 @@ use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\Inference\InferenceAttempt;
 use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 use TypeError;
@@ -30,6 +31,8 @@ class LocalOllama
 
     public static function validate(mixed $model, mixed $timeout): void
     {
+        AllowedProviders::fromConfig()->ensure('ollama');
+
         $provider = config('ai.providers.ollama', []);
         $url = $provider['url'] ?? '';
         $parts = is_string($url) ? parse_url($url) : false;

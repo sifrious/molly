@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Settings\AllowedProviders;
 
 class ConfigureAgent
 {
@@ -31,6 +32,7 @@ class ConfigureAgent
         if (! in_array($agent, ['amp', 'ollama'], true)) {
             throw new RuntimeException('Choose amp or ollama.');
         }
+        AllowedProviders::fromConfig()->ensure($agent);
         $values = ['MOLLY_AGENT' => $agent];
         if ($agent === 'ollama') {
             if ($model === null || ! in_array($model, $this->models(), true)) {

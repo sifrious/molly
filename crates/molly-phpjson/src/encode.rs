@@ -2,6 +2,7 @@
 //! [| JSON_PRETTY_PRINT])`.
 
 use crate::array::{Array, Key, Value};
+use crate::code::ErrorCode;
 use crate::float;
 
 /// The `json_encode` flags. `JSON_UNESCAPED_SLASHES` is always set; the default also sets
@@ -37,9 +38,137 @@ impl std::fmt::Display for EncodeError {
 
 impl std::error::Error for EncodeError {}
 
+impl EncodeError {
+    /// The `json_last_error()` code PHP reports for this error.
+    ///
+    /// ```
+    /// use molly_phpjson::{EncodeError, ErrorCode};
+    ///
+    /// assert_eq!(EncodeError::NonFinite.php_error_code(), ErrorCode::InfOrNan);
+    /// assert_eq!(EncodeError::NonFinite.php_error_code().code(), 7);
+    /// assert_eq!(EncodeError::Depth.php_error_code(), ErrorCode::Depth);
+    /// ```
+    #[must_use]
+    pub fn php_error_code(&self) -> ErrorCode {
+        match self {
+            EncodeError::NonFinite => ErrorCode::InfOrNan,
+            EncodeError::Depth => ErrorCode::Depth,
+        }
+    }
+}
+
+/// `JSON_PRETTY_PRINT`.
+pub const JSON_PRETTY_PRINT: i64 = 128;
+/// `JSON_UNESCAPED_SLASHES`.
+pub const JSON_UNESCAPED_SLASHES: i64 = 64;
+/// `JSON_UNESCAPED_UNICODE`.
+pub const JSON_UNESCAPED_UNICODE: i64 = 256;
+/// `JSON_PRESERVE_ZERO_FRACTION`.
+pub const JSON_PRESERVE_ZERO_FRACTION: i64 = 1024;
+
+/// A `json_encode` flag this crate cannot honor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsupportedFlags {
+    /// The bits that were refused. Includes `JSON_UNESCAPED_SLASHES` when it was missing,
+    /// since the encoder always leaves `/` alone.
+    pub bits: i64,
+}
+
+impl std::fmt::Display for UnsupportedFlags {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "unsupported json_encode flags (bits {:#x})",
+            self.bits
+        )
+    }
+}
+
+impl std::error::Error for UnsupportedFlags {}
+
+impl Options {
+    /// The `$flags` argument to give PHP's `json_encode` to get the bytes [`encode`] prints.
+    ///
+    /// Always contains `JSON_UNESCAPED_SLASHES`.
+    ///
+    /// ```
+    /// use molly_phpjson::Options;
+    ///
+    /// // JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+    /// assert_eq!(Options::default().php_flags(), 64 | 256);
+    /// ```
+    #[must_use]
+    pub fn php_flags(self) -> i64 {
+        let mut flags = JSON_UNESCAPED_SLASHES;
+        if !self.escape_unicode {
+            flags |= JSON_UNESCAPED_UNICODE;
+        }
+        if self.preserve_zero_fraction {
+            flags |= JSON_PRESERVE_ZERO_FRACTION;
+        }
+        if self.pretty_print {
+            flags |= JSON_PRETTY_PRINT;
+        }
+
+        flags
+    }
+
+    /// The options for a PHP `$flags` value, the inverse of [`Options::php_flags`].
+    ///
+    /// ```
+    /// use molly_phpjson::Options;
+    ///
+    /// let options = Options::from_php_flags(64 | 128).unwrap();
+    /// assert!(options.pretty_print && options.escape_unicode);
+    /// assert_eq!(options.php_flags(), 64 | 128);
+    ///
+    /// // Without JSON_UNESCAPED_SLASHES, PHP would print `\/`, which this encoder never does.
+    /// assert!(Options::from_php_flags(0).is_err());
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`UnsupportedFlags`] when `JSON_UNESCAPED_SLASHES` is missing, or any flag other than
+    /// `JSON_UNESCAPED_UNICODE`, `JSON_PRESERVE_ZERO_FRACTION` and `JSON_PRETTY_PRINT` is set.
+    pub fn from_php_flags(flags: i64) -> Result<Options, UnsupportedFlags> {
+        let known = JSON_UNESCAPED_SLASHES
+            | JSON_UNESCAPED_UNICODE
+            | JSON_PRESERVE_ZERO_FRACTION
+            | JSON_PRETTY_PRINT;
+        let unknown = flags & !known;
+        let missing = !flags & JSON_UNESCAPED_SLASHES;
+        if unknown != 0 || missing != 0 {
+            return Err(UnsupportedFlags {
+                bits: unknown | missing,
+            });
+        }
+
+        Ok(Options {
+            preserve_zero_fraction: flags & JSON_PRESERVE_ZERO_FRACTION != 0,
+            escape_unicode: flags & JSON_UNESCAPED_UNICODE == 0,
+            pretty_print: flags & JSON_PRETTY_PRINT != 0,
+        })
+    }
+}
+
 const MAX_DEPTH: usize = 512;
 
 /// Encode `value` the way `json_encode` does with the flags above.
+///
+/// ```
+/// use molly_phpjson::{Options, decode, encode};
+///
+/// let value = decode(r#"{"a/b":[1.0,"é"],"n":{}}"#, 512).unwrap();
+/// assert_eq!(
+///     encode(&value, Options::default()).unwrap(),
+///     r#"{"a/b":[1,"é"],"n":[]}"#
+/// );
+/// let escaped = Options { escape_unicode: true, ..Options::default() };
+/// assert_eq!(
+///     encode(&value, escaped).unwrap(),
+///     r#"{"a/b":[1,"\u00e9"],"n":[]}"#
+/// );
+/// ```
 ///
 /// An array whose keys are `0..n` in order is a JSON list, and any other array an object
 /// (an empty array is `[]`).

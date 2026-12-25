@@ -8,6 +8,7 @@ use RuntimeException;
 use Sifrious\Molly\Actions\ConfigureAgent;
 use Sifrious\Molly\Console\Tui\Status;
 use Sifrious\Molly\Console\Tui\Step;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Workspace\GitBinary;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process as SymfonyProcess;
@@ -34,11 +35,18 @@ class MollySetupCommand extends Command
             $tui?->banner();
             $agent = $this->option('agent');
             if ($agent === null && $interactive) {
-                $agent = select('Which agent would you like to use?', ['amp' => 'Amp account', 'ollama' => 'Local Ollama']);
+                $allowed = AllowedProviders::fromConfig();
+                $agents = array_filter(['amp' => 'Amp account', 'ollama' => 'Local Ollama'], $allowed->allows(...), ARRAY_FILTER_USE_KEY);
+                if ($agents === []) {
+                    $allowed->ensure('ollama');
+                }
+                $agent = select('Which agent would you like to use?', $agents);
             }
             if (! in_array($agent, ['amp', 'ollama'], true)) {
                 throw new RuntimeException('Provide --agent=amp or --agent=ollama.');
             }
+            // Refuse before Amp's login and MCP commands run, which come before the settings are saved.
+            AllowedProviders::fromConfig()->ensure($agent);
             $model = $this->option('model');
             $next = [];
             if ($agent === 'amp') {

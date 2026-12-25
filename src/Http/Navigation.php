@@ -26,6 +26,7 @@ class Navigation
             ...$tickets,
             'Tasks' => 'molly.tasks.index',
             'Project graph' => 'molly.graph',
+            'Loop Studio' => 'molly.loop.index',
             'Status' => 'molly.status',
             'Readiness' => 'molly.readiness',
             'Plans' => 'molly.plans.index',

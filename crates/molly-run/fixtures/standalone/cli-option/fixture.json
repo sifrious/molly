@@ -1,0 +1,22 @@
+{
+  "name": "cli-option",
+  "version": "1.0.0",
+  "summary": "Add a --count <n> option to a small command-line utility. The protected test checks the parsed value, and the stdout and exit code of the compiled binary.",
+  "task": "task.json",
+  "workflow": "workflow.yaml",
+  "reply": "reply.rs",
+  "expected": {
+    "verdict": "PASS",
+    "red_failing_tests": [
+      "count_is_parsed_before_or_after_the_name",
+      "the_binary_prints_the_greeting_count_times_and_exits_0"
+    ],
+    "green_confirmed_tests": [
+      "a_bad_count_is_a_usage_error",
+      "a_name_alone_greets_once",
+      "count_is_parsed_before_or_after_the_name",
+      "the_binary_exits_2_on_a_bad_count",
+      "the_binary_prints_the_greeting_count_times_and_exits_0"
+    ]
+  }
+}

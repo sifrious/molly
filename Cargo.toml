@@ -5,13 +5,18 @@ members = [
     "crates/molly-bloom",
     "crates/molly-complexity",
     "crates/molly-core",
+    "crates/molly-gate",
     "crates/molly-knowledge",
+    "crates/molly-loop",
     "crates/molly-mcp",
     "crates/molly-phpjson",
+    "crates/molly-provider",
     "crates/molly-redaction",
+    "crates/molly-route",
     "crates/molly-run",
     "crates/molly-seams",
     "crates/molly-settings",
+    "crates/molly-tarpit",
     "crates/molly-verify",
 ]
 # Fixture repos are standalone crates copied into temporary repos, never built here.
@@ -36,6 +41,7 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["json"] }
 url = "2"

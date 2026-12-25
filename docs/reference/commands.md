@@ -50,6 +50,7 @@ Paths must be under `app/`, `routes/`, `resources/`, or `tests/`.
 | `molly:setup --agent=amp [--no-login]` | Saves Amp as the agent and connects its MCP client. |
 | `molly:settings` | Shows global settings from `~/.molly/settings.json`. With `--json`, `effective` shows what a run in this application would use. See [Which value a run uses](../settings.md#which-value-a-run-uses). |
 | `molly:settings-set --patch=JSON` | Merges a JSON patch into global settings. |
+| `molly:providers` | Shows the model providers `MOLLY_PROVIDERS` allows in this application, and contacts none of them. With `--json`, `limited` is `false` when there is no list, and `allowed` names the providers. An invalid list exits `1` with `PROVIDERS_INVALID`. See [Providers](../providers.md). |
 | `molly:usage [--cached]` | Shows each coding agent and model provider: plan, quota, reset time, recent usage, cost class (`local`, `subscription`, or `metered`), availability, and freshness, with a local-first suggestion of which one gets the next task. Saves the snapshot under `~/.molly/usage/`; `--cached` shows the last snapshot without measuring. Reads only and never sends a paid request. See [Usage and subscriptions](../settings.md#usage-and-subscriptions). |
 | `molly:project-init [PATH]` | Adds Molly to an existing Laravel project: Composer, `.molly/` and `/storage/molly/` in `.gitignore`, config, migrations, graphs. The project must be in a Git repository whose HEAD commit contains its files; otherwise it fails with `WORKSPACE_NOT_GIT` or `WORKSPACE_REVISION_MISSING` before writing anything. |
 | `molly:project-new [PATH]` | Creates a new Laravel project, commits it with the Git identity already configured, installs Molly, and registers it with source `new`. |
@@ -181,6 +182,19 @@ NativePHP queries need `--namespace=nativephp` with `--nativephp-version=desktop
 
 Laravel and NativePHP query results include a `freshness` object; see [Stale graphs](../knowledge-graph.md#stale-graphs).
 
+`molly-core` indexes the code of the application into the same store and prints JSON. See [Index your application's code](../knowledge-graph.md#index-your-applications-code).
+
+| Command | What it does |
+| --- | --- |
+| `molly-core knowledge index application --revision SHA [--ref NAME] [--previous SHA]` | Indexes exactly the files of a commit, never the files on disk. Does nothing when the store already holds that commit. `--previous` names the commit to compare with in the history; the default is the revision indexed last. |
+| `molly-core knowledge index application` | Indexes the files on disk, also uncommitted ones, and records that they came from the working tree. |
+| `molly-core knowledge index framework-docs [--package NAME] [--docs DIR]` | Indexes up to 24 Markdown files of `DIR`, or of `docs/`, as documentation of one locked package. |
+| `molly-core knowledge index work [--state DIR] [--evidence DIR]` | Indexes the saved runs of `molly-core run`. |
+| `molly-core knowledge status [--expect SHA]` | Prints the revision, ref, indexer version, time and counts of each graph. With `--expect`, `application.current` says whether the index is exactly that commit. |
+| `molly-core knowledge history [--limit N] [--files N]` | Prints which files the last application indexes added, changed and removed: 10 indexes and 200 files of each unless you give other numbers. |
+
+All of them take `--store PATH`, `--workspace DIR` and `--workspace-id ID`. The store is `MOLLY_KNOWLEDGE_STORE` or `.molly/knowledge.sqlite` below the working directory unless you give one, or `knowledge.sqlite` beside the folder of `--state`. The workspace is the working directory, and the id is the name of the workspace directory. Write an option and its value as two words, such as `--limit 5`. They exit 0, 1 with `"ok": false` and an `error`, or 2 for a wrong option.
+
 ## Project graph
 
 | Command | What it does |
@@ -286,7 +300,7 @@ The components live in `src/Console/Tui`. A command asks for them with the `Uses
 
 A failed command prints its error on stderr, so stdout carries only the report. With `--json`, stdout still carries the JSON document with the error in it, and stderr gets one line in the form `CODE: message`. An unknown option or a missing argument fails with `ARGUMENTS_INVALID` in the same way, for the `molly:` and `clever:` commands. An error that has no Molly code is printed as `COMMAND_FAILED: message`.
 
-`molly:create`, `molly:run`, `molly:import`, and `molly:story` check their own inputs before anything else. A missing prompt fails with `PROMPT_REQUIRED`, a missing story with `STORY_REQUIRED`, a missing `--test` with `TEST_REQUIRED`, a test file that does not exist with `PROTECTED_TEST_MISSING`, and a directory that is not a Laravel application with `WORKSPACE_INVALID`. `molly:run` reports these before it refuses a host without a sandbox, and `molly:import` reports them before it asks GitHub for the issue.
+`molly:create`, `molly:run`, `molly:import`, and `molly:story` check their own inputs before anything else. A missing prompt fails with `PROMPT_REQUIRED`, a missing story with `STORY_REQUIRED`, a missing `--test` with `TEST_REQUIRED`, a test file that does not exist with `PROTECTED_TEST_MISSING`, and a directory that is not a Laravel application with `WORKSPACE_INVALID`. A Laravel application has an `artisan` file and a `composer.json` that is valid JSON and requires `laravel/framework` in `require` or `require-dev`; a Git repository with only tests fails this check. `molly:run` reports these before it refuses a host without a sandbox, and `molly:import` reports them before it asks GitHub for the issue.
 
 Some errors ask you to choose a value: `TEST_PROTECTED` and `SCOPE_REQUIRED` (files the task may change), `TEST_PATH_INVALID` (the Pest test), and `COMMIT_REF_INVALID` (a commit to review). On a terminal without `--json`, `molly:create`, `molly:run`, `molly:import`, `molly:story`, `molly:lock-test`, and `molly:review-commit` offer the choices with a prompt and continue with your answer. With `--json` or `--no-interaction`, the message lists the choices and ends with `Run: COMMAND`, and the JSON document adds `choices`, a list of `{value, label}` objects, and `rerun`, the command with the first choice filled in. MCP tools and `GUIDE_SOURCE_NOT_FOUND` list the choices in the message.
 

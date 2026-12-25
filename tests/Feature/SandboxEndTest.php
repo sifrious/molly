@@ -91,7 +91,7 @@ it('keeps the words of Docker after a byte that is not UTF-8, and cuts them at 3
     } catch (RuntimeException $exception) {
         $message = $exception->getMessage();
     }
-    $words = Str::between($message, 'Docker did not start the container (', '). Docker sees only');
+    $words = Str::between($message, 'Docker did not start the container (', ').');
 
     expect(mb_check_encoding($message, 'UTF-8'))->toBeTrue()
         ->and($words)->toStartWith('docker: Error ? response from daemon: xxx')

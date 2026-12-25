@@ -112,7 +112,7 @@ it('returns an error for an unknown task', function (): void {
     $exit = Artisan::call('molly:task', ['task' => 'unknown', '--json' => true]);
 
     expect($exit)->toBe(1)->and(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR))->toBe([
-        'id' => 'unknown', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID.',
+        'id' => 'unknown', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.',
     ]);
 });
 
@@ -137,13 +137,13 @@ it('returns run evidence and exit status for a saved task attempt', function (st
 
 it('returns execution errors as JSON', function (string $command, string $actionClass): void {
     $action = Mockery::mock($actionClass);
-    $action->shouldReceive('handle')->once()->andThrow(new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.'));
+    $action->shouldReceive('handle')->once()->andThrow(new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'));
     $this->app->instance($actionClass, $action);
 
     $exit = Artisan::call($command, ['task' => 'unknown', '--json' => true]);
 
     expect($exit)->toBe(1)->and(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR))->toBe([
-        'id' => null, 'task_id' => 'unknown', 'status' => 'error', 'report' => ['error' => 'TASK_NOT_FOUND: No saved task has that name or ID.'],
+        'id' => null, 'task_id' => 'unknown', 'status' => 'error', 'report' => ['error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'],
     ]);
 })->with([['molly:start', StartTask::class], ['molly:retry', RetryTask::class]]);
 

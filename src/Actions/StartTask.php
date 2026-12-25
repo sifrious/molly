@@ -17,6 +17,7 @@ use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\TaskTransitionIllegal;
 use Sifrious\Molly\Verification\AttemptEvidence;
 use Sifrious\Molly\Verification\PestAssertionHints;
@@ -125,6 +126,11 @@ class StartTask
             try {
                 if (($orbTarget?->targetId ?? '') !== '') {
                     $this->orbs->find($orbTarget->targetId);
+                }
+                $allowed = AllowedProviders::fromConfig();
+                if ($orbTarget === null && $allowed->restricts()) {
+                    // An Orb request is checked against the Orb's own runtime when it is placed.
+                    $allowed->ensure($this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->agent);
                 }
                 $this->runTask->refuseUnready($task->prompt, $workspace, $task->paths, $task->test_path, $task);
             } catch (RuntimeException $exception) {

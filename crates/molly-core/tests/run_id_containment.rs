@@ -181,11 +181,16 @@ fn an_awkward_but_harmless_task_id_is_made_safe_and_stays_in_the_root() {
 
     let names = Sandbox::names(&sandbox.evidence());
     assert_eq!(names.len(), 1, "one bundle: {names:?}");
+    // The state root holds the run's folder and the per-task leases (integration decision 16),
+    // nothing else.
+    let mut state = Sandbox::names(&sandbox.state());
     assert_eq!(
-        Sandbox::names(&sandbox.state()),
-        names,
-        "state matches the bundle"
+        state.first().map(String::as_str),
+        Some(".task-leases"),
+        "{state:?}"
     );
+    state.remove(0);
+    assert_eq!(state, names, "state matches the bundle");
     assert!(names[0].starts_with("fix-add-"), "{names:?}");
     assert!(
         names[0]
