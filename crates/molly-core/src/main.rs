@@ -56,6 +56,9 @@ const USAGE: &str = "Usage:
                                                    run reads it. Refuses anything not directly in the state root.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Local Control Room web UI and loopback JSON API (loopback only).
+  molly-core loop <command> < input.json           The loop's records: change, start, add, check, next, triage, digest,
+                                                   flags and open. Reads one JSON document, prints one, and starts no
+                                                   model. Exit 0 an answer, 1 a refused document. See docs/rust/loop.md.
   molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
                  [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
                                                    Write one of the three graphs into the SQLite knowledge store.
@@ -178,6 +181,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
+        ["loop", command] => loop_records(command),
         ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
         ["state", "quarantine", folder, rest @ ..] => quarantine(folder, rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
@@ -200,6 +204,24 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             2,
         )),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
+    }
+}
+
+/// `molly-core loop`: the commands of `molly-loop`, for a caller that runs only this binary.
+fn loop_records(command: &str) -> Result<(String, u8), Failure> {
+    use molly_loop::command::{COMMANDS, answer, refused};
+
+    let unknown = || Failure::Usage(format!("The loop commands are:\n{COMMANDS}"));
+    if !COMMANDS.lines().any(|line| line.split_whitespace().next() == Some(command)) {
+        return Err(unknown());
+    }
+    let input = String::from_utf8(read_stdin()?)
+        .map_err(|error| Failure::Read(format!("The input is not UTF-8: {error}")))?;
+
+    match answer(command, &input) {
+        None => Err(unknown()),
+        Some(Ok(value)) => Ok((value.to_string(), 0)),
+        Some(Err(error)) => Ok((refused(&error).to_string(), 1)),
     }
 }
 

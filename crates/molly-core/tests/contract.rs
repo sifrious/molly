@@ -95,6 +95,7 @@ fn the_probe_says_that_run_obeys_the_provider_list() {
     let probe: Value =
         serde_json::from_slice(&run(&["capabilities", "--json"], b"").stdout).expect("JSON");
     assert_eq!(probe["provider_allow_list"], 1);
+    assert_eq!(probe["loop_records"], 1);
 }
 
 /// Merry starts a message turn only when the probe says `message_turn` 1. `turn` is not built,

@@ -100,6 +100,8 @@ pub fn capabilities() -> Value {
         "message_turn": 0,
         // `run` obeys MOLLY_PROVIDERS. An older binary ignores the variable and has no key.
         "provider_allow_list": 1,
+        // `loop check` and `loop next` answer. An older binary has no key and exits 2.
+        "loop_records": 1,
         // The real path of the gate folder `run` reads (`~/.molly/gate` of this account).
         // Merry compares it with the folder it audits and hands nothing off when they differ.
         "gate_home": molly_gate::gate::this_users_gate_home()

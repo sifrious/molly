@@ -1,12 +1,13 @@
 # The loop records and the facilitator
 
-`crates/molly-loop` holds the records of one change on its way from an incoming signal to a recorded result, and the program that decides which step runs next. That program is called the facilitator. The crate also builds the `molly-loop` command, for callers that are not written in Rust.
+`crates/molly-loop` holds the records of one change on its way from an incoming signal to a recorded result, and the program that decides which step runs next. That program is called the facilitator. The crate also builds the `molly-loop` command, for callers that are not written in Rust. `molly-core loop` has the same commands, for a caller that runs only that program.
 
 The crate calls no model, opens no file and reads no clock. It runs no test, takes no screenshot and publishes nothing. The caller does that work, passes the records in, and gets an answer. The same input always gives the same answer.
 
 ```bash
 cargo run -q -p molly-loop -- change < arrival.json
 cargo run -q -p molly-loop -- next < run.json
+molly-core loop check < record.json
 ```
 
 ## The change record
@@ -51,6 +52,19 @@ A citation is stale when the current digest differs, or when `sha256` is `null` 
 
 The `authority` is a `person`, a `ticket`, a `rule` or a `story`. Without one, the expectation is only proposed and the `hypothesis` step is refused. A `rule` that cites the same file as the `location` is refused, because code is not the authority for its own behavior.
 
+### The desk form
+
+`molly-loop triage` also takes a desk record (`loop-desk-triage.v1`), which states one change as a decision for a person:
+
+| Field | What it holds |
+| --- | --- |
+| `answer`, `choice` | The suggested answer, and the offered choice it picks. `choice` is `null` when none fits. |
+| `why`, `sources` | Each fact behind the answer, and where the facts were read |
+| `next` | What happens next |
+| `group` | `clear`, `judgment`, `stale` or `waiting` |
+
+The `schema_version` says which form a record has. The desk form has no actor, condition or authority, and its facts have no grade. The `hypothesis` step therefore takes the first form only.
+
 ## The steps
 
 The steps have three groups: identify (`hypothesis`, `evidence`, `statement`), act (`inventory` to `publish`) and maintain (`monitor`, `compare`, `follow_up`). A refusal lists every missing field at once. The table names the main causes.
@@ -64,8 +78,8 @@ The steps have three groups: identify (`hypothesis`, `evidence`, `statement`), a
 | `fix` | The diff, the files, and the same tests passing | The diff and the listed files differ, a file is outside the plan, a locked test was edited or replaced, a test passes fewer times than it ran before, or a capture has no counterpart |
 | `system_check` | `holds`, `clash` or `unknown` for each system that the plan names | It names another fix, a system was not looked at, or a result has no support |
 | `plan_comparison` | The plan beside the results, and a fix for each clash | A clash has no fix, a difference is not accepted, or the locked tests did not run again after a clash was fixed |
-| `drafts` | Each piece of documentation or communication, with its location and digest | A location is not permanent, such as a path with a `tmp` or `.claude` folder |
-| `publish` | An approval and a receipt for each draft | A person has not approved a draft that others will see, there is no receipt, or what went out is not the draft |
+| `drafts` | Each piece of documentation or communication, with its location and digest | A location is not permanent, such as a path with a `tmp` or `.claude` folder. A text with no address yet names the application and row that keep it, as `record`. |
+| `publish` | An approval and a receipt for each draft | A person has not approved a draft that others will see, there is neither a receipt nor a person who publishes it (`handed_to`), or what went out is not the draft |
 | `monitor` | The crawls, the targets and the release watch | A crawl runs less often than every 30 minutes, the newest one did not reach every target, or a page changed and nobody checked its tracking or, on the web, whether mobile needs it |
 | `compare` | The finished change beside the plan | It adds more lines or names than planned with no accepted difference |
 | `follow_up` | The receipts, decisions, insights and work for new runs | There is no decision, an insight has no evidence or usable link, or something the monitor flagged has no work item |
@@ -113,13 +127,18 @@ Each command reads one JSON document from standard input and prints one line of 
 | `change` | An arrival: a change record without `schema_version`, `id` and `signal_sha256` | The change record |
 | `start` | A change record | An empty run |
 | `add` | `{run, entry}` | The run with the entry |
+| `check` | `{run, record, texts}` | Whether the record is complete, and what the run does with it |
 | `next` | `{run, texts}` | `next`, `may_act` and `open_questions` |
-| `triage` | `{change, triage, texts}` | What the triage record lacks, as `missing` |
+| `triage` | `{change, triage, texts}` | What the triage record lacks, as `missing`. It takes either form. |
 | `digest` | A step record, with its `step` field | The digest that `about` cites |
 | `flags` | A monitor record, without a `step` field | What a person should look at after the newest crawl |
 | `open` | `{parent, follow_up, open, provenance, limits}`, with `follow_up` without a `step` field | The runs to open, already open, or held for a person |
 
-The exit code is 0 for an answer, 1 for a refused document and 2 for a usage error. A refused document prints `{"status":"refused","error":"..."}`. A step record that lacks something is an answer, so `next` and `triage` exit 0 and list what is missing.
+The exit code is 0 for an answer, 1 for a refused document and 2 for a usage error. A refused document prints `{"status":"refused","error":"..."}`. A step record that lacks something is an answer, so `check`, `next` and `triage` exit 0 and list what is missing.
+
+`check` adds the record to a copy of the run and stores nothing. It prints everything `next` prints, and also `step`, the record's `sha256`, `accepted` and `missing`. `accepted` is about this record alone. When an earlier step is unfinished, `next` names that step, so go on only when `accepted` is `true` and `next` is not an earlier step.
+
+`molly-core capabilities --json` prints `"loop_records": 1` when `molly-core loop` answers these commands. An older `molly-core` exits 2.
 
 ## Example: the queue reply
 
@@ -188,11 +207,11 @@ The step records use some of these modules. No step uses `actors`, `expectations
 
 ## Schemas
 
-The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, run, decision and texts. The crate does not read them when it runs.
+The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-triage, run, check, decision and texts. The crate does not read them when it runs.
 
 ## Limits
 
-- Nothing in `molly-core run` calls this crate yet. The caller runs the steps, stores the run and schedules the crawls.
+- `molly-core run` does not use these records. The caller runs the steps, stores the run and schedules the crawls.
 - The caller vouches for who is a person. The crate sees only `"kind": "person"` and a name.
 - The caller supplies the current text digests. The crate does not read repository state, so it cannot tell that a commit, file, diff or test result is real.
 - By default, follow-ups go 3 runs deep and one record opens at most 10 runs. Both numbers are choices, and `limits` changes them for one `open` call. Work past a limit is held for a person.

@@ -7,6 +7,7 @@ use molly_loop::facilitator::{Texts, may_act, next};
 use molly_loop::run::Run;
 use molly_loop::step::Step;
 use molly_loop::steps::Record;
+use molly_loop::triage_form::{DeskGroup, TriageForm};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -93,6 +94,40 @@ fn the_decision_for_every_part_of_the_run_is_valid() {
             accepts("decision", &decision);
         }
     }
+}
+
+#[test]
+fn what_check_prints_is_valid_for_every_record() {
+    let example = example();
+    let entries = example["run"]["entries"].as_array().unwrap();
+    for (at, entry) in entries.iter().enumerate() {
+        for texts in [&example["texts"], &json!({})] {
+            let run = run_with(&entries[..at]);
+            let input = json!({"run": run, "record": entry["record"], "texts": texts});
+            let printed = molly_loop::command::answer("check", &input.to_string());
+            accepts("check", &printed.unwrap().unwrap());
+        }
+    }
+}
+
+#[test]
+fn the_desk_schema_and_the_desk_type_name_the_same_fields() {
+    let desk = json!({
+        "schema_version": "loop-desk-triage.v1", "change": "0".repeat(64), "answer": "Keep watching",
+        "choice": null, "why": ["It was seen once."], "sources": ["docs/queue.md"],
+        "next": "Look again after the release.", "group": "waiting"
+    });
+    let form: TriageForm = serde_json::from_value(desk).unwrap();
+    assert!(matches!(form, TriageForm::Desk(_)));
+    accepts("desk-triage", &json!(form));
+    let schema = schema("desk-triage");
+    let fields = schema["properties"].as_object().unwrap().keys();
+    let printed = json!(form);
+    assert!(fields.eq(printed.as_object().unwrap().keys()));
+    for group in ["clear", "judgment", "stale", "waiting"] {
+        serde_json::from_value::<DeskGroup>(json!(group)).unwrap();
+    }
+    assert_eq!(schema["properties"]["group"]["enum"], json!(["clear", "judgment", "stale", "waiting"]));
 }
 
 #[test]
