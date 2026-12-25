@@ -1,7 +1,8 @@
 //! Input validation for `molly_plan`, ported from `MollyPlan::handle` in `src/Mcp/MollyPlan.php`.
 //!
-//! The Rust server does not serve `molly_plan`; it creates and changes plans, so it stays on the
-//! PHP server until MOLLY-RUST-11. These rules are kept for that port.
+//! The Molly server behind `molly-core mcp` does not serve `molly_plan`; it creates and changes
+//! plans, so it stays on the PHP server until MOLLY-RUST-11. `molly-mcp --read-tools` serves its
+//! `show` operation alone and refuses the rest after these rules ran (`readonly.rs`).
 
 use serde_json::Value;
 

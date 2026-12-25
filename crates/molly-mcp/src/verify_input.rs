@@ -1,7 +1,8 @@
 //! Input validation for `molly_verify`, ported from `MollyVerify::handle` in `src/Mcp/MollyVerify.php`.
 //!
-//! The Rust server does not serve `molly_verify`; it runs checks, so it stays on the PHP server
-//! until MOLLY-RUST-11. These rules are kept for that port.
+//! The Molly server behind `molly-core mcp` does not serve `molly_verify`; it runs checks, so it
+//! stays on the PHP server until MOLLY-RUST-11. `molly-mcp --read-tools` serves `latest` and
+//! `check_evidence` alone and refuses the rest after these rules ran (`readonly.rs`).
 
 use serde_json::Value;
 
