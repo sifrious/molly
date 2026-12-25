@@ -182,6 +182,19 @@ NativePHP queries need `--namespace=nativephp` with `--nativephp-version=desktop
 
 Laravel and NativePHP query results include a `freshness` object; see [Stale graphs](../knowledge-graph.md#stale-graphs).
 
+`molly-core` indexes the code of the application into the same store and prints JSON. See [Index your application's code](../knowledge-graph.md#index-your-applications-code).
+
+| Command | What it does |
+| --- | --- |
+| `molly-core knowledge index application --revision SHA [--ref NAME] [--previous SHA]` | Indexes exactly the files of a commit, never the files on disk. Does nothing when the store already holds that commit. `--previous` names the commit to compare with in the history; the default is the revision indexed last. |
+| `molly-core knowledge index application` | Indexes the files on disk, also uncommitted ones, and records that they came from the working tree. |
+| `molly-core knowledge index framework-docs [--package NAME] [--docs DIR]` | Indexes up to 24 Markdown files of `DIR`, or of `docs/`, as documentation of one locked package. |
+| `molly-core knowledge index work [--state DIR] [--evidence DIR]` | Indexes the saved runs of `molly-core run`. |
+| `molly-core knowledge status [--expect SHA]` | Prints the revision, ref, indexer version, time and counts of each graph. With `--expect`, `application.current` says whether the index is exactly that commit. |
+| `molly-core knowledge history [--limit N] [--files N]` | Prints which files the last application indexes added, changed and removed: 10 indexes and 200 files of each unless you give other numbers. |
+
+All of them take `--store PATH`, `--workspace DIR` and `--workspace-id ID`. The store is `MOLLY_KNOWLEDGE_STORE` or `.molly/knowledge.sqlite` below the working directory unless you give one, or `knowledge.sqlite` beside the folder of `--state`. The workspace is the working directory, and the id is the name of the workspace directory. Write an option and its value as two words, such as `--limit 5`. They exit 0, 1 with `"ok": false` and an `error`, or 2 for a wrong option.
+
 ## Project graph
 
 | Command | What it does |

@@ -79,3 +79,40 @@ pub const MANIFEST_DDL: &str = concat!(
     "CREATE INDEX IF NOT EXISTS source_manifests_workspace_ns\n",
     "    ON source_manifests(workspace_id, namespace);",
 );
+
+/// Additive DDL for what each application index changed: one `index_history` row for every
+/// publication, and one `source_history` row for each file that it added, changed or removed.
+/// Compatible with `schema_version = 1` readers.
+pub const HISTORY_DDL: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS index_history (\n",
+    "    id INTEGER PRIMARY KEY AUTOINCREMENT,\n",
+    "    workspace_id TEXT NOT NULL,\n",
+    "    namespace TEXT NOT NULL,\n",
+    "    scope_version TEXT NOT NULL,\n",
+    "    from_revision TEXT,\n",
+    "    from_source TEXT,\n",
+    "    to_revision TEXT NOT NULL,\n",
+    "    to_source TEXT,\n",
+    "    ref TEXT,\n",
+    "    indexer_version TEXT,\n",
+    "    observed_at TEXT NOT NULL,\n",
+    "    added INTEGER NOT NULL,\n",
+    "    changed INTEGER NOT NULL,\n",
+    "    removed INTEGER NOT NULL,\n",
+    "    manifest_sha256 TEXT NOT NULL\n",
+    ");\n",
+    "CREATE INDEX IF NOT EXISTS index_history_scope\n",
+    "    ON index_history(workspace_id, namespace, scope_version, id);\n",
+    "CREATE TABLE IF NOT EXISTS source_history (\n",
+    "    history_id INTEGER NOT NULL,\n",
+    "    path TEXT NOT NULL,\n",
+    "    change TEXT NOT NULL,\n",
+    "    before_sha256 TEXT,\n",
+    "    after_sha256 TEXT,\n",
+    "    PRIMARY KEY(history_id, path),\n",
+    "    FOREIGN KEY(history_id) REFERENCES index_history(id) ON DELETE CASCADE\n",
+    ");",
+);
+
+/// The tables that Rust adds to a store that PHP or an older Molly made.
+pub const ADDITIVE_TABLES: [&str; 3] = ["source_manifests", "index_history", "source_history"];

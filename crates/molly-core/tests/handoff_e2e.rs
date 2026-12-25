@@ -411,6 +411,7 @@ impl Handoff {
             allow_list: molly_provider::AllowList::default(),
             resolve_pin: &resolve,
             ledger_index: None,
+            loop_gate: None,
         };
         match run_wired(&self.options(run_id), None, &wiring) {
             Ok(summary) => molly_run::result::run_result(&summary),

@@ -18,6 +18,7 @@ pub mod graph_query;
 pub mod graph_result;
 pub mod graph_schema;
 pub mod graph_snapshot;
+pub mod index_history;
 pub mod laravel_version;
 pub mod manifest_freshness;
 pub mod manifest_units;

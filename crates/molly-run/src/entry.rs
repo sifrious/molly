@@ -144,6 +144,7 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         | "started"
         | "base_frozen"
         | "evidence_pack_frozen"
+        | "loop_bound"
         | "warmup"
         | "tracker"
         | "tracker_failed"

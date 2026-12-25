@@ -394,6 +394,7 @@ impl Setup {
             allow_list: AllowList::parse(providers).expect("list"),
             resolve_pin: &resolve,
             ledger_index: None,
+            loop_gate: None,
         };
         run_wired(options, None, &wiring)
     }
@@ -762,6 +763,7 @@ fn a_routed_workflow_without_a_hand_off_is_refused_before_any_request() {
         allow_list: AllowList::default(),
         resolve_pin: &|_: &Value, _: &Path, _: &str| Err("none".to_owned()),
         ledger_index: None,
+        loop_gate: None,
     };
     let error = run_wired(&setup.options(), None, &wiring).expect_err("refused");
     assert!(

@@ -1,6 +1,6 @@
 # molly-loop contracts
 
-JSON Schema draft 2020-12 for the documents that `molly-loop` reads and prints. The Rust types in `crates/molly-loop/src` are the source of truth, and `crates/molly-loop/tests/schemas.rs` compares the two.
+JSON Schema draft 2020-12 for the documents that `molly-loop` and `molly-core run --loop` read and print. The Rust types in `crates/molly-loop/src` are the source of truth, and `crates/molly-loop/tests/schemas.rs` compares the two.
 
 | File | Document | Written by |
 | --- | --- | --- |
@@ -10,6 +10,8 @@ JSON Schema draft 2020-12 for the documents that `molly-loop` reads and prints. 
 | `desk-triage.schema.json` | The other form of a triage record, `loop-desk-triage.v1` | The caller, as input to `molly-loop triage` |
 | `check.schema.json` | Whether one step record is complete, and the next action | `molly-loop check` |
 | `decision.schema.json` | The next action | `molly-loop next` |
+| `run-refusal.schema.json` | Why the loop did not let a run start | `molly-core run --loop`, exit 7 |
+| `run-result.schema.json` | The entry that a finished run leaves for the loop, `loop-result.v1` | `molly-core run --loop`, as `loop-result.json` in the evidence folder |
 | `texts.schema.json` | The digests that cited texts have now | The caller, as input to `check`, `next` and `triage` |
 
 Each file is complete on its own, so types that several files use are repeated under `$defs`. Objects accept no unknown field.

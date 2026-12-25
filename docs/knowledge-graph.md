@@ -90,9 +90,81 @@ A new commit or a changed `composer.lock` only marks the answer as stale. A chan
 
 `molly:knowledge:query` checks the manifest of the current app. Pass `--workspace=PATH` to check another project.
 
+## Index your application's code
+
+`molly-core`, the command of the [Rust workspace](../README.md#rust-workspace), keeps a graph of the PHP and Rust files of a repository in the same store. `molly-core ask` and `molly-core knowledge pack` read it. To index exactly the files of one commit:
+
+```bash
+molly-core knowledge index application --revision "$(git rev-parse HEAD)" --ref refs/heads/main
+```
+
+Molly reads the files from a private copy of the commit and removes that copy at the end. Changed, untracked and ignored files are not indexed, another branch can be checked out, and the repository stays as it is.
+
+- `--revision` takes only the full id of a commit that the repository has. A short id, a branch, a tag or an unknown commit is refused, and the store keeps the index it had.
+- `--ref` records the name you give. Molly does not check that the branch or tag leads to the commit.
+- `--workspace` can name a directory below the top of the repository, such as `backend`. Then only that directory of the commit is indexed.
+- A second index of the same commit writes nothing and answers `"unchanged": true`, also when it gives another `--ref`. The commit is indexed again when the indexer of your `molly-core` has another version than the one that is recorded, or when the stored graph is damaged.
+
+The store has one index for each workspace id. Give an open pull request a `--workspace-id` of its own, or its index replaces the one of the main branch.
+
+Without `--revision`, Molly indexes the files on disk, also the ones you have not committed. The revision is still the commit that is checked out, so the manifest records `"source": "working_tree"`, and `dirty` says whether `git status` listed a change. `dirty` does not count a file that Git ignores, and such a file can be in the index.
+
+### Ask what is indexed
+
+```bash
+molly-core knowledge status --expect "$(git rev-parse origin/main)"
+```
+
+```json
+{
+  "ok": true,
+  "workspace_id": "shop",
+  "indexer_version": "1",
+  "application": {
+    "status": "available",
+    "revision": "4f0c1d0f4f1c7c0b8f1b6a5f2d9e3c7a1b2c3d4e",
+    "source": "commit",
+    "dirty": null,
+    "ref": "refs/heads/main",
+    "directory": "",
+    "indexer_version": "1",
+    "indexed_at": "2026-12-25T06:21:31+00:00",
+    "manifest_sha256": "452b57e7…",
+    "counts": {"files": 1579, "symbols": 10025, "routes": 47, "tests": 4901, "resolved_edges": 30000, "unresolved_edges": 5706},
+    "last_change": {"from_revision": "1b9f7555…", "to_revision": "4f0c1d0f…", "added": 241, "changed": 160, "removed": 0},
+    "expected_revision": "4f0c1d0f4f1c7c0b8f1b6a5f2d9e3c7a1b2c3d4e",
+    "current": true,
+    "reasons": []
+  },
+  "framework": [],
+  "work": [],
+  "store": ".molly/knowledge.sqlite"
+}
+```
+
+The example shortens some values and leaves out some fields of `last_change`. The command reads a few rows and writes nothing. It exits 0 whenever it can read the store. Without an index, `status` is `missing` and `revision` is `null`. `current` and `reasons` are there only with `--expect`. `current` is `true` only when the index holds exactly that commit and comes from the indexer version of this `molly-core`. The reasons are:
+
+| Reason | Meaning |
+| --- | --- |
+| `not_indexed` | The store has no application index for this workspace id. |
+| `revision_changed` | The index holds another commit. |
+| `working_tree` | The files came from the disk, so they can differ from the commit. |
+| `source_unrecorded` | An older Molly made the index and did not record where the files came from. |
+| `indexer_changed` | Another version of the indexer made the index. |
+
+### See what an index changed
+
+```bash
+molly-core knowledge history --limit 5 --files 50
+```
+
+Every application index replaces the one before it. In the same transaction, Molly records which files were added, changed and removed since then, with the SHA-256 of their text before and after. An index that fails leaves the old graph and its history in place. `history` prints these records, the newest first. `--limit` is the number of indexes, 10 unless you give another, and `--files` the number of files listed for each, 200 unless you give another. `files_truncated` says that there are more, and `added`, `changed` and `removed` count all of them.
+
+To compare with another commit than the one indexed last, such as the base of a pull request, add `--previous` with its full id to `knowledge index application`. The history covers the files that the index can hold. A commit that changes only other files, such as a README, moves the index and counts no change. Deleting the store deletes its history too.
+
 ## Storage
 
-The graph lives in `.molly/knowledge.sqlite`, read through PDO SQLite in WAL mode. It is disposable: delete it and index again.
+The graph lives in `.molly/knowledge.sqlite`, read through PDO SQLite in WAL mode. It is disposable: delete it and index again. Only the [history](#see-what-an-index-changed) of the application index cannot be built again.
 
 Several commands can use the file at once. A bootstrap or index that finds another process writing waits up to 5 seconds for the write lock, then fails with `database is locked` and leaves the previous snapshot in place. Queries only read, so they keep answering while another process writes. To use another path:
 

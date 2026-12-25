@@ -42,12 +42,13 @@ struct CheckRecord {
     texts: Texts,
 }
 
-#[derive(Deserialize)]
+/// A run with the texts that it cites, as `next` reads it.
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Next {
-    run: Run,
+pub struct RunWithTexts {
+    pub run: Run,
     #[serde(default)]
-    texts: Texts,
+    pub texts: Texts,
 }
 
 #[derive(Deserialize)]
@@ -94,7 +95,9 @@ pub fn answer(command: &str, input: &str) -> Option<Result<Value, String>> {
             Ok(json!(run))
         }),
         "check" => read::<CheckRecord>(input).and_then(check),
-        "next" => read::<Next>(input).map(|Next { run, texts }| decision(&run, &texts)),
+        "next" => {
+            read::<RunWithTexts>(input).map(|RunWithTexts { run, texts }| decision(&run, &texts))
+        }
         "triage" => read::<CheckTriage>(input).map(|check| json!({"missing": triage_gaps(&check)})),
         "digest" => read::<Record>(input).map(|record| json!({"sha256": record.sha256()})),
         "flags" => read::<Monitor>(input).map(|monitor| json!({"flags": monitor.flags()})),
@@ -112,7 +115,9 @@ fn read<T: DeserializeOwned>(input: &str) -> Result<T, String> {
     serde_json::from_str(input).map_err(|error| error.to_string())
 }
 
-fn decision(run: &Run, texts: &Texts) -> Value {
+/// What `next` prints: the next action, whether the run may act, and the open questions.
+#[must_use]
+pub fn decision(run: &Run, texts: &Texts) -> Value {
     json!({
         "change": run.change().id(),
         "next": next(run, texts),
