@@ -45,6 +45,21 @@ it('drops a key an older Molly saved and keeps the rest of the file', function (
     expect($payload['settings'])->toBe(array_replace_recursive(MollySettings::DEFAULTS, ['loop' => ['max_iterations' => 7]]));
 });
 
+it('keeps the other top-level keys of the file when it saves a setting', function (): void {
+    File::put($this->mollyHome.'/settings.json', json_encode([
+        'verifier' => ['path_dirs' => ['/opt/tools/bin']],
+        'schema_version' => 1,
+        'settings' => ['loop' => ['max_iterations' => 4]],
+    ]));
+
+    (new UpdateMollySettings(new SettingsStore($this->mollyHome)))->handle(['loop' => ['timeout_seconds' => 30]]);
+
+    $saved = File::json($this->mollyHome.'/settings.json');
+    expect(array_keys($saved))->toBe(['schema_version', 'updated_at', 'settings', 'verifier'])
+        ->and($saved['verifier'])->toBe(['path_dirs' => ['/opt/tools/bin']])
+        ->and($saved['settings']['loop'])->toBe(['max_iterations' => 4, 'timeout_seconds' => 30, 'test_timeout_seconds' => 120]);
+});
+
 it('persists global settings under MOLLY_HOME without touching run snapshots', function (): void {
     $store = new SettingsStore($this->mollyHome);
     $updated = (new UpdateMollySettings($store))->handle([

@@ -55,17 +55,7 @@ impl SettingsStore {
             return Ok(defaults());
         }
 
-        let bytes = std::fs::read(&path).map_err(|error| {
-            CodedError::new(format!(
-                "file_get_contents({path}): Failed to open stream: {}",
-                directory::reason(&error)
-            ))
-        })?;
-        let invalid = || CodedError::new(format!("SETTINGS_INVALID: {path} is not valid JSON."));
-        let text = String::from_utf8(bytes).map_err(|_| invalid())?;
-        let payload = decode(&text, 512).map_err(|_| invalid())?;
-
-        let Value::Array(payload) = payload else {
+        let Value::Array(payload) = decode_file(&path)? else {
             return Ok(defaults());
         };
         match payload.get(&key_from_str("schema_version")) {
@@ -81,10 +71,13 @@ impl SettingsStore {
     }
 
     /// `SettingsStore::write($settings)`: pretty JSON and a final newline, replaced atomically.
+    /// Every top-level key of the file that this type does not write is kept, such as `verifier`,
+    /// which the verifier reads.
     ///
     /// # Errors
     ///
-    /// `DIRECTORY_UNWRITABLE` or `SETTINGS_UNWRITABLE` with the messages PHP gives.
+    /// `DIRECTORY_UNWRITABLE`, `SETTINGS_UNWRITABLE` or `SETTINGS_INVALID` with the messages PHP
+    /// gives. A file that is not valid JSON is not replaced.
     pub fn write(&self, settings: &Array) -> Result<(), CodedError> {
         directory::ensure(&self.home(), 0o700)?;
 
@@ -109,6 +102,17 @@ impl SettingsStore {
             )));
         }
 
+        if Path::new(&path).is_file()
+            && let Value::Array(saved) = decode_file(&path)?
+            && !saved.is_list()
+        {
+            for (key, value) in saved.iter() {
+                if payload.get(key).is_none() {
+                    payload.set(key.clone(), value.clone());
+                }
+            }
+        }
+
         let mut json = encode(
             &Value::Array(payload),
             Options {
@@ -122,4 +126,18 @@ impl SettingsStore {
 
         directory::replace_file(&path, json.as_bytes(), "SETTINGS_UNWRITABLE", 0o600, None)
     }
+}
+
+/// The value in the file, as PHP's `json_decode` reads it.
+fn decode_file(path: &str) -> Result<Value, CodedError> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        CodedError::new(format!(
+            "file_get_contents({path}): Failed to open stream: {}",
+            directory::reason(&error)
+        ))
+    })?;
+    let invalid = || CodedError::new(format!("SETTINGS_INVALID: {path} is not valid JSON."));
+    let text = String::from_utf8(bytes).map_err(|_| invalid())?;
+
+    decode(&text, 512).map_err(|_| invalid())
 }

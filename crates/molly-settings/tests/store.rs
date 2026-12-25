@@ -347,3 +347,46 @@ fn the_settings_payload_lists_defaults_settings_and_effective_values() {
         ]
     );
 }
+
+#[test]
+fn a_save_keeps_the_top_level_keys_it_does_not_write() {
+    let (store, home) = store("other-keys");
+    std::fs::create_dir_all(&home).expect("home");
+    let file = home.join("settings.json");
+    for text in [
+        r#"{"verifier":{"path_dirs":["/opt/tools/bin"]},"schema_version":1,"settings":{"loop":{"max_iterations":4}},"7":"seven"}"#,
+        r#"{"verifier":{"path_dirs":["/opt/tools/bin"]},"7":"seven"}"#,
+    ] {
+        std::fs::write(&file, text).expect("write");
+        actions::update_settings(&store, &array(r#"{"loop":{"timeout_seconds":30}}"#))
+            .expect("saves");
+
+        let saved = array(&std::fs::read_to_string(&file).expect("text"));
+        let keys: Vec<String> = saved.iter().map(|(key, _)| key.to_text()).collect();
+        assert_eq!(
+            keys,
+            ["schema_version", "updated_at", "settings", "verifier", "7"]
+        );
+        assert_eq!(
+            saved.get(&key_from_str("verifier")),
+            array(text).get(&key_from_str("verifier"))
+        );
+    }
+}
+
+#[test]
+fn a_save_does_not_replace_a_file_that_is_not_json() {
+    let (store, home) = store("broken-save");
+    std::fs::create_dir_all(&home).expect("home");
+    let file = home.join("settings.json");
+    std::fs::write(&file, "{\"verifier\": {").expect("write");
+
+    let error = store
+        .write(&molly_settings::defaults())
+        .expect_err("refused");
+    assert!(error.0.starts_with("SETTINGS_INVALID: "), "{}", error.0);
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("text"),
+        "{\"verifier\": {"
+    );
+}
