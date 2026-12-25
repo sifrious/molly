@@ -75,6 +75,12 @@ final readonly class AllowedProviders
         return $this->names !== null;
     }
 
+    /** @return list<string> every provider without a list */
+    public function names(): array
+    {
+        return $this->names ?? self::NAMES;
+    }
+
     public function allows(string $provider): bool
     {
         return $this->names === null || in_array($provider, $this->names, true);

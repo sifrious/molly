@@ -398,7 +398,8 @@ public enum AskModelEndpointPolicy {
             return false
         }
         if host == "localhost" || host == "::1" || host == "[::1]" { return true }
-        return host.hasPrefix("127.")
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts[0] == "127" && parts.allSatisfy { UInt8($0) != nil }
     }
 
     public static func sameOrigin(_ a: String, _ b: String) -> Bool {

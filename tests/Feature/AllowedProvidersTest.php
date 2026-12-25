@@ -365,6 +365,19 @@ it('asks no model about a run that MOLLY_PROVIDERS leaves out', function (array 
     'a hosted endpoint' => [['provider' => 'openai_compatible', 'endpoint' => 'https://api.openai.com/v1/chat/completions', 'api_key_env' => 'OPENAI_API_KEY'], 'OPENAI_API_KEY'],
 ]);
 
+it('prints the list for the Ask panel of the Bloom plugin and contacts nobody', function (?string $list, array $payload) {
+    config(['molly.providers' => $list]);
+
+    expect(Artisan::call('molly:providers', ['--json' => true]))->toBe($payload['status'] === 'ok' ? 0 : 1)
+        ->and(json_decode(Artisan::output(), true))->toBe($payload);
+    expectNoProviderContact();
+})->with([
+    'no list' => [null, ['status' => 'ok', 'limited' => false, 'allowed' => ['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe']]],
+    'all' => ['all', ['status' => 'ok', 'limited' => false, 'allowed' => ['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe']]],
+    'claude' => ['claude', ['status' => 'ok', 'limited' => true, 'allowed' => ['claude-code', 'anthropic-api']]],
+    'a wrong name' => ['cloud', ['status' => 'error', 'error' => 'PROVIDERS_INVALID: MOLLY_PROVIDERS names "cloud", which is not a provider. Use a comma-separated list of claude-code, anthropic-api, ollama, amp, typesafe, claude, or all, or remove MOLLY_PROVIDERS to allow every provider. Then run php artisan config:clear. Molly contacts no provider until the list is valid.']],
+]);
+
 it('reads the variable as it is written, so null is a wrong name and not an open list', function (string $value) {
     $_SERVER['MOLLY_PROVIDERS'] = $value;
     try {
