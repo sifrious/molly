@@ -126,7 +126,9 @@ final class Docker
                 continue;
             }
             $path = $directory.'/'.$entry;
-            if (is_dir($path)) {
+            // The inference accounting keeps its records in a directory of its own here.
+            // No container is named after it.
+            if ($entry !== 'inference' && is_dir($path)) {
                 $directories[] = $path;
             }
         }

@@ -76,8 +76,8 @@
                 "contract_sha256": "cc309c5a215a26d92a8fc1bb4db4f743aec19dd1a0e8230e62fd1f970946dc08",
                 "invariants_sha256": "2c33a29d91308ce30760a27abd24825749818a11e03d493a90db98f1052271ff",
                 "packages": {
-                    "laravel/framework": "v13.44.1",
-                    "orchestra/testbench": "v11.3.0",
+                    "laravel/framework": "v13.48.0",
+                    "orchestra/testbench": "v11.4.1",
                     "pestphp/pest": "v4.7.8",
                     "phpunit/phpunit": "12.5.33"
                 },
