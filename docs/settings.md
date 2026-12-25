@@ -63,6 +63,10 @@ Then it suggests which provider gets the next task. The policy is local first: a
 
 Each measurement is saved to `~/.molly/usage/latest.json` and appended to `~/.molly/usage/history.jsonl`. The command output names that file as `usage/latest.json`, relative to `MOLLY_HOME`. `molly:usage --cached` shows the last snapshot without measuring again. Records, snapshots and error notes never hold keys, message text, or absolute local paths.
 
+## Providers of the Rust command
+
+`molly-core run` reads `MOLLY_PROVIDERS` to decide which model providers it may use. `MOLLY_PROVIDERS=claude` builds only Claude adapters and sends nothing to Ollama, `MOLLY_PROVIDERS=ollama` is local only, and unset allows every provider. The setting can live in `~/.molly/.env`, next to `settings.json`. The Laravel package does not read it. [Choosing providers with `MOLLY_PROVIDERS`](rust/provider-allow-list.md) has the values, the env file rules and the refusals.
+
 ## Runs remember their settings
 
 When a run starts, Molly resolves its settings once, saves them in the run's `effective_config`, and gives the same values to every step: the writer, the reviewer, the parallel checks, and Pest. Changing a setting afterward does not change that run or an earlier one. `php artisan molly:inspect --run=RUN_ID` shows the values that applied.

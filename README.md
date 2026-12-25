@@ -143,6 +143,16 @@ molly-core --version
 
 `molly-core run` asks only a local Ollama on a loopback `http://` URL, and the same `--run-id` resumes a killed run or replays a finished one. `molly-core show` prints one persisted run's stages, and `molly-core serve` is a read-only local dashboard of persisted runs that listens on loopback only. [Molly first](docs/operating/molly-first.md) describes what the loop takes today, and [the Rust notes](docs/rust/README.md) index [the run journal](docs/rust/command-journal.md), [the dashboard](docs/rust/dashboard.md), and [how the verifier contains the commands of a task](docs/rust/verifier-isolation.md).
 
+A run without `--handoff` asks only the workflow's local Ollama. A run from a hand-off (`--handoff` and `--routing`) asks the provider its route chooses: Ollama, the Claude Code subscription or the metered Messages API. `molly-core run` reads these variables from the process environment. Each one except `MOLLY_ENV_FILE` can also be a line of the Molly env file, `~/.molly/.env`, and the process environment wins. `.env.example` has a Claude-only, a local-only and an everything setup, and [Choosing providers with `MOLLY_PROVIDERS`](docs/rust/provider-allow-list.md) has the rules.
+
+| Variable | What it sets |
+| --- | --- |
+| `MOLLY_PROVIDERS` | The providers a run may use: `ollama`, `claude-code`, `anthropic-api`, or `claude` for both Claude transports, separated by commas. Unset or empty allows every provider. `MOLLY_PROVIDERS=claude` builds no Ollama adapter and sends nothing to Ollama; a run, stage or tier that needs an excluded provider stops with `provider_excluded`. |
+| `MOLLY_CLAUDE_BIN` | The path of the `claude` program. Unset means `claude` on `PATH`. |
+| `MOLLY_OLLAMA_URL` | Ollama's loopback address where no `--ollama` flag is given. `molly-core run` always has the flag, with the default `http://127.0.0.1:11434`. |
+| `ANTHROPIC_API_KEY` | The key of the metered Messages API. It is used only when the workflow lists `anthropic-api` and `settings.json` has `"usage": {"allow_metered": true}`. |
+| `MOLLY_ENV_FILE` | The absolute path of the env file, in place of `.env` in the Molly home. Molly never reads the `.env` of the project it works on. |
+
 ## Documentation
 
 Start with [Getting started](docs/getting-started.md). Then:
