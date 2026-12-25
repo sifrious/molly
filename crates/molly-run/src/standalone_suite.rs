@@ -300,7 +300,10 @@ impl Suite {
             evidence_root: self.root.join("evidence"),
             verifier: self.verifier.clone(),
             ollama_url: transport.url().to_owned(),
-            state_root: self.root.join("state"),
+            // Each run id has its own state root. Two clean runs of one fixture are two live runs
+            // of the same task, and one state root holds one live run per task (the task lease of
+            // `run_wired`). A retry names the same run id, so it finds the same state root.
+            state_root: self.root.join("state").join(run_id),
             run_id: Some(run_id.to_owned()),
             lease_ttl_ms: self.lease_ttl_ms,
             tracker: None,
