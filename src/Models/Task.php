@@ -2,7 +2,6 @@
 
 namespace Sifrious\Molly\Models;
 
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -200,31 +199,34 @@ class Task extends Model
         return $position + 1;
     }
 
-    /**
-     * Code-changing attempts in the current scope. Locate the first lock in
-     * the complete history before excluding seam verification runs.
-     *
-     * @return Collection<int, Run>
-     */
-    private function budgetRuns(): Collection
-    {
-        $runs = $this->runs()->get(['id', 'status', 'workspace', 'report']);
-
-        return $runs
-            ->slice(self::runsBefore($runs->modelKeys(), $this->source['test_lock']['after_run'] ?? null))
-            ->reject(function (Run $run): bool {
-                // Identity comes from the saved report, not read-time redaction.
-                $report = json_decode((string) $run->getRawOriginal('report'), true);
-                $step = $report['seam']['step_id'] ?? null;
-
-                return is_string($step) && $step !== '';
-            });
-    }
-
     /** Attempts counted against molly.max_attempts, including unsuccessful code-changing attempts. */
     public function attemptsUsed(): int
     {
-        return $this->budgetRuns()->count();
+        $runs = $this->runs()->toBase()->get(['id', 'report']);
+
+        return $runs
+            ->slice($this->runsBeforeLock($runs->pluck('id')->all()))
+            ->reject(fn (object $run): bool => self::isSeamCheck($run->report))
+            ->count();
+    }
+
+    /**
+     * How many runs came before the first test lock. Pass the complete history: the last run before
+     * the lock can be a seam check, so look for it before those are left out.
+     *
+     * @param  list<string>  $runIds
+     */
+    private function runsBeforeLock(array $runIds): int
+    {
+        return self::runsBefore($runIds, $this->source['test_lock']['after_run'] ?? null);
+    }
+
+    /** Whether the saved report is of a seam verification request, which changes no code. */
+    private static function isSeamCheck(mixed $report): bool
+    {
+        $step = json_decode((string) $report, true)['seam']['step_id'] ?? null;
+
+        return is_string($step) && $step !== '';
     }
 
     /**
@@ -237,7 +239,10 @@ class Task extends Model
      */
     public function repeatedFailure(): ?array
     {
-        $fingerprints = $this->budgetRuns()
+        $runs = $this->runs()->get();
+        $fingerprints = $runs
+            ->slice($this->runsBeforeLock($runs->modelKeys()))
+            ->reject(fn (Run $run): bool => self::isSeamCheck($run->getRawOriginal('report')))
             ->filter(fn (Run $run): bool => $run->status === 'failed')
             ->map(fn (Run $run): mixed => $run->report['failure_fingerprint'] ?? null)
             ->filter(fn (mixed $fingerprint): bool => is_string($fingerprint['digest'] ?? null))
