@@ -211,7 +211,14 @@ it('reads the Linear relations of the ticket map in one place', function () {
     sort($readers);
 
     // ReadUpcomingTickets and ShowNeedsYouItem read another file, the project snapshot. Everything else asks TicketGraph.
-    expect($readers)->toBe(['src/Actions/ReadUpcomingTickets.php', 'src/Actions/ShowNeedsYouItem.php', 'src/Tickets/TicketGraph.php']);
+    // The phone twins show the links that TicketGraph worked out, as the React pages do.
+    expect($readers)->toBe([
+        'src/Actions/ReadUpcomingTickets.php',
+        'src/Actions/ShowNeedsYouItem.php',
+        'src/Phone/Tickets/Selected.php',
+        'src/Phone/Tickets/Show.php',
+        'src/Tickets/TicketGraph.php',
+    ]);
 });
 
 it('resolves collaborator-bearing actions from the Laravel container', function () {

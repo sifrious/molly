@@ -138,7 +138,12 @@ fn guard(
     if sha256(canonical(snapshot.raw)?.as_bytes()) != revision.digest {
         return Err(code("ARTIFACT_DIGEST_MISMATCH"));
     }
-    match crate::seam_packs::inspect(config, snapshot.workspace, &revision.seam_id, true) {
+    match molly_seams::packs::inspect(
+        &config.package_root,
+        snapshot.workspace,
+        &revision.seam_id,
+        true,
+    ) {
         Err(failure) if failure.code == "SEAM_OPERATION_UNAVAILABLE" => {
             return Err(Stop::Closed(Failure::from(failure)));
         }
@@ -186,10 +191,10 @@ fn guard(
 }
 
 /// The code `catch (\Throwable)` reports for a pack inspection failure. A failure that
-/// `SeamFailure::from_message` built stands for a PHP exception that is not a `SeamError`, and PHP
+/// `SeamError::from_message` built stands for a PHP exception that is not a `SeamError`, and PHP
 /// reports `ENVIRONMENT_UNAVAILABLE` for it.
-fn raised_code(failure: &crate::seam_error::SeamFailure) -> String {
-    let converted = crate::seam_error::SeamFailure::from_message("CODE: text");
+fn raised_code(failure: &molly_seams::SeamError) -> String {
+    let converted = molly_seams::SeamError::from_message("CODE: text");
     if failure.file == converted.file && failure.repair == converted.repair {
         "ENVIRONMENT_UNAVAILABLE".to_owned()
     } else {

@@ -1,11 +1,11 @@
-//! Molly's standalone Rust task loop, Milestone 1 (MME-9517).
+//! Molly's standalone Rust task loop (MME-9517).
 //!
 //! One structured task runs end to end with no PHP: the task and workflow are frozen,
 //! the fixture is committed into a fresh repository (the base revision), a candidate
-//! workspace is checked out, a bounded context pack is retrieved lexically, a local
-//! Ollama model proposes new contents for the authorized files, and the independent
-//! verifier (`molly-core verify`, a separate process) decides. The loop never decides
-//! PASS. Everything is written to an evidence bundle.
+//! workspace is checked out, a bounded context pack is retrieved from the files or from the
+//! three knowledge graphs ([`knowledge`]), a model proposes new contents for the authorized
+//! files, and the independent verifier (`molly-core verify`, a separate process) decides. The
+//! loop never decides PASS. Everything is written to an evidence bundle.
 //!
 //! Runs are durable (MME-9526): a run killed mid-way resumes. `journal.jsonl` is
 //! the only record of a run. [`next`] decides from it what a run does now, and
@@ -21,9 +21,11 @@
 //! A task with a `workflow` section is one single dispatch of Burdgen's `molly.atomic-workflow.v1`
 //! (MME-9861, [`dispatch`]): the same run proves RED on the original source, freezes the contract,
 //! waits at a human boundary until `--consent` approves exactly that contract, implements, has
-//! GREEN verified independently and writes a receipt that binds every stage record. The dashboard
-//! (MME-9527), graph RAG beyond lexical search (MME-9525) and workflow
-//! customization beyond this subset (MME-9524) are not here.
+//! GREEN verified independently and writes a receipt that binds every stage record.
+//!
+//! [`custom_steps`] adds the person's own instructions to a prompt. [`flow`] holds the engine for
+//! declarative workflows (MME-9524), which no command runs yet. The dashboard (MME-9527) is in
+//! `molly-core`.
 
 pub mod accounting;
 pub mod atomic;
