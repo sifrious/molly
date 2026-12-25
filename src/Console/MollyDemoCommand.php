@@ -6,7 +6,6 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Sifrious\Molly\Actions\CreateTask;
-use Sifrious\Molly\Actions\ShowTask;
 use Sifrious\Molly\Console\Tui\Status;
 use Sifrious\Molly\Console\Tui\Step;
 use Sifrious\Molly\Models\Task;
@@ -35,7 +34,7 @@ class MollyDemoCommand extends Command
 
     protected $description = 'Scaffold the first greeting demo task for Terminal and Bloom';
 
-    public function handle(CreateTask $create, ShowTask $show, ObserveCheckout $observe): int
+    public function handle(CreateTask $create, ObserveCheckout $observe): int
     {
         try {
             $workspace = (string) ($this->option('workspace') ?: base_path());
@@ -49,7 +48,7 @@ class MollyDemoCommand extends Command
             $createdGreeting = $this->ensureGreetingStub($root);
             $createdTest = $this->ensureGreetingTest($root);
 
-            $existing = $show->handle(self::TASK_NAME);
+            $existing = Task::findByReference(self::TASK_NAME);
             if ($existing instanceof Task) {
                 $task = $existing;
                 $createdTask = false;

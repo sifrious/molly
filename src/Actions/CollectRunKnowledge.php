@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use Sifrious\Molly\Knowledge\ContextPack;
+use Sifrious\Molly\Knowledge\GraphResult;
 use Sifrious\Molly\Knowledge\LaravelVersion;
 use Throwable;
 
@@ -108,7 +109,7 @@ final class CollectRunKnowledge
                     'from' => $edge['from'] ?? null,
                     'to' => $edge['to'] ?? null,
                 ], $result['edges']),
-                'sources' => $this->sources($result),
+                'sources' => GraphResult::sources($result),
                 'provenance' => [
                     'namespace' => $result['namespace'] ?? 'laravel',
                     'version' => $result['version'] ?? $version,
@@ -157,25 +158,5 @@ final class CollectRunKnowledge
         $reasons = array_intersect_key($reasons, array_flip($concepts));
 
         return [$concepts, $needles, $reasons];
-    }
-
-    /**
-     * @param  array<string, mixed>  $result
-     * @return list<array{title: string|null, revision: string|null}>
-     */
-    private function sources(array $result): array
-    {
-        $seen = [];
-        foreach ([...$result['nodes'], ...$result['edges']] as $record) {
-            foreach ($record['sources'] ?? [] as $source) {
-                $key = ($source['title'] ?? '')."\0".($source['revision'] ?? '');
-                $seen[$key] = [
-                    'title' => $source['title'] ?? null,
-                    'revision' => $source['revision'] ?? null,
-                ];
-            }
-        }
-
-        return array_slice(array_values($seen), 0, 8);
     }
 }

@@ -42,3 +42,19 @@ pub fn settings_path(env: &HomeEnv<'_>) -> String {
     home.push_str("/settings.json");
     home
 }
+
+/// `MollyHome::path()`: the home directory from this process's environment.
+#[must_use]
+pub fn process_home() -> String {
+    let molly_home = std::env::var("MOLLY_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let userprofile = std::env::var("USERPROFILE").ok();
+    let temp_dir = std::env::temp_dir().to_string_lossy().into_owned();
+
+    settings_home(&HomeEnv {
+        molly_home: molly_home.as_deref(),
+        home: home.as_deref(),
+        userprofile: userprofile.as_deref(),
+        temp_dir: &temp_dir,
+    })
+}

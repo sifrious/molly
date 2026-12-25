@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Seams;
 
 use RuntimeException;
+use Sifrious\Molly\CodedMessage;
 
 final class SeamError extends RuntimeException
 {
@@ -23,9 +24,10 @@ final class SeamError extends RuntimeException
         if ($exception instanceof self) {
             return $exception;
         }
-        $code = preg_match('/\A([A-Z][A-Z0-9_]+): (.*)/s', $exception->getMessage(), $match) ? $match[1] : 'ENVIRONMENT_UNAVAILABLE';
+        [$code, $text] = CodedMessage::split($exception->getMessage());
+        $code ??= 'ENVIRONMENT_UNAVAILABLE';
 
-        return new self($code, $match[2] ?? $exception->getMessage(), 'request', repair: 'Correct the reported environment or input, then retry the same request key.');
+        return new self($code, $text, 'request', repair: 'Correct the reported environment or input, then retry the same request key.');
     }
 
     public function toArray(): array

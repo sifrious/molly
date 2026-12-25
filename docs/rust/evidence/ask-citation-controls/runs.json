@@ -1,0 +1,91 @@
+{
+  "ticket": "MME-9974",
+  "revision": {
+    "head": "65ccb28f9687f45e52d43d3ee4fda414fc7b765d",
+    "worktree": "clean"
+  },
+  "test_source_sha256": "c25df375570fc01ed958e592b4e76fb6a0d92907cc55150f1fbf2ca4bf4e69fd",
+  "fixture_digest_list": "crates/molly-core/tests/fixtures/ask_citation_controls/digests.sha256",
+  "fixture_digest_list_sha256": "e4fceaef21158f7c1e7b3a3681b9936c07839309bdeda5e34d9ed059a76b0afa",
+  "runs": [
+    {
+      "run": 1,
+      "command": "env -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL -u SLACK_DB_CONNECTION -u SLACK_DB_DATABASE -u SLACK_DB_HOST -u SLACK_DB_PASSWORD -u SLACK_DB_PORT -u SLACK_DB_USERNAME -u SLACK_DB_URL CARGO_TARGET_DIR=$CARGO_TARGET_DIR MOLLY_ASK_CONTROLS_EVIDENCE_DIR=$REPO/docs/rust/evidence/ask-citation-controls/run-1 cargo test --offline -p molly-core --test ask_citation_controls",
+      "clean_state": "CARGO_TARGET_DIR was a new empty directory made by mktemp for this run. Every test store is built in a new temporary directory.",
+      "crates_compiled": 124,
+      "started_at": "2026-12-24T12:17:34Z",
+      "finished_at": "2026-12-24T12:17:47Z",
+      "exit_status": 0,
+      "tests": {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "cargo_log": "run-1/cargo-test.log",
+      "records_sha256": {
+        "case-1-topic-slug-only.json": "4d6149c12ee2903545424e61f2bd369cba67352b254616c4ae85202a701c09d1",
+        "case-2-adjacent-version-and-sibling-repository.json": "358d5077b4bc1479b62912a51f28ee69129cc662dc3869ca80a6d5f9227ed325",
+        "case-3-disjoint-mandatory-overflow.json": "1d185e6f946caf436488ca984c9fd024b339a3a84e01aebf1bfb3ad920879c07",
+        "case-3-nested-spans-and-revisions.json": "25d8e89928fa34c899b14fde51014a6b835b9170184e5e99abc145c89f738ffd",
+        "control.json": "849426dcf9ed9b795cbb913e9d6376dc63514360cee2f603f0fb036bcb908c8d"
+      }
+    },
+    {
+      "run": 2,
+      "command": "env -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL -u SLACK_DB_CONNECTION -u SLACK_DB_DATABASE -u SLACK_DB_HOST -u SLACK_DB_PASSWORD -u SLACK_DB_PORT -u SLACK_DB_USERNAME -u SLACK_DB_URL CARGO_TARGET_DIR=$CARGO_TARGET_DIR MOLLY_ASK_CONTROLS_EVIDENCE_DIR=$REPO/docs/rust/evidence/ask-citation-controls/run-2 cargo test --offline -p molly-core --test ask_citation_controls",
+      "clean_state": "CARGO_TARGET_DIR was a new empty directory made by mktemp for this run. Every test store is built in a new temporary directory.",
+      "crates_compiled": 124,
+      "started_at": "2026-12-24T12:17:47Z",
+      "finished_at": "2026-12-24T12:17:59Z",
+      "exit_status": 0,
+      "tests": {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "cargo_log": "run-2/cargo-test.log",
+      "records_sha256": {
+        "case-1-topic-slug-only.json": "4d6149c12ee2903545424e61f2bd369cba67352b254616c4ae85202a701c09d1",
+        "case-2-adjacent-version-and-sibling-repository.json": "358d5077b4bc1479b62912a51f28ee69129cc662dc3869ca80a6d5f9227ed325",
+        "case-3-disjoint-mandatory-overflow.json": "1d185e6f946caf436488ca984c9fd024b339a3a84e01aebf1bfb3ad920879c07",
+        "case-3-nested-spans-and-revisions.json": "25d8e89928fa34c899b14fde51014a6b835b9170184e5e99abc145c89f738ffd",
+        "control.json": "849426dcf9ed9b795cbb913e9d6376dc63514360cee2f603f0fb036bcb908c8d"
+      }
+    }
+  ],
+  "case_records_identical_across_runs": true,
+  "pre_fix_observation": {
+    "log": "pre-fix-case-1.log",
+    "command": "env -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL -u SLACK_DB_CONNECTION -u SLACK_DB_DATABASE -u SLACK_DB_HOST -u SLACK_DB_PASSWORD -u SLACK_DB_PORT -u SLACK_DB_USERNAME -u SLACK_DB_URL cargo test --offline -p molly-core --test ask_citation_controls case_1",
+    "state": "Same revision and test source (test_source_sha256 above) with the crates/molly-knowledge/src/citation_check.rs change reversed, then restored.",
+    "exit_status": 101,
+    "expected": {
+      "exit_status": 3,
+      "outcome": "citation_fail",
+      "violation_codes": [
+        "citation_kind_mismatch"
+      ]
+    },
+    "observed": {
+      "exit_status": 0,
+      "outcome": "citation_pass",
+      "violation_codes": [],
+      "claim_status": "verified"
+    }
+  },
+  "compatibility_check": {
+    "base": "origin/main at 1b9f7555dac3b4f9c9e0d987f47b7161de0a90f7, which includes MME-9852 (Molly #258)",
+    "method": "origin/main checked out into a scratch directory through a separate index file, with this change copied on top and a new CARGO_TARGET_DIR. No evidence records were written from it.",
+    "command": "env -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL -u SLACK_DB_CONNECTION -u SLACK_DB_DATABASE -u SLACK_DB_HOST -u SLACK_DB_PASSWORD -u SLACK_DB_PORT -u SLACK_DB_USERNAME -u SLACK_DB_URL CARGO_TARGET_DIR=$CARGO_TARGET_DIR cargo test --offline -p molly-core --test ask_citation_controls --test ask_cli --test ask_seams",
+    "results": {
+      "ask_citation_controls": "6 passed",
+      "ask_cli": "6 passed",
+      "ask_seams": "10 passed"
+    },
+    "also_passed": [
+      "cargo test --offline -p molly-knowledge --test citation_check (11 passed)",
+      "cargo test --offline -p molly-mcp --test engineering_mcp --test engineering_seams (13 and 4 passed)",
+      "cargo clippy --offline -p molly-core -p molly-knowledge --tests -- -D warnings"
+    ]
+  }
+}

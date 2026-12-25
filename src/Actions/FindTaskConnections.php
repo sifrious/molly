@@ -5,7 +5,6 @@ namespace Sifrious\Molly\Actions;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 use Sifrious\Molly\Models\Task;
 
 class FindTaskConnections
@@ -15,8 +14,7 @@ class FindTaskConnections
     /** @return array<string, mixed> */
     public function handle(string $reference, bool $refresh = true): array
     {
-        $task = Task::findByReference($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = Task::findOrRefuse($reference);
         $threadIds = $this->associations($task->id)->take(20)->pluck('thread_id')->all();
         $observation = $refresh && $threadIds !== []
             ? $this->connections->handle($threadIds)

@@ -3,19 +3,21 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
+use Sifrious\Molly\Contracts\AttemptRefusal;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Verification\AttemptEvidence;
 use Throwable;
 
 class RecommendTaskNextStep
 {
-    public function __construct(private EvaluateWithTypeSafe $evaluator, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
+    public function __construct(private EvaluateWithTypeSafe $evaluator, private ReadTaskAttempts $attempts) {}
 
     /** @return array<string, mixed> */
     public function handle(string $reference): array
     {
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $run = $task->runs->last();
         $advice = $this->deterministic($task, $run);
         $evidence = $run === null ? null : $this->evidence($task, $run);
@@ -26,12 +28,12 @@ class RecommendTaskNextStep
         } elseif ($eligible) {
             $started = hrtime(true);
             try {
-                $evaluation = $this->evaluator->handle($evidence);
+                $evaluation = InferenceTrace::within(storage_path('molly/'.$run->id.'/advice-inference'), 'task_advice', fn (): array => $this->evaluator->handle($evidence), $inference);
             } catch (Throwable) {
                 $evaluation = ['status' => 'unavailable', 'reason' => 'provider_unavailable'];
             }
             $evaluation['duration_ms'] = (int) round((hrtime(true) - $started) / 1_000_000);
-            $current = app(ShowTask::class)->handle($task->id)
+            $current = Task::find($task->id)?->load('runs')
                 ?? throw new RuntimeException('TASK_NOT_FOUND: The task was removed while Molly requested advice.');
             $latest = $current->runs->last();
             $advice = $this->deterministic($current, $latest);
@@ -44,12 +46,13 @@ class RecommendTaskNextStep
             } elseif ($advice['retry_allowed']) {
                 $advice = $this->applyEvaluation($advice, $evaluation, $current);
             }
+            $advice['inference'] = $inference ?? null;
             $run = $latest;
         }
-        if ($run !== null && in_array($run->status, ['completed', 'failed', 'stopped'], true)) {
+        if ($run?->hasEnded()) {
             $advice['persisted'] = $this->save($run, $advice);
             if (! $advice['persisted']) {
-                $current = app(ShowTask::class)->handle($task->id)
+                $current = Task::find($task->id)?->load('runs')
                     ?? throw new RuntimeException('TASK_NOT_FOUND: The task was removed before Molly saved advice.');
                 $advice = $this->deterministic($current, $current->runs->last());
                 $advice['status'] = 'fallback';
@@ -65,15 +68,15 @@ class RecommendTaskNextStep
     /** @return array<string, mixed> */
     private function deterministic(Task $task, ?Run $run): array
     {
-        $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
-        $validLimit = is_int($limit) && $limit >= 1 && $limit <= 10;
-        $count = $task->attemptsUsed();
-        $retryAllowed = $validLimit && in_array($task->status, ['failed', 'stopped'], true) && $count < $limit;
+        ['used' => $count, 'limit' => $limit, 'repeated' => $repeated, 'refusal' => $refusal] = $this->attempts->handle($task);
+        $retryAllowed = $refusal === null && in_array($task->status, ['failed', 'stopped'], true);
         [$action, $reason] = match (true) {
-            ! $validLimit => ['inspect', 'The attempt limit is invalid. Set molly.max_attempts to an integer from 1 to 10 before starting another attempt.'],
+            $refusal === AttemptRefusal::LimitInvalid => ['inspect', 'The attempt limit is invalid. '.$refusal->correction().' before starting another attempt.'],
             $task->status === 'running' => ['wait', 'This task is marked running. Inspect its current evidence before requesting another action.'],
             $task->status === 'completed' => ['done', 'This task is completed. Review the saved evidence and changed files before committing.'],
-            $count >= $limit => ['stop', 'This task has used all '.$limit.' allowed attempts. Another start or retry is blocked.'],
+            $refusal === AttemptRefusal::LimitReached => ['stop', 'This task has used all '.$limit.' allowed attempts. Another start or retry is blocked.'],
+            $refusal === AttemptRefusal::BudgetInvalid => ['inspect', 'The repair budget is invalid. '.$refusal->correction().' before starting another attempt.'],
+            $refusal === AttemptRefusal::BudgetExhausted => ['stop', 'The same failure has happened '.$repeated['failures'].' times, which uses up the repair budget. Another start or retry is blocked.'],
             $task->status === 'pending' => ['start', 'This task is pending and has an attempt available. Start it when you are ready.'],
             $task->status === 'stopped' => ['inspect', 'This task stopped. Inspect any applied changes before choosing whether to retry.'],
             $task->status === 'failed' => ['inspect', $run === null ? 'This task failed without a saved attempt. Inspect the task before choosing whether to retry.' : 'This task failed. Inspect its test and Tarpit evidence before choosing whether to retry.'],
@@ -84,7 +87,7 @@ class RecommendTaskNextStep
             'task_id' => $task->id, 'run_id' => $run?->id, 'task_reference' => $task->reference(),
             'status' => 'deterministic', 'next_action' => $action, 'reason' => $reason,
             'retry_allowed' => $retryAllowed, 'command' => $this->command($action, $task, $run),
-            'observed' => ['task_status' => $task->status, 'attempt_count' => $count, 'max_attempts' => $validLimit ? $limit : null],
+            'observed' => ['task_status' => $task->status, 'attempt_count' => $count, 'max_attempts' => $refusal === AttemptRefusal::LimitInvalid ? null : $limit],
             'evidence_refs' => ['task' => 'molly:task '.$task->id, 'run' => $run === null ? null : 'molly:show '.$run->id, 'verification' => $run === null ? null : 'report.verification', 'review' => $run === null ? null : 'report.review'],
             'provider' => $this->provider(['status' => 'not_requested', 'reason' => 'deterministic_guidance']),
             'confidence' => null, 'fallback' => false, 'persisted' => false, 'recorded_at' => now()->toIso8601String(),
@@ -140,6 +143,8 @@ class RecommendTaskNextStep
     {
         return match ($reason) {
             'disabled', 'jev_disabled' => 'Jev is disabled, so this is deterministic guidance.',
+            'provider_not_allowed' => 'MOLLY_PROVIDERS does not allow typesafe, so Molly sent Jev no request. This is deterministic guidance.',
+            'providers_invalid' => 'MOLLY_PROVIDERS is not a valid list, so Molly sent Jev no request. This is deterministic guidance.',
             'capability_missing' => 'Jev is enabled, but the installed Laravel AI does not provide classification, so this is deterministic guidance.',
             'invalid_config' => 'Jev is not configured for a request. No model recommendation is available.',
             'invalid_evidence' => 'The saved evidence could not be sent to Jev. Molly kept the deterministic guidance.',
@@ -166,9 +171,9 @@ class RecommendTaskNextStep
         }
 
         return [
-            'name' => 'typesafe', 'status' => $this->boundedText($evaluation['status'] ?? 'unavailable', 32),
-            'reason' => $this->boundedText($evaluation['reason'] ?? 'provider_unavailable', 64),
-            'model' => isset($evaluation['model']) ? $this->boundedText($evaluation['model'], 128) : null,
+            'name' => 'typesafe', 'status' => AttemptEvidence::text($evaluation['status'] ?? 'unavailable', 32),
+            'reason' => AttemptEvidence::text($evaluation['reason'] ?? 'provider_unavailable', 64),
+            'model' => isset($evaluation['model']) ? AttemptEvidence::text($evaluation['model'], 128) : null,
             'threshold' => $this->probability(config('molly.jev.confidence_threshold')),
             'answers' => $answers, 'duration_ms' => is_int($evaluation['duration_ms'] ?? null) ? $evaluation['duration_ms'] : null,
         ];
@@ -185,49 +190,19 @@ class RecommendTaskNextStep
     private function evidence(Task $task, Run $run): array
     {
         $report = $run->report ?? [];
-        $evidence = ['prompt' => $this->boundedText($task->prompt, 2048), 'verification' => [], 'review' => ['checks' => [], 'findings' => []]];
+        $evidence = ['prompt' => AttemptEvidence::text($task->redactedPrompt(), 2048), 'verification' => [], 'review' => ['checks' => [], 'findings' => []]];
         if (is_string($report['verification']['status'] ?? null)) {
-            $evidence['verification']['status'] = $this->boundedText($report['verification']['status'], 32);
+            $evidence['verification']['status'] = AttemptEvidence::text($report['verification']['status'], AttemptEvidence::STATUS);
         }
-        foreach (['tests', 'assertions', 'failures', 'errors', 'skipped'] as $key) {
-            if (is_int($report['verification'][$key] ?? null) && $report['verification'][$key] >= 0) {
-                $evidence['verification'][$key] = $report['verification'][$key];
-            }
-        }
+        $evidence['verification'] += AttemptEvidence::counts($report['verification'] ?? []);
         foreach (range('A', 'G') as $code) {
             if (is_string($report['review']['checks'][$code]['status'] ?? null)) {
-                $evidence['review']['checks'][$code] = ['status' => $this->boundedText($report['review']['checks'][$code]['status'], 32)];
+                $evidence['review']['checks'][$code] = ['status' => AttemptEvidence::text($report['review']['checks'][$code]['status'], AttemptEvidence::STATUS)];
             }
         }
-        $findings = collect($report['review']['findings'] ?? [])->filter(fn (mixed $finding): bool => is_array($finding) && in_array($finding['path'] ?? null, $task->paths ?? [], true))
-            ->sortByDesc(fn (array $finding): bool => ($finding['severity'] ?? null) === 'blocking')->take(3);
-        foreach ($findings as $finding) {
-            $selected = [];
-            foreach (['code' => 8, 'classification' => 24, 'severity' => 16, 'path' => 192, 'problem' => 384, 'recommendation' => 384] as $key => $limit) {
-                if (is_string($finding[$key] ?? null)) {
-                    $selected[$key] = $this->boundedText($finding[$key], $limit);
-                }
-            }
-            if (is_int($finding['line'] ?? null) && $finding['line'] > 0) {
-                $selected['line'] = $finding['line'];
-            }
-            $evidence['review']['findings'][] = $selected;
-        }
+        $evidence['review']['findings'] = AttemptEvidence::findings($report['review']['findings'] ?? [], $task->paths ?? []);
 
         return $evidence;
-    }
-
-    private function boundedText(mixed $value, int $bytes): string
-    {
-        if (! is_string($value)) {
-            return '';
-        }
-        $value = mb_strcut(mb_convert_encoding($value, 'UTF-8', 'UTF-8'), 0, $bytes, 'UTF-8');
-        while (strlen(json_encode($value, JSON_THROW_ON_ERROR)) > $bytes) {
-            $value = mb_strcut($value, 0, intdiv(strlen($value), 2), 'UTF-8');
-        }
-
-        return $value;
     }
 
     private function probability(mixed $value): ?float

@@ -1,6 +1,8 @@
 //! Run directories from before the journal was the only record can still be read. The two
 //! runs under `fixtures/old-layout/` were written by `molly-core` at that time.
 
+mod reworded;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -83,8 +85,11 @@ fn a_concluded_old_run_gives_the_view_that_its_files_gave() {
 
         let receipts = view::receipts(&old.entries);
         for (name, receipt) in &receipts {
-            let mut written = json_file(&dir.join("receipts").join(format!("{name}.json")));
+            let path = dir.join("receipts").join(format!("{name}.json"));
+            let mut written = json_file(&path);
             if name.starts_with("interrupted-") {
+                let text = std::fs::read_to_string(&path).expect("receipt");
+                written = serde_json::from_str(&reworded::note(&text)).expect("json");
                 // The model is the workflow's, so the record no longer repeats it.
                 written.as_object_mut().expect("object").remove("model");
             }

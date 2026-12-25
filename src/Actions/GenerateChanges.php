@@ -7,6 +7,8 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Redaction\ModelInput;
+use Sifrious\Molly\RejectedProposal;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\PestTestAuthoring;
 
@@ -19,6 +21,7 @@ class GenerateChanges
         private AmpResponse $amp,
         private PestTestAuthoring $pestTestAuthoring,
         private LocalOllama $ollama,
+        private ModelInput $modelInput,
     ) {}
 
     /**
@@ -26,11 +29,12 @@ class GenerateChanges
      * @param  array<string, mixed>|null  $previousAttempt
      * @param  array<string, string|null>  $readOnlyFiles  context the model may read but not change, such as tests/Pest.php
      * @param  array<string, string|null>|null  $livewire  the workspace's Livewire layout, from LivewireLayout::toArray()
+     * @param  ?string  $workspace  the folder whose .env names the secrets to mask, besides those of this process
      * @return array{summary: string, files: list<array{path: string, content: string}>}
      */
-    public function handle(string $prompt, array $files, string $testPath, RunSettings $settings, ?array $previousAttempt = null, bool $allowTestEdits = false, ?string $testDigest = null, array $readOnlyFiles = [], ?array $livewire = null): array
+    public function handle(string $prompt, array $files, string $testPath, RunSettings $settings, ?array $previousAttempt = null, bool $allowTestEdits = false, ?string $testDigest = null, array $readOnlyFiles = [], ?array $livewire = null, ?string $workspace = null): array
     {
-        $input = json_encode([
+        $input = json_encode($this->modelInput->mask([
             'task' => $prompt,
             'allowed_files' => $files,
             'required_test' => $testPath,
@@ -41,8 +45,22 @@ class GenerateChanges
             'nativephp_knowledge' => $this->nativephp->handle($prompt, $files, $testPath),
             'tarpit_knowledge' => $this->tarpit->handle($prompt, $files, $testPath),
             ...($previousAttempt === null ? [] : ['previous_attempt' => $previousAttempt]),
-        ], JSON_THROW_ON_ERROR);
+        ], $workspace), JSON_THROW_ON_ERROR);
 
+        $proposal = $this->propose($input, $files, $testPath, $settings, $allowTestEdits);
+        foreach ($proposal['files'] as $file) {
+            $this->modelInput->assertNoMask($file['path'], $file['content'], $files[$file['path']]);
+        }
+
+        return $proposal;
+    }
+
+    /**
+     * @param  array<string, string|null>  $files
+     * @return array{summary: string, files: list<array{path: string, content: string}>}
+     */
+    private function propose(string $input, array $files, string $testPath, RunSettings $settings, bool $allowTestEdits): array
+    {
         return $this->validateProposal(
             $this->acquireProposal($input, $settings),
             $files,
@@ -86,7 +104,7 @@ class GenerateChanges
         ]);
 
         if ($validator->fails()) {
-            throw new RuntimeException('GENERATION_INVALID: The model did not return a valid change proposal.');
+            throw $this->rejected($result, 'GENERATION_INVALID: The model did not return a valid change proposal: '.implode(' ', $validator->errors()->all()));
         }
 
         foreach ($result['files'] as $file) {
@@ -94,7 +112,7 @@ class GenerateChanges
                 throw new RuntimeException('PROTECTED_TEST_CHANGED: The required Pest test is read-only for this implementation run.');
             }
             if (! array_key_exists($file['path'], $files)) {
-                throw new RuntimeException('GENERATION_INVALID: The model proposed a file outside the allowed paths.');
+                throw $this->rejected($result, 'GENERATION_INVALID: The model proposed a file outside the allowed paths: '.$file['path'].'.');
             }
             if ($allowTestEdits && $file['path'] === $testPath) {
                 $this->pestTestAuthoring->assertAcceptable($file['content']);
@@ -102,5 +120,24 @@ class GenerateChanges
         }
 
         return ['summary' => $result['summary'], 'files' => $result['files']];
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     */
+    private function rejected(array $result, string $message): RejectedProposal
+    {
+        $files = [];
+        foreach (is_array($result['files'] ?? null) ? $result['files'] : [] as $file) {
+            $files[] = [
+                'path' => is_array($file) && is_string($file['path'] ?? null) ? $file['path'] : null,
+                'bytes' => is_array($file) && is_string($file['content'] ?? null) ? strlen($file['content']) : null,
+            ];
+        }
+
+        return new RejectedProposal($message, [
+            'sha256' => hash('sha256', json_encode($result, JSON_THROW_ON_ERROR)),
+            'files' => $files,
+        ]);
     }
 }

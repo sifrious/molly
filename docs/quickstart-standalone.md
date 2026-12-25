@@ -36,7 +36,7 @@ php artisan molly:start demo-greeting
 
 `molly:install-model` asks before it downloads and prints the model it installed; use that name for `MODEL`. [Ollama](ollama-quickstart.md#the-fit-decision) explains how Molly chooses it.
 
-On macOS, doctor reports `sandbox_unavailable`. Add `MOLLY_SANDBOX_ALLOW_UNSAFE=true` to `.env` for a checkout you trust, then clear the configuration cache and run doctor again; [Getting started](getting-started.md#macos-and-the-sandbox) says what that trades away.
+On macOS, doctor reports `sandbox_unavailable`. Name a Docker image in `MOLLY_SANDBOX_CONTAINER`, or add `MOLLY_SANDBOX_ALLOW_UNSAFE=true` to `.env` for a checkout you trust, then clear the configuration cache and run doctor again; [Getting started](getting-started.md#macos-and-the-sandbox) says how to build the image and what the override trades away.
 
 Then read the result:
 
@@ -64,7 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/sifrious/molly/v0.1.3/bin/molly-dem
 MOLLY_CONSTRAINT='^0.2' bash molly-demo ~/molly-demo
 ```
 
-The v0.1.3 installer defaults to the 0.1 series, so `MOLLY_CONSTRAINT` selects the 0.2 series. Until `v0.2.0` is tagged, that constraint does not resolve; [Release status](getting-started.md#release-status) says what to install until then.
+The v0.1.3 installer defaults to the 0.1 series, so `MOLLY_CONSTRAINT` selects the 0.2 series. The 0.2 series is not published yet, so that constraint does not resolve. With an empty `COMPOSER_HOME`, Composer prints one of two messages. `Could not authenticate against github.com` appears when GitHub's anonymous API rate limit is hit, and Composer exits with code 100. `could not be resolved` is the other message. Both mean the same thing: the 0.2 series is not published yet. Neither means you need a GitHub token. Until `v0.2.0` is tagged, [Release status](getting-started.md#release-status) says what to install.
 
 ## Install a prelaunch candidate
 

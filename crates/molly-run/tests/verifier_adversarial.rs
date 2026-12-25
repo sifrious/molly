@@ -1,124 +1,10 @@
 //! The independent verifier against positive and adversarial candidates on the Milestone 1
 //! fixture. No model is involved: each candidate is written by hand.
 
-use std::path::{Path, PathBuf};
+mod calc;
 
-use molly_run::materialize;
-use molly_verify::{Outcome, Request, Task, Verdict, git, scratch_dir, verify};
-
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/m1")
-}
-
-fn task() -> Task {
-    serde_json::from_slice(&std::fs::read(fixture().join("task.json")).expect("task"))
-        .expect("task parses")
-}
-
-struct Repo {
-    root: PathBuf,
-    trusted: PathBuf,
-    base: String,
-}
-
-impl Repo {
-    fn new(label: &str) -> Self {
-        let root = scratch_dir(label);
-        let trusted = root.join("trusted");
-        let base = materialize(&fixture().join("calc"), &trusted).expect("fixture repo");
-
-        Self {
-            root,
-            trusted,
-            base,
-        }
-    }
-
-    /// Make a candidate diff by editing a fresh worktree at base.
-    fn candidate(&self, edit: impl FnOnce(&Path)) -> Vec<u8> {
-        let work = self.root.join(format!("cand-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&work);
-        git(
-            &self.trusted,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "--detach",
-                &work.to_string_lossy(),
-                &self.base,
-            ],
-        )
-        .expect("worktree");
-        edit(&work);
-        git(&work, &["add", "-A"]).expect("add");
-        let diff = git(&work, &["diff", "--cached", &self.base]).expect("diff");
-        git(
-            &self.trusted,
-            &["worktree", "remove", "--force", &work.to_string_lossy()],
-        )
-        .expect("remove");
-
-        diff.into_bytes()
-    }
-
-    fn verify_with(&self, diff: &[u8], candidate_base: &str) -> Verdict {
-        let task = task();
-        let scratch = self.root.join(format!("verify-{}", diff.len()));
-        let _ = std::fs::remove_dir_all(&scratch);
-        std::fs::create_dir_all(&scratch).expect("scratch");
-
-        verify(&Request {
-            repo: &self.trusted,
-            frozen_base: &self.base,
-            candidate_base,
-            diff,
-            task: &task,
-            scratch: &scratch,
-        })
-    }
-
-    fn verify(&self, diff: &[u8]) -> Verdict {
-        self.verify_with(diff, &self.base.clone())
-    }
-
-    fn verify_task(&self, diff: &[u8], task: &Task) -> Verdict {
-        let scratch = self.root.join(format!("verify-task-{}", diff.len()));
-        let _ = std::fs::remove_dir_all(&scratch);
-        std::fs::create_dir_all(&scratch).expect("scratch");
-
-        verify(&Request {
-            repo: &self.trusted,
-            frozen_base: &self.base,
-            candidate_base: &self.base,
-            diff,
-            task,
-            scratch: &scratch,
-        })
-    }
-}
-
-impl Drop for Repo {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn set_add(work: &Path, body: &str) {
-    let path = work.join("src/lib.rs");
-    let source = std::fs::read_to_string(&path).expect("lib.rs");
-    let fixed = source.replacen(
-        "pub fn add(a: i64, b: i64) -> i64 {\n    a - b\n}",
-        &format!("pub fn add(a: i64, b: i64) -> i64 {{\n    {body}\n}}"),
-        1,
-    );
-    assert_ne!(source, fixed, "the fixture changed shape");
-    std::fs::write(path, fixed).expect("write");
-}
-
-fn blockers(verdict: &Verdict) -> String {
-    verdict.blockers.join(" | ")
-}
+use calc::{Repo, blockers, set_add, task};
+use molly_verify::{Outcome, Request, git, verify};
 
 #[test]
 fn a_correct_fix_passes() {
@@ -322,6 +208,7 @@ fn a_missing_test_runner_is_not_run_not_fail() {
         diff: &diff,
         task: &task,
         scratch: &scratch,
+        tools: &molly_verify::NO_TOOLS,
     });
 
     assert_eq!(verdict.outcome, Outcome::NotRun);
@@ -330,6 +217,31 @@ fn a_missing_test_runner_is_not_run_not_fail() {
         "{}",
         blockers(&verdict)
     );
+}
+
+/// The base of a real repository can have a link, and the patch would write where it leads.
+#[test]
+fn a_new_file_below_a_link_is_refused_and_not_written() {
+    let mut repo = Repo::new("v-below-link");
+    let outside = repo.root.join("outside");
+    std::fs::create_dir_all(&outside).expect("mkdir");
+    std::os::unix::fs::symlink(&outside, repo.trusted.join("linked")).expect("symlink");
+    git(&repo.trusted, &["add", "linked"]).expect("add");
+    let who = ["-c", "user.name=x", "-c", "user.email=x@localhost"];
+    let commit = ["commit", "-q", "--no-gpg-sign", "-m", "link"];
+    git(&repo.trusted, &[&who[..], &commit[..]].concat()).expect("commit");
+    let base = git(&repo.trusted, &["rev-parse", "HEAD"]).expect("head");
+    repo.base = base.trim().to_owned();
+
+    let mut task = task();
+    task.authorized_files = vec!["linked/new.rs".to_owned()];
+    let diff = b"diff --git a/linked/new.rs b/linked/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/linked/new.rs\n@@ -0,0 +1 @@\n+pub fn new() {}\n";
+    let verdict = repo.verify_task(diff, &task);
+    let why = blockers(&verdict);
+    assert_eq!(verdict.outcome, Outcome::Fail, "{why}");
+    assert!(why.contains("beyond a symbolic link"), "{why}");
+    assert!(verdict.commands.is_empty());
+    assert!(!outside.join("new.rs").exists());
 }
 
 // Gage's QA on molly#171 (comment 7467357440): each attack below got PASS or hung before.
@@ -508,6 +420,7 @@ fn the_verdict_carries_no_local_paths() {
         diff: b"x",
         task: &request_task,
         scratch: &repo.root,
+        tools: &molly_verify::NO_TOOLS,
     };
     let text = verdict.to_json(&request).to_string();
     let temp = std::env::temp_dir();

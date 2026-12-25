@@ -12,6 +12,7 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     (new Filesystem)->deleteDirectory($this->workspaceDirectory);
+    (new Filesystem)->deleteDirectory($this->workspaceDirectory.'-outside');
 });
 
 it('keeps the required Pest test out of writable paths unless test edits are allowed', function (): void {
@@ -49,6 +50,36 @@ it('rejects file and directory symlinks', function (bool $directory): void {
     expect(fn () => $workspace->read([$directory ? 'app/link/original.php' : 'app/link']))
         ->toThrow(RuntimeException::class, 'PATH_INVALID');
 })->with([false, true]);
+
+it('refuses a write when a selected directory becomes a link after the check', function (): void {
+    $outside = $this->workspaceDirectory.'-outside';
+    mkdir($outside, 0700);
+    file_put_contents($outside.'/Clock.php', 'outside');
+    mkdir($this->workspaceDirectory.'/app/Deep', 0700);
+    file_put_contents($this->workspaceDirectory.'/app/Deep/Clock.php', 'original');
+    file_put_contents($this->workspaceDirectory.'/app/First.php', 'original');
+    $workspace = new Workspace($this->workspaceDirectory);
+    $before = $workspace->read(['app/First.php', 'app/Deep/Clock.php']);
+    $filesystem = new Filesystem;
+    $swapped = false;
+    // The first write runs after the check of every path and before the check of the second path.
+    File::partialMock()->shouldReceive('replace')->andReturnUsing(function (string $path, string $content, ?int $mode = null) use ($filesystem, $outside, &$swapped): void {
+        $filesystem->replace($path, $content, $mode);
+        if (! $swapped) {
+            $swapped = true;
+            rename($this->workspaceDirectory.'/app/Deep', $this->workspaceDirectory.'/app/Moved');
+            symlink($outside, $this->workspaceDirectory.'/app/Deep');
+        }
+    });
+
+    expect(fn () => $workspace->apply([
+        ['path' => 'app/First.php', 'content' => 'replacement'],
+        ['path' => 'app/Deep/Clock.php', 'content' => 'from the proposal'],
+    ], $before))->toThrow(RuntimeException::class, 'WORKSPACE_WRITE_FAILED');
+    expect(file_get_contents($outside.'/Clock.php'))->toBe('outside')
+        ->and(file_get_contents($this->workspaceDirectory.'/app/Moved/Clock.php'))->toBe('original')
+        ->and(file_get_contents($this->workspaceDirectory.'/app/First.php'))->toBe('original');
+});
 
 it('rejects oversized reads and proposals before writing', function (): void {
     config(['molly.max_file_bytes' => 3]);
@@ -149,11 +180,93 @@ it('blocks overlapping locks across workspace instances', function (): void {
     expect($second->exclusively(fn () => 'next run'))->toBe('next run');
 });
 
+/** @return array<string, string> every file of Molly in the workspace and what it holds */
+function lockFilesOf(string $workspace): array
+{
+    $files = [];
+    foreach (is_dir($workspace.'/.molly') ? scandir($workspace.'/.molly') : [] as $name) {
+        if (is_file($workspace.'/.molly/'.$name)) {
+            $files[$name] = file_get_contents($workspace.'/.molly/'.$name);
+        }
+    }
+
+    return $files;
+}
+
+it('holds the locks of a run while somebody looks at an idle workspace', function (): void {
+    $workspace = new Workspace($this->workspaceDirectory);
+    $lease = $workspace->exclusively(fn (string $lease): string => $lease);
+    $files = lockFilesOf($this->workspaceDirectory);
+
+    $result = $workspace->whenIdle(function () use ($lease): string {
+        $other = new Workspace($this->workspaceDirectory);
+        expect(fn () => $other->exclusively(fn () => 'unexpected'))->toThrow(RuntimeException::class, 'WORKSPACE_BUSY')
+            ->and(fn () => $other->duringCheck($lease, fn () => 'unexpected'))->toThrow(RuntimeException::class, 'WORKSPACE_BUSY')
+            // Both at the same time: a run that starts between the two would be taken for a killed one.
+            ->and(array_filter(['run.lock', 'checks.lock'], fn (string $lock): bool => flock(fopen($this->workspaceDirectory.'/.molly/'.$lock, 'c'), LOCK_EX | LOCK_NB)))->toBe([]);
+
+        return 'looked';
+    });
+
+    expect($result)->toBe('looked')
+        ->and(array_keys($files))->toBe(['checks.lease', 'checks.lock', 'run.lock'])
+        ->and(lockFilesOf($this->workspaceDirectory))->toBe($files)
+        ->and($workspace->duringCheck($lease, fn () => 'next check'))->toBe('next check')
+        ->and($workspace->exclusively(fn () => 'next run'))->toBe('next run');
+});
+
+it('does not look at a workspace while a run or one of its checks works', function (Closure $work): void {
+    $workspace = new Workspace($this->workspaceDirectory);
+    $looked = false;
+    $started = microtime(true);
+
+    $work($workspace, function () use (&$looked): void {
+        expect(function () use (&$looked): void {
+            (new Workspace($this->workspaceDirectory))->whenIdle(function () use (&$looked): void {
+                $looked = true;
+            });
+        })->toThrow(RuntimeException::class, 'WORKSPACE_BUSY');
+    });
+
+    expect($looked)->toBeFalse()
+        ->and(microtime(true) - $started)->toBeLessThan(1.0)
+        ->and($workspace->exclusively(fn () => 'next run'))->toBe('next run');
+})->with([
+    'a run' => [fn (Workspace $workspace, Closure $look) => $workspace->exclusively($look)],
+    'a check that outlived its run' => [fn (Workspace $workspace, Closure $look) => $workspace->duringCheck($workspace->exclusively(fn (string $lease): string => $lease), $look)],
+]);
+
+it('creates nothing when somebody looks at a workspace without the lock files of a run', function (?string $missing): void {
+    $workspace = new Workspace($this->workspaceDirectory);
+    if ($missing !== null) {
+        $workspace->exclusively(fn (): null => null);
+        unlink($this->workspaceDirectory.'/.molly/'.$missing);
+    }
+    $files = lockFilesOf($this->workspaceDirectory);
+
+    expect($workspace->whenIdle(fn () => 'unexpected'))->toBeNull()
+        ->and(lockFilesOf($this->workspaceDirectory))->toBe($files)
+        ->and(is_dir($this->workspaceDirectory.'/.molly'))->toBe($missing !== null);
+})->with(['no .molly folder' => [null], 'no run.lock' => ['run.lock'], 'no checks.lock' => ['checks.lock']]);
+
+it('refuses to look through a link', function (string $link, string $code): void {
+    $workspace = new Workspace($this->workspaceDirectory);
+    $workspace->exclusively(fn (): null => null);
+    rename($this->workspaceDirectory.'/'.$link, $this->workspaceDirectory.'/app/moved');
+    symlink($this->workspaceDirectory.'/app/moved', $this->workspaceDirectory.'/'.$link);
+
+    expect(fn () => $workspace->whenIdle(fn () => 'unexpected'))->toThrow(RuntimeException::class, $code);
+})->with([['.molly', 'WORKSPACE_PATH_ESCAPE'], ['.molly/run.lock', 'WORKSPACE_LOCK_INVALID'], ['.molly/checks.lock', 'WORKSPACE_LOCK_INVALID']]);
+
 it('releases the workspace lock when the callback throws', function (): void {
     $workspace = new Workspace($this->workspaceDirectory);
 
     expect(fn () => $workspace->exclusively(fn () => throw new RuntimeException('Task failed.')))
         ->toThrow(RuntimeException::class, 'Task failed.');
+    expect((new Workspace($this->workspaceDirectory))->exclusively(fn () => 'next run'))->toBe('next run');
+
+    expect(fn () => $workspace->whenIdle(fn () => throw new RuntimeException('The look failed.')))
+        ->toThrow(RuntimeException::class, 'The look failed.');
     expect((new Workspace($this->workspaceDirectory))->exclusively(fn () => 'next run'))->toBe('next run');
 });
 

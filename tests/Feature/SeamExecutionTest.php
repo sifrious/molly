@@ -10,6 +10,8 @@ use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\RequestSeamStep;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Actions\WriteSeamTests;
+use Sifrious\Molly\Models\LifecycleEventRow;
+use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\SeamError;
 use Sifrious\Molly\Settings\RunSettings;
@@ -63,8 +65,10 @@ it('executes meaningful RED, human lock, GREEN and targeted sensitivity through 
         $result = executeSeamTestStep($revision, $step);
         expect($result['state'])->toBe('PASS', json_encode($result));
     }
+    $revision->task->update(['nickname' => 'ready-check']);
     $lock = executeSeamTestStep($revision, 'lock', 'unapproved-lock');
-    expect($lock['state'])->toBe('REVIEW_REQUIRED');
+    expect($lock['state'])->toBe('REVIEW_REQUIRED')
+        ->and($lock['error']['next_action'])->toBe('Run php artisan molly:lock-test ready-check --approve, then retry this step.');
     app(LockProtectedTest::class)->handle($revision->task_id, true);
     expect(executeSeamTestStep($revision, 'lock', 'approved-lock')['state'])->toBe('PASS');
 
@@ -150,3 +154,37 @@ it('rejects assertion failure caused by a different baseline response', function
     $result = executeSeamTestStep($revision, 'pre');
     expect($result['state'])->toBe('FAIL')->and($result['error']['code'])->toBe('RED_REASON_MISMATCH');
 });
+
+it('ends the run of a step that passed as completed and of every other step as failed', function (int $baseline, array $steps, array $expected): void {
+    $contract = seamHttpContract();
+    $contract['cases'][0]['before']['status'] = $baseline;
+    $revision = app(CreateSeamPlan::class)->handle($this->seamPlan->id, $this->seamWorkspace, 'laravel-framework/controllers', $contract);
+    $revision = app(WriteSeamTests::class)->handle($revision->id, $revision->digest);
+    $lastEvent = null;
+    Run::updated(function (Run $attempt) use (&$lastEvent): void {
+        $lastEvent = LifecycleEventRow::where('run_id', $attempt->id)->orderByDesc('sequence')->value('type');
+    });
+
+    $ended = [];
+    foreach ($steps as $key => $step) {
+        $run = app(RequestSeamStep::class)->handle($revision->id, $revision->digest, $step, $key, queued: false);
+        // A worker that died left its attempt running.
+        $key === 'interrupted' && $run->update(['status' => 'running']);
+        $run = app(ExecuteSeamStep::class)->handle($run->id);
+        $ended[] = [$run->report['step_result']['state'], $run->status, $lastEvent];
+    }
+
+    expect($ended)->toBe($expected)
+        ->and(Run::whereNull('ended_at')->count())->toBe(0);
+})->with([
+    'before a person approved the test' => [404, ['interrupted' => 'harness', 'harness' => 'harness', 'pre' => 'pre', 'lock' => 'lock'], [
+        ['NOT_RUN', 'failed', 'command.failed'],
+        ['PASS', 'completed', 'command.completed'],
+        ['PASS', 'completed', 'command.completed'],
+        ['REVIEW_REQUIRED', 'failed', 'command.failed'],
+    ]],
+    'with another baseline response than the contract has' => [403, ['harness' => 'harness', 'pre' => 'pre'], [
+        ['PASS', 'completed', 'command.completed'],
+        ['FAIL', 'failed', 'command.failed'],
+    ]],
+]);

@@ -17,10 +17,10 @@ export const UPCOMING_STATES = [
 
 export const stateLabel = (id) => [...STATES, ...UPCOMING_STATES].find((state) => state.id === id)?.label ?? id;
 
-const INERTIA_PATHS = ['/tickets', '/status'];
+const INERTIA_PATHS = ['/needs-you', '/tickets', '/status'];
 
 export function Page({ title, wide = false, children }) {
-    const { nav } = usePage().props;
+    const { nav, home, notice, errors } = usePage().props;
     const here = typeof window === 'undefined' ? '' : window.location.pathname;
 
     return (
@@ -29,7 +29,7 @@ export function Page({ title, wide = false, children }) {
             <a className="skip" href="#content">Skip to content</a>
             <header className="masthead">
                 <div className="masthead-inner">
-                    <a className="wordmark" href={nav[0].href}>MOLLY<em>.local</em></a>
+                    <a className="wordmark" href={home}>MOLLY<em>.local</em></a>
                     <nav aria-label="Molly">
                         {nav.map((item) => {
                             const path = new URL(item.href, 'http://localhost').pathname;
@@ -37,14 +37,21 @@ export function Page({ title, wide = false, children }) {
                             const props = { href: item.href, 'aria-current': current ? 'page' : undefined };
                             const inertia = INERTIA_PATHS.some((prefix) => path.includes(prefix));
 
+                            const label = <>{item.label}{item.count > 0 && <> <span className="count">{item.count}</span></>}</>;
+
                             return inertia
-                                ? <Link key={item.href} {...props}>{item.label}</Link>
-                                : <a key={item.href} {...props}>{item.label}</a>;
+                                ? <Link key={item.href} {...props}>{label}</Link>
+                                : <a key={item.href} {...props}>{label}</a>;
                         })}
                     </nav>
                 </div>
             </header>
-            <main id="content" className={`page${wide ? ' wide' : ''}`}>{children}</main>
+            <main id="content" className={`page${wide ? ' wide' : ''}`}>
+                {notice && <p className="notice" role="status">{notice}</p>}
+                {Object.keys(errors ?? {}).length > 0 && <div className="notice errors" role="alert">{Object.values(errors).map((error) => <p key={error}>{error}</p>)}</div>}
+                {children}
+            </main>
+            <footer className="footer"><p>Molly runs code with your local user's permissions. Review changed files and assertions before accepting a result.</p></footer>
         </>
     );
 }
@@ -57,6 +64,33 @@ export function Heading({ kicker, children, lede }) {
             {lede && <p className="lede">{lede}</p>}
         </div>
     );
+}
+
+/** Who writes or wrote the change: a local model, or a cloud model through its command-line tool. */
+export function WriterName({ writer }) {
+    return (
+        <span title={writer.detail}>
+            <span className={`chip writer-${writer.kind}`}>{writer.label}</span> {writer.name}
+            {writer.orb && <small className="muted block">On the Orb {writer.orb}</small>}
+        </span>
+    );
+}
+
+/** A problem a check reports. Its code, such as test_run_unconfirmed, names it; the rest opens on demand. */
+export function Problem({ text }) {
+    const code = /^([a-z]+(?:_[a-z]+)+): /.exec(text)?.[1];
+    const name = code ? code[0].toUpperCase() + code.slice(1).replaceAll('_', ' ') : text.split('\n')[0].slice(0, 120);
+
+    return name === text
+        ? <small className="problem">{text}</small>
+        : <details className="problem"><summary>{name}</summary>{text}</details>;
+}
+
+/** The time since a moment, in the largest unit that fits. */
+export function ago(ms) {
+    const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60000));
+
+    return minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
 }
 
 export function Grad({ children }) {
@@ -116,10 +150,6 @@ export function waitingOn(ticket, byKey) {
     }
 
     return ticket.openAfter.map((key) => `${name(key)} (order)`).join(', ');
-}
-
-export function unblocks(ticket, byKey) {
-    return [...ticket.blocks, ...ticket.before].filter((key) => byKey[key]?.state !== 'done');
 }
 
 export function explain(ticket, byKey) {

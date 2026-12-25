@@ -16,10 +16,13 @@ use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\AuthoredTestBroken;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 function redBaselineWorkspace(bool $realPest = true): string
 {
     // Pest derives a namespace from the test path, and some system temp paths contain segments PHP rejects.
     $workspace = '/tmp/molly-red-'.bin2hex(random_bytes(8));
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::ensureDirectoryExists($workspace.'/tests');
     File::put($workspace.'/app/Greeting.php', '<?php');

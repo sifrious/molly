@@ -136,23 +136,24 @@ it('records an event ID once', function (): void {
         ->and(deliveredTypes())->toBe(['handed_off']);
 });
 
-it('refuses an event ID that only the file holds, such as one from an earlier version', function (): void {
+it('saves and shows its own event although a line has the same event ID', function (): void {
     $eventId = (string) Str::uuid();
     File::ensureDirectoryExists(dirname($this->file));
-    File::put($this->file, LifecycleEvent::make(LifecycleEventType::HandedOff, $eventId, new DateTimeImmutable, $this->task)->toJson()."\n");
+    File::put($this->file, LifecycleEvent::make(LifecycleEventType::ApprovalResolved, $eventId, new DateTimeImmutable, $this->task)->toJson()."\n");
 
-    expect(recordEvent(LifecycleEventType::HandedOff, [], $eventId))->toBeFalse()
-        ->and(LifecycleEventRow::count())->toBe(0)
-        ->and(visibleTypes())->toBe(['handed_off']);
+    expect(recordEvent(LifecycleEventType::HandedOff, ['n' => 1], $eventId))->toBeTrue()
+        ->and(LifecycleEventRow::sole()->only(['event_id', 'type', 'payload']))->toBe(['event_id' => $eventId, 'type' => 'handed_off', 'payload' => ['n' => 1]])
+        ->and(visibleTypes())->toBe(['handed_off'])
+        ->and(recordEvent(LifecycleEventType::HandedOff, ['n' => 2], $eventId))->toBeFalse();
 });
 
-it('keeps an event another program appended, and its place', function (): void {
+it('keeps the line another program appended where it is, and shows it before the saved events', function (): void {
     recordEvent(LifecycleEventType::ApprovalRequested);
     File::append($this->file, LifecycleEvent::make(LifecycleEventType::ApprovalResolved, (string) Str::uuid(), new DateTimeImmutable, $this->task)->toJson()."\n");
     recordEvent(LifecycleEventType::PullRequestOpened);
 
     expect(deliveredTypes())->toBe(['approval_requested', 'approval_resolved', 'pull_request_opened'])
-        ->and(visibleTypes())->toBe(['approval_requested', 'approval_resolved', 'pull_request_opened'])
+        ->and(visibleTypes())->toBe(['approval_resolved', 'approval_requested', 'pull_request_opened'])
         ->and(LifecycleEventRow::count())->toBe(2);
 });
 

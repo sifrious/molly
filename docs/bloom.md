@@ -14,7 +14,7 @@ The Molly plugin adds eight screens to Bloom's sidebar. Each screen runs an Arti
 | --- | --- |
 | Molly | Project picker from `~/.molly/projects.json`, `molly:project-new`, `molly:project-init`, `molly:graphs-bootstrap`, and the graph manifest at `.molly/graphs/manifest.json` |
 | Tasks | `molly:tasks`, `molly:create`, `molly:inspect --task`, `molly:start`, `molly:stop`, `molly:retry`, `molly:approve --approve` |
-| Runs | `molly:task` for a task's attempts, `molly:inspect --run`, `molly:receipt`, and `git -C WORKSPACE diff` |
+| Runs | `molly:task` for a task's attempts, `molly:inspect --run`, `molly:receipt`, `molly:providers`, and `git -C WORKSPACE diff` |
 | Conversations | `molly:inspect --conversations` and `molly:inspect --conversation` |
 | Graph | `molly:project:query`, with the sources recorded for every node and edge |
 | Glossary | `molly:glossary`, read only |
@@ -44,6 +44,8 @@ Bloom starts with the short PATH macOS gives apps opened from the Finder, so the
 ## What still runs outside Bloom
 
 Plans, Laravel knowledge queries, task advice, locking a written test, and exporting the Bloom contract stay in the terminal or the local web interface.
+
+So does approving a change. `molly:approve` saves the approval in Molly's database, and Molly ignores an `approval_resolved` line that another program writes to `.molly/lifecycle.jsonl`. The adapter in `docs/handoffs/bloom-adapter` writes such a line itself, so a change approved there still waits for `molly:approve`.
 
 The Bloom adapter that binds Molly's contract has not shipped as a compiled Bloom release. The plugin bundle is not in the Composer package; you build it from a Bloom checkout.
 

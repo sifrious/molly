@@ -11,7 +11,7 @@ A run directory, `<state>/<run-id>/`, holds these files:
 | `lease.json` | Which process holds the run now. It is not a fact about the run. |
 | `work/` | The copy of the repository, the candidate worktrees and the verifier's output. |
 
-To see what a run did, use `molly-core show <run-id>`, or read the journal. Each line is one JSON object.
+To see what a run did, use `molly-core show <run-id>`, or read the journal. Each line is one JSON object. `show` and the dashboard do not read a journal over 4 MiB, and say so: see [When a file cannot be read](dashboard.md#when-a-file-cannot-be-read).
 
 ## Entries
 
@@ -19,9 +19,10 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 
 | `phase` | Written when | Holds |
 | --- | --- | --- |
-| `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
+| `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
 | `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
-| `base_frozen` | The repository was copied and committed. | `base` |
+| `base_frozen` | The repository was copied and committed. | `base`, and `left_out` when the copy left out a `.env` file or a link in `vendor/`: their paths relative to the repository, sorted. No content is recorded. |
+| `loop_bound` | A run with `--loop` checked its frozen copy against [the loop's records](loop.md#start-a-run-from-the-loop). | `change`, `loop_sha256`, `statement_sha256`, `inventory_sha256` |
 | `warmup` | The model was loaded before the first attempt. | `request_ms`, and `error` when it failed |
 | `intent` | A command is about to run. | `command`, `inputs` |
 | `result` | The command finished. | `command`, `inputs`, `result`, `result_sha256` |
@@ -29,13 +30,17 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
 | `torn_tail_discarded` | A crash cut off the last line and the next process dropped it. | `bytes` |
 
+`program_sha256` is the digest of the `molly-core` file that the process runs. When it differs between two processes, the second one may have sent another prompt for the same task, and then it asked the model again. It is `null` when the file was gone, and a journal from an earlier version does not have it.
+
+A reply and a diff are in the journal as they were, with a secret in them if there was one. What Molly makes from the journal shows no secrets: see [secrets in a run](../operating/molly-first.md#secrets-in-a-run).
+
 There are three commands:
 
 | `command` | `inputs` | `result` |
 | --- | --- | --- |
 | `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, its token counts and how long it took, or the error |
 | `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
-| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time |
+| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time. `attempts` is the highest attempt number among the requests, the lost ones too. |
 
 ## What a run does next
 
@@ -44,11 +49,13 @@ There are three commands:
 | Action | When |
 | --- | --- |
 | `Warm` | The workflow asks for a warm-up, this process would send the first request, and it has not warmed the model. |
-| `Settle` | A process that was killed sent the next request. |
+| `Settle` | An earlier process sent a request and was killed before the reply, and the journal has no `interrupted` entry about it yet. |
 | `Ask` | The next attempt has no reply, or its last reply answers another prompt. |
 | `Apply` | The reply has code, and nothing verified it since the reply and since the base was frozen. |
 | `Verify` | The code was applied, and its diff is not the one that just failed. |
-| `Conclude` | The verdict is not `FAIL`, the model did not answer, the attempts are used up, or a repair repeated itself. |
+| `Conclude` | The model could not be loaded, the verdict is not `FAIL`, the model did not answer, the attempts are used up, or a repair repeated itself. |
+
+The first two come first, in this order. A process that has to load the model tries that once. Then it settles every lost request, one by one, whatever prompt or attempt it was for. Only then does the run go on, or end because the model could not be loaded.
 
 `next` opens no file, reads no clock and does not know about the lease. The same plan and entries always give the same action, so a process that takes over a run with the same prompts and base decides what the process before it would have decided.
 
@@ -63,6 +70,7 @@ Two processes can send different prompts for one attempt. The order of the entri
 * The status is `preparing` until there is a `base_frozen` entry, then `running`. The `conclude` result ends it: `succeeded` for `PASS`, `needs_input` for `REVIEW_REQUIRED` and `failed` for `FAIL` or `NOT_RUN`. `molly_verify::Outcome` holds this mapping and the one to exit codes.
 * A receipt is the `result` entry of one exact command. Its name, such as `model-001`, follows from the command.
 * The timeline in `molly-core show` and in the bundle's `events.jsonl` is the list of entries under the event names that were there before.
+* `model.receipt_reused` and `verification.reused` name the results that a process went on from. Its first command says which ones: a process that begins with the verification of attempt 2 used the reply and the verdict of attempt 1, and the reply of attempt 2. A process that asks for attempt 1 again used none.
 
 ## Recovery
 
@@ -70,7 +78,7 @@ Two processes can send different prompts for one attempt. The order of the entri
 2. A last line without a newline is what a crash leaves behind. The process that holds the lease cuts it off, and the journal says so.
 3. Any other bad line stops the run with `journal_corrupt`, the line number and the reason (exit code 1). The file stays as it is. Dropping the line would drop every line after it, including requests that were already sent.
 4. A command whose `result` still counts does not run again. [What a run does next](#what-a-run-does-next) says when it counts.
-5. A model request that has an `intent` from an older epoch and no `result` after it gets an `interrupted` entry. It was sent, so it is counted once, and then it is sent again.
+5. A model request that has an `intent` from an older epoch and no `result` after it gets an `interrupted` entry. It was sent, so it is counted once. The run asks again only if it still needs the answer.
 
 Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
 
@@ -87,6 +95,12 @@ Earlier versions also wrote `run.json`, `checkpoints.jsonl` and `receipts/` into
 | No `journal.jsonl` | Holds no run | Refuses it and names the directory. Start a new run. |
 
 When `run.json` and the journal disagree, the journal is right. This could happen when a process was killed between two writes.
+
+## Files the run refuses
+
+* `journal.jsonl` must be a regular file in the run directory. When it is a symlink, the run stops with `journal: journal.jsonl is a symlink; refusing to follow it` (exit code 1) and does not read or write the file the link points at. This holds for an empty target, a target with content and a dangling link, and for a journal that was swapped for a symlink before a resume or a replay. The journal is also opened with `O_NOFOLLOW`, so a link put in its place after the check is refused too.
+* The journal is capped at 32 MiB (`JOURNAL_MAX_BYTES`). A larger journal stops the run with `journal: journal.jsonl is over 33554432 bytes; refusing to read, open or append to it`, and the file stays as it is. An append that would put the journal over the cap is refused and writes nothing. A journal of exactly 32 MiB can still be read and replayed. This limit is for the run itself; `show` and the dashboard have their own 4 MiB limit for reading.
+* `work/` must be a real directory. When it is a symlink, the run stops with `work: work is a symlink; refusing to follow it` before it freezes the base, so the copy of the repository and the candidate checkouts are not written outside the run directory.
 
 ## What this does not protect against
 

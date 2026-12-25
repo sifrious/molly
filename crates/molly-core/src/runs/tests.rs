@@ -1,3 +1,7 @@
+#[path = "../../tests/support/reworded.rs"]
+mod reworded;
+mod unreadable;
+
 use molly_run::command::Command;
 use molly_run::entry;
 use molly_verify::sha256_hex;
@@ -61,12 +65,17 @@ fn concluded() -> Value {
     entry::result(&Command::Conclude, &result)
 }
 
+/// The list of unreadable files with one file in it.
+fn unreadable(path: &Path, why: &str) -> Value {
+    json!([{"file": path.to_string_lossy(), "why": why}])
+}
+
 fn old_layout() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/old-layout")
 }
 
 /// `output/*.show.json` is what the dashboard's JSON view was when `molly-core` wrote
-/// these runs.
+/// these runs. `unreadable` came later. Every file of these runs can be read.
 #[test]
 fn an_old_run_still_gives_the_same_view() {
     let root = old_layout();
@@ -75,7 +84,13 @@ fn an_old_run_still_gives_the_same_view() {
         evidence: root.join("evidence"),
     };
     for run in ["old-repaired", "old-interrupted"] {
-        let shown = read_json(&root.join(format!("output/{run}.show.json"))).expect("recorded");
+        let path = root.join(format!("output/{run}.show.json"));
+        let mut shown = std::fs::read_to_string(path).expect("recorded");
+        if run == "old-interrupted" {
+            shown = reworded::note(&shown);
+        }
+        let mut shown: Value = serde_json::from_str(&shown).expect("json");
+        shown["unreadable"] = json!([]);
         let view = run_view(&sources, run).expect("view");
         for (stage, value) in shown["stages"].as_object().expect("object") {
             for (field, value) in value.as_object().into_iter().flatten() {
@@ -129,21 +144,22 @@ fn a_run_is_listed_from_its_journal() {
     )
     .expect("task");
     plant_run(&sources.state.join("busy"), &[started(), frozen()]);
-    // A process has just made the directory and has not written anything yet.
+    // A process has just made the directory and has not written its journal yet.
     std::fs::create_dir_all(sources.state.join("new/work")).expect("dir");
+    std::fs::write(sources.state.join("new/task.json"), "{}").expect("task");
 
     let listed = list_runs(&sources);
     let find = |id: &str| listed.iter().find(|run| run["run_id"] == id);
     assert_eq!(
         find("done"),
         Some(
-            &json!({"run_id": "done", "title": "A task", "status": "failed", "concluded": true, "verdict": "FAIL", "attempts": 2, "created_at_ms": 1000, "updated_at_ms": 1002})
+            &json!({"run_id": "done", "title": "A task", "status": "failed", "concluded": true, "verdict": "FAIL", "attempts": 2, "created_at_ms": 1000, "updated_at_ms": 1002, "unreadable": []})
         )
     );
     assert_eq!(
         find("busy"),
         Some(
-            &json!({"run_id": "busy", "title": "", "status": "running", "concluded": false, "verdict": null, "attempts": null, "created_at_ms": 1000, "updated_at_ms": 1001})
+            &json!({"run_id": "busy", "title": "", "status": "running", "concluded": false, "verdict": null, "attempts": null, "created_at_ms": 1000, "updated_at_ms": 1001, "unreadable": []})
         )
     );
     assert_eq!(listed.len(), 2, "{listed:?}");
@@ -158,6 +174,7 @@ fn an_unfinished_run_has_stages_and_a_timeline_but_no_result() {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "p".to_owned(),
+        tier: None,
     };
     let reply =
         json!({"response": "code", "prompt_tokens": 100, "completion_tokens": 10, "request_ms": 4});
@@ -209,17 +226,23 @@ fn a_run_with_a_damaged_journal_is_shown_as_damaged() {
     let path = dir.join("journal.jsonl");
     let text = std::fs::read_to_string(&path).expect("journal");
     std::fs::write(&path, text.replace("FAIL", "PASS")).expect("edit");
+    let named = unreadable(
+        &path,
+        "journal_corrupt at seq 2: result digest does not match",
+    );
 
     let listed = list_runs(&sources);
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0]["status"], "journal_corrupt");
     assert_eq!(listed[0]["concluded"], false);
     assert_eq!(listed[0]["verdict"], Value::Null);
+    assert_eq!(listed[0]["unreadable"], named);
     let view = run_view(&sources, "damaged").expect("view");
     assert_eq!(view["status"], "journal_corrupt");
     assert_eq!(view["concluded"], false);
     assert_eq!(view["result"]["verdict"], Value::Null);
     assert_eq!(view["timeline"], json!([]));
+    assert_eq!(view["unreadable"], named);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -250,5 +273,72 @@ fn list_runs_skips_symlinks_and_matches_ids_case_sensitively() {
         "upper must not open UPPER on a case-insensitive filesystem"
     );
     assert!(run_view(&sources, "UPPER").is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A run with two checked patches, the second one by its second process, and the
+/// `candidate.diff` that its evidence hands out.
+fn plant_patches(sources: &Sources, handed_out: Option<&str>) -> PathBuf {
+    let checked = |attempt: usize, diff: &str| {
+        let command = Command::Verify {
+            attempt,
+            diff_sha256: sha256_hex(diff.as_bytes()),
+        };
+        entry::result(&command, &json!({"diff": diff, "verdict": {}}))
+    };
+    let dir = sources.state.join("patched");
+    plant_run(
+        &dir,
+        &[started(), checked(1, "first"), checked(2, "second")],
+    );
+    let work = dir.join("work/verify-002-e1");
+    std::fs::create_dir_all(&work).expect("work");
+    std::fs::write(work.join("candidate.diff"), "second").expect("exact patch");
+    let evidence = sources.evidence.join("patched");
+    std::fs::create_dir_all(&evidence).expect("evidence");
+    if let Some(diff) = handed_out {
+        std::fs::write(evidence.join("candidate.diff"), diff).expect("candidate.diff");
+    }
+    work.join("candidate.diff")
+}
+
+#[test]
+fn a_patch_that_is_not_the_checked_one_is_warned_about() {
+    let (sources, root) = scratch("patched");
+    let exact = plant_patches(&sources, Some("first"));
+    let line = |place: &str| {
+        Some(format!(
+            "evidence.warn: candidate.diff is not the exact patch that was checked: a secret in it was replaced, or the file was changed. Do not apply it. The exact patch is {place}"
+        ))
+    };
+    assert_eq!(
+        changed_patch(&sources, "patched"),
+        line(&exact.display().to_string())
+    );
+    let journal = sources.state.join("patched/journal.jsonl");
+    let in_the_journal = line(&format!(
+        "result.diff of the last \"verify\" result in {}",
+        journal.display()
+    ));
+    std::fs::write(&exact, "another").expect("change");
+    assert_eq!(changed_patch(&sources, "patched"), in_the_journal);
+    std::fs::remove_file(&exact).expect("remove");
+    assert_eq!(changed_patch(&sources, "patched"), in_the_journal);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_checked_patch_is_not_warned_about() {
+    for handed_out in [Some("second"), None] {
+        let (sources, root) = scratch("checked");
+        plant_patches(&sources, handed_out);
+        assert_eq!(changed_patch(&sources, "patched"), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+    let (sources, root) = scratch("unchecked");
+    plant_run(&sources.state.join("new"), &[started(), frozen()]);
+    for id in ["new", "missing", "../new"] {
+        assert_eq!(changed_patch(&sources, id), None, "{id}");
+    }
     let _ = std::fs::remove_dir_all(root);
 }

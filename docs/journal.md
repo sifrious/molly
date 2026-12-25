@@ -8,7 +8,7 @@ Molly can write what it knows about a task to Markdown files you can read withou
 php artisan molly:journal ready-check
 ```
 
-Molly writes `.molly/journal/TASK_UUID.md` with the request, the file scope, the protected test, each attempt's state, Pest counts, Tarpit checks and findings, Clever measurements with their warnings and limitations, the recorded pull request or merge if there is one, and the lifecycle events from `.molly/lifecycle.jsonl`. Run it again after another attempt to refresh the file. Missing evidence is written as missing.
+Molly writes `.molly/journal/TASK_UUID.md` with the request, the file scope, the protected test, each attempt's state, Pest counts, Tarpit checks and findings, Clever measurements with their warnings and limitations, the recorded pull request or merge if there is one, the display status, and the lifecycle events. The events include lines of `.molly/lifecycle.jsonl` that Molly did not write. Run it again after another attempt to refresh the file. Missing evidence is written as missing.
 
 ## The project journal and glossary
 
@@ -27,6 +27,10 @@ Molly writes these files only when you run the command. Creating, running, or me
 Without a task, `--project` writes the files for the workspace of the current app, or the one named by `--workspace`. With a task, it also writes that task's journal, `.molly/journal/TASK_UUID.md`, and uses the task's workspace. Its `--json` document then carries the `path` and `attempt_count` that `molly:journal TASK` prints, with the project journal keys. When Molly cannot write the files, the document has `status: unavailable` with the `reason`, and the command exits 1. Nothing is recorded on the task, so a task in `--json` output has no `journal_status`.
 
 `molly:task` and the task page show the path of the project journal when the file exists, and the command that writes it.
+
+## Export without PHP
+
+`molly-core journal TASK`, `molly-core journal --project` and `molly-core journal TASK --project` write the same files as the Artisan command, from the application's SQLite database, which they open read-only. Pass `--database` for a database that is not `DB_DATABASE` or `database/database.sqlite` in the workspace. The Markdown files, the `--json` document, the exit code and the failure line on stderr are the same as PHP's. Dates print as UTC. See the [README](../README.md) for the limits.
 
 `php artisan molly:glossary --json` lists the Molly terms with their links. The source link resolves from the workspace: `vendor/sifrious/molly/src/Journal/JournalRenderer.php` when Molly is installed with Composer, or `src/Journal/JournalRenderer.php` in a Molly checkout. When Molly's source is not under the workspace, the link has kind `package_source` and a `package:sifrious/molly/` prefix instead of a path. Each term's `provenance.source` uses the same path.
 

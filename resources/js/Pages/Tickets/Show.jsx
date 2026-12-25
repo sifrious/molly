@@ -13,8 +13,6 @@ export default function Show({ graph, ticketKey, pullRequestUrl }) {
     const milestone = graph.milestones.find((item) => item.id === ticket.milestone);
     const acceptance = graph.acceptance.filter((row) => row.tickets.includes(ticket.key));
     const children = graph.tickets.filter((other) => other.parent === ticket.key);
-    const earlier = [...ticket.blockedBy, ...ticket.after.filter((key) => ! ticket.blockedBy.includes(key))];
-    const later = [...ticket.blocks, ...ticket.before.filter((key) => ! ticket.blocks.includes(key))];
 
     const keyList = (keys) => (keys.length
         ? keys.map((key, index) => (
@@ -46,7 +44,7 @@ export default function Show({ graph, ticketKey, pullRequestUrl }) {
 
             <Plate title="Where it sits" rainbow>
                 <div className="chain">
-                    <Column title="Comes after" keys={earlier} byKey={byKey} href={href} ticket={ticket} />
+                    <Column title="Comes after" blocks={ticket.blockedBy} order={ticket.after} byKey={byKey} href={href} />
                     <span className="chain-arrow" aria-hidden="true">→</span>
                     <div className="chain-col">
                         <span className="label">This ticket</span>
@@ -56,7 +54,7 @@ export default function Show({ graph, ticketKey, pullRequestUrl }) {
                         </div>
                     </div>
                     <span className="chain-arrow" aria-hidden="true">→</span>
-                    <Column title="Comes before" keys={later} byKey={byKey} href={href} ticket={ticket} />
+                    <Column title="Comes before" blocks={ticket.blocks} order={ticket.before} byKey={byKey} href={href} />
                 </div>
             </Plate>
 
@@ -126,19 +124,23 @@ export default function Show({ graph, ticketKey, pullRequestUrl }) {
     );
 }
 
-function Column({ title, keys, byKey, href, ticket }) {
+function Column({ title, blocks, order, byKey, href }) {
+    const neighbors = [
+        ...blocks.map((key) => ({ key, why: 'Linear blocks' })),
+        ...order.map((key) => ({ key, why: 'curated order' })),
+    ];
+
     return (
         <div className="chain-col">
             <span className="label">{title}</span>
-            {keys.length === 0 && <p className="muted" style={{ margin: 0 }}>Nothing on the map.</p>}
-            {keys.map((key) => {
+            {neighbors.length === 0 && <p className="muted" style={{ margin: 0 }}>Nothing on the map.</p>}
+            {neighbors.map(({ key, why }) => {
                 const other = byKey[key];
-                const soft = ! ticket.blockedBy.includes(key) && ! ticket.blocks.includes(key);
 
                 return (
                     <Link key={key} href={href(key)} className={`node state-${other.state}${other.state === 'done' ? ' done' : ''}`}>
                         <b>{other.slice || other.key} <span className="muted" style={{ fontWeight: 400 }}>{other.title}</span></b>
-                        <small>{key} · {other.status} · {soft ? 'curated order' : 'Linear blocks'}</small>
+                        <small>{key} · {other.status} · {why}</small>
                     </Link>
                 );
             })}

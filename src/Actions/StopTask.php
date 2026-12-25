@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use RuntimeException;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
@@ -16,8 +17,7 @@ class StopTask
 
     public function handle(string $id): Task
     {
-        $task = Task::findByReference($id)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches that name or ID.');
+        $task = Task::findOrRefuse($id);
 
         try {
             return $this->transition->handle($task, TaskTransition::Stop, ['stop_requested_at' => now()], within: function (Task $stopped): array {
@@ -51,7 +51,7 @@ class StopTask
                 });
             });
         } catch (RuntimeException $exception) {
-            if (! str_starts_with($exception->getMessage(), 'WORKSPACE_BUSY:')) {
+            if (CodedMessage::split($exception->getMessage())[0] !== 'WORKSPACE_BUSY') {
                 throw $exception;
             }
         }
@@ -72,11 +72,7 @@ class StopTask
                 $runs = $running()->get();
 
                 foreach ($runs as $run) {
-                    $report = [...$run->report, 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.'];
-                    if (is_array($report['execution_target'] ?? null)) {
-                        $report['execution_target'] = [...$report['execution_target'], 'finished_at' => now()->toIso8601String(), 'result' => $stopped->status];
-                    }
-                    $run->update(['status' => $stopped->status, 'report' => $report]);
+                    $run->endInterrupted($stopped->status);
                 }
 
                 return ['reason' => 'run_interrupted', 'runs' => $runs->modelKeys()];

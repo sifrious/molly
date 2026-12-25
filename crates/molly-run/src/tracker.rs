@@ -21,10 +21,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use molly_redaction::strtr_ignore_ascii_case;
+use molly_redaction::{Redactor, strtr_ignore_ascii_case};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
+use crate::bundle::document;
 use crate::command::Command;
 use crate::durable::Lease;
 use crate::journal::{Journal, JournalWriteError};
@@ -92,14 +93,10 @@ pub fn comment_id(run_id: &str, subject: &str) -> String {
     )
 }
 
-fn verdict_digest(verdict: &Value) -> String {
-    // The same bytes the evidence bundle writes for `verdict.json`.
-    sha256_hex(&serde_json::to_vec_pretty(verdict).unwrap_or_default())
-}
-
 /// Derive the updates from journal entries, in journal order.
+/// The bodies show no secret that `redactor` knows.
 #[must_use]
-pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
+pub fn updates(run_id: &str, entries: &[Value], redactor: &Redactor) -> Vec<Update> {
     let mut found = Vec::new();
     if let Some(first) = entries.iter().find(|entry| entry["phase"] == "intent") {
         found.push(Update {
@@ -112,68 +109,82 @@ pub fn updates(run_id: &str, entries: &[Value]) -> Vec<Update> {
             ),
         });
     }
-    for entry in entries.iter().filter(|entry| entry["phase"] == "result") {
-        let Some(command) = Command::parse(entry) else {
-            continue;
-        };
-        let subject = command.key(run_id);
-        match command {
-            Command::Verify {
-                attempt,
-                diff_sha256,
-            } => {
-                let result = &entry["result"];
-                let outcome = result["verdict"]["outcome"].as_str().unwrap_or("NOT_RUN");
-                let confirmed = result["verdict"]["checks"]
-                    .as_array()
-                    .and_then(|checks| checks.iter().find(|check| check["check"] == "commands"))
-                    .and_then(|check| check["detail"]["protected_tests_confirmed"].as_array())
-                    .map(|names| {
-                        names
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .unwrap_or_default();
-                found.push(Update {
-                    subject,
-                    kind: "verdict",
-                    body: format!(
-                        "Independent verdict for attempt {attempt}: **{outcome}**.\n\n- diff sha256: `{diff_sha256}`\n- verdict sha256: `{}`\n- evidence: `<evidence>/{run_id}/verify/attempt-{attempt}/verdict.json`\n- protected tests confirmed: {}",
-                        verdict_digest(&result["verdict"]),
-                        if confirmed.is_empty() { "none".to_owned() } else { confirmed },
-                    ),
-                });
-            }
-            Command::Conclude => {
-                let result = &entry["result"];
-                found.push(Update {
-                    subject,
-                    kind: "concluded",
-                    body: format!(
-                        "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}+{} tokens.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
-                        result["verdict"].as_str().unwrap_or("NOT_RUN"),
-                        result["attempts"],
-                        result["failed_attempts"],
-                        result["prompt_tokens"],
-                        result["completion_tokens"],
-                    ),
-                });
-            }
-            _ => {}
-        }
-    }
+    found.extend(
+        entries
+            .iter()
+            .filter(|entry| entry["phase"] == "result")
+            .filter_map(|entry| result_update(run_id, entry, redactor)),
+    );
 
     let mut seen = HashSet::new();
     found.retain(|update| seen.insert(update.subject.clone()));
+    for update in &mut found {
+        update.body = String::from_utf8_lossy(&redactor.text(update.body.as_bytes())).into_owned();
+    }
     found
+}
+
+/// The comment about one result in the journal, or `None` when nothing is posted about it.
+fn result_update(run_id: &str, entry: &Value, redactor: &Redactor) -> Option<Update> {
+    let command = Command::parse(entry)?;
+    let subject = command.key(run_id);
+    let result = &entry["result"];
+    let (kind, body) = match command {
+        Command::Verify {
+            attempt,
+            diff_sha256,
+        } => {
+            let outcome = result["verdict"]["outcome"].as_str().unwrap_or("NOT_RUN");
+            (
+                "verdict",
+                format!(
+                    "Independent verdict for attempt {attempt}: **{outcome}**.\n\n- diff sha256: `{diff_sha256}`\n- verdict sha256: `{}`\n- evidence: `<evidence>/{run_id}/verify/attempt-{attempt}/verdict.json`\n- protected tests confirmed: {}",
+                    sha256_hex(&document(redactor, &result["verdict"])),
+                    confirmed_tests(&result["verdict"]),
+                ),
+            )
+        }
+        Command::Conclude => (
+            "concluded",
+            format!(
+                "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}+{} tokens.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
+                result["verdict"].as_str().unwrap_or("NOT_RUN"),
+                result["attempts"],
+                result["failed_attempts"],
+                result["prompt_tokens"],
+                result["completion_tokens"],
+            ),
+        ),
+        _ => return None,
+    };
+    Some(Update {
+        subject,
+        kind,
+        body,
+    })
+}
+
+/// The names of the protected tests that the verifier confirmed, or `none`.
+fn confirmed_tests(verdict: &Value) -> String {
+    verdict["checks"]
+        .as_array()
+        .and_then(|checks| checks.iter().find(|check| check["check"] == "commands"))
+        .and_then(|check| check["detail"]["protected_tests_confirmed"].as_array())
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|names| !names.is_empty())
+        .unwrap_or_else(|| "none".to_owned())
 }
 
 /// Updates that do not yet have a `tracker` journal record.
 #[must_use]
-pub fn unposted(run_id: &str, entries: &[Value]) -> Vec<Update> {
-    updates(run_id, entries)
+pub fn unposted(run_id: &str, entries: &[Value], redactor: &Redactor) -> Vec<Update> {
+    updates(run_id, entries, redactor)
         .into_iter()
         .filter(|update| {
             !entries.iter().any(|entry| {
@@ -347,7 +358,7 @@ pub fn post(
     journal: &mut Journal,
     lease: &Lease,
 ) -> Result<(), JournalWriteError> {
-    let pending: Vec<Update> = unposted(run_id, journal.entries());
+    let pending: Vec<Update> = unposted(run_id, journal.entries(), &Redactor::of_process());
     if pending.is_empty() {
         return Ok(());
     }

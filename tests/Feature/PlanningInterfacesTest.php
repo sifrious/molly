@@ -11,6 +11,8 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\PlanningGuide;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     config(['app.key' => 'base64:'.base64_encode(str_repeat('a', 32)), 'session.driver' => 'array', 'molly.ui.enabled' => true]);
     Http::preventStrayRequests();
@@ -18,6 +20,7 @@ beforeEach(function (): void {
     File::ensureDirectoryExists($this->planningWorkspace.'/tests');
     File::ensureDirectoryExists($this->planningWorkspace.'/app');
     File::put($this->planningWorkspace.'/app/Greeting.php', '<?php');
+    writeLaravelApplicationFiles($this->planningWorkspace);
     writeProtectedTest($this->planningWorkspace);
     commitGitWorkspace($this->planningWorkspace);
 });

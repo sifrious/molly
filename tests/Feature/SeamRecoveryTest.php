@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Ramsey\Uuid\Uuid;
 use Sifrious\Molly\Actions\CancelSeamRun;
 use Sifrious\Molly\Actions\CreatePlan;
 use Sifrious\Molly\Actions\CreateSeamPlan;
@@ -17,6 +18,7 @@ use Sifrious\Molly\Actions\RecordSeamEvent;
 use Sifrious\Molly\Actions\RequestSeamStep;
 use Sifrious\Molly\Actions\SeamWorkflow;
 use Sifrious\Molly\Actions\WriteSeamTests;
+use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Jobs\RunSeamStep;
 use Sifrious\Molly\Models\LifecycleEventRow;
@@ -181,7 +183,7 @@ it('needs no repair when the worker dies after its attempt was saved', function 
     $run = seamRequest('dies-after-saving');
     Run::updated(function (Run $attempt): void {
         if ($attempt->status === 'completed') {
-            throw new LogicException('The worker was killed.');
+            DB::afterCommit(fn () => throw new LogicException('The worker was killed.'));
         }
     });
 
@@ -203,6 +205,16 @@ it('runs a step again after its task ended the attempt without a result', functi
         ->and(app(ExecuteSeamStep::class)->handle(seamRequest('again')->id)->report['step_result']['state'])->toBe('PASS')
         ->and(seamProgress()->cursor)->toBe(1);
 });
+
+it('leaves an attempt that has ended as it is', function (string $status) {
+    $run = seamRequest('ended');
+    $run->update(['status' => $status]);
+    $ended = $run->fresh()->getAttributes();
+    $this->travel(1)->hour();
+
+    expect(app(ExecuteSeamStep::class)->handle($run->id)->getAttributes())->toBe($ended)
+        ->and($run->fresh()->getAttributes())->toBe($ended);
+})->with(['completed', 'failed', 'stopped']);
 
 it('finishes a cancellation after the task ended the attempt it waits for', function () {
     $run = seamRequest('ended');
@@ -262,6 +274,18 @@ it('numbers an event after one that is not in the file yet, and past a damaged l
 
     $started = app(RecordLifecycleEvent::class)->load($this->seamWorkspace)->latestOf($run->task_id, LifecycleEventType::CommandStarted);
     expect($started?->payload['sequence'])->toBe(8);
+});
+
+it('saves a seam event although the file has a line with its predictable event ID', function (): void {
+    $run = seamRequest('predictable');
+    $eventId = Uuid::uuid5(Uuid::NAMESPACE_URL, $run->id.':command.started')->toString();
+    $forged = LifecycleEvent::make(LifecycleEventType::CommandStarted, $eventId, new DateTimeImmutable, $run->task_id, $run->id, ['forged' => true]);
+    File::append($this->seamWorkspace.'/.molly/lifecycle.jsonl', $forged->toJson()."\n");
+
+    app(RecordSeamEvent::class)->handle($this->revision, $run, LifecycleEventType::CommandStarted);
+
+    expect(LifecycleEventRow::where('event_id', $eventId)->sole()->payload)->toHaveKey('revision_id', $this->revision->id)
+        ->and(app(RecordLifecycleEvent::class)->load($this->seamWorkspace)->latestOf($run->task_id, LifecycleEventType::CommandStarted)?->payload)->toHaveKey('revision_id', $this->revision->id);
 });
 
 it('rejects changed instructions and changed protected tests', function () {

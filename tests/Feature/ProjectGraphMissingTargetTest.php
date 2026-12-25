@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->mollyHome = sys_get_temp_dir().'/molly-home-'.Str::uuid();
     File::ensureDirectoryExists($this->mollyHome);
@@ -13,6 +15,8 @@ beforeEach(function (): void {
     $_ENV['MOLLY_HOME'] = $this->mollyHome;
 
     $this->workspace = sys_get_temp_dir().'/molly-rename-'.Str::uuid();
+
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app/Services');
     File::put($this->workspace.'/app/Services/Greeter.php', "<?php\n");
     writeProtectedTest($this->workspace, 'tests/Feature/GreeterTest.php');

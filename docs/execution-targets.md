@@ -26,7 +26,7 @@ review        passed  local   ollama / gpt-oss:20b
 
 The same value is saved in the run report as `branches[].execution_target`, so `molly:show RUN_ID --json` shows it too, and the web run page lists it under "Execution branch details". With `molly.parallel_checks` set to `false`, Pest and the review run one after the other inside the Artisan process and record no branches. The report then says `Execution mode: serial` and `No branch results recorded.`, and has no `Target` column. The checks still run on the local machine.
 
-Local execution uses the sandbox the host provides. On Linux with Landlock and user namespaces the writer and Pest run isolated; on macOS they need the override described in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
+Local execution uses the sandbox the host provides. On Linux with Landlock and user namespaces the writer and Pest run isolated; on macOS they need a Linux container or the override, both described in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
 
 Claims of the same task are coordinated through a lease in the application database. Two workers racing for the same task produce one claim; the other sees `WORKSPACE_BUSY`. An expired lease is recovered into a failed, retryable task without any coordinator. A queued start or retry is delivered once per task attempt, so a duplicate job cannot succeed twice.
 
@@ -129,7 +129,7 @@ Orb runs use the same lease, claim, recovery, and duplicate-delivery rules as lo
 
 ### What each attempt records
 
-A run on an Orb saves `report.execution_target`, which `molly:show RUN_ID --json` prints. It holds the target snapshot (`kind` `orb`, `target_id`, `capabilities`, `provider` `local_orb`, and `selection_reason`), the Orb (`id`, `name`, `device`, `runtime`, `model`, `health`, and `runtime_identity` with the Ollama version and model digest), the `repository`, the canonical `worktree` and `worktree_root`, `prompt_sha256`, `placed_at`, `starting_revision`, `started_at`, `finished_at`, and `result`. `diff` names a patch saved beside the run's evidence under `storage/molly/RUN_ID/worktree.patch`, with its size and SHA-256 digest. The patch compares the starting revision with the worktree for the task's files.
+A run on an Orb saves `report.execution_target`, which `molly:show RUN_ID --json` prints. It holds the target snapshot (`kind` `orb`, `target_id`, `capabilities`, `provider` `local_orb`, and `selection_reason`), the Orb (`id`, `name`, `device`, `runtime`, `model`, `health`, and `runtime_identity` with the Ollama version and model digest), the `repository`, the canonical `worktree` and `worktree_root`, `prompt_sha256`, `placed_at`, `starting_revision`, `started_at`, `finished_at`, and `result`. `finished_at` is the moment the run first ended, the same as [`timing.finished_at`](inspection.md#when-a-run-ended) in `molly:inspect --run`, and `result` is how it ended last. `diff` names a patch saved beside the run's evidence under `storage/molly/RUN_ID/worktree.patch`, with its size and SHA-256 digest. The patch compares the starting revision with the worktree for the task's files.
 
 The run's `model`, `model_identity`, and `effective_config` name the Orb's model, and each parallel check lists the Orb's ID as its `execution_target`. Each verification receipt saves the same `execution_target` in its `context`, and the receipt's evidence digest covers it. In `.molly/lifecycle.jsonl`, `dispatch_requested` names the Orb, runtime, model, worktree, and starting revision, and the event that ends the attempt names the Orb, the result, and the diff digest.
 
@@ -146,7 +146,7 @@ ollama pull gpt-oss:120b-code
 ollama pull gpt-oss:20b
 ```
 
-Queued starts need a queue with a reservation time above 3600 seconds. This tutorial runs two workers at once, so on a SQLite queue it needs PHP 8.4 or later and `transaction_mode` set to `IMMEDIATE`. On PHP 8.3 the second `molly:worker start` fails with `WORKER_CONCURRENCY_UNSUPPORTED`; use a MySQL or PostgreSQL queue database there. [Queue requirements](web-interface.md#queue-requirements) has the settings. On macOS, the writer and Pest also need the override in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
+Queued starts need a queue with a reservation time above 3600 seconds. This tutorial runs two workers at once, so on a SQLite queue it needs PHP 8.4 or later and `transaction_mode` set to `IMMEDIATE`. On PHP 8.3 the second `molly:worker start` fails with `WORKER_CONCURRENCY_UNSUPPORTED`; use a MySQL or PostgreSQL queue database there. [Queue requirements](web-interface.md#queue-requirements) has the settings. On macOS, the writer and Pest also need a Linux container or the override in [macOS and the sandbox](getting-started.md#macos-and-the-sandbox).
 
 ### Give each task a worktree
 

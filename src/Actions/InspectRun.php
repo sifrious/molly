@@ -3,31 +3,21 @@
 namespace Sifrious\Molly\Actions;
 
 use RuntimeException;
-use Sifrious\Molly\Conversations\ConversationStore;
-use Sifrious\Molly\Models\Run;
 
 final class InspectRun
 {
-    public function __construct(
-        private ConversationStore $conversations,
-        private EnsureRunConversation $ensureConversation,
-    ) {}
+    public function __construct(private EnsureRunConversation $ensureConversation, private ShowRun $show) {}
 
     /**
      * @return array<string, mixed>
      */
-    public function handle(string $id, bool $ensureConversation = true): array
+    public function handle(string $id): array
     {
-        $run = Run::with('task')->find($id)
+        $run = $this->show->handle($id)
             ?? throw new RuntimeException('RUN_NOT_FOUND: No saved run has that ID.');
 
         $report = is_array($run->report) ? $run->report : [];
-        $conversation = $this->conversations->findForRun($run->id);
-        if ($conversation === null && $ensureConversation) {
-            $conversation = $this->ensureConversation->handle($run);
-            $run->refresh();
-            $report = is_array($run->report) ? $run->report : [];
-        }
+        $conversationId = $this->ensureConversation->handle([$run])[$run->id] ?? null;
 
         $runtime = $run->effective_config['config']['runtime'] ?? [];
 
@@ -52,12 +42,11 @@ final class InspectRun
                 'mode' => $report['mode'] ?? null,
                 'agent' => $report['provider'] ?? $runtime['agent'] ?? null,
                 'model' => $report['model'] ?? $runtime['model'] ?? null,
-                'iterations' => $report['iterations'] ?? $report['iteration'] ?? null,
             ],
             'timing' => [
-                'started_at' => $report['started_at'] ?? optional($run->created_at)?->toIso8601String(),
-                'finished_at' => $report['finished_at'] ?? null,
-                'duration_ms' => $report['duration_ms'] ?? null,
+                'started_at' => optional($run->created_at)?->toIso8601String(),
+                'finished_at' => $run->ended_at?->toIso8601String(),
+                'duration_ms' => $run->ended_at === null ? null : (int) $run->created_at->diffInMilliseconds($run->ended_at),
             ],
             'inputs' => [
                 'prompt' => $run->redactedPrompt(),
@@ -67,7 +56,6 @@ final class InspectRun
                 'summary' => $report['summary'] ?? null,
                 'changes' => $report['changes'] ?? [],
             ],
-            'retries' => $report['retries'] ?? $report['retry_of'] ?? null,
             'stop_reason' => $report['stop_reason'] ?? ($run->status === 'stopped' ? 'stopped' : null),
             'verification' => $report['verification'] ?? null,
             'verification_receipts' => $report['verification_receipts'] ?? null,
@@ -76,10 +64,10 @@ final class InspectRun
                 'components' => $report['components'] ?? null,
             ],
             'effective_config' => $run->effective_config,
-            'conversation_id' => $conversation?->id ?? ($report['conversation_id'] ?? null),
+            'conversation_id' => $conversationId,
             'links' => [
                 'task' => $run->task_id ? 'molly.task:'.$run->task_id : null,
-                'conversation' => ($conversation?->id ?? null) ? 'molly.conversation:'.$conversation->id : null,
+                'conversation' => $conversationId === null ? null : 'molly.conversation:'.$conversationId,
                 'self' => 'molly.run:'.$run->id,
             ],
             'report' => $report,

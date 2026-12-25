@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Console;
 
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -11,6 +12,8 @@ use function Laravel\Prompts\warning;
 
 class TaskReport
 {
+    public function __construct(private ReadTaskAttempts $attempts) {}
+
     /**
      * @param  array{display_status: string, linked_pr: array{url: string, number: int|null, merge_sha: string|null}|null, issue_url: string|null}|null  $inspection
      */
@@ -66,11 +69,9 @@ class TaskReport
                     warning($problem);
                 }
             }
-            if ($check !== null) {
-                $next = $task->authoringNextStep($check);
+            if ($task->allow_test_edits && $task->runs->isNotEmpty() && $task->status !== 'running') {
+                $next = $this->attempts->authoringNextStep($task, $check ?? []);
                 note('Next: '.$next['reason'].' Run '.$next['command'].'.');
-            } elseif ($task->allow_test_edits && $task->runs->isNotEmpty() && $task->status !== 'running') {
-                note('Review '.$task->test_path.', then lock it with php artisan molly:lock-test '.$task->reference().' --approve.');
             }
             if ($task->runs->isEmpty()) {
                 note('No runs yet. Start this task with php artisan molly:start '.$task->reference().'.');

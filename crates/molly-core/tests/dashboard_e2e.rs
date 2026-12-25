@@ -209,7 +209,7 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
     let _server = Server(child);
     let address = first
         .trim()
-        .strip_prefix("Serving Molly runs read-only at http://")
+        .strip_prefix("Serving Molly Control Room at http://")
         .and_then(|rest| rest.strip_suffix('/'))
         .expect("banner names the address")
         .to_owned();
@@ -249,6 +249,15 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
     assert_eq!(view["stages"]["patch_and_verdict"][0]["outcome"], "FAIL");
     assert_eq!(view["stages"]["patch_and_verdict"][1]["outcome"], "PASS");
     assert_clean(&api, &root);
+
+    for (path, shown) in [
+        ("/runs/dash-demo-1/", &page),
+        ("/api/runs/dash-demo-1/", &api),
+    ] {
+        let (status, body) = get(&address, "GET", path, &address);
+        assert_eq!(status, 200, "{path}");
+        assert!(&body == shown, "{path} shows something else");
+    }
 
     if let Ok(lease) = std::fs::read_to_string(state.join("dash-demo-1/lease.json")) {
         let lease: Value = serde_json::from_str(&lease).expect("lease");
@@ -332,7 +341,7 @@ fn the_index_page_scrubs_a_real_run_title_that_holds_a_home_path() {
     let _server = Server(child);
     let address = first
         .trim()
-        .strip_prefix("Serving Molly runs read-only at http://")
+        .strip_prefix("Serving Molly Control Room at http://")
         .and_then(|rest| rest.strip_suffix('/'))
         .expect("banner names the address")
         .to_owned();

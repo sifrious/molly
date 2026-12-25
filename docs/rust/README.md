@@ -5,9 +5,17 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [Rebuild plan](rebuild-plan.md)
 - [Ticket graph](ticket-graph.md)
 - [December 6 handoff](handoff-2026-12-06.md)
-- [What `isolation: limited` means](verifier-isolation.md)
+- [How the verifier contains the commands of a task](verifier-isolation.md)
 - [Local durable execution](durable-local.md)
+- [Clever probes in Rust](clever-probes.md), the `molly-core clever scan` command and its PHP parity checks
+- [Ask parity](ask-parity.md): the three cited Laravel investigations through `molly-core ask` and `molly_engineering_check`, the PHP graph reader, the capability matrix and the negative controls
 - [The run journal](command-journal.md), the authoritative record of a `molly-core run`
+- [Atomic tasks](atomic-tasks.md): RED, the test lock, recovery, and the standalone coverage suite
+- [Single-dispatch workflows](workflow-dispatch.md): `molly.atomic-workflow.v1`, consent at the human boundary, and the workflow receipt
+- [Native workspace](native-workspace.md): `molly-core workspace`, named terminals, tasks and services on real pseudo-terminals under one local authority
+- [Terminal renderer](terminal-renderer.md): `molly-core render`, its three scenes and five modes, and the native backend that needs no Node
+- [The demo task and the Bloom contract](demo-and-bloom-contract.md): `molly-core demo` and `molly-core bloom-contract`, the Rust counterparts of `molly:demo` and `molly:bloom-contract`, and the `molly-bloom` contract port
+- [The loop records and the facilitator](loop.md): `crates/molly-loop`, the records of each step, the journal, and the `molly-loop` commands
 - [Molly first](../operating/molly-first.md), the operating procedure for routing a change through `molly-core run`
 
 Milestone 1 evidence lives under `evidence/`.

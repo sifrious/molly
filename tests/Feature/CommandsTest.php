@@ -9,6 +9,7 @@ use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\UpdateMollySettings;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Settings\SettingsStore;
 use Symfony\Component\Process\Process;
@@ -133,6 +134,7 @@ it('requires every task history migration before declaring the database ready', 
     'plans' => '2026_09_17_060000_create_molly_plans_table.php',
     'protected test' => '2026_09_18_100000_add_protected_test_to_molly_tasks_table.php',
     'lifecycle events' => '2026_12_12_000000_create_molly_lifecycle_events_table.php',
+    'end of a run' => '2026_12_13_000000_add_ended_at_to_molly_runs_table.php',
 ]);
 
 it('classifies an unreachable Ollama server', function (): void {
@@ -268,10 +270,23 @@ it('shows probe limitations and the workspace without dumping file arrays', func
         ->expectsOutputToContain('Run git shortlog -s in the selected workspace.')
         ->expectsOutputToContain('Standalone Clever commands use the host application root or molly-complexity.root.')
         ->expectsOutputToContain('/tmp/evidence/clever.json')
-        ->expectsOutputToContain('An interrupted run may still have this status.')
+        ->expectsOutputToContain('A process still holds the workspace lock, or Molly could not check it.')
         ->doesntExpectOutputToContain('NESTED_DETAILS_NOT_FOR_TABLE')
         ->assertSuccessful();
 });
+
+it('says what a running status means for a run with and without a task', function (bool $ofATask, string $meaning, string $other): void {
+    $task = Task::create(['prompt' => 'Fix greeting', 'workspace' => '/tmp/another-checkout', 'paths' => ['app/Greeting.php'], 'test_path' => 'tests/GreetingTest.php', 'status' => 'running']);
+    $run = Run::create(['prompt' => 'Fix greeting', 'workspace' => '/tmp/another-checkout', 'status' => 'running', 'task_id' => $ofATask ? $task->id : null, 'report' => []]);
+
+    $this->artisan('molly:show', ['run' => $run->id])
+        ->expectsOutputToContain('Run is marked running. '.$meaning)
+        ->doesntExpectOutputToContain($other)
+        ->assertSuccessful();
+})->with([
+    'a run of a task' => [true, 'An interrupted run may still have this status.', 'holds the workspace lock'],
+    'a run without a task' => [false, 'A process still holds the workspace lock, or Molly could not check it.', 'An interrupted run'],
+]);
 
 it('compares compact measurements and keeps full caveats behind verbose output', function (bool $verbose): void {
     $probe = [
@@ -412,7 +427,27 @@ it('distinguishes missing model from unreachable Ollama in doctor messages', fun
 
     expect($checks['ollama_reachable']['status'])->toBe('passed')
         ->and($checks['model_missing']['status'])->toBe('failed')
-        ->and($checks['model_missing']['message'])->toContain('ollama pull starter-model')
+        ->and($checks['model_missing']['message'])->toContain('starter-model is outside the approved catalogue')
+        ->and($checks['model_missing']['message'])->toContain('php artisan molly:install-model <model>')
+        ->and($checks['model_missing']['message'])->not->toContain('ollama pull')
+        ->and($checks['model_missing']['message'])->toContain('different from connection refused');
+});
+
+it('points doctor at molly:install-model for a catalogued model that is not installed', function (): void {
+    Http::preventStrayRequests();
+    Http::fake(['127.0.0.1:11434/api/tags' => Http::response(['models' => [['name' => 'other:latest']]])]);
+    config([
+        'molly.agent' => 'ollama',
+        'molly.model' => 'gpt-oss:20b',
+        'ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://127.0.0.1:11434'],
+        'molly.timeout' => 30,
+    ]);
+
+    $checks = array_column(app(CheckEnvironment::class)->handle(__DIR__.'/../..')['checks'], null, 'code');
+
+    expect($checks['model_missing']['status'])->toBe('failed')
+        ->and($checks['model_missing']['message'])->toContain('Run: php artisan molly:install-model gpt-oss:20b')
+        ->and($checks['model_missing']['message'])->not->toContain('ollama pull')
         ->and($checks['model_missing']['message'])->toContain('different from connection refused');
 });
 

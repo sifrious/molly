@@ -21,6 +21,9 @@ class TransitionTask
     /** What an approval is asked for before. */
     private const APPROVAL = ['before_pull_request' => true, 'before_merge' => true];
 
+    /** How many times in a row the task may change before the transition gives up. */
+    private const TRIES = 5;
+
     public function __construct(private RecordLifecycleEvent $lifecycle) {}
 
     /**
@@ -39,7 +42,7 @@ class TransitionTask
         // The task is read before the transaction, because SQLite refuses to write in a transaction
         // that read before another process wrote. When the guarded write finds the task changed, read
         // and decide again.
-        do {
+        for ($try = 1; $try <= self::TRIES; $try++) {
             $task = $this->claim($seen, $transition)->first()
                 ?? throw new TaskTransitionIllegal('TASK_CLAIM_LOST: Another worker claimed or recovered this task first.');
             $status = $transition->apply(
@@ -48,14 +51,17 @@ class TransitionTask
                 $transition === TaskTransition::Settle && $runId !== null ? Run::whereKey($runId)->value('status') : null,
                 $columns['status'] ?? null,
             );
-            $written = DB::transaction(fn (): bool => $this->write($seen, $task, $transition, $status, $columns, $runId, $within));
-        } while (! $written);
+            if (DB::transaction(fn (): bool => $this->write($seen, $task, $transition, $status, $columns, $runId, $within))) {
+                return $task->refresh();
+            }
+        }
 
-        return $task->refresh();
+        throw new TaskTransitionIllegal('TASK_CLAIM_LOST: The task changed '.self::TRIES.' times in a row while Molly tried to '.$transition->value.' it. Nothing was written.');
     }
 
     /**
-     * Returns false when the task changed after it was read, and then writes nothing.
+     * Returns false when the task changed after it was read, and then writes nothing. A task that already
+     * has every value needs no update, and its events are recorded.
      *
      * @param  array<string, mixed>  $columns
      */
@@ -65,7 +71,9 @@ class TransitionTask
 
         $task->fill([...$columns, 'status' => $status->value]);
 
-        if ($unchanged->update($task->getDirty()) !== 1) {
+        $changes = $task->getDirty();
+
+        if ($changes !== [] && $unchanged->update($changes) !== 1) {
             return false;
         }
 

@@ -23,6 +23,7 @@ class ReadWork
     public function __construct(
         private ReadLoopRuns $runs,
         private RecordLifecycleEvent $lifecycle,
+        private ReadWriters $writers,
     ) {}
 
     /**
@@ -79,7 +80,7 @@ class ReadWork
         // An expired lease means the worker is gone. The next worker to start records the stop.
         $lost = $task->status === 'running' && $task->lease_expires_at !== null && $task->lease_expires_at->isPast();
         $state = $lost ? 'stopped' : (self::TASK_STATES[$task->status] ?? 'failed');
-        $phase = is_string($run?->report['phase'] ?? null) ? $run->report['phase'] : null;
+        $phase = is_string($run?->report['phase'] ?? null) ? rtrim($run->report['phase'], '.') : null;
 
         return [
             'source' => 'task',
@@ -87,6 +88,7 @@ class ReadWork
             'ticket' => null,
             'title' => $task->nickname ?? Str::limit($task->redactedPrompt(), 100),
             'url' => route('molly.tasks.show', $task->id),
+            'writer' => $this->writers->ofTask($task, $run),
             'state' => $state,
             'step' => null,
             'doing' => $state === 'running' ? ($phase ?? 'Starting') : null,
@@ -131,24 +133,12 @@ class ReadWork
      */
     private function withTickets(array $runs): array
     {
-        $issues = [];
-        $path = LinearSnapshot::projectPath();
-        if (array_filter(array_column($runs, 'ticket')) !== [] && is_file($path)) {
-            try {
-                $issues = LinearSnapshot::issues(LinearSnapshot::read($path), $path);
-            } catch (RuntimeException) {
-                // The upcoming page reports a broken snapshot. A run keeps its key without a title.
-            }
-        }
+        $issues = array_filter(array_column($runs, 'ticket')) === [] ? [] : LinearSnapshot::projectIssues();
 
         return array_map(fn (array $run): array => [
             ...$run,
             'url' => null,
-            'ticket' => $run['ticket'] === null ? null : [
-                'key' => $run['ticket'],
-                'title' => isset($issues[$run['ticket']]['title']) ? LinearSnapshot::plainTitle($issues[$run['ticket']]['title']) : null,
-                'url' => $issues[$run['ticket']]['url'] ?? null,
-            ],
+            'ticket' => $run['ticket'] === null ? null : LinearSnapshot::ticket($run['ticket'], $issues),
         ], $runs);
     }
 }

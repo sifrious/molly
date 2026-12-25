@@ -76,14 +76,14 @@
                 "contract_sha256": "cc309c5a215a26d92a8fc1bb4db4f743aec19dd1a0e8230e62fd1f970946dc08",
                 "invariants_sha256": "2c33a29d91308ce30760a27abd24825749818a11e03d493a90db98f1052271ff",
                 "packages": {
-                    "laravel/framework": "v13.44.1",
-                    "orchestra/testbench": "v11.3.0",
+                    "laravel/framework": "v13.48.0",
+                    "orchestra/testbench": "v11.4.1",
                     "pestphp/pest": "v4.7.8",
                     "phpunit/phpunit": "12.5.33"
                 },
                 "php": "8.4"
             },
-            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
             "exit_code": 0,
             "artifact_sha256": "a5c3ba24978fcfde8fbca594133f8436fc29aabf5b1fe77e61b323d2e02bb5f9",
             "invariants": [
@@ -114,7 +114,7 @@
                     "classification": "missing_behavior",
                     "processes": [
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 1,
                             "failed": [
                                 {
@@ -125,7 +125,7 @@
                             ]
                         },
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/MollyBaseline{attempt}Test.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/MollyBaseline{attempt}Test.php",
                             "exit_code": 0,
                             "failed": []
                         }
@@ -159,7 +159,7 @@
                     "classification": null,
                     "processes": [
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 0,
                             "failed": []
                         }
@@ -172,12 +172,12 @@
                     "classification": "missing_behavior",
                     "processes": [
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 0,
                             "failed": []
                         },
                         {
-                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --log-junit {junit} tests/Feature/ReadinessTest.php",
+                            "command": "php vendor/bin/pest --colors=never --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --fail-on-risky --fail-on-warning --cache-directory {pest} --log-junit {junit} tests/Feature/ReadinessTest.php",
                             "exit_code": 1,
                             "failed": [
                                 {
@@ -246,8 +246,8 @@
             "artifact_sha256": null,
             "invariants": [],
             "steps": [],
-            "blocker": "Toolchain present off PATH: on 2026-12-05 a rustup toolchain with rustc and cargo 1.100.1 was installed on the recording Mac but not on PATH, and the local Cargo cache held axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10. Native variants were not approved for this slice, so none of it was used. Probe: command -v cargo. laravel-rust 0.2.0 requires Rust 1.99 or later.",
-            "limitation": "Evaluated from public documentation only: laravel-rust commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. The documentation pages are unversioned, so behavior specific to 0.2.0 is unconfirmed. Not executed."
+            "blocker": "Toolchain present off PATH: on 2026-12-05 a rustup toolchain with rustc and cargo 1.100.1 was installed on the recording Mac but not on PATH, and the local Cargo cache held axum 0.8.9, tower 0.5.3, tokio 1.54.1 and clap 4.6.10. Native variants were not approved for this slice, so none of it was used. Probe: command -v cargo. laravel-rust 0.4.0 requires Rust 1.99 or later.",
+            "limitation": "Evaluated from public documentation only: laravel-rust commands parse arguments with clap, and app.command runs them in the test process with assert_exit_code and assert_output_contains, a substring check rather than an exact line. Checked against laravel-rust 0.4.0: the crate source has assert_exit_code and assert_output_contains, and its console documentation says app.command runs the command in the test's process. The documentation pages are unversioned, so behavior specific to 0.4.0 is unconfirmed from the pages alone. Not executed."
         },
         {
             "id": "go:cli:os-exec",

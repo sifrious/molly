@@ -6,6 +6,7 @@ use Closure;
 use Laravel\Prompts\Prompt;
 use Sifrious\Molly\AuthoredTestBroken;
 use Sifrious\Molly\ChoiceRequired;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Input\InputInterface;
@@ -82,6 +83,40 @@ trait ReportsFailures
         }
 
         return self::FAILURE;
+    }
+
+    /**
+     * A run that did not complete with --json. Its JSON document goes to stdout, and one
+     * `CODE: message` line goes to stderr: the coded error the run recorded, or else the
+     * reason of the verification or review step that stopped it.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    protected function reportRunFailure(string $status, array $report): void
+    {
+        foreach ([data_get($report, 'error'), data_get($report, 'verification.reason'), data_get($report, 'review.reason')] as $reason) {
+            if (is_string($reason) && trim($reason) !== '') {
+                [$code] = CodedMessage::split($reason);
+                $this->reportJsonFailureLine($code === null ? 'RUN_'.strtoupper($status).': '.$reason : $reason);
+
+                return;
+            }
+        }
+
+        $this->reportJsonFailureLine('RUN_'.strtoupper($status).': Task did not complete. Review the saved report.');
+    }
+
+    /**
+     * Write one `CODE: message` line on stderr after a --json document that reports a failure.
+     * Nothing is written when there is no stderr, as with Artisan::call.
+     */
+    protected function reportJsonFailureLine(string $message): void
+    {
+        $console = $this->output->getOutput();
+        if ($console instanceof ConsoleOutputInterface) {
+            $message = app(SecretRedactor::class)->text($message);
+            $console->getErrorOutput()->writeln(self::diagnosticLine($message), OutputInterface::OUTPUT_RAW);
+        }
     }
 
     /**
@@ -184,6 +219,6 @@ trait ReportsFailures
     {
         $line = trim((string) preg_replace('/\s+/', ' ', $message));
 
-        return preg_match('/\A[A-Z][A-Z0-9_]+: /', $line) === 1 ? $line : 'COMMAND_FAILED: '.$line;
+        return CodedMessage::split($line)[0] !== null ? $line : 'COMMAND_FAILED: '.$line;
     }
 }

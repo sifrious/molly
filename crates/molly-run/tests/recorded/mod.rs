@@ -9,7 +9,7 @@ use molly_run::plan::{Inputs, Plan};
 use molly_run::{PackItem, load_task, load_workflow, view};
 use serde_json::Value;
 
-pub const RUNS: [&str; 11] = [
+pub const RUNS: [&str; 13] = [
     "passed",
     "repaired",
     "repaired-after-no-code",
@@ -20,6 +20,8 @@ pub const RUNS: [&str; 11] = [
     "unavailable-for-the-repair",
     "failed-warm-up",
     "lost-request",
+    "lost-request-and-failed-warm-up",
+    "lost-repair-on-a-new-base",
     "tracked",
 ];
 
@@ -68,6 +70,7 @@ pub fn inputs(from: &str, to: &str) -> Inputs {
         task_file,
         workflow: load_workflow(&workflow_file).expect("workflow"),
         workflow_file,
+        consent: None,
     }
 }
 
@@ -75,6 +78,7 @@ pub fn inputs(from: &str, to: &str) -> Inputs {
 pub fn plan(run: &str, epoch: u64) -> Plan {
     let item = |path: &str, reason: &str| PackItem {
         path: path.to_owned(),
+        lines: None,
         reason: reason.to_owned(),
         content: std::fs::read_to_string(fixtures().join("m1/calc").join(path)).expect("file"),
     };
@@ -92,6 +96,10 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
             item("tests/arith.rs", "protected test that references `add`"),
         ],
         dropped: Vec::new(),
+        missing_tests: Vec::new(),
+        vendor_from_folder: false,
+        evidence_pack: None,
+        custom_steps: Vec::new(),
     }
 }
 
@@ -111,11 +119,14 @@ pub fn with_evidence() -> Vec<&'static str> {
 /// How a recorded run ended, from its evidence.
 pub fn conclusion(run: &str) -> Conclusion {
     let files = evidence(run);
-    let last = journal(run).pop().expect("entry");
+    // The bundle adds `run_id` to the verdict the run concluded with; the conclusion has none.
+    let mut verdict: serde_json::Value =
+        serde_json::from_slice(&files["verdict.json"]).expect("verdict.json");
+    if let Some(object) = verdict.as_object_mut() {
+        object.shift_remove("run_id");
+    }
     Conclusion {
-        verdict: serde_json::from_slice(&files["verdict.json"]).expect("verdict.json"),
-        attempts: usize::try_from(last["result"]["attempts"].as_u64().expect("attempts"))
-            .expect("usize"),
+        verdict,
         diff: files
             .get("candidate.diff")
             .map_or_else(String::new, |diff| {

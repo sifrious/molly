@@ -4,11 +4,12 @@
 
 ```
 molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> \
-  --run-id <id> [--state .molly/runs] [--lease-ttl-ms 10000]
+  --run-id <id> [--state .molly/runs] [--lease-ttl-ms 60000]
 ```
 
 - The first call with a run id starts the run.
 - A call with the same id resumes it if a holder was killed. A call after the run concluded replays it: it prints the stored summary and changes nothing.
+- A run that was killed and goes on under a newer version may ask the model again from its first attempt, when that version sends another prompt for the same task. The verdict is then made from the new answers only.
 - Exit codes: 0 for PASS, 1 for FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another live process holds the run (`already_leased`), this process lost its lease (`lease_expired`, `foreign_lease`), or `lease.json` cannot be trusted (`lease_io_error`).
 - Without `--run-id`, the run id is derived from the task id and is always a new directory. A task id with a path separator, a NUL or a leading dot is refused; any other is lowercased and reduced to `a-z`, `0-9` and `-`.
 - A run id (given or derived) is 1 to 100 characters of `a-z`, `0-9` and `-`. The state and evidence directories are made directly under `--state` and `--evidence`, and a symlink is refused.
@@ -16,6 +17,7 @@ molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> \
 - Evidence may already exist only when there is a run to resume. Replaying with a different `--evidence` root prints the real bundle path when that root has the bundle, and an empty path when it does not.
 - Relative `--state` and `--evidence`, including the default `--state .molly/runs`, are resolved against the caller's current directory before use.
 - A run directory that an earlier version wrote can be read and replayed, but not resumed. See [the run journal](command-journal.md#run-directories-from-earlier-versions).
+- A resume first looks at the copy that the run froze, `work/trusted-eE`. When its `.git` is not a directory, Git could work in another repository, so the run is refused before Git starts. An earlier version made such a copy when the task named a linked worktree. Start a new run with [a commit of that repository, or a copy without `.git`](../operating/molly-first.md#2-say-what-the-run-works-on).
 
 ## State directory: `<state>/<run-id>/`
 
@@ -46,10 +48,12 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
 
 ## Idempotency and accounting
 
-- A model request is not sent again on resume when the last reply to its attempt answers it (`model.receipt_reused`). A process can have another prompt for the same attempt, for example because it had to freeze the base again and found other files. It sends its own request then, and that reply is the one that counts.
-- A request that was sent but has no result was lost in the crash. It is recorded once as `interrupted` and sent again. Its tokens are unknown, because Ollama may have finished generating after the holder died. `accounting.json` counts it under `interrupted_requests` and `model_requests`.
+- A model request is not sent again on resume when the last reply to its attempt answers it (`model.receipt_reused`). A process can have another prompt for the same attempt, for example because it had to freeze the base again and found other files. It sends its own request then, and that reply is the one that counts. The journal says which program each process was ([`program_sha256`](command-journal.md#entries)).
+- A request that was sent but has no result was lost in the crash. The next process records it once as `interrupted`, before it asks for anything or ends the run, and asks again only if the run still needs the answer. It does not need it when the model cannot be loaded, or when the first patch passes on a base that was frozen again. Its tokens are unknown, because Ollama may have finished generating after the holder died. `accounting.json` counts it under `interrupted_requests` and `model_requests`.
 - A verdict is reused only for the reply and the base that it is about. It has to come after the last reply to its attempt and after the last `base_frozen` entry in the journal. Otherwise the code is verified again, which is safe.
+- A reply with code that nobody verified counts as `no_progress` with `FAIL` when the repair returned the patch that had just failed. When the run ended before it looked at the code, or asked for the attempt again, the reply counts as `patch_proposed` with `NOT_RUN`.
 - The evidence bundle is written from the journal when the run finalizes, and the conclusion is journaled after it. Redoing finalization after a crash writes the same files.
+- A killed process can leave its scratch directories in the temp directory: `molly-revision-<pid>-<nanos>` for a commit, and `molly-verify-…` and `molly-red-…` for the verifier. Each process that starts a run, makes a commit copy, or runs the verifier removes the directories of the processes that are gone. It keeps a directory of a live process, a link, a file, and any name that does not have this shape. When `/bin/ps` cannot list the processes, it removes nothing.
 
 ## Proof
 
@@ -74,12 +78,16 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
   - a process that loses its lease during a model request or during a verification writes nothing and exits 4;
   - a process that lost its lease before its first action does not even load the model;
   - a process that gets other code than the one before it has that code verified, and does not end with the earlier verdict.
+- `crates/molly-core/tests/counting_e2e.rs` runs the real binary and checks the totals:
+  - killed during a model request, and the next process cannot load the model (lost request counted, run ends as `NOT_RUN`, replay changes nothing);
+  - killed during a model request, and the next process has another prompt (lost request and new one counted);
+  - a concluded run keeps the number of attempts in its conclusion.
 - `crates/molly-run/src/durable/tests.rs` covers:
   - lease contention, expiry and takeover fencing;
   - heartbeat renewal (held for twice its TTL, checked throughout) and release;
   - corrupt lease files;
   - the token staying out of the holder's name.
-- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`) and old run directories (`legacy.rs`).
+- `crates/molly-run/tests/` covers the journal's lines (`entry.rs`), the file (`journal.rs`), what follows from the entries (`view.rs`, `view_lost.rs`, `view_reused.rs`, `events.rs`, `accounting.rs`, `bundle.rs`), what a run does next (`next.rs`, `next_restart.rs`, `next_recorded.rs`) and old run directories (`legacy.rs`).
 - `docs/rust/evidence/durable/` holds a real local-model run that was killed with `kill -9` mid-request and restarted.
 
 ## Not covered yet

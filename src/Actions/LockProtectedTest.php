@@ -16,6 +16,7 @@ class LockProtectedTest
         private TransitionTask $transition,
         private RecordRedBaseline $redBaseline,
         private RestoreTaskBaseline $retryBaseline,
+        private ReadTaskAttempts $attempts,
     ) {}
 
     /**
@@ -24,8 +25,8 @@ class LockProtectedTest
      */
     public function handle(string $reference, bool $approved, array $implementationPaths = [], string $reason = 'Human approved the Pest test as the locked acceptance test.'): array
     {
-        $task = app(ShowTask::class)->handle($reference);
         if (! $approved) {
+            $task = Task::findByReference($reference);
             // Show the scope the approval would cover; nothing is saved.
             [$paths] = $task !== null && $task->allow_test_edits ? $this->scope($task, $implementationPaths) : [[]];
 
@@ -33,7 +34,7 @@ class LockProtectedTest
                 .($paths === [] ? '' : ' The implementation may then change: '.implode(', ', $paths).'.'));
         }
 
-        $task ??= throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         app(GuardSeamRevision::class)->beforeLock($task);
         if (! $task->allow_test_edits) {
             return $this->confirmLocked($task, $reason);
@@ -50,7 +51,11 @@ class LockProtectedTest
         // Run the test as it is now. A test that cannot run is not locked; it goes back for a rewrite.
         $check = $this->redBaseline->check($task);
         if (($check['test_broken'] ?? false) === true) {
-            throw new AuthoredTestBroken($task, $check, $task->authoringNextStep($check));
+            throw new AuthoredTestBroken($task, $check, $this->attempts->authoringNextStep($task, $check));
+        }
+        // A check that failed on the environment says nothing about the test, so nothing is locked on it.
+        if (($failure = $this->environmentFailure($check)) !== null) {
+            throw new RuntimeException('TEST_LOCK_ENVIRONMENT_FAILED: Molly did not lock '.$task->test_path.' because its check failed on the environment. '.$failure.' Fix the environment and lock again.');
         }
 
         $before = is_string($task->test_digest) && $task->test_digest !== '' ? $task->test_digest : null;
@@ -59,7 +64,7 @@ class LockProtectedTest
             // Files derived from the story come first, then existing files.
             $choices = array_values(array_unique([...$this->scope($task, [])[0], ...$workspace->sourceFiles()]));
             $suggested = array_slice($choices, 0, 3);
-            $command = 'php artisan molly:lock-test '.$task->reference().' --approve'
+            $command = $task->lockTestCommand()
                 .($suggested === [] ? ' --file=app/Example.php' : implode('', array_map(fn (string $path): string => ' --file='.$path, $suggested)));
 
             throw ChoiceRequired::fromList('SCOPE_REQUIRED: Task '.$task->reference().' has no implementation files. Name the files the implementation may change, for example: '.$command.'.', $choices, 'file', multiple: true, rerun: $command);
@@ -83,6 +88,25 @@ class LockProtectedTest
         $baseline = $this->redBaseline->record($task, [...$check, 'test_digest' => $after]);
 
         return $this->result($task->id, $task->test_path, $before, $after, true, $baseline, $paths, $scopeSource);
+    }
+
+    /**
+     * The explanation of the check's environment failure, or null when the check ran a usable test.
+     *
+     * @param  array<string, mixed>  $check
+     */
+    private function environmentFailure(array $check): ?string
+    {
+        if (($check['classification'] ?? null) === 'not_recorded') {
+            return 'The check did not run ('.($check['reason'] ?? 'unknown').').';
+        }
+        foreach ($check['causes'] ?? [] as $cause) {
+            if (is_array($cause) && ($cause['cause'] ?? null) === 'pest_run_failed') {
+                return (string) $cause['explanation'];
+            }
+        }
+
+        return null;
     }
 
     /**

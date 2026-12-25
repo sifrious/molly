@@ -21,6 +21,7 @@ Restart queue workers after configuration changes.
 | --- | --- | --- |
 | `molly.agent` | `null` (`ollama`) | `ollama` or `amp`. Environment: `MOLLY_AGENT`. |
 | `molly.model` | `null` | The exact local Ollama model name. Environment: `MOLLY_LOCAL_MODEL`. |
+| `molly.providers` | `null` (no limit) | The providers Molly may contact, as a comma-separated list. Environment: `MOLLY_PROVIDERS`. See [Allowed providers](#allowed-providers). |
 | `molly.timeout` | `null` (`180`) | Seconds allowed for each model request. A request that runs longer fails with `PROVIDER_TIMEOUT`. |
 | `molly.memory.headroom_gb` | `11` | Gigabytes (10^9 bytes) that must stay free beyond an Ollama model's size, both when the fit decision checks total memory and before Molly lets Ollama load the model. See [Memory](#memory). |
 | `molly.test_timeout` | `null` (`120`) | Seconds allowed for the required Pest test. |
@@ -31,6 +32,7 @@ Restart queue workers after configuration changes.
 | `molly.max_files` | `8` | Writable files per task. The protected test is not counted. |
 | `molly.max_file_bytes` | `65536` | Largest selected file or replacement. |
 | `molly.sandbox.allow_unsafe` | `false` | Run without Landlock isolation. Environment: `MOLLY_SANDBOX_ALLOW_UNSAFE`. See [macOS and the sandbox](../getting-started.md#macos-and-the-sandbox). |
+| `molly.sandbox.container` | `null` | The Docker image in which the writer and Pest run, with Landlock inside. Each container has a limit of 128 processes and 768 MiB of memory, with no extra swap allowance. Empty means no container. It wins over `allow_unsafe`. Molly never pulls or builds it. Environment: `MOLLY_SANDBOX_CONTAINER`. See [macOS and the sandbox](../getting-started.md#a-linux-container). |
 | `molly.ui.enabled` | `false` | Enable the local web interface. Environment: `MOLLY_UI_ENABLED`. |
 | `molly.ui.prefix` | `molly` | Route prefix for the web interface. |
 | `molly.runs.paths` | `.molly/runs` under the base path | The folders where `molly-core run --state` keeps its runs, separated by commas. A path may start with `~` and contain `*`. The status bar and `/molly/status` read them. Environment: `MOLLY_RUN_PATHS`. |
@@ -69,6 +71,36 @@ False-green detection is off until you enable it:
 | `molly.false_green.timeout_seconds` | `30` | Budget for each probe run. |
 
 [Verification](../verification.md) explains what each verifier checks.
+
+## Allowed providers
+
+`MOLLY_PROVIDERS` lists the providers Molly may contact, separated by commas:
+
+```dotenv
+MOLLY_PROVIDERS=claude,ollama
+```
+
+| Value | Allows |
+| --- | --- |
+| `claude-code` | Claude Code, through `molly-core` |
+| `anthropic-api` | The Anthropic API, through `molly-core` or the question form of a run |
+| `ollama` | The local Ollama API and its command-line tool |
+| `amp` | The Amp command-line tool |
+| `typesafe` | [Jev](#jev) requests to TypeSafe |
+| `claude` | `claude-code` and `anthropic-api` |
+| `all` | Every provider |
+
+When the variable is not set or is empty, Molly limits nothing. Values are case-sensitive, and spaces around them are ignored.
+
+Molly checks the list before it sends a request or starts a process for a provider. It refuses a provider that is not on the list with `PROVIDER_NOT_ALLOWED` and never switches to another one. For Ollama that covers model prompts, downloads, version and model lists, and `ollama --version`. `molly:preflight` reports those facts as `unknown` with the reason.
+
+The PHP loop writes only with `ollama` or `amp`. With `MOLLY_PROVIDERS=claude`, `molly:start` and `molly:run` refuse before they change a file. Use `molly-core run` with a Claude workflow instead.
+
+An unknown value or an empty item, as in `claude,,ollama`, fails with `PROVIDERS_INVALID`, and Molly contacts no provider until you correct it. `molly:doctor` reports either problem as a failed check.
+
+The question form of a run page and of `molly-core serve` follows the list too. A loopback endpoint counts as `ollama`, whatever serves it. A hosted endpoint is known by its key: `ANTHROPIC_API_KEY` counts as `anthropic-api` and `TYPESAFE_API_KEY` as `typesafe`. Any other hosted endpoint works only without a list. The Ask panel of the Bloom plugin reads the list with `molly:providers --json`. See [The Ask panel in Bloom](../providers.md#the-ask-panel-in-bloom).
+
+The list does not grant permission to spend. A run that uses a metered API also needs [`usage.allow_metered`](../settings.md#what-is-in-it). The question form does not check that setting, as before. After a change, run `php artisan config:clear` and restart the queue worker. See [Providers](../providers.md) for the workflows of each provider.
 
 ## Ollama
 
@@ -127,7 +159,7 @@ The credential belongs to Laravel AI: `ai.providers.typesafe.key`, from `TYPESAF
 
 ### Laravel AI version
 
-Molly requires `laravel/ai ^1.0` and locks `v1.0.0` for its own tests. Laravel AI v1.0.0 (tag commit `101c7ea33cd8569d82570f753fbf38e48b7d3d95`, released 2026-09-23) contains commit `f0a5d4f3c5bddda7c8975eb79e92d62811197484` from Laravel AI pull request #1049, the classification API that Molly previously pinned by commit. No development branch or inline alias is needed.
+Molly requires `laravel/ai ^1.0` and locks `v1.6.0` for its own tests. Laravel AI v1.0.0 (tag commit `101c7ea33cd8569d82570f753fbf38e48b7d3d95`, released 2026-09-23) contains commit `f0a5d4f3c5bddda7c8975eb79e92d62811197484` from Laravel AI pull request #1049, the classification API that Molly previously pinned by commit. No development branch or inline alias is needed.
 
 If your application still pins the old commit or a `0.11.99` alias, replace it with the stable constraint:
 
@@ -139,7 +171,7 @@ php artisan molly:doctor
 
 If you published `config/ai.php` under 0.11, merge the `typesafe` provider from `vendor/laravel/ai/config/ai.php` into your file and keep your other providers. A published file replaces the package's provider list, so the gate reports `jev_unconfigured` until the `typesafe` entry exists. The key comes from `TYPESAFE_API_KEY`; Molly never stores a second credential.
 
-Every CI lane, including the lowest-dependency lane, resolves at least `laravel/ai` 1.0.0 and runs the classification tests without skipping them. See [AI ownership](ai-ownership.md) for the boundary between Laravel AI and Molly's own policy.
+Every dependency lane is run by hand on the release machine. The lowest-dependency lane resolves `laravel/ai` 1.3.0, the lowest version Composer loads with its default advisory policy, and every lane runs the classification tests without skipping them. See [AI ownership](ai-ownership.md) for the boundary between Laravel AI and Molly's own policy.
 
 ### Jev states
 
@@ -148,6 +180,7 @@ One class decides whether a request may classify, and every transport reports th
 | Gate | Laravel AI | Result |
 | --- | --- | --- |
 | Off (default) | Any | No request. Status `disabled`, reason `jev_disabled`. |
+| On, without `typesafe` in `MOLLY_PROVIDERS` | Any | No request. Status `disabled`, reason `provider_not_allowed`, or `providers_invalid` when Molly cannot read the list. |
 | On | No classification API | No request. Status `unavailable`, reason `capability_missing`. Advice falls back, `molly:review-commit` exits `1`, plan suggestions are refused. Never reported as success. |
 | On | Present, key missing or policy invalid | No request. Status `needs_review`, reason `invalid_config`. |
 | On | Present and configured | A request to TypeSafe. Status `evaluated` with the choice, confidence, and probabilities recorded. |
@@ -156,7 +189,7 @@ One class decides whether a request may classify, and every transport reports th
 | On | Confidence below the threshold | Status `needs_review`, reason `low_confidence`, confidence recorded. Exactly at the threshold passes. |
 | Any | A deterministic check failed | That failure stands regardless of Jev. |
 
-`molly:doctor` reports the gate as `jev_disabled`, `jev_capability_missing`, `jev_unconfigured`, or `jev_ready`. Jev never changes the provider, model, or execution target on its own, and a Jev answer is advice: it cannot start, retry, or complete a task.
+`molly:doctor` reports the gate as `jev_disabled`, `jev_capability_missing`, `jev_unconfigured`, `provider_not_allowed`, `providers_invalid`, or `jev_ready`. Jev never changes the provider, model, or execution target on its own, and a Jev answer is advice: it cannot start, retry, or complete a task.
 
 ## Knowledge and previews
 
@@ -232,13 +265,20 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | --- | --- |
 | `MOLLY_AGENT` | `ollama` or `amp` |
 | `MOLLY_LOCAL_MODEL` | Installed Ollama model name |
+| `MOLLY_PROVIDERS` | The providers Molly may contact. Not set means no limit. See [Allowed providers](#allowed-providers) |
 | `OLLAMA_URL` | Local Ollama endpoint |
 | `OLLAMA_MODELS` | The models directory `molly:preflight` and `molly:install-model` measure when `--destination` is not given |
 | `MOLLY_SANDBOX_ALLOW_UNSAFE` | Run without the Linux sandbox |
+| `MOLLY_SANDBOX_CONTAINER` | The Docker image in which the writer and Pest run |
 | `MOLLY_UI_ENABLED` | Enable the web interface |
 | `MOLLY_TICKET_SNAPSHOT` | The Linear snapshot for the ticket pages |
 | `MOLLY_TICKET_CURATED` | The curated ticket order for the ticket pages |
 | `MOLLY_RUN_PATHS` | The folders with the Rust loop's runs, for the status bar and page |
+| `MOLLY_VERIFY_ALLOW_UNISOLATED` | With `1`, `molly-core verify` and `molly-core run` run the commands of a task without the sandbox of macOS, and the verdict says `limited`. For development only; see [the opt-out](../rust/verifier-isolation.md#the-opt-out) |
+| `MOLLY_VERIFY_MAX_PROCESSES` | Maximum processes in one macOS verifier sandbox. Default `256`. A positive integer; invalid values stop verification before a command runs. |
+| `MOLLY_VERIFY_MAX_MEMORY_MB` | Maximum aggregate resident memory in MiB for one macOS verifier sandbox. Default `8192`. The watchdog polls every 250 ms. |
+| `MOLLY_VERIFY_MAX_CPU_SECONDS` | `RLIMIT_CPU` seconds for each process in a macOS verifier sandbox. Default `600`. |
+| `MOLLY_VERIFY_MAX_FILE_MB` | `RLIMIT_FSIZE` in MiB for each process and file in a macOS verifier sandbox. Default `1024`. |
 | `MOLLY_LINEAR_PROJECT` | The Linear project snapshot for the upcoming page |
 | `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |
@@ -252,10 +292,10 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_PREVIEW_COMMAND`, `MOLLY_PREVIEW_URL`, `MOLLY_PREVIEW_VIEWPORT` | Component previews |
 | `MOLLY_WORKER_PHP_BINARY` | PHP binary for `molly:worker` |
 | `MOLLY_RUST_CORE` | Path to the optional `molly-core` binary. Unset keeps everything in PHP |
-| `MOLLY_HOME` | Where global settings, conversations, the graph cache, and local model records live. Defaults to `~/.molly`. |
+| `MOLLY_HOME` | Where global settings, conversations, the graph cache, local model records, and the decisions from the Needs you inbox live. Defaults to `~/.molly`. |
 | `APP_ENV`, `QUEUE_CONNECTION` | The application's environment and queue |
 
-Timeouts, size limits, the memory headroom, the attempt limit, parallel checks, and the route prefix are set in the published PHP files, not through environment variables.
+PHP task timeouts, PHP file-size limits, the model memory headroom, the attempt limit, parallel checks, and the route prefix are set in the published PHP files, not through environment variables. The four `MOLLY_VERIFY_MAX_*` variables apply only to commands run by the Rust verifier on macOS.
 
 ## Next
 

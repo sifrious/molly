@@ -1,0 +1,27 @@
+{
+  "outcome": "NOT_RUN",
+  "attempts": [
+    {
+      "attempt": 1,
+      "stage": "implement",
+      "prompt_sha256": "d4a4550b7f3f3ddbccbe939cf60ea9a096b87fe6f4ffa751da7f1e0ef028d353",
+      "outcome": "interrupted",
+      "verdict": "NOT_RUN",
+      "epoch": 1,
+      "note": "Sent before the holder was killed, so the reply was lost.",
+      "model": "nemotron-3.5-super:120b-a12b-nvfp4"
+    }
+  ],
+  "totals": {
+    "model_requests": 1,
+    "failed_attempts": 1,
+    "invalid_outputs": 0,
+    "interrupted_requests": 1,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "model_ns": 0,
+    "wall_ms_this_epoch": 75,
+    "epochs": 2
+  },
+  "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash (tokens for an interrupted request are unknown). A receipt reused after a restart is counted once."
+}

@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/attempt.schema.json",
+  "title": "Attempt record in accounting.json",
+  "x-revision": "1.2",
+  "description": "One entry of accounting.json 'attempts' (crates/molly-run/src/accounting.rs answered()), extended by R7 so tier and token usage are recorded per attempt, as the provider trait (rust/provider.rs) reports them. Existing fields keep their names and meaning; schema_version, tier, provider, usage and route_sha256 are new. prompt_tokens and completion_tokens stay, equal to usage.input_tokens and usage.output_tokens, so today's totals do not change. An interrupted record (view.rs lost_request) has no token counts or request_ms, and carries epoch and note; R7 still adds tier, provider and usage (all counts null).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "attempt",
+    "stage",
+    "model",
+    "prompt_sha256",
+    "outcome",
+    "verdict",
+    "tier",
+    "provider",
+    "usage",
+    "route_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "attempt.v1"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "implement",
+        "repair"
+      ],
+      "description": "next.rs request(): implement first, repair after feedback."
+    },
+    "model": {
+      "$ref": "common.schema.json#/$defs/model_id"
+    },
+    "prompt_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "prompt_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "completion_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "total_duration_ns": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Ollama only."
+    },
+    "request_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "response_sha256": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "patch_proposed",
+        "invalid_output",
+        "model_unavailable",
+        "no_progress",
+        "interrupted"
+      ]
+    },
+    "error": {
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "common.schema.json#/$defs/verdict_outcome"
+    },
+    "tier": {
+      "$ref": "common.schema.json#/$defs/tier"
+    },
+    "provider": {
+      "$ref": "common.schema.json#/$defs/provider"
+    },
+    "usage": {
+      "description": "What the provider reported. A count the provider did not report is null, never 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "cost_class",
+        "cost_usd"
+      ],
+      "properties": {
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cache_read_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cache_write_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cost_class": {
+          "type": "string",
+          "enum": [
+            "local",
+            "subscription",
+            "metered"
+          ],
+          "description": "ProviderUsage cost classes in Molly PHP."
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Metered only; null for local and subscription."
+        },
+        "estimated_cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "1.1, optional. claude-code only: the CLI's total_cost_usd, an estimate at API rates for a request the subscription paid for. Never added to cost_usd or a dollar budget."
+        }
+      }
+    },
+    "route_sha256": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/sha256"
+        }
+      ],
+      "description": "The route.json that chose this attempt's model; null for a workflow without routing."
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Interrupted records only: the epoch that lost the reply (view.rs lost_request)."
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "ollama"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tier": {
+            "const": "local"
+          },
+          "usage": {
+            "properties": {
+              "cost_class": {
+                "const": "local"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "claude-code"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "usage": {
+            "properties": {
+              "cost_class": {
+                "const": "subscription"
+              },
+              "cost_usd": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "anthropic-api"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "usage": {
+            "properties": {
+              "cost_class": {
+                "const": "metered"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "none"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tier": {
+            "const": "local"
+          },
+          "model": {
+            "const": "tier-zero"
+          },
+          "usage": {
+            "properties": {
+              "cost_class": {
+                "const": "local"
+              },
+              "cost_usd": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

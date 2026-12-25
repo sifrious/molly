@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/common.schema.json",
+  "title": "Wave 0 shared definitions",
+  "x-revision": "1.3",
+  "description": "Types every wave 0 contract reuses. Nothing validates against this file directly; other schemas point at its $defs.",
+  "$defs": {
+    "sha256": {
+      "description": "Lower-case hex SHA-256, no prefix. Molly's molly_verify::sha256_hex and PHP hash('sha256') both write this form.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "commit": {
+      "description": "A full 40-character git commit id. Molly's Task.revision is 'the full id of the commit'.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "ulid": {
+      "description": "Merry operation and message ids (App\\Support\\McpTools $operation pattern).",
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "run_id": {
+      "description": "A Molly run id: 1 to 100 characters of a-z, 0-9 and '-' (molly-run runid.rs valid).",
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,100}$"
+    },
+    "datetime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "repository_name": {
+      "description": "A Merry repository name (McpTools $repository pattern).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+    },
+    "repo_path": {
+      "description": "A file path from the top of the repository, like src/lib.rs: no leading slash, no empty, '.' or '..' segment, no backslash and no control character (1.1). Molly's run refuses the same paths (molly-run lib.rs wrong_path).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^(?:[^/\\\\\\x00-\\x1f\\x7f]+/)*[^/\\\\\\x00-\\x1f\\x7f]+$",
+      "not": {
+        "pattern": "(^|/)\\.\\.?(/|$)"
+      }
+    },
+    "repo_glob": {
+      "description": "A repository path glob: a repo_path that may use * and ** segments, matched like Molly's protected entries ('dir/**'). ** matches zero or more whole segments, * any run of characters inside one segment. Sensitive-path globs (routing-config) match ASCII case-insensitively (1.1).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^(?:[^/\\\\\\x00-\\x1f\\x7f]+/)*[^/\\\\\\x00-\\x1f\\x7f]+$",
+      "not": {
+        "pattern": "(^|/)\\.\\.?(/|$)"
+      }
+    },
+    "absolute_path": {
+      "type": "string",
+      "pattern": "^/[^\\x00]*$",
+      "maxLength": 4096
+    },
+    "ticket": {
+      "description": "A Linear key, as NeedsYou::ask accepts it.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+    },
+    "tier": {
+      "description": "A model tier. local is an Ollama model; the other three are Claude models named in the routing config.",
+      "type": "string",
+      "enum": ["local", "haiku", "sonnet", "opus"]
+    },
+    "provider": {
+      "description": "Provider ids. claude-code and anthropic-api are the names Molly's src/Usage already uses (ClaudeCodeUsageCollector, CredentialedProviders). 1.2 (R7): none is an attempt that called no model, the tier-zero patch step; attempt.v1 requires tier local, cost_class local and model tier-zero with it.",
+      "type": "string",
+      "enum": ["ollama", "claude-code", "anthropic-api", "none"]
+    },
+    "model_id": {
+      "description": "The model name sent to the provider, such as claude-sonnet-5-5 or an Ollama tag like qwen3-coder:30b. 1.1: may end in one bracketed variant, such as claude-opus-5-5[1m], as Claude Code reports it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*(\\[[A-Za-z0-9]+\\])?$"
+    },
+    "verdict_outcome": {
+      "description": "molly_verify::Outcome as_str values.",
+      "type": "string",
+      "enum": ["PASS", "FAIL", "REVIEW_REQUIRED", "NOT_RUN"]
+    },
+    "lifecycle_stage": {
+      "description": "The 16 stages of 'Lifecycle of a parity change' (sources/lifecycle-of-a-parity-change.md), kebab-cased. README.md maps each to Merry's TrackStages keys.",
+      "type": "string",
+      "enum": [
+        "arrive", "ingest", "analyze", "classify", "confirm-mapping", "prove-the-gap", "lock-the-test", "tarpit-baseline",
+        "route", "generate", "verify", "critique", "after-evidence", "approve-and-land", "watch", "carry-over"
+      ]
+    },
+    "track_stage_key": {
+      "description": "Every stage key of App\\Support\\TrackStages at Merry c7bf46f9 (6 web-port, 7 design, 6 mobile, 6 closing). 1.3 (I1): the parity kind's 14 opening keys, which are the lifecycle stages 1 to 14 by name; its last two stages are watch and carry-over.",
+      "type": "string",
+      "enum": [
+        "detect", "test", "seeder", "v4-fails", "v4-code", "native-checks",
+        "spec", "brand-rules", "before", "build", "visual-check", "accessibility", "sign-off",
+        "triage", "reproduce", "cause", "fix", "check-the-area", "web-check",
+        "write-up", "mr", "linear", "bundle", "watch", "carry-over",
+        "arrive", "ingest", "analyze", "classify", "confirm-mapping", "prove-the-gap", "lock-the-test",
+        "tarpit-baseline", "route", "generate", "verify", "critique", "after-evidence", "approve-and-land"
+      ]
+    },
+    "track_kind": {
+      "description": "1.3 (I1): parity is a track whose 16 stages are the lifecycle stages in order.",
+      "type": "string",
+      "enum": ["web-port", "design", "mobile", "parity"]
+    },
+    "classify_verdict": {
+      "description": "Stage 4 Classify verdicts (M1). diverged and missing reach a hand-off. 1.3 (Merry wave 1 integration, I1): device_check is for a repository whose web and native code share one branch: the change reaches a native-rendered screen, or a web page the app shows in its WebPageScreen, and goes on to device checks; it reaches a hand-off only after a device run failed at prove-the-gap.",
+      "type": "string",
+      "enum": ["ported", "web_only", "sync_carries", "diverged", "missing", "device_check"]
+    },
+    "change_kind": {
+      "description": "What a change object changes. copy, config, translation and validation_rule are the Haiku kinds of the lifecycle's routing table.",
+      "type": "string",
+      "enum": ["copy", "config", "translation", "validation_rule", "view", "component", "controller", "livewire_component", "route", "model", "migration", "job", "native_bridge", "other"]
+    },
+    "sensitive_area": {
+      "description": "Decision 4's areas plus the lifecycle page's sync and app_state.",
+      "type": "string",
+      "enum": ["auth", "payments", "patient_data", "migrations", "production_guards", "human_gates", "sync", "app_state"]
+    },
+    "tarpit_check": {
+      "description": "Tarpit checks A to G as src/Agents/TarpitReviewer.php defines them: A derivable stored data, B impure decisions, C decisions in transport code, D hidden ordering, E speculative generality, F volume (functions over 40 lines, files over 400, nesting over 3, duplicate blocks over 5 lines; measured in code by PR #158/#159), G leaky caches and indexes.",
+      "type": "string",
+      "enum": ["A", "B", "C", "D", "E", "F", "G"]
+    },
+    "tarpit_finding": {
+      "description": "One finding, field for field as TarpitReviewer::schema() returns it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "classification", "severity", "path", "line", "problem", "recommendation"],
+      "properties": {
+        "code": { "$ref": "#/$defs/tarpit_check" },
+        "classification": { "type": "string", "enum": ["essential", "accidental", "pragmatic"] },
+        "severity": { "type": "string", "enum": ["blocking", "warning"] },
+        "path": { "$ref": "#/$defs/repo_path" },
+        "line": { "description": "1.2: at least 1, as PHP's validator requires (min:1).", "type": "integer", "minimum": 1 },
+        "problem": { "type": "string", "minLength": 1 },
+        "recommendation": { "type": "string", "minLength": 1 },
+        "observations": { "description": "1.2 (R4, PR #159): the check F structure observations the finding cites. Optional.", "type": "array", "items": { "type": "string", "pattern": "^f-[0-9a-f]{16}$" } }
+      }
+    },
+    "fingerprint": {
+      "description": "A failure fingerprint as src/Actions/FingerprintRunFailure.php returns it: digest is sha256 of json_encode(inputs, JSON_UNESCAPED_SLASHES). A Rust port (R6) must produce the same bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest"],
+      "properties": {
+        "digest": { "$ref": "#/$defs/sha256" },
+        "inputs": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["verifiers", "error", "pest", "tarpit", "false_green"],
+              "properties": {
+                "verifiers": { "type": "array", "items": { "type": "string" } },
+                "error": { "type": ["string", "null"] },
+                "pest": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["reason", "tests"],
+                      "properties": {
+                        "reason": { "type": ["string", "null"] },
+                        "tests": { "type": "array", "items": { "type": "string" } }
+                      }
+                    }
+                  ]
+                },
+                "tarpit": { "type": "array", "items": { "type": "string" } },
+                "false_green": { "type": ["string", "null"] }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["authored_test"],
+              "properties": {
+                "authored_test": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "citation": {
+      "description": "Merry's App\\Evidence\\Citation as Fact::toArray writes it ((array) cast, so the keys are camelCase).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "revisionRef", "lineStart", "lineEnd", "contentSha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/repo_path" },
+        "revisionRef": { "type": "string", "minLength": 1 },
+        "lineStart": { "type": "integer", "minimum": 0 },
+        "lineEnd": { "type": "integer", "minimum": 0 },
+        "contentSha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "gap": {
+      "description": "A named gap, as Merry's loop steps record them ({code, message} plus optional detail).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(:[A-Za-z0-9_./|-]+)?$" },
+        "message": { "type": "string", "minLength": 1 },
+        "count": { "type": "integer", "minimum": 0 },
+        "subject": { "type": "string" }
+      }
+    },
+    "device": {
+      "description": "A device a list or a cell targets. Decision 8: the screen lists and the sweep produce only web and the iOS simulator in this version; android is accepted by the type so they can add it later without a schema change. A hand-off's failed device run can be on Android since 2026-12-25. key is Merry's test_devices.key ('web' today for sweep cells).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "key"],
+      "properties": {
+        "platform": { "type": "string", "enum": ["web", "ios", "android"] },
+        "key": { "type": "string", "minLength": 1, "maxLength": 100 }
+      }
+    },
+    "persona_ref": {
+      "description": "A seeded persona. persona_repository is the test_personas.repository the row lives under, which may differ from the repository being swept (personas for patient-portal are stored under 'portal', 0D audit S6).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "persona_repository"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,99}$" },
+        "persona_repository": { "$ref": "#/$defs/repository_name" }
+      }
+    },
+    "list_snapshot_header": {
+      "description": "Fields every list snapshot has. content_sha256 is sha256 of the canonical JSON of items (README.md, 'Content hashes').",
+      "type": "object",
+      "required": ["schema_version", "list", "repository", "commit", "generated_at", "generator", "status", "source_files", "content_sha256", "items", "gaps"],
+      "properties": {
+        "repository": { "$ref": "#/$defs/repository_name" },
+        "commit": { "$ref": "#/$defs/commit" },
+        "generated_at": { "$ref": "#/$defs/datetime" },
+        "generator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "tool_version", "analyzer_version"],
+          "properties": {
+            "tool": { "type": "string", "pattern": "^merry:lists:[a-z-]+$" },
+            "tool_version": { "type": "string", "minLength": 1 },
+            "analyzer_version": { "type": "string", "description": "App\\Analysis\\AnalyzerVersion::VERSION" }
+          }
+        },
+        "status": { "description": "App\\Analysis\\Envelope::STATUSES", "type": "string", "enum": ["completed", "partial", "unchanged", "failed"] },
+        "source_files": {
+          "description": "The files the list was built from, so the hourly ingest rebuilds it only when one changes.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sha256"],
+            "properties": {
+              "path": { "$ref": "#/$defs/repo_path" },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        },
+        "content_sha256": { "$ref": "#/$defs/sha256" },
+        "previous": {
+          "description": "The snapshot this one replaces, so drift between snapshots can be named.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["commit", "content_sha256"],
+              "properties": {
+                "commit": { "$ref": "#/$defs/commit" },
+                "content_sha256": { "$ref": "#/$defs/sha256" }
+              }
+            }
+          ]
+        },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/gap" } },
+        "warnings": { "type": "array", "items": { "$ref": "#/$defs/gap" } }
+      }
+    }
+  }
+}

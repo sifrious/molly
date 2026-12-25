@@ -9,6 +9,8 @@ use Sifrious\Molly\Execution\SelectExecutionTarget;
 use Sifrious\Molly\Models\Task;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/LaravelApplicationFixture.php';
+
 /*
  * What the Orb tests in one process share: a committed Laravel-shaped repository, an approved
  * worktree root beside it, a fake Ollama, and the Orbs, worktrees and tasks a test adds.
@@ -32,6 +34,7 @@ function prepareOrbTargeting(): void
             : Http::response(['models' => array_map(fn (string $model): array => ['name' => $model, 'model' => $model, 'digest' => hash('sha256', $model)], test()->ollamaModels)]);
     });
     $repository = laravelShapedWorkspace();
+    writeLaravelApplicationFiles($repository);
     File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $repository.'/tests/Feature/ReadyTest.php');
     commitGitWorkspace($repository, 'Add the ready test');
     File::ensureDirectoryExists($repository.'-orbs');

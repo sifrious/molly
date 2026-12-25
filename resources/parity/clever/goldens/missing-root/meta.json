@@ -1,0 +1,13 @@
+{
+    "scenario": "missing-root",
+    "steps": [
+        {
+            "command": "scan",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-scan.stdout.json",
+            "report": "01-scan.report.json",
+            "metric_rows": []
+        }
+    ]
+}

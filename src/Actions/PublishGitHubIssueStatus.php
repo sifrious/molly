@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Actions;
 use Illuminate\Support\Facades\Process;
 use JsonException;
 use RuntimeException;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Models\Task;
 use Throwable;
 
@@ -16,8 +17,7 @@ class PublishGitHubIssueStatus
             throw new RuntimeException('GITHUB_WRITEBACK_UNAPPROVED: Molly posts a GitHub comment only after explicit approval.');
         }
 
-        $task = app(ShowTask::class)->handle($reference)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = app(ShowTask::class)->handle($reference);
         $source = $task->source ?? [];
         $repository = $source['repository'] ?? null;
         $number = $source['issue_number'] ?? null;
@@ -83,7 +83,6 @@ class PublishGitHubIssueStatus
 
     private function body(Task $task, mixed $run, bool $closeIssue): string
     {
-        $verification = is_object($run) ? ($run->report['verification']['status'] ?? 'not run') : 'not run';
         $tarpit = is_object($run) ? ($run->report['review']['status'] ?? (isset($run->report['review']['checks']) ? 'recorded' : 'not run')) : 'not run';
         $lines = [
             '<!-- molly-task:'.$task->id.' -->',
@@ -92,7 +91,7 @@ class PublishGitHubIssueStatus
             'Acceptance test: `'.$task->test_path.'`',
             'Approved digest: `'.($task->test_digest ?? 'none').'`',
             'Task status: '.$task->status,
-            'Pest: '.$verification,
+            Isolation::pest(is_object($run) ? ($run->report['verification'] ?? []) : []),
             'Tarpit: '.$tarpit,
             '',
             'Molly does not open or merge a pull request from this comment.',

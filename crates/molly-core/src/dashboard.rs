@@ -1,31 +1,88 @@
-//! A local, read-only view of persisted Molly runs (MME-9527, first slice).
+//! Molly's local web control room & dashboard (`molly-core serve`).
 //!
-//! `molly-core serve` lists the runs under a state root and shows one run's stages: the
-//! task, retrieval, model attempts, the patch and the independent verdict, with the
-//! timeline and the evidence files. Everything comes from the run's `journal.jsonl`, its
-//! frozen `task.json` and `workflow.yaml`, and its evidence bundle. Nothing is invented
-//! from agent messages, and nothing is written.
-//!
-//! It binds a loopback address only, answers GET and HEAD only, refuses a Host header
-//! that is not loopback, never reads `lease.json`, and scrubs local paths and secrets
-//! from everything it shows. This is not MME-9527's revision-bound recovery proof.
+//! Loopback-only HTTP server exposing:
+//! - `/`                        : Runs & Data Visualizations (verdict donut, tokens, latency, code churn)
+//! - `/runs/<id>`               : Process Pipeline DAG, Gantt Waterfall, Conversation-style Step I/O, Ask Model
+//! - `/graph`                   : Three-Graph Retrieval & Code Representation Explorer + Live Pack Compiler
+//! - `/loop`                    : Agentic Loop Customization Studio (Install / Project / Subset scoped steps)
+//! - `/api/runs`, `/api/runs/<id>`, `/api/runs/<id>/qa`, `POST /api/runs/<id>/ask`
+//! - `/api/models`
+//! - `/api/graph/overview`, `POST /api/graph/index`, `POST /api/graph/pack`
+//! - read-only exploration: `POST /api/graph/group`, `/api/graph/neighborhood`, `/api/graph/path`
+//! - `/api/loop/steps`, `POST /api/loop/steps`, `PUT/DELETE /api/loop/steps/<id>`, `POST /api/loop/resolve`
 
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use molly_redaction::{EnvPair, Redactor, WorkspaceEnv};
-use serde_json::Value;
+use molly_redaction::Redactor;
+use molly_run::custom_steps::{
+    CustomStep, StepHook, StepScopeKind, load_steps, now_ms, render_custom_instructions,
+    resolve_steps, save_steps, validate_step,
+};
+use serde_json::{Value, json};
 
 use crate::runs;
 
-/// Where the dashboard reads from.
+pub mod ask_step;
+pub mod graph_api;
+mod request;
+pub mod ui;
+
+use request::{Refusal, Request};
+
+/// How many connections are answered at the same time; the system keeps the others waiting.
+const THREADS: usize = 8;
+
+/// How long a client has to send its request, and then again to take the answer.
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// Longer write deadline for model Q&A / workspace indexing requests.
+const LONG_DEADLINE: Duration = Duration::from_secs(125);
+
+/// An answer is written in pieces of this size, because one long write to a client that
+/// takes a little at a time goes on after its timeout.
+const PIECE: usize = 16 * 1024;
+
+const HTML: &str = "text/html; charset=utf-8";
+const JSON: &str = "application/json";
+const TEXT: &str = "text/plain";
+
+/// Where the dashboard reads runs from.
 #[derive(Debug, Clone)]
 pub struct Sources {
     pub state: PathBuf,
     pub evidence: PathBuf,
+}
+
+/// Full configuration for `molly-core serve`.
+#[derive(Debug, Clone)]
+pub struct ServeConfig {
+    pub sources: Sources,
+    pub knowledge: PathBuf,
+    pub workspace: PathBuf,
+    pub ollama_url: String,
+}
+
+impl ServeConfig {
+    #[must_use]
+    pub fn from_sources(sources: Sources) -> Self {
+        let knowledge = sources
+            .state
+            .parent()
+            .unwrap_or_else(|| Path::new(".molly"))
+            .join("knowledge.sqlite");
+        let workspace = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Self {
+            sources,
+            knowledge,
+            workspace,
+            ollama_url: "http://127.0.0.1:11434".to_owned(),
+        }
+    }
 }
 
 /// Replaces local paths and secret values in anything the dashboard shows.
@@ -67,18 +124,9 @@ impl Scrubber {
         prefixes.sort_by_key(|pair| std::cmp::Reverse(pair.0.len()));
         prefixes.dedup();
 
-        let environment: Vec<EnvPair> = std::env::vars_os()
-            .map(|(name, value)| {
-                (
-                    name.to_string_lossy().into_owned(),
-                    value.to_string_lossy().into_owned().into_bytes(),
-                )
-            })
-            .collect();
-
         Self {
             prefixes,
-            redactor: Redactor::new(&environment, &WorkspaceEnv::Absent),
+            redactor: Redactor::of_process(),
         }
     }
 
@@ -128,22 +176,8 @@ impl Scrubber {
 /// One run's stages, timeline and evidence, scrubbed. `None` when the run does not exist.
 #[must_use]
 pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
-    runs::run_view(sources, id).map(|view| Scrubber::new(sources).value(&view))
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            other => out.push(other),
-        }
-    }
-    out
+    let view = runs::run_view(sources, id)?;
+    Some(runs::shortened(Scrubber::new(sources).value(&view)))
 }
 
 fn plain(value: &Value) -> String {
@@ -155,235 +189,37 @@ fn plain(value: &Value) -> String {
     }
 }
 
-/// Like `plain`, but an empty list reads "none" rather than nothing.
-fn listed(value: &Value) -> String {
-    match value.as_array() {
-        Some(items) if items.is_empty() => "none".to_owned(),
-        _ => plain(value),
-    }
-}
-
-fn badge(outcome: &str) -> String {
-    let class = match outcome {
-        "PASS" => "pass",
-        "FAIL" => "fail",
-        "" | "—" => "none",
-        _ => "warn",
-    };
-    format!("<span class=\"badge {class}\">{}</span>", escape(outcome))
-}
-
-const STYLE: &str = "body{font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1d2330}header{background:#1d2330;color:#fff;padding:14px 28px}header a{color:#fff;text-decoration:none;font-weight:600}main{max-width:980px;margin:0 auto;padding:24px 28px}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}.muted{color:#667085}.card{background:#fff;border:1px solid #e4e7ec;border-radius:10px;padding:16px 18px;margin:14px 0}.step{display:inline-block;width:22px;height:22px;border-radius:11px;background:#1d2330;color:#fff;text-align:center;font-size:12px;line-height:22px;margin-right:8px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #eef0f3;vertical-align:top}pre{background:#0f1420;color:#dfe6f2;padding:12px;border-radius:8px;overflow:auto;font-size:12.5px;max-height:420px}.badge{padding:2px 9px;border-radius:9px;font-size:12px;font-weight:700}.pass{background:#d1fadf;color:#05603a}.fail{background:#fee4e2;color:#912018}.warn{background:#fef0c7;color:#93370d}.none{background:#eaecf0;color:#475467}code{font-size:13px}";
-
-fn page(title: &str, body: &str) -> String {
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title><style>{STYLE}</style></head><body><header><a href=\"/\">Molly · local runs</a> <span class=\"muted\">read-only</span></header><main>{body}</main></body></html>",
-        escape(title)
-    )
-}
-
-/// The run list as HTML.
+/// The run list as HTML (with Data Visualizations).
 #[must_use]
 pub fn index_html(runs: &[Value]) -> String {
-    let mut body = String::from(
-        "<h1>Runs</h1><p class=\"muted\">Persisted runs on this machine, newest first. Every value comes from a run's journal and evidence.</p><div class=\"card\"><table><tr><th>Run</th><th>Task</th><th>Status</th><th>Verdict</th><th>Attempts</th></tr>",
-    );
-    for run in runs {
-        let id = run["run_id"].as_str().unwrap_or_default();
-        let _ = write!(
-            body,
-            "<tr><td><a href=\"/runs/{0}\"><code>{0}</code></a></td><td>{1}</td><td>{2}</td><td>{3}</td><td>{4}</td></tr>",
-            escape(id),
-            escape(&plain(&run["title"])),
-            escape(&plain(&run["status"])),
-            badge(run["verdict"].as_str().unwrap_or("—")),
-            escape(&plain(&run["attempts"])),
-        );
-    }
-    if runs.is_empty() {
-        body.push_str("<tr><td colspan=\"5\" class=\"muted\">No runs yet. Start one with <code>molly-core run</code>.</td></tr>");
-    }
-    body.push_str("</table></div>");
-    page("Molly runs", &body)
+    ui::index_html(runs)
 }
 
-/// One run as HTML.
+/// One run as HTML (with Process Visualization, Conversation Step I/O, and Ask Model).
 #[must_use]
 pub fn run_html(view: &Value) -> String {
-    let id = view["run_id"].as_str().unwrap_or_default();
-    let result = &view["result"];
-    let stages = &view["stages"];
-    let task = &stages["task"];
-    let mut body = String::new();
-    let _ = write!(
-        body,
-        "<h1>{} {}</h1><p class=\"muted\"><code>{}</code> · {} · {} attempt(s), {} failed · {} model request(s) · {}+{} tokens · {} ms · epoch {}</p>",
-        escape(&plain(&task["title"])),
-        badge(result["verdict"].as_str().unwrap_or("—")),
-        escape(id),
-        escape(&plain(&view["status"])),
-        escape(&plain(&result["attempts"])),
-        escape(&plain(&result["failed_attempts"])),
-        escape(&plain(&result["model_requests"])),
-        escape(&plain(&result["prompt_tokens"])),
-        escape(&plain(&result["completion_tokens"])),
-        escape(&plain(&result["wall_ms"])),
-        escape(&plain(&result["epoch"])),
-    );
-
-    let _ = write!(
-        body,
-        "<div class=\"card\"><h2><span class=\"step\">1</span>Task</h2><p>{}</p><table><tr><th>Workflow</th><td>{}</td></tr><tr><th>Frozen base</th><td><code>{}</code></td></tr><tr><th>Acceptance</th><td>{}</td></tr><tr><th>Authorized files</th><td><code>{}</code></td></tr><tr><th>Protected</th><td><code>{}</code></td></tr></table></div>",
-        escape(&plain(&task["description"])),
-        escape(&plain(&task["workflow"])),
-        escape(&plain(&task["base"])),
-        escape(&plain(&task["acceptance"])),
-        escape(&plain(&task["authorized_files"])),
-        escape(&plain(&task["protected"])),
-    );
-
-    let retrieval = &stages["retrieval"];
-    let _ = write!(
-        body,
-        "<div class=\"card\"><h2><span class=\"step\">2</span>Retrieval</h2><p class=\"muted\">Strategy {} · {} item(s) packed, {} dropped</p><table>",
-        escape(&plain(&retrieval["strategy"])),
-        escape(&plain(&retrieval["packed"]["items"])),
-        escape(&plain(&retrieval["packed"]["dropped"])),
-    );
-    for item in retrieval["items"].as_array().into_iter().flatten() {
-        let _ = write!(
-            body,
-            "<tr><td><code>{}</code></td><td>{}</td><td class=\"muted\">{} bytes</td></tr>",
-            escape(&plain(&item["path"])),
-            escape(&plain(&item["reason"])),
-            escape(&plain(&item["bytes"])),
-        );
-    }
-    body.push_str("</table></div>");
-
-    body.push_str("<div class=\"card\"><h2><span class=\"step\">3</span>Model attempts</h2>");
-    for attempt in stages["model"]["attempts"].as_array().into_iter().flatten() {
-        let _ = write!(
-            body,
-            "<p><b>Attempt {}</b> · {} · <code>{}</code> · {}+{} tokens · {} ms{}</p><pre>{}</pre>",
-            escape(&plain(&attempt["attempt"])),
-            escape(&plain(&attempt["stage"])),
-            escape(&plain(&attempt["model"])),
-            escape(&plain(&attempt["prompt_tokens"])),
-            escape(&plain(&attempt["completion_tokens"])),
-            escape(&plain(&attempt["request_ms"])),
-            attempt["error"]
-                .as_str()
-                .map_or(String::new(), |error| format!(
-                    " · <span class=\"badge fail\">{}</span>",
-                    escape(error)
-                )),
-            escape(&plain(&attempt["response"])),
-        );
-    }
-    for lost in stages["model"]["interrupted"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        let _ = write!(
-            body,
-            "<p class=\"muted\">Attempt {} was interrupted in epoch {}: {}</p>",
-            escape(&plain(&lost["attempt"])),
-            escape(&plain(&lost["epoch"])),
-            escape(&plain(&lost["note"])),
-        );
-    }
-    body.push_str("</div>");
-
-    for check in stages["patch_and_verdict"].as_array().into_iter().flatten() {
-        let stats = &check["diff_stats"];
-        let _ = write!(
-            body,
-            "<div class=\"card\"><h2><span class=\"step\">4</span>Patch, attempt {}</h2><p class=\"muted\"><code>{}</code> · +{} −{} · diff sha256 <code>{}</code></p><pre>{}</pre></div>",
-            escape(&plain(&check["attempt"])),
-            escape(&plain(&stats["files"])),
-            escape(&plain(&stats["added"])),
-            escape(&plain(&stats["removed"])),
-            escape(
-                &plain(&check["diff_sha256"])
-                    .chars()
-                    .take(16)
-                    .collect::<String>()
-            ),
-            escape(&plain(&check["diff"])),
-        );
-        let _ = write!(
-            body,
-            "<div class=\"card\"><h2><span class=\"step\">5</span>Independent verdict, attempt {} {}</h2><p class=\"muted\">Run by <code>molly-core verify</code> in its own process and fresh workspace.</p><table>",
-            escape(&plain(&check["attempt"])),
-            badge(check["outcome"].as_str().unwrap_or("—")),
-        );
-        for row in check["checks"].as_array().into_iter().flatten() {
-            let _ = write!(
-                body,
-                "<tr><td><code>{}</code></td><td>{}</td></tr>",
-                escape(&plain(&row["check"])),
-                badge(&plain(&row["result"]).to_ascii_uppercase()),
-            );
-        }
-        let _ = write!(
-            body,
-            "</table><p><b>Protected tests confirmed:</b> {}</p><p><b>Blockers:</b> {}</p><p class=\"muted\"><b>Stated limits:</b> {}</p>",
-            escape(&plain(&check["protected_tests_confirmed"])),
-            escape(&listed(&check["blockers"])),
-            escape(&listed(&check["uncertainty"])),
-        );
-        for command in check["commands"].as_array().into_iter().flatten() {
-            let _ = write!(
-                body,
-                "<p class=\"muted\"><code>{}</code> exit {} in {} ms</p>",
-                escape(&plain(&command["cmd"]).replace(", ", " ")),
-                escape(&plain(&command["exit_code"])),
-                escape(&plain(&command["duration_ms"])),
-            );
-        }
-        body.push_str("</div>");
-    }
-
-    body.push_str("<div class=\"card\"><h2>Checkpoint timeline</h2><table><tr><th>#</th><th>Epoch</th><th>+ms</th><th>Event</th></tr>");
-    for line in view["timeline"].as_array().into_iter().flatten() {
-        let _ = write!(
-            body,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td><code>{}</code></td></tr>",
-            escape(&plain(&line["seq"])),
-            escape(&plain(&line["epoch"])),
-            escape(&plain(&line["t_ms"])),
-            escape(&plain(&line["event"])),
-        );
-    }
-    body.push_str("</table></div>");
-
-    let evidence = &view["evidence"];
-    let _ = write!(
-        body,
-        "<div class=\"card\"><h2>Evidence</h2><p class=\"muted\"><code>{}</code>{}</p><table>",
-        escape(&plain(&evidence["dir"])),
-        if evidence["present"] == true {
-            ""
-        } else {
-            " (not found)"
-        },
-    );
-    for file in evidence["files"].as_array().into_iter().flatten() {
-        let _ = write!(
-            body,
-            "<tr><td><code>{}</code></td><td class=\"muted\"><code>{}</code></td></tr>",
-            escape(&plain(&file["file"])),
-            escape(&plain(&file["sha256"]).chars().take(16).collect::<String>()),
-        );
-    }
-    body.push_str("</table></div>");
-
-    page(&format!("Molly run {id}"), &body)
+    ui::run_html(view)
 }
 
-/// A terminal summary of one run, for demos and `molly-core show`.
+/// One run as plain text for `molly-core show`.
+fn could_not_read(run: &Value) -> Option<String> {
+    let items = run["unreadable"].as_array()?;
+    if items.is_empty() {
+        return None;
+    }
+    let mut line = String::from("Could not read: ");
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            line.push_str(", ");
+        }
+        line.push_str(&plain(&item["file"]));
+        line.push_str(" (");
+        line.push_str(&plain(&item["why"]));
+        line.push(')');
+    }
+    Some(line)
+}
+
 #[must_use]
 pub fn run_text(view: &Value) -> String {
     let result = &view["result"];
@@ -401,6 +237,9 @@ pub fn run_text(view: &Value) -> String {
         plain(&result["completion_tokens"]),
         plain(&result["wall_ms"]),
     );
+    if let Some(line) = could_not_read(view) {
+        let _ = writeln!(out, "  {line}");
+    }
     let _ = writeln!(out, "  1 Task       {}", plain(&task["title"]));
     let _ = writeln!(
         out,
@@ -480,248 +319,582 @@ pub fn loopback(address: &str) -> Option<IpAddr> {
     address.parse::<IpAddr>().ok().filter(IpAddr::is_loopback)
 }
 
-fn host_is_loopback(host: &str) -> bool {
-    let name = if let Some(bracketed) = host.strip_prefix('[') {
-        bracketed.split(']').next().unwrap_or_default()
-    } else {
-        host.rsplit_once(':').map_or(host, |(name, _)| name)
-    };
-    name.eq_ignore_ascii_case("localhost") || loopback(name).is_some()
+/// What a client gets for its request: the status, the content type and the body.
+struct Answer {
+    status: &'static str,
+    kind: &'static str,
+    body: String,
 }
 
-fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8], head_only: bool) {
-    let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    if !head_only {
-        let _ = stream.write_all(body);
-    }
-}
-
-/// Read one header or request line, refusing it once it exceeds `max` bytes
-/// rather than buffering the rest first.
-fn read_line_capped(reader: &mut impl BufRead, max: usize) -> Option<String> {
-    let mut line = String::new();
-    let mut limited = reader.take(u64::try_from(max).ok()?.saturating_add(1));
-    match limited.read_line(&mut line) {
-        Ok(0) => None,
-        Ok(_) if line.len() > max => None,
-        Ok(_) => Some(line),
-        Err(_) => None,
+impl Answer {
+    fn header(&self) -> String {
+        format!(
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+            self.status,
+            self.kind,
+            self.body.len(),
+        )
     }
 }
 
-fn remaining_timeout(started: Instant, deadline: Duration) -> Option<Duration> {
-    let remaining = deadline.saturating_sub(started.elapsed());
-    if remaining.is_zero() {
-        None
-    } else {
-        Some(remaining)
+fn ok_answer(kind: &'static str, body: String) -> Answer {
+    Answer {
+        status: "200 OK",
+        kind,
+        body,
     }
 }
 
-/// Answer one HTTP request.
-pub fn handle(mut stream: TcpStream, sources: &Sources) {
-    const HEADER_DEADLINE: Duration = Duration::from_secs(5);
-    let started = Instant::now();
-    let _ = stream.set_read_timeout(Some(HEADER_DEADLINE));
-    let Ok(clone) = stream.try_clone() else {
-        return;
-    };
-    let mut reader = BufReader::new(clone);
-    let Some(request_line) = read_line_capped(&mut reader, 2048) else {
-        return;
-    };
-    let mut host = String::new();
-    let mut seen_host = false;
-    let mut duplicate_host = false;
-    for _ in 0..100 {
-        let Some(timeout) = remaining_timeout(started, HEADER_DEADLINE) else {
-            return;
-        };
-        let _ = stream.set_read_timeout(Some(timeout));
-        let Some(line) = read_line_capped(&mut reader, 2048) else {
-            return;
-        };
-        if line == "\r\n" || line == "\n" {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("host")
-        {
-            if seen_host {
-                duplicate_host = true;
-            } else {
-                value.trim().clone_into(&mut host);
-                seen_host = true;
-            }
-        }
+fn json_err(status: &'static str, msg: &str) -> Answer {
+    Answer {
+        status,
+        kind: JSON,
+        body: json!({"ok": false, "error": msg}).to_string(),
+    }
+}
+
+fn not_found(text: &'static str) -> Answer {
+    Answer {
+        status: "404 Not Found",
+        kind: TEXT,
+        body: text.to_owned(),
+    }
+}
+
+fn parse_json_body(body: &[u8]) -> Result<Value, Answer> {
+    serde_json::from_slice(body)
+        .map_err(|e| json_err("400 Bad Request", &format!("Invalid JSON: {e}")))
+}
+
+fn parse_hook(s: &str) -> StepHook {
+    match s {
+        "during_implement" => StepHook::DuringImplement,
+        "after_verify" => StepHook::AfterVerify,
+        "before_repair" => StepHook::BeforeRepair,
+        "custom_stage" => StepHook::CustomStage,
+        _ => StepHook::BeforeImplement,
+    }
+}
+
+fn parse_scope(s: &str) -> StepScopeKind {
+    match s {
+        "project" => StepScopeKind::Project,
+        "subset" => StepScopeKind::Subset,
+        _ => StepScopeKind::Install,
+    }
+}
+
+/// Route a parsed HTTP request against `ServeConfig`.
+fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
+    let sources = &config.sources;
+    let path = req.path.as_str();
+    let method = req.method.as_str();
+
+    if path == "/healthz" {
+        return ok_answer(TEXT, "ok\n".to_owned());
     }
 
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or_default();
-    let target = parts.next().unwrap_or_default();
-    let path = target.split(['?', '#']).next().unwrap_or_default();
-    let head_only = method == "HEAD";
-    const HTML: &str = "text/html; charset=utf-8";
-    const JSON: &str = "application/json";
-
-    if method != "GET" && !head_only {
-        respond(
-            &mut stream,
-            "405 Method Not Allowed",
-            "text/plain",
-            b"read-only\n",
-            false,
-        );
-        return;
-    }
-    if duplicate_host {
-        respond(
-            &mut stream,
-            "400 Bad Request",
-            "text/plain",
-            b"duplicate host\n",
-            false,
-        );
-        return;
-    }
-    if !host_is_loopback(&host) {
-        respond(
-            &mut stream,
-            "403 Forbidden",
-            "text/plain",
-            b"loopback hosts only\n",
-            false,
-        );
-        return;
-    }
-
-    match path {
-        "/" => {
-            let scrubbed = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
-            let runs = match &scrubbed {
-                Value::Array(runs) => runs.as_slice(),
-                _ => &[],
-            };
-            respond(
-                &mut stream,
-                "200 OK",
+    // HTML UI pages
+    if method == "GET" || method == "HEAD" {
+        if path == "/" {
+            let scrubbed =
+                Scrubber::new(sources).value(&Value::Array(runs::list_runs_enriched(sources)));
+            return ok_answer(
                 HTML,
-                index_html(runs).as_bytes(),
-                head_only,
-            )
-        }
-        "/api/runs" => {
-            let runs = Scrubber::new(sources).value(&Value::Array(runs::list_runs(sources)));
-            respond(
-                &mut stream,
-                "200 OK",
-                JSON,
-                runs.to_string().as_bytes(),
-                head_only,
+                index_html(scrubbed.as_array().map_or(&[], Vec::as_slice)),
             );
         }
-        "/healthz" => respond(&mut stream, "200 OK", "text/plain", b"ok\n", head_only),
-        _ => {
-            let (id, api) = if let Some(id) = path.strip_prefix("/api/runs/") {
-                (id, true)
-            } else if let Some(id) = path.strip_prefix("/runs/") {
-                (id, false)
-            } else {
-                respond(
-                    &mut stream,
-                    "404 Not Found",
-                    "text/plain",
-                    b"not found\n",
-                    head_only,
-                );
-                return;
-            };
-            match run_view(sources, id.trim_end_matches('/')) {
-                Some(view) if api => respond(
-                    &mut stream,
-                    "200 OK",
-                    JSON,
-                    view.to_string().as_bytes(),
-                    head_only,
-                ),
-                Some(view) => respond(
-                    &mut stream,
-                    "200 OK",
-                    HTML,
-                    run_html(&view).as_bytes(),
-                    head_only,
-                ),
-                None => respond(
-                    &mut stream,
-                    "404 Not Found",
-                    "text/plain",
-                    b"no such run\n",
-                    head_only,
-                ),
+        if let Some(asset_name) = path.strip_prefix("/assets/") {
+            if let Some((ct, body)) = ui::asset(asset_name) {
+                return ok_answer(ct, body.to_owned());
             }
+            return not_found("asset not found");
+        }
+        if path == "/graph" {
+            let overview = graph_api::overview(&config.knowledge, None, 120);
+            return ok_answer(
+                HTML,
+                ui::graph_html(
+                    &config.workspace.display().to_string(),
+                    &config.knowledge.display().to_string(),
+                    &overview,
+                ),
+            );
+        }
+        if path == "/loop" {
+            let steps = load_steps(&sources.state).unwrap_or_default();
+            return ok_answer(HTML, ui::loop_studio_html(&json!(steps)));
+        }
+        if path == "/api/runs" {
+            let scrubbed =
+                Scrubber::new(sources).value(&Value::Array(runs::list_runs_enriched(sources)));
+            return ok_answer(JSON, scrubbed.to_string());
+        }
+        if path == "/api/models" {
+            return ok_answer(JSON, ask_step::list_models(&config.ollama_url).to_string());
+        }
+        if path == "/api/graph/overview" {
+            return ok_answer(
+                JSON,
+                graph_api::overview(&config.knowledge, None, 120).to_string(),
+            );
+        }
+        if path == "/api/loop/steps" {
+            return match load_steps(&sources.state) {
+                Ok(steps) => ok_answer(JSON, json!({"ok": true, "steps": steps}).to_string()),
+                Err(e) => json_err("500 Internal Server Error", &e),
+            };
+        }
+        if let Some(rest) = path.strip_prefix("/api/runs/") {
+            if let Some(run_id) = rest.strip_suffix("/qa") {
+                let turns = ask_step::list_qa(&sources.state, run_id.trim_end_matches('/'));
+                return ok_answer(JSON, json!({"ok": true, "turns": turns}).to_string());
+            }
+            return match run_view(sources, rest.trim_end_matches('/')) {
+                Some(view) => ok_answer(JSON, view.to_string()),
+                None => not_found("no such run\n"),
+            };
+        }
+        if let Some(id) = path.strip_prefix("/runs/") {
+            return match run_view(sources, id.trim_end_matches('/')) {
+                Some(view) => ok_answer(HTML, run_html(&view)),
+                None => not_found("no such run\n"),
+            };
+        }
+        return not_found("not found\n");
+    }
+
+    // Mutating JSON API endpoints (POST / PUT / DELETE)
+    if method == "POST" && path == "/api/graph/node-source" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let node_id = body["node_id"].as_str().unwrap_or_default();
+        let expected_revision = body["expected_revision"].as_str();
+        let expected_sha256 = body["expected_sha256"].as_str();
+        let line_start = body["line_start"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        let line_end = body["line_end"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        return match graph_api::node_source(
+            &config.knowledge,
+            node_id,
+            expected_revision,
+            expected_sha256,
+            line_start,
+            line_end,
+        ) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    // Read-only graph exploration. These POST routes carry JSON parameters and never write.
+    for (route, explore) in [
+        (
+            "/api/graph/group",
+            graph_api::group_detail as fn(&Path, &Value) -> Result<Value, String>,
+        ),
+        ("/api/graph/neighborhood", graph_api::neighborhood),
+        ("/api/graph/path", graph_api::find_path),
+    ] {
+        if method == "POST" && path == route {
+            let body = match parse_json_body(&req.body) {
+                Ok(v) => v,
+                Err(a) => return a,
+            };
+            return match explore(&config.knowledge, &body) {
+                Ok(val) => ok_answer(JSON, val.to_string()),
+                Err(e) => json_err("400 Bad Request", &e),
+            };
+        }
+    }
+
+    if method == "POST" && path == "/api/graph/index-framework-docs" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let dir = match graph_api::resolve_within_workspace(
+            &config.workspace,
+            body["workspace_dir"].as_str(),
+        ) {
+            Ok(p) => p,
+            Err(e) => return json_err("400 Bad Request", &e),
+        };
+        let docs_req = body["docs_dir"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let docs_dir = match docs_req {
+            Some(req_docs) => {
+                match graph_api::resolve_within_workspace(&config.workspace, Some(req_docs)) {
+                    Ok(p) => p,
+                    Err(e) => return json_err("400 Bad Request", &e),
+                }
+            }
+            None => dir.join("docs"),
+        };
+        let ws_id = body["workspace_id"].as_str().unwrap_or("molly");
+        let pkg = body["package_name"].as_str().unwrap_or("");
+        return match graph_api::index_framework_docs_from_ui(
+            &config.knowledge,
+            &dir,
+            ws_id,
+            pkg,
+            &docs_dir,
+        ) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    if method == "POST" && path == "/api/graph/index-work-graph" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let dir = match graph_api::resolve_within_workspace(
+            &config.workspace,
+            body["workspace_dir"].as_str(),
+        ) {
+            Ok(p) => p,
+            Err(e) => return json_err("400 Bad Request", &e),
+        };
+        let ws_id = body["workspace_id"].as_str().unwrap_or("molly");
+        return match graph_api::index_work_graph_from_ui(&config.knowledge, sources, &dir, ws_id) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    if method == "POST" && path == "/api/graph/index" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let dir = match graph_api::resolve_within_workspace(
+            &config.workspace,
+            body["workspace_dir"].as_str(),
+        ) {
+            Ok(p) => p,
+            Err(e) => return json_err("400 Bad Request", &e),
+        };
+        let ws_id = body["workspace_id"].as_str().unwrap_or("");
+        return match graph_api::index_workspace(&config.knowledge, &dir, ws_id) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    if method == "POST" && path == "/api/graph/pack" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        return match graph_api::compile_pack(&config.knowledge, &body) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    if method == "POST" && path == "/api/loop/steps" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let mut steps = match load_steps(&sources.state) {
+            Ok(s) => s,
+            Err(e) => return json_err("500 Internal Server Error", &e),
+        };
+        let now = now_ms();
+        let next_order = steps.iter().map(|s| s.order).max().map_or(0, |m| m + 1);
+        let step = CustomStep {
+            id: format!("step-{now}-{}", steps.len() + 1),
+            name: body["name"].as_str().unwrap_or_default().trim().to_owned(),
+            enabled: body["enabled"].as_bool().unwrap_or(true),
+            order: body["order"]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .unwrap_or(next_order),
+            hook: parse_hook(body["hook"].as_str().unwrap_or("before_implement")),
+            scope_kind: parse_scope(body["scope_kind"].as_str().unwrap_or("install")),
+            scope_value: body["scope_value"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            instructions: body["instructions"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            model: body["model"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        if let Err(e) = validate_step(&step) {
+            return json_err("400 Bad Request", &e);
+        }
+        steps.push(step.clone());
+        return match save_steps(&sources.state, &steps) {
+            Ok(()) => ok_answer(
+                JSON,
+                json!({"ok": true, "step": step, "steps": steps}).to_string(),
+            ),
+            Err(e) => json_err("500 Internal Server Error", &e),
+        };
+    }
+
+    if let Some(step_id) = path.strip_prefix("/api/loop/steps/") {
+        let step_id = step_id.trim_end_matches('/');
+        let mut steps = match load_steps(&sources.state) {
+            Ok(s) => s,
+            Err(e) => return json_err("500 Internal Server Error", &e),
+        };
+        if method == "PUT" {
+            let body = match parse_json_body(&req.body) {
+                Ok(v) => v,
+                Err(a) => return a,
+            };
+            let Some(existing) = steps.iter_mut().find(|s| s.id == step_id) else {
+                return json_err("404 Not Found", "Step not found.");
+            };
+            if let Some(name) = body["name"].as_str() {
+                existing.name = name.trim().to_owned();
+            }
+            if let Some(en) = body["enabled"].as_bool() {
+                existing.enabled = en;
+            }
+            if let Some(ord) = body["order"].as_i64().and_then(|v| i32::try_from(v).ok()) {
+                existing.order = ord;
+            }
+            if let Some(hook) = body["hook"].as_str() {
+                existing.hook = parse_hook(hook);
+            }
+            if let Some(sk) = body["scope_kind"].as_str() {
+                existing.scope_kind = parse_scope(sk);
+            }
+            if let Some(sv) = body["scope_value"].as_str() {
+                existing.scope_value = sv.trim().to_owned();
+            }
+            if let Some(instr) = body["instructions"].as_str() {
+                existing.instructions = instr.trim().to_owned();
+            }
+            if body.get("model").is_some() {
+                existing.model = body["model"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+            }
+            existing.updated_at_ms = now_ms();
+            let updated = existing.clone();
+            if let Err(e) = validate_step(&updated) {
+                return json_err("400 Bad Request", &e);
+            }
+            return match save_steps(&sources.state, &steps) {
+                Ok(()) => ok_answer(
+                    JSON,
+                    json!({"ok": true, "step": updated, "steps": steps}).to_string(),
+                ),
+                Err(e) => json_err("500 Internal Server Error", &e),
+            };
+        }
+        if method == "DELETE" {
+            let before = steps.len();
+            steps.retain(|s| s.id != step_id);
+            if steps.len() == before {
+                return json_err("404 Not Found", "Step not found.");
+            }
+            return match save_steps(&sources.state, &steps) {
+                Ok(()) => ok_answer(JSON, json!({"ok": true, "steps": steps}).to_string()),
+                Err(e) => json_err("500 Internal Server Error", &e),
+            };
+        }
+    }
+
+    if method == "POST" && path == "/api/loop/resolve" {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        let steps = load_steps(&sources.state).unwrap_or_default();
+        let project = body["project"].as_str().unwrap_or_default();
+        let task_id = body["task_id"].as_str().unwrap_or_default();
+        let files: Vec<String> = body["files"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let is_repair = body["is_repair"].as_bool();
+        let matched = resolve_steps(&steps, project, task_id, &files, is_repair);
+        let rendered = render_custom_instructions(&matched);
+        return ok_answer(
+            JSON,
+            json!({"ok": true, "matched": matched, "rendered": rendered}).to_string(),
+        );
+    }
+
+    if method == "POST"
+        && let Some(rest) = path.strip_prefix("/api/runs/")
+        && let Some(run_id) = rest.strip_suffix("/ask")
+    {
+        let body = match parse_json_body(&req.body) {
+            Ok(v) => v,
+            Err(a) => return a,
+        };
+        return match ask_step::ask_about_step(
+            sources,
+            &config.ollama_url,
+            run_id.trim_end_matches('/'),
+            &body,
+        ) {
+            Ok(val) => ok_answer(JSON, val.to_string()),
+            Err(e) => json_err("400 Bad Request", &e),
+        };
+    }
+
+    not_found("not found\n")
+}
+
+/// Backwards-compatible GET helper used by existing unit tests.
+#[cfg(test)]
+fn answer(path: &str, sources: &Sources) -> Answer {
+    let config = ServeConfig::from_sources(sources.clone());
+    let req = Request {
+        method: "GET".to_owned(),
+        path: path.to_owned(),
+        head_only: false,
+        content_length: 0,
+        body: Vec::new(),
+    };
+    answer_request(&req, &config)
+}
+
+fn left(end: Instant) -> Option<Duration> {
+    let remaining = end.saturating_duration_since(Instant::now());
+    (!remaining.is_zero()).then_some(remaining)
+}
+
+fn read_request(stream: &mut TcpStream, end: Instant) -> Option<Result<Request, Refusal>> {
+    let mut bytes = Vec::new();
+    loop {
+        let timeout = left(end)?;
+        let _ = stream.set_read_timeout(Some(timeout));
+        let mut buf = [0u8; 4096];
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(result) = request::parse(&bytes) {
+            return Some(result);
         }
     }
 }
 
-/// Serve until killed. Prints the URL first, so a caller can read the chosen port.
+fn write_until(stream: &mut TcpStream, mut bytes: &[u8], end: Instant) -> Option<()> {
+    while !bytes.is_empty() {
+        let timeout = left(end)?;
+        let _ = stream.set_write_timeout(Some(timeout));
+        let n = stream.write(&bytes[..bytes.len().min(PIECE)]).ok()?;
+        if n == 0 {
+            return None;
+        }
+        bytes = &bytes[n..];
+    }
+    Some(())
+}
+
+fn handle_req(mut stream: TcpStream, deadline: Duration, handler: impl FnOnce(&Request) -> Answer) {
+    let Some(result) = read_request(&mut stream, Instant::now() + deadline) else {
+        return;
+    };
+    let (reply, head_only, write_deadline) = match result {
+        Ok(request) => {
+            let is_long = request.method == "POST"
+                && (request.path.ends_with("/ask") || request.path == "/api/graph/index");
+            let ans = handler(&request);
+            (
+                ans,
+                request.head_only,
+                if is_long { LONG_DEADLINE } else { deadline },
+            )
+        }
+        Err(refusal) => (
+            Answer {
+                status: refusal.status,
+                kind: TEXT,
+                body: refusal.text.to_owned(),
+            },
+            false,
+            deadline,
+        ),
+    };
+    let end = Instant::now() + write_deadline;
+    let _ = write_until(&mut stream, reply.header().as_bytes(), end);
+    if !head_only {
+        let _ = write_until(&mut stream, reply.body.as_bytes(), end);
+    }
+}
+
+#[cfg(test)]
+fn handle(stream: TcpStream, deadline: Duration, answer_fn: impl FnOnce(&str) -> Answer) {
+    handle_req(stream, deadline, |req| answer_fn(&req.path));
+}
+
+fn answer_all(listener: &TcpListener, answer: impl Fn(TcpStream) + Sync) {
+    std::thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| {
+                for stream in listener.incoming().flatten() {
+                    let _ = catch_unwind(AssertUnwindSafe(|| answer(stream)));
+                }
+            });
+        }
+    });
+}
+
+/// Serve until killed using default knowledge/workspace/ollama paths derived from `sources`.
 ///
 /// # Errors
 ///
 /// Returns the bind error.
+#[allow(dead_code)]
 pub fn serve(address: SocketAddr, sources: &Sources) -> std::io::Result<()> {
+    serve_with_config(address, &ServeConfig::from_sources(sources.clone()))
+}
+
+/// Serve until killed with explicit `ServeConfig`.
+///
+/// # Errors
+///
+/// Returns the bind error.
+pub fn serve_with_config(address: SocketAddr, config: &ServeConfig) -> std::io::Result<()> {
     let listener = TcpListener::bind(address)?;
     let bound = listener.local_addr()?;
     let mut stdout = std::io::stdout();
-    let _ = writeln!(stdout, "Serving Molly runs read-only at http://{bound}/");
+    let _ = writeln!(stdout, "Serving Molly Control Room at http://{bound}/");
     let _ = stdout.flush();
 
-    for stream in listener.incoming().flatten() {
-        let sources = sources.clone();
-        std::thread::spawn(move || handle(stream, &sources));
-    }
+    answer_all(&listener, |stream| {
+        handle_req(stream, DEADLINE, |req| answer_request(req, config));
+    });
 
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_loopback_addresses_and_hosts_are_accepted() {
-        assert!(loopback("127.0.0.1").is_some());
-        assert!(loopback("::1").is_some());
-        assert!(loopback("0.0.0.0").is_none());
-        assert!(loopback("192.168.1.2").is_none());
-        assert!(host_is_loopback("127.0.0.1:8765"));
-        assert!(host_is_loopback("localhost:8765"));
-        assert!(host_is_loopback("[::1]:8765"));
-        assert!(!host_is_loopback("evil.example:8765"));
-        assert!(!host_is_loopback(""));
-    }
-
-    #[test]
-    fn html_is_escaped() {
-        assert_eq!(escape("<script>\"&'"), "&lt;script&gt;&quot;&amp;&#39;");
-    }
-
-    #[test]
-    fn unknown_local_paths_are_scrubbed() {
-        let scrub = Scrubber::new(&Sources {
-            state: PathBuf::from("/nonexistent-state"),
-            evidence: PathBuf::from("/nonexistent-evidence"),
-        });
-        let text = scrub.text("at /Users/someone/x/y.rs and /var/folders/ab/cd/T/z (fine)");
-        assert!(!text.contains("/Users/"), "{text}");
-        assert!(!text.contains("/var/folders/"), "{text}");
-        assert!(
-            scrub
-                .text("/nonexistent-state/run-1")
-                .starts_with("<state>")
-        );
-    }
-}
+mod tests;

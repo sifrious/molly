@@ -12,12 +12,12 @@ it('writes no molly setting to the configuration', function () {
         ->and(mollySourceMatches('/(config\(\)->|Config::)(set|push|prepend)\([^;]*;/'))->toBe([]);
 });
 
-it('lets only the child process of a parallel check apply a configuration it was given, with the sandbox flag and the provider', function () {
+it('lets only the child process of a parallel check apply a configuration it was given, with the sandbox settings and the provider', function () {
     // The one exception is this line of MollyCheckCommand. EvaluateChanges writes the array it applies.
     expect(mollySourceMatches('/(?<![\w>:])config\(\s*\$[^;]*;/'))->toBe(['Console/MollyCheckCommand.php' => ["config(\$input['config']);"]])
         ->and(preg_match('/function childConfig\(\): array \{ return \[(.*?)\]; \}/', mollySourceCode()['Actions/EvaluateChanges.php'], $payload))->toBe(1)
-        ->and(preg_match_all('/[\'"]([\w.]+)[\'"]\s*=>/', $payload[1], $keys))->toBe(2)
-        ->and($keys[1])->toBe(['molly.sandbox.allow_unsafe', 'ai.providers.ollama']);
+        ->and(preg_match_all('/[\'"]([\w.]+)[\'"]\s*=>/', $payload[1], $keys))->toBe(3)
+        ->and($keys[1])->toBe(['molly.sandbox.allow_unsafe', 'molly.sandbox.container', 'ai.providers.ollama']);
 });
 
 it('reads the run settings from the configuration in one class', function () {

@@ -1,0 +1,145 @@
+{
+  "schema_version": "sweep-run.v1",
+  "operation": "01KD3T0A1B2C3D4E5F6G7H8J9K",
+  "repository": "patient-portal",
+  "started_at": "2026-12-21T19:30:00Z",
+  "finished_at": "2026-12-21T19:41:12Z",
+  "snapshots": {
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "seeders": "c9905b82cab11d14a56a3fb905a5140719625570996d42f59fd80e10a3547c7b",
+    "screens": "e0709cca0eb42b2da551bf448b8ce554546eb1b8a192ff56e94607cb42bdd007",
+    "error_handling": "0c044a36c373b6a8955cc7ce45b9be389e7bf39ec3690747e9f0a0f298fdca0a",
+    "production_users": null
+  },
+  "matrix": {
+    "mode": "full_matrix",
+    "mode_source": "config",
+    "devices": [
+      {
+        "platform": "web",
+        "key": "web"
+      },
+      {
+        "platform": "ios",
+        "key": "iphone-18-pro-max"
+      }
+    ]
+  },
+  "budget": {
+    "screens": 40,
+    "errors": 10,
+    "production": 0,
+    "max_age_hours": 24
+  },
+  "cells": [
+    {
+      "key": "weight.log|journey-phase2|web",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "unchanged",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-web.png"
+      ],
+      "diff_ratio": 0.0,
+      "failure_path": null
+    },
+    {
+      "key": "weight.log|journey-phase3|web",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase3",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase3@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "changed",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-web-p3.png"
+      ],
+      "diff_ratio": 0.041,
+      "failure_path": null
+    },
+    {
+      "key": "weight.log|journey-phase2|iphone-18-pro-max",
+      "class": "screen",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "ios",
+        "key": "iphone-18-pro-max"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "gap",
+      "gap": "snap_run_unconfirmed",
+      "shots": [],
+      "diff_ratio": null,
+      "failure_path": null
+    },
+    {
+      "key": "weight.log|journey-phase2|web",
+      "class": "error",
+      "screen": "weight.log",
+      "behavior": "page.my-progress-weight",
+      "route": "weight.log",
+      "path": "/my-progress/weight",
+      "persona": {
+        "key": "journey-phase2",
+        "persona_repository": "portal"
+      },
+      "email": "journey-phase2@test.com",
+      "device": {
+        "platform": "web",
+        "key": "web"
+      },
+      "requirement": "a signed-in patient with an active plan",
+      "environment": "local",
+      "outcome": "shot",
+      "gap": null,
+      "shots": [
+        "/Users/mme/tools/merry/storage/app/merry/sweeps/01KD3T/weight-log-422.png"
+      ],
+      "diff_ratio": null,
+      "failure_path": "weight.log:validation:weight.max"
+    }
+  ],
+  "gaps": [
+    {
+      "code": "ios_unavailable",
+      "message": "No iOS shooter in Merry yet (0D audit); V2 adds it.",
+      "count": 1
+    }
+  ]
+}

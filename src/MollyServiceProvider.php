@@ -61,6 +61,7 @@ use Sifrious\Molly\Console\MollyProjectNewCommand;
 use Sifrious\Molly\Console\MollyProjectQueryCommand;
 use Sifrious\Molly\Console\MollyProjectsCommand;
 use Sifrious\Molly\Console\MollyPrOpenedCommand;
+use Sifrious\Molly\Console\MollyProvidersCommand;
 use Sifrious\Molly\Console\MollyQueueCommand;
 use Sifrious\Molly\Console\MollyReceiptCommand;
 use Sifrious\Molly\Console\MollyRetryCommand;
@@ -171,7 +172,7 @@ class MollyServiceProvider extends ServiceProvider
             MollyJournalCommand::class, MollyDecideCommand::class, MollyConnectionsCommand::class, MollyLinkThreadCommand::class, MollyAdviceCommand::class,
             MollyPlanCommand::class, MollyReviewCommitCommand::class, MollySetupCommand::class, MollyChatCommand::class,
             MollyStatusCommand::class, MollyWorkerCommand::class, MollyGlossaryCommand::class,
-            MollyProjectNewCommand::class, MollyProjectInitCommand::class, MollyProjectsCommand::class, MollyGraphsBootstrapCommand::class, MollyGraphsRetryCommand::class, MollyHostObserveCommand::class, MollyHostScenarioCommand::class, MollyInspectCommand::class, MollySettingsSetCommand::class, MollySettingsCommand::class, MollyUsageCommand::class,
+            MollyProjectNewCommand::class, MollyProjectInitCommand::class, MollyProjectsCommand::class, MollyGraphsBootstrapCommand::class, MollyGraphsRetryCommand::class, MollyHostObserveCommand::class, MollyHostScenarioCommand::class, MollyInspectCommand::class, MollySettingsSetCommand::class, MollySettingsCommand::class, MollyProvidersCommand::class, MollyUsageCommand::class,
             MollyKnowledgeIndexCommand::class, MollyKnowledgeQueryCommand::class, MollyKnowledgePackCommand::class, MollyProjectIndexCommand::class, MollyProjectQueryCommand::class,
             MollyPreflightCommand::class, MollyInstallModelCommand::class, MollyStoryCommand::class, MollyVerifyCommand::class,
             MollyOrbsCommand::class, MollyOrbRegisterCommand::class, MollyOrbRevokeCommand::class, MollyQueueCommand::class,

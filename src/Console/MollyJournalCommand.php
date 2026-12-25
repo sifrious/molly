@@ -28,8 +28,7 @@ class MollyJournalCommand extends Command
             $reference = $this->argument('task');
             if ($this->option('project')) {
                 if (is_string($reference) && $reference !== '') {
-                    $task = Task::findByReference($reference)
-                        ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+                    $task = Task::findOrRefuse($reference);
                     // With a task, --project also writes the task journal that molly:journal TASK writes.
                     $journal = $action->handle($task->id);
                     $result = ['task_id' => $task->id, 'path' => $journal['path'], 'attempt_count' => $journal['attempt_count'], ...$action->writeProject($task->workspace)];

@@ -2,6 +2,15 @@
 //! binary, a scripted fake Ollama and a fake Linear. Nothing here touches the network.
 #![allow(dead_code)]
 
+pub mod commits;
+pub mod dashboard;
+pub mod files;
+pub mod journal_fixture;
+pub mod php_oracle;
+pub mod reworded;
+pub mod secrets;
+pub mod standalone;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -13,6 +22,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 pub const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// `FIXED` as the files envelope a task with two or more authorized files must reply with.
+pub const FIXED_FILES: &str = "```json\n{\"summary\": \"Subtract in sub.\", \"files\": [{\"path\": \"src/lib.rs\", \"content\": \"/// Returns the sum of `a` and `b`.\\npub fn add(a: i64, b: i64) -> i64 {\\n    a + b\\n}\\n\\n/// Returns `a` minus `b`.\\npub fn sub(a: i64, b: i64) -> i64 {\\n    a - b\\n}\\n\"}]}\n```\n";
 pub const WRONG: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
 
 #[derive(Clone)]
@@ -50,6 +61,8 @@ pub struct FakeOllama {
     pub url: String,
     hits: Arc<AtomicUsize>,
     warmups: Arc<AtomicUsize>,
+    /// Every prompt that was sent, in order.
+    pub prompts: Arc<Mutex<Vec<String>>>,
     gate: Gate,
 }
 
@@ -101,6 +114,8 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
     let counter = Arc::clone(&hits);
     let warmups = Arc::new(AtomicUsize::new(0));
     let loaded = Arc::clone(&warmups);
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sent = Arc::clone(&prompts);
     let script = Arc::new(Mutex::new(script));
     let gate = Gate::new(true);
     let held = gate.clone();
@@ -109,6 +124,7 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
             let Ok(mut stream) = stream else { continue };
             let counter = Arc::clone(&counter);
             let loaded = Arc::clone(&loaded);
+            let sent = Arc::clone(&sent);
             let script = Arc::clone(&script);
             let held = held.clone();
             std::thread::spawn(move || {
@@ -123,6 +139,9 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
                     );
                     return;
                 }
+                let request: Value = serde_json::from_slice(&body).unwrap_or_default();
+                let prompt = request["prompt"].as_str().unwrap_or_default();
+                sent.lock().expect("lock").push(prompt.to_owned());
                 let index = counter.fetch_add(1, Ordering::SeqCst);
                 let reply = {
                     let script = script.lock().expect("lock");
@@ -149,6 +168,7 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
         url,
         hits,
         warmups,
+        prompts,
         gate,
     }
 }
@@ -317,6 +337,15 @@ impl FakeLinear {
 /// Tests that need an expired lease call [`Run::expire_lease`] instead of waiting.
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 
+/// Stderr without the line a run without a hand-off starts it with (`molly-core run: no gate
+/// ran.`).
+pub fn after_notice(stderr: &str) -> String {
+    match stderr.split_once('\n') {
+        Some((first, rest)) if first.starts_with("molly-core run: no gate ran.") => rest.to_owned(),
+        _ => stderr.to_owned(),
+    }
+}
+
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
 }
@@ -324,6 +353,8 @@ pub fn fixtures() -> PathBuf {
 pub struct Run {
     pub root: PathBuf,
     pub task: PathBuf,
+    /// The workflow file. The m1 workflow unless a test names another.
+    pub workflow: PathBuf,
     pub run_id: &'static str,
     pub ollama: String,
     pub extra: Vec<String>,
@@ -347,6 +378,7 @@ impl Run {
                 std::process::id()
             )),
             task: fixtures().join("task.json"),
+            workflow: fixtures().join("workflow.yaml"),
             run_id,
             ollama: ollama.to_owned(),
             extra: Vec::new(),
@@ -377,7 +409,7 @@ impl Run {
             .args(["run", "--task"])
             .arg(&self.task)
             .arg("--workflow")
-            .arg(fixtures().join("workflow.yaml"))
+            .arg(&self.workflow)
             .arg("--evidence")
             .arg(self.root.join("evidence"))
             .arg("--state")
@@ -408,7 +440,7 @@ impl Run {
     pub fn once(&self) -> (i32, Value) {
         let output = self.command().output().expect("molly-core runs");
         let document = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
-            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": String::from_utf8_lossy(&output.stderr)})
+            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": after_notice(&String::from_utf8_lossy(&output.stderr))})
         });
         (output.status.code().unwrap_or(-1), document)
     }
@@ -429,13 +461,18 @@ impl Run {
         self.lines("journal.jsonl")
     }
 
+    /// A command that reads runs, such as `show` or `serve`, for the directories of this run.
+    pub fn reader(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
+        command.args(args).arg("--state");
+        command.arg(self.root.join("state")).arg("--evidence");
+        command.arg(self.root.join("evidence"));
+        command
+    }
+
     /// What `molly-core show --json` does for this run.
     pub fn show(&self) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_molly-core"))
-            .args(["show", self.run_id, "--json", "--state"])
-            .arg(self.root.join("state"))
-            .arg("--evidence")
-            .arg(self.root.join("evidence"))
+        self.reader(&["show", self.run_id, "--json"])
             .output()
             .expect("molly-core show")
     }

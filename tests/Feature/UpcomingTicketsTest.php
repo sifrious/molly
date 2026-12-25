@@ -20,7 +20,7 @@ it('shows the upcoming tickets grouped by epic', function () {
             ->component('Tickets/Upcoming', false)
             ->has('upcoming.epics', 3)
             ->where('upcoming.next.0', 'T-13')
-            ->where('nav.0.label', 'Upcoming'));
+            ->where('nav.1.label', 'Upcoming'));
 });
 
 it('refuses the upcoming tickets to a remote client', function () {

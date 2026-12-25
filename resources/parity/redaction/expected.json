@@ -2,7 +2,7 @@
     "schema_version": 1,
     "capability": "redaction.redact",
     "source": "src/Redaction/SecretRedactor.php",
-    "source_sha256": "d7f91d7699fd9741f4dd9b958617304e197cb37fc4056dbb79e75a987b6edf13",
+    "source_sha256": "86fb189b7773eb495f49ba71f82be6a95fa210d39ff8047ab70a6b4deb3da3df",
     "cases_sha256": "263eac822e9d965c13406235eda162c693f0301dc68a124a2b8e227dc0614b8d",
     "generator": "scripts/parity/redaction.php",
     "phpdotenv": "v5.8.1",

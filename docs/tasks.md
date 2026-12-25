@@ -132,7 +132,7 @@ php artisan molly:stop ready-check
 
 A pending task stops immediately. A running task is asked to stop at its next step, and Molly records the request. Applied edits may already be in the working tree, so check `git status` afterward. A stopped task can be retried.
 
-To stop a run in your own terminal, press Ctrl-C while `molly:start` or `molly:retry` runs. Sending `SIGTERM` to the command does the same. Molly records the stop request, as `molly:stop` does, and sends `SIGTERM` to the processes the run started, such as Pest and the parallel checks. The run ends at its next step as `stopped`, its report gets a `stop_reason` that names the signal, the task becomes `stopped`, and the command exits with `130` for Ctrl-C or `143` for `SIGTERM`. With `--json`, the command still prints the run document. A model request already waiting for an answer finishes or reaches `molly.timeout` first, and Molly then stops before it applies any change. A signal that arrives before the task is claimed leaves the task unchanged. `SIGKILL` cannot be handled; see [Recovery after a crash](#recovery-after-a-crash). `molly:run` does not handle these signals.
+To stop a run in your own terminal, press Ctrl-C while `molly:start` or `molly:retry` runs. Sending `SIGTERM` to the command does the same. Molly records the stop request, as `molly:stop` does, and sends `SIGTERM` to the processes the run started, such as Pest and the parallel checks. The run ends at its next step as `stopped`, its report gets a `stop_reason` that names the signal, the task becomes `stopped`, and the command exits with `130` for Ctrl-C or `143` for `SIGTERM`. With `--json`, the command still prints the run document. A model request already waiting for an answer finishes or reaches `molly.timeout` first, and Molly then stops before it applies any change. A signal that arrives before the task is claimed leaves the task unchanged. `SIGKILL` cannot be handled; see [Recovery after a crash](#recovery-after-a-crash). `molly:run` does not handle any of these signals: its run is ended later, as [a killed `molly:run`](#a-killed-mollyrun).
 
 ## Name a task
 
@@ -149,7 +149,7 @@ A nickname starts with a letter and uses lowercase letters, digits, and hyphens.
 php artisan molly:advice ready-check
 ```
 
-Advice reads the saved state and the attempt limit and tells you which action is allowed: start, inspect, retry, stop, or done. It never performs the action. [Task advice](task-advice.md) covers the optional Jev suggestion.
+Advice reads the saved state, the attempt limit, and the repair budget, and tells you which action is allowed: start, inspect, retry, stop, or done. It never performs the action. [Task advice](task-advice.md) covers the optional Jev suggestion.
 
 ## Approve, then record the pull request
 
@@ -167,6 +167,18 @@ php artisan molly:pr-opened ready-check --url https://github.com/OWNER/REPO/pull
 php artisan molly:merged ready-check --sha MERGE_SHA --approve
 ```
 
+`molly:approve` approves the files as they are at that moment, including edits someone made after the run. Molly saves the approval in its database with a digest of the files the task may change and the task's Pest test. The latest attempt must have completed, or the command refuses with `APPROVAL_NOT_REQUESTED`.
+
+When one of those files changes before you record the pull request, the task goes back to `awaiting_approval`, and `molly:pr-body` and `molly:pr-opened` refuse. Review the change and run `molly:approve` again. Once the pull request is recorded, later edits leave the approval in place. Another attempt of the task needs a new approval when it completes.
+
+Three things an approval does not cover:
+
+- The digest is for the task's files. Molly does not open the pull request, so it cannot see that you committed other files along with them.
+- `molly:approve --approve` does not check who runs it. A program with access to your shell can run it, so an approval shows that the command ran for those files. It does not prove that a person read the diff.
+- A program that can write to the application's database can write an approval.
+
+An approval from a version of Molly that did not save the digest no longer counts. The task shows `awaiting_approval`, so run `molly:approve` again if you still need to record its pull request. A pull request that is already recorded stays recorded, and you can still record its merge.
+
 ## Task states
 
 | State | Meaning |
@@ -177,13 +189,17 @@ php artisan molly:merged ready-check --sha MERGE_SHA --approve
 | `failed` | The attempt ended without the evidence needed to complete. |
 | `stopped` | Work stopped before completion. |
 
-When `molly:start` or `molly:retry` is refused before an attempt begins, for example with `GIT_MISSING`, `SANDBOX_UNAVAILABLE`, `RED_BASELINE_MISSING`, `WORKSPACE_BUSY`, or `PROTECTED_TEST_MISSING`, no run is saved. The task keeps its state and attempt count, and `.molly/lifecycle.jsonl` gets one `start_refused` event with the code and message when that file already exists. The state, input, Git, and sandbox checks run before Molly takes the task lock, so those refusals never create `.molly/`. `WORKSPACE_BUSY` and `BASELINE_MISSING` come after the claim, which is then written back exactly as it was. Fix the cause and run the same command again. A failure after the run is saved still marks the task `failed`.
+When `molly:start` or `molly:retry` is refused before an attempt begins, for example with `GIT_MISSING`, `SANDBOX_UNAVAILABLE`, `RED_BASELINE_MISSING`, `WORKSPACE_BUSY`, or `PROTECTED_TEST_MISSING`, no run is saved. The task keeps its state and attempt count, and `.molly/lifecycle.jsonl` gets one `start_refused` event with the code and message when that file already exists. The state, input, Git, and sandbox checks run before Molly takes the task lock, so those refusals never create `.molly/`. `WORKSPACE_BUSY`, `BASELINE_MISSING` and `BASELINE_INVALID` come after the claim, which is then written back exactly as it was. `BASELINE_INVALID` names a file that Molly may not restore and the reason, for example that its directory is a symbolic link now. No file was changed then, so put the directory back first. Fix the cause and run the same command again. A failure after the run is saved still marks the task `failed`.
 
 ### Event history
 
 Molly records the history of a task as events, such as `created`, `agent_started`, `verification_finished`, `stopped`, and `merged`. Each one is a row of `molly_lifecycle_events`. An event that records a change of the task is saved in the same database transaction as that change, so a crash leaves both or neither. Once the event is saved, Molly appends it to `.molly/lifecycle.jsonl` in the workspace, which other programs such as Bloom read.
 
 When Molly cannot write that file, the command ends with `LIFECYCLE_UNWRITABLE`. The change and its event are saved all the same: `molly:task` shows them, and the next event Molly records in that workspace also writes the missing lines. In the same way, deleting `.molly/lifecycle.jsonl` does not clear the history. The next event writes the saved events to a new file. Events that an earlier version of Molly recorded are only in the file, so keep it when you upgrade.
+
+Any program that can write in the workspace can write that file, so Molly takes no decision from it. A line added by hand shows up in the history of the task, before the events Molly saved, and changes neither the display status nor what a command allows. A changed line has no effect: Molly shows the event as it was saved.
+
+When the first event of an attempt cannot be written, the run and its task end as `failed` with that error, and the model is not asked. Make the file writable, then run `molly:retry`.
 
 ### Recovery after a crash
 
@@ -196,9 +212,11 @@ A process that is killed, for example with `kill -9`, or that dies with its host
 
 Recovery marks the task `failed` and retryable, or `stopped` when a stop had been requested, and clears the claim. Each run the dead process left `running` gets the same status, an `error` that starts with `RUN_ABANDONED:` and names the worker, and a `recovery` entry with the `reason` (`lease_expired` or `worker_exited`), `worker_id`, and `recovered_at`. The run keeps the evidence it had saved, and an Orb the task held is free for its next task. When `.molly/lifecycle.jsonl` exists, the recovery appends a `failed` or `stopped` event with the same `reason`, the old `worker_id`, and the recovered run IDs, so `molly:task` and MCP `molly_task` show the recovered status too.
 
+A lease can also expire while its worker is still alive, for example on a Mac that slept. That worker ends its run at its next step, and the run then has the worker's own status, error, and evidence, without the `RUN_ABANDONED` error and the `recovery` entry. The task keeps the status the recovery gave it, and the event keeps the reason.
+
 After a crash, run `php artisan molly:retry TASK`. The retry recovers the task, then starts a new attempt from the recorded baseline. When the retry is then refused, for example with `SANDBOX_UNAVAILABLE`, the task stays `failed` and retryable, not `running`. `molly:start` recovers it too, then refuses with `TASK_NOT_PENDING`. Nothing runs the task again on its own. A queued start job that a killed worker had reserved is delivered again after the queue's `retry_after`, and Laravel fails it with `MaxAttemptsExceededException` because Molly's jobs allow one attempt.
 
-`molly:task` also shows a display status that folds in approvals and pull requests: `awaiting_approval`, `approved`, `handed_off`, and `merged`.
+`molly:task` also shows a display status that folds in approvals and pull requests: `awaiting_approval`, `approved`, `handed_off`, and `merged`. Molly works it out from the events in its database each time, and for a task that waits for a pull request it also reads the approved files. A task without saved events shows the status of the task itself: `awaiting_approval` when it completed, or `approved` or `merged` when its pull request or merge is recorded. The web pages, the journal, and MCP show the same display status.
 
 ## One-off runs
 
@@ -211,6 +229,19 @@ php artisan molly:run 'Rename the greeting method.' \
 ```
 
 The run saves a report but cannot be retried or stopped later.
+
+### A killed `molly:run`
+
+A `molly:run` has no task, so it has no claim and no lease. When its process is killed, its run stays `running` until one of these happens:
+
+- Somebody looks at the run, with `molly:show`, `molly:inspect run:RUN_ID`, MCP `molly_task` with `show_run`, or the run page.
+- The next run starts in the same checkout, with `molly:run`, `molly:start`, or `molly:retry`.
+
+Molly then ends the run as `failed`, with an `error` that starts with `RUN_INTERRUPTED:`. The run keeps the evidence it had saved and gets its conversation.
+
+Molly ends the run only when it is certain that nothing works on it. A run holds `.molly/run.lock` for its whole time, and a check it started holds `.molly/checks.lock` until the check ends, even when the run is gone. Looking never waits for these locks: while one of them is held, or when one of them does not exist, the run stays as it is.
+
+The run must also belong to the checkout at its saved path, by the checkout ID in `.molly/identity.json`. A run of a checkout that was removed stays `running`. Local locks say nothing about another machine, so do not share one Molly database between two machines that have the same checkout, copied with its `.molly/` folder, at the same path.
 
 ## Next
 

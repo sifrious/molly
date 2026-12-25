@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -130,6 +132,50 @@ it('gives stopped when the stop request lands between reading the task and writi
     expect($reads)->toBeGreaterThan(1)
         ->and($settled->status)->toBe('stopped')
         ->and(recorded($task))->toBe([['stopped', $run->id, []]]);
+});
+
+it('gives up on a task that changes every time it is read', function (): void {
+    $task = claimedTask();
+    $run = settledRun($task, 'completed');
+    $before = (array) DB::table('molly_tasks')->sole();
+    $reads = 0;
+    $called = false;
+    Task::retrieved(function (Task $read) use (&$reads): void {
+        if (++$reads > 20) {
+            throw new LogicException('Molly did not give up.');
+        }
+        Task::whereKey($read->id)->update(['stop_requested_at' => $read->stop_requested_at === null ? now() : null]);
+    });
+
+    expect(fn () => app(TransitionTask::class)->handle($task, TaskTransition::Settle, ['worker_id' => null], $run->id, function () use (&$called): array {
+        $called = true;
+
+        return [];
+    }))->toThrow(TaskTransitionIllegal::class, 'TASK_CLAIM_LOST: The task changed 5 times in a row while Molly tried to settle it.');
+
+    expect($reads)->toBe(5)
+        ->and($called)->toBeFalse()
+        ->and(Arr::except((array) DB::table('molly_tasks')->sole(), ['stop_requested_at', 'updated_at']))->toBe(Arr::except($before, ['stop_requested_at', 'updated_at']))
+        ->and(LifecycleEventRow::count())->toBe(0);
+});
+
+it('records the event of a task that already has every value, without a write', function (): void {
+    $task = transitionTask(['allow_test_edits' => true]);
+    $lock = fn (): Task => app(TransitionTask::class)->handle($task, TaskTransition::Reopen, ['allow_test_edits' => false, 'test_digest' => 'abc'], within: fn (): array => ['after_digest' => 'abc']);
+    $lock();
+    $writes = [];
+    DB::listen(function (QueryExecuted $query) use (&$writes): void {
+        if (str_starts_with($query->sql, 'update "molly_tasks"')) {
+            $writes[] = $query->sql;
+        }
+    });
+
+    // MySQL reports no changed row for an update that changes nothing, as for a task that another process changed.
+    $locked = $lock();
+
+    expect($writes)->toBe([])
+        ->and($locked->only(['status', 'allow_test_edits', 'test_digest']))->toBe(['status' => 'pending', 'allow_test_edits' => false, 'test_digest' => 'abc'])
+        ->and(recorded($task))->toBe(array_fill(0, 2, ['test_locked', null, ['after_digest' => 'abc']]));
 });
 
 it('leaves neither the status nor the event when the transaction rolls back', function (): void {

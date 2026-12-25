@@ -80,12 +80,12 @@
     "src": "node_modules/@fontsource/playfair-display/files/playfair-display-latin-900-normal.woff2"
   },
   "resources/js/app.jsx": {
-    "file": "assets/app-DI9TyrJm.js",
+    "file": "assets/app-BFhzkaR6.js",
     "name": "app",
     "src": "resources/js/app.jsx",
     "isEntry": true,
     "css": [
-      "assets/app-CM6iZEnS.css"
+      "assets/app-DpcusiFD.css"
     ],
     "assets": [
       "assets/playfair-display-latin-400-normal-CFtfchNt.woff2",

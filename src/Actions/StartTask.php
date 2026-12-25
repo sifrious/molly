@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Contracts\ExecutionTargetKind;
 use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -16,7 +17,9 @@ use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\TaskTransitionIllegal;
+use Sifrious\Molly\Verification\AttemptEvidence;
 use Sifrious\Molly\Verification\PestAssertionHints;
 use Sifrious\Molly\Workspace;
 use Throwable;
@@ -45,6 +48,7 @@ class StartTask
         private SelectExecutionTarget $targets,
         private LocalOrbProvider $orbs,
         private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+        private EnsureRunConversation $conversations,
     ) {}
 
     /**
@@ -72,10 +76,7 @@ class StartTask
      */
     public function handle(string $id, ?Closure $progress = null, bool $retry = false, ?ExecutionTargetRequest $target = null): Run
     {
-        $task = Task::findByReference($id);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
-        }
+        $task = Task::findOrRefuse($id);
         $orbTarget = $target?->kind === ExecutionTargetKind::Orb ? $target : null;
         $idempotencyKey = $task->id.':'.($retry ? 'retry' : 'start');
         try {
@@ -125,6 +126,11 @@ class StartTask
             try {
                 if (($orbTarget?->targetId ?? '') !== '') {
                     $this->orbs->find($orbTarget->targetId);
+                }
+                $allowed = AllowedProviders::fromConfig();
+                if ($orbTarget === null && $allowed->restricts()) {
+                    // An Orb request is checked against the Orb's own runtime when it is placed.
+                    $allowed->ensure($this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->agent);
                 }
                 $this->runTask->refuseUnready($task->prompt, $workspace, $task->paths, $task->test_path, $task);
             } catch (RuntimeException $exception) {
@@ -271,6 +277,7 @@ class StartTask
                 ],
             );
             $this->settle($task, $run->id, fn (Task $settled): array => $this->finishRun($run, $settled, $placement));
+            $this->conversations->saveAtEnd($run);
 
             return $run->fresh();
         } catch (Throwable $exception) {
@@ -304,12 +311,9 @@ class StartTask
         if ($settled->stop_requested_at !== null) {
             $report['stop_reason'] = $this->stopReason($placement);
         }
-        if ($placement !== null) {
-            $report['execution_target'] = [...($report['execution_target'] ?? $placement), 'finished_at' => now()->toIso8601String(), 'result' => $settled->status];
-        }
-        $run->update(['status' => $settled->status, 'report' => $report]);
+        $run->end($settled->status, $report);
 
-        return [...$this->authoredTestSummary($report), ...$this->orbSummary($report)];
+        return [...$this->authoredTestSummary($run->report), ...$this->orbSummary($run->report)];
     }
 
     /** @param  array<string, mixed>|null  $placement */
@@ -395,8 +399,8 @@ class StartTask
     private function refusal(string $message, bool $retry): array
     {
         return [
-            'code' => preg_match('/\A([A-Z][A-Z0-9_]+):/', $message, $match) === 1 ? $match[1] : 'COMMAND_FAILED',
-            'message' => $this->boundedText($message, 512),
+            'code' => CodedMessage::split($message)[0] ?? 'COMMAND_FAILED',
+            'message' => AttemptEvidence::text($message, 512),
             'retry' => $retry,
         ];
     }
@@ -417,11 +421,11 @@ class StartTask
 
         return ['authored_test' => [
             'classification' => $check['classification'],
-            'reason' => is_string($check['reason'] ?? null) ? $this->boundedText($check['reason'], 128) : null,
+            'reason' => is_string($check['reason'] ?? null) ? AttemptEvidence::text($check['reason'], 128) : null,
             'test_broken' => ($check['test_broken'] ?? false) === true,
             'causes' => array_values(array_map(fn (array $cause): array => [
                 'cause' => (string) ($cause['cause'] ?? ''),
-                'tests' => array_values(array_map(fn (mixed $name): string => $this->boundedText((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 20))),
+                'tests' => array_values(array_map(fn (mixed $name): string => AttemptEvidence::text((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 20))),
             ], array_filter($check['causes'] ?? [], is_array(...)))),
         ]];
     }
@@ -449,10 +453,10 @@ class StartTask
             'run_id' => $run->id,
             'status' => $run->status,
             'verification' => $this->boundedVerification($report['verification'] ?? []),
-            'review_findings' => $this->boundedReviewFindings($report['review']['findings'] ?? [], $task->paths),
+            'review_findings' => AttemptEvidence::findings($report['review']['findings'] ?? [], $task->paths),
         ];
         if (is_string($report['error'] ?? null)) {
-            $evidence['error'] = $this->boundedText($report['error'], 512);
+            $evidence['error'] = AttemptEvidence::text($report['error'], 512);
         }
         $output = is_string($report['verification']['output'] ?? null)
             ? $report['verification']['output']
@@ -486,9 +490,9 @@ class StartTask
                 continue;
             }
             $causes[] = [
-                'cause' => $this->boundedText((string) ($cause['cause'] ?? ''), 64),
-                'guidance' => $this->boundedText($cause['guidance'], 512),
-                'tests' => array_map(fn (mixed $name): string => $this->boundedText((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 5)),
+                'cause' => AttemptEvidence::text((string) ($cause['cause'] ?? ''), 64),
+                'guidance' => AttemptEvidence::text($cause['guidance'], 512),
+                'tests' => array_map(fn (mixed $name): string => AttemptEvidence::text((string) $name, 128), array_slice($cause['tests'] ?? [], 0, 5)),
             ];
         }
 
@@ -500,51 +504,13 @@ class StartTask
     private function boundedVerification(array $verification): array
     {
         $bounded = [];
-        foreach (['status' => 32, 'reason' => 128, 'output' => 2048] as $key => $limit) {
+        foreach (['status' => AttemptEvidence::STATUS, 'reason' => 128, 'output' => 2048] as $key => $limit) {
             if (is_string($verification[$key] ?? null)) {
-                $bounded[$key] = $this->boundedText($verification[$key], $limit);
-            }
-        }
-        foreach (['tests', 'assertions', 'failures', 'errors', 'skipped'] as $key) {
-            if (is_int($verification[$key] ?? null)) {
-                $bounded[$key] = $verification[$key];
+                $bounded[$key] = AttemptEvidence::text($verification[$key], $limit);
             }
         }
 
-        return $bounded;
-    }
-
-    /**
-     * @param  list<mixed>  $findings
-     * @param  list<string>  $paths
-     * @return list<array<string, mixed>>
-     */
-    private function boundedReviewFindings(array $findings, array $paths): array
-    {
-        $selected = [];
-        $ordered = collect($findings)
-            ->filter(fn (mixed $finding): bool => is_array($finding))
-            ->sortByDesc(fn (array $finding): bool => ($finding['severity'] ?? null) === 'blocking');
-        foreach ($ordered as $finding) {
-            if (! in_array($finding['path'] ?? null, $paths, true)) {
-                continue;
-            }
-            $summary = [];
-            foreach (['code' => 8, 'classification' => 24, 'severity' => 16, 'path' => 192, 'problem' => 384, 'recommendation' => 384] as $key => $limit) {
-                if (is_string($finding[$key] ?? null)) {
-                    $summary[$key] = $this->boundedText($finding[$key], $limit);
-                }
-            }
-            if (is_int($finding['line'] ?? null)) {
-                $summary['line'] = $finding['line'];
-            }
-            $selected[] = $summary;
-            if (count($selected) === 3) {
-                break;
-            }
-        }
-
-        return $selected;
+        return [...$bounded, ...AttemptEvidence::counts($verification)];
     }
 
     /** @return list<array<string, string>> */
@@ -555,7 +521,7 @@ class StartTask
             $summary = [];
             foreach (['pattern' => 64, 'hint' => 512] as $key => $limit) {
                 if (is_string($hint[$key] ?? null)) {
-                    $summary[$key] = $this->boundedText($hint[$key], $limit);
+                    $summary[$key] = AttemptEvidence::text($hint[$key], $limit);
                 }
             }
             if ($summary !== []) {
@@ -564,16 +530,5 @@ class StartTask
         }
 
         return $hints;
-    }
-
-    private function boundedText(string $value, int $bytes): string
-    {
-        $value = mb_convert_encoding($value, 'UTF-8', 'UTF-8');
-        $value = mb_strcut($value, 0, $bytes, 'UTF-8');
-        while (strlen(json_encode($value, JSON_THROW_ON_ERROR)) > $bytes) {
-            $value = mb_strcut($value, 0, intdiv(strlen($value), 2), 'UTF-8');
-        }
-
-        return $value;
     }
 }

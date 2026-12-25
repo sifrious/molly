@@ -2,6 +2,8 @@
 
 use Sifrious\Molly\Execution\Landlock;
 
+require __DIR__.'/Landlock.php';
+
 ini_set('display_errors', 'stderr');
 ini_set('log_errors', '0');
 
@@ -11,36 +13,29 @@ if ($policyPath === '' || ! is_file($policyPath)) {
     exit(2);
 }
 
-$autoload = [
-    dirname(__DIR__, 2).'/vendor/autoload.php',
-    dirname(__DIR__, 4).'/autoload.php',
-];
-$loaded = false;
-foreach ($autoload as $path) {
-    if (is_file($path)) {
-        require $path;
-        $loaded = true;
-        break;
-    }
-}
-if (! $loaded) {
-    fwrite(STDERR, "SANDBOX_AUTOLOAD_MISSING\n");
-    exit(2);
-}
-
 $policy = json_decode((string) file_get_contents($policyPath), true);
 if (! is_array($policy) || ! is_string($policy['workspace'] ?? null) || ! is_array($policy['command'] ?? null)) {
     fwrite(STDERR, "SANDBOX_POLICY_INVALID\n");
     exit(2);
 }
 
-$namespaceFlags = defined('CLONE_NEWUSER') ? CLONE_NEWUSER : 0;
-if (! ($policy['network'] ?? false) && defined('CLONE_NEWNET')) {
-    $namespaceFlags |= CLONE_NEWNET;
-}
-if (! function_exists('pcntl_unshare') || $namespaceFlags === 0 || ! @pcntl_unshare($namespaceFlags)) {
-    fwrite(STDERR, "SANDBOX_NAMESPACE_UNAVAILABLE\n");
-    exit(2);
+// Only Molly's container without network sets the flag, and with an interface that is up the flag counts for nothing.
+$cutOff = ($policy['network_cut_off'] ?? false) === true
+    && ! array_reduce(
+        array_filter(
+            (array) (function_exists('net_get_interfaces') ? net_get_interfaces() : false),
+            fn ($info, $name) => $name !== 'lo',
+            ARRAY_FILTER_USE_BOTH
+        ),
+        fn ($carry, $info) => $carry || (is_array($info) && ($info['up'] ?? false) === true),
+        false,
+    );
+
+if (! $cutOff) {
+    if (! function_exists('pcntl_unshare') || ! defined('CLONE_NEWUSER') || ! defined('CLONE_NEWNET') || ! @pcntl_unshare(CLONE_NEWUSER | CLONE_NEWNET)) {
+        fwrite(STDERR, "SANDBOX_NAMESPACE_UNAVAILABLE\n");
+        exit(2);
+    }
 }
 
 $paths = [];

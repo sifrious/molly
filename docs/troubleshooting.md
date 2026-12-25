@@ -23,7 +23,7 @@ Stop queue workers before you update Molly, and start them again after `php arti
 
 | Code | What to do |
 | --- | --- |
-| `migration_missing` | Run `php artisan migrate`. |
+| `migration_missing` | Run `php artisan migrate`. Without the newest column Molly cannot save the end of a run. A run then fails at its last step, and the next one can fail before it starts, with a database error that names the column, such as `no such column: ended_at`. |
 | `database_unavailable` | Fix the application's database connection. |
 | `database_unwritable` | Doctor inserted a row inside a transaction, and the database refused it. Free disk space, or make the database file and its directory writable. Doctor rolls the row back. |
 | `pest_missing` | Install Pest in the workspace. See [Compatibility](compatibility.md). |
@@ -32,6 +32,11 @@ Stop queue workers before you update Molly, and start them again after `php arti
 | `workspace_revision_missing` | The workspace is a Git repository with no commit yet, or the HEAD commit holds none of its files, such as an untracked `backend/` in a committed monorepo. Commit the app in the repository that holds it, then run doctor again. |
 | `sandbox_unavailable` | The host cannot isolate the writer and verifier. See [Sandbox unavailable](#sandbox-unavailable). |
 | `sandbox_unsafe_override` | Isolation is off by your choice. Keep this to trusted checkouts. |
+| `sandbox_container` | The writer and Pest run in a Linux container of the image that `MOLLY_SANDBOX_CONTAINER` names, and a trial container ran. |
+| `sandbox_container_not_started` | Docker has the image, and this check started no trial container. The readiness and status pages never start one; run `php artisan molly:doctor` in the workspace. |
+| `sandbox_container_unavailable` | Docker does not answer, or did not start the container. See [Sandbox in a container](#sandbox-in-a-container). |
+| `sandbox_container_image_missing` | Docker has no image of that name. See [Sandbox in a container](#sandbox-in-a-container). |
+| `sandbox_container_unfit` | The image cannot hold a run of this workspace. See [Sandbox in a container](#sandbox-in-a-container). |
 | `parallel_process_groups_unavailable` | Install POSIX support, or set `parallel_checks` to `false`. |
 | `model_not_configured` | Run `molly:setup --agent=ollama --model=NAME`. |
 | `model_not_local` | Choose an installed local model, not a hosted model name. |
@@ -41,6 +46,8 @@ Stop queue workers before you update Molly, and start them again after `php arti
 | `memory_headroom_invalid` | Set `molly.memory.headroom_gb` to a number of gigabytes, 0 or more. |
 | `ollama_config_invalid` | Use a loopback HTTP URL, the Ollama driver, and a positive `molly.timeout`. |
 | `settings_invalid` | Molly could not read `settings.json` in `MOLLY_HOME`. The message names the file. Fix its JSON or move the file away, then run doctor again. |
+| `provider_not_allowed` | `MOLLY_PROVIDERS` does not name the provider this application uses. Add it to the list or choose another agent, then run `php artisan config:clear`. See [Allowed providers](reference/configuration.md#allowed-providers). |
+| `providers_invalid` | `MOLLY_PROVIDERS` has an unknown value or an empty item. The message names it. Molly contacts no provider until you correct the list. |
 | `amp_unavailable` | Run `amp usage` and log in to Amp. |
 | `clever_disabled` | Use the `local` or `testing` environment, or remove an explicit `false` in `config/molly-complexity.php`. |
 | `clever_unavailable` | Check the package install and the application log. Runs still proceed and record Clever as `unavailable`. |
@@ -79,7 +86,7 @@ Commands that create or run a task refuse a workspace that is not a Git reposito
 WORKSPACE_NOT_GIT: /path/to/app is not a Git repository. Run git init and commit your work, then try again.
 ```
 
-Molly refuses before it writes anything, so no task, `.molly` directory, or demo file is created. `molly:start` and `molly:retry` check, in order, the task's state and inputs, including an Orb named with `--orb` (`ORB_NOT_FOUND`), `GIT_MISSING`, `WORKSPACE_NOT_GIT` or `WORKSPACE_REVISION_MISSING`, and then `SANDBOX_UNAVAILABLE`, all before they take the task lock. When the workspace already has `.molly/lifecycle.jsonl`, the refusal is appended to it as a `start_refused` event; otherwise the command only prints the error. `composer create-project laravel/laravel` and `molly:project-new` do not create a repository. Commit the application yourself, with your own Git identity:
+Molly refuses before it writes anything, so no task, `.molly` directory, or demo file is created. `molly:start` and `molly:retry` check, in order, the task's state and inputs, including an Orb named with `--orb` (`ORB_NOT_FOUND`), `GIT_MISSING`, `WORKSPACE_NOT_GIT` or `WORKSPACE_REVISION_MISSING`, and then `SANDBOX_UNAVAILABLE` or a `SANDBOX_CONTAINER_` code, all before they take the task lock. The check of a container writes only a directory of its own below `storage/molly` and removes it. When the workspace already has `.molly/lifecycle.jsonl`, the refusal is appended to it as a `start_refused` event; otherwise the command only prints the error. `composer create-project laravel/laravel` and `molly:project-new` do not create a repository. Commit the application yourself, with your own Git identity:
 
 ```bash
 git init
@@ -107,7 +114,23 @@ MOLLY_SANDBOX_ALLOW_UNSAFE=true
 
 Run `php artisan config:clear` and `php artisan molly:doctor`. Doctor now reports `sandbox_unsafe_override` and passes. The writer and Pest run with your user's permissions from then on, so do not use this for repositories you do not trust or on shared machines. Molly still limits proposals to the allowed files.
 
+On a Mac you can also run the writer and Pest in a Linux container instead; see [Sandbox in a container](#sandbox-in-a-container).
+
 A start refused with `SANDBOX_UNAVAILABLE` saves no run and leaves the task `pending`. Fix the host or the setting, then run `php artisan molly:start TASK` again. Tasks that failed this way in earlier versions are `failed`; use `php artisan molly:retry TASK` for those.
+
+## Sandbox in a container
+
+With `MOLLY_SANDBOX_CONTAINER` set, Molly runs the writer and Pest in a container of that image, with Landlock inside. Before a run is saved, `molly:start` asks Docker and starts one trial container. A problem refuses the start with one of these codes, saves no run, and leaves the task `pending`; doctor reports the same codes in lower case:
+
+| Code | Cause and repair |
+| --- | --- |
+| `SANDBOX_CONTAINER_UNAVAILABLE` | The `docker` command is missing, Docker does not answer, or it did not start the container. Start Docker (or Colima), or clear `MOLLY_SANDBOX_CONTAINER`. When the message says `bind source path does not exist`, Docker does not share that folder with its virtual machine: Colima shares your home folder and not `/var/folders`, so move the application or the workspace below your home folder. |
+| `SANDBOX_CONTAINER_IMAGE_MISSING` | Docker has no image of that name. Molly never pulls or builds one. Build it from the Dockerfile that ships with Molly: `docker build --build-arg PHP=8.4 --tag molly-verifier vendor/sifrious/molly/docker/verifier`. |
+| `SANDBOX_CONTAINER_UNFIT` | The image has no FFI, its kernel has no Landlock, or its PHP version is one that `vendor/composer/platform_check.php` of the workspace refuses. The message quotes the first line of what the image said. Build the image again with the PHP version of the application. |
+
+Molly never falls back to a run without isolation when the container fails. To run without it, clear `MOLLY_SANDBOX_CONTAINER` and set `MOLLY_SANDBOX_ALLOW_UNSAFE=true` for a checkout you trust.
+
+When Pest runs longer than its timeout, or a run stops its parallel checks, Molly removes the container by name (`molly-` and 24 hexadecimal characters). A container that nobody waits for ends itself when its time is up.
 
 ## Composer cannot find Molly
 
@@ -183,6 +206,7 @@ vendor/bin/pest tests/Feature/YourTest.php
 | `tests_skipped_or_incomplete` | Skipped or incomplete tests are not passing evidence. |
 | `test_timeout` | Pest ran longer than `molly.test_timeout`. |
 | `test_process_failed` | The Pest process exited unsuccessfully. |
+| `evidence_mismatch` | The JUnit report passed and the process exited 0, but Pest printed a failed test. Read the output with `molly:show RUN_ID --verbose`. A passing test that prints a Pest failure report of its own gets this reason too. |
 | `junit_missing` or `junit_invalid` | Molly cannot trust the report. |
 | `false_green` | The report passed without naming the required file. |
 
@@ -279,6 +303,8 @@ php artisan molly:task TASK
 ```
 
 `WORKSPACE_BUSY` means another run holds the workspace lock. Check whether it is still working before doing anything else. Do not delete files under `.molly/` to force a retry.
+
+There is one short case. When somebody opens a `molly:run` whose process was killed, Molly holds the same lock for a few milliseconds to [end that run](tasks.md#a-killed-mollyrun). A task that starts at that moment gets `WORKSPACE_BUSY` too. The task is unchanged, and starting it again works. A queue worker does not start it again by itself: run `molly:start`, `molly:retry`, or `molly:queue` again.
 
 When the process that ran the task was killed or its host restarted, run `php artisan molly:retry TASK`. On the same host, the retry sees that no process holds the task's lock, settles the task and its abandoned run with a `RUN_ABANDONED` error, and starts a new attempt. A claim from another host, or from a worker with a fixed `molly.agent_bus.worker_id`, can be recovered this way only after its lease expires. See [Recovery after a crash](tasks.md#recovery-after-a-crash).
 

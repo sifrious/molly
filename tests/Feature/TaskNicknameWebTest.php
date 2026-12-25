@@ -9,11 +9,14 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     config()->set('app.key', 'base64:'.base64_encode(str_repeat('a', 32)));
     config()->set('session.driver', 'array');
     config()->set('molly.ui.enabled', true);
     $this->workspace = sys_get_temp_dir().'/molly-nickname-web-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/tests');
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');

@@ -10,8 +10,11 @@ use Sifrious\Molly\Agents\AcceptanceWriter;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-story-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');
     commitGitWorkspace($this->workspace);
@@ -210,7 +213,7 @@ it('shows the derived files and the lock command in molly:task after the authori
     Task::whereKey($task->id)->update(['status' => 'failed']);
 
     Artisan::call('molly:task', ['task' => 'counter-story']);
-    expect(Artisan::output())->toContain('lock it with php artisan molly:lock-test counter-story --approve.');
+    expect(Artisan::output())->toContain('then lock it. Run php artisan molly:lock-test counter-story --approve.');
 });
 
 it('checks the packages the story needs against composer.json and composer.lock', function () {

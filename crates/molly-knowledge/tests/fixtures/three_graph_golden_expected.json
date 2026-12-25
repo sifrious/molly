@@ -1,0 +1,77 @@
+{
+  "schema": "molly.three_graph_golden_expected.v1",
+  "description": "Hand-authored expected-evidence fixture for MME-9525 Slice C (Laravel 12.4.1 Burdgen-style workspace burdgen-alpha vs colliding burdgen-beta).",
+  "workspace_id": "burdgen-alpha",
+  "mode": "plan",
+  "base_revision": "app-rev-alpha-001",
+  "work_revision": "work-rev-2026-12-19",
+  "framework_docs_revision": "laravel-docs-12.4.1-r1",
+  "required_items": [
+    {
+      "id": "work:burdgen-alpha:work_item:task-bg-101",
+      "namespace": "work",
+      "revision": "work-rev-2026-12-19",
+      "mandatory": true,
+      "role": "primary_task_acceptance_criterion"
+    },
+    {
+      "id": "work:burdgen-alpha:work_item:task-bg-100",
+      "namespace": "work",
+      "revision": "work-rev-2026-12-19",
+      "mandatory": true,
+      "role": "applicable_blocker"
+    },
+    {
+      "id": "application:class:App\\Services\\CommitSummaryService",
+      "namespace": "application",
+      "revision": "app-rev-alpha-001",
+      "mandatory": true,
+      "role": "target_service"
+    },
+    {
+      "id": "application:controller:App\\Http\\Controllers\\SummaryController",
+      "namespace": "application",
+      "revision": "app-rev-alpha-001",
+      "mandatory": true,
+      "role": "caller_controller"
+    },
+    {
+      "id": "application:test:Tests\\Feature\\CommitSummaryTest",
+      "namespace": "application",
+      "revision": "app-rev-alpha-001",
+      "mandatory": true,
+      "role": "protected_test"
+    },
+    {
+      "id": "framework:laravel/framework@12.4.1:support-str",
+      "namespace": "framework",
+      "revision": "laravel-docs-12.4.1-r1",
+      "mandatory": false,
+      "role": "installed_framework_citation"
+    }
+  ],
+  "required_edges": [
+    {
+      "from_item_id": "work:burdgen-alpha:work_item:task-bg-101",
+      "to_item_id": "application:class:App\\Services\\CommitSummaryService",
+      "relation": "task_targets_symbol",
+      "resolution": "static"
+    },
+    {
+      "from_item_id": "work:burdgen-alpha:work_item:task-bg-101",
+      "to_item_id": "application:test:Tests\\Feature\\CommitSummaryTest",
+      "relation": "task_requires_test",
+      "resolution": "static"
+    },
+    {
+      "from_item_id": "application:file:file:app/Services/CommitSummaryService.php",
+      "to_item_id": "framework:laravel/framework@12.4.1:support-str",
+      "relation": "symbol_uses_framework_seam",
+      "resolution": "static"
+    }
+  ],
+  "forbidden_item_ids": [
+    "work:burdgen-beta:work_item:task-beta-999",
+    "framework:laravel/framework@13.0.0:support-str"
+  ]
+}

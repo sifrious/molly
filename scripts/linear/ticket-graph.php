@@ -6,7 +6,8 @@ declare(strict_types=1);
  * Builds docs/rust/ticket-graph.md, the map of the Molly Rust rebuild tickets. Linear is the
  * source of truth: this script only copies titles, status, owners, labels, parents and blocking
  * relations out of it. The soft order, PRs, milestones and acceptance mapping are curated in
- * scripts/linear/ticket-graph.json. Nothing here runs in CI.
+ * scripts/linear/ticket-graph.json. The links between tickets, the slice codes and the hands-off
+ * lanes come from TicketGraph::from(), which the ticket pages use too. Nothing here runs in CI.
  *
  *   LINEAR_API_KEY=... php scripts/linear/ticket-graph.php --fetch   Read Linear, write the snapshot and the map.
  *   php scripts/linear/ticket-graph.php --import <file> [--date <iso>] Normalize issues read some other way.
@@ -27,7 +28,13 @@ declare(strict_types=1);
  * snapshot. See scripts/linear/README.md.
  */
 
+use Sifrious\Molly\Tickets\TicketGraph;
+
 $root = dirname(__DIR__, 2);
+// Loaded by path, so the script runs without vendor/.
+require_once $root.'/src/Tickets/LinearSnapshot.php';
+require_once $root.'/src/Tickets/TicketGraph.php';
+
 $configFile = __DIR__.'/ticket-graph.json';
 $snapshotFile = $root.'/docs/rust/ticket-graph.snapshot.json';
 $mapFile = $root.'/docs/rust/ticket-graph.md';
@@ -43,17 +50,22 @@ function readJson(string $file): array
     return $data;
 }
 
-/** @return array<string, array<string, mixed>> key => curated entry, with group fields */
-function mapTickets(array $config): array
+/** @return list<string> the keys of the tickets on the map */
+function mapKeys(array $config): array
 {
-    $tickets = [];
-    foreach ($config['groups'] as $group) {
-        foreach ($group['tickets'] as $key => $entry) {
-            $tickets[$key] = $entry + ['group' => $group['title'], 'handsOff' => (bool) ($group['handsOff'] ?? false)];
-        }
-    }
+    return array_keys(array_merge(...array_column($config['groups'], 'tickets')));
+}
 
-    return $tickets;
+/**
+ * @param  list<string>  $keys
+ * @return list<string>
+ */
+function sortedKeys(array $keys): array
+{
+    $keys = array_values(array_unique($keys));
+    sort($keys, SORT_NATURAL);
+
+    return $keys;
 }
 
 /**
@@ -115,23 +127,18 @@ function scrub(string $text, array $map): string
  */
 function normalize(array $issues, array $config, string $fetchedAt, array $scrub): array
 {
-    $onMap = mapTickets($config);
+    $onMap = mapKeys($config);
     $out = [];
     foreach ($issues as $issue) {
         $key = (string) $issue['id'];
-        if (! isset($onMap[$key])) {
+        if (! in_array($key, $onMap, true)) {
             continue;
         }
         $relations = $issue['relations'] ?? [];
-        $keys = static fn (string $type): array => array_values(array_unique(array_map(
+        $keys = static fn (string $type): array => sortedKeys(array_map(
             static fn (array $r): string => (string) $r['id'],
             $relations[$type] ?? [],
-        )));
-        $sorted = static function (array $list): array {
-            sort($list, SORT_NATURAL);
-
-            return $list;
-        };
+        ));
         $labels = array_map('strval', $issue['labels'] ?? []);
         sort($labels);
         $out[$key] = [
@@ -142,13 +149,13 @@ function normalize(array $issues, array $config, string $fetchedAt, array $scrub
             'assignee' => isset($issue['assignee']) ? (string) $issue['assignee'] : null,
             'labels' => $labels,
             'parent' => isset($issue['parentId']) ? (string) $issue['parentId'] : null,
-            'blockedBy' => $sorted($keys('blockedBy')),
-            'blocks' => $sorted($keys('blocks')),
-            'related' => $sorted($keys('relatedTo')),
+            'blockedBy' => $keys('blockedBy'),
+            'blocks' => $keys('blocks'),
+            'related' => $keys('relatedTo'),
         ];
     }
     uksort($out, 'strnatcmp');
-    $missing = array_values(array_diff(array_keys($onMap), array_keys($out)));
+    $missing = array_values(array_diff($onMap, array_keys($out)));
 
     return ['fetched_at' => $fetchedAt, 'source' => 'Linear', 'missing' => $missing, 'issues' => $out];
 }
@@ -245,7 +252,8 @@ function prLinks(array $prs): string
 function render(array $snapshot, array $config): string
 {
     $issues = $snapshot['issues'];
-    $onMap = mapTickets($config);
+    $graph = TicketGraph::from($snapshot, $config);
+    $tickets = array_column($graph['tickets'], null, 'key');
     $date = substr((string) $snapshot['fetched_at'], 0, 10);
     $lines = [];
     $lines[] = '# Molly Rust rebuild: ticket graph';
@@ -275,19 +283,20 @@ function render(array $snapshot, array $config): string
 
                 continue;
             }
+            $ticket = $tickets[$key];
             $owner = $issue['assignee'] ?? 'unassigned';
             if ($issue['labels'] !== []) {
                 $owner .= ' · '.implode(', ', $issue['labels']);
             }
-            if ($onMap[$key]['handsOff']) {
+            if ($ticket['handsOff']) {
                 $owner .= ' · **hands-off**';
             }
             $lines[] = '| '.implode(' | ', [
                 ticketLink($key, $issues),
                 cell($issue['title']),
                 $issue['parent'] === null ? '—' : ticketLink($issue['parent'], $issues),
-                ticketLinks($issue['blockedBy'], $issues),
-                ticketLinks($issue['blocks'], $issues),
+                ticketLinks(sortedKeys([...$ticket['blockedBy'], ...$ticket['offMapBlockers']]), $issues),
+                ticketLinks(sortedKeys([...$ticket['blocks'], ...$issue['blocks']]), $issues),
                 cell($issue['status']),
                 cell($owner),
                 cell((string) $entry['order']),
@@ -309,37 +318,30 @@ function render(array $snapshot, array $config): string
         $lines[] = '  subgraph '.$id('G'.substr(md5($group['title']), 0, 6)).'["'.str_replace('"', "'", $group['title']).'"]';
         foreach (array_keys($group['tickets']) as $key) {
             $label = $key;
-            if (isset($issues[$key]) && preg_match('/^([A-Z][A-Z0-9-]+(?:-[0-9]+)?)\s*(?:—|:)/u', $issues[$key]['title'], $m) === 1) {
-                $label .= '<br/>'.$m[1];
+            if (($tickets[$key]['slice'] ?? '') !== '') {
+                $label .= '<br/>'.$tickets[$key]['slice'];
             }
-            $status = $issues[$key]['status'] ?? '?';
+            $status = $tickets[$key]['status'] ?? '?';
             $lines[] = '    '.$id($key).'["'.$label.'<br/>'.$status.'"]';
         }
         $lines[] = '  end';
     }
-    $edges = [];
-    foreach ($issues as $key => $issue) {
-        foreach ($issue['blockedBy'] as $blocker) {
-            if (isset($issues[$blocker])) {
-                $edges[$id($blocker).' --> '.$id($key)] = true;
-            }
-        }
-        foreach ($issue['blocks'] as $blocked) {
-            if (isset($issues[$blocked])) {
-                $edges[$id($key).' --> '.$id($blocked)] = true;
-            }
-        }
-        if ($issue['parent'] !== null && isset($issues[$issue['parent']])) {
-            $edges[$id($issue['parent']).' -.-> '.$id($key)] = true;
+    foreach ($graph['tickets'] as $ticket) {
+        foreach ($ticket['blocks'] as $blocked) {
+            $lines[] = '  '.$id($ticket['key']).' --> '.$id($blocked);
         }
     }
-    foreach ($config['softEdges'] as [$from, $to]) {
-        $edges[$id($from).' -. soft .-> '.$id($to)] = true;
+    foreach ($graph['tickets'] as $ticket) {
+        if ($ticket['parent'] !== null && isset($tickets[$ticket['parent']])) {
+            $lines[] = '  '.$id($ticket['parent']).' -.-> '.$id($ticket['key']);
+        }
     }
-    foreach (array_keys($edges) as $edge) {
-        $lines[] = '  '.$edge;
+    foreach ($graph['edges'] as $edge) {
+        if ($edge['kind'] === 'soft') {
+            $lines[] = '  '.$id($edge['from']).' -. soft .-> '.$id($edge['to']);
+        }
     }
-    $handsOff = array_keys(array_filter($onMap, static fn (array $e): bool => $e['handsOff']));
+    $handsOff = array_column(array_filter($graph['tickets'], static fn (array $ticket): bool => $ticket['handsOff']), 'key');
     if ($handsOff !== []) {
         $lines[] = '  classDef handsoff fill:#eee,stroke:#999,color:#666';
         $lines[] = '  class '.implode(',', array_map($id, $handsOff)).' handsoff';
@@ -391,7 +393,7 @@ $writeSnapshot = static function (array $snapshot) use ($snapshotFile): void {
 switch ($mode) {
     case '--fetch':
         $scrub = loadScrub($root);
-        $snapshot = normalize(fetchFromLinear(array_keys(mapTickets($config))), $config, date('c'), $scrub);
+        $snapshot = normalize(fetchFromLinear(mapKeys($config)), $config, date('c'), $scrub);
         assertScrubbed($snapshot, $scrub);
         $writeSnapshot($snapshot);
         file_put_contents($mapFile, render($snapshot, $config));

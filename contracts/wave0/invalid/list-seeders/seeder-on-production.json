@@ -1,0 +1,71 @@
+{
+  "schema_version": "list-seeders.v1",
+  "list": "seeders",
+  "repository": "patient-portal",
+  "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+  "generated_at": "2026-12-21T18:00:00Z",
+  "generator": {
+    "tool": "merry:lists:seeders",
+    "tool_version": "1.0.0",
+    "analyzer_version": "0.5.0"
+  },
+  "status": "completed",
+  "source_files": [],
+  "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "previous": null,
+  "items": [
+    {
+      "class": "JourneyPhase2Seeder",
+      "path": "database/seeders/Mobile/JourneyPhase2Seeder.php",
+      "line": 14,
+      "command": "php artisan db:seed --class=JourneyPhase2Seeder",
+      "calls": [
+        "TenantSeeder"
+      ],
+      "creates": [
+        {
+          "model": "App\\Models\\Patient",
+          "factory_states": [
+            "onboarded",
+            "phase2"
+          ],
+          "count": 1
+        },
+        {
+          "model": "App\\Models\\WeightEntry",
+          "factory_states": [],
+          "count": 12
+        }
+      ],
+      "personas": [
+        {
+          "persona": {
+            "key": "journey-phase2",
+            "persona_repository": "portal"
+          },
+          "email": "journey-phase2@test.com",
+          "state": "Onboarded, in journey phase 2, twelve weight entries.",
+          "facts": {
+            "journey_phase": "phase2",
+            "has_weight_entries": true
+          }
+        }
+      ],
+      "environments": [
+        "production"
+      ],
+      "citations": [
+        {
+          "path": "database/seeders/Mobile/JourneyPhase2Seeder.php",
+          "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+          "lineStart": 14,
+          "lineEnd": 61,
+          "contentSha256": "8b350e7dead553f61f2d1eeb2f70a0b09b2e9173313859690b856c58901580f3"
+        }
+      ],
+      "item_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "gaps": [],
+  "warnings": []
+}

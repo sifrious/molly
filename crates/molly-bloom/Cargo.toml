@@ -1,6 +1,6 @@
 [package]
 name = "molly-bloom"
-description = "Bloom contract plumbing for Molly, ported from src/Contracts."
+description = "The Bloom task contract for Molly, ported from src/Contracts."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+molly-phpjson = { path = "../molly-phpjson" }
 serde_json.workspace = true
 
 [lints]

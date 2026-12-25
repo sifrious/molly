@@ -3,6 +3,8 @@
 //! Everything here works on text and values. The file itself is read and written in
 //! `journal.rs`.
 
+use crate::atomic::effect::{self, Effect};
+use crate::atomic::workflow;
 use crate::command::Command;
 use molly_verify::sha256_hex;
 use serde_json::Value;
@@ -19,13 +21,19 @@ pub struct Read {
     pub torn_bytes: usize,
 }
 
-/// The shared fields of an entry: its phase, its command and its inputs.
+/// The shared fields of an entry: its phase, its command and its inputs, and for a loop
+/// stage the workflow stage type it carries out (`uses`), which Merry's `Lifecycle` reads to
+/// judge stages 8, 9 and 12. `uses` is not an input, so it changes no idempotency key.
 fn body(phase: &str, command: &Command) -> Value {
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "phase": phase,
         "command": command.kind(),
         "inputs": command.inputs(),
-    })
+    });
+    if let Some(uses) = command.uses() {
+        body["uses"] = Value::from(uses);
+    }
+    body
 }
 
 /// Written before the command runs.
@@ -135,15 +143,28 @@ fn check(entry: &Value, run_id: &str) -> Result<(), String> {
         | "lease_recovered"
         | "started"
         | "base_frozen"
+        | "evidence_pack_frozen"
+        | "loop_bound"
         | "warmup"
         | "tracker"
         | "tracker_failed"
-        | "torn_tail_discarded" => return Ok(()),
+        | "torn_tail_discarded"
+        | "context_selected"
+        | "test_locked"
+        | "reconciled" => return Ok(()),
+        phase if workflow::ALL_PHASES.contains(&phase) => {
+            return if workflow::record_intact(entry) {
+                Ok(())
+            } else {
+                Err("record digest does not match".to_string())
+            };
+        }
         "intent" | "result" | "interrupted" => {}
         _ => return Err("unknown phase".to_string()),
     }
     let command = match Command::parse(entry) {
         Some(command) => command,
+        None if Effect::parse(entry).is_some() => return effect::check(entry),
         None => return Err("entry names no known command with complete inputs".to_string()),
     };
     let name = match phase {

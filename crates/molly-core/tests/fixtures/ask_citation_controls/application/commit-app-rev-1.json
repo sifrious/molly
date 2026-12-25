@@ -1,0 +1,15 @@
+{
+    "note": "Case 3 fault. The earlier revision of the target repository, before deterministicSummary was added.",
+    "revision": "commit-app-rev-1",
+    "observed_at": "2026-12-20T00:05:00Z",
+    "files": [
+        {
+            "path": "app/Services/CommitSummarizer.php",
+            "source": "sources/commit-app/rev-1/app/Services/CommitSummarizer.php"
+        },
+        {
+            "path": "tests/Feature/CommitSummarizerTest.php",
+            "source": "sources/commit-app/tests/Feature/CommitSummarizerTest.php"
+        }
+    ]
+}

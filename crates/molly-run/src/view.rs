@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 use crate::command::Command;
+use crate::reply::Reply;
 use molly_verify::Outcome;
 
 /// The journal entries of one phase, in the order they were written.
@@ -30,6 +31,25 @@ pub fn trusted_dir(epoch: u64) -> String {
     format!("work/trusted-e{epoch}")
 }
 
+/// The directory, relative to the run directory, in which an epoch's verifier found its
+/// patch and left its verdict.
+#[must_use]
+pub fn verify_dir(name: &str, epoch: u64) -> String {
+    format!("work/{name}-e{epoch}")
+}
+
+/// The filename, relative to the run directory, of the frozen v2 evidence pack for an epoch.
+#[must_use]
+pub fn evidence_pack_file(epoch: u64) -> String {
+    format!("work/evidence-pack-e{epoch}.v2.json")
+}
+
+/// The last `evidence_pack_frozen` entry, if three-graph evidence was frozen for this run.
+#[must_use]
+pub fn evidence_pack(entries: &[Value]) -> Option<&Value> {
+    phase(entries, "evidence_pack_frozen").last()
+}
+
 /// The revision in the last `base_frozen` entry, with the trusted directory of
 /// that entry's epoch.
 #[must_use]
@@ -38,6 +58,22 @@ pub fn base(entries: &[Value]) -> Option<(&str, String)> {
     let revision = entry["base"].as_str()?;
     let epoch = entry["epoch"].as_u64()?;
     Some((revision, trusted_dir(epoch)))
+}
+
+/// The paths that the copy of the last `base_frozen` entry left out, relative to the repository.
+/// Empty when it left out no `.env` file and no link of `vendor/`.
+#[must_use]
+pub fn left_out(entries: &[Value]) -> Vec<String> {
+    phase(entries, "base_frozen")
+        .last()
+        .and_then(|entry| entry["left_out"].as_array())
+        .map(|paths| {
+            paths
+                .iter()
+                .filter_map(|path| path.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The entries from the last `base_frozen` entry on. All entries when there is none.
@@ -116,13 +152,16 @@ pub fn conclusion(entries: &[Value]) -> Option<Value> {
     Some(summary)
 }
 
-/// The run's status: a finished verdict, `running` once a base is frozen,
-/// otherwise `preparing`.
+/// The run's status: a finished verdict, `awaiting_approval` while a single dispatch waits for
+/// consent, `running` once a base is frozen, otherwise `preparing`.
 #[must_use]
 pub fn status(entries: &[Value]) -> &'static str {
     if let Some(conclusion) = conclusion(entries) {
         let verdict = conclusion["verdict"].as_str().unwrap_or("");
         return Outcome::parse(verdict).run_status();
+    }
+    if crate::atomic::workflow::awaiting(entries) {
+        return "awaiting_approval";
     }
     if base(entries).is_some() {
         "running"
@@ -131,44 +170,35 @@ pub fn status(entries: &[Value]) -> &'static str {
     }
 }
 
-/// The epochs before `epoch` that sent `command` and never settled it, in
-/// journal order.
+/// The first model request of an epoch before `epoch` that has no reply and no
+/// `interrupted` entry, with the epoch that sent it.
 #[must_use]
-pub fn lost_epochs(entries: &[Value], command: &Command, epoch: u64) -> Vec<u64> {
-    let answered = entries
-        .iter()
-        .rposition(|entry| {
-            entry["phase"].as_str() == Some("result")
-                && Command::parse(entry).as_ref() == Some(command)
-        })
-        .unwrap_or(0);
-    let mut lost = Vec::new();
-    for entry in phase(&entries[answered..], "intent") {
-        let Some(intent) = Command::parse(entry) else {
-            continue;
+pub fn unanswered(entries: &[Value], epoch: u64) -> Option<(Command, u64)> {
+    entries.iter().enumerate().find_map(|(index, entry)| {
+        if entry["phase"].as_str() != Some("intent") {
+            return None;
+        }
+        let command = Command::parse(entry)?;
+        let Command::ModelRequest { .. } = &command else {
+            return None;
         };
-        if intent != *command {
-            continue;
+        let intent_epoch = entry["epoch"].as_u64()?;
+        if intent_epoch >= epoch {
+            return None;
         }
-        let attempt_epoch = match entry["epoch"].as_u64() {
-            Some(attempt_epoch) => attempt_epoch,
-            None => continue,
-        };
-        if attempt_epoch >= epoch {
-            continue;
-        }
-        if lost.contains(&attempt_epoch) {
-            continue;
-        }
-        let settled = phase(entries, "interrupted").any(|other| {
-            Command::parse(other).as_ref() == Some(command)
-                && other["lost_epoch"].as_u64() == Some(attempt_epoch)
+        let settled = entries[index + 1..].iter().any(|later| {
+            Command::parse(later).as_ref() == Some(&command)
+                && match later["phase"].as_str() {
+                    Some("result") => true,
+                    Some("interrupted") => later["lost_epoch"].as_u64() == Some(intent_epoch),
+                    _ => false,
+                }
         });
-        if !settled {
-            lost.push(attempt_epoch);
+        if settled {
+            return None;
         }
-    }
-    lost
+        Some((command, intent_epoch))
+    })
 }
 
 /// The verification of `attempt` is the last one that comes after the last reply to that
@@ -192,6 +222,131 @@ pub fn verified(entries: &[Value], attempt: usize) -> Option<Value> {
         .map(receipt_of)
 }
 
+/// The verification of `attempt` as the run judges it: the verifier's verdict, unless the
+/// verifier passed the candidate and the Tarpit delta of it did not come back clean. Then a
+/// delta that found new accidental complexity makes the attempt a `FAIL` (blockers
+/// `tarpit_new_accidental: <path> <code> line <n>`, `refused_by: tarpit`), and a delta that
+/// failed or is missing makes it `NOT_RUN` (`tarpit_delta:<outcome>`). A Tarpit review never
+/// makes anything pass.
+#[must_use]
+pub fn judged(entries: &[Value], attempt: usize) -> Option<Value> {
+    let mut verified = verified(entries, attempt)?;
+    if verified["verdict"]["outcome"] != "PASS" {
+        return Some(verified);
+    }
+    let delta = entries.iter().rev().find(|entry| {
+        entry["phase"].as_str() == Some("result")
+            && matches!(
+                Command::parse(entry),
+                Some(Command::TarpitDelta { attempt: reviewed, .. }) if reviewed == attempt
+            )
+    });
+    if let Some(delta) = delta {
+        if delta["result"]["outcome"] != "no_new_accidental" {
+            verified["verdict"] = delta_verdict(&delta["result"]);
+        }
+    }
+    Some(verified)
+}
+
+/// The verdict a Tarpit delta result stands for, given that the verifier passed the candidate.
+#[must_use]
+pub fn delta_verdict(result: &Value) -> Value {
+    match result["outcome"].as_str() {
+        Some("no_new_accidental") => serde_json::json!({"outcome": "PASS", "blockers": []}),
+        Some("new_accidental_found") => {
+            let blockers: Vec<String> = result["new_accidental"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|finding| {
+                    format!(
+                        "tarpit_new_accidental: {} {} line {}",
+                        finding["path"].as_str().unwrap_or("?"),
+                        finding["code"].as_str().unwrap_or("?"),
+                        finding["line"]
+                    )
+                })
+                .collect();
+            serde_json::json!({"outcome": "FAIL", "blockers": blockers, "refused_by": "tarpit"})
+        }
+        other => serde_json::json!({
+            "outcome": "NOT_RUN",
+            "blockers": [format!("tarpit_delta:{}", other.unwrap_or("missing"))],
+        }),
+    }
+}
+
+/// The results of earlier processes that the process of `epoch` went on from, in the order of the
+/// journal. Its first command says how far they had brought the run, and everything from there on
+/// is new. A result no longer counts when a later one is about the same or an earlier place.
+#[must_use]
+pub fn reused(entries: &[Value], epoch: u64) -> Vec<&Value> {
+    let first = entries.iter().find(|entry| {
+        entry["epoch"].as_u64() == Some(epoch)
+            && matches!(entry["phase"].as_str(), Some("warmup" | "intent"))
+    });
+    // A warm-up has no place: a process loads the model only before the first request of the run.
+    let Some(first) = first.and_then(place) else {
+        return Vec::new();
+    };
+    let results: Vec<&Value> = phase(entries, "result")
+        .filter(|entry| entry["epoch"].as_u64() < Some(epoch))
+        .collect();
+
+    if first == CONCLUSION {
+        let not_run = conclusion(entries).is_some_and(|end| end["verdict"] == "NOT_RUN");
+        let last_stops = results.last().is_some_and(|last| stops_the_run(last));
+        if not_run && !last_stops {
+            return Vec::new();
+        }
+    }
+
+    let counts = |index: usize| {
+        place(results[index]).is_some_and(|own| {
+            own < first
+                && results[index + 1..]
+                    .iter()
+                    .all(|later| place(later) > Some(own))
+        })
+    };
+    (0..results.len())
+        .filter(|index| counts(*index))
+        .map(|index| results[index])
+        .collect()
+}
+
+/// Where in a run a command is: its attempt, and in that the verification after the request.
+type Place = (usize, bool);
+
+/// The conclusion comes after every attempt.
+const CONCLUSION: Place = (usize::MAX, true);
+
+/// The place of an entry that is about a command.
+fn place(entry: &Value) -> Option<Place> {
+    let command = Command::parse(entry)?;
+    match command {
+        Command::ModelRequest { attempt, .. } => Some((attempt, false)),
+        Command::Verify { attempt, .. } | Command::TarpitDelta { attempt, .. } => {
+            Some((attempt, true))
+        }
+        Command::TarpitBaseline => Some((0, false)),
+        Command::Route { attempt } => Some((attempt, false)),
+        Command::Conclude => Some(CONCLUSION),
+    }
+}
+
+/// Whether a run can end in `NOT_RUN` because of this result: a reply without code, or a
+/// verification that did not run.
+fn stops_the_run(result: &Value) -> bool {
+    let result = &result["result"];
+    if result["verdict"].is_object() {
+        result["verdict"]["outcome"].as_str() == Some("NOT_RUN")
+    } else {
+        !matches!(Reply::of(result), Reply::Code(_))
+    }
+}
+
 /// The first `warmup` entry of `epoch`, if any.
 #[must_use]
 pub fn warmup(entries: &[Value], epoch: u64) -> Option<&Value> {
@@ -209,12 +364,18 @@ pub fn lease_id(run_id: &str, epoch: u64) -> String {
 #[must_use]
 pub fn lease(run_id: &str, entry: &Value) -> Value {
     let epoch = entry["epoch"].as_u64().unwrap_or(0);
-    serde_json::json!({
+    let mut lease = serde_json::json!({
         "lease_id": lease_id(run_id, epoch),
         "epoch": epoch,
         "holder": entry["holder"],
-        "ttl_ms": entry["ttl_ms"],
-    })
+    });
+    // Older journals were written before the program was recorded, so they lack
+    // `program_sha256`.
+    if let Some(program) = entry.get("program_sha256") {
+        lease["program_sha256"] = program.clone();
+    }
+    lease["ttl_ms"] = entry["ttl_ms"].clone();
+    lease
 }
 
 /// A run has one attempt; a restart takes over the same one.
@@ -243,13 +404,19 @@ pub fn run_state(run_id: &str, entries: &[Value]) -> Value {
     let base = base(entries)
         .map(|(revision, _)| Value::from(revision))
         .unwrap_or(Value::Null);
-    serde_json::json!({
+    let mut state = serde_json::json!({
         "run": format!("run:{run_id}"),
         "attempt": attempt_id(run_id),
         "lease": lease_value,
         "base": base,
         "epochs": epochs,
-    })
+    });
+    // Only a run that left something out has the key, so the state of every other run is the same.
+    let left = left_out(entries);
+    if !left.is_empty() {
+        state["left_out"] = Value::from(left);
+    }
+    state
 }
 
 /// The entry's `inputs` object, plus `epoch` from the entry, plus every field
@@ -282,6 +449,6 @@ pub fn lost_request(entry: &Value) -> Value {
         "outcome": "interrupted",
         "verdict": "NOT_RUN",
         "epoch": entry["lost_epoch"].as_u64().unwrap_or(0),
-        "note": "Sent before the holder was killed; the reply was lost, so the request is sent again.",
+        "note": "Sent before the holder was killed, so the reply was lost.",
     })
 }

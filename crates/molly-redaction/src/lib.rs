@@ -258,6 +258,31 @@ impl Redactor {
         Self { secrets }
     }
 
+    /// A redactor that knows the secrets in the environment of this process, and no `.env` file.
+    ///
+    /// Each value is added in two forms under the same name: the text that went through
+    /// `from_utf8_lossy`, which holds another form of a value that is not UTF-8, and the exact
+    /// bytes. For nearly every value the two are equal, and [`Redactor::new`] keeps an equal
+    /// value only once.
+    #[must_use]
+    pub fn of_process() -> Self {
+        Self::of_process_and(&WorkspaceEnv::Absent)
+    }
+
+    /// The secrets of this process and those of a workspace `.env`.
+    #[must_use]
+    pub fn of_process_and(workspace: &WorkspaceEnv) -> Self {
+        let environment: Vec<EnvPair> = std::env::vars_os()
+            .flat_map(|(name, value)| {
+                let name = name.to_string_lossy().into_owned();
+                let lossy = value.to_string_lossy().into_owned().into_bytes();
+                [(name.clone(), lossy), (name, value.into_encoded_bytes())]
+            })
+            .collect();
+
+        Self::new(&environment, workspace)
+    }
+
     /// `SecretRedactor::text()`.
     #[must_use]
     pub fn text(&self, text: &[u8]) -> Vec<u8> {

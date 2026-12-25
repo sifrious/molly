@@ -4,20 +4,30 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\ChoiceRequired;
 use Sifrious\Molly\Mcp\MollyGuide;
 use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\PlanningGuide;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-choices-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     File::put($this->workspace.'/routes/web.php', '<?php');
     writeProtectedTest($this->workspace);
     $this->head = commitGitWorkspace($this->workspace);
+    // This workspace has no Pest. A usable red run stands in for the check, so the lock reaches its scope choices.
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->andReturn([
+        'status' => 'failed', 'reason' => 'tests_failed', 'identified_required_test' => true, 'output' => '',
+        'tests' => 1, 'assertions' => 0, 'failures' => 0, 'errors' => 1, 'skipped' => 0,
+        'failing_tests' => [['name' => 'returns Hello', 'file' => 'tests/GreetingTest.php', 'kind' => 'error', 'type' => 'Error', 'message' => 'Class "App\\Greeting" not found']],
+    ]);
 });
 
 afterEach(function () {

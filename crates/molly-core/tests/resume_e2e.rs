@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use molly_verify::sha256_hex;
+use molly_verify::{ALLOW_UNISOLATED, git, sha256_hex};
 use serde_json::Value;
+use support::files::{change_the_base, copy, with_own_files};
 use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama, kill_9, wait_until};
 
 const WORSE: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a / b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
@@ -22,8 +23,9 @@ const TALK: &str = "I fixed it, trust me.";
 /// What differs between two runs with the same replies: the process, times, cargo's output
 /// with its times, and the digests that follow from them. A repair prompt holds cargo's
 /// output, so its digest is one of those.
-const VARIES: [&str; 12] = [
+const VARIES: [&str; 13] = [
     "pid",
+    "program_sha256",
     "at_ms",
     "request_ms",
     "wall_ms",
@@ -40,12 +42,41 @@ const VARIES: [&str; 12] = [
 fn steady(value: &mut Value) {
     if let Some(object) = value.as_object_mut() {
         for name in VARIES {
-            object.remove(name);
+            // `remove` would move the last field into the gap.
+            object.shift_remove(name);
+        }
+        // The recorded runs are older than the list of files in a PASS, and than the isolation
+        // of a verdict.
+        if object.contains_key("protected_tests_confirmed") {
+            object.shift_remove("files");
+        }
+        if object.contains_key("verifier") {
+            object.shift_remove("isolation");
+            // And than the line that says what a PASS means.
+            if let Some(Value::Array(lines)) = object.get_mut("uncertainty") {
+                lines.retain(|line| {
+                    !line
+                        .as_str()
+                        .is_some_and(|line| line.starts_with("pass_means:"))
+                });
+            }
+        }
+        // They are older than `task_key` too, and its repository is a path of this machine.
+        if object.get("phase").and_then(Value::as_str) == Some("started") {
+            object.shift_remove("task_key");
         }
         object.values_mut().for_each(steady);
     } else if let Some(list) = value.as_array_mut() {
         list.iter_mut().for_each(steady);
     }
+}
+
+/// The same run, with the commands of the verifier outside the sandbox of macOS: as the recorded
+/// runs were made, or for a command that talks to the test through files outside the scratch
+/// directory. The sandbox denies those, and the other tests here run in it.
+fn unsandboxed(mut run: Run) -> Run {
+    run.env.push((ALLOW_UNISOLATED.to_owned(), "1".to_owned()));
+    run
 }
 
 /// A run whose base commit has a fixed date, so every such run has the same base.
@@ -106,6 +137,11 @@ fn evidence(bundle: &Path) -> BTreeMap<String, String> {
                 }
                 kept
             }
+            // The recorded runs are older than the reason that a protected test file has now.
+            "pack.json" => text.replace(
+                "protected test that references `add`",
+                "protected test file",
+            ),
             _ if name.ends_with("verdict.json") => {
                 let mut verdict: Value = serde_json::from_str(&text).expect("json");
                 steady(&mut verdict);
@@ -133,12 +169,6 @@ fn assert_same_evidence(label: &str, actual: &Path, expected: &Path) {
     for (name, text) in &expected {
         assert_eq!(&actual[name], text, "{label}, {name}");
     }
-}
-
-fn copy(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
-    let status = Command::new("cp").arg("-R").args([from, to]).status();
-    assert!(status.expect("cp").success());
 }
 
 /// The run as it was when its journal had only these lines and its process was killed.
@@ -171,7 +201,7 @@ fn a_run_writes_what_was_recorded() {
         ("out-of-attempts", vec![WRONG, TALK, WORSE]),
     ] {
         let replies = script.into_iter().map(Reply::Answer).collect();
-        let run = new_run(name, &fake_ollama(replies));
+        let run = unsandboxed(new_run(name, &fake_ollama(replies)));
         run.once();
         let recorded = support::fixtures().join("../recorded").join(name);
         let text = std::fs::read_to_string(recorded.join("journal.jsonl")).expect("recorded");
@@ -319,7 +349,7 @@ fn a_process_that_loses_its_lease_during_a_request_records_nothing() {
 #[test]
 fn a_process_that_loses_its_lease_during_a_verification_records_nothing() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
-    let mut run = new_run("lost-verifying", &model);
+    let mut run = unsandboxed(new_run("lost-verifying", &model));
     let (begun, go) = (run.root.join("begun"), run.root.join("go"));
     run.task = slow_to_verify(&run.root, &begun, &go);
     let first = run.spawn();
@@ -339,33 +369,23 @@ fn a_process_that_lost_its_lease_does_not_load_the_model() {
     let model = fake_ollama(vec![Reply::Answer(FIXED)]);
     let run = killed_after(&frozen, &whole, &model);
 
-    // Git runs this hook when the process checks out its copy of the base. That is after
-    // it took the lease and right before its first action.
-    let hooks = run.root.join("hooks");
+    // Git runs this filter when the process checks out its copy of the base. That is after it
+    // took the lease and right before its first action. A hook would not run.
     let lease = run.state().join("lease.json");
     let mut foreign: Value =
         serde_json::from_slice(&std::fs::read(&lease).expect("lease.json")).expect("json");
     foreign["token"] = Value::from("somebody else");
     foreign["epoch"] = Value::from(9);
-    std::fs::create_dir_all(&hooks).expect("hooks");
-    std::fs::write(hooks.join("foreign.json"), foreign.to_string()).expect("foreign.json");
-    let hook = hooks.join("post-checkout");
-    let script = format!(
-        "#!/bin/sh\ncp '{}' '{}'\n",
-        hooks.join("foreign.json").display(),
-        lease.display()
-    );
-    std::fs::write(&hook, script).expect("hook");
-    for command in [
-        Command::new("chmod").arg("+x").arg(&hook),
-        Command::new("git")
-            .arg("-C")
-            .arg(run.state().join("work/trusted-e1"))
-            .args(["config", "core.hooksPath"])
-            .arg(&hooks),
-    ] {
-        assert!(command.status().expect("command").success());
-    }
+    let other = run.root.join("foreign.json");
+    std::fs::write(&other, foreign.to_string()).expect("foreign.json");
+    let base = run.state().join("work/trusted-e1");
+    let filter = format!("cp '{}' '{}' && cat", other.display(), lease.display());
+    git(&base, &["config", "filter.lease.smudge", &filter]).expect("filter");
+    std::fs::write(
+        base.join(".git/info/attributes"),
+        "src/lib.rs filter=lease\n",
+    )
+    .expect("write");
 
     let (code, output) = run.once();
     assert_eq!(code, 4, "{output}");
@@ -374,13 +394,12 @@ fn a_process_that_lost_its_lease_does_not_load_the_model() {
     assert_eq!(run.journal().len(), 4, "the lease, and nothing after it");
 }
 
-/// The first process verified its code and died. The next one has to freeze the base again,
-/// finds another file there, and gets other code for its other prompt.
+/// The first process verified its code and died. The next one gets other code for its other
+/// prompt.
 #[test]
 fn a_verdict_about_older_code_does_not_end_the_run() {
-    let mut whole = new_run("other-code", &fake_ollama(vec![Reply::Answer(FIXED)]));
-    copy(&support::fixtures(), &whole.root.join("m1"));
-    whole.task = whole.root.join("m1/task.json");
+    let whole = new_run("other-code", &fake_ollama(vec![Reply::Answer(FIXED)]));
+    let whole = with_own_files(whole);
     assert_eq!(whole.once().0, 0);
     let text = std::fs::read_to_string(whole.state().join("journal.jsonl")).expect("journal");
     let verified: Vec<&str> = text.lines().take(8).collect();
@@ -389,10 +408,7 @@ fn a_verdict_about_older_code_does_not_end_the_run() {
     let model = fake_ollama(vec![Reply::Answer(WRONG)]);
     let mut run = killed_after(&verified, &whole, &model);
     run.task = whole.task.clone();
-    std::fs::remove_dir_all(run.state().join("work/trusted-e1")).expect("the frozen base");
-    let path = whole.root.join("m1/calc/src/lib.rs");
-    let source = std::fs::read_to_string(&path).expect("lib.rs");
-    std::fs::write(&path, format!("//! Changed.\n{source}")).expect("lib.rs");
+    change_the_base(&run);
 
     let (code, summary) = run.once();
     assert_eq!((code, &summary["verdict"]), (1, &Value::from("FAIL")));

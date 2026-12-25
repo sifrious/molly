@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\RetryTask;
 use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
@@ -16,7 +17,10 @@ use Sifrious\Molly\Jobs\StartSavedTask;
 use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Mcp\MollyTask;
 use Sifrious\Molly\Models\Orb;
+use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
 
 require_once __DIR__.'/../Support/OrbFixtures.php';
 
@@ -197,6 +201,8 @@ it('refuses a task that is not in a canonical linked worktree of the Orb reposit
         'outside the root', 'main checkout' => $this->repository,
         'another repository' => (function (): string {
             $other = laravelShapedWorkspace();
+            writeLaravelApplicationFiles($other);
+            commitGitWorkspace($other, 'Add the Laravel application files');
             File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $other.'/tests/Feature/ReadyTest.php');
             commitGitWorkspace($other, 'Add the ready test');
             $this->cleanup[] = $other;
@@ -324,6 +330,43 @@ it('queues a start or retry on the Orb queue, by name or by required model, and 
     expect(Task::findOrFail($third->id)->status)->toBe('pending');
 });
 
+it('gives a queued Orb start the reason molly:queue chose, by name or by model, and the run keeps it', function (): void {
+    config(['queue.default' => 'database', 'queue.connections.database.retry_after' => 3700]);
+    Queue::fake([StartSavedTask::class]);
+    $big = registerOrb('big', 'gpt-oss:120b-code');
+    $alpha = registerOrb('alpha', 'gpt-oss:20b');
+    $small = registerOrb('small', 'gpt-oss:20b');
+    $named = orbTargetingTask(orbTargetingWorktree('named'), 'named');
+    $holder = orbTargetingTask(orbTargetingWorktree('holder'), 'holder');
+    $byModel = orbTargetingTask(orbTargetingWorktree('by-model'), 'by-model');
+    placeOnOrb($holder, 'alpha');
+
+    [$namedExit] = mollyJson('molly:queue', ['task' => 'named', '--orb' => 'big']);
+    [$modelExit] = mollyJson('molly:queue', ['task' => 'by-model', '--orb-model' => 'gpt-oss:20b']);
+
+    expect([$namedExit, $modelExit])->toBe([0, 0]);
+    Queue::assertPushedOn('molly-orb-'.$big['id'], StartSavedTask::class, fn (StartSavedTask $job): bool => $job->taskId === $named->id && $job->selectionReason === 'The request named Orb big.');
+    Queue::assertPushedOn('molly-orb-'.$small['id'], StartSavedTask::class, fn (StartSavedTask $job): bool => $job->taskId === $byModel->id
+        && $job->selectionReason === 'Orb small is the first idle Orb by name that runs gpt-oss:20b. Skipped Orb alpha: ORB_BUSY: Orb alpha is reserved for task holder, which is queued on it. Each Orb takes one task at a time. Wait for that task to finish, or choose another Orb.');
+    expect(Orb::findOrFail($alpha['id'])->current_task_id)->toBe($holder->id);
+
+    // Each job hands its reason to StartTask as the Orb request, and the placement the run makes keeps that reason.
+    $jobs = Queue::pushed(StartSavedTask::class)->keyBy(fn (StartSavedTask $job): string => $job->taskId);
+    $targets = [];
+    $start = Mockery::mock(StartTask::class);
+    $start->shouldReceive('handle')->twice()->andReturnUsing(function (string $id, $progress = null, bool $retry = false, $target = null) use (&$targets) {
+        $targets[$id] = $target;
+
+        return new Run;
+    });
+    $jobs[$named->id]->handle($start, app(RetryTask::class));
+    $jobs[$byModel->id]->handle($start, app(RetryTask::class));
+
+    expect($targets[$named->id]->reason)->toBe('The request named Orb big.')
+        ->and($targets[$byModel->id]->reason)->toStartWith('Orb small is the first idle Orb by name that runs gpt-oss:20b. Skipped Orb alpha:')
+        ->and(app(SelectExecutionTarget::class)->handle($targets[$named->id], $named->fresh())->selectionReason)->toBe('The request named Orb big.');
+});
+
 it('answers already_queued for a duplicate Orb queue and keeps only the Orb of the queued job', function (): void {
     config(['queue.default' => 'database', 'queue.connections.database.retry_after' => 3700]);
     Queue::fake([StartSavedTask::class]);
@@ -411,6 +454,9 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
         ->and($run['report']['model'])->toBe('gpt-oss:120b-code')
         ->and($receipt['context']['execution_target'])->toMatchArray(['target_id' => $big['id'], 'worktree' => $worktree, 'starting_revision' => $task->base_sha])
         ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($target['diff']['sha256'])
+        ->and($target['diff']['path'])->toBe(storage_path('molly/'.$run['id'].'/worktree.patch'))
+        ->and($run['report']['diff'])->toBe(['id' => $target['diff']['sha256'], 'task_id' => $task->id, 'run_id' => $run['id'], 'status' => 'captured'])
+        ->and($run['report']['receipt'])->toBe(['id' => $receipt['evidence_digest'], 'task_id' => $task->id, 'run_id' => $run['id'], 'verifier' => 'pest', 'state' => 'PASS'])
         ->and($events[array_search('dispatch_requested', $types, true)]['payload'])->toMatchArray(['target' => 'orb', 'orb_id' => $big['id'], 'orb_name' => 'big', 'runtime' => 'ollama', 'model' => 'gpt-oss:120b-code', 'worktree' => $worktree])
         ->and($events[array_search('verification_finished', $types, true)]['payload']['execution_target'])->toMatchArray(['orb_id' => $big['id'], 'result' => 'completed'])
         ->and(Orb::findOrFail($big['id'])->activeTask())->toBeNull()
@@ -430,6 +476,28 @@ it('runs a task on an Orb in the terminal and records the Orb in the report, rec
         ->assertSee('ollama / gpt-oss:120b-code')
         ->assertSee($task->base_sha)
         ->assertSee('sha256 '.$target['diff']['sha256']);
+});
+
+it('covers the patch with the receipts of a run on an Orb that fails after its changes', function (): void {
+    registerOrb('big', 'gpt-oss:120b-code');
+    $worktree = orbTargetingWorktree('ready');
+    orbTargetingTask($worktree, 'ready');
+    ChangeWriter::fake([['summary' => 'Add the readiness route.', 'files' => [['path' => 'routes/web.php', 'content' => readyRoute()]]]])->preventStrayPrompts();
+    TarpitReviewer::fake([['checks' => array_fill_keys(range('A', 'G'), ['status' => 'clean', 'evidence' => 'No finding.']), 'findings' => []]])->preventStrayPrompts();
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->andReturnUsing(
+        fn (string $workspace, string $evidence): array => str_ends_with($evidence, '/before') ? ['status' => 'skipped', 'probes' => []] : throw new RuntimeException('The second measurement failed.'),
+    );
+
+    [$exit, $run] = mollyJson('molly:start', ['task' => 'ready', '--orb' => 'big']);
+    $diff = $run['report']['execution_target']['diff'];
+    $receipt = json_decode(File::get($worktree.'/.molly/receipts/'.$run['id'].'/pest.json'), true);
+
+    expect([$exit, $run['status'], $run['report']['error']])->toBe([1, 'failed', 'The second measurement failed.'])
+        ->and($diff['path'])->toBe(storage_path('molly/'.$run['id'].'/worktree.patch'))
+        ->and(File::get($diff['path']))->toContain("+Route::get('/ready'")
+        ->and($receipt['context']['execution_target']['diff']['sha256'])->toBe($diff['sha256'])
+        ->and($run['report']['diff'])->toMatchArray(['id' => $diff['sha256'], 'run_id' => $run['id'], 'status' => 'captured'])
+        ->and($run['report']['receipt'])->toMatchArray(['id' => $receipt['evidence_digest'], 'run_id' => $run['id'], 'state' => 'PASS']);
 });
 
 it('refuses to launch a task whose prompt changed after it was placed, and frees the Orb', function (): void {

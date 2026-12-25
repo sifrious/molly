@@ -2,13 +2,16 @@
 
 namespace Sifrious\Molly\Actions;
 
+use RuntimeException;
 use Sifrious\Molly\Classification\ChoiceClassifier;
 use Sifrious\Molly\Classification\JevGate;
+use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Redaction\ModelInput;
 use Throwable;
 
 class EvaluateWithTypeSafe
 {
-    public function __construct(private JevGate $gate, private ChoiceClassifier $classifier) {}
+    public function __construct(private JevGate $gate, private ChoiceClassifier $classifier, private ModelInput $modelInput) {}
 
     /** @param array<string, mixed> $evidence
      * @return array{status: string, next_action: ?string, confidence: ?float, answers: array, reason: string, provider: string, model: ?string}
@@ -46,9 +49,10 @@ class EvaluateWithTypeSafe
     }
 
     /** @param array<string, mixed> $evidence
+     * @param  ?string  $workspace  the folder whose .env names the secrets to mask, besides those of this process
      * @return array<string, mixed>
      */
-    public function commit(array $evidence): array
+    public function commit(array $evidence, ?string $workspace = null): array
     {
         $state = array_intersect_key($evidence, array_flip(['prompt', 'verification', 'review']));
 
@@ -60,7 +64,7 @@ class EvaluateWithTypeSafe
         ], 'Evaluate this PHP diff against the cited Tarpit and Laravel guidance. Look for unnecessary state, indirection, and duplicated framework behavior. Assess semantic quality only. Tests marked not_run are not passing evidence, but do not alone require an uncertain semantic judgment. Never claim tests ran.',
             is_string($state['prompt'] ?? null) && is_array($state['verification'] ?? null)
             && is_array($state['review'] ?? null) && is_string($state['review']['diff'] ?? null)
-            && is_array($state['review']['citations'] ?? null));
+            && is_array($state['review']['citations'] ?? null), $workspace);
     }
 
     /**
@@ -72,7 +76,7 @@ class EvaluateWithTypeSafe
      * @param  array<string, string>  $criteria
      * @return array<string, mixed>
      */
-    private function evaluate(array $state, string $question, array $criteria, mixed $instructions, bool $valid): array
+    private function evaluate(array $state, string $question, array $criteria, mixed $instructions, bool $valid, ?string $workspace = null): array
     {
         $config = config('molly.jev', []);
         $model = $config['model'] ?? null;
@@ -88,9 +92,18 @@ class EvaluateWithTypeSafe
 
         $gate = $this->gate->status();
         if ($gate === JevGate::DISABLED || $gate === JevGate::UNAVAILABLE) {
+            InferenceTrace::notRequested('gate_'.$gate);
+
             return array_replace($result, ['status' => $gate, $question => null, 'reason' => $this->gate->reason()]);
         }
+        if ($gate === JevGate::NOT_ALLOWED) {
+            InferenceTrace::notRequested('gate_'.$gate);
+
+            return array_replace($result, ['status' => JevGate::DISABLED, $question => null, 'reason' => $this->gate->reason()]);
+        }
         if ($gate !== JevGate::READY) {
+            InferenceTrace::notRequested('invalid_config');
+
             return $result;
         }
 
@@ -99,11 +112,22 @@ class EvaluateWithTypeSafe
         if (! is_string($model) || trim($model) === '' || strlen($model) > 128
             || ! $this->probability($threshold) || ! is_int($timeout) || $timeout < 1 || $timeout > 120
             || ! is_string($instructions) || trim($instructions) === '' || strlen($instructions) > 4096) {
+            InferenceTrace::notRequested('invalid_config');
+
             return $result;
         }
 
+        try {
+            $state = $this->modelInput->mask($state, $workspace);
+        } catch (RuntimeException) {
+            InferenceTrace::notRequested('invalid_evidence');
+
+            return array_replace($result, ['reason' => 'invalid_evidence']);
+        }
         $encoded = json_encode($state);
         if (! $valid || $encoded === false || strlen($encoded) > 32768) {
+            InferenceTrace::notRequested('invalid_evidence');
+
             return array_replace($result, ['reason' => 'invalid_evidence']);
         }
 

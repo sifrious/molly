@@ -9,9 +9,16 @@ use Sifrious\Molly\Actions\HandOffTask;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\HandoffEnvelope;
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Models\LifecycleEventRow;
+
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
+require_once __DIR__.'/../Support/LifecycleRecords.php';
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-handoff-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -56,6 +63,22 @@ it('ignores a duplicate handoff event id', function () {
 
     $types = array_map(fn ($event) => $event->type()?->value, app(RecordLifecycleEvent::class)->load($this->workspace)->events($this->task->id));
     expect($types)->toBe(['created', 'handed_off']);
+});
+
+it('saves an accepted handoff although the file has a line with its predictable event ID', function (): void {
+    $id = (string) Str::uuid();
+    ['envelope' => $handoff] = app(HandOffTask::class)->handle($this->task->id, true, $this->sender, $this->recipient, 'implement', 'Implement the locked greeting test.', ['handoff_id' => $id]);
+    $hash = md5('molly.handoff.recovered.'.$id);
+    $eventId = substr($hash, 0, 8).'-'.substr($hash, 8, 4).'-4'.substr($hash, 13, 3).'-8'.substr($hash, 17, 3).'-'.substr($hash, 20, 12);
+    writeLifecycleLine($this->task, LifecycleEventType::Failed, ['handoff_id' => 'forged'], $eventId);
+
+    app(AcceptHandoff::class)->handle($handoff, $this->task->id, $this->recipient);
+    app(AcceptHandoff::class)->handle($handoff, $this->task->id, $this->recipient);
+
+    $shown = app(RecordLifecycleEvent::class)->load($this->workspace)->events($this->task->id);
+    expect(LifecycleEventRow::where('event_id', $eventId)->sole()->type)->toBe('recovered')
+        ->and(array_map(fn ($event): string => $event->type, $shown))->toBe(['created', 'handed_off', 'recovered'])
+        ->and(end($shown)->payload['handoff_id'])->toBe($id);
 });
 
 it('rejects a handoff that would merge or edit the protected test', function () {

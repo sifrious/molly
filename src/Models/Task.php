@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
-use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Redaction\RedactedJson;
 use Sifrious\Molly\Redaction\RedactsPrompt;
 
@@ -24,6 +24,9 @@ class Task extends Model
 
     protected $attributes = ['status' => 'pending'];
 
+    /** The error for a task that is not saved. */
+    public const NOT_FOUND = 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.';
+
     public static function findByReference(string $reference): ?self
     {
         $reference = strtolower(trim($reference));
@@ -33,9 +36,21 @@ class Task extends Model
             : static::where('nickname', $reference)->first();
     }
 
+    /** The task with this name or ID; refuses a name or ID that no task has. */
+    public static function findOrRefuse(string $reference): self
+    {
+        return static::findByReference($reference) ?? throw new RuntimeException(self::NOT_FOUND);
+    }
+
     public function reference(): string
     {
         return $this->nickname ?? $this->id;
+    }
+
+    /** The command a person runs to approve and lock this task's Pest test. */
+    public function lockTestCommand(): string
+    {
+        return 'php artisan molly:lock-test '.$this->reference().' --approve';
     }
 
     /** The project journal in this task's workspace, when molly:journal --project has written one. */
@@ -70,7 +85,7 @@ class Task extends Model
             $query->whereKeyNot($exceptId);
         }
         if ($query->exists()) {
-            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name.');
+            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name. Choose another name.');
         }
 
         return $nickname;
@@ -258,28 +273,24 @@ class Task extends Model
      * The next command for a test-authoring task once its authored test was
      * checked. A test that cannot run goes back to Molly for a rewrite while
      * attempts remain; otherwise a person reviews or repairs it and locks it.
+     * $refusal says why a broken test may not have another attempt, or is null when it may.
      *
      * @param  array<string, mixed>  $check
      * @return array{command: string, reason: string}
      */
-    public function authoringNextStep(array $check): array
+    public function authoringNextStep(array $check, ?AttemptRefusal $refusal): array
     {
-        $lock = 'php artisan molly:lock-test '.$this->reference().' --approve';
         if (($check['test_broken'] ?? false) !== true) {
-            return ['command' => $lock, 'reason' => 'Review '.$this->test_path.', then lock it.'];
+            return ['command' => $this->lockTestCommand(), 'reason' => 'Review '.$this->test_path.', then lock it.'];
         }
 
-        $limit = app(ResolveEffectiveRunConfig::class)->handle($this->settingsOverrides())->maxAttempts;
-        $budget = config('molly.repair.per_failure', 3);
-        $repeated = $this->repeatedFailure();
-        if ((is_int($limit) && $this->attemptsUsed() >= $limit) || (is_int($budget) && $repeated !== null && $repeated['failures'] >= $budget)) {
-            return ['command' => $lock, 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'];
-        }
+        $attempt = 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference();
 
-        return [
-            'command' => 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference(),
-            'reason' => 'Have Molly rewrite '.$this->test_path.' with guidance for this cause.',
-        ];
+        return match ($refusal) {
+            null => ['command' => $attempt, 'reason' => 'Have Molly rewrite '.$this->test_path.' with guidance for this cause.'],
+            AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => ['command' => $attempt, 'reason' => $refusal->correction().'.'],
+            AttemptRefusal::LimitReached, AttemptRefusal::BudgetExhausted => ['command' => $this->lockTestCommand(), 'reason' => 'Molly has no attempts left for this test. Edit '.$this->test_path.' to fix the cause, then lock it.'],
+        };
     }
 
     /**

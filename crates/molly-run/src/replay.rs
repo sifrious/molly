@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use molly_redaction::Redactor;
 use serde_json::Value;
 
 use crate::durable::Lease;
@@ -23,7 +24,7 @@ pub(crate) fn replay(
     // When nothing is pending, skip the lease so concurrent replays exit 0 and a
     // read-only state directory still returns the receipt.
     if let Some(config) = &options.tracker {
-        if !tracker::unposted(run_id, entries).is_empty() {
+        if !tracker::unposted(run_id, entries, &Redactor::of_process()).is_empty() {
             post_what_is_missing(config, run_id, dir, options.lease_ttl_ms)?;
         }
     }
@@ -85,6 +86,9 @@ pub(crate) fn summary_from(
         resumed: conclusion["resumed"] == true,
         replayed,
         state: dir.to_owned(),
+        workflow_id: None,
+        stop: crate::budget::stop_of(conclusion).cloned(),
+        warnings: Vec::new(),
     }
 }
 

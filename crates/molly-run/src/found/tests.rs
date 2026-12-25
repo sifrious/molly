@@ -22,6 +22,7 @@ fn inputs() -> Inputs {
         task_file,
         workflow: load_workflow(&workflow_file).expect("workflow"),
         workflow_file,
+        consent: None,
     }
 }
 
@@ -43,7 +44,7 @@ fn started(dir: &Dir, run_id: &str) {
 }
 
 fn refusal(options: &Options, task_id: &str) -> String {
-    match find(options, task_id).expect_err("refused") {
+    match find(options, task_id, None).expect_err("refused") {
         RunError::Task(message) => message,
         other => panic!("{other:?} is not a refusal of the task"),
     }
@@ -52,14 +53,14 @@ fn refusal(options: &Options, task_id: &str) -> String {
 #[test]
 fn a_run_without_an_id_is_new_and_gets_a_directory() {
     let dir = Dir::new("found-new");
-    let found = find(&options(&dir, None), "Fix add").expect("found");
+    let found = find(&options(&dir, None), "Fix add", None).expect("found");
     assert!(found.run_id.starts_with("fix-add-"), "{}", found.run_id);
     assert_eq!(found.dir, dir.0.join("state").join(&found.run_id));
     assert!(found.dir.is_dir());
     assert!(found.entries.is_empty() && !found.from_earlier_version);
     assert!(!dir.0.join("evidence").exists(), "evidence comes last");
 
-    let other = find(&options(&dir, None), "Fix add").expect("found");
+    let other = find(&options(&dir, None), "Fix add", None).expect("found");
     assert_ne!(other.run_id, found.run_id);
 }
 
@@ -67,7 +68,7 @@ fn a_run_without_an_id_is_new_and_gets_a_directory() {
 fn a_named_run_is_found_with_its_journal() {
     let dir = Dir::new("found-named");
     started(&dir, "run-a");
-    let found = find(&options(&dir, Some("run-a")), "t").expect("found");
+    let found = find(&options(&dir, Some("run-a")), "t", None).expect("found");
     assert_eq!(found.run_id, "run-a");
     assert_eq!(found.entries.len(), 1);
     assert_eq!(found.entries[0]["phase"], "started");
@@ -102,7 +103,7 @@ fn evidence_without_a_run_is_refused_before_anything_is_made() {
 
     // The evidence of an interrupted run is the run's own.
     started(&dir, "run-a");
-    find(&options(&dir, Some("run-a")), "t").expect("found");
+    find(&options(&dir, Some("run-a")), "t", None).expect("found");
 }
 
 #[test]
@@ -111,7 +112,7 @@ fn a_damaged_journal_is_an_error_and_not_a_new_run() {
     let run = dir.0.join("state/run-a");
     std::fs::create_dir_all(&run).expect("dir");
     std::fs::write(run.join("journal.jsonl"), "{}\n{}\n").expect("write");
-    match find(&options(&dir, Some("run-a")), "t").expect_err("damaged") {
+    match find(&options(&dir, Some("run-a")), "t", None).expect_err("damaged") {
         RunError::Io(message) => assert!(message.starts_with("journal: "), "{message}"),
         other => panic!("{other:?}"),
     }
@@ -122,7 +123,7 @@ fn a_run_of_an_earlier_version_is_found_and_not_resumed() {
     let dir = Dir::new("found-old");
     started(&dir, "run-a");
     std::fs::write(dir.0.join("state/run-a/run.json"), "{}").expect("write");
-    let found = find(&options(&dir, Some("run-a")), "t").expect("found");
+    let found = find(&options(&dir, Some("run-a")), "t", None).expect("found");
     assert!(found.from_earlier_version);
     let message = found
         .check_resumable(&inputs())
@@ -141,7 +142,7 @@ fn a_run_of_an_earlier_version_is_found_and_not_resumed() {
 fn a_run_is_resumed_only_with_the_inputs_it_was_started_with() {
     let dir = Dir::new("found-stale");
     started(&dir, "run-a");
-    let found = find(&options(&dir, Some("run-a")), "t").expect("found");
+    let found = find(&options(&dir, Some("run-a")), "t", None).expect("found");
     found.check_resumable(&inputs()).expect("the same inputs");
     let (mut task, mut workflow) = (inputs(), inputs());
     task.task_file.push(b' ');
@@ -160,6 +161,6 @@ fn a_run_is_resumed_only_with_the_inputs_it_was_started_with() {
 #[test]
 fn a_new_run_has_nothing_to_compare() {
     let dir = Dir::new("found-empty");
-    let found = find(&options(&dir, None), "t").expect("found");
+    let found = find(&options(&dir, None), "t", None).expect("found");
     found.check_resumable(&inputs()).expect("a new run");
 }

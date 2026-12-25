@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
@@ -9,13 +11,21 @@ use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RunTask;
+use Sifrious\Molly\Actions\ShowRun;
+use Sifrious\Molly\Actions\StartTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Conversations\Conversation;
+use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
+use Sifrious\Molly\Workspace;
+
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
 
 function mollyReviewFixture(): array
 {
@@ -40,6 +50,7 @@ function mollyProposalFixture(): array
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-task-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     $this->mollyHome = sys_get_temp_dir().'/molly-task-home-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/app');
     File::ensureDirectoryExists($this->mollyHome);
@@ -100,10 +111,11 @@ it('persists completion only after tests and the complete review pass', function
     $run = runMollyFixture();
 
     $saved = Run::findOrFail($run->id);
+    $conversation = app(ConversationStore::class)->find($run->id);
     expect($run->status)->toBe('completed')
         ->and($saved->status)->toBe('completed')
-        ->and($saved->report['conversation_id'])->not->toBeEmpty()
-        ->and(File::exists($this->mollyHome.'/conversations/'.$saved->report['conversation_id'].'.json'))->toBeTrue()
+        ->and($conversation?->id)->not->toBeEmpty()
+        ->and(File::exists($this->mollyHome.'/conversations/'.$conversation->id.'.json'))->toBeTrue()
         ->and($run->report['verification']['tests'])->toBe(1)
         ->and($run->report['changes'])->toHaveCount(1)
         ->and($run->report['changes'][0]['status'])->toBe('modified')
@@ -111,6 +123,83 @@ it('persists completion only after tests and the complete review pass', function
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return "Hello";');
     ChangeWriter::assertPromptedTimes(1);
     TarpitReviewer::assertPromptedTimes(1);
+});
+
+it('leaves the stored report as it is when someone inspects the run while it works', function () {
+    measureMollyFixture();
+    $stored = [];
+    $shown = null;
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function () use (&$stored, &$shown): array {
+        $stored[] = (array) DB::table('molly_runs')->sole();
+        Artisan::call('molly:inspect', ['--run' => $stored[0]['id'], '--json' => true]);
+        $shown = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['inspection'];
+        $stored[] = (array) DB::table('molly_runs')->sole();
+
+        return mollyProposalFixture();
+    });
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $run = runMollyFixture();
+
+    $conversations = savedConversations();
+    expect($stored[0]['status'])->toBe('running')
+        ->and($stored[1])->toBe($stored[0])
+        ->and($shown['loop']['phase'])->toBe('Writing the selected files with Ollama')
+        ->and($shown['conversation_id'])->toBeNull()
+        ->and($run->status)->toBe('completed')
+        ->and($run->report)->not->toHaveKey('conversation_id')
+        ->and($conversations)->toHaveCount(1)
+        ->and($conversations[0]->id)->toBe($run->id)
+        ->and(array_column($conversations[0]->messages, 'body'))->toContain('Verification: passed');
+});
+
+it('saves the whole conversation when a run ends, also when there is a file already', function () {
+    measureMollyFixture();
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andReturnUsing(function (): array {
+        $id = Run::sole()->id;
+        app(ConversationStore::class)->put(new Conversation($id, 'What was known before the end', [], [], [$id], '2026-12-11T10:00:00+00:00', '2026-12-11T10:00:00+00:00'));
+
+        return mollyProposalFixture();
+    });
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $run = runMollyFixture();
+
+    expect(array_column(app(ConversationStore::class)->find($run->id)->messages, 'body'))->toContain('Verification: passed');
+});
+
+it('saves the conversation of a run that ends before its tests', function () {
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
+    $this->mock(GenerateChanges::class)->shouldReceive('handle')->once()->andThrow(new RuntimeException('LOCAL_PROVIDER_INVALID: Use a local Ollama model.'));
+
+    $run = runMollyFixture();
+
+    expect($run->status)->toBe('failed')
+        ->and(array_column(app(ConversationStore::class)->find($run->id)->messages, 'body'))->toContain('Error: LOCAL_PROVIDER_INVALID: Use a local Ollama model.');
+});
+
+it('keeps the result of a run whose conversation cannot be saved', function () {
+    skipWhenRootIgnoresPermissions();
+    ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    measureMollyFixture();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+    File::ensureDirectoryExists($this->mollyHome.'/conversations');
+    chmod($this->mollyHome.'/conversations', 0500);
+
+    $run = runMollyFixture();
+    chmod($this->mollyHome.'/conversations', 0700);
+
+    expect($run->status)->toBe('completed')
+        ->and($run->report['verification']['status'])->toBe('passed')
+        ->and($run->report['conversation_error'])->toStartWith('CONVERSATION_STORE: ')
+        ->and(savedConversations())->toBe([]);
+
+    // The next look saves what the run could not.
+    Artisan::call('molly:inspect', ['--run' => $run->id]);
+    expect(app(ConversationStore::class)->find($run->id))->not->toBeNull();
 });
 
 it('keeps a run failed when required tests fail despite a clean review', function () {
@@ -198,8 +287,29 @@ it('rejects a proposal outside the selected paths without writing any files', fu
 
     expect($run->status)->toBe('failed')
         ->and($run->report['error'])->toStartWith('GENERATION_INVALID:')
+        ->and($run->report['error'])->toContain('outside the allowed paths: .env.')
         ->and($run->report['changes'])->toBe([])
         ->and(File::exists($this->workspace.'/.env'))->toBeFalse();
+});
+
+it('records the digest and sizes of a rejected proposal in the run report without its contents', function () {
+    $proposal = mollyProposalFixture();
+    $proposal['files'][] = ['path' => '.env', 'content' => 'APP_SECRET_VALUE'];
+    ChangeWriter::fake([$proposal])->preventStrayPrompts();
+    $this->mock(MeasureComplexity::class)->shouldReceive('handle')->once()->andReturn(['status' => 'ok', 'probes' => []]);
+    $this->mock(VerifyChanges::class)->shouldNotReceive('handle');
+
+    $run = runMollyFixture();
+
+    expect($run->status)->toBe('failed')
+        ->and($run->report['rejected_proposal'])->toBe([
+            'sha256' => hash('sha256', json_encode($proposal, JSON_THROW_ON_ERROR)),
+            'files' => [
+                ['path' => 'app/Greeting.php', 'bytes' => strlen('<?php return "Hello";')],
+                ['path' => '.env', 'bytes' => strlen('APP_SECRET_VALUE')],
+            ],
+        ])
+        ->and(json_encode($run->report))->not->toContain('APP_SECRET_VALUE');
 });
 
 it('does not report unchanged proposals as completed work', function () {
@@ -532,4 +642,55 @@ it('proves RunTask phase order and failure semantics', function () {
     expect($badParallel->status)->toBe('failed')
         ->and($badParallel->report['error'])->toStartWith('PARALLEL_CONFIG_INVALID:');
     config(['molly.parallel_checks' => false]);
+});
+
+it('ends the run of a killed process in this checkout before it saves the next run', function (bool $ofATask): void {
+    measureMollyFixture();
+    $killed = Run::create([
+        'prompt' => 'Return Hi.', 'workspace' => realpath($this->workspace), 'status' => 'running', 'report' => ['phase' => 'Running Pest'],
+        'checkout_id' => app(ProjectRegistry::class)->checkoutIdentity($this->workspace)['checkout_id'],
+    ]);
+    $elsewhere = Run::create(['prompt' => 'Return Hi.', 'workspace' => realpath($this->workspace), 'status' => 'running', 'report' => [], 'checkout_id' => (string) Str::uuid()]);
+    $saved = [];
+    Run::created(function () use (&$saved, $killed): void {
+        $saved = [$killed->fresh()->status, savedConversations()[0]->id ?? null];
+    });
+    ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $run = $ofATask
+        ? app(StartTask::class)->handle(app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php')->id)
+        : runMollyFixture();
+
+    expect($saved)->toBe(['failed', $killed->id])
+        ->and($killed->fresh()->report)->toBe(['phase' => 'Running Pest', 'error' => 'RUN_INTERRUPTED: The original process no longer holds the workspace lock. Saved evidence remains available.'])
+        ->and($elsewhere->fresh()->status)->toBe('running')
+        ->and($run->status)->toBe('completed');
+})->with(['molly:run' => false, 'the start of a task' => true]);
+
+it('keeps a task as it was when its start meets a look at a killed run, and starts it the next time', function (): void {
+    measureMollyFixture();
+    $task = app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    (new Workspace($this->workspace))->exclusively(fn (): null => null);
+    $killed = Run::create(['prompt' => 'Return Hi.', 'workspace' => $task->workspace, 'status' => 'running', 'report' => [], 'checkout_id' => $task->checkout_id]);
+    $before = $task->fresh()->only(['status', 'attempt_number', 'worker_id', 'lease_expires_at', 'idempotency_key']);
+    $refused = null;
+    Run::updated(function () use ($task, $before, &$refused): void {
+        if ($refused === null) {
+            $refused = rescue(fn () => app(StartTask::class)->handle($task->id), fn (Throwable $exception): string => $exception->getMessage(), report: false);
+            expect($task->fresh()->only(array_keys($before)))->toBe($before);
+        }
+    });
+    ChangeWriter::fake([mollyProposalFixture()])->preventStrayPrompts();
+    TarpitReviewer::fake([mollyReviewFixture()])->preventStrayPrompts();
+    $this->mock(VerifyChanges::class)->shouldReceive('handle')->once()->andReturn(['status' => 'passed', 'tests' => 1, 'assertions' => 1, 'identified_required_test' => true]);
+
+    $shown = app(ShowRun::class)->handle($killed->id);
+
+    expect($shown->status)->toBe('failed')
+        ->and($refused)->toStartWith('WORKSPACE_BUSY:')
+        ->and($task->runs()->count())->toBe(0)
+        ->and(app(StartTask::class)->handle($task->id)->status)->toBe('completed')
+        ->and($task->fresh()->attempt_number)->toBe(1);
 });

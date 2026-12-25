@@ -36,7 +36,7 @@ Molly's PHP tests run each contract through the full seam plan and compare the r
 | `blocker` | Why a `BLOCKED` or `NOT_RUN` record did not run, with what was probed and when. |
 | `limitation` | What the record does not prove. |
 
-Commands replace the PHP binary with `php`, the workspace path with nothing, the JUnit file with `{junit}` and the attempt ID in the baseline probe's file name with `{attempt}`. Timings and JUnit contents are left out, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP minor produce the same record on every run. A PHP patch release changes nothing in the record.
+Commands replace the PHP binary with `php`, the workspace path with nothing, the JUnit file with `{junit}`, the directory of Pest after `--cache-directory` with `{pest}`, and the attempt ID in the baseline probe's file name with `{attempt}`. Timings and JUnit contents are left out, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP minor produce the same record on every run. A PHP patch release changes nothing in the record.
 
 ## How Molly checks the records
 
@@ -115,17 +115,17 @@ Molly's seam steps run Pest only. Each native variant below also needs a test ad
 
 These were evaluated from public documentation on 2026-12-05. Nothing was installed or run.
 
-| | `laravel-rust` 0.2.0 | `go.laravel.com` v0.2.0 |
+| | `laravel-rust` 0.4.0 | `go.laravel.com` v0.2.0 |
 | --- | --- | --- |
-| Release | crates.io, 2026-12-04, MIT, `rust_version` 1.99 | Go module proxy, 2026-12-04, tag `v0.2.0` of `laravel/go-framework` at `1e08ef38b3d1`, `go 1.27` in `go.mod` |
+| Release | crates.io, 2026-12-16, MIT, `rust_version` 1.99 | Go module proxy, 2026-12-04, tag `v0.2.0` of `laravel/go-framework` at `1e08ef38b3d1`, `go 1.27` in `go.mod` |
 | Built on | Axum and Tokio | `net/http` |
 | Controller tests | `#[laravel::test]` with `app.get(..)` through middleware, routing and handlers without binding a port, `assert_status`, `assert_exact_json`, `assert_header`, run by `cargo test` | `tests.New(t)` with `Get` or `Do(httptest.NewRequest(..))` through middleware, routing and handlers without starting a server, `AssertStatus`, `AssertExactJSON`, `AssertHeader`, run by `go test` |
 | Command tests | `#[command("name")]` functions parse arguments with clap and return an exit status as `u8`. `app.command(..)` runs in the test process, with `assert_exit_code` and `assert_output_contains` | Command types declare options on a `flag.FlagSet` and return `console.Exit(n)` for a status. `client.Command(..)` runs in the test process, with `AssertExitCode` and `AssertOutputContains` |
 | Gaps for these seams | The output assertion matches a substring, not an exact line. Commands run in the test process, not as a separate process | The same two gaps |
 
-Both test clients can check `registered-route`, `exact-status`, `exact-json` and `json-content-type` for the controller seam. For the command seam, a test needs the captured output to check `output-line`, and the built binary to check `separate-process`. Neither framework runs a negative control; that stays Molly's sensitivity step. The Laravel Rust pages are unversioned and the Laravel Go pages are the `0.x` branch. Neither names 0.2.0, so behavior specific to 0.2.0 is unconfirmed; the records' limitations say the same.
+Both test clients can check `registered-route`, `exact-status`, `exact-json` and `json-content-type` for the controller seam. For the command seam, a test needs the captured output to check `output-line`, and the built binary to check `separate-process`. Neither framework runs a negative control; that stays Molly's sensitivity step. The Laravel Rust pages are unversioned and the Laravel Go pages are the `0.x` branch. Neither names a release, so behavior specific to `laravel-rust` 0.4.0 or `go.laravel.com` v0.2.0 is unconfirmed from the pages alone; the records' limitations say the same. The `laravel-rust` 0.4.0 crate source does contain `assert_exact_json` (`src/testing/response.rs`), and `assert_exit_code` and `assert_output_contains` (`src/testing/console.rs`), and its console documentation says `app.command` runs the command in the test's process.
 
-Sources: [Laravel Rust testing](https://laravel.com/rust/docs/testing), [Laravel Rust console](https://laravel.com/rust/docs/console), [Laravel Rust installation](https://laravel.com/rust/docs/installation), [laravel-rust on crates.io](https://crates.io/crates/laravel-rust), [Laravel Go testing](https://laravel.com/go/docs/0.x/testing), [Laravel Go console](https://laravel.com/go/docs/0.x/console), [Laravel Go installation](https://laravel.com/go/docs/0.x/installation), [go.laravel.com v0.2.0 on the Go module proxy](https://proxy.golang.org/go.laravel.com/@v/v0.2.0.info).
+Sources: [Laravel Rust testing](https://laravel.com/rust/docs/testing), [Laravel Rust console](https://laravel.com/rust/docs/console), [Laravel Rust installation](https://laravel.com/rust/docs/installation), [laravel-rust on crates.io](https://crates.io/crates/laravel-rust), [Laravel Rust changelog](https://github.com/laravel/rust-framework/blob/v0.4.0/CHANGELOG.md), [Laravel Go testing](https://laravel.com/go/docs/0.x/testing), [Laravel Go console](https://laravel.com/go/docs/0.x/console), [Laravel Go installation](https://laravel.com/go/docs/0.x/installation), [go.laravel.com v0.2.0 on the Go module proxy](https://proxy.golang.org/go.laravel.com/@v/v0.2.0.info).
 
 ## Limits
 

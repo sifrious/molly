@@ -20,6 +20,6 @@ class AuthoredTestBroken extends RuntimeException
     {
         parent::__construct('AUTHORED_TEST_BROKEN: Molly did not lock '.$task->test_path.' because it cannot run. '
             .implode(' ', Task::authoredTestProblems($check))
-            .' '.$next['reason'].' Run '.$next['command'].'. After you edit the test yourself, run php artisan molly:lock-test '.$task->reference().' --approve again.');
+            .' '.$next['reason'].' Run '.$next['command'].'. After you edit the test yourself, run '.$task->lockTestCommand().' again.');
     }
 }

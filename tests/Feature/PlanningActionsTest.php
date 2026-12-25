@@ -10,6 +10,8 @@ use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 it('saves a resumable planning draft without invoking a model or creating executable work', function () {
     ChangeWriter::fake()->preventStrayPrompts();
 
@@ -79,6 +81,7 @@ it('requires completed planning before materializing a task', function () {
 it('copies completed planning decisions and source provenance into a pending task', function () {
     $directory = sys_get_temp_dir().'/molly-plan-'.bin2hex(random_bytes(8));
     File::ensureDirectoryExists($directory.'/app');
+    writeLaravelApplicationFiles($directory);
     try {
         $plan = app(CreatePlan::class)->handle('Add a NativePHP mobile task list.');
         $answers = ['outcome' => 'List pending tasks.', 'state' => 'Use the existing task records.', 'laravel' => 'Use Eloquent and NativePHP mobile.', 'boundaries' => 'No new interface.', 'verification' => 'Test an empty list and a pending task.'];

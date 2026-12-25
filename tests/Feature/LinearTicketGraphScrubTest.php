@@ -2,15 +2,11 @@
 
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Str;
+
+require_once __DIR__.'/../Support/TicketGraphScript.php';
 
 beforeEach(function () {
-    $this->root = sys_get_temp_dir().'/molly-ticket-graph-'.Str::uuid();
-    File::ensureDirectoryExists($this->root.'/scripts/linear');
-    File::ensureDirectoryExists($this->root.'/docs/rust');
-    File::ensureDirectoryExists($this->root.'/home');
-    File::copy(dirname(__DIR__, 2).'/scripts/linear/ticket-graph.php', $this->root.'/scripts/linear/ticket-graph.php');
+    $this->root = ticketGraphScriptRoot();
     File::put($this->root.'/scripts/linear/ticket-graph.json', json_encode([
         'about' => 'Fixture.',
         'groups' => [['title' => 'Foundation (M0)', 'tickets' => ['T-1' => ['order' => '1 · M0']]]],
@@ -34,14 +30,12 @@ afterEach(function () {
 
 function importTicketGraph(?array $map): ProcessResult
 {
-    $environment = ['HOME' => test()->root.'/home', 'MOLLY_LINEAR_SCRUB' => ''];
+    $root = test()->root;
     if ($map !== null) {
-        File::put(test()->root.'/scrub.json', json_encode($map));
-        $environment['MOLLY_LINEAR_SCRUB'] = test()->root.'/scrub.json';
+        File::put($root.'/scrub.json', json_encode($map));
     }
 
-    return Process::path(test()->root)->env($environment)
-        ->run([PHP_BINARY, 'scripts/linear/ticket-graph.php', '--import', 'issues.json', '--date', '2026-12-11']);
+    return runTicketGraphScript($root, ['--import', 'issues.json', '--date', '2026-12-11'], $map === null ? '' : $root.'/scrub.json');
 }
 
 it('refuses to import without a scrub map and writes nothing', function () {

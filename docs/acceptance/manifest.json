@@ -28,11 +28,38 @@
       "tests": [
         "tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file",
         "tests/Feature/SandboxIsolationTest.php: runs Pest inside the sandbox and still produces JUnit evidence",
-        "tests/Feature/SandboxIsolationTest.php: does not inherit removed credentials or default network access"
+        "tests/Feature/SandboxIsolationTest.php: keeps Pest away from the results of the other checks",
+        "tests/Feature/SandboxIsolationTest.php: does not inherit removed credentials or default network access",
+        "tests/Feature/SandboxIsolationTest.php: runs the command in a network namespace of its own while an interface other than loopback is up, whatever the policy says",
+        "tests/Feature/SandboxIsolationTest.php: reads the policy once, before it starts the command"
       ],
       "when": {
         "os_family": [
           "Darwin"
+        ]
+      }
+    },
+    "container-image-absent": {
+      "reason": "ContainerIsolationTest runs the writer, Pest and run-sandboxed.php in a real container of the local image that MOLLY_TEST_SANDBOX_CONTAINER names, and skips without one. On Linux the sandbox is Landlock itself and the container is the path for Macs, so a Linux run may skip these tests. A run on macOS must run them with an image: that record proves the container, and a Mac run that skips them is an undeclared skip.",
+      "applies_to": [
+        "M10.1",
+        "M10.3",
+        "M11.4"
+      ],
+      "tests": [
+        "tests/Feature/ContainerIsolationTest.php: runs a passing and a failing Pest test in the container and says so",
+        "tests/Feature/ContainerIsolationTest.php: keeps the code of the test to its own directory and off the network",
+        "tests/Feature/ContainerIsolationTest.php: lets the writer change only the allowed file",
+        "tests/Feature/ContainerIsolationTest.php: ends a container after a timeout, and leaves none behind",
+        "tests/Feature/ContainerIsolationTest.php: lets a container end itself when nobody waits for it any more",
+        "tests/Feature/ContainerIsolationTest.php: gives the check process the image, and ends its container when the run stops it",
+        "tests/Feature/ContainerIsolationTest.php: runs nothing in a container without Landlock",
+        "tests/Feature/ContainerIsolationTest.php: makes the namespaces itself in a container unless the policy says the network is cut off and it is",
+        "tests/Feature/ContainerIsolationTest.php: reads the policy once, before it starts the command"
+      ],
+      "when": {
+        "os_family": [
+          "Linux"
         ]
       }
     },
@@ -2673,6 +2700,37 @@
       "change": "laravel-ai-pre-v1-fallback and sqlite-competing-workers-php84 now apply to M10.1 and M11.4 as well as M10.3. landlock-linux-only now applies to M11.4 as well as M10.3.",
       "reason": "M10.1 counts the tests.yml lanes, which run the same package suite as M10.3. Every lane skips the two fallback tests, and the PHP 8.3 lanes skip the four two-worker tests. The lanes run on ubuntu-24.04, where the Landlock tests run, so landlock-linux-only does not apply to M10.1. The RC10 M11.4 control ran the whole suite on macOS (neg-4b), which skips the three Landlock tests and the two fallback tests. The RC10 M10.1 record noted that these keys were declared for M10.3 only.",
       "invalidates": "none; no expected result changes, and neither M10.1 nor M11.4 has a passing record (both are FAIL at RC10)"
+    },
+    {
+      "date": "2026-12-14",
+      "subcases": [
+        "M10.3",
+        "M11.4"
+      ],
+      "change": "landlock-linux-only lists a fourth SandboxIsolationTest test: keeps Pest away from the results of the other checks.",
+      "reason": "MME-7376 added the test. Like the other three it needs Landlock, so it skips on macOS and must run and pass on Linux.",
+      "invalidates": "none; no expected result changes"
+    },
+    {
+      "date": "2026-12-14",
+      "subcases": [
+        "M10.3",
+        "M11.4"
+      ],
+      "change": "landlock-linux-only lists two more SandboxIsolationTest tests: runs the command in a network namespace of its own while an interface other than loopback is up, whatever the policy says; reads the policy once, before it starts the command.",
+      "reason": "MME-7375 added them. Like the other four they need Landlock, so they skip on macOS and must run and pass on Linux.",
+      "invalidates": "none; no expected result changes"
+    },
+    {
+      "date": "2026-12-14",
+      "subcases": [
+        "M10.1",
+        "M10.3",
+        "M11.4"
+      ],
+      "change": "A new key, container-image-absent, excuses the nine ContainerIsolationTest tests on Linux runs.",
+      "reason": "MME-7375 added the tests; on Linux Landlock is the sandbox and the container is the path for Macs, so a Linux run may skip them. A run on macOS must run them with a local image, so the record of a Mac proves the container and a Mac run without the image is rejected with UNDECLARED_SKIP.",
+      "invalidates": "none for Linux runs. A macOS run in M10.1, M10.3 or M11.4 now needs Docker and a local image."
     }
   ]
 }

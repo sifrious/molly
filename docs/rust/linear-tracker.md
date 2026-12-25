@@ -19,7 +19,8 @@ molly-core run ... --tracker linear --tracker-issue MME-123
   real host is `localhost`, an address in `127.0.0.0/8`, or `::1` (IPv6 in brackets).
   A trailing-dot `localhost.`, a sibling name such as `localhost.evil.com`, and a
   percent-encoded host are not loopback.
-- Posted comment bodies are passed through the Linear scrub map
+- Posted comment bodies go through molly-redaction with the environment of the process
+  that posts, and then through the Linear scrub map
   (`MOLLY_SCRUB_MAP`, or `~/.config/molly/linear-scrub.json` if that env is unset):
   a JSON object whose keys are private names and whose values are public substitutes.
   Keys match ASCII-case-insensitively (longest key first); substitute values are used
@@ -32,7 +33,7 @@ molly-core run ... --tracker linear --tracker-issue MME-123
 
 One comment per journal subject, derived from journal entries and never from agent
 messages: the run starting; each independent verdict (outcome, diff sha256, sha256 of the
-`verdict.json` in the evidence bundle, the evidence path as `<evidence>/<run>/verify/...`,
+`verdict.json` in the evidence bundle as it is there, the evidence path as `<evidence>/<run>/verify/...`,
 protected tests confirmed); and the conclusion. Text carries no absolute paths.
 
 ## Idempotency

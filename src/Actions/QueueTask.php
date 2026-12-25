@@ -38,7 +38,7 @@ class QueueTask
      */
     public function request(string $id, bool $retry = false, ?ExecutionTargetRequest $target = null): array
     {
-        $task = $this->show->handle($id) ?? throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
+        $task = $this->show->handle($id);
         $this->assertAvailable();
         if ($target === null || $target->kind !== ExecutionTargetKind::Orb) {
             return ['task' => $task, 'queued' => $this->dispatch(new StartSavedTask($task->id, $retry))];
@@ -46,10 +46,11 @@ class QueueTask
 
         $this->bus->refuseUnclaimable($task, $retry, $task->id.':'.($retry ? 'retry' : 'start'));
         $placed = $this->orbs->placementOf($task->id) !== null;
-        $orbId = $this->targets->handle($target, $task)->targetId;
+        $snapshot = $this->targets->handle($target, $task);
+        $orbId = $snapshot->targetId;
         $queued = false;
         try {
-            $queued = $this->dispatch((new StartSavedTask($task->id, $retry, $orbId))->onQueue(Orb::queueName($orbId)));
+            $queued = $this->dispatch((new StartSavedTask($task->id, $retry, $orbId, $snapshot->selectionReason))->onQueue(Orb::queueName($orbId)));
         } finally {
             // No job will run on the Orb, so the place this call took goes back. A place the task had before stays.
             if (! $queued && ! $placed) {

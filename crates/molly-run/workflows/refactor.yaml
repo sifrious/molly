@@ -1,0 +1,25 @@
+# Change the structure of code without changing its behavior.
+# structure writes a structural acceptance check (for example, that one module no longer
+# depends on another) and confirms it fails on the base (RED). The protected behavior tests
+# must still pass in verify. A person approves the plan before implement changes code.
+version: 1
+name: refactor
+policy_version: molly-policy-v1
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: structural, max_context_tokens: 12288, require_provenance: true }
+budgets: { max_tokens: 500000, max_duration_s: 21600, max_total_attempts: 12 }
+stages:
+  - { id: inspect, uses: graph.retrieve, tools: [repo.read, repo.search, graph.query] }
+  - { id: plan, uses: agent.plan, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, graph.query], max_tokens: 60000 }
+  - { id: structure, uses: tests.materialize, tools: [tests.run] }
+  - id: implement
+    uses: agent.patch
+    model: "nemotron-3.5-super:120b-a12b-nvfp4"
+    max_attempts: 2
+    request_timeout_s: 1800
+    tools: [repo.read, repo.search, graph.query, workspace.write]
+  - { id: verify, uses: verification.independent, tools: [tests.run] }
+  - { id: repair, uses: agent.repair, when: verification.failed, retry_to: verify, max_attempts: 1, tools: [repo.read, workspace.write] }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: approval_gated, report: [blocked, budget_exhausted, completed], approval_before: [implement] }

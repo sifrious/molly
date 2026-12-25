@@ -29,7 +29,7 @@ use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 
 #[Name('molly_task')]
-#[Description('Save bounded tasks, read evidence, name tasks, record an Amp thread link, import a GitHub issue, request stop, or queue start/retry. create/from_plan/import_github require workspace and test_path; paths lists optional additional files. Task operations accept nicknames or UUIDs. Creating or linking a task does not execute code. start/retry require a background queue and worker; queued=true means requested, not running or passed. start/retry accept orb, orb_runtime, or orb_model to queue the task on a registered local Orb, which runs it in the task\'s own Git worktree with that Orb\'s model. import_github reads GitHub using the host gh login. approve, lock_test, pr_opened, merged, comment, and handoff record a human decision, so molly_task refuses them with HUMAN_APPROVAL_REQUIRED, changes nothing, and returns the php artisan command a person runs instead. pr_body prints a pull request description; it does not open or merge a pull request or create a worktree.')]
+#[Description('Save bounded tasks, read evidence, name tasks, record an Amp thread link, import a GitHub issue, request stop, or queue start/retry. create/from_plan/import_github require workspace and test_path; paths lists optional additional files. Task operations accept nicknames or UUIDs. Creating or linking a task does not execute code. start/retry require a background queue and worker; queued=true means a job was added, not that it is running or passed; queued=false means the same start or retry was already queued, so no job was added. start/retry accept orb, orb_runtime, or orb_model to queue the task on a registered local Orb, which runs it in the task\'s own Git worktree with that Orb\'s model. import_github reads GitHub using the host gh login. approve, lock_test, pr_opened, merged, comment, and handoff record a human decision, so molly_task refuses them with HUMAN_APPROVAL_REQUIRED, changes nothing, and returns the php artisan command a person runs instead. pr_body prints a pull request description; it does not open or merge a pull request or create a worktree.')]
 #[IsDestructive]
 class MollyTask extends Tool
 {
@@ -192,7 +192,8 @@ class MollyTask extends Tool
     private function dispatchQueue(array $data): array
     {
         $target = ExecutionTargetRequest::orb($data['orb'] ?? null, $data['orb_runtime'] ?? null, $data['orb_model'] ?? null);
-        $result = ['task' => app(QueueTask::class)->handle($data['id'], $data['operation'] === 'retry', $target)->toArray(), 'queued' => true];
+        ['task' => $task, 'queued' => $queued] = app(QueueTask::class)->request($data['id'], $data['operation'] === 'retry', $target);
+        $result = ['task' => $task->toArray(), 'queued' => $queued];
         $orb = $target === null ? null : app(LocalOrbProvider::class)->placementOf($result['task']['id']);
 
         return [...$result, 'orb' => $orb === null ? null : ['id' => $orb->id, 'name' => $orb->name, 'runtime' => $orb->runtime, 'model' => $orb->model, 'queue' => $orb->queue()]];
@@ -201,8 +202,7 @@ class MollyTask extends Tool
     /** @return array{task: array<string, mixed>, display_status: string, linked_pr: array{url: string, number: int|null, merge_sha: string|null}|null, issue_url: string|null} */
     private function show(string $id): array
     {
-        $task = app(ShowTask::class)->handle($id)
-            ?? throw new RuntimeException('TASK_NOT_FOUND: No task matches this ID.');
+        $task = app(ShowTask::class)->handle($id);
         $inspection = app(InspectTask::class)->handle($task);
 
         return [

@@ -21,15 +21,13 @@ class ExportTaskJournal
         private JournalRenderer $journalRenderer,
         private JournalWriter $journalWriter,
         private SecretRedactor $redactor,
+        private ReadDisplayStatus $status,
     ) {}
 
     /** @return array{path: string, task_id: string, attempt_count: int} */
     public function handle(string $reference): array
     {
         $task = $this->showTask->handle($reference);
-        if ($task === null) {
-            throw new RuntimeException('TASK_NOT_FOUND: No saved task has that name or ID.');
-        }
         if (! Str::isUuid($task->id)) {
             throw new RuntimeException('JOURNAL_PATH_INVALID: A task journal requires a valid task UUID.');
         }
@@ -213,15 +211,9 @@ class ExportTaskJournal
     /** @return list<string> */
     private function lifecycleSummary(Task $task): array
     {
-        $log = $this->lifecycleEvents->load($task->workspace);
-        $events = $log->events($task->id);
-        if ($events === []) {
-            return [];
-        }
-
         $escape = fn (mixed $value): string => $this->escapeRedacted($value, $task->workspace);
-        $lines = ['- Display status: '.$escape($log->displayStatus($task->id)->value)];
-        foreach ($events as $event) {
+        $lines = ['- Display status: '.$escape($this->status->handle($task)->value)];
+        foreach ($this->lifecycleEvents->load($task->workspace)->events($task->id) as $event) {
             $lines[] = '- Lifecycle: '.$escape($this->lifecycleLine($event));
         }
 

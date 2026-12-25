@@ -36,7 +36,7 @@ it('never presents skipped Tarpit Clever or verification evidence as passing', f
         ],
     ]);
 
-    (new RunReport)->show($run);
+    app(RunReport::class)->show($run);
 
     Prompt::assertOutputContains('Pest');
     Prompt::assertOutputContains('skipped');
@@ -69,7 +69,7 @@ it('keeps all seven Tarpit checks visible when recorded', function () {
         ],
     ]);
 
-    (new RunReport)->show($run);
+    app(RunReport::class)->show($run);
 
     foreach (range('A', 'G') as $code) {
         Prompt::assertOutputContains('Tarpit '.$code.' / skipped');
@@ -101,7 +101,7 @@ it('keeps verbose manual verification details accessible for Clever probes', fun
         ],
     ]);
 
-    (new RunReport)->show($run, verbose: true);
+    app(RunReport::class)->show($run, verbose: true);
 
     Prompt::assertOutputContains('Verify by hand: Open the hotspot file and confirm the change by hand.');
     Prompt::assertOutputContains('Authorship is not ownership.');
@@ -134,7 +134,7 @@ it('labels Clever as advisory and shows scan failures, probe errors, and warning
         ],
     ]);
 
-    (new RunReport)->show($run);
+    app(RunReport::class)->show($run);
 
     Prompt::assertOutputContains('Clever before changes (advisory)');
     Prompt::assertOutputContains('Clever after changes (advisory)');

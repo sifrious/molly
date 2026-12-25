@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What an agent tool reports for an agent that does no work",
+  "description": "The report subtracts the median agent_with_tools count from each call of the same bench_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bench_id",
+    "recorded_on",
+    "kind",
+    "model",
+    "tool_uses",
+    "total_tokens",
+    "duration_ms"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bench-baseline.v1"
+    },
+    "bench_id": {
+      "type": "string"
+    },
+    "recorded_on": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "agent_without_tools",
+        "agent_with_tools"
+      ]
+    },
+    "model": {
+      "type": "string"
+    },
+    "tool_uses": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "total_tokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

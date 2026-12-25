@@ -11,7 +11,7 @@
   ],
   "uncertainty": [
     "Evidence separation is by process and directory, not enforced by the OS.",
-    "isolation: limited (MME-7375). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop."
+    "isolation: limited (MME-9798, MME-9801). Commands run as the invoking user with no OS sandbox, a cleared environment and a killed process group; see docs/rust/verifier-isolation.md for what that does and does not stop."
   ],
   "checks": [
     {
@@ -27,9 +27,7 @@
     {
       "check": "write_scope",
       "result": "pass",
-      "detail": [
-        "src/lib.rs"
-      ]
+      "detail": null
     },
     {
       "check": "fresh_workspace",

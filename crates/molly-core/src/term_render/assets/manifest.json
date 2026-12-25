@@ -1,0 +1,9 @@
+{
+  "format": "molly-term-assets/1",
+  "assets": [
+    {"name": "glyphs.json", "kind": "glyphs", "bytes": 1406, "sha256": "3af24a6dd1109d76b3d0e973b1da264be4a12c131f4b98de06ada8c7e64e924f"},
+    {"name": "theme.json", "kind": "theme", "bytes": 536, "sha256": "3fc129742f1316b54bab746c7628aec7bdd23bd37efb489415992cdba04d4bee"},
+    {"name": "scenes.json", "kind": "scene-templates", "bytes": 717, "sha256": "a7000a93a744b5b732eec1052ef7b43e3234114074061f970b84a74a67d4b6a1"},
+    {"name": "code-trace.json", "kind": "code-trace", "bytes": 703, "sha256": "1acae52de6c0fa2af92e9823eb3a340fd8ac3cebe4077eeb1e68b18c38b68133"}
+  ]
+}

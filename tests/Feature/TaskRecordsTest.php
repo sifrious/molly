@@ -20,8 +20,11 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-records-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -88,6 +91,19 @@ it('rejects source metadata that cannot be stored as JSON', function () {
     expect(Task::count())->toBe(0);
 });
 
+it('takes a source that says the issue has no pull request, and refuses one that names a pull request', function (mixed $linked): void {
+    $create = fn (mixed $linked): Task => app(CreateTask::class)->handle('Hello', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php', ['number' => 42, 'linked_pr' => $linked]);
+
+    expect(fn () => $create($linked))->toThrow(RuntimeException::class, 'SOURCE_INVALID: A new task has no pull request.')
+        ->and(Task::count())->toBe(0)
+        ->and($create(null)->source)->toBe(['number' => 42, 'linked_pr' => null]);
+})->with([
+    'a pull request' => [['url' => 'https://github.com/sifrious/molly/pull/12', 'number' => 12]],
+    'a merge' => [['url' => 'https://github.com/sifrious/molly/pull/12', 'merge_sha' => str_repeat('a', 40)]],
+    'a URL' => 'https://github.com/sifrious/molly/pull/12',
+    'nothing in it' => [[]],
+]);
+
 it('loads attempts oldest first and preserves standalone runs', function () {
     $task = createMollyRecord();
     $later = $task->runs()->create(['prompt' => 'Hello', 'workspace' => $this->workspace, 'status' => 'failed', 'report' => []]);
@@ -101,7 +117,7 @@ it('loads attempts oldest first and preserves standalone runs', function () {
         ->and($found->runs->modelKeys())->toBe([$earlier->id, $later->id])
         ->and($earlier->task->id)->toBe($task->id)
         ->and($standalone->fresh()->task)->toBeNull()
-        ->and(app(ShowTask::class)->handle((string) Str::uuid()))->toBeNull();
+        ->and(fn () => app(ShowTask::class)->handle((string) Str::uuid()))->toThrow(RuntimeException::class, 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.');
 });
 
 it('lists recent tasks within the requested limit', function () {

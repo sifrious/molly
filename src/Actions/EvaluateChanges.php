@@ -6,12 +6,13 @@ use Closure;
 use Illuminate\Contracts\Process\InvokedProcess;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
+use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
 class EvaluateChanges
 {
-    public function __construct(private ReviewChanges $review) {}
+    public function __construct(private ReviewChanges $review, private Sandbox $sandbox) {}
 
     /**
      * @param  array<string, string|null>  $before
@@ -47,6 +48,8 @@ class EvaluateChanges
             foreach ($inputs as $input) {
                 @unlink($input);
             }
+            $this->sandbox->endContainersIn($evidenceDirectory);
+            VerifyChanges::discardLaravelFolders($evidenceDirectory);
         }
 
         return ['verification' => $results['verification'], 'review' => $results['review'], 'branches' => $this->metadata($branches), 'mode' => 'parallel'];
@@ -65,7 +68,7 @@ class EvaluateChanges
     }
 
     /**
-     * What the child process must be told besides the settings of the run: the sandbox flag and
+     * What the child process must be told besides the settings of the run: the sandbox settings and
      * the address of the provider.
      *
      * @return array<string, mixed>
@@ -74,6 +77,7 @@ class EvaluateChanges
     {
         return [
             'molly.sandbox.allow_unsafe' => config('molly.sandbox.allow_unsafe'),
+            'molly.sandbox.container' => config('molly.sandbox.container'),
             'ai.providers.ollama' => config('ai.providers.ollama'),
         ];
     }

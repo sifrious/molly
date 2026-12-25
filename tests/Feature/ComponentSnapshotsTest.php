@@ -14,8 +14,11 @@ use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-snapshots-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/resources/views/components');
     File::put($this->workspace.'/resources/views/components/status.blade.php', '<p>Waiting</p>');
     writeProtectedTest($this->workspace, 'tests/StatusTest.php');

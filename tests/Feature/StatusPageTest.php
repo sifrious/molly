@@ -29,6 +29,7 @@ function writeLoopRun(string $state, string $id, array $entries, array $lease = 
     File::ensureDirectoryExists($directory);
     $now = (int) (microtime(true) * 1000);
     File::put($directory.'/task.json', json_encode($task + ['id' => $id, 'title' => 'Title of '.$id]));
+    File::put($directory.'/workflow.yaml', "stages:\n  - { id: implement, uses: agent.patch, model: \"qwen3-coder:30b-a3b-q8\", max_attempts: 2 }\n");
     File::put($directory.'/journal.jsonl', implode('', array_map(fn (array $entry): string => json_encode($entry + ['at_ms' => $now])."\n", $entries)));
     File::put($directory.'/lease.json', json_encode($lease + [
         'token' => 'lease-token-must-stay-private', 'holder' => ['pid' => getmypid(), 'node' => 'local'],
@@ -46,11 +47,27 @@ it('shows the run in progress at the top of every page', function (string $path)
 
     $this->get($path)->assertOk()
         ->assertSee('class="molly-now" data-state="running"', false)
-        ->assertSee('The model is writing the change')
+        ->assertSee('Writing the change with qwen3-coder:30b')
         ->assertSee('Title of t-13-first')
         ->assertSee('href="'.route('molly.status').'"', false)
         ->assertDontSee('lease-token-must-stay-private');
 })->with(['/molly', '/molly/readiness', '/molly/plans', '/molly/tickets', '/molly/status', '/molly/status/bar']);
+
+it('shows every job in the bar when several run, each with its step and its model', function () {
+    writeLoopRun($this->state, 'aa-13-first', [LOOP_WRITING]);
+    writeLoopRun($this->state, 'aa-14-second', [LOOP_WRITING, ['phase' => 'intent', 'command' => 'verify', 'inputs' => ['attempt' => 1]]]);
+    $task = Task::query()->create(['nickname' => 'hello-endpoint', 'prompt' => 'Add it', 'workspace' => '/nowhere/gone', 'paths' => [], 'test_path' => 'tests/HelloTest.php', 'status' => 'running', 'lease_expires_at' => now()->addMinute()]);
+    $task->runs()->create(['prompt' => 'Add it', 'workspace' => '/nowhere/gone', 'status' => 'running', 'effective_config' => ['config' => ['runtime' => ['agent' => 'amp', 'model' => null]]], 'report' => [
+        'phase' => 'Reviewing complexity.', 'execution_target' => ['kind' => 'orb', 'orb' => ['name' => 'blue-orb']],
+    ]]);
+
+    $this->get('/molly/status/bar')->assertOk()
+        ->assertSee('Working on 3')
+        ->assertSeeInOrder(['<b>AA-13</b>', 'Write', 'qwen3-coder:30b'], false)
+        ->assertSeeInOrder(['<b>AA-14</b>', 'Check', 'qwen3-coder:30b'], false)
+        ->assertSeeInOrder(['<b>hello-endpoint</b>', 'Reviewing complexity', 'Amp on blue-orb'], false)
+        ->assertSee('Cloud model');
+});
 
 it('says nothing is running and what finished last', function () {
     writeLoopRun($this->state, 'aa-1-done', [LOOP_WRITING, LOOP_PASSED], ['released' => true]);
@@ -101,6 +118,8 @@ it('lists runs, saved tasks and their events on the status page', function () {
         ->where('work.running.0.title', 'hello-endpoint')
         ->where('work.running.0.url', route('molly.tasks.show', $task->id))
         ->where('work.waiting', 1)
+        ->where('work.ended.0.writer.name', 'qwen3-coder:30b')
+        ->where('writers', fn ($writers) => collect($writers)->pluck('use', 'name')->get('qwen3-coder:30b') === 'Loop runs')
         ->where('work.ended.0.label', 'Passed')
         ->has('work.ended.0.events', 2)
         ->missing('health')

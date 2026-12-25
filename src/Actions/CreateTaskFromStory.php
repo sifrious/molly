@@ -7,8 +7,10 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AcceptanceWriter;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Redaction\ModelInput;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
@@ -25,15 +27,17 @@ class CreateTaskFromStory
         private AmpResponse $amp,
         private LocalOllama $ollama,
         private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+        private ModelInput $modelInput,
     ) {}
 
     /** @param  list<string>  $paths */
     public function handle(string $story, string $workspace, array $paths, string $testPath, ?string $nickname = null): Task
     {
+        $files = new Workspace($workspace);
+        $files->assertLaravelApplication();
         if (trim($story) === '' || strlen($story) > 4000 || ! mb_check_encoding($story, 'UTF-8')) {
             throw new RuntimeException('STORY_INVALID: Describe the story in 1 to 4000 UTF-8 bytes.');
         }
-        $files = new Workspace($workspace);
         $files->taskPaths($paths, $testPath, true);
         if ($nickname !== null && trim($nickname) !== '') {
             Task::validateNickname($nickname);
@@ -42,15 +46,17 @@ class CreateTaskFromStory
         $settings = $this->resolveEffectiveRunConfig->handle();
         $agent = AcceptanceWriter::make();
         $livewire = LivewireLayout::forWorkspace($files->path);
-        $input = json_encode([
+        $input = json_encode($this->modelInput->mask([
             'story' => $story,
             'test_path' => $testPath,
             'existing_files' => $files->sourceFiles(),
             'livewire' => $livewire->toArray(),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $result = $this->acquire($agent, $input, $settings);
-        $criteria = $this->criteria($result);
-        $scope = $this->scope($result, $files, $paths, $testPath, $livewire);
+        ], $files->path), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        [$result, $criteria, $scope] = InferenceTrace::within(storage_path('molly/inference'), 'story', function () use ($agent, $input, $files, $paths, $testPath, $livewire, $settings): array {
+            $result = $this->acquire($agent, $input, $settings);
+
+            return [$result, $this->criteria($result), $this->scope($result, $files, $paths, $testPath, $livewire)];
+        }, $inference);
         $numbered = implode("\n", array_map(fn (string $criterion, int $index): string => ($index + 1).'. '.$criterion, $criteria, array_keys($criteria)));
 
         $prompt = 'Write the Pest acceptance test at '.$testPath." for the story below. Cover every numbered acceptance criterion with at least one Pest test that names its number. Assert against the application's routes, pages, and components that the implementation will add, so the test fails until the behavior exists.\n\n"
@@ -62,6 +68,7 @@ class CreateTaskFromStory
             'prompt_digest' => hash('sha256', json_encode(['instructions' => $agent->instructions(), 'input' => $input], JSON_THROW_ON_ERROR)),
             'story_digest' => hash('sha256', $story),
             'derived_at' => now()->toIso8601String(),
+            'inference' => $inference,
         ];
 
         // The derived files stay out of the authoring task's paths: authoring writes only the test.

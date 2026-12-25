@@ -65,7 +65,18 @@ class RestoreTaskBaseline
             if (! is_string($relative) || (! is_string($contents) && $contents !== null)) {
                 throw new RuntimeException('BASELINE_INVALID: The recorded workspace baseline cannot be used.');
             }
-            $absolute = $workspace->path.'/'.$relative;
+            try {
+                $workspace->resolve($relative);
+            } catch (RuntimeException $exception) {
+                throw new RuntimeException('BASELINE_INVALID: Molly cannot restore '.$relative.' ('.$exception->getMessage().') No files were changed.', 0, $exception);
+            }
+        }
+
+        foreach ($payload['files'] as $relative => $contents) {
+            // This check is not atomic with the write below. A directory can still become a link
+            // between this check and File::replace. Closing that gap needs an open-by-descriptor
+            // write, which PHP does not offer, so this check narrows it only.
+            $absolute = $workspace->resolve($relative);
             if ($contents === null) {
                 if (is_file($absolute) && ! File::delete($absolute)) {
                     throw new RuntimeException('BASELINE_RESTORE_FAILED: Molly could not restore '.$relative.'.');

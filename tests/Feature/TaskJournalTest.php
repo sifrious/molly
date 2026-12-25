@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Contracts\LifecycleEvent;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Journal\JournalWriter;
 use Sifrious\Molly\Models\Task;
@@ -140,6 +141,16 @@ it('exports recorded pull request, merge SHA, and lifecycle events without copyi
         ->not->toContain($this->journalWorkspace);
 });
 
+it('shows the display status of a task without saved events, and the lines of the file without believing them', function (): void {
+    $task = journalTask(['status' => 'completed']);
+    $exporter = app(ExportTaskJournal::class);
+    expect(strip_tags(Str::markdown(File::get($exporter->handle($task->id)['path']))))->toContain('Display status: awaiting_approval')->not->toContain('Lifecycle:');
+
+    $line = LifecycleEvent::make(LifecycleEventType::ApprovalResolved, (string) Str::uuid(), new DateTimeImmutable, $task->id);
+    File::put($this->journalWorkspace.'/.molly/lifecycle.jsonl', $line->toJson()."\n");
+    expect(strip_tags(Str::markdown(File::get($exporter->handle($task->id)['path']))))->toContain('Display status: awaiting_approval', 'Lifecycle: approval_resolved');
+});
+
 it('exports a pending task through JSON without creating an attempt', function (): void {
     $task = journalTask();
 
@@ -196,7 +207,7 @@ it('reports an unknown task without creating a journal directory', function (): 
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($exit)->toBe(1)
-        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID.'])
+        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'])
         ->and(is_dir($this->journalWorkspace.'/.molly'))->toBeFalse();
 });
 

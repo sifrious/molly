@@ -43,7 +43,7 @@ When the agent is Ollama, Molly asks the configured loopback server which model 
 
 ## Environment of the test process
 
-Molly runs Pest with a short list of inherited environment variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TERM`, `PWD`, `TMPDIR`, `PHPRC`, and `PHP_INI_SCAN_DIR`. Every other variable in Molly's own process is removed, whether or not the sandbox is on. A test that reads a variable from your shell fails under Molly even when it passes under `vendor/bin/pest`. Set the value in `phpunit.xml` instead.
+Molly runs Pest with a short list of inherited environment variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TERM`, `PWD`, `TMPDIR`, `PHPRC`, and `PHP_INI_SCAN_DIR`. Every other variable in Molly's own process is removed, whether or not the sandbox is on. A test that reads a variable from your shell fails under Molly even when it passes under `vendor/bin/pest`. Set the value in `phpunit.xml` instead. Molly adds six variables of its own that point Laravel's storage and caches into the Pest directory; [Laravel's folders](#laravels-folders) lists them.
 
 ## Secret redaction
 
@@ -54,6 +54,13 @@ Molly replaces secrets with `[redacted:NAME]` before it saves or prints run evid
 - In `effective_config` and the task settings snapshot, the whole value under a secret-named key, such as `api_key` or `webhook_secret`.
 
 The pass runs on the run report and `effective_config` when they are saved and again when they are read, so reports saved by an older Molly are also redacted in `molly:show`, `molly:task`, the web pages, MCP, journals, and handoffs. It also runs on receipts before the evidence digest is computed, on lifecycle event payloads, on exported journals, on the Bloom contract request, on saved conversations, and on command error messages. Files in `storage/molly/RUN_ID`, such as the raw JUnit report, are kept as the tools wrote them. Task and run prompts are stored as typed, because the model needs them. Everywhere Molly shows a prompt, it is redacted: the output of `molly:create`, `molly:task`, `molly:tasks`, and `molly:inspect`, MCP results, the web pages, journals, and the Bloom contract. Journals are redacted before Markdown escaping, because an escaped secret such as `sk\-...` no longer matches. The context of a handoff is redacted before the envelope is printed or saved.
+
+Molly also masks a prompt before it sends it to a model, whether Ollama, Amp, Jev or the model that you ask about a run. A model that returns whole files could write a mask over the real value, so Molly stops instead:
+
+- `SECRET_MASKED`: a returned file holds a mask that the file did not have before. Nothing is written. Move the value to `.env`, or change that file by hand.
+- `SECRETS_UNREADABLE`: Molly cannot tell which values in the workspace `.env` are secret. Nothing is sent.
+
+`molly-core run` replaces the same variables and token shapes in its evidence and prompts. It reads the `.env` of the repository only to know what to hide from the model, and it leaves that file out of the run. [Secrets in a run](operating/molly-first.md#secrets-in-a-run) says which texts it keeps as they were.
 
 ## The Pest check
 
@@ -70,6 +77,7 @@ Any of these keeps the run from completing:
 | `test_timeout` | Pest ran longer than `molly.test_timeout` (120 seconds by default). |
 | `junit_missing` or `junit_invalid` | Molly cannot trust the report Pest produced. |
 | `false_green` | The report passed but did not name the required file. |
+| `evidence_mismatch` | The report passed, but Pest printed a failed test. |
 
 Run the whole suite yourself before committing:
 
@@ -166,7 +174,30 @@ Parallel checks need `posix_setsid` and `posix_kill`. If doctor reports `paralle
 
 ## The sandbox
 
-On Linux, the writer and the Pest process run inside a Landlock sandbox with private user and network namespaces. The sandbox can read the workspace, its `vendor` directory, and the project that owns that directory, and it can write only the selected files, the run's evidence directory, and a private temp directory. Doctor reports the sandbox as one check. macOS cannot provide it; [Getting started](getting-started.md#macos-and-the-sandbox) explains the override.
+On Linux, the writer and the Pest process run inside a Landlock sandbox with private user and network namespaces. Both can read the workspace, its `vendor` directory, and the project that owns that directory. The writer can change only the selected files and the run's evidence directory. Pest can write only to a new directory of its own in there, `pest-<random>`, which holds its JUnit report, its temporary files and [Laravel's folders](#laravels-folders). The code under test can't change what the other checks of the run recorded. Doctor reports the sandbox as one check. macOS cannot provide it; [Getting started](getting-started.md#macos-and-the-sandbox) explains the Linux container and the override.
+
+With `MOLLY_SANDBOX_CONTAINER` set, both run in a Linux container of that image instead, with Landlock inside and the same rules. The container has no network and a read-only file system. Docker allows it 128 processes and 768 MiB of memory. Its swap limit is the same 768 MiB, so code cannot move past the memory limit by using swap. A process or allocation loop fails at those limits instead of consuming Docker's virtual machine until the run timeout.
+
+The container mounts only the workspace, the project that holds `vendor/`, Molly's own files, and the Pest directory or the writer's files, at the same paths as on the host, so the paths in the JUnit report stay right. No variable of the host reaches it but `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ` and `TERM`. The six variables of [Laravel's folders](#laravels-folders) reach it too, because Molly sets them for Pest; they cannot replace the proxy variables, `HOME`, `TMPDIR` or `PWD`. `HOME` and `TMPDIR` point into the Pest directory, and `PATH`, `PHPRC` and `PHP_INI_SCAN_DIR` are the image's. Only `molly.sandbox.container` of the application names the image; a file in the workspace cannot.
+
+The run report records which isolation Pest ran in, as `verification.isolation`: `landlock`, `container`, or `none`. The receipt `pest` keeps it in its context. Every place that shows a Pest result says it in one sentence, for example "Pest passed in a Linux container, with Landlock inside." or "Pest passed without isolation: the code ran with your user's permissions." A run recorded before Molly kept this field says "Whether it was isolated is not recorded."
+
+### Laravel's folders
+
+A Laravel test writes while it runs: its log to `storage/logs`, compiled Blade views to `storage/framework/views`, and the caches to `bootstrap/cache`. The sandbox keeps the workspace read-only, so Molly gives Laravel empty folders of its own in the Pest directory, under `pest-<random>/laravel`, and points Laravel at them:
+
+| Variable | Value |
+| --- | --- |
+| `LARAVEL_STORAGE_PATH` | `pest-<random>/laravel/storage`, with `app/private`, `app/public`, `framework/cache/data`, `framework/sessions`, `framework/testing`, `framework/views` and `logs` |
+| `APP_SERVICES_CACHE`, `APP_PACKAGES_CACHE`, `APP_CONFIG_CACHE`, `APP_ROUTES_CACHE`, `APP_EVENTS_CACHE` | `services.php`, `packages.php`, `config.php`, `routes-v7.php` and `events.php` in `pest-<random>/laravel/bootstrap/cache` |
+
+Pest gets `--cache-directory pest-<random>`, so it keeps its result cache there instead of in `vendor/pestphp/pest/.temp`. Molly deletes `pest-<random>/laravel` when Pest ends, when it runs out of time, and when the run is stopped. A link there is removed without following it. A folder that Molly cannot delete, such as one the test made unreadable, stays in place, and the result is still the result of Pest. Molly does the same without isolation, so a test sees the same folders on every computer.
+
+Three things follow for your tests:
+
+- The folders start empty. A test that reads a file it expects in `storage/app`, such as a file committed to the repository, does not find it under Molly. Keep such files under `tests/`, or create them in the test, for example after `Storage::fake()`.
+- An application that calls `$app->useStoragePath()`, for example in `bootstrap/app.php`, overrides `LARAVEL_STORAGE_PATH`. Its storage stays in the workspace, which is read-only under the sandbox, so a test that logs or renders a view fails with `Read-only file system` or `Permission denied`. Call `useStoragePath()` only when `LARAVEL_STORAGE_PATH` is not set.
+- Under Landlock, a process that a test starts and leaves running, for example with `setsid` and `&`, can outlive Pest and the run, and keep writing into `pest-<random>` after Molly has deleted `laravel` there. In a container it ends with the container. Stop such a process before the test ends.
 
 ## Next
 

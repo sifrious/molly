@@ -5,6 +5,7 @@
     $checks = $report['review']['checks'] ?? [];
     $findings = $report['review']['findings'] ?? [];
     $blocking = count(array_filter($findings, fn ($finding) => ($finding['severity'] ?? null) === 'blocking'));
+    $pestSentence = \Sifrious\Molly\Execution\Isolation::pest($report['verification'] ?? []);
 @endphp
 <h1>Run evidence</h1>
 <livewire:molly-run-status :run-id="$run->id" />
@@ -17,16 +18,135 @@
 <div class="evidence-summary">
     <p>Tarpit: {{ count($checks) }} of 7 checks recorded. {{ count($findings) }} {{ count($findings) === 1 ? 'finding' : 'findings' }} recorded, {{ $blocking }} blocking.</p>
     <p>Clever: before {{ $report['complexity_before']['status'] ?? 'not run' }}; after {{ $report['complexity_after']['status'] ?? 'not run' }}.</p>
-    <p>Pest: {{ $report['verification']['status'] ?? 'Not run' }}. Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
+    <p>{{ $pestSentence }} Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
 </div>
 <nav class="report-nav" aria-label="Run evidence sections">
     <a href="#tarpit">Tarpit findings</a>
     <a href="#clever">Clever measurements</a>
     <a href="#pest">Pest verification</a>
+    <a href="#pipeline">Process pipeline</a>
+    <a href="#conversation">Step I/O</a>
+    <a href="#ask-model-panel">Ask model</a>
     <a href="#changes">What changed</a>
 </nav>
+
+@if(!empty($pipeline ?? []))
+<section id="pipeline" class="plate" aria-label="Process visualization">
+    <div class="plate-head rainbow"><h2 class="label">Process pipeline</h2></div>
+    <div class="plate-body">
+        <div class="row" style="gap:10px;flex-wrap:wrap;align-items:stretch">
+            @foreach($pipeline as $idx => $stage)
+                <div style="flex:1;min-width:150px;border:1px solid #d0d7de;border-radius:8px;padding:10px">
+                    <div style="font-weight:600">{{ $stage['label'] }}</div>
+                    <div class="muted" style="font-size:12px;margin-top:4px">{{ $stage['detail'] }}</div>
+                    <span class="chip" style="margin-top:6px;display:inline-block">{{ strtoupper($stage['status']) }}</span>
+                </div>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+<section id="conversation" class="plate" aria-label="Conversation step input and output">
+    <div class="plate-head"><h2 class="label">Step input &amp; output conversation</h2></div>
+    <div class="plate-body stack">
+        @forelse($conversation ?? [] as $turn)
+            @php $isLongTurn = strlen((string) ($turn['content'] ?? '')) > 500; @endphp
+            <div style="border-left:4px solid {{ $turn['role'] === 'input' ? '#0969da' : ($turn['role'] === 'error' ? '#cf222e' : '#1a7f37') }};padding:10px 14px;background:#f6f8fa;border-radius:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                    <span style="font-weight:600;font-size:12px;text-transform:uppercase">{{ $turn['label'] }}</span>
+                    <span class="chip">{{ strtoupper((string) ($turn['role'] ?? 'output')) }}</span>
+                </div>
+                @if($isLongTurn)
+                    <details open style="margin-top:6px">
+                        <summary style="cursor:pointer;font-size:12px">Toggle full {{ $turn['role'] === 'input' ? 'prompt' : 'output' }} ({{ strlen((string) $turn['content']) }} chars)</summary>
+                        <pre style="white-space:pre-wrap;margin:6px 0 0;max-height:360px;overflow:auto">{{ $turn['content'] }}</pre>
+                    </details>
+                @else
+                    <pre style="white-space:pre-wrap;margin:6px 0 0">{{ $turn['content'] }}</pre>
+                @endif
+            </div>
+        @empty
+            <p class="muted">No step prompt/response transcript recorded for this run yet.</p>
+        @endforelse
+    </div>
+</section>
+
+<section id="ask-model-panel" class="plate" aria-label="Ask a model about this run or step">
+    <div class="plate-head"><h2 class="label">Ask a model about this run or step</h2></div>
+    <div class="plate-body stack">
+        @if(session('ask_result'))
+            @php $ask = session('ask_result'); @endphp
+            <div class="notice" role="status">
+                <strong>{{ $ask['provider'] }} · {{ $ask['model'] }} (step: {{ $ask['step'] }})</strong>
+                <div class="muted">Q: {{ $ask['question'] }}</div>
+                @if(in_array($ask['status'] ?? 'ok', ['unconfigured', 'error'], true))
+                    <div class="ask-status-{{ $ask['status'] }}" style="margin-top:6px;font-weight:700">{{ $ask['status'] === 'unconfigured' ? 'Not sent: the model was not called' : 'Model request failed' }}</div>
+                @else
+                    <div class="muted" style="margin-top:6px">Model answer</div>
+                @endif
+                <pre style="white-space:pre-wrap;margin-top:6px">{{ $ask['answer'] }}</pre>
+            </div>
+        @endif
+        <form class="stack" method="post" action="{{ route('molly.runs.ask', $run->id) }}">
+            @csrf
+            <div class="field-row">
+                <div>
+                    <label for="ask-step">Target step</label>
+                    <select class="field" id="ask-step" name="step">
+                        <option value="whole-run">Whole run</option>
+                        <option value="task">1. Task &amp; Scope</option>
+                        <option value="context">2. Graph &amp; Context</option>
+                        <option value="model">3. Agentic Loop</option>
+                        <option value="verify">4. Verification &amp; Review</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="ask-provider">Model provider</label>
+                    <select class="field" id="ask-provider" name="provider">
+                        <option value="ollama">Local Ollama</option>
+                        <option value="openai_compatible">Other (OpenAI-compatible endpoint)</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="ask-model">Model</label>
+                    <input class="field" id="ask-model" name="model" list="molly-local-models" value="{{ ($localModels ?? [])[0] ?? 'qwen3-vl:2b-instruct' }}" placeholder="Model name">
+                    <datalist id="molly-local-models">
+                        @foreach($localModels ?? [] as $m)<option value="{{ $m }}">@endforeach
+                    </datalist>
+                </div>
+            </div>
+            <div class="field-row" id="ask-external-fields" style="display:none">
+                <div>
+                    <label for="ask-endpoint">External endpoint (OpenAI-compatible)</label>
+                    <input class="field" id="ask-endpoint" name="endpoint" placeholder="http://127.0.0.1:11434/v1/chat/completions">
+                </div>
+                <div>
+                    <label for="ask-key-env">API key env var (optional)</label>
+                    <input class="field" id="ask-key-env" name="api_key_env" placeholder="OPENAI_API_KEY">
+                </div>
+            </div>
+            <div>
+                <label for="ask-question">Question about this run or step</label>
+                <textarea class="field" id="ask-question" name="question" rows="2" required placeholder="e.g. Why did verification fail, or what changed in the patch?"></textarea>
+            </div>
+            <div><button class="button" type="submit">Ask model</button></div>
+        </form>
+    </div>
+</section>
+<script>
+(function() {
+  var p = document.getElementById('ask-provider');
+  var ext = document.getElementById('ask-external-fields');
+  if (!p || !ext) return;
+  function sync() { ext.style.display = p.value === 'openai_compatible' ? '' : 'none'; }
+  p.addEventListener('change', sync);
+  sync();
+})();
+<\/script>
+
 <h2 id="tarpit">Tarpit review</h2>
-<p>The model reviews supplied files. A clean review does not prove whole-repository safety.</p>
+<p>{{ $writer['kind'] === 'unknown' ? 'The run does not say which model reviewed the supplied files.' : $writer['name'].' reviewed the supplied files.' }} A clean review does not prove whole-repository safety.</p>
 <table><caption>All seven complexity checks</caption><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead><tbody>
 @foreach(['A' => 'Derived state', 'B' => 'I/O and domain decisions', 'C' => 'Transport policy', 'D' => 'Hidden ordering', 'E' => 'Unused abstractions', 'F' => 'Size, nesting, duplication', 'G' => 'Caches and dependencies'] as $code => $label)
 <tr><th scope="row">{{ $code }}. {{ $label }}</th><td>{{ $report['review']['checks'][$code]['status'] ?? 'Not run' }}</td><td>{{ $report['review']['checks'][$code]['evidence'] ?? 'No evidence recorded.' }}</td></tr>
@@ -52,7 +172,7 @@
     @include('molly::probe', ['before' => $beforeProbes->get($key, []), 'after' => $afterProbes->get($key, []), 'probeKey' => $key])
 @endforeach
 <h2 id="pest">Pest verification</h2>
-<p>Status: {{ $report['verification']['status'] ?? 'Not run' }}. Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
+<p>{{ $pestSentence }} Tests: {{ $report['verification']['tests'] ?? 'Not recorded' }}. Assertions: {{ $report['verification']['assertions'] ?? 'Not recorded' }}.</p>
 <p>Pest runs only the selected test file. Review the assertions because Molly may edit that file.</p>
 @if(isset($report['verification']['output']))<details><summary>Test output</summary><pre>{{ $report['verification']['output'] }}</pre></details>@endif
 <h2 id="changes">Changed files</h2>
@@ -119,4 +239,5 @@
 </tbody></table></div></details>
 @endif
 <details><summary>Full saved report as JSON</summary><pre>{{ json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) }}</pre></details>
+
 @endsection

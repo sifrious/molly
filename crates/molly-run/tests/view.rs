@@ -1,70 +1,11 @@
-//! A run's status, result and receipts are read from its journal entries alone. The
-//! entries below are literal, so each test shows exactly what a conclusion rests on.
+//! A run's status, result and receipts are read from its journal entries alone.
 
+mod entries;
+
+use entries::*;
 use molly_run::command::Command;
 use molly_run::view;
 use serde_json::{Value, json};
-
-const PROMPT: &str = "aaaa";
-const DIFF: &str = "bbbb";
-
-fn implement() -> Command {
-    Command::ModelRequest {
-        attempt: 1,
-        stage: "implement".to_owned(),
-        prompt_sha256: PROMPT.to_owned(),
-    }
-}
-
-/// Number the entries and give each a time, as the journal does.
-fn journal(bodies: &[Value]) -> Vec<Value> {
-    bodies
-        .iter()
-        .enumerate()
-        .map(|(seq, body)| {
-            let mut entry = body.clone();
-            entry["seq"] = json!(seq);
-            entry["at_ms"] = json!(1000 + 10 * seq);
-            entry
-        })
-        .collect()
-}
-
-fn acquired() -> Value {
-    json!({"phase": "lease_acquired", "holder": {"pid": 7, "node": "local"}, "ttl_ms": 30000, "epoch": 1})
-}
-
-fn started() -> Value {
-    json!({"phase": "started", "task_sha256": "tttt", "workflow_sha256": "wwww", "epoch": 1})
-}
-
-fn frozen(base: &str, epoch: u64) -> Value {
-    json!({"phase": "base_frozen", "base": base, "epoch": epoch})
-}
-
-fn recovered() -> Value {
-    json!({"phase": "lease_recovered", "holder": {"pid": 8, "node": "local"}, "ttl_ms": 30000, "previous_holder": {"pid": 7, "node": "local"}, "expired_at_ms": 900, "epoch": 2})
-}
-
-fn asked(epoch: u64) -> Value {
-    json!({"phase": "intent", "command": "model_request", "inputs": {"attempt": 1, "stage": "implement", "prompt_sha256": PROMPT}, "epoch": epoch})
-}
-
-fn lost() -> Value {
-    json!({"phase": "interrupted", "command": "model_request", "inputs": {"attempt": 1, "stage": "implement", "prompt_sha256": PROMPT}, "lost_epoch": 1, "epoch": 2})
-}
-
-fn replied(epoch: u64, response: &str) -> Value {
-    json!({"phase": "result", "command": "model_request", "inputs": {"attempt": 1, "stage": "implement", "prompt_sha256": PROMPT}, "result": {"response": response, "prompt_tokens": 100, "request_ms": 5}, "result_sha256": "x", "epoch": epoch})
-}
-
-fn judged(outcome: &str) -> Value {
-    json!({"phase": "result", "command": "verify", "inputs": {"attempt": 1, "diff_sha256": DIFF}, "result": {"diff": "+ a", "verdict": {"outcome": outcome}}, "result_sha256": "x", "epoch": 1})
-}
-
-fn concluded(verdict: &str) -> Value {
-    json!({"phase": "result", "command": "conclude", "inputs": {}, "result": {"verdict": verdict, "attempts": 1, "wall_ms": 12}, "result_sha256": "x", "epoch": 2})
-}
 
 #[test]
 fn the_status_of_a_concluded_run_follows_its_verdict() {
@@ -146,6 +87,12 @@ fn the_base_names_the_trusted_copy_of_the_epoch_that_froze_it() {
 }
 
 #[test]
+fn every_verification_of_every_epoch_has_a_directory_of_its_own() {
+    assert_eq!(view::verify_dir("verify-001", 1), "work/verify-001-e1");
+    assert_eq!(view::verify_dir("verify-012", 3), "work/verify-012-e3");
+}
+
+#[test]
 fn a_receipt_is_the_inputs_the_epoch_and_the_result() {
     let entries = journal(&[asked(2), replied(2, "code")]);
     assert_eq!(
@@ -163,6 +110,7 @@ fn a_receipt_belongs_to_one_exact_command() {
         attempt: 1,
         stage: "implement".to_owned(),
         prompt_sha256: "another prompt".to_owned(),
+        tier: None,
     };
     assert_eq!(view::receipt(&entries, &other), None);
     assert_eq!(view::receipt(&journal(&[asked(1)]), &implement()), None);
@@ -200,41 +148,6 @@ fn receipts_are_listed_by_name() {
 }
 
 #[test]
-fn a_request_without_a_reply_is_lost_with_the_epoch_that_sent_it() {
-    let sent = journal(&[acquired(), asked(1), recovered()]);
-    assert_eq!(view::lost_epochs(&sent, &implement(), 2), [1]);
-    assert!(
-        view::lost_epochs(&sent, &implement(), 1).is_empty(),
-        "this epoch's own request is still open"
-    );
-    let settled = journal(&[acquired(), asked(1), recovered(), lost(), asked(2)]);
-    assert!(view::lost_epochs(&settled, &implement(), 2).is_empty());
-    assert_eq!(
-        view::lost_epochs(&settled, &implement(), 3),
-        [2],
-        "the second request was lost too, and the first is already settled"
-    );
-    let answered = journal(&[asked(1), asked(2), replied(2, "code")]);
-    assert!(view::lost_epochs(&answered, &implement(), 3).is_empty());
-}
-
-#[test]
-fn a_lost_request_was_still_sent_and_counts_as_not_run() {
-    assert_eq!(
-        view::lost_request(&lost()),
-        json!({
-            "attempt": 1,
-            "stage": "implement",
-            "prompt_sha256": PROMPT,
-            "outcome": "interrupted",
-            "verdict": "NOT_RUN",
-            "epoch": 1,
-            "note": "Sent before the holder was killed; the reply was lost, so the request is sent again.",
-        })
-    );
-}
-
-#[test]
 fn the_verification_of_an_attempt_is_its_last_one() {
     let entries = journal(&[asked(1), replied(1, "code"), judged("FAIL")]);
     assert_eq!(
@@ -249,12 +162,6 @@ fn the_verification_of_an_attempt_is_its_last_one() {
         view::verified(&twice, 1).expect("verified")["verdict"]["outcome"],
         "PASS"
     );
-}
-
-/// The same attempt with another prompt: a process with another plan asked it.
-fn reworded(mut entry: Value) -> Value {
-    entry["inputs"]["prompt_sha256"] = json!("another prompt");
-    entry
 }
 
 #[test]
@@ -305,18 +212,6 @@ fn what_was_written_since_the_base_was_frozen() {
 }
 
 #[test]
-fn a_request_that_was_answered_before_can_still_be_lost() {
-    let mut entries = vec![asked(1), replied(1, "x"), reworded(replied(2, "y"))];
-    assert!(view::lost_epochs(&journal(&entries), &implement(), 4).is_empty());
-    entries.push(asked(3));
-    assert_eq!(view::lost_epochs(&journal(&entries), &implement(), 4), [3]);
-    let mut settled = lost();
-    settled["lost_epoch"] = json!(3);
-    entries.push(settled);
-    assert!(view::lost_epochs(&journal(&entries), &implement(), 4).is_empty());
-}
-
-#[test]
 fn an_attempt_without_a_verify_result_is_not_verified() {
     let mut intent = judged("PASS");
     intent["phase"] = json!("intent");
@@ -349,6 +244,21 @@ fn a_lease_is_named_after_the_run_and_the_epoch() {
         view::lease("run-a", &recovered())["lease_id"],
         "lease:run-a:2"
     );
+}
+
+/// Journals from before the program was recorded have no digest of it.
+#[test]
+fn a_lease_names_the_program_when_the_entry_has_it() {
+    assert_eq!(
+        view::lease("run-a", &recovered()).get("program_sha256"),
+        None
+    );
+    let mut entry = recovered();
+    entry["program_sha256"] = json!("cccc");
+    let expected = json!({"lease_id": "lease:run-a:2", "epoch": 2, "holder": {"pid": 8, "node": "local"}, "program_sha256": "cccc", "ttl_ms": 30000});
+    assert_eq!(view::lease("run-a", &entry), expected);
+    let entries = journal(&[acquired(), entry]);
+    assert_eq!(view::run_state("run-a", &entries)["lease"], expected);
 }
 
 #[test]

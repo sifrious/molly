@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use Closure;
+use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\ComposerLock;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace;
@@ -102,7 +103,7 @@ class RecordRedBaseline
         'WithoutMiddleware' => 'Illuminate\\Foundation\\Testing\\WithoutMiddleware',
     ];
 
-    public function __construct(private VerifyChanges $verify, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig, private ComposerLock $lock = new ComposerLock) {}
+    public function __construct(private VerifyChanges $verify, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig, private Sandbox $sandbox, private ComposerLock $lock = new ComposerLock) {}
 
     /** @return array<string, mixed> */
     public function handle(Task $task): array
@@ -113,10 +114,15 @@ class RecordRedBaseline
     /**
      * Run the task's test file and classify the result without saving it.
      *
+     * Where nothing would isolate the test, or its container would not start,
+     * check refuses before Pest runs, so that a lock saves no baseline of a test
+     * that never ran.
+     *
      * @return array<string, mixed>
      */
     public function check(Task $task): array
     {
+        $this->sandbox->refuseSafeWorkflow($task->workspace);
         $recordedAt = now()->toIso8601String();
         try {
             $workspace = new Workspace($task->workspace);
@@ -194,7 +200,7 @@ class RecordRedBaseline
                 default => null,
             };
 
-            return $this->result('bootstrap_error', $reason ?? 'unknown', $cause === null ? [] : [$cause => []], $cause === null ? $reason ?? 'unknown' : null);
+            return $this->result('bootstrap_error', $reason ?? 'unknown', $cause === null ? [] : [$cause => []], $cause === null ? $this->environment($reason ?? 'unknown', $verification) : null);
         }
         if (($verification['identified_required_test'] ?? false) !== true) {
             return $this->result('bootstrap_error', 'required_test_not_identified', ['no_tests' => []]);
@@ -236,6 +242,22 @@ class RecordRedBaseline
         }
 
         return [...$this->result('missing_behavior', 'tests_failed'), 'classified_tests' => $tests];
+    }
+
+    /**
+     * The reason a run did not finish, with the folder that could not be created or the first line
+     * of the system's message, so a person can fix what failed.
+     *
+     * @param  array<string, mixed>  $verification
+     */
+    private function environment(string $reason, array $verification): string
+    {
+        if ($reason === 'evidence_directory_unwritable' && is_string($verification['junit'] ?? null)) {
+            return $reason.': Molly could not create '.dirname($verification['junit']).'.';
+        }
+        $message = $reason === 'test_process_failed' ? trim((string) strtok((string) ($verification['output'] ?? ''), "\n")) : '';
+
+        return $message === '' ? $reason : $reason.': '.mb_substr($message, 0, 200);
     }
 
     /**

@@ -23,6 +23,7 @@ fn ask(attempt: usize) -> Command {
         attempt,
         stage: if attempt == 1 { "implement" } else { "repair" }.to_owned(),
         prompt_sha256: format!("p{attempt}"),
+        tier: None,
     }
 }
 
@@ -169,7 +170,7 @@ fn a_run_in_one_process_reads_from_the_lease_to_the_conclusion() {
         ),
         (
             "workspace.acquired",
-            json!({"candidate": "candidate-e1", "isolation": "separate git worktree; no OS sandbox on macOS (MME-7375)"}),
+            json!({"candidate": "candidate-e1", "isolation": "separate git worktree; command containment is recorded in verdict.json (MME-9798, MME-9801)"}),
         ),
         ("context.packed", json!({"items": 2, "dropped": 1})),
         (
@@ -308,6 +309,67 @@ fn a_restart_reuses_every_result_before_its_first_command() {
     assert_eq!(acquired["data"]["previous_epoch"], 1);
 }
 
+/// A newer version can have another prompt for the same attempt. It asks again, so it says
+/// nothing about the old reply and its verdict.
+#[test]
+fn a_restart_that_asks_again_reuses_no_result() {
+    let mut bodies = opening();
+    bodies.extend([
+        (1, entry::intent(&ask(1))),
+        replied(1, 1, CODE),
+        (1, entry::intent(&check(1))),
+        judged(1, 1, "FAIL"),
+        takeover(),
+        (2, json!({"phase": "warmup", "request_ms": 3})),
+        (2, entry::intent(&ask(1))),
+        replied(2, 1, CODE),
+    ]);
+    let lines = timeline(&bodies);
+    let second = names(&lines[11..]);
+    assert_eq!(
+        second,
+        [
+            "lease.recovered",
+            "base.reused",
+            PREPARED[0],
+            PREPARED[1],
+            "model.warmup",
+            "model.requested",
+            "model.receipt",
+        ]
+    );
+}
+
+/// The base was frozen again, so the code is verified again and the old verdict counts no more.
+#[test]
+fn a_verdict_about_another_base_is_not_reused() {
+    let mut bodies = opening();
+    bodies.extend([
+        (1, entry::intent(&ask(1))),
+        replied(1, 1, CODE),
+        (1, entry::intent(&check(1))),
+        judged(1, 1, "FAIL"),
+        takeover(),
+        (2, json!({"phase": "base_frozen", "base": "c2"})),
+        (2, entry::intent(&check(1))),
+        judged(2, 1, "PASS"),
+    ]);
+    let lines = timeline(&bodies);
+    assert_eq!(
+        names(&lines[11..]),
+        [
+            "lease.recovered",
+            "base.frozen",
+            PREPARED[0],
+            PREPARED[1],
+            "model.receipt_reused",
+            "patch.applied",
+            "verification.started",
+            "verification.verdict",
+        ]
+    );
+}
+
 #[test]
 fn a_base_that_is_frozen_again_is_not_reused() {
     let mut bodies = opening();
@@ -370,6 +432,28 @@ fn a_repair_that_changed_nothing_is_not_verified() {
         &json!({"attempt": 2, "reason": "unchanged_candidate", "diff_sha256": "d1"})
     );
     assert_eq!(data(&lines, "run.concluded")["finalized"], false);
+}
+
+/// The model cannot see the file any more, so the run ended before the repair was looked at.
+#[test]
+fn a_repair_that_no_process_looked_at_is_not_called_unchanged() {
+    for (outcome, said) in [("NOT_RUN", false), ("PASS", false), ("FAIL", true)] {
+        let mut bodies = opening();
+        bodies.extend([
+            (1, entry::intent(&ask(1))),
+            replied(1, 1, CODE),
+            (1, entry::intent(&check(1))),
+            judged(1, 1, "FAIL"),
+            (1, entry::intent(&ask(2))),
+            replied(1, 2, CODE),
+            takeover(),
+            (2, entry::intent(&Command::Conclude)),
+            concluded(2, outcome),
+        ]);
+        let lines = timeline(&bodies);
+        let events = names(&lines);
+        assert_eq!(events.contains(&"repair.no_progress"), said, "{outcome}");
+    }
 }
 
 #[test]

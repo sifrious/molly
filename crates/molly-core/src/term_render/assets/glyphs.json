@@ -1,0 +1,67 @@
+{
+  "format": "molly-term-glyphs/1",
+  "unicode": {
+    "spinner": ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+    "pulse": ["◐", "◓", "◑", "◒"],
+    "idle": "·",
+    "states": {
+      "queued": "○",
+      "running": "▶",
+      "blocked": "■",
+      "recovering": "↻",
+      "passed": "✔",
+      "failed": "✘",
+      "paused": "‖",
+      "cancelled": "⊘",
+      "unreported": "?"
+    },
+    "checks": {
+      "pending": "…",
+      "passed": "✔",
+      "failed": "✘",
+      "skipped": "⊘"
+    },
+    "focus": "❯",
+    "edge": "←",
+    "blocker": "⊗",
+    "recovery": "↻",
+    "rule": "─",
+    "vbar": "│",
+    "bar_full": "█",
+    "bar_empty": "░",
+    "cursor": "▌",
+    "ellipsis": "…"
+  },
+  "ascii": {
+    "spinner": ["|", "/", "-", "\\"],
+    "pulse": [".", "o", "O", "o"],
+    "idle": ".",
+    "states": {
+      "queued": "o",
+      "running": "*",
+      "blocked": "#",
+      "recovering": "~",
+      "passed": "+",
+      "failed": "x",
+      "paused": "=",
+      "cancelled": "-",
+      "unreported": "?"
+    },
+    "checks": {
+      "pending": ".",
+      "passed": "+",
+      "failed": "x",
+      "skipped": "-"
+    },
+    "focus": ">",
+    "edge": "<",
+    "blocker": "!",
+    "recovery": "~",
+    "rule": "-",
+    "vbar": "|",
+    "bar_full": "#",
+    "bar_empty": ".",
+    "cursor": "_",
+    "ellipsis": "~"
+  }
+}

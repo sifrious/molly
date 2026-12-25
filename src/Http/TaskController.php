@@ -13,14 +13,24 @@ use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\ListTasks;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\QueueTask;
-use Sifrious\Molly\Actions\ShowTask;
+use Sifrious\Molly\Actions\ReadWriters;
 use Sifrious\Molly\Actions\StopTask;
+use Sifrious\Molly\Contracts\TaskStatus;
+use Sifrious\Molly\Models\Task;
 
 class TaskController
 {
-    public function index(ListTasks $tasks): View
+    public function index(Request $request, ListTasks $tasks, ReadWriters $writers): View
     {
-        return view('molly::tasks', ['tasks' => $tasks->handle(100)]);
+        $status = TaskStatus::tryFrom((string) $request->query('status'));
+        $shown = $tasks->handle(100, $status)->load('runs');
+
+        return view('molly::tasks', [
+            'tasks' => $shown,
+            'writers' => $shown->mapWithKeys(fn (Task $task): array => [$task->id => $writers->ofTask($task, $task->runs->last())])->all(),
+            'counts' => Task::query()->toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->all(),
+            'status' => $status,
+        ]);
     }
 
     public function create(): View
@@ -52,22 +62,22 @@ class TaskController
         return redirect()->route('molly.tasks.show', $task->id)->with('status', 'Task saved. No run has started.');
     }
 
-    public function show(string $task, ShowTask $show, InspectTask $inspect): View
+    public function show(string $task, InspectTask $inspect): View
     {
-        $record = $show->handle($task);
+        $record = Task::findByReference($task);
         abort_if($record === null, 404);
 
         return view('molly::task', $inspect->handle($record));
     }
 
-    public function start(string $task, ShowTask $show, QueueTask $queue): RedirectResponse
+    public function start(string $task, QueueTask $queue): RedirectResponse
     {
-        return $this->dispatch($task, $show, $queue, false);
+        return $this->dispatch($task, $queue, false);
     }
 
-    public function name(Request $request, string $task, ShowTask $show, NameTask $name): RedirectResponse
+    public function name(Request $request, string $task, NameTask $name): RedirectResponse
     {
-        $record = $show->handle($task);
+        $record = Task::findByReference($task);
         abort_if($record === null, 404);
         $data = $request->validate(['nickname' => ['required', 'string']]);
 
@@ -80,14 +90,14 @@ class TaskController
         return redirect()->route('molly.tasks.show', $record->id)->with('status', 'Nickname saved. Use the nickname in Molly task commands.');
     }
 
-    public function retry(string $task, ShowTask $show, QueueTask $queue): RedirectResponse
+    public function retry(string $task, QueueTask $queue): RedirectResponse
     {
-        return $this->dispatch($task, $show, $queue, true);
+        return $this->dispatch($task, $queue, true);
     }
 
-    private function dispatch(string $task, ShowTask $show, QueueTask $queue, bool $retry): RedirectResponse
+    private function dispatch(string $task, QueueTask $queue, bool $retry): RedirectResponse
     {
-        $record = $show->handle($task);
+        $record = Task::findByReference($task);
         abort_if($record === null, 404);
         try {
             $queue->handle($record->id, $retry);

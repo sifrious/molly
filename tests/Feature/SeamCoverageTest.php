@@ -345,6 +345,19 @@ it('reports an unreadable, unknown or malformed conformance file for its pack an
 ]);
 
 /**
+ * The bundled variants of a conformance file that conformanceCopyOnLane() keeps for the given lane ID. A bundled entry with
+ * that ID is dropped unless it is the executed record, which conformanceCopyOnLane() renames to the lane.
+ *
+ * @return list<array<string, mixed>>
+ */
+function conformanceVariantsKeptOnLane(string $seam, string $id): array
+{
+    $recorded = conformancePhpRecord($seam);
+
+    return array_values(array_filter(seamConformance($seam)['variants'], fn (array $variant): bool => $variant['id'] !== $id || $variant['id'] === $recorded['id']));
+}
+
+/**
  * A temporary copy of a bundled conformance file whose executed PHP record names the given lane, with $change applied to
  * its variants list.
  */
@@ -352,7 +365,7 @@ function conformanceCopyOnLane(string $seam, string $id, string $php, ?Closure $
 {
     $file = seamConformance($seam);
     $recorded = conformancePhpRecord($seam);
-    $variants = array_values(array_filter($file['variants'], fn (array $variant): bool => $variant['id'] !== $id || $variant['id'] === $recorded['id']));
+    $variants = conformanceVariantsKeptOnLane($seam, $id);
     $file['variants'] = array_map(fn (array $variant): array => $variant['id'] === $recorded['id']
         ? [...$variant, 'id' => $id, 'revision' => [...$variant['revision'], 'php' => $php]] : $variant, $variants);
     $file['variants'] = $change === null ? $file['variants'] : $change($file['variants']);
@@ -436,8 +449,8 @@ it('refuses an update run off the recorded lane without writing, and moves the l
 it('fails an update run cleanly, writing nothing, when a variant has no string id, language or status', function (Closure $change) {
     $path = conformanceCopyOnLane('commands', seamConformancePhpVariant(), seamConformancePhpMinor(), $change);
     $bytes = file_get_contents($path);
-    // The copy holds every bundled variant plus the malformed one, so the refusal is about that entry alone.
-    expect(json_decode($bytes, true)['variants'])->toHaveCount(count(seamConformance('commands')['variants']) + 1);
+    // The copy holds every bundled variant the helper keeps for this lane, plus the malformed one, so the refusal is about that entry alone.
+    expect(json_decode($bytes, true)['variants'])->toHaveCount(count(conformanceVariantsKeptOnLane('commands', seamConformancePhpVariant())) + 1);
     try {
         $thrown = conformanceUpdate('1', 'commands', conformanceRecordOnThisLane('commands'), $path);
         $after = file_get_contents($path);

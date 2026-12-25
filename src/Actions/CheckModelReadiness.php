@@ -6,8 +6,11 @@ use Closure;
 use ParseError;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\ReadinessCheck;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Hardware\HardwareProbe;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\ModelFit\ModelRecords;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
@@ -70,13 +73,18 @@ PHP;
      */
     public function handle(string $model, string $digest, string $runtimeVersion, string $catalogueDigest): array
     {
+        // A refusal says nothing about the model, so it must not become its readiness record.
+        AllowedProviders::fromConfig()->ensure('ollama');
         $settings = $this->resolve->handle(['runtime' => ['agent' => 'ollama', 'model' => $model]]);
 
-        $inference = $this->inference($settings);
-        $task = $inference['passed']
-            ? $this->task($settings)
-            : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
-        $memory = $this->memory($model);
+        [$inference, $task, $memory] = InferenceTrace::within(storage_path('molly/inference'), 'model_readiness', function () use ($model, $settings): array {
+            $inference = $this->inference($settings);
+            $task = $inference['passed']
+                ? $this->task($settings)
+                : ['passed' => false, 'error' => 'READINESS_SKIPPED: The bounded inference step failed, so Molly did not run the task step.'];
+
+            return [$inference, $task, $this->memory($model)];
+        }, $accounting);
 
         $record = [
             'model' => $model,
@@ -87,6 +95,7 @@ PHP;
             'passed' => $inference['passed'] && $task['passed'],
             'checks' => ['bounded_inference' => $inference, 'molly_task' => $task],
             'memory' => $memory,
+            'inference' => $accounting,
         ];
         $this->records->recordReadiness($model, $record);
 
@@ -185,9 +194,10 @@ PHP;
             $error = null;
         } catch (Throwable $exception) {
             $result = null;
-            $error = preg_match('/\A[A-Z][A-Z0-9_]+: /', $exception->getMessage()) === 1
-                ? $exception->getMessage()
-                : 'READINESS_STEP_FAILED: '.$exception->getMessage();
+            $message = $exception->getMessage();
+            $error = CodedMessage::split($message)[0] !== null
+                ? $message
+                : 'READINESS_STEP_FAILED: '.$message;
         }
 
         return [$result, intdiv(hrtime(true) - $start, 1_000_000), $error];

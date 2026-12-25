@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use molly_verify::sha256_hex;
 use serde_json::Value;
 
+use crate::dispatch::Dispatch;
 use crate::plan::Inputs;
 use crate::{Options, RunError, io, journal, legacy, runid, view};
 
@@ -20,18 +21,26 @@ pub(crate) struct Found {
     pub from_earlier_version: bool,
 }
 
-/// Find the run to resume, or make the directory of a new one.
+/// Find the run to resume, or make the directory of a new one. `dispatch` is the `workflow`
+/// section of the task, if it has one.
 ///
 /// # Errors
 ///
 /// Returns [`RunError::Task`] for a run id that is refused, and for a directory that is
 /// taken or holds something else. Returns [`RunError::Io`] for a journal that cannot
 /// be read.
-pub(crate) fn find(options: &Options, task_id: &str) -> Result<Found, RunError> {
-    let resume_intended = options.run_id.is_some();
-    let run_id = match &options.run_id {
-        Some(id) => runid::valid(id)?,
-        None => {
+pub(crate) fn find(
+    options: &Options,
+    task_id: &str,
+    dispatch: Option<&Dispatch>,
+) -> Result<Found, RunError> {
+    // A single dispatch is one run whatever starts it: without --run-id, its id comes from the
+    // canonical workflow id and the contract digest, and an existing run of it is resumed.
+    let resume_intended = options.run_id.is_some() || dispatch.is_some();
+    let run_id = match (&options.run_id, dispatch) {
+        (Some(id), _) => runid::valid(id)?,
+        (None, Some(dispatch)) => runid::of_workflow(&dispatch.id, &dispatch.contract_sha256),
+        (None, None) => {
             // The task id is untrusted input and never becomes a path as written.
             runid::derive(task_id, &format!("{:?}", SystemTime::now()))?
         }
@@ -78,6 +87,16 @@ impl Found {
             )));
         }
         if let Some(started) = view::started(&self.entries) {
+            if let Some(dispatch) = &inputs.task.workflow {
+                if started["workflow_id"] != *dispatch.id
+                    || started["contract_sha256"] != *dispatch.contract_sha256
+                {
+                    return Err(RunError::Task(format!(
+                        "stale_attempt: this run is not workflow {} with contract {}",
+                        dispatch.id, dispatch.contract_sha256
+                    )));
+                }
+            }
             if started["task_sha256"] != sha256_hex(&inputs.task_file).as_str()
                 || started["workflow_sha256"] != sha256_hex(&inputs.workflow_file).as_str()
             {

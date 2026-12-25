@@ -1,0 +1,93 @@
+{
+    "control": {
+        "note": "Unmodified control: exact-version docs with the symbol mapping, and the pinned application revision.",
+        "snapshots": [
+            {
+                "workspace": "ws-commit-app",
+                "framework": "framework/laravel-13.31.0-symbols.json"
+            },
+            {
+                "workspace": "ws-commit-app",
+                "application": "application/commit-app-rev-2.json"
+            }
+        ]
+    },
+    "topic-slug-only": {
+        "note": "Case 1: the exact-version snapshot is indexed by topic slug only.",
+        "snapshots": [
+            {
+                "workspace": "ws-commit-app",
+                "framework": "framework/laravel-13.31.0-topics.json"
+            },
+            {
+                "workspace": "ws-commit-app",
+                "application": "application/commit-app-rev-2.json"
+            }
+        ]
+    },
+    "adjacent-version-only": {
+        "note": "Case 2: only the adjacent Laravel 13.30.0 snapshot carries the symbol.",
+        "snapshots": [
+            {
+                "workspace": "ws-commit-app",
+                "framework": "framework/laravel-13.30.0-symbols.json"
+            },
+            {
+                "workspace": "ws-commit-app",
+                "application": "application/commit-app-rev-2.json"
+            }
+        ]
+    },
+    "adjacent-version-beside-exact": {
+        "note": "Case 2: the exact 13.31.0 snapshot lacks the symbol while the adjacent 13.30.0 snapshot in the same workspace has it.",
+        "snapshots": [
+            {
+                "workspace": "ws-commit-app",
+                "framework": "framework/laravel-13.31.0-topics.json"
+            },
+            {
+                "workspace": "ws-commit-app",
+                "framework": "framework/laravel-13.30.0-symbols.json"
+            },
+            {
+                "workspace": "ws-commit-app",
+                "application": "application/commit-app-rev-2.json"
+            }
+        ]
+    },
+    "sibling-repository": {
+        "note": "Case 2: another repository with the same docs and a byte-identical CommitSummarizer.php.",
+        "snapshots": [
+            {
+                "workspace": "ws-sibling-app",
+                "framework": "framework/laravel-13.31.0-symbols.json"
+            },
+            {
+                "workspace": "ws-sibling-app",
+                "application": "application/sibling-app.json"
+            }
+        ]
+    },
+    "earlier-revision": {
+        "note": "Case 3: the target repository indexed at the earlier revision.",
+        "snapshots": [
+            {
+                "workspace": "ws-commit-app",
+                "framework": "framework/laravel-13.31.0-symbols.json"
+            },
+            {
+                "workspace": "ws-commit-app",
+                "application": "application/commit-app-rev-1.json"
+            }
+        ]
+    },
+    "disjoint-overflow": {
+        "note": "Case 3: two large mandatory files with no shared source text.",
+        "snapshots": [
+            {
+                "workspace": "ws-ledger-app",
+                "application": "application/ledger-app.json"
+            }
+        ]
+    }
+}

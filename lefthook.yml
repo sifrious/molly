@@ -9,11 +9,14 @@
 # Every job runs on every push, in order, and the first failure stops the hook
 # (piped). A missing tool fails the hook. Nothing
 # here skips on file globs, because the PHP parity tests read the Rust crates.
-# Only a human may bypass with git push --no-verify.
+# The jobs that do decide from the changed files, built page files and gate check
+# tests, print a line when they skip. Only a human may bypass with git push --no-verify.
 #
 # Lefthook skips a job that sees "no matching push files", and then the hook
 # passes with nothing run. .githooks/pre-push therefore calls `lefthook run
-# pre-push --force`. Run it that way by hand too.
+# pre-push --force`. By hand, run `lefthook run pre-push --force </dev/null`: the jobs
+# `pushed commits are tested` and `private codenames` read the pushed refs there, and would
+# wait for the keyboard.
 
 pre-commit:
   jobs:
@@ -52,6 +55,13 @@ pre-push:
         done
         exit "$missing"
 
+    # MME-9769. The jobs below read the files in this folder. This one stops a push that brings
+    # something else: a commit that is not checked out, or one that does not have these files.
+    # Git gives the hook the refs of the push on standard input.
+    - name: pushed commits are tested
+      use_stdin: true
+      run: python3 bin/molly-gate-checks tested
+
     # MME-9630. Cheap checks first, so a bad commit message or a codename stops the
     # push before cargo runs. They compare origin/main..HEAD, so fetch first. A missing
     # origin/main fails the job.
@@ -63,16 +73,27 @@ pre-push:
 
     # The word list is the Linear scrub map, outside this public repository:
     # $MOLLY_SCRUB_MAP or ~/.config/molly/linear-scrub.json. A missing list fails.
+    # Git gives the hook the refs of the push on standard input. With --pushed the job reads
+    # what they lead to, also when another branch is checked out, and their names (MME-9766).
     - name: private codenames
-      run: python3 bin/molly-gate-checks codename --range origin/main..HEAD
+      use_stdin: true
+      run: python3 bin/molly-gate-checks codename --range origin/main..HEAD --pushed
 
     # Advisory: prints REVIEW REQUIRED when production code changed with no test change.
     # It never fails the push, and it is never silent.
     - name: tests accompany production code
       run: python3 bin/molly-gate-checks tests --range origin/main..HEAD
 
+    # MME-9696. Builds the pages of the pushed commit in a temporary folder and compares them
+    # with resources/dist. It builds only when a page file changed. A missing or outdated
+    # node_modules fails the job and names npm ci.
+    - name: built page files
+      run: python3 bin/molly-gate-checks ui --range origin/main..HEAD
+
+    # MME-9721. The gate check tests take about 17 s, so the job runs them only when the range
+    # changes a file that they read or that decides a push check. Otherwise it prints one line and passes.
     - name: gate check tests
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR python3 -m unittest discover -s tests/Gates -p 'test_*.py'
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR python3 bin/molly-gate-checks gate-tests --range origin/main..HEAD
 
     - name: cargo fmt
       run: cargo fmt --all --check

@@ -11,7 +11,7 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use support::{
     FIXED, Reply, Run, WRONG, fake_linear, fake_linear_holding_the_conclusion, fake_ollama, kill_9,
-    wait_until,
+    reworded, wait_until,
 };
 
 const TOKEN: &str = "lin_api_TESTTOKEN0123456789abcdef";
@@ -55,6 +55,7 @@ fn a_run_directory_holds_the_inputs_the_journal_and_the_lease() {
         [
             "journal.jsonl",
             "lease.json",
+            "prompts.jsonl",
             "task.json",
             "work",
             "workflow.yaml"
@@ -88,7 +89,13 @@ fn a_finished_run_replays_from_the_journal_alone() {
     assert_eq!(code, 0, "{first}");
     let view = run.view();
 
-    let kept = ["journal.jsonl", "lease.json", "task.json", "workflow.yaml"];
+    let kept = [
+        "journal.jsonl",
+        "lease.json",
+        "prompts.jsonl",
+        "task.json",
+        "workflow.yaml",
+    ];
     for name in names(&run.state()) {
         if !kept.contains(&name.as_str()) {
             std::fs::remove_dir_all(run.state().join(name)).expect("remove");
@@ -160,7 +167,10 @@ fn an_edited_conclusion_is_caught() {
     assert_eq!(run.view()["status"], "journal_corrupt");
 }
 
-/// What kind of value sits where: field names and types, without the values.
+/// What kind of value sits where: field names and types, without the values. An earlier version
+/// did not say which program held the lease, and which files a `PASS` confirmed. These two fields
+/// came later, and so did the `isolation` of a verdict and the `sweep` after a command in the
+/// sandbox of macOS (MME-7375).
 fn shape(value: &Value) -> Value {
     match value {
         Value::Null => json!("null"),
@@ -174,8 +184,18 @@ fn shape(value: &Value) -> Value {
             json!(kinds)
         }
         Value::Object(map) => {
-            let sorted: BTreeMap<&String, Value> =
+            let mut sorted: BTreeMap<&String, Value> =
                 map.iter().map(|(key, item)| (key, shape(item))).collect();
+            sorted.remove(&"program_sha256".to_owned());
+            if map.contains_key("verifier") {
+                sorted.remove(&"isolation".to_owned());
+            }
+            if map.contains_key("stdout_sha256") {
+                sorted.remove(&"sweep".to_owned());
+            }
+            if map.contains_key("protected_tests_confirmed") {
+                sorted.remove(&"files".to_owned());
+            }
             json!(sorted)
         }
     }
@@ -223,7 +243,18 @@ fn assert_same_bundle(evidence: &Path, fixture: &str) {
             assert_eq!(shapes(new), shapes(bytes), "{name}");
         } else if name.ends_with(".json") {
             let parsed = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).expect("json");
-            assert_eq!(shape(&parsed(new)), shape(&parsed(bytes)), "{name}");
+            let mut now = parsed(new);
+            // A verdict names its run since the old layout was recorded (decision 53): the one
+            // key it adds, with the run's id.
+            if name == "verdict.json" {
+                let object = now.as_object_mut().expect("an object");
+                assert!(
+                    object
+                        .shift_remove("run_id")
+                        .is_some_and(|id| id.is_string())
+                );
+            }
+            assert_eq!(shape(&now), shape(&parsed(bytes)), "{name}");
         } else if name == "bundle.sha256" {
             let mut manifest = String::new();
             for (file, content) in written.iter().filter(|(file, _)| *file != name) {
@@ -302,11 +333,14 @@ fn a_concluded_old_run_replays_and_shows_as_before() {
         let (code, replay) = run.once();
         assert_eq!(code, 0, "{replay}");
         assert_eq!(replay, recorded(&run, "replay"));
-        let shown: Value = serde_json::from_slice(
-            &std::fs::read(old_layout().join(format!("output/{run_id}.show.json")))
-                .expect("recorded"),
-        )
-        .expect("json");
+        let path = old_layout().join(format!("output/{run_id}.show.json"));
+        let mut shown = std::fs::read_to_string(path).expect("recorded");
+        if run_id == "old-interrupted" {
+            shown = reworded::note(&shown);
+        }
+        let mut shown: Value = serde_json::from_str(&shown).expect("json");
+        // This key came later. Every file of these runs can be read.
+        shown["unreadable"] = json!([]);
         assert_eq!(run.view(), shown);
         assert_eq!(contents(&run.root), before, "{run_id}: nothing was changed");
         assert_eq!(model.hits(), 0);

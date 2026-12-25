@@ -3,7 +3,9 @@
 //! Values are `molly-phpjson` arrays, so decoding and printing match PHP: numbers print the
 //! way `json_encode` prints them, and objects keyed `"0".."n-1"` are lists.
 
-use molly_phpjson::{Array, DecodeError, EncodeError, Options, Value, decode, encode};
+use molly_phpjson::{
+    Array, DecodeError, EncodeError, Options, Value, decode, encode, key_from_str,
+};
 
 /// `MollySettings::SCHEMA_VERSION`.
 pub const SCHEMA_VERSION: u64 = 1;
@@ -139,4 +141,29 @@ pub fn to_pretty_json(settings: &Array) -> Result<String, EncodeError> {
             ..Options::default()
         },
     )
+}
+
+/// `usage.allow_metered` of merged settings: true only for the JSON value `true`. The metered
+/// API provider is built only when a workflow lists `anthropic-api` and this is true;
+/// otherwise the run stops with `metered_not_allowed` (exit 5).
+#[must_use]
+pub fn allow_metered(settings: &Array) -> bool {
+    matches!(usage(settings, "allow_metered"), Some(Value::Bool(true)))
+}
+
+/// `usage.claude_code_dir` of merged settings: where the Claude Code usage files live, or
+/// `None` for the provider's own default.
+#[must_use]
+pub fn claude_code_dir(settings: &Array) -> Option<String> {
+    match usage(settings, "claude_code_dir") {
+        Some(Value::Str(dir)) if !dir.is_empty() => Some(dir.clone()),
+        _ => None,
+    }
+}
+
+fn usage<'a>(settings: &'a Array, name: &str) -> Option<&'a Value> {
+    match settings.get(&key_from_str("usage"))? {
+        Value::Array(usage) => usage.get(&key_from_str(name)),
+        _ => None,
+    }
 }

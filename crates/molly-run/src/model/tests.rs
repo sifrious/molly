@@ -81,6 +81,35 @@ fn an_error_is_redacted_before_anything_can_store_it() {
     assert!(!error.contains(&secret) && error.is_ascii(), "{error}");
 }
 
+/// The environment of this process cannot be changed safely, so the test starts itself
+/// again with the variable that it needs.
+#[test]
+fn an_error_has_no_value_of_a_variable_with_a_secret_name() {
+    const THIS: &str = "model::tests::an_error_has_no_value_of_a_variable_with_a_secret_name";
+    let Ok(secret) = std::env::var("PROBE_PASSWORD") else {
+        let output = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args(["--exact", THIS])
+            .env("PROBE_PASSWORD", "value-".repeat(3))
+            .output()
+            .expect("starts");
+        let printed = String::from_utf8_lossy(&output.stdout);
+        assert!(printed.contains("1 passed"), "{printed}");
+        return;
+    };
+    let named = testing::workflow(MODEL, &secret);
+    let missing = || testing::model(404, json!({})).0;
+    let broken = format!("{}/?key={secret}", testing::model(500, json!({})).0);
+    for entry in [
+        warm(&missing(), &named),
+        ask(&missing(), &named, "p"),
+        ask(&broken, &testing::workflow("", ""), "p"),
+    ] {
+        let error = entry["error"].as_str().expect("error");
+        assert!(!error.contains(&secret), "{error}");
+        assert!(error.contains("[redacted:PROBE_PASSWORD]"), "{error}");
+    }
+}
+
 #[test]
 fn a_warm_up_asks_for_one_token_and_says_only_how_long_it_took() {
     let (url, sent) = testing::model(200, json!({"response": "x", "eval_count": 1}));
@@ -135,6 +164,26 @@ fn only_loopback_http_model_endpoints_are_accepted() {
         "",
     ] {
         assert!(check_local_model_url(bad).is_err(), "{bad}");
+    }
+}
+
+/// The URL can hold a password or a token, and the message ends on a terminal, in a log or
+/// in the journal.
+#[test]
+fn a_refused_endpoint_is_not_repeated() {
+    for url in [
+        "http://somebody:swordfish@models.example:11434",
+        "http://somebody:swordfish@[models.example",
+        "http://models.example:11434/?token=swordfish",
+    ] {
+        let error = check_local_model_url(url).expect_err(url).to_string();
+        assert!(
+            error.contains("local_only") && error.contains("--ollama"),
+            "{error}"
+        );
+        for part in ["somebody", "swordfish", "models.example"] {
+            assert!(!error.contains(part), "{error}");
+        }
     }
 }
 

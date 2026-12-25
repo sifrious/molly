@@ -16,13 +16,13 @@ php artisan molly:advice ready-check
 | `failed` | Inspect the evidence, then retry if attempts remain. |
 | `stopped` | Inspect the working tree, then retry if attempts remain. |
 
-Advice includes the command to run next, the attempts used against the limit, and whether a retry is allowed. When the limit is reached, the advice is to stop, and no model is consulted.
+Advice includes the command to run next, the attempts used against the limit, and whether a retry is allowed. `molly:start`, `molly:retry` and the "Needs you" page decide by the same rule, so the advice never allows an attempt that they refuse. When the limit is reached, or the same failure has happened `molly.repair.per_failure` times, the advice is to stop, and no model is consulted. When `molly.max_attempts` or `molly.repair.per_failure` is not an integer from 1 to 10, the advice names the setting.
 
 Molly saves the advice with the run it describes. If the task changed while advice was being prepared, Molly discards the recommendation and tells you the evidence moved.
 
 ## Advice from Jev
 
-When Jev is enabled and a failed task still has attempts left, Molly also asks Jev whether the evidence supports another attempt. It sends a bounded summary: the request, the Pest counts, the Tarpit check statuses, and up to three findings for the task's files. It never sends secrets, full test output, or the whole report.
+When Jev is enabled and a failed task may have another attempt, Molly also asks Jev whether the evidence supports another attempt. It sends a bounded summary: the request, the Pest counts, the Tarpit check statuses, and up to three findings for the task's files. Each part has a length limit, and a retry uses the same limits for the same parts. It never sends secrets, full test output, or the whole report.
 
 Jev answers with one of `continue`, `retry`, `stop`, or `needs_review`, plus a confidence. Molly applies it like this:
 

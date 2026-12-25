@@ -1,6 +1,6 @@
 //! What a process works from, and that it is frozen once for all processes of a run.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::found::find;
@@ -18,7 +18,7 @@ impl Process {
     fn new(dir: &Dir) -> Self {
         let mut options = testing::options(&dir.0);
         options.run_id = Some("run-a".to_owned());
-        let found = find(&options, "t").expect("found");
+        let found = find(&options, "t", None).expect("found");
         let (lease, _) = Lease::acquire(&found.dir, "run-a", 60_000).expect("lease");
         let journal = Journal::open(&found.dir, "run-a", &lease).expect("journal");
         Self {
@@ -117,12 +117,138 @@ fn a_base_whose_repository_is_gone_is_frozen_again() {
     assert_eq!(workspace.trusted, second.found.dir.join("work/trusted-e2"));
 }
 
+/// Earlier versions copied the `.git` entry of the repository, and in a linked worktree that is
+/// a file that leads to the real one. Without any entry, Git takes the next repository above.
 #[test]
-fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
+fn a_base_that_is_no_repository_of_its_own_is_refused_before_git_runs() {
+    for (label, real) in [("file", "real"), ("link", "real"), ("none", ".git")] {
+        let dir = Dir::new(&format!("setup-{label}"));
+        let mut first = Process::new(&dir);
+        first.prepare();
+        first.lease.release().expect("release");
+        let entry = first.found.dir.join("work/trusted-e1/.git");
+        let real = dir.0.join(real);
+        std::fs::rename(&entry, &real).expect("rename");
+        match label {
+            "file" => {
+                std::fs::write(&entry, format!("gitdir: {}\n", real.display())).expect("write");
+            }
+            "link" => std::os::unix::fs::symlink(&real, &entry).expect("link"),
+            _ => {}
+        }
+
+        let mut second = Process::new(&dir);
+        let inputs = read_inputs(&second.options).expect("inputs");
+        let error = prepare(
+            &second.options,
+            &second.found,
+            inputs,
+            2,
+            &mut second.journal,
+        )
+        .map(|_| ())
+        .expect_err(label)
+        .to_string();
+        assert_eq!(
+            error,
+            "the frozen copy work/trusted-e1 has no .git directory of its own, so Git could work in another repository. Start a new run.",
+            "{label}"
+        );
+        assert!(!second.found.dir.join("work/candidate-e2").exists());
+        let worktrees = std::fs::read_dir(real.join("worktrees")).expect("worktrees");
+        assert_eq!(worktrees.count(), 1, "{label}: only the one of the first");
+    }
+}
+
+/// A process of a run whose repository is below `dir`, with one file more than the first time.
+fn with_own_repository(dir: &Dir, more: &str) -> Process {
+    for file in ["task.json", "calc/Cargo.toml", "calc/src/lib.rs", more] {
+        let to = dir.0.join(file);
+        std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
+        let text = std::fs::read(testing::fixture().join(file)).unwrap_or_default();
+        std::fs::write(to, text).expect("write");
+    }
+    let mut process = Process::new(dir);
+    process.options.task = dir.0.join("task.json");
+    process
+}
+
+/// `load_task` refuses these names before. Here it is the repository that says that the file is
+/// there, so this holds for every name that the disk takes for the same one.
+#[test]
+fn an_authorized_file_that_only_the_given_repository_has_is_refused() {
+    let dir = Dir::new("setup-not-copied");
+    for epoch in 1..3 {
+        let mut process = with_own_repository(&dir, "calc/src/target/aim.rs");
+        if epoch == 2 {
+            // A link is there too, also one that leads nowhere.
+            let file = dir.0.join("calc/src/target/aim.rs");
+            std::fs::remove_file(&file).expect("remove");
+            std::os::unix::fs::symlink("nowhere.rs", &file).expect("link");
+        }
+        let mut inputs = read_inputs(&process.options).expect("inputs");
+        inputs.task.authorized_files = ["src/new.rs", "src/lib.rs", "src/target/aim.rs"]
+            .map(str::to_owned)
+            .to_vec();
+        let error = prepare(
+            &process.options,
+            &process.found,
+            inputs,
+            epoch,
+            &mut process.journal,
+        )
+        .map(|_| ())
+        .expect_err("refused")
+        .to_string();
+        assert_eq!(
+            error,
+            "authorized_files names src/target/aim.rs. The repository has this file, but the copy that a run works on does not, because it leaves out the .env files and the target directories. So the run cannot change it."
+        );
+        assert_eq!(process.phases(), ["started"], "no base is frozen");
+        let candidate = format!("work/candidate-e{epoch}");
+        assert!(!process.found.dir.join(candidate).exists());
+        process.lease.release().expect("release");
+    }
+}
+
+/// The base says which files there are. What happens to the given repository after it was frozen
+/// is nothing that a run knows.
+#[test]
+fn a_file_that_appears_after_the_base_was_frozen_stops_no_run() {
+    let dir = Dir::new("setup-appears");
+    let authorized = |process: &mut Process| {
+        let mut inputs = read_inputs(&process.options).expect("inputs");
+        inputs.task.authorized_files = vec!["src/new.rs".to_owned()];
+        let epoch = process.lease.epoch;
+        prepare(
+            &process.options,
+            &process.found,
+            inputs,
+            epoch,
+            &mut process.journal,
+        )
+        .expect("prepared")
+        .0
+    };
+    let mut first = with_own_repository(&dir, "calc/src/lib.rs");
+    let base = authorized(&mut first).base;
+    first.lease.release().expect("release");
+
+    let mut second = with_own_repository(&dir, "calc/src/new.rs");
+    let plan = authorized(&mut second);
+    assert_eq!((plan.base, plan.epoch), (base, 2));
+    assert_eq!(second.phases(), ["started", "base_frozen"]);
+    assert!(plan.dropped.is_empty(), "it is still a new file");
+}
+
+#[test]
+fn a_lease_is_recorded_with_the_program_and_the_holder_it_was_taken_from() {
     let dir = Dir::new("setup-lease");
     let process = Process::new(&dir);
     let holder = json!({"pid": std::process::id(), "node": "local"});
-    let acquired = json!({"phase": "lease_acquired", "holder": holder, "ttl_ms": 60_000});
+    let program = std::env::current_exe().expect("this program");
+    let program = sha256_hex(&std::fs::read(program).expect("program"));
+    let acquired = json!({"phase": "lease_acquired", "holder": holder, "program_sha256": program, "ttl_ms": 60_000});
     assert_eq!(leased(&process.lease, &Previous::None), acquired);
     assert_eq!(
         leased(&process.lease, &Previous::Released { epoch: 1 }),
@@ -136,7 +262,7 @@ fn a_lease_is_recorded_with_the_holder_it_was_taken_from() {
     assert_eq!(
         leased(&process.lease, &expired).to_string(),
         format!(
-            r#"{{"phase":"lease_recovered","holder":{holder},"ttl_ms":60000,"previous_holder":{{"pid":7,"node":"local"}},"expired_at_ms":99}}"#
+            r#"{{"phase":"lease_recovered","holder":{holder},"program_sha256":"{program}","ttl_ms":60000,"previous_holder":{{"pid":7,"node":"local"}},"expired_at_ms":99}}"#
         )
     );
 }
@@ -183,3 +309,59 @@ fn a_workflow_that_asks_for_no_patch_is_refused() {
     let error = read_inputs(&options).expect_err("refused").to_string();
     assert!(error.contains("no agent.patch stage"), "{error}");
 }
+
+#[test]
+fn a_flow_approval_needs_a_task_with_a_human_boundary() {
+    let dir = Dir::new("setup-flow-approval");
+    let mut options = testing::options(&dir.0);
+    let refactor = Path::new(env!("CARGO_MANIFEST_DIR")).join("workflows/refactor.yaml");
+    options.workflow = dir.0.join("refactor.yaml");
+    std::fs::copy(refactor, &options.workflow).expect("copy the flow");
+    // The test task approves itself at a fixture boundary, so the approval before `implement`
+    // cannot be given.
+    let error = read_inputs(&options).expect_err("refused").to_string();
+    assert!(
+        error.contains("waits for a person's approval before implement"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_flow_approval_passes_read_inputs_with_a_human_boundary() {
+    let dir = Dir::new("setup-flow-human");
+    let mut options = testing::options(&dir.0);
+    let refactor = Path::new(env!("CARGO_MANIFEST_DIR")).join("workflows/refactor.yaml");
+    options.workflow = dir.0.join("refactor.yaml");
+    std::fs::copy(refactor, &options.workflow).expect("copy the flow");
+    // A human boundary can give the approval, so read_inputs accepts the flow. The consent gate
+    // itself is the runner's: without `--consent` it stops at `awaiting_approval` before
+    // implement, as the Milestone 1 dispatch tests check for the same gate.
+    let mut task: Value =
+        serde_json::from_slice(&std::fs::read(&options.task).expect("task")).expect("json");
+    let object = task.as_object_mut().expect("an object");
+    object.insert("revision".to_owned(), json!("2".repeat(40)));
+    object.insert("required_tests".to_owned(), json!(["tests/cli.rs"]));
+    object.insert(
+        "workflow".to_owned(),
+        json!({
+            "id": "wf-setup-flow-human",
+            "mode": "red-to-green",
+            "contract_sha256": "0".repeat(64),
+            "source_revision": "1".repeat(40),
+            "stages": ["red", "freeze", "approve", "implement", "green", "receipt"],
+            "approval_boundary": "human",
+            "protected_tests": [{"path": "tests/cli.rs", "sha256": "0".repeat(64)}],
+            "red": {"expect": "fail", "required_tests": ["tests/cli.rs"]},
+        }),
+    );
+    options.task = dir.0.join("task.json");
+    std::fs::write(&options.task, task.to_string()).expect("write the task");
+    let inputs = read_inputs(&options).expect("a human boundary reads the flow");
+    assert!(inputs.workflow.stage("agent.patch").is_some());
+    assert!(inputs.consent.is_none());
+}
+
+mod commit;
+mod left_out;
+mod packages;
+mod required;

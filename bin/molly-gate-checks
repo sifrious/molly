@@ -2,39 +2,67 @@
 """Local checks that come from repeated review comments (MME-9630).
 
     molly-gate-checks refs     [--message-file FILE | --range A..B | --text-file FILE]
-    molly-gate-checks codename [--message-file FILE | --range A..B]
+    molly-gate-checks codename [--message-file FILE | --range A..B [--pushed]]
     molly-gate-checks tests    [--range A..B]
+    molly-gate-checks ui       [--range A..B]
+    molly-gate-checks gate-tests [--range A..B]
+    molly-gate-checks tested
 
 refs      Rule 2. Fails when a commit message or PR body says Closes, Fixes or Resolves
           before a MME ticket id. Write "Refs MME-1234". A final slice may be allowed by
           a person with MOLLY_FINAL_SLICE=MME-1234, which allows that ticket only.
-codename  Rule 1. Fails when a private codename appears, ASCII case-insensitively, in a
-          commit message, an added line, or a changed file name. The word list is the
+codename  Rule 1. Fails when a private codename appears, ASCII case-insensitively, in what the
+          commits of the range bring: each header of a commit, such as its author or a
+          signature, its message, and the names and whole contents of the files that it adds
+          or changes. It reads the files and no diff, because a diff leaves out files and
+          lines, and settings change it. The word list is the
           Linear scrub map: $MOLLY_SCRUB_MAP, else ~/.config/molly/linear-scrub.json. It
           lives outside this public repository and is never printed. A missing list
           fails the check. To run without a list, point MOLLY_SCRUB_MAP at a file that
           holds {} on purpose.
+          With --pushed it also reads standard input, where Git gives the refs of a push to
+          the pre-push hook: the commits and tags that each ref leads to, and its name.
 tests     Rule 4. Prints REVIEW REQUIRED when production code under crates/*/src or src/
           changed and no test changed. It always exits 0: it cannot judge whether the
           tests cover edges, boundaries or negative cases. It never stays silent.
+ui        Fails when resources/dist is not what npm run build makes from the page sources of
+          the last commit in the range. It builds that commit in a temporary folder, and only
+          when a page file changed in the range. It fails when node_modules is missing, when
+          node_modules is not what package-lock.json of that commit asks for, and when the
+          build fails.
+gate-tests Runs the gate check tests in tests/Gates, which take about 17 s, and only when the range
+          changes a file that they read or that decides a push check: bin/molly-gate-checks,
+          bin/molly_gate_reads.py, bin/molly-semgrep, .semgrep/, .githooks/, lefthook.yml or
+          tests/Gates/. Otherwise it prints one line and exits 0. When the range cannot be read,
+          as when origin/main is missing, it runs the tests, so a gate change never passes
+          unseen. Its exit code is the exit code of the suite.
+tested    Fails when the push brings a commit that the push jobs do not test, because they test the
+          files in this folder. Standard input has the refs of the push, as Git gives them to
+          the pre-push hook. Each one has to lead to the commit that is checked out, or to one
+          that origin/main has. When the push brings a commit that origin/main does not have, or
+          when there is no ref, as in a run by hand, the folder has to be what the commit is: a
+          change that is not committed fails the check, and so does a file that Git does not
+          know in a folder that has files of the commit.
 
 Every finding prints file:line, the rule id and the review comment that motivated it.
 Nothing here uses the network.
 """
 import argparse
-import functools
+import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-SOURCES = {
-    'molly-codename-leak': 'https://github.com/sifrious/molly/pull/188#issuecomment-7475225225',
-    'molly-closes-instead-of-refs': 'https://github.com/sifrious/molly/pull/214#issuecomment-7541214984 and https://github.com/sifrious/molly/pull/195#issuecomment-7540177990',
-    'molly-production-change-without-test': 'https://github.com/sifrious/molly/pull/208#issuecomment-7542186605',
-}
+# A check leaves nothing behind in the repository, so Python must not store the module that it reads.
+sys.dont_write_bytecode = True
+
+from molly_gate_reads import added_lines, fail, git, hide_path, line_hits, load_codenames, published, pushed_refs, report, require_commits, split_range
+
 
 # A closing keyword (GitHub's list, every tense) followed by a reference: MME-1234, #1234,
 # owner/repo#1234 or a Linear issue URL. A keyword alone on a line ("Closed", "Fixes:") is also
@@ -46,37 +74,11 @@ BARE_CLOSING = re.compile(rf'^\s*(?P<verb>{KEYWORD})\s*[:.!]?\s*$', re.IGNORECAS
 PRODUCTION = re.compile(r'^(crates/[^/]+/src/.+\.rs|src/.+\.php)$')
 TEST_PATH = re.compile(r'^(tests/.+|crates/[^/]+/tests/.+)$')
 RUST_TEST_LINE = re.compile(r'#\[(?:cfg\(test\)|test\b|[a-z_:]+::test\b)')
-
-
-def git(*args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k in ('GIT_SSH_COMMAND',)}
-    result = subprocess.run(['git', *args], capture_output=True, text=True, env=env)
-    if result.returncode != 0:
-        fail(f"git {' '.join(args)} failed: {result.stderr.strip()}")
-    return result.stdout
-
-
-def fail(message):
-    print(f'molly-gate-checks: {message}', file=sys.stderr)
-    sys.exit(2)
-
-
-@functools.lru_cache(maxsize=1)
-def hide_path():
-    return redactor()
-
-
-def report(path, line, rule, text):
-    """Print one finding. A path that holds a codename is replaced, whatever rule found it."""
-    print(f'{hide_path()(path)}:{line}: [{rule}] {text}')
-    print(f'    source: {SOURCES[rule]}')
-
-
-def split_range(value):
-    if '..' not in value:
-        fail(f'--range must look like origin/main..HEAD, got {value}')
-    base, _, head = value.partition('..')
-    return base, head or 'HEAD'
+PAGE_FILE = re.compile(r'^(resources/(js|css|fonts|dist)/.+|vite\.config\.js|package(-lock)?\.json)$')
+BUILT = 'resources/dist'
+# MME-9721. The files that the gate check tests read, and the files that decide a push check.
+GATE_FILE = re.compile(r'^(bin/molly-gate-checks|bin/molly_gate_reads\.py|bin/molly-semgrep|lefthook\.yml|\.semgrep/.+|\.githooks/.+|tests/Gates/.+)$')
+GATE_ROOT = Path(__file__).resolve().parent.parent
 
 
 def check_refs_text(label, text, findings):
@@ -115,96 +117,27 @@ def command_refs(args):
     return 0
 
 
-def load_codenames(strict=True):
-    override = os.environ.get('MOLLY_SCRUB_MAP')
-    path = Path(override).expanduser() if override else Path.home() / '.config/molly/linear-scrub.json'
-    if not path.is_file():
-        if not strict:
-            return []
-        fail(f'codename list not found at {path}. Create it, or set MOLLY_SCRUB_MAP to a file that holds {{}} on purpose. The check does not pass without a list.')
-    try:
-        data = json.loads(path.read_text())
-    except (OSError, ValueError) as error:
-        fail(f'cannot read codename list {path}: {error}')
-    if isinstance(data, dict):
-        words = list(data.keys())
-    elif isinstance(data, list):
-        words = [w for w in data if isinstance(w, str)]
-    else:
-        fail(f'codename list {path} must be a JSON object or array')
-    words = [w.strip() for w in words if isinstance(w, str) and w.strip()]
-    return [re.compile(re.escape(w), re.IGNORECASE | re.ASCII) for w in words]
-
-
-def redactor():
-    """Return a function that hides a path containing a codename. Without a list it changes nothing.
-
-    A finding names a file by path. The path itself can hold the codename, so it is replaced
-    by a placeholder with the entry number, in the same way the matched word is never printed.
-    """
-    try:
-        patterns = load_codenames(strict=False)
-    except SystemExit:
-        patterns = []
-
-    def hide(path):
-        index = first_hit(patterns, path) if patterns else None
-        return f'<path withheld: contains codename #{index} of the list>' if index is not None else path
-
-    return hide
-
-
-def first_hit(patterns, text):
-    for index, pattern in enumerate(patterns, start=1):
-        if pattern.search(text):
-            return index
-    return None
-
-
-def added_lines(base, head):
-    """Yield (path, line number, text) for every added line of base...head."""
-    diff = git('diff', '--no-color', '--unified=0', '--no-ext-diff', f'{base}...{head}')
-    path = None
-    number = 0
-    for line in diff.splitlines():
-        if line.startswith('+++ '):
-            path = line[6:] if line.startswith('+++ b/') else None
-        elif line.startswith('@@'):
-            match = re.search(r'\+(\d+)', line)
-            number = int(match.group(1)) if match else 0
-        elif line.startswith('+') and path:
-            yield path, number, line[1:]
-            number += 1
-
-
 def command_codename(args):
-    patterns = load_codenames()
-    findings = []
-
-    def check(label, number, text, what):
-        index = first_hit(patterns, text)
-        if index is not None:
-            findings.append((label, number, f'{what} contains private codename #{index} of the list (not printed). Use the public name.'))
+    try:
+        patterns = load_codenames()
+        refs = pushed_refs(sys.stdin.buffer.read().decode(errors='replace')) if args.pushed else {}
+    except ValueError as error:
+        fail(error)
 
     if args.message_file:
-        for number, line in enumerate(Path(args.message_file).read_text(errors='replace').splitlines(), start=1):
-            check(args.message_file, number, line, 'commit message')
+        texts = [(args.message_file, 'commit message', Path(args.message_file).read_text(errors='replace'))]
     elif args.range:
-        base, head = split_range(args.range)
-        for sha in git('rev-list', f'{base}..{head}').split():
-            for number, line in enumerate(git('show', '-s', '--format=%B', sha).splitlines(), start=1):
-                check(f'commit {sha[:12]}', number, line, 'commit message')
-        for name in git('diff', '--name-only', f'{base}...{head}').splitlines():
-            check(name, 0, name, 'file name')
-        for path, number, text in added_lines(base, head):
-            check(path, number, text, 'added line')
+        texts = published(*split_range(args.range), refs)
     else:
         fail('codename needs --message-file or --range')
 
-    for label, number, text in findings:
-        report(label, number, 'molly-codename-leak', text)
-    if findings:
-        print(f'molly-gate-checks codename: {len(findings)} finding(s). This repository is public.', file=sys.stderr)
+    count = 0
+    for label, what, text in texts:
+        for number, index in line_hits(patterns, text):
+            count += 1
+            report(label, number, 'molly-codename-leak', f'{hide_path()(what)} contains private codename #{index} of the list (not printed). Use the public name.')
+    if count:
+        print(f'molly-gate-checks codename: {count} finding(s). This repository is public.', file=sys.stderr)
         return 1
     print(f'molly-gate-checks codename: checked {len(patterns)} codename(s) case-insensitively; none found.')
     return 0
@@ -212,7 +145,7 @@ def command_codename(args):
 
 def command_tests(args):
     base, head = split_range(args.range or 'origin/main..HEAD')
-    names = git('diff', '--name-only', '--no-renames', f'{base}...{head}').splitlines()
+    names = git('diff', '--name-only', '-z', '--no-renames', f'{base}...{head}').split('\0')
     production = [n for n in names if PRODUCTION.match(n)]
     if not production:
         print('molly-gate-checks tests: no production code under crates/*/src or src/ changed. Nothing to review here.')
@@ -229,6 +162,221 @@ def command_tests(args):
     return 0
 
 
+@contextlib.contextmanager
+def temporary_folder():
+    """A folder that is removed when this process ends, however it ends."""
+    folder = tempfile.mkdtemp(prefix='molly-ui-')
+    # Lefthook kills its jobs when a push is interrupted, so this process cannot always clean up.
+    # The shell runs in its own session and waits for the pipe, which closes when this process ends.
+    remover = subprocess.Popen(['sh', '-c', 'cat; rm -rf "$1"', 'sh', folder], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        yield Path(folder)
+    finally:
+        remover.stdin.close()
+        remover.wait()
+
+
+def export_pages(commit, folder):
+    """Write the page sources of a commit into a folder. Return its committed build, path to bytes."""
+    committed = {}
+    for name in git('ls-tree', '-r', '-z', '--name-only', '--full-tree', commit).split('\0'):
+        if not PAGE_FILE.match(name):
+            continue
+        data = git('cat-file', 'blob', f'{commit}:{name}', text=False)
+        if name.startswith(f'{BUILT}/'):
+            committed[name] = data
+        else:
+            target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    return committed
+
+
+def build_pages(folder, node_modules):
+    """Run npm run build in the folder. Return the files it made, path to bytes."""
+    # Vite writes the path of each font into the manifest, and a linked node_modules changes it.
+    shutil.copytree(node_modules, folder / 'node_modules', symlinks=True)
+    result = subprocess.run(
+        ['npm', 'run', 'build'],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        env={**os.environ, 'NODE_ENV': 'production', 'npm_config_update_notifier': 'false'},
+    )
+    built = {}
+    for path in (folder / BUILT).rglob('*'):
+        if path.is_file():
+            built[path.relative_to(folder).as_posix()] = path.read_bytes()
+    if result.returncode != 0 or not built:
+        fail(f'npm run build failed, so {BUILT} is not checked.\n{result.stdout}{result.stderr}')
+    return built
+
+
+def compare_packages(installed, locked):
+    """Return a line for each package that npm ci would change, from the package lists that npm writes."""
+    lines = []
+    for name in sorted(set(installed) | set(locked)):
+        if name == '':
+            continue
+        have = installed.get(name, {}).get('version')
+        want = locked.get(name, {}).get('version')
+        if have == want:
+            continue
+        if have is None and locked.get(name, {}).get('optional'):
+            # npm leaves out the optional packages that are for another system.
+            continue
+        lines.append(f"{name.removeprefix('node_modules/')}: {have or 'not'} installed, {want or 'not'} in package-lock.json")
+    return lines
+
+
+def compare_builds(committed, built):
+    """Return (path, what is wrong) for each file that is not the same in both."""
+    findings = []
+    for name in sorted(set(committed) | set(built)):
+        if name not in built:
+            findings.append((name, 'committed, but npm run build does not make it'))
+        elif name not in committed:
+            findings.append((name, 'made by npm run build, but not committed'))
+        elif committed[name] != built[name]:
+            findings.append((name, 'not the bytes that npm run build makes'))
+    return findings
+
+
+def command_ui(args):
+    base, head = split_range(args.range or 'origin/main..HEAD')
+    names = git('diff', '--name-only', '-z', '--no-renames', f'{base}...{head}').split('\0')
+    if not any(PAGE_FILE.match(name) for name in names):
+        print('molly-gate-checks ui: no page file changed. Nothing to build.')
+        return 0
+    node_modules = Path(git('rev-parse', '--show-toplevel').rstrip('\n')) / 'node_modules'
+    package_lock = node_modules / '.package-lock.json'
+    if not package_lock.is_file():
+        fail(f'a page file changed, and {BUILT} cannot be checked because node_modules is missing. Run npm ci, then push again.')
+    installed = json.loads(package_lock.read_text())['packages']
+    locked = json.loads(git('show', f'{head}:package-lock.json'))['packages']
+    lines = compare_packages(installed, locked)
+    if lines:
+        fail('a page file changed, and node_modules is not what package-lock.json asks for. Run npm ci, then push again.\n' + '\n'.join(lines))
+    with temporary_folder() as folder:
+        committed = export_pages(head, folder)
+        built = build_pages(folder, node_modules)
+    findings = compare_builds(committed, built)
+    for name, text in findings:
+        print(f'{hide_path()(name)}: {text}')
+    if findings:
+        node = subprocess.run(['node', '--version'], capture_output=True, text=True).stdout.strip()
+        npm = subprocess.run(['npm', '--version'], capture_output=True, text=True).stdout.strip()
+        print(
+            f'molly-gate-checks ui: {len(findings)} file(s) of {BUILT} are not what npm run build makes from {head} '
+            f'with node {node}, npm {npm}. Run npm ci and npm run build, and commit {BUILT}. '
+            f'If you did, compare these versions with the ones the committed files were built with.',
+            file=sys.stderr,
+        )
+        return 1
+    print(f'molly-gate-checks ui: {BUILT} is what npm run build makes from {head}, {len(built)} files.')
+    return 0
+
+
+def command_gate_tests(args):
+    value = args.range or 'origin/main..HEAD'
+    base, separator, head = value.partition('..')
+    names = None
+    if separator:
+        # A range that Git cannot read gives no names, and then the tests run. Skipping them there
+        # would let a gate change pass unseen, so this does not call split_range, which exits.
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        listed = subprocess.run(['git', 'diff', '--name-only', '-z', '--no-renames', f'{base}...{head or "HEAD"}'], capture_output=True, text=True, env=env)
+        if listed.returncode == 0:
+            names = listed.stdout.split('\0')
+    if names is not None and not any(GATE_FILE.match(name) for name in names):
+        print('molly-gate-checks gate-tests: no gate check file changed. Gate check tests skipped.')
+        return 0
+    if names is None:
+        print(f'molly-gate-checks gate-tests: {value} cannot be read, so the gate check tests run.', file=sys.stderr)
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    return subprocess.run(['python3', '-m', 'unittest', 'discover', '-s', 'tests/Gates', '-p', 'test_*.py'], cwd=GATE_ROOT, env=env).returncode
+
+
+def untested(commits, head, new):
+    """The pushed refs, as (name, commit), whose commit is neither checked out nor in main."""
+    return [(name, commit) for name, commit in commits.items() if commit != head and commit in new]
+
+
+def publishes(text, commits, new):
+    """Whether the folder matters: the push brings a commit that main does not have, or Git gave no
+    ref at all, as in a run by hand."""
+    return not text or any(commit in new for commit in commits.values())
+
+
+def not_in_the_commit(status, folders):
+    """What `git status` says, as three lists of paths: changes that are not committed, files that Git
+    does not know in a folder of the commit, and the other files that Git does not know."""
+    changed = []
+    unknown = []
+    aside = []
+    for entry in status.split('\0')[:-1]:
+        signs = entry[:2]
+        path = entry[3:]
+        if signs != '??':
+            changed.append(path)
+        elif path.split('/')[0] in folders:
+            unknown.append(path)
+        else:
+            aside.append(path)
+    return changed, unknown, aside
+
+
+def printed(name):
+    """A name on one line, or what stands for it when it holds a codename."""
+    shown = hide_path()(name)
+    return ''.join(char if char.isprintable() else repr(char)[1:-1] for char in shown)
+
+
+def print_ten(lines):
+    for line in lines[:10]:
+        print(line)
+    if len(lines) > 10:
+        print(f'and {len(lines) - 10} more')
+
+
+def check_folder():
+    """Print what is in this folder and not in the commit. Return whether that stops the push."""
+    # No setting hides a file, a moved file has two entries with one path each, and nothing is written.
+    status = git('--no-optional-locks', 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', text=False)
+    folders = git('ls-tree', '-d', '-z', '--name-only', '--full-tree', 'HEAD', text=False)
+    status = status.decode(errors='replace')
+    folders = folders.decode(errors='replace').split('\0')
+    changed, unknown, aside = not_in_the_commit(status, folders)
+    print_ten([f'Git does not know {printed(path)}. It is in no folder of the commit, so it stops nothing.' for path in aside])
+    print_ten([f'Changed and not committed: {printed(path)}' for path in changed])
+    print_ten([f'Git does not know: {printed(path)}' for path in unknown])
+    if not changed and not unknown:
+        return False
+    print('molly-gate-checks tested: the push jobs read these files, and the push does not bring them as they are here. Commit them, or push from a clean worktree. A file that Git does not know and that is not meant for the repository can stand in .gitignore or .git/info/exclude.')
+    return True
+
+
+def command_tested(args):
+    text = sys.stdin.buffer.read().decode(errors='replace')
+    try:
+        refs = pushed_refs(text)
+    except ValueError as error:
+        fail(error)
+
+    commits = dict(zip(refs, require_commits(refs.values())))
+    head = git('rev-parse', 'HEAD').strip()
+    new = set(git('rev-list', 'HEAD', *commits.values(), '^origin/main').split())
+    wrong = untested(commits, head, new)
+    print_ten([f'{printed(name)} leads to {commit[:12]}, and {head[:12]} is checked out.' for name, commit in wrong])
+    if wrong:
+        print('molly-gate-checks tested: the push jobs test the files in this folder, so nothing would test what these refs bring. Check out the commit of the ref, a worktree is enough, and push from there.')
+    stopped = publishes(text, commits, new) and check_folder()
+    if wrong or stopped:
+        return 1
+    print(f'molly-gate-checks tested: the push jobs test {head[:12]}, and no pushed ref brings another commit.')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -239,10 +387,16 @@ def main():
     code = sub.add_parser('codename')
     code.add_argument('--message-file')
     code.add_argument('--range')
+    code.add_argument('--pushed', action='store_true')
     tests = sub.add_parser('tests')
     tests.add_argument('--range')
+    ui = sub.add_parser('ui')
+    ui.add_argument('--range')
+    gate = sub.add_parser('gate-tests')
+    gate.add_argument('--range')
+    sub.add_parser('tested')
     args = parser.parse_args()
-    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests}[args.command](args)
+    return {'refs': command_refs, 'codename': command_codename, 'tests': command_tests, 'ui': command_ui, 'gate-tests': command_gate_tests, 'tested': command_tested}[args.command](args)
 
 
 if __name__ == '__main__':

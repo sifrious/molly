@@ -18,6 +18,7 @@ use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\ExecutionTargetSnapshot;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
 use Symfony\Component\Process\Process;
@@ -50,6 +51,7 @@ final class LocalOrbProvider
         if (! in_array($runtime, ExecutionTargetRequest::RUNTIMES, true)) {
             throw new RuntimeException('ORB_RUNTIME_INVALID: Use --runtime=ollama or --runtime=amp.');
         }
+        AllowedProviders::fromConfig()->ensure($runtime);
         $model = $model === null || trim($model) === '' ? null : trim($model);
         if ($runtime === 'ollama' && ($model === null || str_contains($model, 'cloud'))) {
             throw new RuntimeException('ORB_MODEL_INVALID: An Ollama Orb needs a local model name from ollama list, such as gpt-oss:20b.');
@@ -172,6 +174,7 @@ final class LocalOrbProvider
         }
 
         $refusals = [];
+        $skipped = [];
         $candidates = Orb::query()->whereNull('revoked_at')
             ->when($request->runtime !== null, fn ($query) => $query->where('runtime', $request->runtime))
             ->when($request->model !== null, fn ($query) => $query->where('model', $request->model))
@@ -179,10 +182,12 @@ final class LocalOrbProvider
         foreach ($candidates as $orb) {
             try {
                 $this->reserve($orb, $task, $request);
+                $reason = $request->reason ?? 'Orb '.$orb->name.' is the first idle Orb by name that runs '.$this->describe($request).'.';
 
-                return $this->snapshot($orb, $request->reason ?? 'Orb '.$orb->name.' is the first idle Orb by name that runs '.$this->describe($request).'.');
+                return $this->snapshot($orb, $skipped === [] ? $reason : $reason.' '.implode(' ', $skipped));
             } catch (RuntimeException $exception) {
                 $refusals[] = $orb->name.': '.$exception->getMessage();
+                $skipped[] = 'Skipped Orb '.$orb->name.': '.$exception->getMessage();
             }
         }
 
@@ -233,7 +238,7 @@ final class LocalOrbProvider
             throw new RuntimeException('ORB_NOT_FOUND: The Orb this task was placed on is no longer registered.');
         }
         $this->assertReserved($orb, $task, $task->attempt_number);
-        $task = $task->fresh() ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
+        $task = $task->fresh() ?? throw new RuntimeException(Task::NOT_FOUND);
         if (! hash_equals((string) $orb->reserved_prompt_sha256, hash('sha256', (string) $task->prompt))) {
             throw new RuntimeException('ORB_PROMPT_CHANGED: The prompt of task '.$task->reference().' changed after it was placed on Orb '.$orb->name.'. Molly launches only the prompt it placed. Save a new task instead.');
         }
@@ -360,6 +365,7 @@ final class LocalOrbProvider
         if ($orb->revoked_at !== null) {
             throw $this->revoked($orb);
         }
+        AllowedProviders::fromConfig()->ensure($orb->runtime);
         $holder = $orb->activeTask();
         if ($holder !== null && $holder->id !== $task->id) {
             throw $this->busy($orb, $holder);
@@ -537,6 +543,9 @@ final class LocalOrbProvider
     /** @return array{0: string, 1: ?string, 2: ?array<string, mixed>} */
     private function checkAmp(): array
     {
+        if (($refusal = AllowedProviders::refusal('amp')) !== null) {
+            return ['unhealthy', $refusal, null];
+        }
         try {
             $result = ProcessFacade::timeout(15)->run(['amp', 'usage']);
             $healthy = $result->successful();

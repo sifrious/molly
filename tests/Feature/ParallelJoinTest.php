@@ -8,8 +8,11 @@ use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RunTask;
 use Sifrious\Molly\Actions\VerifyChanges;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 it('requires both parallel branches and their evidence before completing a run', function (string $defect, string $expectedStatus) {
     $workspace = sys_get_temp_dir().'/molly-join-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($workspace);

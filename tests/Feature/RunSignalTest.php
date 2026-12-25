@@ -11,6 +11,8 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\RunStopped;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * Ctrl-C and SIGTERM while molly:start or molly:retry runs a task. The subprocess tests run the
  * real commands against the queued-runtime fixture, with fake model and review agents and real
@@ -52,7 +54,7 @@ it('stops the run, cancels its Pest check, and exits 130 when Ctrl-C reaches mol
     // signal arrives, and only the signal can end the run sooner.
     waitUntil(fn (): bool => processesMentioning(basename($root).'/vendor/bin/pest') !== [], 'Pest started', 30);
     $signalled = microtime(true);
-    posix_kill(-$command['pid'], SIGINT);
+    posix_kill(-livePid($command['pid'], 'the molly:start process group'), SIGINT);
     $command['shell']->wait();
     $elapsed = microtime(true) - $signalled;
     waitUntil(fn (): bool => processesMentioning(basename($root)) === [], 'every process of the run exited', 10);
@@ -90,7 +92,7 @@ it('stops before applying changes on SIGTERM during the model call, and molly:re
         $process->start();
         $this->processes = [...$this->processes, $process];
         waitUntil(fn (): bool => is_file($root.'/generation-calls') && count(file($root.'/generation-calls')) === $generation, $command.' reached the model call');
-        posix_kill($process->getPid(), $signal);
+        posix_kill(livePid($process->getPid(), $command), $signal);
         waitUntil(fn (): bool => queuedExecutionState($root)['task']['stop_requested_at'] !== null, $command.' recorded the stop request');
         // The model answers only now, after the signal, the way a slow request finishes.
         unlink($root.'/hold');
@@ -127,6 +129,7 @@ it('stops before applying changes on SIGTERM during the model call, and molly:re
 describe('in process', function (): void {
     beforeEach(function (): void {
         $this->workspace = sys_get_temp_dir().'/molly-signal-'.Str::uuid();
+        writeLaravelApplicationFiles($this->workspace);
         File::ensureDirectoryExists($this->workspace.'/app');
         File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
         writeProtectedTest($this->workspace);

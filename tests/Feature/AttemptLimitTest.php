@@ -4,11 +4,14 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ExportBloomContract;
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\RecommendTaskNextStep;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\MollySettings;
 use Sifrious\Molly\Settings\SettingsStore;
+
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
 
 /*
  * The attempt limit comes from the task's overrides, then the application, then the machine's settings file.
@@ -17,6 +20,7 @@ use Sifrious\Molly\Settings\SettingsStore;
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-attempts-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -65,7 +69,7 @@ it('advises against an attempt past the limit', function (array $layers, int $li
 })->with('attempt limits');
 
 it('hands a broken authored test to a person once the attempts are used', function (array $layers, int $limit) {
-    $next = taskWithOneAttempt(...$layers)->authoringNextStep(['test_broken' => true]);
+    $next = app(ReadTaskAttempts::class)->authoringNextStep(taskWithOneAttempt(...$layers), ['test_broken' => true]);
 
     expect($next['command'])->toStartWith('php artisan molly:'.($limit === 1 ? 'lock-test' : 'retry'));
 })->with('attempt limits');

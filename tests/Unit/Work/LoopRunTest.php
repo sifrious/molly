@@ -16,11 +16,11 @@ function loopRun(array $entries, bool $live = true): array
 it('names the step a live run reached', function (array $entries, string $step, string $doing) {
     expect(loopRun($entries))->toMatchArray(['state' => 'running', 'step' => $step, 'doing' => $doing, 'endedAt' => null]);
 })->with([
-    'no entry yet' => [[], 'Prepare', 'Preparing the workspace and the model'],
-    'only prepared' => [[loopEntry('started'), loopEntry('base_frozen'), loopEntry('warmup')], 'Prepare', 'Preparing the workspace and the model'],
-    'writing' => [[loopEntry('intent', 'model_request', ['attempt' => 1, 'stage' => 'implement'])], 'Write', 'The model is writing the change'],
-    'repairing' => [[loopEntry('intent', 'model_request', ['attempt' => 2, 'stage' => 'repair'])], 'Write', 'The model is repairing the change'],
-    'answered' => [[loopEntry('result', 'model_request', ['attempt' => 1, 'stage' => 'implement'], ['response' => 'code'])], 'Write', "Applying the model's change"],
+    'no entry yet' => [[], 'Prepare', 'Preparing the workspace and loading the local model'],
+    'only prepared' => [[loopEntry('started'), loopEntry('base_frozen'), loopEntry('warmup')], 'Prepare', 'Preparing the workspace and loading the local model'],
+    'writing' => [[loopEntry('intent', 'model_request', ['attempt' => 1, 'stage' => 'implement'])], 'Write', 'Writing the change with the local model'],
+    'repairing' => [[loopEntry('intent', 'model_request', ['attempt' => 2, 'stage' => 'repair'])], 'Write', 'Repairing the change with the local model'],
+    'answered' => [[loopEntry('result', 'model_request', ['attempt' => 1, 'stage' => 'implement'], ['response' => 'code'])], 'Write', 'Applying the change from the local model'],
     'checking' => [[loopEntry('intent', 'verify', ['attempt' => 1])], 'Check', 'Running the checks'],
     'checked' => [[loopEntry('result', 'verify', ['attempt' => 1], ['verdict' => ['outcome' => 'FAIL']])], 'Check', 'Reading the check results'],
     'finishing' => [[loopEntry('intent', 'conclude')], 'Finish', 'Saving the evidence'],
@@ -58,11 +58,27 @@ it('lists the entries as events and leaves out the reply of the model', function
 
     expect($run['events'])->toBe([
         ['at' => 1, 'text' => 'Run started', 'detail' => null, 'tone' => 'plain'],
-        ['at' => 2, 'text' => 'Asked the model to write the change, attempt 1', 'detail' => null, 'tone' => 'plain'],
-        ['at' => 3, 'text' => 'The model answered, attempt 1', 'detail' => '11,219 tokens in 2 min 56 s', 'tone' => 'plain'],
+        ['at' => 2, 'text' => 'Asked the local model to write the change, attempt 1', 'detail' => null, 'tone' => 'plain'],
+        ['at' => 3, 'text' => 'Answer from the local model, attempt 1', 'detail' => '11,219 tokens in 2 min 56 s', 'tone' => 'plain'],
         ['at' => 4, 'text' => 'Checks finished: failed, attempt 1', 'detail' => 'command_failed: cargo test', 'tone' => 'bad'],
         ['at' => 6, 'text' => 'Run finished: failed', 'detail' => null, 'tone' => 'bad'],
     ]);
+});
+
+it('names the model of the run in its position and its events', function () {
+    $run = LoopRun::describe('run-1', [], [
+        loopEntry('warmup', at: 1),
+        loopEntry('intent', 'model_request', ['attempt' => 2, 'stage' => 'repair'], at: 2),
+        loopEntry('interrupted', 'model_request', ['attempt' => 2, 'stage' => 'repair'], at: 3),
+    ], [], true, 'nemotron-3.5-super:120b-a12b-nvfp4');
+
+    expect($run['doing'])->toBe('Repairing the change with nemotron-3.5-super:120b')
+        ->and($run['writer'])->toMatchArray(['name' => 'nemotron-3.5-super:120b', 'kind' => 'local', 'orb' => null])
+        ->and(array_column($run['events'], 'text'))->toBe([
+            'Loaded nemotron-3.5-super:120b',
+            'Asked nemotron-3.5-super:120b to repair the change, attempt 2',
+            'The request to nemotron-3.5-super:120b was lost when its process ended, attempt 2',
+        ]);
 });
 
 it('finds the Linear key in a task id', function (string $id, ?string $key) {

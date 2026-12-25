@@ -1,0 +1,46 @@
+{
+  "schema_version": "space-message.v1",
+  "id": "01KD3Q5A1B2C3D4E5F6G7H8J9K",
+  "thread": "work.track-412",
+  "from": "molly",
+  "to": "person",
+  "kind": "ask",
+  "subject": {
+    "repository": "patient-portal",
+    "track": 412,
+    "task": "mob-412-weight-log",
+    "ticket": "MOB-412"
+  },
+  "body": null,
+  "payload": {
+    "key": "route:01KD3P2Q3R4S5T6V7W8X9Y0Z1A:3",
+    "ask_kind": "decide",
+    "repository": "patient-portal",
+    "question": "MOB-412 (!861): Opus failed the checkout consent port on attempt 3; how should the port go on?",
+    "why": "**Feature**\n- Checkout consent step, `app/Livewire/Native/Checkout.php`\n\n**Tried**\n- Sonnet twice, then Opus; all FAIL on `tests/Feature/Native/CheckoutConsentTest.php`",
+    "recommendation": "1. Split the payment summary out of `Checkout::render()` as its own task.\n2. Port again against the same locked test.\n\nPass: the locked test passes on the native build.",
+    "choices": [
+      "Simplify Checkout first, then port again",
+      "Port as-is with the Tarpit finding recorded",
+      "Drop the port"
+    ],
+    "tickets": [
+      "MOB-412"
+    ],
+    "person_ask_id": 5531,
+    "status": "answered",
+    "hub": {
+      "state": "resolved",
+      "item_id": "01KD3R4S5T6V7W8X9Y0Z1A2B3C",
+      "forwarded_at": "2026-12-21T19:05:02Z",
+      "last_error": null
+    },
+    "answer": null
+  },
+  "refs": [],
+  "reply_to": null,
+  "created_at": "2026-12-21T19:00:00Z",
+  "expires_at": null,
+  "pinned": true,
+  "pin_reason": "open_ask"
+}

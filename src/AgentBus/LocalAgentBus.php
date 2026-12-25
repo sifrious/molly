@@ -7,20 +7,23 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
-use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\TransitionTask;
+use Sifrious\Molly\Actions\VerifyChanges;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\TaskTransitionIllegal;
+use Throwable;
 
 /**
  * Local-only agent-bus claim/lease semantics. No hosted coordinator required.
  */
 final class LocalAgentBus
 {
-    public function __construct(private TransitionTask $transition, private LocalOrbProvider $orbs, private ResolveEffectiveRunConfig $resolveEffectiveRunConfig) {}
+    public function __construct(private TransitionTask $transition, private LocalOrbProvider $orbs, private ReadTaskAttempts $attempts) {}
 
     public function leaseSeconds(): int
     {
@@ -59,7 +62,7 @@ final class LocalAgentBus
 
         return DB::transaction(function () use ($taskId, $workerId, $retry, $idempotencyKey, $orbId): Task {
             $task = Task::query()->whereKey($taskId)->lockForUpdate()->first()
-                ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
+                ?? throw new RuntimeException(Task::NOT_FOUND);
 
             $this->recoverIfAbandoned($task);
             $this->refuseUnclaimable($task, $retry, $idempotencyKey);
@@ -95,14 +98,15 @@ final class LocalAgentBus
                 : 'TASK_NOT_PENDING: Start a pending task or retry a failed or stopped task.');
         }
 
-        $limit = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides())->maxAttempts;
-        if (! is_int($limit) || $limit < 1 || $limit > 10) {
-            throw new RuntimeException('ATTEMPT_LIMIT_INVALID: Set molly.max_attempts to an integer from 1 to 10.');
+        ['repeated' => $repeated, 'refusal' => $refusal] = $this->attempts->handle($task);
+
+        if ($refusal !== null) {
+            throw new RuntimeException($refusal->value.': '.match ($refusal) {
+                AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => $refusal->correction().'.',
+                AttemptRefusal::LimitReached => 'This task has used its allowed attempts.',
+                AttemptRefusal::BudgetExhausted => $this->repeatedFailureMessage($task, $repeated),
+            });
         }
-        if ($task->attemptsUsed() >= $limit) {
-            throw new RuntimeException('ATTEMPT_LIMIT_REACHED: This task has used its allowed attempts.');
-        }
-        $this->refuseExhaustedRepair($task);
     }
 
     public function heartbeat(string $taskId, string $workerId, ?int $seconds = null): Task
@@ -111,7 +115,7 @@ final class LocalAgentBus
 
         return DB::transaction(function () use ($taskId, $workerId, $seconds): Task {
             $task = Task::query()->whereKey($taskId)->lockForUpdate()->first()
-                ?? throw new RuntimeException('TASK_NOT_FOUND: Molly could not find that task.');
+                ?? throw new RuntimeException(Task::NOT_FOUND);
 
             if ($task->status !== 'running' || $task->worker_id !== $workerId) {
                 throw new RuntimeException('TASK_LEASE_INVALID: Only the active claiming worker may heartbeat this task.');
@@ -205,29 +209,51 @@ final class LocalAgentBus
             : 'RUN_ABANDONED: Worker '.($workerId ?? 'unknown').' exited before this run finished, and no process holds the task lock. Saved evidence remains available.';
 
         $running = fn (): HasMany => $task->runs()->where('status', 'running');
-        $recoveredAt = Carbon::parse($now ?? now())->toIso8601String();
+        $recoveredAt = Carbon::parse($now ?? now());
+        $settledRunIds = [];
         try {
-            $this->transition->handle($task, TaskTransition::Abandon, ['worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null], $running()->value('id'), function (Task $settled) use ($running, $error, $reason, $workerId, $recoveredAt, $leaseExpiresAt): array {
+            $this->transition->handle($task, TaskTransition::Abandon, ['worker_id' => null, 'lease_expires_at' => null, 'heartbeat_at' => null], $running()->value('id'), function (Task $settled) use ($running, $error, $reason, $workerId, $recoveredAt, $leaseExpiresAt, &$settledRunIds): array {
                 $runs = $running()->get();
                 foreach ($runs as $run) {
-                    $report = [...($run->report ?? []), 'error' => $error, 'recovery' => [
+                    $run->end($settled->status, [...($run->report ?? []), 'error' => $error, 'recovery' => [
                         'reason' => $reason,
                         'worker_id' => $workerId,
-                        'recovered_at' => $recoveredAt,
-                    ]];
-                    if (is_array($report['execution_target'] ?? null)) {
-                        $report['execution_target'] = [...$report['execution_target'], 'finished_at' => $recoveredAt, 'result' => $settled->status];
-                    }
-                    $run->update(['status' => $settled->status, 'report' => $report]);
+                        'recovered_at' => $recoveredAt->toIso8601String(),
+                    ]], $recoveredAt);
                 }
+                $settledRunIds = $runs->modelKeys();
 
-                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $runs->modelKeys()];
+                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $settledRunIds];
             });
         } catch (TaskTransitionIllegal) {
             return false;
         }
 
+        self::discardPestFoldersAfterCommit($settledRunIds);
+
         return true;
+    }
+
+    /**
+     * Delete the Pest folders that a killed worker left in the evidence of its settled runs. The deletion waits for the
+     * outermost commit, so a claim that rolls back deletes nothing, and a failure here never changes the recovery.
+     *
+     * @param  list<string>  $runIds
+     */
+    private static function discardPestFoldersAfterCommit(array $runIds): void
+    {
+        if ($runIds === []) {
+            return;
+        }
+
+        DB::afterCommit(function () use ($runIds): void {
+            foreach ($runIds as $runId) {
+                try {
+                    VerifyChanges::discardLaravelFolders(storage_path('molly/'.$runId));
+                } catch (Throwable) {
+                }
+            }
+        });
     }
 
     public function leaseExpired(Task $task, ?DateTimeInterface $now = null): bool
@@ -241,26 +267,15 @@ final class LocalAgentBus
         return $task->lease_expires_at->lt($now);
     }
 
-    /**
-     * Refuse another attempt when the latest failure has already happened
-     * molly.repair.per_failure times in this scope. The total cap in
-     * molly.max_attempts still applies separately.
-     */
-    private function refuseExhaustedRepair(Task $task): void
+    /** @param  array{digest: string, failures: int, authored_test_causes?: list<string>}  $repeated */
+    private function repeatedFailureMessage(Task $task, array $repeated): string
     {
-        $budget = config('molly.repair.per_failure', 3);
-        if (! is_int($budget) || $budget < 1 || $budget > 10) {
-            throw new RuntimeException('REPAIR_BUDGET_INVALID: Set molly.repair.per_failure to an integer from 1 to 10.');
+        if (isset($repeated['authored_test_causes'])) {
+            return 'Molly wrote '.$task->test_path.' '.$repeated['failures'].' times and each time it could not run for the same cause ('
+                .implode(', ', $repeated['authored_test_causes']).', fingerprint '.$repeated['digest'].'). Edit the test to fix the cause, then lock it with '.$task->lockTestCommand().'. Run php artisan molly:task '.$task->reference().' to read the cause.';
         }
 
-        $repeated = $task->repeatedFailure();
-        if ($repeated !== null && $repeated['failures'] >= $budget && isset($repeated['authored_test_causes'])) {
-            throw new RuntimeException('REPAIR_BUDGET_EXHAUSTED: Molly wrote '.$task->test_path.' '.$repeated['failures'].' times and each time it could not run for the same cause ('
-                .implode(', ', $repeated['authored_test_causes']).', fingerprint '.$repeated['digest'].'). Edit the test to fix the cause, then lock it with php artisan molly:lock-test '.$task->reference().' --approve. Run php artisan molly:task '.$task->reference().' to read the cause.');
-        }
-        if ($repeated !== null && $repeated['failures'] >= $budget) {
-            throw new RuntimeException('REPAIR_BUDGET_EXHAUSTED: The same failure has happened '.$repeated['failures'].' times (fingerprint '.$repeated['digest'].'). Change the task scope, test, or model before another attempt.');
-        }
+        return 'The same failure has happened '.$repeated['failures'].' times (fingerprint '.$repeated['digest'].'). Change the task scope, test, or model before another attempt.';
     }
 
     private function refuseDuplicateSuccess(Task $task, ?string $idempotencyKey): void

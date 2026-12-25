@@ -7,13 +7,17 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\ComposePullRequestBody;
 use Sifrious\Molly\Actions\CreateTask;
+use Sifrious\Molly\Actions\DigestTaskFiles;
 use Sifrious\Molly\Actions\PublishGitHubIssueStatus;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Console\MollyCommentCommand;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-writeback-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');
     writeProtectedTest($this->workspace, 'tests/HealthTest.php');
@@ -95,7 +99,7 @@ it('prints a pull request body that links the issue and acceptance test without 
         ],
     ]);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalRequested, $this->task->id, $run->id);
-    app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalResolved, $this->task->id, $run->id);
+    app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalResolved, $this->task->id, $run->id, ['approved_digest' => app(DigestTaskFiles::class)->handle($this->task)]);
 
     $result = app(ComposePullRequestBody::class)->handle($this->task->id, true);
 
@@ -109,7 +113,7 @@ it('prints a pull request body that links the issue and acceptance test without 
 it('keeps closing language off a failed task', function () {
     $run = $this->task->runs()->create(['prompt' => $this->task->prompt, 'workspace' => $this->task->workspace, 'status' => 'failed', 'report' => []]);
     app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalRequested, $this->task->id, $run->id);
-    app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalResolved, $this->task->id, $run->id);
+    app(RecordLifecycleEvent::class)->handle($this->workspace, LifecycleEventType::ApprovalResolved, $this->task->id, $run->id, ['approved_digest' => app(DigestTaskFiles::class)->handle($this->task)]);
 
     expect(fn () => app(ComposePullRequestBody::class)->handle($this->task->id, true))
         ->toThrow(RuntimeException::class, 'GITHUB_CLOSE_UNAVAILABLE');

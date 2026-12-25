@@ -9,6 +9,9 @@ use JsonException;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasStructuredOutput;
 use RuntimeException;
+use Sifrious\Molly\Inference\InferenceAttempt;
+use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
@@ -17,6 +20,13 @@ class AmpResponse
     /** @return array<string, mixed> */
     public function prompt(Agent&HasStructuredOutput $agent, string $input, RunSettings $settings): array
     {
+        return InferenceTrace::observe(InferenceTrace::agentStage($agent), 'amp', null,
+            fn (InferenceAttempt $attempt): array => $this->executePrompt($agent, $input, $settings, $attempt));
+    }
+
+    private function executePrompt(Agent&HasStructuredOutput $agent, string $input, RunSettings $settings, InferenceAttempt $attempt): array
+    {
+        AllowedProviders::fromConfig()->ensure('amp');
         $timeout = $settings->timeoutSeconds;
         if (! is_int($timeout) || $timeout < 1 || $timeout > 3600) {
             throw new RuntimeException('AMP_TIMEOUT_INVALID: Set molly.timeout to an integer from 1 to 3600 seconds.');
@@ -45,10 +55,12 @@ class AmpResponse
             $prompt = $agent->instructions()."\n\nReturn one JSON object matching this schema:\n"
                 .json_encode($schema->object($agent->schema($schema))->toArray(), JSON_THROW_ON_ERROR)
                 ."\n\nTask data:\n".$input;
+            $attempt->dispatch();
             $result = Process::path($directory)->timeout($timeout)->input($prompt)->run([
                 'amp', '--settings-file', $settingsFile, '--log-file', $directory.'/amp.log',
                 '--no-ide', '--no-remote-control-terminal', '--visibility', 'private', '--stream-json', '-x',
             ]);
+            $attempt->amp($result->output());
             if (! $result->successful()) {
                 throw new RuntimeException('AMP_FAILED: Amp did not finish successfully. Check the Amp CLI login and account access.');
             }

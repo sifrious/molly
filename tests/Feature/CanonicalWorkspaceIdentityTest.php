@@ -14,6 +14,8 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Projects\MollyProject;
 use Sifrious\Molly\Projects\ProjectRegistry;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->mollyHome = sys_get_temp_dir().'/molly-home-'.Str::uuid();
     File::ensureDirectoryExists($this->mollyHome);
@@ -21,6 +23,8 @@ beforeEach(function (): void {
     $_ENV['MOLLY_HOME'] = $this->mollyHome;
 
     $this->workspace = sys_get_temp_dir().'/molly-canonical-'.Str::uuid();
+
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Hello.php', '<?php');
     File::put($this->workspace.'/app/Welcome.php', '<?php');
@@ -125,6 +129,29 @@ it('refuses a damaged identity file instead of minting new IDs', function (): vo
 
     expect(fn () => app(CreateTask::class)->handle('Return Hello.', $this->workspace, ['app/Hello.php'], 'tests/HelloTest.php'))
         ->toThrow(RuntimeException::class, 'WORKSPACE_IDENTITY_INVALID');
+});
+
+it('reads the saved checkout ID of a path without creating one', function (): void {
+    $registry = new ProjectRegistry($this->mollyHome);
+    $before = $registry->savedCheckoutId($this->workspace);
+    $created = File::exists($this->workspace.'/.molly');
+    $identity = $registry->checkoutIdentity($this->workspace);
+
+    expect($before)->toBeNull()
+        ->and($created)->toBeFalse()
+        ->and($registry->savedCheckoutId($this->workspace))->toBe($identity['checkout_id'])
+        ->and($registry->savedCheckoutId($this->workspace.'/app/..'))->toBe($identity['checkout_id'])
+        ->and($registry->savedCheckoutId($this->workspace.'/gone'))->toBeNull()
+        ->and(File::exists($this->workspace.'/gone'))->toBeFalse();
+});
+
+it('refuses to read the checkout ID from a damaged identity file', function (): void {
+    File::ensureDirectoryExists($this->workspace.'/.molly');
+    File::put($this->workspace.'/.molly/identity.json', '{"project_id":"not-a-uuid"}');
+
+    expect(fn () => (new ProjectRegistry($this->mollyHome))->savedCheckoutId($this->workspace))
+        ->toThrow(RuntimeException::class, 'WORKSPACE_IDENTITY_INVALID')
+        ->and(File::get($this->workspace.'/.molly/identity.json'))->toBe('{"project_id":"not-a-uuid"}');
 });
 
 it('records the HEAD revision a run started at and keeps the stored task IDs', function (): void {

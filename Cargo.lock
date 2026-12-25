@@ -98,6 +98,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175812e0be2bccb6abe50bb8d566126198344f707e304f45c648fd8f2cc0365e"
 
 [[package]]
+name = "cc"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
+dependencies = [
+ "find-msvc-tools",
+ "shlex",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -165,6 +175,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fancy-regex"
 version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -174,6 +196,12 @@ dependencies = [
  "regex-automata",
  "regex-syntax",
 ]
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fluent-uri"
@@ -247,6 +275,15 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown",
 ]
 
 [[package]]
@@ -444,6 +481,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "libsqlite3-sys"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -480,6 +528,7 @@ checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 name = "molly-bloom"
 version = "0.1.0"
 dependencies = [
+ "molly-phpjson",
  "serde_json",
 ]
 
@@ -487,6 +536,8 @@ dependencies = [
 name = "molly-complexity"
 version = "0.1.0"
 dependencies = [
+ "molly-phpjson",
+ "regex",
  "serde_json",
  "sha2",
 ]
@@ -497,10 +548,35 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
+ "molly-bloom",
  "molly-complexity",
+ "molly-gate",
+ "molly-knowledge",
+ "molly-loop",
+ "molly-mcp",
+ "molly-phpjson",
+ "molly-provider",
  "molly-redaction",
  "molly-run",
+ "molly-seams",
+ "molly-settings",
  "molly-verify",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+]
+
+[[package]]
+name = "molly-gate"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-phpjson",
+ "molly-redaction",
+ "molly-verify",
+ "regex",
  "serde_json",
  "sha2",
 ]
@@ -510,20 +586,52 @@ name = "molly-knowledge"
 version = "0.1.0"
 dependencies = [
  "molly-settings",
+ "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "molly-loop"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-verify",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "molly-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "molly-knowledge",
+ "molly-phpjson",
+ "molly-redaction",
+ "molly-seams",
+ "molly-verify",
+ "regex",
+ "rusqlite",
+ "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
 name = "molly-phpjson"
 version = "0.1.0"
+
+[[package]]
+name = "molly-provider"
+version = "0.1.0"
+dependencies = [
+ "molly-redaction",
+ "serde_json",
+ "ureq",
+ "url",
+]
 
 [[package]]
 name = "molly-redaction"
@@ -535,10 +643,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "molly-route"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "molly-run"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
+ "molly-gate",
+ "molly-knowledge",
+ "molly-loop",
+ "molly-phpjson",
+ "molly-provider",
  "molly-redaction",
+ "molly-route",
+ "molly-tarpit",
  "molly-verify",
  "serde",
  "serde_json",
@@ -551,7 +677,14 @@ dependencies = [
 name = "molly-seams"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
+ "molly-complexity",
+ "molly-knowledge",
  "molly-phpjson",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -559,6 +692,21 @@ name = "molly-settings"
 version = "0.1.0"
 dependencies = [
  "molly-phpjson",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "molly-tarpit"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-complexity",
+ "molly-phpjson",
+ "molly-provider",
+ "regex",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -645,6 +793,12 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "potential_utf"
@@ -761,6 +915,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+dependencies = [
+ "bitflags",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+ "sqlite-wasm-rs",
+]
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -848,10 +1026,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
 name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
+]
 
 [[package]]
 name = "stable_deref_trait"
@@ -907,6 +1101,26 @@ name = "synstructure"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "thiserror"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -997,6 +1211,12 @@ dependencies = [
  "outref",
  "vsimd",
 ]
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"

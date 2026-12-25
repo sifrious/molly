@@ -10,9 +10,11 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Classification\JevGate;
+use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
-use Sifrious\Molly\Execution\Sandbox;
+use Sifrious\Molly\ModelFit\TrustedModelCatalogue;
 use Sifrious\Molly\Native\RustCore;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
@@ -21,7 +23,7 @@ use Throwable;
 class CheckEnvironment
 {
     public function __construct(
-        private Sandbox $sandbox,
+        private CheckSandbox $checkSandbox,
         private Clever $clever,
         private JevGate $jev,
         private ObserveCheckout $observe,
@@ -35,8 +37,10 @@ class CheckEnvironment
      * Only a failed check makes the environment not ready.
      *
      * The database write probe inserts one plan row and rolls it back. Pass
-     * $probeDatabaseWrite false to skip that insert. Schema and connection checks still run,
-     * and the write probe is then unknown rather than passed.
+     * $probeDatabaseWrite false to skip that insert. With a Docker image, the sandbox
+     * check starts one trial container, which writes below storage/molly; that same
+     * flag skips it. Schema, connection and Docker's answers are still checked, and
+     * the two probes are then unknown rather than passed.
      *
      * @return array{ready: bool, checks: list<array{name: string, status: string, code: string, message: string}>}
      */
@@ -56,7 +60,8 @@ class CheckEnvironment
         $this->checkPest($workspace, $add);
         $this->checkGit($add);
         $this->checkGitRepository($workspace, $add);
-        $this->checkSandbox($add);
+        $sandbox = $this->checkSandbox->handle($workspace, $probeDatabaseWrite);
+        $add('Sandbox', $sandbox['passed'], $sandbox['code'], $sandbox['message']);
         $this->checkParallel($add);
         $this->checkAgent($add);
         $this->checkClever($add);
@@ -75,7 +80,8 @@ class CheckEnvironment
                 && Schema::hasTable('molly_task_threads') && Schema::hasTable('molly_plans') && Schema::hasTable('molly_lifecycle_events');
             $ready = $ready
                 && Schema::hasColumn('molly_tasks', 'test_digest')
-                && Schema::hasColumn('molly_tasks', 'allow_test_edits');
+                && Schema::hasColumn('molly_tasks', 'allow_test_edits')
+                && Schema::hasColumn('molly_runs', 'ended_at');
             if (! $ready) {
                 $add('Run history', false, 'migration_missing', 'Run php artisan migrate to update Molly task and run history.');
 
@@ -178,24 +184,6 @@ class CheckEnvironment
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
-    private function checkSandbox(callable $add): void
-    {
-        $sandbox = $this->sandbox;
-        $available = $sandbox->available();
-        $unsafe = $sandbox->allowUnsafe();
-        $add(
-            'Sandbox',
-            $available || $unsafe,
-            $available ? 'sandbox_available' : ($unsafe ? 'sandbox_unsafe_override' : 'sandbox_unavailable'),
-            $available
-                ? 'This host isolates writer and verifier processes with Landlock and a network namespace.'
-                : ($unsafe
-                    ? 'This host cannot isolate writer and verifier processes. molly.sandbox.allow_unsafe is enabled for local diagnostics only.'
-                    : 'This host cannot supply a writer and verifier sandbox. molly:doctor refuses the safe workflow until Landlock and user/network namespaces are available, or you explicitly set molly.sandbox.allow_unsafe.'),
-        );
-    }
-
-    /** @param  callable(string, bool, string, string): void  $add */
     private function checkParallel(callable $add): void
     {
         if (config('molly.parallel_checks', true) !== true) {
@@ -212,21 +200,38 @@ class CheckEnvironment
     private function checkAgent(callable $add): void
     {
         try {
+            $allowed = AllowedProviders::fromConfig();
+        } catch (RuntimeException $exception) {
+            $add('Allowed providers', false, 'providers_invalid', CodedMessage::split($exception->getMessage())[1]);
+
+            return;
+        }
+
+        try {
             $settings = $this->resolveEffectiveRunConfig->handle();
         } catch (RuntimeException $exception) {
-            $add('Settings', false, 'settings_invalid', (string) preg_replace('/\A[A-Z_]+: /', '', $exception->getMessage()));
+            [, $message] = CodedMessage::split($exception->getMessage());
+            $add('Settings', false, 'settings_invalid', $message);
+
+            return;
+        }
+
+        if (! in_array($settings->agent, ['amp', 'ollama'], true)) {
+            $add('Agent', false, 'agent_invalid', 'Choose amp or ollama for molly.agent.');
+
+            return;
+        }
+
+        try {
+            $allowed->ensure($settings->agent);
+        } catch (RuntimeException $exception) {
+            $add('Allowed providers', false, 'provider_not_allowed', CodedMessage::split($exception->getMessage())[1]);
 
             return;
         }
 
         if ($settings->agent === 'amp') {
             $this->checkAmp($add);
-
-            return;
-        }
-
-        if ($settings->agent !== 'ollama') {
-            $add('Agent', false, 'agent_invalid', 'Choose amp or ollama for molly.agent.');
 
             return;
         }
@@ -289,7 +294,7 @@ class CheckEnvironment
                         $installed ? 'model_ready' : 'model_missing',
                         $installed
                             ? 'Configured model '.$model.' is installed in Ollama.'
-                            : 'Ollama is reachable, but model '.$model.' is not installed. This is different from connection refused. Run: ollama pull '.$model,
+                            : $this->missingModelMessage($model),
                     );
                 }
             }
@@ -308,6 +313,32 @@ class CheckEnvironment
     }
 
     /**
+     * Point at the installer for an approved model. Molly's installer refuses any other
+     * name, so the message never suggests a raw `ollama pull`.
+     */
+    private function missingModelMessage(string $model): string
+    {
+        $prefix = 'Ollama is reachable, but model '.$model.' is not installed. This is different from connection refused. ';
+
+        try {
+            $catalogue = TrustedModelCatalogue::bundled();
+        } catch (Throwable) {
+            return $prefix.'Molly could not read its approved model catalogue, so it cannot name an install command. Run `php artisan molly:preflight` to see why.';
+        }
+
+        if ($catalogue->approvedEntry($model) !== null) {
+            return $prefix.'Run: php artisan molly:install-model '.$model;
+        }
+
+        $approved = array_map(
+            fn (array $entry): string => $entry['identity']['model_id'],
+            $catalogue->approvedEntries(),
+        );
+
+        return $prefix.'Model '.$model.' is outside the approved catalogue, so Molly cannot install it. Choose an approved model: '.implode(', ', $approved).'. Set MOLLY_LOCAL_MODEL to one of them, then run `php artisan molly:install-model <model>`.';
+    }
+
+    /**
      * Compare the installed model with the memory molly:preflight measures, as a run does
      * before Ollama loads the model. A fact Molly could not measure makes the check
      * unknown, never failed.
@@ -319,7 +350,8 @@ class CheckEnvironment
         try {
             $memory = $this->ollama->memory($model);
         } catch (RuntimeException $exception) {
-            $add('Model memory', false, 'memory_headroom_invalid', (string) preg_replace('/\A[A-Z_]+: /', '', $exception->getMessage()));
+            [, $message] = CodedMessage::split($exception->getMessage());
+            $add('Model memory', false, 'memory_headroom_invalid', $message);
 
             return;
         }
@@ -356,6 +388,7 @@ class CheckEnvironment
             JevGate::DISABLED => [true, 'jev_disabled', 'Jev classification is off (MOLLY_JEV_ENABLED defaults to false). Pest, Tarpit, retries, and completion stay deterministic.'],
             JevGate::UNAVAILABLE => [false, 'jev_capability_missing', 'MOLLY_JEV_ENABLED is true, but the installed laravel/ai has no classification surface. Opt the root application into the accepted Laravel AI commit (see docs/reference/configuration.md, Laravel AI compatibility) or set MOLLY_JEV_ENABLED=false.'],
             JevGate::UNCONFIGURED => [false, 'jev_unconfigured', 'MOLLY_JEV_ENABLED is true and laravel/ai can classify, but ai.providers.typesafe.key is empty. Set TYPESAFE_API_KEY; if config/ai.php was published before laravel/ai gained the typesafe provider, republish it with --force.'],
+            JevGate::NOT_ALLOWED => [false, (string) $this->jev->reason(), 'MOLLY_JEV_ENABLED is true. '.CodedMessage::split((string) AllowedProviders::refusal('typesafe'))[1]],
             default => [true, 'jev_ready', 'Jev classification is enabled through Laravel AI (TypeSafe, model '.(is_string(config('molly.jev.model')) ? config('molly.jev.model') : 'unset').'). It stays advisory and cannot override deterministic gates.'],
         };
         $add('Jev', $passed, $code, $message);

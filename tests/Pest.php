@@ -8,9 +8,12 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process as ProcessFacade;
+use PHPUnit\Framework\Assert;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Classification\ChoiceClassification;
 use Sifrious\Molly\Classification\ChoiceClassifier;
+use Sifrious\Molly\Conversations\Conversation;
+use Sifrious\Molly\Conversations\ConversationStore;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Tests\Support\FakeChoiceClassifier;
@@ -66,6 +69,12 @@ function skipWhenRootIgnoresPermissions(): void
     if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
         test()->markTestSkipped('Root ignores file permissions, so this check cannot fail. Run the suite as a normal user.');
     }
+}
+
+/** @return list<Conversation> every conversation Molly has saved, in the order of the file names */
+function savedConversations(): array
+{
+    return iterator_to_array(app(ConversationStore::class)->each(), false);
 }
 
 /**
@@ -335,6 +344,19 @@ function waitUntil(Closure $condition, string $message, float $seconds = 20): vo
 }
 
 /**
+ * Return $pid for posix_kill, or fail the test when the process already ended. Symfony's getPid() returns
+ * null after exit, and posix_kill(0) or posix_kill(-0) signals every process in the caller's group.
+ */
+function livePid(?int $pid, string $what): int
+{
+    if ($pid === null || $pid <= 0) {
+        Assert::fail("Cannot signal {$what}: it has no usable pid (null, 0 or negative), so it already ended or never started. No signal was sent.");
+    }
+
+    return $pid;
+}
+
+/**
  * Start $command through /bin/sh as its own process group, the way a terminal runs a foreground
  * command, so Ctrl-C can be sent with posix_kill(-$pid, SIGINT). The shell uses setsid where it
  * exists, because dash, the /bin/sh of Linux runners, turns job control off without a terminal,
@@ -568,4 +590,32 @@ function orbModelCalls(string $root, string $file): array
 function orbGenerationCalls(string $root): array
 {
     return orbModelCalls($root, 'generation-calls');
+}
+
+/**
+ * Run $test in $directory with PATH set as Symfony Process reads it: getenv(), but only for
+ * names in $_SERVER, and $_ENV first. All three and the directory are restored after.
+ */
+function inDirectoryWithPath(string $directory, string $path, Closure $test): mixed
+{
+    $saved = [getcwd(), getenv('PATH'), $_SERVER['PATH'] ?? null, $_ENV['PATH'] ?? null];
+    putenv('PATH='.$path);
+    $_SERVER['PATH'] = $_ENV['PATH'] = $path;
+    chdir($directory);
+    try {
+        return $test();
+    } finally {
+        chdir($saved[0]);
+        putenv('PATH='.$saved[1]);
+        if ($saved[2] === null) {
+            unset($_SERVER['PATH']);
+        } else {
+            $_SERVER['PATH'] = $saved[2];
+        }
+        if ($saved[3] === null) {
+            unset($_ENV['PATH']);
+        } else {
+            $_ENV['PATH'] = $saved[3];
+        }
+    }
 }

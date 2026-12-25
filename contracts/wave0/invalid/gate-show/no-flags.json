@@ -1,0 +1,7 @@
+{
+  "status": "ok",
+  "decisions": [
+    { "id": "dec-000001-approval", "kind": "approval", "at": "2026-12-22T15:12:34Z", "by": "Mary", "confirmation": "tty_code", "body": {} }
+  ],
+  "choices": []
+}

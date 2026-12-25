@@ -1,0 +1,8 @@
+{
+  "outcome": "NOT_RUN",
+  "blockers": [
+    "local_model_unavailable",
+    "warmup_failed"
+  ],
+  "run_id": "lost-request-and-failed-warm-up"
+}

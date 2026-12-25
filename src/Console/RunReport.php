@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Console;
 
+use Sifrious\Molly\Actions\ReadTaskAttempts;
+use Sifrious\Molly\Execution\Isolation;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
@@ -13,6 +15,8 @@ use function Laravel\Prompts\warning;
 
 class RunReport
 {
+    public function __construct(private ReadTaskAttempts $attempts) {}
+
     public function show(Run $run, bool $verbose = false): void
     {
         $report = $run->report ?? [];
@@ -32,7 +36,7 @@ class RunReport
         $this->showMeasurements($report, $verbose);
         $this->showAdvice($report);
         $this->showErrors($report);
-        $this->showOutcome($run->status);
+        $this->showOutcome($run);
     }
 
     /** @param array<string, mixed> $report */
@@ -57,7 +61,7 @@ class RunReport
     private function showRequiredChecks(array $report): void
     {
         table(['Required check', 'Result'], [
-            ['Pest', $report['verification']['status'] ?? 'Not run'],
+            ['Pest', Isolation::pest($report['verification'] ?? [])],
             ['Tarpit review', $report['review']['status'] ?? (isset($report['review']['checks']) ? 'See findings below' : 'Not run')],
             ['Clever before changes (advisory)', $report['complexity_before']['status'] ?? 'Not run'],
             ['Clever after changes (advisory)', $report['complexity_after']['status'] ?? 'Not run'],
@@ -88,7 +92,7 @@ class RunReport
         if (($verification['status'] ?? null) === 'passed') {
             $tests = $verification['tests'] ?? 0;
             $assertions = $verification['assertions'] ?? 0;
-            note($tests.($tests === 1 ? ' test passed, ' : ' tests passed, ').$assertions.($assertions === 1 ? ' assertion.' : ' assertions.'));
+            note(Isolation::pest($verification).' '.$tests.($tests === 1 ? ' test passed, ' : ' tests passed, ').$assertions.($assertions === 1 ? ' assertion.' : ' assertions.'));
         }
         if (! empty($verification['output']) && (($verification['status'] ?? null) !== 'passed' || $verbose)) {
             note($verification['output']);
@@ -126,7 +130,7 @@ class RunReport
             return null;
         }
 
-        return $task->authoringNextStep($check);
+        return $this->attempts->authoringNextStep($task, $check);
     }
 
     /** @param array<string, mixed> $report */
@@ -163,11 +167,13 @@ class RunReport
         }
     }
 
-    private function showOutcome(string $status): void
+    private function showOutcome(Run $run): void
     {
-        outro(match ($status) {
+        outro(match ($run->status) {
             'completed' => 'Task completed. Review the changed files before committing.',
-            'running' => 'Run is marked running. An interrupted run may still have this status.',
+            'running' => $run->task_id === null
+                ? 'Run is marked running. A process still holds the workspace lock, or Molly could not check it.'
+                : 'Run is marked running. An interrupted run may still have this status.',
             'stopped' => 'Task stopped. Review any applied changes before retrying.',
             default => 'Task failed. Review the evidence before retrying.',
         });

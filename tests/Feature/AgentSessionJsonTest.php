@@ -103,6 +103,7 @@ it('round-trips molly:preflight --json through a file in its own process with th
 
 it('prints success and failure documents byte for byte when the text holds tags, runs of spaces, and ellipses', function () {
     $workspace = $this->home.'/app';
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($workspace);

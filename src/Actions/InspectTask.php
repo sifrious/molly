@@ -2,13 +2,11 @@
 
 namespace Sifrious\Molly\Actions;
 
-use Sifrious\Molly\Contracts\LifecycleEventType;
-use Sifrious\Molly\Contracts\LifecycleLog;
 use Sifrious\Molly\Models\Task;
 
 class InspectTask
 {
-    public function __construct(private RecordLifecycleEvent $lifecycle) {}
+    public function __construct(private ReadDisplayStatus $status) {}
 
     /**
      * @return array{
@@ -20,40 +18,26 @@ class InspectTask
      */
     public function handle(Task $task): array
     {
-        $log = $this->load($task->workspace);
-
         return [
             'task' => $task,
-            'display_status' => $log->displayStatus($task->id)->value,
-            'linked_pr' => $this->linkedPr($task, $log),
+            'display_status' => $this->status->handle($task)->value,
+            'linked_pr' => $this->linkedPr($task->source['linked_pr'] ?? null),
             'issue_url' => $this->httpsUrl($task->source['issue_url'] ?? null),
         ];
-    }
-
-    private function load(?string $workspace): LifecycleLog
-    {
-        if (! is_string($workspace) || $workspace === '' || ! is_dir($workspace)) {
-            return new LifecycleLog;
-        }
-
-        return $this->lifecycle->load($workspace);
     }
 
     /**
      * @return array{url: string, number: int|null, merge_sha: string|null}|null
      */
-    private function linkedPr(Task $task, LifecycleLog $log): ?array
+    private function linkedPr(mixed $linked): ?array
     {
-        $opened = $log->latestOf($task->id, LifecycleEventType::PullRequestOpened);
-        $merged = $log->latestOf($task->id, LifecycleEventType::Merged);
-        $source = is_array($task->source['linked_pr'] ?? null) ? $task->source['linked_pr'] : [];
-        $url = $this->httpsUrl($opened?->payload['url'] ?? ($source['url'] ?? null));
+        $url = $this->httpsUrl($linked['url'] ?? null);
         if ($url === null) {
             return null;
         }
 
-        $number = $opened?->payload['number'] ?? ($source['number'] ?? null);
-        $sha = $merged?->payload['sha'] ?? ($source['merge_sha'] ?? null);
+        $number = $linked['number'] ?? null;
+        $sha = $linked['merge_sha'] ?? null;
 
         return [
             'url' => $url,

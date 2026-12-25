@@ -11,8 +11,11 @@ use Sifrious\Molly\Acceptance\VerificationContext;
 use Sifrious\Molly\Acceptance\VerificationMode;
 use Sifrious\Molly\Actions\CreateTask;
 
+require_once __DIR__.'/../../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->project = sys_get_temp_dir().'/molly-glossary-'.Str::uuid();
+    writeLaravelApplicationFiles($this->project);
     File::ensureDirectoryExists($this->project.'/app');
     $this->project = realpath($this->project);
     File::put($this->project.'/app/Greeting.php', '<?php return null;');

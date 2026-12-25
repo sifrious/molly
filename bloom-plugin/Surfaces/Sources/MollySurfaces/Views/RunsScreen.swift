@@ -143,9 +143,11 @@ struct RunDetailView: View {
                     }
                 }
 
+                RunProcessPipelineSection(inspection: inspection, report: report)
                 VerificationSection(report: report)
                 TarpitSection(review: report["review"])
                 CleverSection(report: report)
+                AskRunModelSection(runID: runID, report: report)
 
                 if let config = inspection["effective_config"], !config.isNull {
                     Section { RawJSONDisclosure(title: "Effective configuration for this run", json: config) }
@@ -375,5 +377,251 @@ struct ReceiptsView: View {
             .formStyle(.grouped)
         }
         .navigationTitle("Receipts")
+    }
+}
+
+
+struct RunProcessPipelineSection: View {
+    var inspection: JSONValue
+    var report: JSONValue
+
+    var body: some View {
+        Section("Process pipeline") {
+            let status = inspection["status"]?.string ?? "unknown"
+            let verifyStatus = report.at("verification.status")?.string ?? "pending"
+            HStack(spacing: 8) {
+                PipelinePill(title: "1. Task", detail: inspection["task_id"]?.string ?? "run", ok: true)
+                PipelinePill(title: "2. Context", detail: "Graph & files", ok: !report.isNull)
+                PipelinePill(title: "3. Model", detail: status, ok: status == "completed")
+                PipelinePill(title: "4. Verify", detail: verifyStatus, ok: verifyStatus == "passed" || verifyStatus == "PASS")
+            }
+        }
+    }
+}
+
+struct PipelinePill: View {
+    var title: String
+    var detail: String
+    var ok: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold))
+            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ok ? Color.green.opacity(0.12) : Color.secondary.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct AskRunModelSection: View {
+    /// Loopback hosts (127.0.0.0/8, localhost, ::1) may be queried without an API key.
+    static func isLoopbackEndpoint(_ endpoint: String) -> Bool {
+        guard let url = URL(string: endpoint),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else { return false }
+        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if bare == "localhost" || bare == "::1" { return true }
+        let parts = bare.split(separator: ".")
+        return parts.count == 4 && parts[0] == "127" && parts.allSatisfy { UInt8($0) != nil }
+    }
+
+    var runID: String
+    var report: JSONValue
+
+    @State private var step = "whole-run"
+    @State private var provider = AskProvider.ollama
+    @State private var providers: AskProviderList?
+    @State private var modelName = "nemotron-3.5-super:120b-a12b-nvfp4"
+    @State private var claudeModel = ""
+    @State private var endpoint = ""
+    @State private var question = ""
+    @State private var answer = ""
+    @State private var answerIsModelReply = true
+    @State private var asking = false
+
+    var body: some View {
+        let recordedTurns = PromptsSidecarReader.load(runID: runID)
+        if !recordedTurns.isEmpty {
+            Section("Step input & output conversation (\(recordedTurns.count))") {
+                ForEach(recordedTurns) { turn in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Attempt \(turn.attempt) · \(turn.stage)").font(.caption.weight(.semibold))
+                        if !turn.prompt.isEmpty {
+                            OutputBlock(title: "Prompt input", text: turn.prompt)
+                        }
+                        if let resp = turn.response, !resp.isEmpty {
+                            OutputBlock(title: "Model output", text: resp)
+                        }
+                        if let err = turn.error, !err.isEmpty {
+                            OutputBlock(title: "Model error", text: err)
+                        }
+                    }
+                }
+            }
+        }
+        Section("Ask a model about this run or step") {
+            Picker("Step", selection: $step) {
+                Text("Whole run").tag("whole-run")
+                Text("Task & Context").tag("context")
+                Text("Model Output").tag("model")
+                Text("Verification").tag("verify")
+            }
+            Picker("Provider", selection: $provider) {
+                ForEach(offered, id: \.self) { Text($0.title).tag($0) }
+            }
+            .task(id: MollyModel.shared.host) {
+                let list = AskProviderList(await MollyModel.shared.artisan(AskProviderList.command))
+                if !Task.isCancelled { show(list) }
+            }
+            if let providers, providers.limited {
+                Text("MOLLY_PROVIDERS allows \(providers.allowed.joined(separator: ", ")) in this app.\(offered.isEmpty ? " This panel can ask none of them." : "")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if provider == .claudeCode {
+                TextField("Model (empty uses Claude Code's own)", text: $claudeModel)
+            } else {
+                TextField("Model", text: $modelName)
+            }
+            if provider == .openAICompatible {
+                TextField("Endpoint URL", text: $endpoint)
+            }
+            TextField("Question about this run or step", text: $question)
+            Button(asking ? "Asking…" : "Ask model") {
+                Task { await submitQuestion() }
+            }
+            .disabled(asking || offered.isEmpty || question.trimmingCharacters(in: .whitespaces).isEmpty)
+            if !answer.isEmpty {
+                if answerIsModelReply {
+                    OutputBlock(title: "Model answer", text: answer)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("No model answer", systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                            .foregroundStyle(.orange)
+                        Text(answer)
+                            .textSelection(.enabled)
+                    }
+                    .padding(8)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.orange))
+                }
+            }
+        }
+    }
+
+    /// Every provider until the list is read. `submitQuestion` reads it again before it asks.
+    private var offered: [AskProvider] { providers?.offered ?? AskProvider.allCases }
+
+    private func show(_ list: AskProviderList?) {
+        providers = list
+        if !offered.contains(provider), let first = offered.first { provider = first }
+    }
+
+    @MainActor
+    private func submitQuestion() async {
+        asking = true
+        answerIsModelReply = true
+        defer { asking = false }
+        // The form can change while Molly answers, so what was asked is read first.
+        let provider = provider, endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelName = modelName, claudeModel = claudeModel, question = question, step = step
+        let outcome = await MollyModel.shared.artisan(AskProviderList.command)
+        show(AskProviderList(outcome))
+        if let refusal = AskProviderList.refusal(provider, endpoint: endpoint, outcome: outcome) {
+            answerIsModelReply = false
+            answer = refusal
+            return
+        }
+        let summary = report["summary"]?.string ?? report.display
+        let prompt = AskModelPromptBuilder.buildPrompt(runID: runID, step: step, summary: summary, question: question)
+        let sidecarTurns = PromptsSidecarReader.load(runID: runID)
+        let sidecarContext = sidecarTurns.prefix(4).map { "[Attempt \($0.attempt) · \($0.stage)] \($0.prompt.prefix(400))" }.joined(separator: "\n")
+        let fullPrompt = sidecarContext.isEmpty ? prompt : "\(prompt)\n\nRecorded step prompts:\n\(sidecarContext)"
+        if provider == .claudeCode {
+            switch await ClaudeQuestion(environment: MollyModel.shared.environment).ask(fullPrompt, model: claudeModel) {
+            case .reply(let text):
+                answer = text
+            case .failed(let reason):
+                answerIsModelReply = false
+                answer = reason
+            }
+            return
+        }
+        if provider == .openAICompatible {
+            let trimmed = endpoint
+            let apiKey = ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""
+            let configuredBase = ProcessInfo.processInfo.environment["OPENAI_BASE_URL"]
+            let decision = AskModelEndpointPolicy.evaluate(endpoint: trimmed, apiKey: apiKey, configuredBaseURL: configuredBase)
+            if !decision.allowed {
+                answerIsModelReply = false
+                answer = decision.reason ?? "No model was called."
+                return
+            }
+            guard let extURL = URL(string: trimmed) else {
+                answerIsModelReply = false
+                answer = "Invalid OpenAI-compatible endpoint URL."
+                return
+            }
+            var extReq = URLRequest(url: extURL)
+            extReq.httpMethod = "POST"
+            extReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if decision.sendBearerToken { extReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+            let extBody: [String: Any] = [
+                "model": modelName,
+                "messages": [
+                    ["role": "system", "content": "You are a concise engineering assistant analyzing a Molly agentic run."],
+                    ["role": "user", "content": fullPrompt],
+                ],
+            ]
+            extReq.httpBody = try? JSONSerialization.data(withJSONObject: extBody)
+            do {
+                let (data, response) = try await URLSession.shared.data(for: extReq)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+                   let choices = parsed["choices"]?.array,
+                   let first = choices.first,
+                   let content = first["message"]?["content"]?.string {
+                    answerIsModelReply = true
+                    answer = content
+                } else if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+                          let message = parsed["error"]?["message"]?.string ?? parsed["error"]?.string {
+                    answerIsModelReply = false
+                    answer = "The endpoint returned an error (HTTP \(status)): \(message)"
+                } else {
+                    answerIsModelReply = false
+                    answer = "The endpoint did not return a chat completion (HTTP \(status)): \(String(decoding: data, as: UTF8.self).prefix(600))"
+                }
+            } catch {
+                answerIsModelReply = false
+                answer = "External model request failed: \(error.localizedDescription)"
+            }
+            return
+        }
+        guard let url = URL(string: "http://127.0.0.1:11434/api/generate") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["model": modelName, "prompt": fullPrompt, "stream": false]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+               let reply = parsed["response"]?.string {
+                answerIsModelReply = true
+                answer = reply
+            } else if let parsed = JSONValue.parse(String(decoding: data, as: UTF8.self)),
+                      let message = parsed["error"]?.string {
+                answerIsModelReply = false
+                answer = "Local Ollama returned an error: \(message)"
+            } else {
+                answerIsModelReply = false
+                answer = "Local Ollama did not return an answer: \(String(decoding: data, as: UTF8.self).prefix(600))"
+            }
+        } catch {
+            answerIsModelReply = false
+            answer = "Could not reach local Ollama: \(error.localizedDescription)"
+        }
     }
 }

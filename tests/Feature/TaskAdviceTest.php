@@ -285,7 +285,8 @@ it('does not append stale advice when run evidence changes just before persisten
     $event = 'eloquent.retrieved: '.Run::class;
     $reads = 0;
     Event::listen($event, function (Run $retrieved) use ($run, &$reads): void {
-        if ($retrieved->id === $run->id && ++$reads === 2) {
+        // The third read is the evidence that the save compares.
+        if ($retrieved->id === $run->id && ++$reads === 3) {
             DB::table('molly_runs')->where('id', $run->id)->update(['report' => json_encode(['verification' => ['status' => 'failed'], 'later_evidence' => 'Keep this evidence.'], JSON_THROW_ON_ERROR)]);
         }
     });
@@ -338,7 +339,8 @@ it('replaces advice saved just before persistence while preserving all other run
     $event = 'eloquent.retrieved: '.Run::class;
     $reads = 0;
     Event::listen($event, function (Run $retrieved) use ($run, $report, &$reads): void {
-        if ($retrieved->id === $run->id && ++$reads === 2) {
+        // The third read is the evidence that the save compares.
+        if ($retrieved->id === $run->id && ++$reads === 3) {
             DB::table('molly_runs')->where('id', $run->id)->update(['report' => json_encode([...$report, 'advice' => ['reason' => 'An earlier advice request finished.']], JSON_THROW_ON_ERROR)]);
         }
     });
@@ -383,7 +385,7 @@ it('reports an unknown task without creating records or calling Jev', function (
     $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($exit)->toBe(1)
-        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID.'])
+        ->and($result)->toBe(['task' => 'missing', 'status' => 'error', 'error' => 'TASK_NOT_FOUND: No saved task has that name or ID. List saved tasks with php artisan molly:tasks.'])
         ->and(Task::count())->toBe(0)
         ->and(Run::count())->toBe(0)
         ->and($this->jev->requests)->toBe([]);

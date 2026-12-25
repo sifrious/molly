@@ -6,14 +6,29 @@ use DOMDocument;
 use DOMNode;
 use DOMXPath;
 use Dotenv\Dotenv;
-use Illuminate\Process\Exceptions\ProcessTimedOutException;
-use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Settings\RunSettings;
+use Sifrious\Molly\Workspace\Directory;
 use Throwable;
 
 class VerifyChanges
 {
+    /**
+     * The workspace is read-only under isolation, so Laravel's writable folders
+     * and its bootstrap caches live inside the throwaway folder of Pest.
+     */
+    private const LARAVEL_FOLDERS = [
+        'storage/app/private',
+        'storage/app/public',
+        'storage/framework/cache/data',
+        'storage/framework/sessions',
+        'storage/framework/testing',
+        'storage/framework/views',
+        'storage/logs',
+        'bootstrap/cache',
+    ];
+
     public function __construct(private Sandbox $sandbox) {}
 
     /**
@@ -21,23 +36,27 @@ class VerifyChanges
      */
     public function handle(string $workspace, string $testPath, string $evidenceDirectory, RunSettings $settings): array
     {
-        $junit = rtrim($evidenceDirectory, '/').'/pest-'.bin2hex(random_bytes(12)).'.xml';
-        $command = [PHP_BINARY, $workspace.'/vendor/bin/pest', '--colors=never', '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky', '--fail-on-warning', '--log-junit', $junit, $testPath];
+        $pestDirectory = rtrim($evidenceDirectory, '/').'/pest-'.bin2hex(random_bytes(12));
+        $junit = $pestDirectory.'/junit.xml';
+        $command = [PHP_BINARY, $workspace.'/vendor/bin/pest', '--colors=never', '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky', '--fail-on-warning', '--cache-directory', $pestDirectory, '--log-junit', $junit, $testPath];
         $report = ['status' => 'failed', 'tests' => 0, 'assertions' => 0, 'failures' => 0, 'errors' => 0, 'skipped' => 0, 'output' => '', 'command' => $command, 'junit' => $junit];
 
         if (! is_file($workspace.'/vendor/bin/pest')) {
             return [...$report, 'reason' => 'pest_missing'];
         }
 
-        if (! is_dir($evidenceDirectory) && ! @mkdir($evidenceDirectory, 0755, true) && ! is_dir($evidenceDirectory)) {
+        if (! @mkdir($pestDirectory, 0700, true)) {
             return [...$report, 'reason' => 'evidence_directory_unwritable'];
         }
 
         $started = hrtime(true);
-        $execution = $this->executePestProcess($workspace, $command, $evidenceDirectory, $settings->testTimeoutSeconds);
+        $execution = $this->executePestProcess($workspace, $command, $pestDirectory, $settings->testTimeoutSeconds);
         $report = [...$report, 'exit_code' => $execution['exit_code'] ?? null,
             'stdout' => $execution['stdout'] ?? '', 'stderr' => $execution['stderr'] ?? '',
             'duration_ms' => (hrtime(true) - $started) / 1_000_000];
+        if (isset($execution['isolation'])) {
+            $report['isolation'] = $execution['isolation'];
+        }
         if (($execution['reason'] ?? null) !== null) {
             return [...$report, 'output' => $execution['output'], 'reason' => $execution['reason']];
         }
@@ -54,6 +73,7 @@ class VerifyChanges
             $report['skipped'] > 0 => 'tests_skipped_or_incomplete',
             $report['assertions'] === 0 => 'no_assertions',
             ! $successful => 'test_process_failed',
+            $this->outputReportsFailure($report['stdout']) => 'evidence_mismatch',
             ($report['identified_required_test'] ?? false) !== true => 'false_green',
             default => null,
         };
@@ -62,54 +82,104 @@ class VerifyChanges
     }
 
     /**
-     * @param  list<string>  $command
-     * @return array{output: string, successful: bool, reason?: string}
+     * Pest writes the JUnit file from the process that runs the project's
+     * code, so that code can replace the file and exit 0. A failed test still
+     * prints its FAIL and FAILED lines first. Code that also rewrites its
+     * output is not caught here.
+     * Output that the pattern cannot read counts as a failure.
      */
-    private function executePestProcess(string $workspace, array $command, string $evidenceDirectory, mixed $testTimeoutSeconds): array
+    private function outputReportsFailure(string $stdout): bool
     {
+        return preg_match('/^\s+(?:FAIL|FAILED)\s+\S|^\s+Tests:\s.*\b\d+ (?:failed|errors?)\b/m', $stdout) !== 0;
+    }
+
+    /**
+     * @param  list<string>  $command
+     * @return array{output: string, successful: bool, isolation?: string, reason?: string, stdout?: string, stderr?: string, exit_code?: int}
+     */
+    private function executePestProcess(string $workspace, array $command, string $pestDirectory, mixed $testTimeoutSeconds): array
+    {
+        $laravel = $pestDirectory.'/laravel';
         try {
             $timeout = max(1, min(3600, (int) $testTimeoutSeconds));
-            $env = $this->workspaceEnvironment();
-            if ($this->sandbox->available() && ! $this->sandbox->allowUnsafe()) {
-                $sandboxed = $this->sandbox->run(
-                    $workspace,
-                    [$evidenceDirectory],
-                    $command,
-                    $evidenceDirectory,
-                    $timeout,
-                    $env,
-                );
-                $output = $sandboxed['output'].$sandboxed['error'];
-                if ($sandboxed['timed_out']) {
-                    return ['output' => $output, 'successful' => false, 'reason' => 'test_timeout', 'stdout' => $sandboxed['output'], 'stderr' => $sandboxed['error'], 'exit_code' => $sandboxed['exit_code']];
-                }
-
-                return ['output' => $output, 'successful' => $sandboxed['exit_code'] === 0, 'stdout' => $sandboxed['output'], 'stderr' => $sandboxed['error'], 'exit_code' => $sandboxed['exit_code']];
+            foreach (self::LARAVEL_FOLDERS as $folder) {
+                Directory::ensure($laravel.'/'.$folder, 0700);
             }
-
-            $result = Process::path($workspace)
-                ->env($this->sandbox->childEnvironment($env, sys_get_temp_dir(), $workspace))
-                ->timeout($timeout)
-                ->run($command);
-
-            return [
-                'output' => $result->output().$result->errorOutput(),
-                'successful' => $result->successful(),
-                'stdout' => $result->output(), 'stderr' => $result->errorOutput(), 'exit_code' => $result->exitCode(),
+            $env = [...$this->workspaceEnvironment(), ...self::laravelEnvironment($laravel)];
+            $sandboxed = $this->sandbox->run(
+                $workspace,
+                [$pestDirectory],
+                $command,
+                $pestDirectory,
+                $timeout,
+                $env,
+            );
+            $execution = [
+                'output' => $sandboxed['output'].$sandboxed['error'],
+                'successful' => $sandboxed['exit_code'] === 0,
+                'isolation' => $sandboxed['isolation'],
+                'stdout' => $sandboxed['output'],
+                'stderr' => $sandboxed['error'],
+                'exit_code' => $sandboxed['exit_code'],
             ];
-        } catch (ProcessTimedOutException $exception) {
-            return [
-                'output' => $exception->result->output().$exception->result->errorOutput(),
-                'successful' => false,
-                'reason' => 'test_timeout',
-                'stdout' => $exception->result->output(), 'stderr' => $exception->result->errorOutput(), 'exit_code' => $exception->result->exitCode(),
-            ];
+
+            return $sandboxed['timed_out'] ? [...$execution, 'reason' => 'test_timeout'] : $execution;
         } catch (Throwable $exception) {
             return [
                 'output' => $exception->getMessage(),
                 'successful' => false,
                 'reason' => 'test_process_failed',
             ];
+        } finally {
+            self::deleteLaravel($laravel);
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function laravelEnvironment(string $laravel): array
+    {
+        return [
+            'LARAVEL_STORAGE_PATH' => $laravel.'/storage',
+            'APP_SERVICES_CACHE' => $laravel.'/bootstrap/cache/services.php',
+            'APP_PACKAGES_CACHE' => $laravel.'/bootstrap/cache/packages.php',
+            'APP_CONFIG_CACHE' => $laravel.'/bootstrap/cache/config.php',
+            'APP_ROUTES_CACHE' => $laravel.'/bootstrap/cache/routes-v7.php',
+            'APP_EVENTS_CACHE' => $laravel.'/bootstrap/cache/events.php',
+        ];
+    }
+
+    /**
+     * Deletes the throwaway Laravel folder of a Pest run. A folder Molly cannot delete stays where it is.
+     */
+    private static function deleteLaravel(string $laravel): void
+    {
+        try {
+            if (is_link($laravel)) {
+                File::delete($laravel);
+            } else {
+                File::deleteDirectory($laravel);
+            }
+        } catch (Throwable) {
+        }
+    }
+
+    /**
+     * Deletes the throwaway Laravel folders left in an evidence directory by Pest runs whose process was killed before
+     * its own cleanup ran, without following a link. A folder Molly cannot delete stays where it is.
+     */
+    public static function discardLaravelFolders(string $evidenceDirectory): void
+    {
+        $pestDirectories = glob(rtrim($evidenceDirectory, '/').'/pest-*');
+        if ($pestDirectories === false) {
+            return;
+        }
+        foreach ($pestDirectories as $path) {
+            if (! is_dir($path) || is_link($path)) {
+                continue;
+            }
+            self::deleteLaravel($path.'/laravel');
         }
     }
 

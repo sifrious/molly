@@ -9,6 +9,7 @@ fn model() -> Command {
         attempt: 2,
         stage: "repair".to_owned(),
         prompt_sha256: "ab".repeat(32),
+        tier: None,
     }
 }
 
@@ -47,6 +48,7 @@ fn keys_are_stable_per_run_and_differ_by_input() {
         attempt: 1,
         stage: "repair".to_owned(),
         prompt_sha256: "ab".repeat(32),
+        tier: None,
     };
     assert_eq!(model().key("run-a"), model().key("run-a"));
     assert_ne!(model().key("run-a"), model().key("run-b"));

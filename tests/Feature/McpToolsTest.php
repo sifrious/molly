@@ -11,6 +11,7 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\IndexLaravelKnowledge;
 use Sifrious\Molly\Actions\IndexNativePhpKnowledge;
 use Sifrious\Molly\Actions\IndexTarpitKnowledge;
+use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Actions\MeasureComplexity;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\ReviewChanges;
@@ -29,9 +30,12 @@ use Sifrious\Molly\Models\Plan;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 function mcpTaskScope(): array
 {
     $workspace = sys_get_temp_dir().'/molly-mcp-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/tests');
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Hello.php', '<?php');
@@ -235,7 +239,7 @@ it('refuses to record an opened pull request or merge through MCP', function () 
         ->assertHasErrors(['HUMAN_APPROVAL_REQUIRED', 'php artisan molly:merged '.$task->id.' --sha='.$sha.' --approve']);
 
     $log = app(RecordLifecycleEvent::class)->load($scope['workspace']);
-    expect($log->displayStatus($task->id))->toBe(DisplayStatus::Approved)
+    expect(app(InspectTask::class)->handle($task)['display_status'])->toBe('approved')
         ->and(array_map(fn ($event) => $event->type()?->value, $log->events($task->id)))->not->toContain('pull_request_opened', 'merged')
         ->and($task->fresh()->source['linked_pr'] ?? null)->toBeNull();
 });
@@ -284,3 +288,16 @@ it('returns the persisted Jev choice confidence and citations', function () {
     expect($plan->fresh()->suggestion['focus'])->toBe('state')->and($plan->fresh()->answers)->toBe([])->and($jev->requests)->toHaveCount(1);
     Http::assertNothingSent();
 });
+
+it('tells an agent that a duplicate start added no job', function (string $operation) {
+    config()->set('queue.default', 'database');
+    config()->set('queue.connections.database.retry_after', 3700);
+    Queue::fake([StartSavedTask::class]);
+    $scope = mcpTaskScope();
+    $task = app(CreateTask::class)->handle('Return Hello.', $scope['workspace'], $scope['paths'], $scope['test_path']);
+    foreach ([true, false] as $queued) {
+        MollyServer::tool(MollyTask::class, ['operation' => $operation, 'id' => $task->id])->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('queued', $queued)->where('task.id', $task->id)->etc());
+        Queue::assertPushedTimes(StartSavedTask::class, 1);
+    }
+})->with(['start', 'retry']);

@@ -7,6 +7,8 @@ use Sifrious\Molly\Actions\InspectSeamRun;
 use Sifrious\Molly\Models\SeamRevision;
 use Sifrious\Molly\Seams\PackFiles;
 
+require_once __DIR__.'/LaravelApplicationFixture.php';
+
 /** The readiness controller contract from the bundled pack's conformance file, the one source every variant runs. */
 function seamHttpContract(): array
 {
@@ -16,6 +18,7 @@ function seamHttpContract(): array
 function seamApplicationFixture(): string
 {
     $workspace = laravelShapedWorkspace();
+    writeLaravelApplicationFiles($workspace);
     File::put($workspace.'/.gitignore', "/.molly/\n/.phpunit.cache/\n/.phpunit.result.cache\n/storage/\n");
     File::put($workspace.'/composer.lock', json_encode(['packages' => [['name' => 'laravel/framework', 'version' => 'v13.0.0']]]));
     File::put($workspace.'/artisan', '<?php // Test fixture entry point.');
@@ -145,7 +148,7 @@ function seamConformanceInvariants(array $file, string $test, array $steps): arr
 /**
  * The PHP variant record a finished revision proves. It keeps each step's state, error code, RED classification and,
  * for every process the step started, the command, exit code and failing tests, and derives the invariants from the
- * generated test and those steps. Paths, timings, JUnit files and attempt IDs are left out or replaced by
+ * generated test and those steps. Paths, timings, JUnit files, Pest directories and attempt IDs are left out or replaced by
  * placeholders, and PHP is recorded to its minor version, so the same contract, pack, installed packages and PHP
  * minor always produce the same record.
  */
@@ -159,6 +162,9 @@ function seamConformanceRecord(SeamRevision $revision, string $limitation): arra
         }
         if (($argv[$position - 1] ?? null) === '--log-junit') {
             return '{junit}';
+        }
+        if (($argv[$position - 1] ?? null) === '--cache-directory') {
+            return '{pest}';
         }
         $argument = str_starts_with($argument, $workspace) ? substr($argument, strlen($workspace)) : $argument;
         $argument = preg_replace('~\A.*/molly-seam-control-[0-9a-f]+/~', '', $argument);
