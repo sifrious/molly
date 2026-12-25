@@ -10,6 +10,7 @@ use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
 use Sifrious\Molly\ModelFit\ModelRecords;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Throwable;
 
 /**
@@ -43,6 +44,7 @@ class InstallModel
      */
     public function plan(?string $model = null, ?string $destination = null): array
     {
+        AllowedProviders::fromConfig()->ensure('ollama');
         $snapshot = $this->inspect->handle($destination);
         $decision = $this->decide->handle($snapshot);
         $name = $model ?? $decision['model_selection']['model'] ?? $this->blockedOnlyByDestination($decision);

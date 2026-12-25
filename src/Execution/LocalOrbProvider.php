@@ -18,6 +18,7 @@ use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\ExecutionTargetSnapshot;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
 use Symfony\Component\Process\Process;
@@ -50,6 +51,7 @@ final class LocalOrbProvider
         if (! in_array($runtime, ExecutionTargetRequest::RUNTIMES, true)) {
             throw new RuntimeException('ORB_RUNTIME_INVALID: Use --runtime=ollama or --runtime=amp.');
         }
+        AllowedProviders::fromConfig()->ensure($runtime);
         $model = $model === null || trim($model) === '' ? null : trim($model);
         if ($runtime === 'ollama' && ($model === null || str_contains($model, 'cloud'))) {
             throw new RuntimeException('ORB_MODEL_INVALID: An Ollama Orb needs a local model name from ollama list, such as gpt-oss:20b.');
@@ -360,6 +362,7 @@ final class LocalOrbProvider
         if ($orb->revoked_at !== null) {
             throw $this->revoked($orb);
         }
+        AllowedProviders::fromConfig()->ensure($orb->runtime);
         $holder = $orb->activeTask();
         if ($holder !== null && $holder->id !== $task->id) {
             throw $this->busy($orb, $holder);
@@ -537,6 +540,9 @@ final class LocalOrbProvider
     /** @return array{0: string, 1: ?string, 2: ?array<string, mixed>} */
     private function checkAmp(): array
     {
+        if (($refusal = AllowedProviders::refusal('amp')) !== null) {
+            return ['unhealthy', $refusal, null];
+        }
         try {
             $result = ProcessFacade::timeout(15)->run(['amp', 'usage']);
             $healthy = $result->successful();

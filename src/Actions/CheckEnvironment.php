@@ -13,6 +13,7 @@ use Sifrious\Molly\Classification\JevGate;
 use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Complexity\Clever;
 use Sifrious\Molly\Native\RustCore;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
@@ -198,6 +199,14 @@ class CheckEnvironment
     private function checkAgent(callable $add): void
     {
         try {
+            $allowed = AllowedProviders::fromConfig();
+        } catch (RuntimeException $exception) {
+            $add('Allowed providers', false, 'providers_invalid', CodedMessage::split($exception->getMessage())[1]);
+
+            return;
+        }
+
+        try {
             $settings = $this->resolveEffectiveRunConfig->handle();
         } catch (RuntimeException $exception) {
             [, $message] = CodedMessage::split($exception->getMessage());
@@ -206,14 +215,22 @@ class CheckEnvironment
             return;
         }
 
-        if ($settings->agent === 'amp') {
-            $this->checkAmp($add);
+        if (! in_array($settings->agent, ['amp', 'ollama'], true)) {
+            $add('Agent', false, 'agent_invalid', 'Choose amp or ollama for molly.agent.');
 
             return;
         }
 
-        if ($settings->agent !== 'ollama') {
-            $add('Agent', false, 'agent_invalid', 'Choose amp or ollama for molly.agent.');
+        try {
+            $allowed->ensure($settings->agent);
+        } catch (RuntimeException $exception) {
+            $add('Allowed providers', false, 'provider_not_allowed', CodedMessage::split($exception->getMessage())[1]);
+
+            return;
+        }
+
+        if ($settings->agent === 'amp') {
+            $this->checkAmp($add);
 
             return;
         }
@@ -344,6 +361,7 @@ class CheckEnvironment
             JevGate::DISABLED => [true, 'jev_disabled', 'Jev classification is off (MOLLY_JEV_ENABLED defaults to false). Pest, Tarpit, retries, and completion stay deterministic.'],
             JevGate::UNAVAILABLE => [false, 'jev_capability_missing', 'MOLLY_JEV_ENABLED is true, but the installed laravel/ai has no classification surface. Opt the root application into the accepted Laravel AI commit (see docs/reference/configuration.md, Laravel AI compatibility) or set MOLLY_JEV_ENABLED=false.'],
             JevGate::UNCONFIGURED => [false, 'jev_unconfigured', 'MOLLY_JEV_ENABLED is true and laravel/ai can classify, but ai.providers.typesafe.key is empty. Set TYPESAFE_API_KEY; if config/ai.php was published before laravel/ai gained the typesafe provider, republish it with --force.'],
+            JevGate::NOT_ALLOWED => [false, (string) $this->jev->reason(), 'MOLLY_JEV_ENABLED is true. '.CodedMessage::split((string) AllowedProviders::refusal('typesafe'))[1]],
             default => [true, 'jev_ready', 'Jev classification is enabled through Laravel AI (TypeSafe, model '.(is_string(config('molly.jev.model')) ? config('molly.jev.model') : 'unset').'). It stays advisory and cannot override deterministic gates.'],
         };
         $add('Jev', $passed, $code, $message);

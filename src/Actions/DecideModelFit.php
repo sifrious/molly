@@ -13,6 +13,7 @@ use Sifrious\Molly\ModelFit\ModelFitRecommender;
 use Sifrious\Molly\ModelFit\ModelFitStatus;
 use Sifrious\Molly\ModelFit\ModelRecords;
 use Sifrious\Molly\ModelFit\TrustedModelCatalogue;
+use Sifrious\Molly\Settings\AllowedProviders;
 
 /**
  * Decide which approved local Ollama model fits the machine a hardware snapshot
@@ -56,24 +57,14 @@ class DecideModelFit
             'configured_model' => is_string($model) && $model !== '' ? $model : null,
         ];
 
+        if (($refusal = AllowedProviders::refusal('ollama')) !== null) {
+            return $this->undecided($machine, $inputs, AllowedProviders::refusalCode($refusal), CodedMessage::split($refusal)[1]);
+        }
+
         try {
             $catalogue = $this->catalogue();
         } catch (RuntimeException $exception) {
-            return $this->document($machine, $inputs, [
-                'status' => ModelFitStatus::Unknown->value,
-                'message' => 'Molly could not use its approved model catalogue, so it cannot decide which model fits this Mac. It downloads nothing. '.$exception->getMessage(),
-                'reasons' => [strtolower((string) CodedMessage::split($exception->getMessage())[0])],
-                'constraints' => [],
-                'runtime_selection' => null,
-                'model_selection' => null,
-                'install_allowed' => false,
-                'install_blockers' => ['catalogue_unusable'],
-                'flags' => ['catalogue_unusable'],
-                'candidates' => [],
-                'installed_models' => [],
-                'configured_model' => null,
-                'measured' => [],
-            ]);
+            return $this->undecided($machine, $inputs, 'catalogue_unusable', 'Molly could not use its approved model catalogue, so it cannot decide which model fits this Mac. It downloads nothing. '.$exception->getMessage(), strtolower((string) CodedMessage::split($exception->getMessage())[0]));
         }
 
         $inputs['catalogue_version'] = $catalogue->catalogueVersion;
@@ -127,6 +118,31 @@ class DecideModelFit
             'installed_models' => $installed,
             'configured_model' => $configured,
             'measured' => $selected->measured,
+        ]);
+    }
+
+    /**
+     * A decision that selects no model, because Molly may not or cannot look for one.
+     *
+     * @param  array<string, mixed>  $inputs
+     * @return array<string, mixed>
+     */
+    private function undecided(MachineFacts $machine, array $inputs, string $blocker, string $message, ?string $reason = null): array
+    {
+        return $this->document($machine, $inputs, [
+            'status' => ModelFitStatus::Unknown->value,
+            'message' => $message,
+            'reasons' => [$reason ?? $blocker],
+            'constraints' => [],
+            'runtime_selection' => null,
+            'model_selection' => null,
+            'install_allowed' => false,
+            'install_blockers' => [$blocker],
+            'flags' => [$blocker],
+            'candidates' => [],
+            'installed_models' => [],
+            'configured_model' => null,
+            'measured' => [],
         ]);
     }
 

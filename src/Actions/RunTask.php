@@ -13,6 +13,7 @@ use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\RunStopped;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
 use Sifrious\Molly\Workspace;
@@ -56,6 +57,7 @@ class RunTask
      */
     public function handle(string $prompt, string $workspace, array $paths, string $testPath, RunSettings $settings, ?Closure $progress = null, ?string $taskId = null, ?Closure $shouldStop = null, ?array $previousAttempt = null, ?Closure $heartbeat = null, ?Closure $prepared = null, ?array $executionTarget = null): Run
     {
+        AllowedProviders::fromConfig()->ensure($settings->agent);
         $files = new Workspace($workspace);
         $task = $taskId === null ? null : Task::find($taskId);
         [$paths, $testDigest] = $this->refuseUnready($prompt, $files, $paths, $testPath, $task);
