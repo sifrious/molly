@@ -665,8 +665,9 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             })?,
         None => 60_000,
     };
-    // The providers this run may contact, whatever its files name. A value that is not a list of
-    // providers stops here: it never means that every provider is allowed.
+    // The providers this run may contact, whatever its files name: MOLLY_PROVIDERS of this
+    // process, else of the Molly env file. A value that is not a list of providers, or an env
+    // file that cannot be read, stops here: it never means that every provider is allowed.
     let allow_list = molly_run::wiring::AllowList::from_env()
         .map_err(|error| Failure::Read(error.to_string()))?;
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;

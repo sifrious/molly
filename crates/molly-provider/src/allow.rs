@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use crate::env_file::{ProviderSettings, ProviderSettingsError};
 use crate::{ProviderKind, env};
 
 /// Every name a list may hold, in the order a list is printed. `amp` and `typesafe` are
@@ -41,22 +42,29 @@ impl fmt::Display for AllowListError {
 
 impl std::error::Error for AllowListError {}
 
+impl AllowListError {
+    /// A `MOLLY_PROVIDERS` in the environment of the process that is not text.
+    pub(crate) fn not_utf8() -> AllowListError {
+        AllowListError(format!("{} is not UTF-8 text", env::MOLLY_PROVIDERS))
+    }
+}
+
 impl AllowList {
-    /// The list in the environment of this process. A variable that is unset or blank allows
-    /// every provider. A target repository's `.env` is never read.
+    /// The list of this process: `MOLLY_PROVIDERS` in its environment, else the same line of
+    /// the Molly env file ([`ProviderSettings`]). A variable that is unset or blank in both
+    /// allows every provider. A target repository's `.env` is never read.
     ///
     /// # Errors
     ///
-    /// [`AllowListError`] for a value that is not a list of providers.
-    pub fn from_env() -> Result<AllowList, AllowListError> {
-        match std::env::var(env::MOLLY_PROVIDERS) {
-            Ok(value) => AllowList::parse(&value),
-            Err(std::env::VarError::NotPresent) => Ok(AllowList::default()),
-            Err(std::env::VarError::NotUnicode(_)) => Err(AllowListError(format!(
-                "{} is not UTF-8 text",
-                env::MOLLY_PROVIDERS
-            ))),
-        }
+    /// [`ProviderSettingsError`] for a value that is not a list of providers and for an env
+    /// file that cannot be used.
+    pub fn from_env() -> Result<AllowList, ProviderSettingsError> {
+        ProviderSettings::of_process().map(|settings| settings.allow_list().clone())
+    }
+
+    /// Whether `value` is the blank text that allows every provider, as an unset variable does.
+    pub(crate) fn is_blank(value: &str) -> bool {
+        value.trim_matches(TRIMMED).is_empty()
     }
 
     /// Read a list. Names are trimmed and case-sensitive.
@@ -65,7 +73,7 @@ impl AllowList {
     ///
     /// [`AllowListError`] for an unknown name or an empty item.
     pub fn parse(value: &str) -> Result<AllowList, AllowListError> {
-        if value.trim_matches(TRIMMED).is_empty() {
+        if AllowList::is_blank(value) {
             return Ok(AllowList::default());
         }
         let mut named: Vec<&str> = Vec::new();

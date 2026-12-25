@@ -15,6 +15,7 @@ testing = []
 
 [dependencies]
 molly-redaction.workspace = true
+molly-settings = { path = "../molly-settings" }
 serde_json.workspace = true
 ureq.workspace = true
 url.workspace = true
