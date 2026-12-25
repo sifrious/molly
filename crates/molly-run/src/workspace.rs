@@ -223,10 +223,24 @@ pub(crate) const MOLLY: [&str; 6] = [
 /// Returns [`RunError::Io`] when the fixture has a `.git` entry or a link outside of `vendor/`,
 /// and when copying or git fails.
 pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
+    materialize_with_left_out(fixture, repo).map(|(base, _)| base)
+}
+
+/// [`materialize`], and the paths of the files that the copy left out, as the journal records them.
+/// The paths are relative to `fixture`, and the list is sorted.
+///
+/// # Errors
+///
+/// The same as [`materialize`].
+pub(crate) fn materialize_with_left_out(
+    fixture: &Path,
+    repo: &Path,
+) -> Result<(String, Vec<String>), RunError> {
     let (missing, files): (Vec<PathBuf>, Vec<PathBuf>) = list(fixture, Path::new(""))?
         .into_iter()
         .partition(|path| stays_out(fixture, path));
     copy(fixture, repo, &files)?;
+    let left_out = recorded_paths(&missing);
     if let Some(line) = left_out_line(missing) {
         eprintln!("{line}");
     }
@@ -241,9 +255,22 @@ pub fn materialize(fixture: &Path, repo: &Path) -> Result<String, RunError> {
         git(repo, step).map_err(io("git"))?;
     }
 
-    git(repo, &["rev-parse", "HEAD"])
+    let base = git(repo, &["rev-parse", "HEAD"])
         .map(|sha| sha.trim().to_owned())
-        .map_err(io("git rev-parse"))
+        .map_err(io("git rev-parse"))?;
+    Ok((base, left_out))
+}
+
+/// The paths of `files` as text, sorted and without repetitions. They are what a journal entry
+/// records about the files that a copy left out.
+pub(crate) fn recorded_paths(files: &[PathBuf]) -> Vec<String> {
+    let mut paths: Vec<String> = files
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// Whether the copy leaves out an entry with this name: the directory of build output,
