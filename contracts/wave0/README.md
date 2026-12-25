@@ -182,7 +182,7 @@ Merry already has `/messages` (a read-only feed), `App\Support\Messages`, `Messa
 
 ## Devices (decision 8)
 
-`device.platform` is `web`, `ios` or `android`. Only `web` and `ios` are produced now; `android` is accepted by the type so it can be added later without a schema change. No producer emits it until Mary says so.
+`device.platform` is `web`, `ios` or `android`. The screen lists and the sweep produce only `web` and `ios`; `android` is accepted by the type so they can add it later without a schema change. The failed device run in a hand-off can be `ios` or `android`: Mary opened Android there on 2026-12-25.
 
 ## The fast shooter (decision 7)
 
