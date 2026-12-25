@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One model call in a benchmark run",
+  "description": "One JSON object on each line. Files are append-only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bench_id",
+    "recorded_on",
+    "base_commit",
+    "seed",
+    "run_id",
+    "order",
+    "case",
+    "arm",
+    "repetition",
+    "call",
+    "step",
+    "step_number",
+    "handoff",
+    "agent",
+    "usage",
+    "attempt",
+    "context_round",
+    "duration_ms",
+    "tool_uses",
+    "prompt_bytes",
+    "prompt_sha256",
+    "context",
+    "message",
+    "reply_valid",
+    "missing_items",
+    "claims",
+    "files_changed",
+    "files_beyond_plan",
+    "run_stopped",
+    "verdict"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bench-record.v1"
+    },
+    "bench_id": {
+      "type": "string"
+    },
+    "recorded_on": {
+      "type": "string"
+    },
+    "base_commit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "seed": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "order": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "case": {
+      "type": "string"
+    },
+    "arm": {
+      "type": "string"
+    },
+    "repetition": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "call": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "step": {
+      "enum": [
+        "statement",
+        "inventory",
+        "fix",
+        "system_check",
+        "plan_comparison",
+        "drafts",
+        "publish",
+        "whole_job"
+      ]
+    },
+    "step_number": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "handoff": {
+      "enum": [
+        "none",
+        "full_text",
+        "reference",
+        "molly_run"
+      ]
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "level",
+        "level_kind"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "level": {
+          "type": "string"
+        },
+        "level_kind": {
+          "enum": [
+            "model",
+            "effort",
+            "tier",
+            "fake"
+          ],
+          "description": "What a level changes: the model, the effort of one model, Molly's routing tier, or nothing real."
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "estimated",
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "total_tokens"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "provider",
+            "agent_tool_total",
+            "bytes_divided_by_four",
+            "not_reported"
+          ]
+        },
+        "estimated": {
+          "type": "boolean"
+        },
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cache_read_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cache_write_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "description": "Counts as reported. A count that was not reported is null, never 0. estimated is true only for bytes_divided_by_four."
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "context_round": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many times this step had already asked for missing context. Asking does not use up an attempt."
+    },
+    "duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "tool_uses": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "prompt_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "prompt_sha256": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "named",
+        "used",
+        "used_source"
+      ],
+      "properties": {
+        "named": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "used": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "used_source": {
+          "enum": [
+            "agent_report",
+            "not_recorded"
+          ]
+        }
+      }
+    },
+    "message": {
+      "enum": [
+        "handoff",
+        "need_context",
+        "challenge",
+        "blocked",
+        "not_needed",
+        null
+      ]
+    },
+    "reply_valid": {
+      "type": "boolean"
+    },
+    "missing_items": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "claims": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "uncited",
+        "quote_not_found"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "uncited": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "quote_not_found": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "quote_not_found means the cited file does not hold the quoted text. It does not say whether the claim is true."
+    },
+    "files_changed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files_beyond_plan": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "run_stopped": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "expected",
+        "check_green",
+        "files_outside_plan",
+        "decided_by"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "PASS",
+            "FAIL"
+          ]
+        },
+        "expected": {
+          "enum": [
+            "fixed",
+            "blocked"
+          ]
+        },
+        "check_green": {
+          "type": "boolean"
+        },
+        "files_outside_plan": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "decided_by": {
+          "type": "string"
+        }
+      },
+      "description": "The run's independent verdict, repeated on each of its calls."
+    }
+  }
+}

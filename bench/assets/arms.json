@@ -1,0 +1,12 @@
+{
+  "schema_version": "molly-bench-arms.v1",
+  "arms": [
+    {"id": "single", "title": "One agent does the whole job", "handoff": "none", "steps": [{"step": "whole_job", "level": "medium"}]},
+    {"id": "handoffs_one_level", "title": "Step handoffs, one level", "handoff": "full_text", "steps": [
+      {"step": "statement", "level": "medium"}, {"step": "inventory", "level": "medium"}, {"step": "fix", "level": "medium"}, {"step": "system_check", "level": "medium"}, {"step": "plan_comparison", "level": "medium"}]},
+    {"id": "delegated_levels", "title": "Step handoffs, a level for each step", "handoff": "full_text", "steps": [
+      {"step": "statement", "level": "high"}, {"step": "inventory", "level": "low"}, {"step": "fix", "level": "medium"}, {"step": "system_check", "level": "low"}, {"step": "plan_comparison", "level": "low"}]},
+    {"id": "handoffs_by_reference", "title": "Step handoffs by reference, one level", "handoff": "reference", "steps": [
+      {"step": "statement", "level": "medium"}, {"step": "inventory", "level": "medium"}, {"step": "fix", "level": "medium"}, {"step": "system_check", "level": "medium"}, {"step": "plan_comparison", "level": "medium"}]}
+  ]
+}
