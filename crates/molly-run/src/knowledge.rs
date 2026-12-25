@@ -1,10 +1,19 @@
-//! Three-graph evidence compilation, atomic freeze, and fail-closed resume for `molly-run`
+//! All-graph evidence compilation, atomic freeze, and fail-closed resume for `molly-run`
 //! (MME-9525 / Slice D).
 //!
 //! Compiles a canonical `EvidencePack` (`molly.evidence_pack.v2`) from `molly-knowledge`
 //! before warmup or any model request, persists the exact canonical JSON bytes atomically
 //! under the run directory, verifies the live lease, and commits an `evidence_pack_frozen`
-//! journal event referencing the digests.
+//! journal event referencing the digests. The pack comes from every graph of the workspace:
+//! framework, application, work, and each graph registered in the store
+//! (`molly_knowledge::registered_graph`), and it names the reusable structures they hold.
+//!
+//! An ordinary `molly-core run` resolves its store with [`resolve_store`] and runs through
+//! [`crate::run_resolved`]. With a store, every workflow gets the all-graph pack. A workflow that
+//! asks for graph retrieval (`three_graph`, and a MOLLY-FLOW `hybrid` or `structural` strategy)
+//! fails closed when a graph is missing, stale or invalid. Any other workflow takes the graphs as
+//! context. Without a store, a graph workflow is refused before anything runs, and a lexical one
+//! records on its `started` entry that no store was found and lexical retrieval was used.
 //!
 //! On resume, a committed `evidence_pack_frozen` event is loaded from disk and verified
 //! fail-closed (never recomputed from live graph state). Missing or tampered committed
@@ -14,7 +23,8 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use molly_knowledge::compiler::{
-    CompilePolicy, CompileRequest, ESTIMATOR_VERSION, ScopeGrant, compile_evidence_with_projected,
+    CompilePolicy, CompileRequest, ESTIMATOR_VERSION, LOCAL_ACCOUNT_ID, ScopeGrant,
+    compile_evidence_all_graphs,
 };
 use molly_knowledge::composer_lock::summarize_detailed;
 use molly_knowledge::evidence::{
@@ -80,6 +90,209 @@ impl ThreeGraphConfig {
             include_work: None,
         }
     }
+
+    /// The configuration of an ordinary run over the store at `store_path`: every graph of
+    /// `workspace_id` under the local account, and every framework package the store has docs
+    /// for. A workflow that `requires_graphs` gets the Execute policy, in which a graph that is
+    /// missing, stale or invalid blocks the run. Any other workflow gets the graphs as context:
+    /// a graph that is not available is recorded in the pack and does not block, and a task
+    /// that the work graph does not hold yet gets the work items that name its words.
+    #[must_use]
+    pub fn for_ordinary_run(
+        store_path: impl Into<PathBuf>,
+        workspace_id: impl Into<String>,
+        requires_graphs: bool,
+    ) -> Self {
+        let mut config = Self::new(store_path, workspace_id, LOCAL_ACCOUNT_ID);
+        if !requires_graphs {
+            config.policy = CompilePolicy {
+                require_framework_docs: false,
+                require_application_index: false,
+                require_work_ready: false,
+                require_work_graph: false,
+                ..config.policy
+            };
+        }
+        config
+    }
+}
+
+/// Which input named the knowledge store of an ordinary run. `molly-core run` asks them in this
+/// order and takes the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreOrigin {
+    /// `--knowledge <sqlite>`: pinned, so a missing file is refused.
+    Flag,
+    /// `MOLLY_KNOWLEDGE_STORE`: pinned, so a missing file is refused.
+    Environment,
+    /// `knowledge.sqlite` in the folder above the state root, where `molly-core knowledge`
+    /// writes it by default (`.molly/knowledge.sqlite`).
+    Workspace,
+    /// `knowledge.sqlite` in `MOLLY_HOME`, when `MOLLY_HOME` is set.
+    MollyHome,
+}
+
+impl StoreOrigin {
+    /// The name the journal and the messages use for this input.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Flag => "--knowledge",
+            Self::Environment => "MOLLY_KNOWLEDGE_STORE",
+            Self::Workspace => "workspace",
+            Self::MollyHome => "MOLLY_HOME",
+        }
+    }
+}
+
+/// The knowledge store of an ordinary run, as [`resolve_store`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreResolution {
+    /// A store file exists at `path`. `workspace_id` is the one the command was given, if any;
+    /// otherwise the run derives it from the task's repository like `molly-core knowledge` does.
+    Found {
+        path: PathBuf,
+        origin: StoreOrigin,
+        workspace_id: Option<String>,
+    },
+    /// No input named an existing store. `searched` lists the inputs asked, in order.
+    Absent { searched: Vec<StoreOrigin> },
+}
+
+/// Where the knowledge store of an ordinary run is: the pinned `flag`, else the pinned
+/// `environment` value, else the `workspace` store, else the store in `molly_home`. A pinned
+/// input must name an existing file. The others count only when a file is there. Nothing is
+/// created or opened.
+///
+/// # Errors
+///
+/// [`RunError::Task`] (`knowledge_store_missing`) when `--knowledge` or `MOLLY_KNOWLEDGE_STORE`
+/// names a path without a file. Nothing ran and nothing was written.
+pub fn resolve_store(
+    flag: Option<&Path>,
+    environment: Option<&Path>,
+    workspace: &Path,
+    molly_home: Option<&Path>,
+    workspace_id: Option<&str>,
+) -> Result<StoreResolution, RunError> {
+    let workspace_id = workspace_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    for (origin, path) in [
+        (StoreOrigin::Flag, flag),
+        (StoreOrigin::Environment, environment),
+    ] {
+        let Some(path) = path else { continue };
+        if !path.is_file() {
+            return Err(RunError::Task(format!(
+                "knowledge_store_missing: {} names {}, and no knowledge store file is there. Nothing ran. Index the graphs into it with molly-core knowledge index <application|framework-docs|work> --store {}, or name another store.",
+                origin.as_str(),
+                path.display(),
+                path.display()
+            )));
+        }
+        return Ok(StoreResolution::Found {
+            path: path.to_path_buf(),
+            origin,
+            workspace_id,
+        });
+    }
+    let mut searched = vec![StoreOrigin::Workspace];
+    if workspace.is_file() {
+        return Ok(StoreResolution::Found {
+            path: workspace.to_path_buf(),
+            origin: StoreOrigin::Workspace,
+            workspace_id,
+        });
+    }
+    if let Some(home) = molly_home {
+        searched.push(StoreOrigin::MollyHome);
+        let path = home.join("knowledge.sqlite");
+        if path.is_file() {
+            return Ok(StoreResolution::Found {
+                path,
+                origin: StoreOrigin::MollyHome,
+                workspace_id,
+            });
+        }
+    }
+    Ok(StoreResolution::Absent { searched })
+}
+
+/// Whether `workflow` asks for graph retrieval. A MOLLY-FLOW `hybrid`, `structural` or
+/// `three_graph` strategy is projected onto `three_graph`, so this covers them all.
+#[must_use]
+pub fn requires_graphs(workflow: &crate::Workflow) -> bool {
+    workflow.retrieval.strategy == "three_graph"
+}
+
+/// The refusal of a run whose workflow asks for graph retrieval without a knowledge store.
+pub(crate) fn no_store(searched: &[StoreOrigin]) -> RunError {
+    let searched: Vec<&str> = searched.iter().map(|origin| origin.as_str()).collect();
+    let looked = if searched.is_empty() {
+        String::new()
+    } else {
+        format!(" Molly looked at: {}.", searched.join(", "))
+    };
+    RunError::Task(format!(
+        "knowledge_store_missing: the workflow asks for graph retrieval (three_graph, hybrid or structural), and no knowledge store was found.{looked} Nothing was sent to a model. Index the graphs with molly-core knowledge index <application|framework-docs|work>, or name the store with --knowledge or MOLLY_KNOWLEDGE_STORE."
+    ))
+}
+
+/// What an ordinary run works from: the configuration over its store, if it has one, and the
+/// `knowledge` value its `started` entry records. The pack's budget is the workflow's
+/// `retrieval.max_context_tokens`.
+///
+/// # Errors
+///
+/// The refusal of [`no_store`] for a new run whose workflow asks for graph retrieval without a
+/// store.
+pub(crate) fn ordinary(
+    resolution: &StoreResolution,
+    repository: &Path,
+    workflow: &crate::Workflow,
+    new_run: bool,
+) -> Result<(Option<ThreeGraphConfig>, Value), RunError> {
+    let requires_graphs = requires_graphs(workflow);
+    match resolution {
+        StoreResolution::Found {
+            path,
+            origin,
+            workspace_id,
+        } => {
+            let directory =
+                std::fs::canonicalize(repository).unwrap_or_else(|_| repository.to_path_buf());
+            let workspace_id = molly_knowledge::namespaces::workspace_id_of(
+                &directory,
+                workspace_id.as_deref().unwrap_or(""),
+            );
+            let record = json!({
+                "store": "found",
+                "origin": origin.as_str(),
+                "workspace_id": workspace_id,
+                "retrieval": "all_graphs",
+            });
+            let mut config =
+                ThreeGraphConfig::for_ordinary_run(path, workspace_id, requires_graphs);
+            config.policy.max_context_tokens = workflow.retrieval.max_context_tokens;
+            Ok((Some(config), record))
+        }
+        StoreResolution::Absent { searched } => {
+            if requires_graphs && new_run {
+                return Err(no_store(searched));
+            }
+            let searched: Vec<&str> = searched.iter().map(|origin| origin.as_str()).collect();
+            Ok((
+                None,
+                json!({
+                    "store": "absent",
+                    "searched": searched,
+                    "retrieval": if requires_graphs { "three_graph" } else { "lexical" },
+                }),
+            ))
+        }
+    }
 }
 
 /// Immutable frozen three-graph evidence pack carried on [`crate::plan::Plan`].
@@ -137,10 +350,8 @@ pub(crate) fn freeze_or_load_evidence_pack(
     }
 
     let Some(config) = knowledge else {
-        if inputs.workflow.retrieval.strategy == "three_graph" {
-            return Err(RunError::Task(
-                "three_graph retrieval requested without knowledge store configuration".to_owned(),
-            ));
+        if requires_graphs(&inputs.workflow) {
+            return Err(no_store(&[]));
         }
         return Ok(None);
     };
@@ -282,31 +493,6 @@ fn compile_for_run(
         }
     });
 
-    let request = CompileRequest {
-        mode: EvidenceMode::Execute,
-        workspace_id: config.workspace_id.clone(),
-        account_id: config.account_id.clone(),
-        base_revision: effective_base.to_owned(),
-        grant: config.grant.clone(),
-        task_id: Some(inputs.task.id.clone()),
-        work_scope_version: config.work_scope_version.clone(),
-        expected_work_revision: config.expected_work_revision.clone(),
-        expected_work_watermark: config.expected_work_watermark.clone(),
-        composer_lock,
-        framework_packages: config.framework_packages.clone(),
-        concept,
-        explicit_targets: inputs.task.authorized_files.clone(),
-        explicit_references: inputs
-            .task
-            .references
-            .iter()
-            .map(|r| r.path.clone())
-            .collect(),
-        required_tests,
-        include_application: config.include_application,
-        include_work: config.include_work,
-    };
-
     let store = match KnowledgeStore::open(&config.store_path) {
         Ok(store) => store,
         Err(err) => {
@@ -327,7 +513,62 @@ fn compile_for_run(
         }
     };
 
-    match compile_evidence_with_projected(&store, &request, &policy, &projected_sources) {
+    // Without named packages, the run reads every framework package the store has docs for.
+    let framework_packages = if config.framework_packages.is_empty() {
+        registered_framework_packages(&store, &config.workspace_id)
+    } else {
+        Ok(config.framework_packages.clone())
+    };
+    let framework_packages = match framework_packages {
+        Ok(packages) => packages,
+        Err(err) => {
+            let pack = blocked_pack(
+                config,
+                effective_base,
+                &inputs.task.id,
+                &policy,
+                EvidenceBlocker {
+                    code: "knowledge_store_error".to_owned(),
+                    namespace: GraphNamespace::Framework,
+                    status: SourceStatus::Invalid,
+                    message: format!("failed to list framework manifests: {err}"),
+                    referent: None,
+                },
+            )?;
+            return Ok((pack, policy_sha256));
+        }
+    };
+
+    let request = CompileRequest {
+        mode: EvidenceMode::Execute,
+        workspace_id: config.workspace_id.clone(),
+        account_id: config.account_id.clone(),
+        base_revision: effective_base.to_owned(),
+        grant: config.grant.clone(),
+        task_id: Some(inputs.task.id.clone()),
+        work_scope_version: config.work_scope_version.clone(),
+        expected_work_revision: config.expected_work_revision.clone(),
+        expected_work_watermark: config.expected_work_watermark.clone(),
+        composer_lock,
+        framework_packages,
+        concept,
+        explicit_targets: inputs.task.authorized_files.clone(),
+        explicit_references: inputs
+            .task
+            .references
+            .iter()
+            .map(|r| r.path.clone())
+            .collect(),
+        required_tests,
+        include_application: config.include_application,
+        include_work: config.include_work,
+    };
+
+    match compile_evidence_all_graphs(&store, &request, &policy, &projected_sources) {
+        Ok(result) if requires_graphs(&inputs.workflow) => Ok((
+            require_every_graph(result.pack, &config.workspace_id)?,
+            policy_sha256,
+        )),
         Ok(result) => Ok((result.pack, policy_sha256)),
         Err(err) => {
             let pack = blocked_pack(
@@ -346,6 +587,51 @@ fn compile_for_run(
             Ok((pack, policy_sha256))
         }
     }
+}
+
+/// The framework packages that `workspace_id` has docs for in `store`, sorted.
+fn registered_framework_packages(
+    store: &KnowledgeStore,
+    workspace_id: &str,
+) -> Result<Vec<String>, String> {
+    let mut packages: Vec<String> = store
+        .list_manifests(workspace_id)
+        .map_err(|err| err.to_string())?
+        .into_iter()
+        .filter(|manifest| manifest.namespace == GraphNamespace::Framework)
+        .filter_map(|manifest| manifest.package_name)
+        .collect();
+    packages.sort();
+    packages.dedup();
+    Ok(packages)
+}
+
+/// The pack of a workflow that asks for graph retrieval, with a blocker for the framework graph
+/// when the store has no framework docs for the workspace. The compiler blocks every other graph
+/// that is missing, stale or invalid under the Execute policy.
+fn require_every_graph(pack: EvidencePack, workspace_id: &str) -> Result<EvidencePack, RunError> {
+    if pack.sources.framework.status != SourceStatus::NotApplicable {
+        return Ok(pack);
+    }
+    let mut pack = pack;
+    pack.blockers.push(EvidenceBlocker {
+        code: "FRAMEWORK_SOURCE_MISSING".to_owned(),
+        namespace: GraphNamespace::Framework,
+        status: SourceStatus::Missing,
+        message: format!(
+            "The workflow asks for graph retrieval, and the knowledge store has no framework docs for workspace '{workspace_id}'. Index them with molly-core knowledge index framework-docs."
+        ),
+        referent: None,
+    });
+    pack.blockers.sort_by(|a, b| {
+        a.namespace
+            .cmp(&b.namespace)
+            .then_with(|| a.code.cmp(&b.code))
+            .then_with(|| a.referent.cmp(&b.referent))
+            .then_with(|| a.message.cmp(&b.message))
+    });
+    pack.freeze()
+        .map_err(|err| RunError::Io(format!("freeze evidence pack: {err}")))
 }
 
 fn blocked_pack(
@@ -383,6 +669,7 @@ fn blocked_pack(
                 observed_at: None,
                 watermark: None,
             },
+            registered: Vec::new(),
         },
         budget: EvidenceBudget {
             max_context_tokens: policy.max_context_tokens,
@@ -533,34 +820,34 @@ fn check_pack_target(path: &Path) -> Result<(), RunError> {
     }
 }
 
+/// The digest that pins each graph of the pack, by graph name: the manifest digest of a
+/// canonical graph and the snapshot digest of a registered one.
 pub(crate) fn collect_manifest_digests(pack: &EvidencePack) -> BTreeMap<String, Option<String>> {
-    let mut map = BTreeMap::new();
-    map.insert(
-        "application".to_owned(),
-        pack.sources.application.manifest_sha256.clone(),
-    );
-    map.insert(
-        "framework".to_owned(),
-        pack.sources.framework.manifest_sha256.clone(),
-    );
-    map.insert("work".to_owned(), pack.sources.work.manifest_sha256.clone());
-    map
+    pack.sources
+        .graphs()
+        .into_iter()
+        .map(|graph| (graph.name, graph.digest))
+        .collect()
 }
 
-/// Per-namespace evidence counts for bundle provenance projection.
+/// Per-graph evidence counts for bundle provenance projection, by graph name.
 #[must_use]
-pub(crate) fn per_source_stats(pack: &EvidencePack) -> BTreeMap<&'static str, Value> {
+pub(crate) fn per_source_stats(pack: &EvidencePack) -> BTreeMap<String, Value> {
     let mut stats = BTreeMap::new();
-    for (ns, name) in [
-        (GraphNamespace::Application, "application"),
-        (GraphNamespace::Framework, "framework"),
-        (GraphNamespace::Work, "work"),
-    ] {
+    for graph in pack.sources.graphs() {
+        let name = graph.name;
+        let ns = graph.namespace;
+        let of_graph = |namespace: GraphNamespace, referent: Option<&str>, id: &str| {
+            namespace == ns
+                && (ns != GraphNamespace::Registered
+                    || referent == Some(name.as_str())
+                    || id.split(':').next() == Some(name.as_str()))
+        };
         let mut items = 0usize;
         let mut mandatory_items = 0usize;
         let mut bytes = 0usize;
         for item in &pack.items {
-            if item.namespace == ns {
+            if item.namespace == ns && item.graph() == name {
                 items = items.saturating_add(1);
                 if item.mandatory {
                     mandatory_items = mandatory_items.saturating_add(1);
@@ -568,10 +855,18 @@ pub(crate) fn per_source_stats(pack: &EvidencePack) -> BTreeMap<&'static str, Va
                 bytes = bytes.saturating_add(item.content.len());
             }
         }
-        let omissions = pack.omissions.iter().filter(|o| o.namespace == ns).count();
-        let blockers = pack.blockers.iter().filter(|b| b.namespace == ns).count();
+        let omissions = pack
+            .omissions
+            .iter()
+            .filter(|o| of_graph(o.namespace, None, &o.id))
+            .count();
+        let blockers = pack
+            .blockers
+            .iter()
+            .filter(|b| of_graph(b.namespace, b.referent.as_deref(), ""))
+            .count();
         stats.insert(
-            name,
+            name.clone(),
             json!({
                 "items": items,
                 "mandatory_items": mandatory_items,

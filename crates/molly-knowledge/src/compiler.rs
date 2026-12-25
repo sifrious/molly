@@ -7,6 +7,12 @@
 //! - Application symbol and dependency graph (`application:<workspace_id>`)
 //! - Work/TODO and verification receipt graph (`work:<workspace_id>`)
 //!
+//! [`compile_evidence_all_graphs`] also reads every graph that the workspace registered
+//! (`crate::registered_graph`), seeds the application and registered graphs with the words of the
+//! concept to find reusable structures, and budgets the reusable candidates that
+//! [`render_evidence_pack_for_prompt`] lists after the evidence (`crate::reuse`). It records
+//! [`ESTIMATOR_VERSION_V3`]. [`compile_evidence`] keeps its three graphs and `ESTIMATOR_VERSION`.
+//!
 //! Enforces scope and grant validation before enumeration/ranking, mode discipline
 //! (general Ask never leaks work items), exact-version framework pinning, typed
 //! source-supported cross-namespace joins, fail-closed blockers on missing/stale/
@@ -23,6 +29,7 @@ use crate::app_index::{
     retrieve_application_evidence,
 };
 use crate::composer_lock::DetailedLockSummary;
+use crate::evidence::RegisteredSourceState;
 use crate::evidence::{
     ApplicationSourceState, EvidenceBlocker, EvidenceBudget, EvidenceItem, EvidenceMode,
     EvidenceOmission, EvidencePack, EvidenceScope, EvidenceSources, FrameworkSourceState,
@@ -30,6 +37,8 @@ use crate::evidence::{
 };
 use crate::framework_docs::{FrameworkEvidence, retrieve_framework_docs};
 use crate::namespaces::{GraphNamespace, SourceStatus, VersionCompatibility};
+use crate::registered_graph::{registered_graphs, retrieve_registered_graph};
+use crate::reuse::{REUSABLE_SECTION_HEADER, render_reusable_line, render_reusable_section};
 use crate::store::{KnowledgeStore, StoreError};
 use crate::work_graph::{WorkQuery, WorkRetrievalResult, retrieve_work_evidence};
 
@@ -44,6 +53,24 @@ pub const ESTIMATOR_VERSION_V1: &str = "molly.bytes_div4_framed.v1";
 /// Counts serialized framed prompt wrapper bytes (matching rendered prompt attributes and
 /// verified overlapping source-span compaction) divided by 4 (ceiling), plus reserved overhead.
 pub const ESTIMATOR_VERSION: &str = "molly.bytes_div4_framed.v2";
+
+/// Estimator of [`compile_evidence_all_graphs`]: [`ESTIMATOR_VERSION`], with the reusable
+/// candidate line of each item counted in that item's tokens and the candidates header reserved.
+/// A pack with it renders the reusable candidates after its evidence.
+pub const ESTIMATOR_VERSION_V3: &str = "molly.bytes_div4_framed_reuse.v3";
+
+/// The account id of local, single-user retrieval: the dashboard's graph API and
+/// `molly-core run`. The grant of such a request names the same account.
+pub const LOCAL_ACCOUNT_ID: &str = "local-ui";
+
+/// Upper bound on words taken from the concept to seed the application and registered graphs.
+const MAX_CONCEPT_TERMS: usize = 12;
+
+/// Words that name no structure, left out of the concept terms.
+const CONCEPT_STOPWORDS: [&str; 24] = [
+    "the", "and", "for", "with", "that", "this", "from", "into", "when", "then", "than", "must",
+    "should", "does", "not", "are", "was", "were", "has", "have", "its", "use", "uses", "all",
+];
 
 /// Upper bound on qualified framework symbols extracted from text seeds per compilation.
 const MAX_EXTRACTED_FRAMEWORK_SYMBOLS: usize = 24;
@@ -72,12 +99,14 @@ pub struct ScopeGrant {
 }
 
 impl ScopeGrant {
-    /// Constructs an active grant authorizing all three namespaces for one workspace/account.
+    /// Constructs an active grant authorizing the three namespaces and every registered graph for
+    /// one workspace/account.
     pub fn active_all(workspace_id: impl Into<String>, account_id: impl Into<String>) -> Self {
         let mut allowed_namespaces = BTreeSet::new();
         allowed_namespaces.insert(GraphNamespace::Framework);
         allowed_namespaces.insert(GraphNamespace::Application);
         allowed_namespaces.insert(GraphNamespace::Work);
+        allowed_namespaces.insert(GraphNamespace::Registered);
         Self {
             workspace_id: workspace_id.into(),
             account_id: account_id.into(),
@@ -164,6 +193,22 @@ pub struct CompilePolicy {
     /// never silently truncated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_optional_item_chars: Option<usize>,
+    /// When true (the default), a work graph that is not available, or that does not hold the
+    /// requested task, emits a blocker. When false, the pack records the work source state
+    /// without a blocker, and a task the work graph does not hold is looked up by the words of
+    /// the concept instead. The field is left out of the JSON when it is true, so the policies
+    /// and digests from before it exist stay as they were.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub require_work_graph: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 impl Default for CompilePolicy {
@@ -186,6 +231,7 @@ impl CompilePolicy {
             require_framework_docs: true,
             require_application_index: !matches!(mode, EvidenceMode::Ask),
             max_optional_item_chars: None,
+            require_work_graph: true,
         }
     }
 }
@@ -423,7 +469,9 @@ pub fn render_evidence_item_framed(
 /// Packs frozen under legacy `ESTIMATOR_VERSION_V1` retain their exact original uncompacted
 /// rendering for backwards-compatible replay. Packs compiled under `ESTIMATOR_VERSION` (v2)
 /// compact verified overlapping source spans against earlier projected files or earlier
-/// full evidence items while keeping every item's provenance metadata intact.
+/// full evidence items while keeping every item's provenance metadata intact. Packs compiled
+/// under `ESTIMATOR_VERSION_V3` render as v2 and then list their reusable candidates
+/// (`crate::reuse`).
 #[must_use]
 pub fn render_evidence_pack_for_prompt(
     pack: &EvidencePack,
@@ -448,6 +496,9 @@ pub fn render_evidence_pack_for_prompt(
             earlier_full.push(item);
         }
     }
+    if pack.budget.estimator == ESTIMATOR_VERSION_V3 {
+        text.push_str(&render_reusable_section(&pack.items));
+    }
     text
 }
 
@@ -467,6 +518,46 @@ pub fn estimate_item_tokens_compacted(
         .len()
         .div_ceil(4)
         .max(1)
+}
+
+/// Estimates the tokens of one item under `estimator`: under `ESTIMATOR_VERSION_V3` its
+/// reusable candidate line counts too, otherwise as [`estimate_item_tokens_compacted`].
+fn estimate_for(
+    item: &EvidenceItem,
+    compacted: Option<&SpanCompactionRef>,
+    estimator: &str,
+) -> usize {
+    if estimator != ESTIMATOR_VERSION_V3 {
+        return estimate_item_tokens_compacted(item, compacted);
+    }
+    let line = render_reusable_line(item).map_or(0, |line| line.len());
+    render_evidence_item_framed(item, compacted)
+        .len()
+        .saturating_add(line)
+        .div_ceil(4)
+        .max(1)
+}
+
+/// The words of `concept` that can name a structure: runs of letters, digits, `_` and `\` of at
+/// least three characters that are not all digits and not a stopword. The first
+/// [`MAX_CONCEPT_TERMS`] such words of the text are kept, sorted.
+#[must_use]
+pub fn concept_terms(concept: &str) -> BTreeSet<String> {
+    let mut terms = BTreeSet::new();
+    for word in concept.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '\\')) {
+        let word = word.trim_matches('\\');
+        if word.chars().count() < 3 || word.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        if CONCEPT_STOPWORDS.contains(&word.to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        if terms.len() >= MAX_CONCEPT_TERMS {
+            break;
+        }
+        terms.insert(word.to_owned());
+    }
+    terms
 }
 
 /// Neutralizes delimiter-like and prompt-injection boundary sequences in untrusted
@@ -739,6 +830,7 @@ fn completeness_tier_for(namespace: GraphNamespace, kind: &str) -> u8 {
             "test" => 3,
             _ => 2,
         },
+        GraphNamespace::Registered => 2,
     }
 }
 
@@ -975,6 +1067,7 @@ fn unauthorized_pack(
                 observed_at: None,
                 watermark: None,
             },
+            registered: Vec::new(),
         },
         budget: EvidenceBudget {
             max_context_tokens: policy.max_context_tokens,
@@ -1069,7 +1162,26 @@ pub fn compile_evidence_with_projected(
     projected_files: &[ProjectedSourceFile],
 ) -> Result<CompileResult, StoreError> {
     store.with_consistent_read(|pinned| {
-        compile_evidence_pinned(pinned, request, policy, projected_files)
+        compile_evidence_pinned(pinned, request, policy, projected_files, false)
+    })
+}
+
+/// Compiles a canonical v2 `EvidencePack` from every graph of the workspace: framework,
+/// application and work as [`compile_evidence_with_projected`] does, then each graph registered in
+/// the store (`crate::registered_graph`). The words of the concept also seed the application and
+/// registered graphs, and an application node they find joins the pack only when it is a reusable
+/// structure (`crate::reuse`). Each item's reusable candidate line counts in the budget, and the
+/// pack records [`ESTIMATOR_VERSION_V3`], so the prompt lists the candidates after the evidence.
+///
+/// A workspace without registered graphs gets a pack without `sources.registered`.
+pub fn compile_evidence_all_graphs(
+    store: &KnowledgeStore,
+    request: &CompileRequest,
+    policy: &CompilePolicy,
+    projected_files: &[ProjectedSourceFile],
+) -> Result<CompileResult, StoreError> {
+    store.with_consistent_read(|pinned| {
+        compile_evidence_pinned(pinned, request, policy, projected_files, true)
     })
 }
 
@@ -1114,12 +1226,24 @@ impl GenerationPin {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn compile_evidence_pinned(
     store: &KnowledgeStore,
     request: &CompileRequest,
     policy: &CompilePolicy,
     projected_files: &[ProjectedSourceFile],
+    all_graphs: bool,
 ) -> Result<CompileResult, StoreError> {
+    let estimator = if all_graphs {
+        ESTIMATOR_VERSION_V3
+    } else {
+        ESTIMATOR_VERSION
+    };
+    let reuse_terms = if all_graphs {
+        concept_terms(&request.concept)
+    } else {
+        BTreeSet::new()
+    };
     let fw_applicable = is_framework_applicable(request);
     let app_applicable = is_application_applicable(request);
     let work_applicable = is_work_applicable(request);
@@ -1229,8 +1353,41 @@ fn compile_evidence_pinned(
         }
         wq.limit = usize::try_from(policy.per_namespace_limit.max(1)).unwrap_or(32);
 
-        let work_res: WorkRetrievalResult =
+        let mut work_res: WorkRetrievalResult =
             retrieve_work_evidence(store, &request.workspace_id, &wq)?;
+        // A run whose task the work graph does not hold yet still gets the work context that
+        // names the words of its concept, when the policy does not require the work graph.
+        let anchor_missing = request.task_id.as_deref().is_some_and(|tid| {
+            !work_res.items.iter().any(|it| {
+                it.kind == "work_item"
+                    && (it.item_key == tid || it.external_ref.as_deref() == Some(tid))
+            })
+        });
+        if !policy.require_work_graph
+            && work_res.status == SourceStatus::Available
+            && anchor_missing
+        {
+            let mut by_id = BTreeMap::new();
+            for term in concept_terms(&request.concept) {
+                let mut keyword_query = wq.clone();
+                keyword_query.work_item_id = None;
+                keyword_query.keyword = Some(term);
+                let found = retrieve_work_evidence(store, &request.workspace_id, &keyword_query)?;
+                for it in found.items {
+                    by_id
+                        .entry((it.kind.clone(), it.item_key.clone()))
+                        .or_insert(it);
+                }
+            }
+            trace.push(format!(
+                "work:task_not_indexed:keyword_items={}",
+                by_id.len()
+            ));
+            work_res.items = by_id.into_values().collect();
+            work_res.blocker_chain.clear();
+            work_res.unknown_prerequisites.clear();
+            work_res.dependency_cycles.clear();
+        }
         trace.push(format!(
             "work:status={}:items={}",
             work_res.status.as_str(),
@@ -1246,6 +1403,7 @@ fn compile_evidence_pinned(
                             && (it.item_key == *tid || it.external_ref.as_deref() == Some(tid))
                     });
                     match anchored {
+                        None if !policy.require_work_graph => {}
                         None => {
                             blockers.push(EvidenceBlocker {
                                 code: "WORK_TASK_NOT_FOUND".to_string(),
@@ -1390,6 +1548,9 @@ fn compile_evidence_pinned(
                     insert_candidate(&mut candidates, cand);
                 }
             }
+            status if !policy.require_work_graph => {
+                trace.push(format!("work:not_required:status={}", status.as_str()));
+            }
             status => {
                 blockers.push(EvidenceBlocker {
                     code: format!("WORK_SOURCE_{}", status.as_str().to_ascii_uppercase()),
@@ -1456,6 +1617,18 @@ fn compile_evidence_pinned(
         if app_seeds.is_empty() {
             app_seeds.insert(String::new());
         }
+        // The words of the concept find reusable structures by name. They look at the matched
+        // node only (depth 0), and admit it only when it is a reusable kind.
+        let reuse_seeds: Vec<String> = reuse_terms
+            .iter()
+            .filter(|term| !app_seeds.contains(*term))
+            .cloned()
+            .collect();
+        let seeds: Vec<(&String, bool)> = app_seeds
+            .iter()
+            .map(|seed| (seed, false))
+            .chain(reuse_seeds.iter().map(|seed| (seed, true)))
+            .collect();
 
         let mandatory_target_seeds: BTreeSet<String> = explicit_targets
             .iter()
@@ -1475,13 +1648,13 @@ fn compile_evidence_pinned(
         let mut app_pin = GenerationPin::new();
         let mut app_mixed = false;
 
-        for seed in &app_seeds {
+        for (seed, reuse_term) in seeds {
             let res = retrieve_application_evidence(
                 store,
                 &request.workspace_id,
                 &request.base_revision,
                 seed,
-                policy.graph_depth,
+                if reuse_term { 0 } else { policy.graph_depth },
                 policy.per_namespace_limit,
                 &[],
             )?;
@@ -1514,6 +1687,9 @@ fn compile_evidence_pinned(
             }
 
             for aev in res.items {
+                if reuse_term && !crate::reuse::is_reusable_application_kind(&aev.kind) {
+                    continue;
+                }
                 // Defense-in-depth: never admit secret/sensitive file paths.
                 if is_secret_or_sensitive_path(&aev.file_path) {
                     pre_omissions.push(EvidenceOmission {
@@ -1559,6 +1735,8 @@ fn compile_evidence_pinned(
                     format!("mandatory protected test matched seed '{seed}'")
                 } else if is_explicit_ref {
                     format!("mandatory explicit reference matched seed '{seed}'")
+                } else if reuse_term {
+                    format!("reusable {} matched concept term '{seed}'", aev.kind)
                 } else if seed.is_empty() {
                     "application graph neighborhood".to_string()
                 } else {
@@ -1913,6 +2091,71 @@ fn compile_evidence_pinned(
         }
     };
 
+    // 4b. Every graph the workspace registered beyond the three (all-graphs compilation only).
+    let mut registered_states: Vec<RegisteredSourceState> = Vec::new();
+    if all_graphs {
+        let mut seeds: BTreeSet<String> = BTreeSet::new();
+        if !request.concept.trim().is_empty() {
+            seeds.insert(request.concept.trim().to_string());
+        }
+        seeds.extend(reuse_terms.iter().cloned());
+        seeds.extend(explicit_targets.iter().cloned());
+        seeds.extend(explicit_references.iter().cloned());
+        seeds.extend(all_task_symbols.iter().cloned());
+
+        for graph in registered_graphs(store, &request.workspace_id)? {
+            if !request
+                .grant
+                .allowed_namespaces
+                .contains(&GraphNamespace::Registered)
+            {
+                trace.push(format!("registered:{}:unauthorized", graph.name));
+                blockers.push(EvidenceBlocker {
+                    code: "NAMESPACE_UNAUTHORIZED".to_string(),
+                    namespace: GraphNamespace::Registered,
+                    status: SourceStatus::Unauthorized,
+                    message: format!(
+                        "Registered graph '{}' is not authorized by the supplied grant.",
+                        graph.name
+                    ),
+                    referent: Some(graph.name.clone()),
+                });
+                registered_states.push(RegisteredSourceState {
+                    name: graph.name,
+                    version: graph.version,
+                    status: SourceStatus::Unauthorized,
+                    snapshot_sha256: None,
+                });
+                continue;
+            }
+            let res = retrieve_registered_graph(
+                store,
+                &request.workspace_id,
+                &graph,
+                &seeds,
+                policy.graph_depth,
+                policy.per_namespace_limit,
+            )?;
+            trace.push(format!(
+                "registered:{}:status={}:items={}",
+                graph.name,
+                res.state.status.as_str(),
+                res.items.len()
+            ));
+            for (ev_item, seed) in res.items {
+                let mut ev_item = ev_item;
+                ev_item.selection_reason =
+                    format!("registered graph '{}' matched seed '{seed}'", graph.name);
+                let tier = completeness_tier_for(GraphNamespace::Registered, &ev_item.kind);
+                insert_candidate(
+                    &mut candidates,
+                    CandidateItem::from_evidence(ev_item, tier, false, 0),
+                );
+            }
+            registered_states.push(res.state);
+        }
+    }
+
     // 5. Build typed, source-supported cross-namespace edges (never from similar titles).
     let mut edges_set: BTreeSet<CrossNamespaceEdge> = BTreeSet::new();
 
@@ -2072,8 +2315,12 @@ fn compile_evidence_pinned(
         }
     }
 
-    // 7. Bounded budget accounting (fail-closed on mandatory overflow).
+    // 7. Bounded budget accounting (fail-closed on mandatory overflow). A v3 pack reserves the
+    // header of its reusable candidates, and each item counts its own candidate line.
     let mut used_tokens = policy.reserved_overhead_tokens;
+    if estimator == ESTIMATOR_VERSION_V3 {
+        used_tokens = used_tokens.saturating_add(REUSABLE_SECTION_HEADER.len().div_ceil(4));
+    }
     let mut admitted: Vec<EvidenceItem> = Vec::new();
     let mut admitted_full_indices: Vec<usize> = Vec::new();
     let mut omissions: Vec<EvidenceOmission> = pre_omissions;
@@ -2098,7 +2345,7 @@ fn compile_evidence_pinned(
             .map(|&idx| &admitted[idx])
             .collect();
         let compacted = find_covering_source(&cand.item, projected_files, &earlier_full);
-        let item_tokens = estimate_item_tokens_compacted(&cand.item, compacted.as_ref());
+        let item_tokens = estimate_for(&cand.item, compacted.as_ref(), estimator);
         if !budget_fits(used_tokens, item_tokens, policy.max_context_tokens) {
             let remaining = policy.max_context_tokens.saturating_sub(used_tokens);
             blockers.push(EvidenceBlocker {
@@ -2145,7 +2392,7 @@ fn compile_evidence_pinned(
             .map(|&idx| &admitted[idx])
             .collect();
         let compacted = find_covering_source(&cand.item, projected_files, &earlier_full);
-        let item_tokens = estimate_item_tokens_compacted(&cand.item, compacted.as_ref());
+        let item_tokens = estimate_for(&cand.item, compacted.as_ref(), estimator);
         if admitted.len() >= policy.max_items {
             omissions.push(EvidenceOmission {
                 id: cand.item.id,
@@ -2220,11 +2467,12 @@ fn compile_evidence_pinned(
             framework: framework_state,
             application: app_state,
             work: work_state,
+            registered: registered_states,
         },
         budget: EvidenceBudget {
             max_context_tokens: policy.max_context_tokens,
             estimated_tokens: used_tokens,
-            estimator: ESTIMATOR_VERSION.to_string(),
+            estimator: estimator.to_string(),
             provider_tokens: None,
         },
         items: admitted,

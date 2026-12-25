@@ -246,6 +246,7 @@ fn work_items_decisions_and_receipts_index_and_retrieve_deterministically() {
                 revision: None,
             },
             work: res.to_source_state(),
+            registered: Vec::new(),
         },
         budget: EvidenceBudget {
             max_context_tokens: 4096,

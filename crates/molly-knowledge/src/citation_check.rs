@@ -456,6 +456,26 @@ fn namespace_status(pack: &EvidencePack, ns: GraphNamespace) -> SourceStatus {
         GraphNamespace::Framework => pack.sources.framework.status,
         GraphNamespace::Application => pack.sources.application.status,
         GraphNamespace::Work => pack.sources.work.status,
+        // The first registered graph that is not available, else available.
+        GraphNamespace::Registered => pack
+            .sources
+            .registered
+            .iter()
+            .map(|graph| graph.status)
+            .find(|status| *status != SourceStatus::Available)
+            .unwrap_or(SourceStatus::Available),
+    }
+}
+
+/// The status of the graph `item` came from. An item of a registered graph that the pack does
+/// not list is `missing`.
+fn item_status(pack: &EvidencePack, item: &EvidenceItem) -> SourceStatus {
+    match item.namespace {
+        GraphNamespace::Registered => pack
+            .sources
+            .status_of(item.graph())
+            .unwrap_or(SourceStatus::Missing),
+        ns => namespace_status(pack, ns),
     }
 }
 
@@ -934,7 +954,7 @@ fn verify_single_citation(
     let mut withheld = false;
 
     // 1. Verify source graph availability (fail closed on anything other than Available).
-    let status = namespace_status(pack, ns);
+    let status = item_status(pack, item);
     if status == SourceStatus::Unauthorized {
         withheld = true;
         codes.push(ViolationCode::SourceUnauthorized);

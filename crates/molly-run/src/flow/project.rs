@@ -16,9 +16,11 @@
 //!   can be a gate. A flow without `agent.patch` loads, and `read_inputs` refuses to run it.
 //! - `tests.materialize` runs as `verification.red`. The Milestone 1 RED gate runs the task's own
 //!   commands on the frozen base. It does not write tests from the criteria.
-//! - `hybrid`, `structural` and `three_graph` retrieval become `lexical`. `molly-core run` takes
-//!   no knowledge store, so `three_graph` would otherwise stop every flow that asks for it.
-//!   Retrieval only supplies context, and every strategy keeps provenance.
+//! - `hybrid`, `structural` and `three_graph` retrieval become `three_graph`: the runner's graph
+//!   retrieval over every graph of the workspace (framework, application, work and each
+//!   registered graph). A flow that asks for graphs never runs on lexical retrieval. Without a
+//!   knowledge store it is refused before anything runs, and with a store that lacks a graph it
+//!   ends `NOT_RUN` without a model request. `lexical` stays `lexical`.
 //! - A flow that changes code and has no RED stage gets the gate that [`load_flow`] adds.
 //! - `when` survives only as `verification.failed` on `agent.repair`, and `retry_to` only as a
 //!   repair that returns to `verification.independent`. The Milestone 1 loop does exactly that
@@ -164,11 +166,12 @@ fn project(flow: &Flow) -> Result<RunWorkflow, WorkflowError> {
 }
 
 /// The Milestone 1 retrieval strategy for a flow strategy. The runner has two: `lexical`, which
-/// needs no graph store, and `three_graph`, which needs a knowledge store that `molly-core run`
-/// does not take.
+/// needs no graph store, and `three_graph`, which reads every graph of the knowledge store that
+/// `molly-core run` resolves. Every graph strategy of a flow needs the graphs, so none of them
+/// becomes `lexical`.
 fn milestone_strategy(strategy: &str) -> &str {
     match strategy {
-        "hybrid" | "structural" | "three_graph" => "lexical",
+        "hybrid" | "structural" | "three_graph" => "three_graph",
         other => other,
     }
 }

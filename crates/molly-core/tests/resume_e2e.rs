@@ -62,8 +62,11 @@ fn steady(value: &mut Value) {
             }
         }
         // They are older than `task_key` too, and its repository is a path of this machine.
+        // They are older than `knowledge`, which records that no knowledge store was found and
+        // the run retrieved lexically, as the recorded runs did.
         if object.get("phase").and_then(Value::as_str) == Some("started") {
             object.shift_remove("task_key");
+            object.shift_remove("knowledge");
         }
         object.values_mut().for_each(steady);
     } else if let Some(list) = value.as_array_mut() {

@@ -20,8 +20,9 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `phase` | Written when | Holds |
 | --- | --- | --- |
 | `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
-| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
+| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256`, and for a `molly-core run` the `knowledge` it found: `{"store": "found", "origin", "workspace_id", "retrieval": "all_graphs"}`, or `{"store": "absent", "searched", "retrieval": "lexical"}` when no knowledge store exists. `origin` and `searched` name inputs (`--knowledge`, `MOLLY_KNOWLEDGE_STORE`, `workspace`, `MOLLY_HOME`), never a path. A resumed run keeps the retrieval this entry records. |
 | `base_frozen` | The repository was copied and committed. | `base`, and `left_out` when the copy left out a `.env` file or a link in `vendor/`: their paths relative to the repository, sorted. No content is recorded. |
+| `evidence_pack_frozen` | The run froze its evidence pack from every graph of the workspace, before the first model request. A resumed or replayed run loads this pack and never compiles another. | `file`, `schema`, `pack_sha256`, `canonical_bytes_sha256`, `policy_sha256`, `base`, `source_revision`, `workspace_id`, `task_id`, `manifest_digests` (one digest for each graph, registered graphs included), and the counts of `items`, `omissions` and `blockers` |
 | `loop_bound` | A run with `--loop` checked its frozen copy against [the loop's records](loop.md#start-a-run-from-the-loop). | `change`, `loop_sha256`, `statement_sha256`, `inventory_sha256` |
 | `warmup` | The model was loaded before the first attempt. | `request_ms`, and `error` when it failed |
 | `intent` | A command is about to run. | `command`, `inputs` |

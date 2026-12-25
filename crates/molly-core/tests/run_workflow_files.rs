@@ -72,16 +72,29 @@ fn molly_core_run_loads_every_shipped_workflow() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert_loads(&output, name);
         match name {
-            // The patch workflows get past loading and retrieval, and run until the model is
-            // unreachable. The feature workflow asks for three-graph retrieval, which the flow
-            // projection runs as lexical retrieval, so it does the same.
-            "bug-repair.yaml" | "documentation.yaml" | "test-generation.yaml" | "feature.yaml" => {
+            // The lexical patch workflows get past loading and retrieval, and run until the model
+            // is unreachable.
+            "bug-repair.yaml" | "test-generation.yaml" => {
                 assert_eq!(output.status.code(), Some(3), "{name}: {stdout}{stderr}");
                 assert!(
                     stdout.contains("\"verdict\":\"NOT_RUN\""),
                     "{name}: {stdout}"
                 );
                 assert!(!stderr.contains("knowledge store"), "{name}: {stderr}");
+            }
+            // The documentation and feature workflows ask for graph retrieval (hybrid and
+            // three_graph). No knowledge store exists for this run, so the runner refuses them
+            // before anything is made instead of running them on lexical retrieval.
+            "documentation.yaml" | "feature.yaml" => {
+                assert_eq!(output.status.code(), Some(1), "{name}: {stdout}{stderr}");
+                assert!(
+                    stderr.contains("knowledge_store_missing"),
+                    "{name}: {stderr}"
+                );
+                assert!(
+                    !run.join("state").exists(),
+                    "{name}: a refused run writes nothing"
+                );
             }
             // The refactor workflow waits for a person's approval. The fixture task approves itself,
             // so the runner refuses before anything is made.

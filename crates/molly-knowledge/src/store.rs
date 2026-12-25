@@ -571,7 +571,7 @@ impl KnowledgeStore {
             GraphNamespace::Application => {
                 Some(Before::read(&tx, &validated.namespace, manifest, previous)?)
             }
-            GraphNamespace::Framework | GraphNamespace::Work => None,
+            GraphNamespace::Framework | GraphNamespace::Work | GraphNamespace::Registered => None,
         };
         write_snapshot_in_tx(&tx, &validated)?;
         write_manifest_in_tx(&tx, manifest)?;
@@ -703,6 +703,17 @@ impl KnowledgeStore {
             [workspace_id, namespace.as_str(), scope_version],
         )?;
         Ok(changed > 0)
+    }
+
+    /// Every `(namespace, version)` that holds at least one node, ordered by namespace and
+    /// version. `crate::registered_graph::registered_graphs` reads the registered graphs of a
+    /// workspace from it.
+    pub fn graph_scopes(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT namespace, version FROM nodes ORDER BY namespace, version")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Counts sources, nodes, and edges for `(namespace, version)`.

@@ -1,6 +1,7 @@
 //! Native Rust knowledge-graph store, three-graph namespaces, versioned evidence schema,
 //! exact-version framework documentation retrieval, application source indexing, shared
-//! citation verification, and three-graph evidence compilation for Molly
+//! citation verification, and evidence compilation across the three graphs and every further
+//! graph a workspace registers, with the reusable structures they name
 //! (MME-9513 / MME-9363 / MME-9525 / MME-9606).
 
 pub mod app_index;
@@ -24,5 +25,7 @@ pub mod manifest_freshness;
 pub mod manifest_units;
 pub mod namespaces;
 pub mod record_ids;
+pub mod registered_graph;
+pub mod reuse;
 pub mod store;
 pub mod work_graph;

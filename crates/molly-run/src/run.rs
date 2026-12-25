@@ -15,7 +15,7 @@ use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
 use crate::journal::Journal;
-use crate::knowledge::ThreeGraphConfig;
+use crate::knowledge::{self, StoreResolution, ThreeGraphConfig};
 use crate::next::{Action, next_with};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
@@ -76,6 +76,46 @@ pub fn run_wired(
     knowledge: Option<&ThreeGraphConfig>,
     wiring: &Wiring<'_>,
 ) -> Result<Summary, RunError> {
+    run_with(options, Knowledge::Given(knowledge), wiring)
+}
+
+/// Run an ordinary request: [`run_wired`] with the knowledge store that `molly-core run` resolved
+/// ([`knowledge::resolve_store`]) instead of a configuration.
+///
+/// With a store, the run compiles and freezes the evidence pack of every graph of the workspace
+/// (framework, application, work and each registered graph) before any model request, and the
+/// prompt lists the reusable structures that the graphs hold. A workflow that asks for graph
+/// retrieval ends `NOT_RUN` without a model request when a graph is missing, stale or invalid.
+/// Without a store, such a workflow is refused before anything is written, and a lexical one runs
+/// with lexical retrieval and records that no store was found on its `started` entry. A resumed
+/// or replayed run uses its frozen pack, whatever the store holds now.
+///
+/// # Errors
+///
+/// As [`run_wired`], and [`RunError::Task`] (`knowledge_store_missing`) for a new run whose
+/// workflow asks for graph retrieval without a store.
+pub fn run_resolved(
+    options: &Options,
+    store: &StoreResolution,
+    wiring: &Wiring<'_>,
+) -> Result<Summary, RunError> {
+    run_with(options, Knowledge::Resolved(store), wiring)
+}
+
+/// What a run knows about its knowledge store.
+#[derive(Clone, Copy)]
+enum Knowledge<'a> {
+    /// The caller's configuration, or none: [`run_with_knowledge`] and [`run_wired`].
+    Given(Option<&'a ThreeGraphConfig>),
+    /// The store that `molly-core run` resolved: [`run_resolved`].
+    Resolved(&'a StoreResolution),
+}
+
+fn run_with(
+    options: &Options,
+    knowledge: Knowledge<'_>,
+    wiring: &Wiring<'_>,
+) -> Result<Summary, RunError> {
     let started = Instant::now();
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
@@ -85,7 +125,34 @@ pub fn run_wired(
         .workflow
         .as_ref()
         .map(|dispatch| dispatch.id.clone());
+    // An ordinary run decides about its store before anything is made: a new run whose workflow
+    // asks for graph retrieval without a store is refused here.
+    let (config, knowledge_record) = match knowledge {
+        Knowledge::Given(config) => (config.cloned(), None),
+        Knowledge::Resolved(resolution) => {
+            let new_run = options.run_id.is_none() && inputs.task.workflow.is_none();
+            let (config, record) = knowledge::ordinary(
+                resolution,
+                &setup::repository(options, &inputs.task),
+                &inputs.workflow,
+                new_run,
+            )?;
+            (config, Some(record))
+        }
+    };
     let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
+    // A resumed ordinary run keeps the retrieval it started with: a run that began without a
+    // store, or before Molly recorded one, does not switch to graph evidence halfway.
+    let config = match view::started(&found.entries) {
+        Some(started)
+            if knowledge_record.is_some()
+                && view::evidence_pack(&found.entries).is_none()
+                && started["knowledge"]["store"] != "found" =>
+        {
+            None
+        }
+        _ => config,
+    };
     if let Some(gate) = wiring.loop_gate {
         gate.same_run(&found.entries, &inputs)?;
     }
@@ -111,7 +178,8 @@ pub fn run_wired(
     journal.append(setup::leased(&lease, &previous))?;
     let prepared = setup::prepare_with_knowledge(
         options,
-        knowledge,
+        config.as_ref(),
+        knowledge_record.as_ref(),
         &found,
         inputs,
         lease.epoch,

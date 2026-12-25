@@ -43,6 +43,7 @@ fn sample_pack() -> EvidencePack {
                 observed_at: Some("2026-12-18T23:00:00Z".to_string()),
                 watermark: Some("wm-1".to_string()),
             },
+            registered: Vec::new(),
         },
         budget: EvidenceBudget {
             max_context_tokens: 4096,
