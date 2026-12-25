@@ -115,10 +115,9 @@ impl LoopGate {
 
 /// The diff of the last check, exactly as it was checked.
 fn verified_diff(entries: &[Value]) -> Option<String> {
-    let receipts = view::receipts(entries).into_iter();
-    let (_, receipt) = receipts
-        .filter(|(name, _)| name.starts_with("verify-"))
-        .next_back()?;
+    let (_, receipt) = view::receipts(entries)
+        .into_iter()
+        .rfind(|(name, _)| name.starts_with("verify-"))?;
     receipt["diff"].as_str().map(str::to_owned)
 }
 
