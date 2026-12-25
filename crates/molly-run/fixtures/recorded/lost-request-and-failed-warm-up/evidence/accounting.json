@@ -31,7 +31,11 @@
       "eval_duration_ns": null,
       "done_reason": null,
       "billed_cost_usd": null,
-      "billed_cost_status": "unknown"
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
     }
   ],
   "warmups": [
@@ -61,7 +65,11 @@
       "eval_duration_ns": null,
       "done_reason": null,
       "billed_cost_usd": null,
-      "billed_cost_status": "unknown"
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
     },
     {
       "stage": "warmup",
@@ -90,7 +98,11 @@
       "eval_duration_ns": null,
       "done_reason": null,
       "billed_cost_usd": null,
-      "billed_cost_status": "unknown"
+      "billed_cost_status": "unknown",
+      "provider_version": null,
+      "prompt_eval_count_semantics": "unknown",
+      "prompt_input_tokens": null,
+      "prompt_tokens_uncached": null
     }
   ],
   "totals": {
@@ -193,5 +205,5 @@
     }
   },
   "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash. A counter that a request did not report is null and counts under unknown_requests, never as 0, and a sum over some of the requests is partial. logical_input_tokens, prompt_tokens_evaluated and prompt_tokens_cached overlap, so they are never added together. A receipt reused after a restart, or a result journaled twice, is counted once. Warm-ups are listed apart and are not in the totals.",
-  "compatibility": "Schema 2 (MME-9587) adds the prompt measurements, the provider's cache and duration counters, the request category, the billed cost and the completeness of each total. prompt_tokens keeps its schema 1 meaning, Ollama's prompt_eval_count, and equals prompt_tokens_evaluated. A request journaled before schema 2 has null prompt_bytes, prompt_chars, logical_input_tokens and billed_cost_usd, with logical_input_tokens_kind and billed_cost_status unknown. Schema 1 wrote 0 for a total that no request reported; schema 2 writes null."
+  "compatibility": "Schema 2 (MME-9587) adds the prompt measurements, the provider's cache and duration counters, the request category, the billed cost and the completeness of each total. prompt_tokens keeps its schema 1 meaning, Ollama's prompt_eval_count, and equals prompt_tokens_evaluated. A request journaled before schema 2 has null prompt_bytes, prompt_chars, logical_input_tokens and billed_cost_usd, with logical_input_tokens_kind and billed_cost_status unknown. Schema 1 wrote 0 for a total that no request reported; schema 2 writes null. Whether prompt_eval_count includes a cached prefix depends on the Ollama version: prompt_eval_count_semantics says whole_prompt, uncached_only or unknown, from the provider, the Ollama version in provider_version and the counters. prompt_input_tokens and prompt_tokens_uncached follow from it, are null when they cannot be known, and are in no total. A request journaled without an Ollama version has a null provider_version."
 }

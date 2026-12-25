@@ -195,3 +195,38 @@ fn a_request_lost_in_a_crash_is_measured_and_its_tokens_stay_unknown() {
     assert_eq!(replay["accounting"], summary["accounting"]);
     assert_eq!(model.hits(), 2, "nothing was sent again");
 }
+
+/// The intent carries the Ollama version before the request is sent, and accounting reads the
+/// prompt count with it. The test sets the version, so the Ollama of the machine does not
+/// matter. The counters are those of 13 December 2026 on Ollama 0.40.21, warm.
+#[test]
+fn the_ollama_version_says_how_to_read_the_prompt_count() {
+    let model = fake_ollama(vec![Reply::Counted(
+        FIXED,
+        json!({"prompt_eval_count": 2462, "prompt_eval_cached_count": 2457, "eval_count": 50}),
+    )]);
+    let mut run = Run::new("ollama-version", &model.url);
+    run.env
+        .push(("MOLLY_OLLAMA_VERSION".to_owned(), "0.40.21".to_owned()));
+    let (code, summary) = run.once();
+    assert_eq!(code, 0, "{summary}");
+    let intent = run
+        .journal()
+        .into_iter()
+        .find(|entry| entry["phase"] == "intent" && entry["command"] == "model_request")
+        .expect("intent");
+    assert_eq!(intent["request"]["ollama_version"], "0.40.21");
+
+    let accounting = evidence(&run, "accounting.json");
+    let record = &accounting["attempts"][0];
+    assert_eq!(record["provider_version"], "0.40.21");
+    assert_eq!(record["prompt_eval_count_semantics"], "whole_prompt");
+    assert_eq!(record["prompt_input_tokens"], 2462);
+    assert_eq!(record["prompt_tokens_uncached"], 5);
+    assert_eq!(record["prompt_tokens_evaluated"], 2462);
+    assert_eq!(record["prompt_tokens_cached"], 2457);
+    assert_eq!(
+        summary["prompt_tokens"], 2462,
+        "the summary keeps the evaluated count"
+    );
+}

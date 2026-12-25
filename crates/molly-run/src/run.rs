@@ -231,7 +231,14 @@ pub fn run_wired(
                 journal.append(entry::interrupted(&command, lost_epoch))?;
             }
             Action::Ask { command, prompt } => {
-                let request = model::request(&prompt);
+                // A routed request goes to the provider that its route chose. Any other goes to
+                // the local Ollama, whose version says how to read its prompt counters.
+                let routed = matches!(command, Command::ModelRequest { tier: Some(_), .. });
+                let request = if routed {
+                    model::request(&prompt)
+                } else {
+                    model::local_request(&options.ollama_url, &prompt)
+                };
                 journal.append(entry::request_intent(&command, request))?;
                 // A dispatch brackets the request: an open one is a model effect nobody can rule out.
                 let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
@@ -243,11 +250,10 @@ pub fn run_wired(
                     String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
-                let reply = match &command {
-                    Command::ModelRequest { tier: Some(_), .. } => {
-                        steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
-                    }
-                    _ => model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt),
+                let reply = if routed {
+                    steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
+                } else {
+                    model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt)
                 };
                 record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;

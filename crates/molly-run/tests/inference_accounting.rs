@@ -447,6 +447,13 @@ fn a_request_journaled_before_schema_2_reads_as_unknown() {
             "schema 1's prompt_tokens was Ollama's prompt_eval_count"
         );
         assert_eq!(record["prompt_tokens_evaluated"], 100);
+        assert_eq!(record["provider_version"], Value::Null);
+        assert_eq!(
+            record["prompt_eval_count_semantics"], "unknown",
+            "no version, and no cached count to tell"
+        );
+        assert_eq!(record["prompt_input_tokens"], Value::Null);
+        assert_eq!(record["prompt_tokens_uncached"], Value::Null);
     }
     let categories: Vec<&Value> = requests
         .iter()
@@ -607,4 +614,144 @@ fn no_request_is_exactly_nothing() {
     let totals = accounting(&[], &[], &summary, 1)["totals"].clone();
     assert_eq!(totals["counters"]["prompt_tokens_cached"]["sum"], 0);
     assert_eq!(totals["by_category"], json!({}));
+}
+
+/// One run that sends `PROMPT` once to an Ollama of `version`, which reports these counters.
+fn one_request_on(version: Option<&str>, evaluated: Option<u64>, cached: Option<u64>) -> Value {
+    let command = ask(1, "implement", PROMPT);
+    let mut sent = request(PROMPT);
+    sent["ollama_version"] = json!(version);
+    let entries = journal(vec![
+        (1, entry::request_intent(&command, sent)),
+        (
+            1,
+            entry::result(&command, &reply(CODE, evaluated, cached, Some(7))),
+        ),
+        (1, verified(1, "PASS")),
+    ]);
+    requests(&entries, "PASS").remove(0)
+}
+
+/// The measurement of 13 December 2026 on Ollama 0.40.21: `prompt_eval_count` is the whole
+/// prompt, cold and warm. The provider's counters keep their values, and the derived counts are
+/// in no total.
+#[test]
+fn ollama_0_40_21_counts_the_whole_prompt_cold_and_warm() {
+    let cold = one_request_on(Some("0.40.21"), Some(2462), Some(0));
+    let warm = one_request_on(Some("0.40.21"), Some(2462), Some(2457));
+    for (state, record, cached, uncached) in [("cold", &cold, 0, 2462), ("warm", &warm, 2457, 5)] {
+        assert_eq!(record["provider_version"], "0.40.21", "{state}");
+        assert_eq!(
+            record["prompt_eval_count_semantics"], "whole_prompt",
+            "{state}"
+        );
+        assert_eq!(record["prompt_input_tokens"], 2462, "{state}");
+        assert_eq!(record["prompt_tokens_uncached"], uncached, "{state}");
+        assert_eq!(record["prompt_tokens"], 2462, "{state}");
+        assert_eq!(record["prompt_tokens_evaluated"], 2462, "{state}");
+        assert_eq!(record["prompt_tokens_cached"], cached, "{state}");
+    }
+    let totals = totals(&[cold, warm]);
+    assert_eq!(
+        totals["prompt_tokens"], 4924,
+        "the evaluated counts, with nothing added to them"
+    );
+    for derived in ["prompt_input_tokens", "prompt_tokens_uncached"] {
+        assert!(totals["counters"].get(derived).is_none(), "{derived}");
+    }
+}
+
+/// An older Ollama left the cached prefix out of `prompt_eval_count`, so it could report fewer
+/// prompt tokens than it had cached.
+#[test]
+fn a_cached_count_above_the_prompt_count_is_uncached_only() {
+    let record = one_request_on(None, Some(6), Some(394));
+    assert_eq!(record["provider_version"], Value::Null);
+    assert_eq!(record["prompt_eval_count_semantics"], "uncached_only");
+    assert_eq!(record["prompt_input_tokens"], 400);
+    assert_eq!(record["prompt_tokens_uncached"], 6);
+    assert_eq!(record["prompt_tokens_evaluated"], 6);
+    assert_eq!(record["prompt_tokens_cached"], 394);
+}
+
+#[test]
+fn a_warm_request_on_an_unknown_version_is_not_guessed() {
+    for version in [None, Some("0.34.4")] {
+        let record = one_request_on(version, Some(2462), Some(2457));
+        assert_eq!(record["provider_version"], json!(version));
+        assert_eq!(record["prompt_eval_count_semantics"], "unknown");
+        assert_eq!(record["prompt_input_tokens"], Value::Null);
+        assert_eq!(record["prompt_tokens_uncached"], Value::Null);
+        assert_eq!(record["prompt_tokens_cached"], 2457);
+    }
+}
+
+#[test]
+fn missing_counters_derive_nothing() {
+    for version in [None, Some("0.40.22")] {
+        let record = one_request_on(version, None, None);
+        assert_eq!(record["prompt_input_tokens"], Value::Null, "{version:?}");
+        assert_eq!(record["prompt_tokens_uncached"], Value::Null, "{version:?}");
+    }
+    let uncounted_cache = one_request_on(Some("0.40.22"), Some(2462), None);
+    assert_eq!(uncounted_cache["prompt_input_tokens"], 2462);
+    assert_eq!(
+        uncounted_cache["prompt_tokens_uncached"],
+        Value::Null,
+        "Ollama did not say what it reused"
+    );
+}
+
+/// A routed request to Claude journals `input_tokens` as `prompt_tokens`, and its cache reads and
+/// writes only under `attempt_usage`. `input_tokens` leaves both out; the written tokens were
+/// evaluated, the read ones were not.
+#[test]
+fn a_claude_request_counts_its_prompt_without_its_cache_reads() {
+    let command = Command::ModelRequest {
+        attempt: 1,
+        stage: "implement".to_owned(),
+        prompt_sha256: sha256_hex(PROMPT.as_bytes()),
+        tier: Some("sonnet".to_owned()),
+    };
+    let answered = json!({
+        "response": CODE,
+        "prompt_tokens": 120,
+        "completion_tokens": 45,
+        "total_duration_ns": null,
+        "request_ms": 30,
+        "attempt_usage": {
+            "tier": "sonnet", "provider": "claude-code", "model": "claude-sonnet-5-5",
+            "input_tokens": 120, "output_tokens": 45, "cache_read_tokens": 900,
+            "cache_write_tokens": 30, "cost_usd": null, "route_sha256": null,
+        },
+    });
+    let entries = journal(vec![
+        (1, entry::request_intent(&command, request(PROMPT))),
+        (1, entry::result(&command, &answered)),
+        (1, verified(1, "PASS")),
+    ]);
+    let record = requests(&entries, "PASS").remove(0);
+    assert_eq!(record["prompt_tokens_evaluated"], 120, "unchanged");
+    assert_eq!(record["prompt_tokens_cached"], Value::Null, "unchanged");
+    assert_eq!(record["provider_version"], Value::Null);
+    assert_eq!(record["prompt_eval_count_semantics"], "uncached_only");
+    assert_eq!(record["prompt_tokens_uncached"], 150);
+    assert_eq!(record["prompt_input_tokens"], 1050);
+}
+
+#[test]
+fn a_warm_up_records_the_ollama_version_it_was_sent_to() {
+    let mut sent = request("");
+    sent["ollama_version"] = json!("0.40.22");
+    let loaded = json!({"phase": "warmup", "request_ms": 30, "request": sent,
+        "prompt_tokens_evaluated": null, "prompt_tokens_cached": null, "done_reason": "load"});
+    let warmups = warmups(&recorded::last_plan("passed"), &journal(vec![(1, loaded)]));
+    assert_eq!(warmups[0]["provider_version"], "0.40.22");
+    assert_eq!(warmups[0]["prompt_eval_count_semantics"], "whole_prompt");
+    assert_eq!(
+        warmups[0]["prompt_input_tokens"],
+        Value::Null,
+        "Ollama counted nothing"
+    );
+    assert_eq!(warmups[0]["prompt_tokens_uncached"], Value::Null);
 }

@@ -256,7 +256,8 @@ foreach (['engineering-tools.json', 'php-tools-not-ported.json'] as $file) {
 const ACCOUNTING_SCHEMA_2_FIELDS = ['request_id', 'request_category', 'prompt_bytes', 'prompt_chars',
     'logical_input_tokens', 'logical_input_tokens_kind', 'tokenizer', 'prompt_tokens_evaluated',
     'prompt_tokens_cached', 'prompt_cache_status', 'load_duration_ns', 'prompt_eval_duration_ns',
-    'eval_duration_ns', 'done_reason', 'billed_cost_usd', 'billed_cost_status'];
+    'eval_duration_ns', 'done_reason', 'billed_cost_usd', 'billed_cost_status', 'provider_version',
+    'prompt_eval_count_semantics', 'prompt_input_tokens', 'prompt_tokens_uncached'];
 
 // Anchors: Molly's own recorded files must still fit the contracts that extend them.
 // Every task.json under crates/molly-run/fixtures must be a valid handoff task, and every recorded

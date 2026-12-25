@@ -4,8 +4,12 @@
 //! Every model call is measured twice. [`request`] measures the exact prompt before it is sent,
 //! so a call that a crash interrupts still has its size and logical tokens. [`ask`] and [`warm`]
 //! keep each counter that Ollama reported after it answered, and `null` for each one it left out.
+//! [`local_request`] adds the Ollama version, which says how to read those counters.
 
-use std::time::Instant;
+use std::io::Read as _;
+use std::process::Stdio;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use molly_redaction::Redactor;
 use molly_verify::sha256_hex;
@@ -62,15 +66,116 @@ pub fn request(prompt: &str) -> Value {
     })
 }
 
+/// [`request`] for the local Ollama at `url`, with `ollama_version`: the version of that Ollama
+/// (see [`ollama_version`]), or `null`. Accounting reads it to know what `prompt_eval_count`
+/// counts. It is not an input of the command, so it changes no key and no receipt.
+pub(crate) fn local_request(url: &str, prompt: &str) -> Value {
+    let mut request = request(prompt);
+    request["ollama_version"] = json!(ollama_version(url));
+    request
+}
+
+/// The variable that sets the Ollama version that Molly records, instead of `ollama --version`:
+/// a version, or `none` for unknown. Tests set it, so what they record does not depend on the
+/// Ollama of the machine.
+pub const OLLAMA_VERSION_VARIABLE: &str = "MOLLY_OLLAMA_VERSION";
+
+/// How long `ollama --version` may take.
+const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The version of the Ollama server at `url`, or `None` when it is not known.
+///
+/// [`OLLAMA_VERSION_VARIABLE`] decides when it is set. Otherwise the version is what
+/// `ollama --version` says, read once in a process. That command asks its own server, the one
+/// in `OLLAMA_HOST`, so it is run only when that server is `url` (see [`cli_asks`]). Molly sends
+/// no request of its own, and a model on another port, such as a test's fake, is never asked.
+pub(crate) fn ollama_version(url: &str) -> Option<String> {
+    match std::env::var(OLLAMA_VERSION_VARIABLE) {
+        Ok(set) if set.trim() == "none" => return None,
+        Ok(set) if !set.trim().is_empty() => return version_text(&set),
+        _ => {}
+    }
+    let host = std::env::var("OLLAMA_HOST").ok();
+    if !cli_asks(url, host.as_deref()) {
+        return None;
+    }
+    static VERSION: OnceLock<Option<String>> = OnceLock::new();
+    VERSION.get_or_init(cli_version).clone()
+}
+
+/// Whether `ollama --version`, with `OLLAMA_HOST` set to `ollama_host`, asks the server at `url`:
+/// both are plain HTTP on a loopback address, with the same port. Without `OLLAMA_HOST`, Ollama
+/// asks `127.0.0.1:11434`. An `OLLAMA_HOST` without a port, or on another host, is not compared.
+fn cli_asks(url: &str, ollama_host: Option<&str>) -> bool {
+    let cli = match ollama_host.map(str::trim).filter(|host| !host.is_empty()) {
+        None => "http://127.0.0.1:11434".to_owned(),
+        Some(host) if host.contains("://") => host.to_owned(),
+        Some(host) => format!("http://{host}"),
+    };
+    let port = |url: &str| url::Url::parse(url).ok().and_then(|url| url.port());
+    local_url::is_loopback_http(url)
+        && local_url::is_loopback_http(&cli)
+        && port(&cli).is_some_and(|cli| port(url) == Some(cli))
+}
+
+/// What `ollama --version` says the server's version is, or `None` when it says none within
+/// [`VERSION_TIMEOUT`].
+fn cli_version() -> Option<String> {
+    let mut child = std::process::Command::new("ollama")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < VERSION_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut output = String::new();
+    child.stdout.take()?.read_to_string(&mut output).ok()?;
+    server_version(&output)
+}
+
+/// The server's version in the output of `ollama --version`: the line `ollama version is X`.
+/// A line `Warning: client version is X` is about the command, not the server that evaluates
+/// prompts, and is not read.
+fn server_version(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("ollama version is "))
+        .and_then(version_text)
+}
+
+/// `text` without the spaces around it, when it can be a version: 1 to 64 letters, digits, `.`,
+/// `-` or `+`.
+fn version_text(text: &str) -> Option<String> {
+    let text = text.trim();
+    let fits = |byte: u8| byte.is_ascii_alphanumeric() || b".-+".contains(&byte);
+    (!text.is_empty() && text.len() <= 64 && text.bytes().all(fits)).then(|| text.to_owned())
+}
+
 /// A counter from Ollama's answer, `null` when Ollama did not report it as a whole number.
 fn counter(answer: &Value, name: &str) -> Value {
     answer[name].as_u64().map_or(Value::Null, Value::from)
 }
 
 /// What Ollama says one call consumed, under Molly's names. `prompt_tokens_evaluated` is
-/// `prompt_eval_count`: the prompt tokens Ollama evaluated, which leaves out a prefix it reused
-/// from its cache. `prompt_tokens_cached` is `prompt_eval_cached_count`, which only some versions
-/// report. Neither is added to the other or derived from the logical input tokens.
+/// `prompt_eval_count`. Whether that includes a prefix that Ollama reused from its cache depends
+/// on the version: older versions left it out, 0.40.21 and 0.40.22 count the whole prompt.
+/// Accounting records which reading applies as `prompt_eval_count_semantics`.
+/// `prompt_tokens_cached` is `prompt_eval_cached_count`, which only some versions report.
+/// Neither is added to the other or derived from the logical input tokens.
 fn usage(answer: &Value) -> Map<String, Value> {
     let mut usage = Map::new();
     for (name, from) in [
@@ -121,14 +226,14 @@ fn request_error(model: &str, error: ureq::Error) -> String {
 }
 
 /// Load the model before the first prompt. Gives the journal entry about it: how long it took,
-/// the error or what Ollama reported, and the empty prompt it sent.
+/// the error or what Ollama reported, and the empty prompt it sent with the Ollama version.
 pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
     let (result, ms) = timed(url, workflow, "", true);
     let mut entry = json!({"phase": "warmup", "request_ms": ms});
     if let Err(error) = &result {
         entry["error"] = json!(error);
     }
-    entry["request"] = request("");
+    entry["request"] = local_request(url, "");
     if let (Ok(answer), Value::Object(fields)) = (&result, &mut entry) {
         fields.extend(usage(answer));
     }

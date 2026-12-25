@@ -43,8 +43,9 @@ pub fn intent(command: &Command) -> Value {
 }
 
 /// Written before a model request is sent, with what is known about the request then: the
-/// measurements of its exact prompt, its provider and its cost. A process that dies during the
-/// request leaves them for the next one to count.
+/// measurements of its exact prompt, its provider and its cost, and for the local Ollama its
+/// version. A process that dies during the request leaves them for the next one to count. The
+/// `request` is not an input of the command, so it changes no key, digest or receipt.
 #[must_use]
 pub fn request_intent(command: &Command, request: Value) -> Value {
     let mut value = intent(command);

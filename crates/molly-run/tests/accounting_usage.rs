@@ -140,6 +140,10 @@ const SCHEMA_2_FIELDS: &[&str] = &[
     "done_reason",
     "billed_cost_usd",
     "billed_cost_status",
+    "provider_version",
+    "prompt_eval_count_semantics",
+    "prompt_input_tokens",
+    "prompt_tokens_uncached",
 ];
 
 #[test]

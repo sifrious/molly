@@ -89,8 +89,9 @@ fn an_answer_without_counts_keeps_them_as_null() {
     assert_eq!(untimed(reply), unreported("hi"));
 }
 
-/// Ollama leaves a prefix it has cached out of `prompt_eval_count`. The two counts are kept as
-/// Ollama gave them, and neither is added to the other.
+/// Whether `prompt_eval_count` includes a prefix that Ollama cached depends on its version, so
+/// the two counts are kept as Ollama gave them, and neither is added to the other. Accounting
+/// says how to read them (`prompt_eval_count_semantics`).
 #[test]
 fn evaluated_and_cached_prompt_tokens_are_kept_apart() {
     let (url, _sent) = testing::model(
@@ -298,7 +299,14 @@ fn a_warm_up_asks_for_one_token_and_says_what_it_cost() {
             "done_reason",
         ]
     );
-    assert_eq!(entry["request"], request(""));
+    assert_eq!(entry["request"], local_request(&url, ""));
+    let mut measured = entry["request"].clone();
+    let version = measured
+        .as_object_mut()
+        .expect("object")
+        .shift_remove("ollama_version");
+    assert_eq!(measured, request(""), "the empty prompt, and its version");
+    assert_eq!(version, Some(json!(ollama_version(&url))));
     assert_eq!(entry["completion_tokens"], 1);
     assert_eq!(entry["prompt_tokens_evaluated"], Value::Null);
     let sent = sent.recv().expect("request");
@@ -421,4 +429,106 @@ fn a_warm_up_that_only_loads_the_model_has_unknown_tokens() {
     ] {
         assert_eq!(entry[name], Value::Null, "{name}");
     }
+}
+
+/// `ollama --version` names the server's version first, and warns about the command's own when
+/// it differs or when no server answers.
+#[test]
+fn the_version_is_the_one_the_server_reports() {
+    assert_eq!(
+        server_version("ollama version is 0.40.22\n"),
+        Some("0.40.22".to_owned())
+    );
+    assert_eq!(
+        server_version("ollama version is 0.40.21\nWarning: client version is 0.40.22\n"),
+        Some("0.40.21".to_owned()),
+        "the server evaluated the prompt, not the command"
+    );
+    for none in [
+        "Warning: could not connect to a running Ollama instance\nWarning: client version is 0.40.22\n",
+        "ollama version is \n",
+        "ollama version is 0.40.22; rm -rf /\n",
+        "",
+    ] {
+        assert_eq!(server_version(none), None, "{none}");
+    }
+}
+
+#[test]
+fn a_version_is_short_and_plain() {
+    assert_eq!(version_text(" 0.40.22\n"), Some("0.40.22".to_owned()));
+    assert_eq!(version_text("0.5.0-rc1"), Some("0.5.0-rc1".to_owned()));
+    for odd in ["", " ", "0.40 22", "a/b", &"9".repeat(65)] {
+        assert_eq!(version_text(odd), None, "{odd}");
+    }
+}
+
+/// The command asks the server in `OLLAMA_HOST`, so it is run only when that is the run's model.
+#[test]
+fn ollama_is_asked_for_its_version_only_about_the_server_of_the_run() {
+    for (url, host) in [
+        ("http://127.0.0.1:11434", None),
+        ("http://localhost:11434", Some("")),
+        ("http://127.0.0.1:11434/", Some("127.0.0.1:11434")),
+        ("http://127.0.0.1:11500", Some("http://localhost:11500")),
+        ("http://[::1]:11434", Some("[::1]:11434")),
+    ] {
+        assert!(cli_asks(url, host), "{url} {host:?}");
+    }
+    for (url, host) in [
+        ("http://127.0.0.1:43117", None),
+        ("http://127.0.0.1:11434", Some("127.0.0.1:11500")),
+        ("http://127.0.0.1:11434", Some("0.0.0.0:11434")),
+        ("http://127.0.0.1:11434", Some("10.0.0.5:11434")),
+        ("http://127.0.0.1:11434", Some("127.0.0.1")),
+        ("http://10.0.0.5:11434", Some("10.0.0.5:11434")),
+        ("https://127.0.0.1:11434", None),
+        ("http://127.0.0.1", Some("127.0.0.1:80")),
+    ] {
+        assert!(!cli_asks(url, host), "{url} {host:?}");
+    }
+}
+
+/// A fake model listens on a port of its own, so it is never asked for a version and the
+/// version is unknown, whatever Ollama the machine has.
+#[test]
+fn a_fake_model_has_no_version_and_gets_one_connection() {
+    if std::env::var_os(OLLAMA_VERSION_VARIABLE).is_some() {
+        return;
+    }
+    let (url, sent) = testing::model(200, json!({"response": "x", "eval_count": 1}));
+    let entry = warm(&url, &testing::workflow("", ""));
+    assert_eq!(entry["request"]["ollama_version"], Value::Null);
+    assert_eq!(entry["completion_tokens"], 1, "the warm-up got its answer");
+    assert_eq!(sent.recv().expect("request")["prompt"], "");
+}
+
+/// The environment of this process cannot be changed safely, so the test starts itself again
+/// with each value of the variable.
+#[test]
+fn a_test_can_set_the_ollama_version() {
+    const THIS: &str = "model::tests::a_test_can_set_the_ollama_version";
+    let Ok(set) = std::env::var(OLLAMA_VERSION_VARIABLE) else {
+        for value in ["0.40.21", "none", "not a version"] {
+            let output = std::process::Command::new(std::env::current_exe().expect("this program"))
+                .args(["--exact", THIS])
+                .env(OLLAMA_VERSION_VARIABLE, value)
+                .output()
+                .expect("starts");
+            let printed = String::from_utf8_lossy(&output.stdout);
+            assert!(printed.contains("1 passed"), "{value}: {printed}");
+        }
+        return;
+    };
+    let expected = match set.as_str() {
+        "0.40.21" => Some("0.40.21".to_owned()),
+        "none" | "not a version" => None,
+        _ => version_text(&set),
+    };
+    // Any port: the variable decides before `ollama` would be asked.
+    let url = "http://127.0.0.1:1";
+    assert_eq!(ollama_version(url), expected);
+    let request = local_request(url, "p");
+    assert_eq!(request["ollama_version"], json!(expected));
+    assert_eq!(request["prompt_bytes"], 1, "the measurements are kept");
 }

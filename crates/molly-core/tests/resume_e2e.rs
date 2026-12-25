@@ -56,7 +56,7 @@ const JOURNAL_SCHEMA_2: [&str; 8] = [
 /// What accounting schema 2 added to each line of `model-requests.jsonl`. The recorded runs
 /// journaled none of it, and `request_id` and `epoch` name the process that sent the request,
 /// which depends on where the first process died.
-const REQUEST_SCHEMA_2: [&str; 18] = [
+const REQUEST_SCHEMA_2: [&str; 22] = [
     "request_id",
     "epoch",
     "request_category",
@@ -75,6 +75,10 @@ const REQUEST_SCHEMA_2: [&str; 18] = [
     "done_reason",
     "billed_cost_usd",
     "billed_cost_status",
+    "provider_version",
+    "prompt_eval_count_semantics",
+    "prompt_input_tokens",
+    "prompt_tokens_uncached",
 ];
 
 /// A journal entry as accounting schema 1 wrote it. A warm-up had no token counters then.

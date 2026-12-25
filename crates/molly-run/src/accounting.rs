@@ -6,13 +6,21 @@
 //! - `logical_input_tokens`: the tokens of the whole prompt, counted by Molly with `tokenizer`
 //!   before it was sent, whatever the model had cached. `logical_input_tokens_kind` says whether
 //!   the count is `exact` or an `estimate`.
-//! - `prompt_tokens_evaluated`: the prompt tokens that the provider says it evaluated.
+//! - `prompt_tokens_evaluated`: the provider's prompt count, Ollama's `prompt_eval_count`.
 //!   `prompt_tokens` holds the same number under its schema 1 name.
 //! - `prompt_tokens_cached`: the prompt tokens that the provider says it reused from its cache.
 //! - `completion_tokens`: the tokens that the provider says it generated.
 //!
 //! The three input counters overlap, so none is added to another. A counter that nobody reported
 //! is `null`, never 0, and every total says how many requests it is missing.
+//!
+//! What `prompt_eval_count` counts depends on the Ollama version. Older versions left a cached
+//! prefix out of it; Ollama 0.40.21 and 0.40.22 count the whole prompt, the cached prefix
+//! included. Each record says which reading applies in `prompt_eval_count_semantics`, with the
+//! Ollama version in `provider_version`, and gives the two counts that follow from it:
+//! `prompt_input_tokens`, the whole prompt as the provider counted it, and
+//! `prompt_tokens_uncached`, the prompt tokens it evaluated rather than reused. See
+//! [`prompt_input`]. Neither is added into a total.
 //!
 //! [`attempts_with_usage`] turns the records of [`attempts`] into `attempt.v1` records
 //! (`contracts/wave0/schemas/attempt.schema.json`): it adds `schema_version`, `tier`,
@@ -299,6 +307,10 @@ fn measured(
         _ => "unknown",
     };
     let stage = record["stage"].as_str().unwrap_or_default();
+    let version = text(sent, "ollama_version");
+    let (provider, prompt_count, cached_count) = prompt_counts(sent, reply, &evaluated, &cached);
+    let (semantics, input, uncached) =
+        prompt_input(provider, version.as_str(), prompt_count, cached_count);
     for (name, value) in [
         ("request_id", json!(request_id)),
         ("epoch", json!(epoch)),
@@ -321,10 +333,135 @@ fn measured(
         ("done_reason", text(reply, "done_reason")),
         ("billed_cost_usd", cost),
         ("billed_cost_status", json!(billing)),
+        ("provider_version", version),
+        ("prompt_eval_count_semantics", json!(semantics)),
+        ("prompt_input_tokens", json!(input)),
+        ("prompt_tokens_uncached", json!(uncached)),
     ] {
         record[name] = value;
     }
     record
+}
+
+/// The provider that answered a request and its two prompt counts, as [`prompt_input`] reads
+/// them. A routed reply names its provider under `attempt_usage`; any other reply came from
+/// `model::ask`, the local Ollama client, and the provider is the one the `intent` named.
+///
+/// A Claude provider's `input_tokens`, which the reply journals as `prompt_tokens`, leaves out
+/// the tokens it read from its cache (`cache_read_tokens`) and the ones it wrote to it
+/// (`cache_write_tokens`). The written ones were evaluated too, so its count of evaluated tokens
+/// is `input_tokens` plus `cache_write_tokens`, and unknown when either is.
+fn prompt_counts<'a>(
+    sent: &'a Value,
+    reply: &'a Value,
+    evaluated: &Value,
+    cached: &Value,
+) -> (Option<&'a str>, Option<u64>, Option<u64>) {
+    let usage = &reply["attempt_usage"];
+    match usage["provider"].as_str() {
+        Some(provider) if provider != "ollama" => {
+            let count = |name: &str| usage[name].as_u64();
+            let processed = count("input_tokens")
+                .zip(count("cache_write_tokens"))
+                .and_then(|(input, written)| input.checked_add(written));
+            (Some(provider), processed, count("cache_read_tokens"))
+        }
+        provider => (
+            provider.or_else(|| sent["provider"].as_str()),
+            evaluated.as_u64(),
+            cached.as_u64(),
+        ),
+    }
+}
+
+/// The Ollama versions whose `prompt_eval_count` was measured to count the whole prompt, the
+/// cached prefix included. On 13 December 2026, Ollama 0.40.21 gave the same prompt a
+/// `prompt_eval_count` of 2462 cold, and 2462 again warm with a `prompt_eval_cached_count` of
+/// 2457; 0.40.22 does the same. An older version left the cached prefix out, and no document
+/// says which version changed it, so a version that is not listed here is not read by number.
+const WHOLE_PROMPT_OLLAMA: [(u64, u64, u64); 2] = [(0, 40, 21), (0, 40, 22)];
+
+/// How to read a request's prompt count, and the two counts that follow from it:
+/// `(prompt_eval_count_semantics, prompt_input_tokens, prompt_tokens_uncached)`.
+///
+/// `evaluated` is the provider's prompt count (Ollama's `prompt_eval_count`) and `cached` the
+/// prompt tokens it says it reused (`prompt_eval_cached_count`). The semantics is one of:
+///
+/// - `whole_prompt`: `evaluated` counts the whole prompt, the cached tokens included. The whole
+///   prompt is `evaluated`, and the uncached tokens are `evaluated - cached`.
+/// - `uncached_only`: `evaluated` leaves the cached prefix out. The uncached tokens are
+///   `evaluated`, and the whole prompt is `evaluated + cached`.
+/// - `unknown`: nothing says which. Both counts are `None`, except when Ollama reused nothing
+///   (`cached` is 0): then both readings agree, and both counts are `evaluated`.
+///
+/// The provider decides first. `claude-code` and `anthropic-api` report `input_tokens` without
+/// the cache reads, so they are `uncached_only`. Any other provider than Ollama is `unknown`.
+/// A provider of `None` is read as Ollama: Molly journaled no provider before accounting schema
+/// 2, and every reply with counts but without `attempt_usage` came from its local Ollama client.
+/// A lost request or an error has no counts, so the reading changes nothing for it.
+///
+/// For Ollama, a version listed in [`WHOLE_PROMPT_OLLAMA`] is `whole_prompt`. Any other version,
+/// or none, leaves it to the counts: a `cached` above `evaluated` cannot be part of it, so that
+/// is `uncached_only`; anything else is `unknown`.
+///
+/// A derived count is `None` when a count it needs is unknown. Both are `None` when a whole
+/// prompt is smaller than its cached part, which no reading explains. Nothing is guessed.
+#[must_use]
+pub fn prompt_input(
+    provider: Option<&str>,
+    version: Option<&str>,
+    evaluated: Option<u64>,
+    cached: Option<u64>,
+) -> (&'static str, Option<u64>, Option<u64>) {
+    let ollama = provider.is_none_or(|provider| provider == "ollama");
+    let semantics = if !ollama {
+        match provider {
+            Some("claude-code" | "anthropic-api") => "uncached_only",
+            _ => "unknown",
+        }
+    } else if version
+        .and_then(release)
+        .is_some_and(|release| WHOLE_PROMPT_OLLAMA.contains(&release))
+    {
+        "whole_prompt"
+    } else if evaluated
+        .zip(cached)
+        .is_some_and(|(evaluated, cached)| cached > evaluated)
+    {
+        "uncached_only"
+    } else {
+        "unknown"
+    };
+    let (input, uncached) = match (semantics, evaluated, cached) {
+        (_, None, _) => (None, None),
+        ("whole_prompt", Some(evaluated), Some(cached)) if cached > evaluated => (None, None),
+        ("whole_prompt", Some(evaluated), cached) => {
+            (Some(evaluated), cached.map(|cached| evaluated - cached))
+        }
+        ("uncached_only", Some(evaluated), cached) => (
+            cached.and_then(|cached| evaluated.checked_add(cached)),
+            Some(evaluated),
+        ),
+        ("unknown", Some(evaluated), Some(0)) if ollama => (Some(evaluated), Some(evaluated)),
+        _ => (None, None),
+    };
+    (semantics, input, uncached)
+}
+
+/// A version written `MAJOR.MINOR.PATCH` in digits, and nothing else.
+fn release(version: &str) -> Option<(u64, u64, u64)> {
+    let number = |part: &str| {
+        (!part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| part.parse().ok())
+            .flatten()
+    };
+    let mut parts = version.split('.');
+    let release = (
+        number(parts.next()?)?,
+        number(parts.next()?)?,
+        number(parts.next()?)?,
+    );
+    parts.next().is_none().then_some(release)
 }
 
 /// A journal entry that settles one model request: the `result` of the request, or the
@@ -437,7 +574,7 @@ pub fn accounting(requests: &[Value], warmups: &[Value], summary: &Value, epoch:
             "by_category": by_category(requests),
         },
         "note": "Totals include every request sent, whether it passed, failed verification, returned invalid output, could not reach the model, or was interrupted by a crash. A counter that a request did not report is null and counts under unknown_requests, never as 0, and a sum over some of the requests is partial. logical_input_tokens, prompt_tokens_evaluated and prompt_tokens_cached overlap, so they are never added together. A receipt reused after a restart, or a result journaled twice, is counted once. Warm-ups are listed apart and are not in the totals.",
-        "compatibility": "Schema 2 (MME-9587) adds the prompt measurements, the provider's cache and duration counters, the request category, the billed cost and the completeness of each total. prompt_tokens keeps its schema 1 meaning, Ollama's prompt_eval_count, and equals prompt_tokens_evaluated. A request journaled before schema 2 has null prompt_bytes, prompt_chars, logical_input_tokens and billed_cost_usd, with logical_input_tokens_kind and billed_cost_status unknown. Schema 1 wrote 0 for a total that no request reported; schema 2 writes null.",
+        "compatibility": "Schema 2 (MME-9587) adds the prompt measurements, the provider's cache and duration counters, the request category, the billed cost and the completeness of each total. prompt_tokens keeps its schema 1 meaning, Ollama's prompt_eval_count, and equals prompt_tokens_evaluated. A request journaled before schema 2 has null prompt_bytes, prompt_chars, logical_input_tokens and billed_cost_usd, with logical_input_tokens_kind and billed_cost_status unknown. Schema 1 wrote 0 for a total that no request reported; schema 2 writes null. Whether prompt_eval_count includes a cached prefix depends on the Ollama version: prompt_eval_count_semantics says whole_prompt, uncached_only or unknown, from the provider, the Ollama version in provider_version and the counters. prompt_input_tokens and prompt_tokens_uncached follow from it, are null when they cannot be known, and are in no total. A request journaled without an Ollama version has a null provider_version.",
     })
 }
 
@@ -769,7 +906,7 @@ fn is_model_id(text: &str) -> bool {
 /// The fields accounting schema 2 (MME-9587) adds to each record of `accounting.json`.
 /// `attempt.v1` allows no field beyond its schema, so its records leave these out. An
 /// interrupted record keeps `epoch`, which `attempt.v1` has.
-const SCHEMA_2_FIELDS: [&str; 17] = [
+const SCHEMA_2_FIELDS: [&str; 21] = [
     "request_id",
     "request_category",
     "provider",
@@ -787,6 +924,10 @@ const SCHEMA_2_FIELDS: [&str; 17] = [
     "done_reason",
     "billed_cost_usd",
     "billed_cost_status",
+    "provider_version",
+    "prompt_eval_count_semantics",
+    "prompt_input_tokens",
+    "prompt_tokens_uncached",
 ];
 
 /// The legacy record plus `usage`'s fields.
@@ -998,5 +1139,185 @@ mod tests {
         let verifier = json!({"diff": "d", "verdict": {"outcome": "FAIL",
             "blockers": ["reply_names_no_file"], "refused_by": "molly-verify"}});
         assert_eq!(outcome(verifier).0, "patch_proposed");
+    }
+
+    /// The measurement of 13 December 2026: the same prompt on Ollama 0.40.21, cold and then
+    /// warm. `prompt_eval_count` is the whole prompt both times.
+    #[test]
+    fn ollama_0_40_21_counts_the_whole_prompt_cold_and_warm() {
+        let ollama = Some("ollama");
+        assert_eq!(
+            prompt_input(ollama, Some("0.40.21"), Some(2462), Some(0)),
+            ("whole_prompt", Some(2462), Some(2462)),
+            "cold"
+        );
+        assert_eq!(
+            prompt_input(ollama, Some("0.40.21"), Some(2462), Some(2457)),
+            ("whole_prompt", Some(2462), Some(5)),
+            "warm"
+        );
+        assert_eq!(
+            prompt_input(ollama, Some("0.40.22"), Some(2462), Some(2457)),
+            ("whole_prompt", Some(2462), Some(5)),
+        );
+    }
+
+    #[test]
+    fn a_whole_prompt_without_a_cached_count_has_no_uncached_count() {
+        assert_eq!(
+            prompt_input(Some("ollama"), Some("0.40.22"), Some(2462), None),
+            ("whole_prompt", Some(2462), None)
+        );
+    }
+
+    /// No reading explains a whole prompt that is smaller than its cached part.
+    #[test]
+    fn a_whole_prompt_smaller_than_its_cache_derives_nothing() {
+        assert_eq!(
+            prompt_input(Some("ollama"), Some("0.40.21"), Some(6), Some(394)),
+            ("whole_prompt", None, None)
+        );
+    }
+
+    /// An older Ollama left the cached prefix out: a cached count above the prompt count proves
+    /// it, whatever the version says or does not say.
+    #[test]
+    fn a_cached_count_above_the_prompt_count_is_uncached_only() {
+        for version in [None, Some("0.34.4"), Some("not a version")] {
+            assert_eq!(
+                prompt_input(Some("ollama"), version, Some(6), Some(394)),
+                ("uncached_only", Some(400), Some(6)),
+                "{version:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_warm_request_on_an_unknown_version_is_unknown() {
+        for version in [
+            None,
+            Some("0.34.4"),
+            Some("0.40.20"),
+            Some("0.40.23"),
+            Some("0.40.21-rc1"),
+            Some(""),
+        ] {
+            assert_eq!(
+                prompt_input(Some("ollama"), version, Some(2462), Some(2457)),
+                ("unknown", None, None),
+                "{version:?}"
+            );
+            assert_eq!(
+                prompt_input(Some("ollama"), version, Some(2462), None),
+                ("unknown", None, None),
+                "{version:?}: nothing says what was cached"
+            );
+        }
+    }
+
+    /// Nothing was cached, so both readings give the same numbers.
+    #[test]
+    fn a_cold_request_on_an_unknown_version_still_has_its_counts() {
+        assert_eq!(
+            prompt_input(Some("ollama"), None, Some(2462), Some(0)),
+            ("unknown", Some(2462), Some(2462))
+        );
+    }
+
+    #[test]
+    fn missing_counters_derive_nothing() {
+        for (provider, version) in [
+            (Some("ollama"), Some("0.40.21")),
+            (Some("ollama"), None),
+            (Some("claude-code"), None),
+            (None, None),
+        ] {
+            let (_, input, uncached) = prompt_input(provider, version, None, Some(5));
+            assert_eq!((input, uncached), (None, None), "{provider:?}");
+            let (_, input, uncached) = prompt_input(provider, version, None, None);
+            assert_eq!((input, uncached), (None, None), "{provider:?}");
+        }
+    }
+
+    /// Claude's `input_tokens` leave the cache reads out.
+    #[test]
+    fn a_claude_provider_counts_without_its_cache_reads() {
+        for provider in ["claude-code", "anthropic-api"] {
+            assert_eq!(
+                prompt_input(Some(provider), None, Some(150), Some(900)),
+                ("uncached_only", Some(1050), Some(150)),
+                "{provider}"
+            );
+            assert_eq!(
+                prompt_input(Some(provider), Some("0.40.21"), Some(150), None),
+                ("uncached_only", None, Some(150)),
+                "{provider}: the Ollama version is not about it"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_assumed_about_an_unknown_provider() {
+        assert_eq!(
+            prompt_input(Some("amp"), Some("0.40.21"), Some(10), Some(0)),
+            ("unknown", None, None)
+        );
+    }
+
+    /// Molly journaled no provider before schema 2, and only its Ollama client did then.
+    #[test]
+    fn a_request_without_a_provider_is_read_as_ollama() {
+        assert_eq!(
+            prompt_input(None, None, Some(6), Some(394)),
+            ("uncached_only", Some(400), Some(6))
+        );
+        assert_eq!(
+            prompt_input(None, None, Some(100), Some(0)),
+            ("unknown", Some(100), Some(100))
+        );
+    }
+
+    #[test]
+    fn a_release_is_three_numbers_and_nothing_else() {
+        assert_eq!(release("0.40.21"), Some((0, 40, 21)));
+        for odd in [
+            "0.40",
+            "0.40.21.1",
+            "0.40.21-rc1",
+            "v0.40.21",
+            "0..21",
+            " 0.40.21",
+            "",
+        ] {
+            assert_eq!(release(odd), None, "{odd}");
+        }
+    }
+
+    /// A routed Claude reply journals `input_tokens` as `prompt_tokens`, and its cache reads and
+    /// writes only under `attempt_usage`.
+    #[test]
+    fn a_routed_claude_reply_counts_its_cache_writes_as_evaluated() {
+        let reply = json!({"prompt_tokens": 120, "attempt_usage": {"provider": "claude-code",
+            "input_tokens": 120, "cache_read_tokens": 900, "cache_write_tokens": 30}});
+        let sent = json!({"provider": "ollama"});
+        assert_eq!(
+            prompt_counts(&sent, &reply, &json!(120), &Value::Null),
+            (Some("claude-code"), Some(150), Some(900))
+        );
+        let unwritten = json!({"attempt_usage": {"provider": "anthropic-api",
+            "input_tokens": 120, "cache_read_tokens": 900, "cache_write_tokens": null}});
+        assert_eq!(
+            prompt_counts(&sent, &unwritten, &json!(120), &Value::Null),
+            (Some("anthropic-api"), None, Some(900))
+        );
+        let ollama = json!({"attempt_usage": {"provider": "ollama", "input_tokens": 40}});
+        assert_eq!(
+            prompt_counts(&Value::Null, &ollama, &json!(40), &Value::Null),
+            (Some("ollama"), Some(40), None)
+        );
+        assert_eq!(
+            prompt_counts(&Value::Null, &json!({}), &json!(40), &json!(2)),
+            (None, Some(40), Some(2))
+        );
     }
 }

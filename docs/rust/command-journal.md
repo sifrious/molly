@@ -23,8 +23,8 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
 | `base_frozen` | The repository was copied and committed. | `base`, and `left_out` when the copy left out a `.env` file or a link in `vendor/`: their paths relative to the repository, sorted. No content is recorded. |
 | `loop_bound` | A run with `--loop` checked its frozen copy against [the loop's records](loop.md#start-a-run-from-the-loop). | `change`, `loop_sha256`, `statement_sha256`, `inventory_sha256` |
-| `warmup` | The model was loaded before the first attempt. | `request_ms`, `error` when it failed, the `request` it sent, and Ollama's counters when it answered |
-| `intent` | A command is about to run. | `command`, `inputs`, and for a model request the `request`: the size, digest and logical input tokens of the exact prompt, the provider and the cost |
+| `warmup` | The model was loaded before the first attempt. | `request_ms`, `error` when it failed, the `request` it sent with the Ollama version, and Ollama's counters when it answered |
+| `intent` | A command is about to run. | `command`, `inputs`, and for a model request the `request`: the size, digest and logical input tokens of the exact prompt, the provider and the cost, and for a request to the local Ollama its `ollama_version` (`null` when it is not known). The `request` is not an input, so it changes no key or receipt. |
 | `result` | The command finished. | `command`, `inputs`, `result`, `result_sha256` |
 | `interrupted` | A request was sent by a process that was killed before the reply. | `command`, `inputs`, `lost_epoch` |
 | `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
