@@ -1,0 +1,27 @@
+{
+    "status": "measured",
+    "physical_lines": 135,
+    "logical_lines": 115,
+    "main_nesting": 1,
+    "main_nesting_line": 122,
+    "gaps": [],
+    "warnings": [],
+    "functions": [
+        {"symbol": "App\\Structure\\Example::strings", "kind": "method", "start": 14, "end": 22, "lines": 9, "nesting": 0, "nesting_line": null},
+        {"symbol": "App\\Structure\\Example::alternative", "kind": "method", "start": 24, "end": 37, "lines": 14, "nesting": 3, "nesting_line": 28},
+        {"symbol": "App\\Structure\\Example::braceless", "kind": "method", "start": 39, "end": 43, "lines": 5, "nesting": 4, "nesting_line": 41},
+        {"symbol": "App\\Structure\\Example::chains", "kind": "method", "start": 45, "end": 65, "lines": 21, "nesting": 2, "nesting_line": 52},
+        {"symbol": "App\\Structure\\Example::chains{closure#1}", "kind": "closure", "start": 58, "end": 62, "lines": 5, "nesting": 1, "nesting_line": 59},
+        {"symbol": "App\\Structure\\Example::flow", "kind": "method", "start": 67, "end": 86, "lines": 20, "nesting": 3, "nesting_line": 72},
+        {"symbol": "App\\Structure\\Example::closures", "kind": "method", "start": 88, "end": 99, "lines": 12, "nesting": 0, "nesting_line": null},
+        {"symbol": "App\\Structure\\Example::closures{closure#1}", "kind": "arrow_function", "start": 90, "end": 92, "lines": 3, "nesting": null, "nesting_line": null},
+        {"symbol": "App\\Structure\\Example::closures{closure#2}", "kind": "arrow_function", "start": 93, "end": 93, "lines": 1, "nesting": null, "nesting_line": null},
+        {"symbol": "App\\Structure\\Example::closures{closure#2}{closure#1}", "kind": "arrow_function", "start": 93, "end": 93, "lines": 1, "nesting": null, "nesting_line": null},
+        {"symbol": "App\\Structure\\Example::closures{class@anonymous#1}::inner", "kind": "method", "start": 95, "end": 95, "lines": 1, "nesting": 0, "nesting_line": null},
+        {"symbol": "App\\Structure\\Example::closures{closure#3}", "kind": "closure", "start": 98, "end": 98, "lines": 1, "nesting": 0, "nesting_line": null},
+        {"symbol": "App\\Structure\\Suit::label", "kind": "method", "start": 111, "end": 114, "lines": 4, "nesting": 0, "nesting_line": null},
+        {"symbol": "App\\Structure\\Greets::greet", "kind": "method", "start": 119, "end": 119, "lines": 1, "nesting": 0, "nesting_line": null},
+        {"symbol": "App\\Structure\\helper", "kind": "function", "start": 123, "end": 132, "lines": 10, "nesting": 2, "nesting_line": 126},
+        {"symbol": "{main}{closure#1}", "kind": "arrow_function", "start": 135, "end": 135, "lines": 1, "nesting": null, "nesting_line": null}
+    ]
+}
