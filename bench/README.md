@@ -61,7 +61,7 @@ An agent tool may add a large fixed cost to each call. Record that cost as `benc
 
 Three repetitions show a direction at most, and ranges that overlap show no difference. The report never pools two benches, because they may use other models or count in another way.
 
-Not measured: steps 1, 2 and 10 to 12, screenshots in step 4, and Molly's own Tarpit checks. In step 3, the step's agent reviews its own plan.
+Not measured: the steps before `statement` and after `publish`, screenshots in `inventory`, and Molly's own Tarpit checks. In `statement`, the agent reviews its own plan.
 
 ## First comparison
 

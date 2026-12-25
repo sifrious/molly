@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare tokens and behavior across the handoffs of Molly's twelve step loop.
+"""Compare tokens and behavior across the handoffs of Molly's loop.
 
   run       run every arm on every case with a runner: claude (Claude Code, signed in) or fake
   prepare, prompts, collect, finish
