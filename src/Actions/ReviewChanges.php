@@ -7,20 +7,21 @@ use RuntimeException;
 use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\TarpitReviewer;
+use Sifrious\Molly\Redaction\ModelInput;
 use Sifrious\Molly\Settings\RunSettings;
 
 class ReviewChanges
 {
-    public function __construct(private AmpResponse $ampResponse, private LocalOllama $ollama) {}
+    public function __construct(private AmpResponse $ampResponse, private LocalOllama $ollama, private ModelInput $modelInput) {}
 
     /**
      * @param  array<string, string|null>  $before
      * @param  array<string, string>  $after
      * @return array{checks: array<string, array{status: string, evidence: string}>, findings: list<array{code: string, classification: string, severity: string, path: string, line: int, problem: string, recommendation: string}>}
      */
-    public function handle(string $prompt, array $before, array $after, RunSettings $settings): array
+    public function handle(string $prompt, array $before, array $after, RunSettings $settings, ?string $workspace = null): array
     {
-        $input = json_encode(['task' => $prompt, 'before' => $before, 'after' => $after], JSON_THROW_ON_ERROR);
+        $input = json_encode($this->modelInput->mask(['task' => $prompt, 'before' => $before, 'after' => $after], $workspace), JSON_THROW_ON_ERROR);
         $result = $this->acquireReviewResult($input, $settings);
         $this->validate($result, $after);
 
