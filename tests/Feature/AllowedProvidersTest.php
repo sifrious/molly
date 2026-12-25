@@ -36,6 +36,7 @@ use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Usage\ProviderUsage;
 use Sifrious\Molly\Usage\RoutingAdvisor;
 use Symfony\Component\Process\ExecutableFinder;
@@ -50,7 +51,7 @@ beforeEach(function (): void {
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     File::put($this->workspace.'/artisan', '<?php');
-    File::put($this->workspace.'/composer.json', '{}');
+    File::put($this->workspace.'/composer.json', json_encode(['require' => ['laravel/framework' => '^13.0']]));
     writeProtectedTest($this->workspace);
     commitGitWorkspace($this->workspace);
     config([
@@ -363,3 +364,14 @@ it('asks no model about a run that MOLLY_PROVIDERS leaves out', function (array 
     'a loopback endpoint' => [['provider' => 'openai_compatible', 'endpoint' => 'http://127.0.0.1:11434/v1/chat/completions'], 'ollama'],
     'a hosted endpoint' => [['provider' => 'openai_compatible', 'endpoint' => 'https://api.openai.com/v1/chat/completions', 'api_key_env' => 'OPENAI_API_KEY'], 'OPENAI_API_KEY'],
 ]);
+
+it('reads the variable as it is written, so null is a wrong name and not an open list', function (string $value) {
+    $_SERVER['MOLLY_PROVIDERS'] = $value;
+    try {
+        config(['molly.providers' => (require dirname(__DIR__, 2).'/config/molly.php')['providers']]);
+    } finally {
+        unset($_SERVER['MOLLY_PROVIDERS']);
+    }
+
+    expect(fn () => AllowedProviders::fromConfig())->toThrow(RuntimeException::class, 'PROVIDERS_INVALID: MOLLY_PROVIDERS names "'.$value.'"');
+})->with(['null', 'empty', '(null)', 'true']);

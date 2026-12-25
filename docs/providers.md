@@ -29,7 +29,7 @@ Before the first request or warm-up, `molly-core run` works out who it would ask
 provider_not_allowed:ollama: stage implement asks ollama for model qwen3-coder:30b, and MOLLY_PROVIDERS allows only claude-code, anthropic-api. Molly does not switch to another provider.
 ```
 
-The run checks every request again when it sends it. A provider refused there stops the run with `route_refused` and exit 5. A value that is not a list of providers stops the run with `providers_invalid` before it starts.
+The run checks a routed request and a Tarpit review again when it sends them. A provider refused there stops the run with `route_refused` and exit 5. A value that is not a list of providers stops the run with `providers_invalid` before it starts.
 
 The run works out the route with a clean Tarpit baseline, because the real baseline needs a model. A change that the real baseline would send to Claude can therefore be refused when the clean one would send it to the local model. Allow `ollama`, or set `local.enabled` to `false` in the routing config.
 
@@ -82,6 +82,10 @@ supervision: { mode: exception_only, report: [blocked, budget_exhausted, complet
 Use the model names of your routing config. The run uses the `claude` command that is on `PATH`, or the one `MOLLY_CLAUDE_BIN` names, with its own sign-in.
 
 The Laravel task loop writes only with Ollama or Amp, so `php artisan molly:start` refuses under `MOLLY_PROVIDERS=claude`.
+
+## What the list does not cover
+
+The Ask panel of the Bloom plugin asks Ollama or an OpenAI-compatible endpoint directly and does not read the list yet. Do not use that panel when a run must stay with Claude.
 
 ## Keep local models
 

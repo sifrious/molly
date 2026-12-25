@@ -184,3 +184,28 @@ impl Wiring<'static> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The check of each request, for a route that differs from the one worked out before the run.
+    #[test]
+    fn a_request_to_a_provider_the_list_leaves_out_is_refused() {
+        let text = include_str!("../fixtures/m1/workflow.yaml");
+        let workflow = crate::load_workflow(text.as_bytes()).expect("workflow");
+        let list = AllowList::parse("claude").expect("list");
+        let refused = allowed(&workflow, ProviderKind::Ollama, &list, false).expect_err("refused");
+        assert_eq!(refused.kind(), "provider_refused");
+        assert!(refused.detail().starts_with("provider_not_allowed:ollama"));
+        assert_eq!(
+            allowed(
+                &workflow,
+                ProviderKind::Ollama,
+                &AllowList::default(),
+                false
+            ),
+            Ok(())
+        );
+    }
+}

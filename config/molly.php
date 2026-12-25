@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Env;
+
 return [
     /*
      | The agent, the model, the two time limits in seconds, and the attempt
@@ -17,7 +19,8 @@ return [
      | other provider with PROVIDER_NOT_ALLOWED before it contacts it, and
      | refuses every provider while the list is invalid. See docs/providers.md.
      */
-    'providers' => env('MOLLY_PROVIDERS'),
+    // Read as written: env() would turn the text null or empty into no list.
+    'providers' => Env::getRepository()->get('MOLLY_PROVIDERS'),
     'timeout' => null,
     /*
      | Before Ollama loads a model it does not already hold, Molly refuses with
