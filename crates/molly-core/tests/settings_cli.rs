@@ -364,6 +364,33 @@ fn files_other_than_a_current_settings_file_read_like_php() {
     }
 }
 
+#[test]
+fn a_save_keeps_the_verifier_folders_like_php() {
+    let Some(repo) = oracle("settings_cli") else {
+        return;
+    };
+    let php_home = home("verifier-php");
+    std::fs::create_dir_all(&php_home).expect("home");
+    std::fs::write(
+        php_home.join("settings.json"),
+        r#"{"verifier":{"path_dirs":["/opt/tools/bin"]},"schema_version":1,"settings":{},"7":"seven"}"#,
+    )
+    .expect("write");
+    let rust_home = shared_copy(&php_home, "verifier");
+    compare(
+        "verifier",
+        &repo,
+        ("molly:settings-set", "settings-set"),
+        &["--json", r#"--patch={"loop":{"max_iterations":2}}"#],
+        &php_home,
+        &rust_home,
+    );
+    let saved = without_time(&rust_home.join("settings.json"));
+    assert_eq!(saved, without_time(&php_home.join("settings.json")));
+    let saved: serde_json::Value = serde_json::from_str(&saved).expect("JSON");
+    assert_eq!(saved["verifier"]["path_dirs"][0], "/opt/tools/bin");
+}
+
 /// A copy of the home, so PHP and Rust each patch their own file.
 fn shared_copy(source: &Path, label: &str) -> PathBuf {
     let copy = home(&format!("copy-{}", label.replace(' ', "-")));

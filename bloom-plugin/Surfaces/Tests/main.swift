@@ -95,6 +95,8 @@ do {
     try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
     let tmp = tmpDir.appendingPathComponent(CustomLoopStepStore.filename)
     check(CustomLoopStepStore.defaultURL(environment: ["MOLLY_STATE_DIR": tmpDir.path]).lastPathComponent == "loop-steps.json", "default store file is loop-steps.json")
+    check(CustomLoopStepStore.defaultURL(project: "/work/app", environment: [:]).path == "/work/app/.molly/runs/loop-steps.json", "steps are saved where a run of the project reads them")
+    check(CustomLoopStepStore.defaultURL(project: "/work/app", environment: ["MOLLY_STATE_DIR": "/state"]).path == "/state/loop-steps.json", "MOLLY_STATE_DIR wins over the project")
     var steps: [CustomLoopStep] = [
         CustomLoopStep(id: "s-sub", name: "Subset", enabled: true, order: 30, hook: .beforeImplement, scopeKind: .subset, scopeValue: "resources/views/*", instructions: "Open empty details"),
         CustomLoopStep(id: "s-proj", name: "Project", enabled: true, order: 20, hook: .duringImplement, scopeKind: .project, scopeValue: "molly", instructions: "Unset DB env vars"),

@@ -220,7 +220,8 @@ pub(crate) fn prepare_with_knowledge(
 ///
 /// Returns [`RunError::Io`] when Git cannot list the base or frozen evidence fails verification,
 /// [`RunError::Lease`] if the lease is lost before committing the frozen evidence pack, or
-/// [`RunError::Task`] when a `three_graph` workflow lacks knowledge store configuration.
+/// [`RunError::Task`] when a `three_graph` workflow lacks knowledge store configuration or the
+/// custom steps cannot be read.
 fn plan_with_knowledge(
     run_id: &str,
     dir: &Path,
@@ -230,6 +231,7 @@ fn plan_with_knowledge(
     lease: Option<&Lease>,
     journal: &mut Journal,
 ) -> Result<Plan, RunError> {
+    let custom_steps = custom_steps(dir)?;
     let base = base_files(&workspace.trusted, &workspace.base).map_err(io("list the base"))?;
     let vendor_from_folder = packages::from_folder(&inputs.task, &base).is_some();
     let required = required(
@@ -274,10 +276,21 @@ fn plan_with_knowledge(
         missing_tests: required.blockers,
         vendor_from_folder,
         evidence_pack,
-        custom_steps: dir
-            .parent()
-            .and_then(|root| crate::custom_steps::load_steps(root).ok())
-            .unwrap_or_default(),
+        custom_steps,
+    })
+}
+
+/// The custom steps saved beside the run folders. A file that cannot be read stops the run, because
+/// a run without the person's steps looks the same as one that followed them.
+fn custom_steps(dir: &Path) -> Result<Vec<crate::custom_steps::CustomStep>, RunError> {
+    let Some(state) = dir.parent() else {
+        return Ok(Vec::new());
+    };
+    crate::custom_steps::load_steps(state).map_err(|error| {
+        RunError::Task(format!(
+            "custom_steps_invalid: {}: {error}. Nothing was sent to a model. Correct the file or move it away, then run the same command again.",
+            crate::custom_steps::store_path(state).display()
+        ))
     })
 }
 

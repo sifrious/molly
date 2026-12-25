@@ -89,6 +89,59 @@ fn serves_initialize_listing_and_a_read_only_tool() {
     );
 }
 
+/// `molly-core seams` and `molly_seam_read` read one implementation, so one lock file gives one
+/// answer. For `12.x-dev` the command listed the packs and the tool answered with an error.
+#[test]
+fn seams_answers_the_same_as_the_mcp_tool_for_one_lock_file() {
+    let workspace = std::env::temp_dir().join(format!("molly-core-one-{}", std::process::id()));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let folder = workspace.to_string_lossy().into_owned();
+    let seams = |args: &[&str]| -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .arg("seams")
+            .args(args)
+            .args(["--workspace", &folder, "--json"])
+            .arg("--package-root")
+            .arg(package_root())
+            .output()
+            .unwrap();
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let pack = "laravel-framework/controllers";
+    for version in [
+        "12.x-dev", "v12.4.1", "12.1-dev", "v10.0.0", "dev-main", "nonsense",
+    ] {
+        let lock = json!({"packages": [{"name": "laravel/framework", "version": version}], "packages-dev": []});
+        std::fs::write(workspace.join("composer.lock"), lock.to_string()).unwrap();
+        let call = |id: u64, arguments: Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "molly_seam_read", "arguments": arguments}});
+        let replies = run_mcp(
+            &workspace,
+            &[
+                call(1, json!({"operation": "list", "workspace": folder})),
+                call(
+                    2,
+                    json!({"operation": "inspect", "workspace": folder, "seam": pack}),
+                ),
+                call(3, json!({"operation": "coverage"})),
+            ],
+        );
+        let answer = |index: usize| &replies[index]["result"]["structuredContent"];
+        let list = seams(&["list"]);
+        assert_eq!(answer(0), &list, "{version}: list");
+        assert_eq!(answer(2), &seams(&["coverage"]), "{version}: coverage");
+        let shown = seams(&["show", pack]);
+        if shown["error"].is_object() {
+            assert_eq!(answer(1)["error"], shown["error"], "{version}: inspect");
+        } else {
+            assert_eq!(answer(1), &shown, "{version}: inspect");
+        }
+        if version == "12.x-dev" {
+            assert_eq!(shown["manifest"]["seam_id"], pack, "{shown}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
 #[test]
 fn rejects_unknown_options_with_usage() {
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))

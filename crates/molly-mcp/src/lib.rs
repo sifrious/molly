@@ -4,7 +4,7 @@
 //! tools of `src/Mcp/MollyServer.php`, with the same names, schemas and output. [`stdio`] and
 //! [`engineering`] are the separate three-graph engineering server behind the `molly-mcp` binary.
 
-// `SeamFailure` carries the whole `SeamError::toArray()` payload, so every seam function returns a large `Err`.
+// `SeamError` carries the whole `SeamError::toArray()` payload, so every seam function returns a large `Err`.
 #![allow(clippy::result_large_err)]
 
 pub mod connections_input;
@@ -28,15 +28,8 @@ pub mod php_json;
 pub mod prompts;
 pub mod resources;
 pub mod seam;
-pub mod seam_coverage;
 pub mod seam_error;
 pub mod seam_graph;
-pub mod seam_graph_project;
-pub mod seam_graph_records;
-pub mod seam_graph_span;
-pub mod seam_graph_steps;
-pub mod seam_graph_workspace;
-pub mod seam_packs;
 pub mod seam_preview;
 pub mod seam_run_decision;
 pub mod seam_run_guard;
@@ -44,8 +37,6 @@ pub mod seam_run_progress;
 pub mod seam_run_store;
 pub mod seam_run_value;
 pub mod seam_runs;
-pub mod seam_schema;
-pub mod seam_semver;
 pub mod server;
 pub mod tools;
 mod validation;

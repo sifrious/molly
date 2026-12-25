@@ -19,7 +19,7 @@ use crate::digest::{
 };
 use crate::gate::{Refusal, TaskFacts, approval_scope, check_before_run_in};
 use crate::junit::{scope, verification};
-use crate::log::{GateHome, LogError, Record, append, read, witness};
+use crate::log::{GateHome, LogError, Record, append, unfinished, witness};
 use crate::person::Person;
 use crate::red::{ALREADY_PASSING, MISSING_BEHAVIOR, WorkspaceProbe, classify};
 use crate::worktree;
@@ -280,7 +280,7 @@ pub fn prepare_lock(home: &GateHome, request: &LockRequest) -> Result<Prepared, 
         ));
     }
     // A log that fails its check is refused before anything runs.
-    read(home)?;
+    unfinished(home)?;
     let before = file_sha256(&task.repo, test)
         .map_err(|failure| error("TEST_PATH_INVALID", failure.to_string()))?
         .ok_or_else(|| {
@@ -833,7 +833,7 @@ pub fn prepare_pin(
     }
     let task = TaskFacts::read(task_file).map_err(|text| error("TASK_INVALID", text))?;
     let repo = real_repo(&task)?;
-    read(home)?;
+    unfinished(home)?;
     let reason = redacted_note(reason, &Redactor::of_process());
     Ok(Prepared {
         kind: "tier_pin",
@@ -854,7 +854,7 @@ pub fn prepare_pin(
 pub fn prepare_mapping(home: &GateHome, task_file: &Path) -> Result<Prepared, CommandError> {
     let task = TaskFacts::read(task_file).map_err(|text| error("TASK_INVALID", text))?;
     let repo = real_repo(&task)?;
-    read(home)?;
+    unfinished(home)?;
     let mut files = task.authorized_files.clone();
     files.sort();
     Ok(Prepared {
@@ -895,7 +895,7 @@ pub fn prepare_choice(
     if items.is_empty() {
         return Err(error("DECISION_INVALID", "Name at least one item."));
     }
-    read(home)?;
+    unfinished(home)?;
     let note = redacted_note(note, &Redactor::of_process());
     let bodies = items
         .iter()
@@ -941,7 +941,7 @@ pub fn prepare_project_decision(
                 .unwrap_or(("DECISION_INVALID", &failure.0));
             error(code, message)
         })?;
-    read(home)?;
+    unfinished(home)?;
     Ok(Prepared {
         kind: "project_decision",
         bodies: vec![json!({

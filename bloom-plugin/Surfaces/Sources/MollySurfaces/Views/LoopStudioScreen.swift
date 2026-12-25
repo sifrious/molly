@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct MollyLoopStudioScreen: View {
-    @State private var steps: [CustomLoopStep] = CustomLoopStepStore.load()
+    @State private var model = MollyModel.shared
+    @State private var steps: [CustomLoopStep] = []
     @State private var editingStepID: String? = nil
     @State private var name = ""
     @State private var scopeKind: StepScopeKind = .install
@@ -105,8 +106,11 @@ struct MollyLoopStudioScreen: View {
                 }
             }
             .navigationTitle("Loop Studio")
+            .task(id: model.projectPath) { steps = CustomLoopStepStore.load(from: stepsFile) }
         }
     }
+
+    private var stepsFile: URL { CustomLoopStepStore.defaultURL(project: model.projectPath) }
 
     private func beginEdit(_ step: CustomLoopStep) {
         editingStepID = step.id
@@ -162,8 +166,8 @@ struct MollyLoopStudioScreen: View {
 
     private func persist(_ message: String) {
         do {
-            try CustomLoopStepStore.save(steps)
-            statusMessage = "\(message) (saved to \(CustomLoopStepStore.defaultURL().lastPathComponent))"
+            try CustomLoopStepStore.save(steps, to: stepsFile)
+            statusMessage = "\(message) (saved to \(stepsFile.path))"
         } catch {
             statusMessage = "Failed to save: \(error.localizedDescription)"
         }

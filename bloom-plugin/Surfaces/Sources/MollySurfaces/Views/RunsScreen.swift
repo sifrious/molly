@@ -443,7 +443,7 @@ struct AskRunModelSection: View {
     @State private var asking = false
 
     var body: some View {
-        let recordedTurns = PromptsSidecarReader.load(runID: runID)
+        let recordedTurns = PromptsSidecarReader.load(runID: runID, project: MollyModel.shared.projectPath)
         if !recordedTurns.isEmpty {
             Section("Step input & output conversation (\(recordedTurns.count))") {
                 ForEach(recordedTurns) { turn in
@@ -536,7 +536,7 @@ struct AskRunModelSection: View {
         }
         let summary = report["summary"]?.string ?? report.display
         let prompt = AskModelPromptBuilder.buildPrompt(runID: runID, step: step, summary: summary, question: question)
-        let sidecarTurns = PromptsSidecarReader.load(runID: runID)
+        let sidecarTurns = PromptsSidecarReader.load(runID: runID, project: MollyModel.shared.projectPath)
         let sidecarContext = sidecarTurns.prefix(4).map { "[Attempt \($0.attempt) · \($0.stage)] \($0.prompt.prefix(400))" }.joined(separator: "\n")
         let fullPrompt = sidecarContext.isEmpty ? prompt : "\(prompt)\n\nRecorded step prompts:\n\(sidecarContext)"
         if provider == .claudeCode {
