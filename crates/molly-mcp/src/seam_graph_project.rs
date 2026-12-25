@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::seam_error::SeamFailure;
 use crate::seam_graph_records::{Records, digest, metadata};
-use crate::seam_graph_span;
+use molly_seams::SeamError;
+use molly_seams::declaration_span;
 
 pub const SCHEMA_VERSION: i64 = 1;
 pub const MAX_ATTEMPTS: usize = 200;
@@ -145,8 +145,8 @@ pub struct Input<'a> {
     pub revision: Option<&'a RevisionInput>,
 }
 
-pub fn closed(reason: &str) -> SeamFailure {
-    SeamFailure::unavailable("graph", reason)
+pub fn closed(reason: &str) -> SeamError {
+    SeamError::unavailable("graph", reason)
 }
 
 fn text(value: Option<&Value>) -> Option<&str> {
@@ -167,7 +167,7 @@ fn string_or_null(value: Option<&str>) -> Value {
 }
 
 /// `$value[$key]` where PHP would warn about a missing key.
-fn required<'a>(value: &'a Value, key: &str, what: &str) -> Result<&'a Value, SeamFailure> {
+fn required<'a>(value: &'a Value, key: &str, what: &str) -> Result<&'a Value, SeamError> {
     value.get(key).ok_or_else(|| {
         closed(&format!(
             "{what} has no {key}, where PHP raises an exception."
@@ -175,7 +175,7 @@ fn required<'a>(value: &'a Value, key: &str, what: &str) -> Result<&'a Value, Se
     })
 }
 
-fn required_str<'a>(value: &'a Value, key: &str, what: &str) -> Result<&'a str, SeamFailure> {
+fn required_str<'a>(value: &'a Value, key: &str, what: &str) -> Result<&'a str, SeamError> {
     required(value, key, what)?
         .as_str()
         .ok_or_else(|| closed(&format!("{what} has a {key} that is not text.")))
@@ -190,7 +190,7 @@ fn map(pairs: Vec<(&str, Value)>) -> Map<String, Value> {
 }
 
 /// The entries of a PHP list. A JSON object stands for a PHP array with named keys, which keeps its keys in PHP.
-fn list<'a>(value: &'a Value, what: &str) -> Result<&'a Vec<Value>, SeamFailure> {
+fn list<'a>(value: &'a Value, what: &str) -> Result<&'a Vec<Value>, SeamError> {
     value
         .as_array()
         .ok_or_else(|| closed(&format!("{what} is not a list.")))
@@ -226,7 +226,7 @@ struct Projection {
 }
 
 /// `SeamGraph::project`.
-pub fn project(input: &Input) -> Result<Value, SeamFailure> {
+pub fn project(input: &Input) -> Result<Value, SeamError> {
     let projection = Projection {
         records: Records::new(NAMESPACE, VERSION),
     };
@@ -234,7 +234,7 @@ pub fn project(input: &Input) -> Result<Value, SeamFailure> {
 }
 
 impl Projection {
-    fn build(mut self, input: &Input) -> Result<Value, SeamFailure> {
+    fn build(mut self, input: &Input) -> Result<Value, SeamError> {
         let packs = self.packs(input.packs, input.adapters, input.lock)?;
         let catalogue = self.catalogue(input.catalogue, &packs)?;
         let revision = input.revision;
@@ -295,7 +295,7 @@ impl Projection {
         rows: &[PackRow],
         adapters: &[&str],
         lock: &Lock,
-    ) -> Result<BTreeMap<String, PackInfo>, SeamFailure> {
+    ) -> Result<BTreeMap<String, PackInfo>, SeamError> {
         let lock_source = self.records.source(
             "lockfile",
             "composer.lock",
@@ -414,7 +414,7 @@ impl Projection {
         &mut self,
         catalogue: &Value,
         packs: &BTreeMap<String, PackInfo>,
-    ) -> Result<Value, SeamFailure> {
+    ) -> Result<Value, SeamError> {
         let source = self.records.source(
             "catalogue",
             CATALOGUE,
@@ -502,7 +502,7 @@ impl Projection {
         }))
     }
 
-    fn seam_metadata(&self, entry: &Value) -> Result<Map<String, Value>, SeamFailure> {
+    fn seam_metadata(&self, entry: &Value) -> Result<Map<String, Value>, SeamError> {
         let labels = match at(entry, "labels") {
             None => Vec::new(),
             Some(labels) => {
@@ -573,7 +573,7 @@ impl Projection {
         parent: &str,
         sources: &[String],
         saved: Option<&Saved>,
-    ) -> Result<HashMap<String, String>, SeamFailure> {
+    ) -> Result<HashMap<String, String>, SeamError> {
         let mut ids: HashMap<String, String> = HashMap::new();
         for (position, step) in steps.iter().enumerate() {
             let id = required_str(step, "id", "a plan step")?;
@@ -678,7 +678,7 @@ impl Projection {
         &mut self,
         input: &RevisionInput,
         packs: &BTreeMap<String, PackInfo>,
-    ) -> Result<(Value, Value), SeamFailure> {
+    ) -> Result<(Value, Value), SeamError> {
         let row = &input.row;
         let frozen = input.frozen.as_deref();
         let inspection = frozen.map(|frozen| &frozen.inspection);
@@ -859,7 +859,7 @@ impl Projection {
         frozen: &Frozen,
         revision: &str,
         sources: &[String],
-    ) -> Result<HashMap<String, String>, SeamFailure> {
+    ) -> Result<HashMap<String, String>, SeamError> {
         let mut files = HashMap::new();
         let candidate = frozen.inspection.candidate.as_ref();
         let mut paths = contract.production_paths.clone();
@@ -922,13 +922,13 @@ impl Projection {
             )?],
         };
         let span = match &target.contents {
-            None => seam_graph_span::Span {
+            None => declaration_span::Span {
                 resolution: "unresolved",
                 start_line: None,
                 end_line: None,
             },
             Some(contents) => {
-                seam_graph_span::find(contents, contract.symbol).map_err(|unsupported| {
+                declaration_span::find(contents, contract.symbol).map_err(|unsupported| {
                     closed(&format!(
                         "the target file has {}, which the declaration lexer does not reproduce.",
                         unsupported.0
@@ -962,7 +962,7 @@ impl Projection {
                     "end_line",
                     span.end_line.map_or(Value::Null, |line| json!(line)),
                 ),
-                ("rule", json!(seam_graph_span::RULE)),
+                ("rule", json!(declaration_span::RULE)),
                 ("evidence", json!(evidence)),
             ]),
         )?;
@@ -993,7 +993,7 @@ impl Projection {
         test: &str,
         parent: &str,
         sources: &[String],
-    ) -> Result<HashMap<String, String>, SeamFailure> {
+    ) -> Result<HashMap<String, String>, SeamError> {
         let mut cases = HashMap::new();
         for (position, case) in contract.cases.iter().enumerate() {
             let id = required_str(case, "id", "a contract case")?;
@@ -1054,7 +1054,7 @@ impl Projection {
         cases: &HashMap<String, String>,
         parent: &str,
         sources: &[String],
-    ) -> Result<(), SeamFailure> {
+    ) -> Result<(), SeamError> {
         let control = contract.negative_control;
         let path = text(control.get("path"));
         let case = text(control.get("case_id"));
@@ -1124,7 +1124,7 @@ impl Projection {
         steps: &HashMap<String, String>,
         revision: &str,
         files: Option<&HashMap<String, String>>,
-    ) -> Result<Map<String, Value>, SeamFailure> {
+    ) -> Result<Map<String, Value>, SeamError> {
         let kept = &attempts[..attempts.len().min(MAX_ATTEMPTS)];
         let (mut count, mut reviews, mut findings, mut rejected) = (0i64, 0i64, 0i64, 0i64);
         let mut findings_truncated = false;
@@ -1238,7 +1238,7 @@ impl Projection {
         attempt: &str,
         files: Option<&HashMap<String, String>>,
         sources: &[String],
-    ) -> Result<bool, SeamFailure> {
+    ) -> Result<bool, SeamError> {
         let finding = if finding.is_array() || finding.is_object() {
             finding
         } else {
@@ -1352,7 +1352,7 @@ struct Contract<'a> {
 }
 
 impl<'a> Contract<'a> {
-    fn read(contract: &'a Value) -> Result<Self, SeamFailure> {
+    fn read(contract: &'a Value) -> Result<Self, SeamError> {
         let mut production_paths = Vec::new();
         for path in values(required(contract, "production_paths", "the contract")?) {
             production_paths.push(

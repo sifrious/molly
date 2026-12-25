@@ -15,18 +15,19 @@ use rusqlite::Connection;
 use serde_json::{Map, Value as Json, json};
 
 use crate::connections::open_database;
-use crate::seam_error::SeamFailure;
+use crate::seam_error::answered;
 use crate::seam_run_decision::for_seam;
 use crate::seam_run_guard::{Snapshot, Stop, candidate};
 use crate::seam_run_progress::{Progress, Standing, of};
 use crate::seam_run_store::{self as store, Revision};
 use crate::seam_run_value::{Failure, at, canonical, get, is_text, list, sha256, string, to_json};
 use crate::server::MollyConfig;
+use molly_seams::SeamError;
 
 const NOT_FOUND: &str = "No saved seam revision has this ID.";
 
 fn not_found(id: &str) -> Failure {
-    Failure::Seam(Box::new(SeamFailure::new(
+    Failure::Seam(Box::new(SeamError::new(
         "PLAN_REVISION_STALE",
         NOT_FOUND,
         id,
@@ -35,7 +36,7 @@ fn not_found(id: &str) -> Failure {
 
 fn open(config: &MollyConfig) -> Result<Connection, Failure> {
     open_database(config)
-        .map_err(|message| Failure::Seam(Box::new(SeamFailure::from_message(&message))))
+        .map_err(|message| Failure::Seam(Box::new(SeamError::from_message(&message))))
 }
 
 /// `SeamRevision::find($id)` or `PLAN_REVISION_STALE`.
@@ -276,7 +277,7 @@ fn handle(config: &MollyConfig, id: &str) -> Result<(Revision, Map<String, Json>
 }
 
 /// `preview`, `status` and `report` for one saved revision.
-pub fn read(config: &MollyConfig, operation: &str, revision: &str) -> Result<Json, SeamFailure> {
+pub fn read(config: &MollyConfig, operation: &str, revision: &str) -> Result<Json, SeamError> {
     let run = || -> Result<Json, Failure> {
         let (row, mut map) = handle(config, revision)?;
         if operation == "preview" {
@@ -306,7 +307,7 @@ pub fn read(config: &MollyConfig, operation: &str, revision: &str) -> Result<Jso
 }
 
 /// `InspectSeamRun::handle`, for the `molly://seam-runs/{revision}` resource.
-pub fn inspect(config: &MollyConfig, revision: &str) -> Result<Json, SeamFailure> {
+pub fn inspect(config: &MollyConfig, revision: &str) -> Result<Json, SeamError> {
     handle(config, revision)
         .map(|(_, map)| Json::Object(map))
         .map_err(|failure| failure.into_seam("status"))
@@ -331,7 +332,7 @@ pub fn instructions_prompt_value(
     config: &MollyConfig,
     revision: Option<&Json>,
 ) -> Result<String, String> {
-    let closed = |failure: Failure| failure.into_seam("prompt").full_message();
+    let closed = |failure: Failure| answered(failure.into_seam("prompt")).full_message();
     let db = open(config).map_err(closed)?;
     let row = match revision {
         Some(Json::String(id)) => store::find(&db, id).map_err(closed)?,

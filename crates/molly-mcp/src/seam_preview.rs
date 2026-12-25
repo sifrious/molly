@@ -7,12 +7,12 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::php_json::php_assoc;
-use crate::seam_error::SeamFailure;
 use crate::seam_packs::{
     self, Pack, canonical, json_object, read_file, real_directory, sha256_hex,
 };
 use crate::seam_schema;
 use crate::server::MollyConfig;
+use molly_seams::SeamError;
 
 /// `config('molly.max_files')`.
 const MAX_FILES: usize = 8;
@@ -28,8 +28,8 @@ fn adapter_core(adapter: &str) -> Option<&'static str> {
     }
 }
 
-fn runtime(message: &str) -> SeamFailure {
-    SeamFailure::from_message(message)
+fn runtime(message: &str) -> SeamError {
+    SeamError::from_message(message)
 }
 
 /// `PreviewSeamTests::handle`.
@@ -38,16 +38,16 @@ pub fn validate(
     workspace: &str,
     seam: &str,
     contract: &Value,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let inspected = seam_packs::inspect_pack(config, workspace, seam, true)?;
     from_pack(config, workspace, &inspected.pack, contract)
 }
 
 /// `PreviewSeamTests::template`: the pack's test template once it passes the rules every preview applies.
-pub fn template(pack: &Pack) -> Result<String, SeamFailure> {
+pub fn template(pack: &Pack) -> Result<String, SeamError> {
     let template = pack.contents("templates/feature.pest.stub");
     let invalid = |message: &str| {
-        SeamFailure::new(
+        SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             message,
             "templates/feature.pest.stub",
@@ -118,14 +118,14 @@ struct Workspace {
 }
 
 impl Workspace {
-    fn open(path: &str) -> Result<Self, SeamFailure> {
+    fn open(path: &str) -> Result<Self, SeamError> {
         Ok(Self {
             path: real_directory(Path::new(path))?,
         })
     }
 
     /// `Workspace::resolve`.
-    fn resolve(&self, path: &str) -> Result<PathBuf, SeamFailure> {
+    fn resolve(&self, path: &str) -> Result<PathBuf, SeamError> {
         let allowed =
             Regex::new(r"^(?:app|routes|resources|tests)/[A-Za-z0-9_./-]+$").expect("path regex");
         if !allowed.is_match(path) {
@@ -157,7 +157,7 @@ impl Workspace {
     }
 
     /// `Workspace::read`: each file's bytes, or `None` for a file that does not exist.
-    fn read(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, SeamFailure> {
+    fn read(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, SeamError> {
         let mut unique: Vec<&String> = paths.iter().collect();
         unique.sort();
         unique.dedup();
@@ -242,7 +242,7 @@ impl Workspace {
     }
 
     /// `ChoiceRequired::fromList` as the exception message reads it.
-    fn choice(message: &str, values: Vec<String>) -> SeamFailure {
+    fn choice(message: &str, values: Vec<String>) -> SeamError {
         let mut unique: Vec<String> = Vec::new();
         for value in values {
             if !unique.contains(&value) {
@@ -266,7 +266,7 @@ impl Workspace {
     }
 
     /// `Workspace::taskPaths` without test edits.
-    fn task_paths(&self, paths: &[String], test_path: &str) -> Result<(), SeamFailure> {
+    fn task_paths(&self, paths: &[String], test_path: &str) -> Result<(), SeamError> {
         if !test_path.starts_with("tests/") || !test_path.ends_with(".php") {
             let mut tests = Vec::new();
             Self::all_files(&self.path.join("tests"), "tests/", &mut tests);
@@ -314,9 +314,9 @@ fn integer_key(key: &str) -> Option<i64> {
     (parsed.to_string() == key).then_some(parsed)
 }
 
-fn export_float(float: f64) -> Result<String, SeamFailure> {
+fn export_float(float: f64) -> Result<String, SeamError> {
     seam_packs::float_text(float).ok_or_else(|| {
-        SeamFailure::unavailable(
+        SeamError::unavailable(
             "validate",
             "a float outside 0.0001 to 1e15 is not exported like PHP.",
         )
@@ -324,7 +324,7 @@ fn export_float(float: f64) -> Result<String, SeamFailure> {
 }
 
 /// `var_export($value, true)` for a decoded JSON value. `level` is PHP's nesting level, 1 at the top.
-fn export_value(value: &Value, level: usize, out: &mut String) -> Result<(), SeamFailure> {
+fn export_value(value: &Value, level: usize, out: &mut String) -> Result<(), SeamError> {
     match value {
         Value::Null => out.push_str("NULL"),
         Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -347,7 +347,7 @@ fn export_array<'a>(
     entries: impl Iterator<Item = (String, &'a Value)>,
     level: usize,
     out: &mut String,
-) -> Result<(), SeamFailure> {
+) -> Result<(), SeamError> {
     if level > 1 {
         out.push('\n');
         out.push_str(&" ".repeat(level - 1));
@@ -370,14 +370,14 @@ fn export_array<'a>(
     Ok(())
 }
 
-fn export(value: &Value) -> Result<String, SeamFailure> {
+fn export(value: &Value) -> Result<String, SeamError> {
     let mut out = String::new();
     export_value(value, 1, &mut out)?;
     Ok(out)
 }
 
 /// `HttpTestAdapter::renderCase` and `ConsoleTestAdapter::renderCase`.
-fn render_case(adapter: &str, case: &Value, baseline: bool) -> Result<String, SeamFailure> {
+fn render_case(adapter: &str, case: &Value, baseline: bool) -> Result<String, SeamError> {
     let field = |name: &str| case.get(name).cloned().unwrap_or(Value::Null);
     let name = export_string(&format!(
         "seam {}: {}",
@@ -426,10 +426,10 @@ pub fn from_pack(
     workspace: &str,
     pack: &Pack,
     contract: &Value,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let adapter = pack.manifest["adapter"].as_str().unwrap_or_default();
     let Some(core) = adapter_core(adapter) else {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "HANDLER_UNAVAILABLE",
             "No test adapter is registered for this pack.",
             "manifest.json",
@@ -443,7 +443,7 @@ pub fn from_pack(
     )?;
     let required = seam_schema::handle(contract, &core_schema, core)?;
     if !required.is_empty() {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "CONTRACT_INCOMPLETE",
             "Instruction edits cannot remove the adapter input requirements.",
             core,
@@ -452,7 +452,7 @@ pub fn from_pack(
     }
     let errors = seam_schema::handle(contract, &pack.schema, "input.schema.json")?;
     if !errors.is_empty() {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "CONTRACT_INCOMPLETE",
             "Supply the required state and explicit behavior outcomes.",
             "input.schema.json",
@@ -461,7 +461,7 @@ pub fn from_pack(
     }
     let canonical_text = canonical(&php_assoc(contract))?;
     let contract: Value = serde_json::from_str(&canonical_text).map_err(|_| {
-        SeamFailure::unavailable("validate", "the canonical contract could not be decoded.")
+        SeamError::unavailable("validate", "the canonical contract could not be decoded.")
     })?;
     let files = Workspace::open(workspace)?;
     let production = text_list(&contract["production_paths"]);
@@ -474,14 +474,14 @@ pub fn from_pack(
     let target_path = contract["path"].as_str().unwrap_or_default().to_owned();
     let target = files.read(std::slice::from_ref(&target_path))?.remove(0);
     if target.is_none() && contract["target_state"].as_str() != Some("planned") {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "TARGET_UNRESOLVED",
             "The named target is missing. Declare a planned target or correct its path.",
             &target_path,
         ));
     }
     if !production.contains(&target_path) {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INPUT_INVALID",
             "The target must be inside the declared production scope.",
             &target_path,
@@ -491,7 +491,7 @@ pub fn from_pack(
     let control_path = control["path"].as_str().unwrap_or_default();
     if !production.iter().any(|path| path == control_path) || control["find"] == control["replace"]
     {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INPUT_INVALID",
             "The negative control must change one approved production file.",
             control_path,
@@ -507,15 +507,15 @@ pub fn from_pack(
     unique.dedup();
     let case_id = control["case_id"].as_str().unwrap_or_default();
     if unique.len() != ids.len() || !ids.iter().any(|id| id == case_id) {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "CONTRACT_INCOMPLETE",
             "Cases need unique IDs and the control must name one of them.",
             "cases",
         ));
     }
     let template = template(pack)?;
-    let render = |baseline: bool| -> Result<String, SeamFailure> {
-        let rendered: Result<Vec<String>, SeamFailure> = cases
+    let render = |baseline: bool| -> Result<String, SeamError> {
+        let rendered: Result<Vec<String>, SeamError> = cases
             .iter()
             .map(|case| render_case(adapter, case, baseline))
             .collect();

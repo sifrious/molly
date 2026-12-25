@@ -15,7 +15,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::php_json::php_assoc;
-use crate::seam_error::SeamFailure;
+use molly_seams::SeamError;
 
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const ANNOTATIONS: [&str; 7] = [
@@ -29,11 +29,7 @@ const ANNOTATIONS: [&str; 7] = [
 ];
 
 /// `ValidateSchema::handle` for a request value: `{pointer: [messages]}`, empty when the input is valid.
-pub fn handle(
-    input: &Value,
-    schema: &Value,
-    file: &str,
-) -> Result<Map<String, Value>, SeamFailure> {
+pub fn handle(input: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
     let data = objects(&php_assoc(input), schema);
     evaluate(&data, schema, file)
 }
@@ -42,18 +38,18 @@ pub fn handle(
 ///
 /// PHP discards the result and only needs the schema to parse, so a keyword this checker does not
 /// evaluate is not an error here. Validating a real input against that schema still fails closed.
-pub fn handle_empty_object(schema: &Value, file: &str) -> Result<Map<String, Value>, SeamFailure> {
+pub fn handle_empty_object(schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
     match evaluate(&Value::Object(Map::new()), schema, file) {
         Err(failure) if failure.code == "SEAM_OPERATION_UNAVAILABLE" => Ok(Map::new()),
         other => other,
     }
 }
 
-fn evaluate(data: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamFailure> {
+fn evaluate(data: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
     local_references(schema, file)?;
     let declared = schema.get("$schema");
     if declared.and_then(Value::as_str) != Some(DRAFT) {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INSTRUCTION_SCHEMA_UNSUPPORTED",
             "Use the supported JSON Schema draft.",
             file,
@@ -69,7 +65,7 @@ fn evaluate(data: &Value, schema: &Value, file: &str) -> Result<Map<String, Valu
             map.insert(pointer, Value::Array(vec![Value::String(message)]));
             Ok(map)
         }
-        Err(reason) => Err(SeamFailure::unavailable(
+        Err(reason) => Err(SeamError::unavailable(
             "validate",
             &format!(
                 "the input schema uses {reason}, which the Rust schema checker does not evaluate."
@@ -79,14 +75,14 @@ fn evaluate(data: &Value, schema: &Value, file: &str) -> Result<Map<String, Valu
 }
 
 /// `ValidateSchema::localReferences`: a `$ref`, `$dynamicRef` or `$recursiveRef` must start with `#`.
-fn local_references(value: &Value, file: &str) -> Result<(), SeamFailure> {
+fn local_references(value: &Value, file: &str) -> Result<(), SeamError> {
     match value {
         Value::Object(map) => {
             for (key, item) in map {
                 if ["$ref", "$dynamicRef", "$recursiveRef"].contains(&key.as_str())
                     && !item.as_str().is_some_and(|text| text.starts_with('#'))
                 {
-                    return Err(SeamFailure::new(
+                    return Err(SeamError::new(
                         "INSTRUCTION_PACK_INVALID",
                         "Schema references must stay inside the same file.",
                         file,

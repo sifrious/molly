@@ -12,7 +12,6 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
 use crate::connections::open_database;
-use crate::seam_error::SeamFailure;
 use crate::seam_graph_project::{
     Attempt, Candidate, Frozen, Input, Inspection, MAX_ATTEMPTS, PackRow, RevisionInput, Row,
     closed, project,
@@ -28,6 +27,7 @@ use crate::seam_run_store::{self as store, Revision, RunRow};
 use crate::seam_run_value::{Failure, at, canonical, get, text, to_json};
 use crate::seam_runs::{inspect_revision, process_environment, redacted_report};
 use crate::server::MollyConfig;
+use molly_seams::SeamError;
 
 /// `array_keys(PreviewSeamTests::ADAPTERS)`.
 const ADAPTERS: [&str; 2] = ["http", "console"];
@@ -40,7 +40,7 @@ pub fn graph(
     config: &MollyConfig,
     workspace: &str,
     revision: Option<&str>,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let root = real_directory(Path::new(workspace))?;
     let workspace = root.to_string_lossy().into_owned();
     let lock = read_lock(&root)?;
@@ -64,7 +64,7 @@ pub fn graph(
 }
 
 /// A seam failure that PHP would raise as an exception the tool reports as it is.
-fn unavailable_inside(failure: &SeamFailure) -> Option<SeamFailure> {
+fn unavailable_inside(failure: &SeamError) -> Option<SeamError> {
     (failure.code == "SEAM_OPERATION_UNAVAILABLE").then(|| {
         closed(&format!(
             "a pack check stopped: {}",
@@ -104,7 +104,7 @@ fn error_row(id: &str, guide: Option<String>, error: Value) -> PackRow {
 
 /// A pack counts only when `molly:seam plan` would accept it: it loads, its package is supported,
 /// its steps validate and its template passes the preview rules. Adapter registration is checked by the projection.
-fn pack_rows(config: &MollyConfig, workspace: &str) -> Result<Vec<PackRow>, SeamFailure> {
+fn pack_rows(config: &MollyConfig, workspace: &str) -> Result<Vec<PackRow>, SeamError> {
     let listed = seam_packs::list(config, workspace)?;
     let mut rows = Vec::new();
     for row in listed.as_array().cloned().unwrap_or_default() {
@@ -275,9 +275,9 @@ fn revision_input(
     id: &str,
 ) -> Result<RevisionInput, Failure> {
     let db = open_database(config)
-        .map_err(|message| Failure::Seam(Box::new(SeamFailure::from_message(&message))))?;
+        .map_err(|message| Failure::Seam(Box::new(SeamError::from_message(&message))))?;
     let revision = store::find(&db, id)?.ok_or_else(|| {
-        Failure::Seam(Box::new(SeamFailure::new(
+        Failure::Seam(Box::new(SeamError::new(
             "PLAN_REVISION_STALE",
             "No saved seam revision has this ID.",
             id,
@@ -295,7 +295,7 @@ fn revision_input(
             }
             Some(Php::Str(saved)) if saved == workspace => {}
             Some(_) => {
-                return Err(Failure::Seam(Box::new(SeamFailure::new(
+                return Err(Failure::Seam(Box::new(SeamError::new(
                     "WORKSPACE_MISMATCH",
                     "This revision belongs to another workspace. Pass its workspace or choose a revision from this one.",
                     "workspace",

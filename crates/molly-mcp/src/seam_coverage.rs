@@ -12,9 +12,9 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::php_json::php_assoc;
-use crate::seam_error::SeamFailure;
 use crate::seam_packs::{self, canonical, encode_plain, sha256_hex};
 use crate::server::MollyConfig;
+use molly_seams::SeamError;
 
 const SCHEMA_VERSION: i64 = 1;
 const CATALOGUE_SCHEMA_VERSION: i64 = 1;
@@ -274,12 +274,12 @@ fn entries_of(value: &Value) -> Vec<(String, Value)> {
     }
 }
 
-fn digest(value: &Value) -> Result<String, SeamFailure> {
+fn digest(value: &Value) -> Result<String, SeamError> {
     Ok(sha256_hex(encode_plain(value)?.as_bytes()))
 }
 
 /// `SeamCoverage::rowDigest`.
-pub fn row_digest(row: &Value) -> Result<String, SeamFailure> {
+pub fn row_digest(row: &Value) -> Result<String, SeamError> {
     let mut kept = Obj::new();
     if let Some(map) = row.as_object() {
         for (key, value) in map {
@@ -347,7 +347,7 @@ impl Projector {
     }
 
     /// Keeps each catalogue row the projection can read, naturally sorted by ID.
-    fn rows(&mut self, entries: &Value) -> Result<(Obj, HashMap<String, String>), SeamFailure> {
+    fn rows(&mut self, entries: &Value) -> Result<(Obj, HashMap<String, String>), SeamError> {
         let mut rows: Vec<(String, Value)> = Vec::new();
         let mut digests = HashMap::new();
         for (position, row) in entries_of(entries) {
@@ -1474,7 +1474,7 @@ pub fn project(
     coverage: &Value,
     blob: &str,
     packs: &[Value],
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let catalogue = php_assoc(catalogue);
     let coverage = php_assoc(coverage);
     let packs: Vec<Value> = packs.iter().map(php_assoc).collect();
@@ -1483,7 +1483,7 @@ pub fn project(
         (COVERAGE, &coverage, SCHEMA_VERSION),
     ] {
         if value.get("schema_version").and_then(Value::as_i64) != Some(version) {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "COVERAGE_SCHEMA_UNSUPPORTED",
                 "Molly reads one schema version of this file. Review the schema change and migrate the coverage projection before relying on it.",
                 file,
@@ -1615,7 +1615,7 @@ pub fn view(
     projection: &Value,
     seam: Option<&str>,
     family: Option<&str>,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let mut view = projection.as_object().cloned().unwrap_or_default();
     let seams = view.remove("seams").unwrap_or_else(|| json!([]));
     let cells = view.remove("cells").unwrap_or_else(|| json!([]));
@@ -1628,7 +1628,7 @@ pub fn view(
             .iter()
             .any(|row| string_at(row, "id") == Some(wanted))
     {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INPUT_INVALID",
             "No catalogue row has this ID. Run molly:seam coverage --json and use a source_guide_id from it.",
             "seam",
@@ -1643,7 +1643,7 @@ pub fn view(
     {
         let ids: Vec<Value> = family_rows.iter().map(|row| at(row, "id")).collect();
         return Err(
-            SeamFailure::new("INPUT_INVALID", "No behavior family has this ID.", "family")
+            SeamError::new("INPUT_INVALID", "No behavior family has this ID.", "family")
                 .expected(Value::Array(ids))
                 .observed(json!(wanted)),
         );
@@ -1675,7 +1675,7 @@ pub fn coverage(
     config: &MollyConfig,
     seam: Option<&str>,
     family: Option<&str>,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let projection = project(
         &seam_packs::catalogue(config)?,
         &seam_packs::coverage(config)?,

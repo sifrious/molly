@@ -40,7 +40,7 @@ mod pattern;
 mod php_json;
 mod rules;
 pub mod schema;
-mod semver;
+pub mod semver;
 pub mod value;
 
 pub use canonical::{CanonicalError, canonical_json, canonical_json_from_text};

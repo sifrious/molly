@@ -3,9 +3,10 @@
 use serde_json::{Value, json};
 
 use crate::php_json::{Slashes, encode, php_assoc};
-use crate::seam_error::SeamFailure;
+use crate::seam_error::answered;
 use crate::server::MollyConfig;
 use crate::{seam_packs, seam_runs};
+use molly_seams::SeamError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resource {
@@ -45,8 +46,8 @@ pub fn resolve(uri: &str) -> Option<Resource> {
     None
 }
 
-fn failure_message(failure: SeamFailure) -> String {
-    failure.full_message()
+fn failure_message(failure: SeamError) -> String {
+    answered(failure).full_message()
 }
 
 /// The `contents` entry of a `resources/read` result, or the exception message PHP would raise.

@@ -5,15 +5,15 @@ use std::path::Path;
 
 use regex::Regex;
 
-use crate::seam_error::SeamFailure;
 use crate::seam_graph_project::{Lock, Target, closed};
 use crate::seam_graph_records::sha256_hex;
+use molly_seams::SeamError;
 
 /// `config('molly.max_file_bytes')`.
 const MAX_FILE_BYTES: u64 = 65_536;
 
 /// `ComposerLock::read`, where a `RuntimeException` leaves no packages and no hash.
-pub fn read_lock(workspace: &Path) -> Result<Lock, SeamFailure> {
+pub fn read_lock(workspace: &Path) -> Result<Lock, SeamError> {
     let path = workspace.join("composer.lock");
     if !path.is_file() {
         return Ok(Lock::default());
@@ -63,7 +63,7 @@ fn resolve(workspace: &Path, path: &str) -> Option<std::path::PathBuf> {
 }
 
 /// `ProjectSeamGraph::target`: the contents of the contract's target file, or why they are unknown.
-pub fn target(workspace: &Path, path: &str) -> Result<Target, SeamFailure> {
+pub fn target(workspace: &Path, path: &str) -> Result<Target, SeamError> {
     let unreadable = Target {
         contents: None,
         sha256: None,

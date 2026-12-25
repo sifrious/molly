@@ -186,10 +186,10 @@ fn guard(
 }
 
 /// The code `catch (\Throwable)` reports for a pack inspection failure. A failure that
-/// `SeamFailure::from_message` built stands for a PHP exception that is not a `SeamError`, and PHP
+/// `SeamError::from_message` built stands for a PHP exception that is not a `SeamError`, and PHP
 /// reports `ENVIRONMENT_UNAVAILABLE` for it.
-fn raised_code(failure: &crate::seam_error::SeamFailure) -> String {
-    let converted = crate::seam_error::SeamFailure::from_message("CODE: text");
+fn raised_code(failure: &molly_seams::SeamError) -> String {
+    let converted = molly_seams::SeamError::from_message("CODE: text");
     if failure.file == converted.file && failure.repair == converted.repair {
         "ENVIRONMENT_UNAVAILABLE".to_owned()
     } else {

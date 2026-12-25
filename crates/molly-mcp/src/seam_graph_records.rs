@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::seam_error::SeamFailure;
 use crate::seam_packs::encode_plain;
+use molly_seams::SeamError;
 
 /// `hash('sha256', ...)` as lowercase hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -17,7 +17,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// `SeamGraphRecords::digest`: the SHA-256 of the value written with `json_encode` and
 /// `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION`.
-pub fn digest(value: &Value) -> Result<String, SeamFailure> {
+pub fn digest(value: &Value) -> Result<String, SeamError> {
     Ok(sha256_hex(encode_plain(value)?.as_bytes()))
 }
 
@@ -61,15 +61,11 @@ fn same_record(left: &Value, right: &Value) -> bool {
     serde_json::to_string(left).ok() == serde_json::to_string(right).ok()
 }
 
-fn keep(
-    records: &mut BTreeMap<String, Value>,
-    id: &str,
-    row: Value,
-) -> Result<String, SeamFailure> {
+fn keep(records: &mut BTreeMap<String, Value>, id: &str, row: Value) -> Result<String, SeamError> {
     if let Some(existing) = records.get(id)
         && !same_record(existing, &row)
     {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "GRAPH_RECORD_CONFLICT",
             "Two different graph records share one ID.",
             id,
@@ -105,7 +101,7 @@ impl Records {
         digest: Option<&str>,
         meta: Value,
         location: Option<&str>,
-    ) -> Result<String, SeamFailure> {
+    ) -> Result<String, SeamError> {
         let id = self.id(&[kind, key]);
         let row = json!({
             "id": id, "type": kind, "key": key, "title": title, "location": location.unwrap_or(key),
@@ -122,7 +118,7 @@ impl Records {
         label: &str,
         sources: &[String],
         meta: Map<String, Value>,
-    ) -> Result<String, SeamFailure> {
+    ) -> Result<String, SeamError> {
         let id = self.id(&[kind, key]);
         let row = json!({
             "id": id, "type": kind, "key": key, "label": label, "source_ids": unique(sources),
@@ -139,7 +135,7 @@ impl Records {
         to: &str,
         sources: &[String],
         meta: Map<String, Value>,
-    ) -> Result<(), SeamFailure> {
+    ) -> Result<(), SeamError> {
         let id = self.id(&[relation, from, to]);
         let row = json!({
             "id": id, "relation": relation, "from": from, "to": to, "source_ids": unique(sources),

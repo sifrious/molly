@@ -13,10 +13,10 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::seam;
-use crate::seam_error::SeamFailure;
 use crate::seam_graph;
 use crate::server::{MollyConfig, ToolOutcome};
 use crate::validator::{Rule, Rules, validate};
+use molly_seams::SeamError;
 
 pub const SCHEMA_VERSION: i64 = 1;
 pub const MAP_PATH: &str = "resources/tuitor/lessons.json";
@@ -57,8 +57,8 @@ pub fn call(config: &MollyConfig, arguments: &Value) -> ToolOutcome {
     }
 }
 
-fn map_invalid(problem: &str, observed: Value) -> SeamFailure {
-    SeamFailure::new(
+fn map_invalid(problem: &str, observed: Value) -> SeamError {
+    SeamError::new(
         "LESSON_MAP_INVALID",
         &format!("The bundled lesson map {problem}"),
         MAP_PATH,
@@ -68,13 +68,13 @@ fn map_invalid(problem: &str, observed: Value) -> SeamFailure {
 }
 
 /// `FindLessons::handle`.
-pub fn handle(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailure> {
+pub fn handle(config: &MollyConfig, input: &Value) -> Result<Value, SeamError> {
     let failures = validate(input, &rules());
     let unknown = input
         .as_object()
         .is_some_and(|map| map.keys().any(|key| !FIELDS.contains(&key.as_str())));
     if !failures.is_empty() || unknown {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INPUT_INVALID",
             "Pass a subject, or a revision and a finding with their workspace, or nothing to list every entry.",
             "request",
@@ -86,7 +86,7 @@ pub fn handle(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailure>
 
     let path = config.package_root.join(MAP_PATH);
     let bytes = read_map(&path).map_err(|_| {
-        SeamFailure::new(
+        SeamError::new(
             "LESSON_MAP_INVALID",
             "The bundled lesson map is missing or unreadable.",
             MAP_PATH,
@@ -97,7 +97,7 @@ pub fn handle(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailure>
     let seam_ids = catalogue_guide_ids(config)?;
     let problems = problems(&map, &seam_ids);
     if !problems.is_empty() {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "LESSON_MAP_INVALID",
             "The bundled lesson map does not cover every Tarpit check and catalogue seam exactly once.",
             MAP_PATH,
@@ -149,10 +149,10 @@ fn read_map(path: &Path) -> Result<String, ()> {
 }
 
 /// The catalogue's `source_guide_id` values, in catalogue order (`array_column($catalogue['seams'], ...)`).
-fn catalogue_guide_ids(config: &MollyConfig) -> Result<Vec<String>, SeamFailure> {
+fn catalogue_guide_ids(config: &MollyConfig) -> Result<Vec<String>, SeamError> {
     let path = config.package_root.join("resources/seams/catalogue.json");
     let text = read_map(&path).map_err(|_| {
-        SeamFailure::new(
+        SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             "A required instruction file is missing or unreadable.",
             &path.to_string_lossy(),
@@ -161,7 +161,7 @@ fn catalogue_guide_ids(config: &MollyConfig) -> Result<Vec<String>, SeamFailure>
         .observed(json!("missing"))
     })?;
     let catalogue: Value = serde_json::from_str(&text).map_err(|_| {
-        SeamFailure::new(
+        SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             "The instruction file contains invalid JSON.",
             "catalogue.json",
@@ -183,7 +183,7 @@ fn catalogue_guide_ids(config: &MollyConfig) -> Result<Vec<String>, SeamFailure>
 }
 
 /// `LessonMap::decode`: one JSON object whose objects repeat no key.
-pub fn decode(bytes: &str) -> Result<Value, SeamFailure> {
+pub fn decode(bytes: &str) -> Result<Value, SeamError> {
     let map: Value = serde_json::from_str(bytes)
         .map_err(|error| map_invalid("is not valid JSON.", json!(error.to_string())))?;
     if !map.is_object() || !bytes.trim_start().starts_with('{') {
@@ -376,11 +376,11 @@ fn subjects(
     map: &Value,
     subject: Option<&str>,
     finding: Option<&Value>,
-) -> Result<Vec<Subject>, SeamFailure> {
+) -> Result<Vec<Subject>, SeamError> {
     let seams = object(map, "seams").cloned().unwrap_or_default();
     if let Some(finding) = finding {
         let Some(code) = finding.get("code").and_then(Value::as_str) else {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "FINDING_CODE_INVALID",
                 "This finding has no Tarpit code from A to G, so Molly cannot choose a lesson for it.",
                 "finding",
@@ -403,7 +403,7 @@ fn subjects(
         if seams.contains_key(subject) {
             return Ok(vec![("seam".to_owned(), subject.to_owned())]);
         }
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "LESSON_SUBJECT_UNKNOWN",
             "Name a Tarpit check from A to G or a catalogue seam ID such as MME-6461.",
             "subject",
@@ -617,9 +617,9 @@ fn finding_for(
     workspace: &str,
     revision: &str,
     key: &str,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     let db = crate::connections::open_database(config)
-        .map_err(|message| SeamFailure::from_message(&message))?;
+        .map_err(|message| SeamError::from_message(&message))?;
     let known: bool = db
         .query_row(
             "select 1 from molly_seam_revisions where id = ?1",
@@ -628,7 +628,7 @@ fn finding_for(
         )
         .unwrap_or(false);
     if !known {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "REVISION_UNKNOWN",
             "No saved seam revision has this ID.",
             "revision",
@@ -652,7 +652,7 @@ fn finding_for(
 }
 
 /// `LessonMap::finding`.
-pub fn locate_finding(graph: &Value, key: &str) -> Result<Value, SeamFailure> {
+pub fn locate_finding(graph: &Value, key: &str) -> Result<Value, SeamError> {
     let nodes = graph
         .get("nodes")
         .and_then(Value::as_array)
@@ -667,7 +667,7 @@ pub fn locate_finding(graph: &Value, key: &str) -> Result<Value, SeamFailure> {
         node.get("type").and_then(Value::as_str) == Some("finding")
             && node.get("key").and_then(Value::as_str) == Some(key)
     }) else {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "FINDING_UNKNOWN",
             "This revision has no finding with that key.",
             "finding",

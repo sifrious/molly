@@ -13,10 +13,11 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::php_json::{self, Slashes};
-use crate::seam_error::SeamFailure;
+use crate::seam_schema;
 use crate::server::MollyConfig;
 use crate::validator::{Rule, Rules, validate};
-use crate::{seam_schema, seam_semver};
+use molly_seams::SeamError;
+use molly_seams::semver;
 
 /// `InstructionPacks::FILES`.
 pub const FILES: [&str; 7] = [
@@ -46,7 +47,7 @@ fn text(path: &Path) -> String {
 }
 
 /// `new Workspace($path)`: the real path of an existing directory, or the `WORKSPACE_INVALID` error.
-pub fn real_directory(path: &Path) -> Result<PathBuf, SeamFailure> {
+pub fn real_directory(path: &Path) -> Result<PathBuf, SeamError> {
     if let Ok(real) = std::fs::canonicalize(path)
         && real.is_dir()
     {
@@ -57,17 +58,17 @@ pub fn real_directory(path: &Path) -> Result<PathBuf, SeamFailure> {
     } else {
         " does not exist"
     };
-    Err(SeamFailure::from_message(&format!(
+    Err(SeamError::from_message(&format!(
         "WORKSPACE_INVALID: {}{reason}. Choose an existing project directory.",
         path.display()
     )))
 }
 
 /// `PackFiles::path`.
-pub fn pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamFailure> {
+pub fn pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamError> {
     let allowed = Regex::new(r"^[a-zA-Z0-9_-]+(?:[./][a-zA-Z0-9_-]+)*$").expect("path regex");
     if !allowed.is_match(relative) {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "PATH_OUTSIDE_WORKSPACE",
             "Use a relative path without hidden segments or traversal.",
             relative,
@@ -77,7 +78,7 @@ pub fn pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamFailure> {
     for segment in relative.split('/') {
         path.push(segment);
         if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "PATH_OUTSIDE_WORKSPACE",
                 "Instruction files cannot pass through symbolic links.",
                 relative,
@@ -88,7 +89,7 @@ pub fn pack_path(root: &Path, relative: &str) -> Result<PathBuf, SeamFailure> {
 }
 
 /// `PackFiles::read`.
-pub fn read_file(root: &Path, relative: &str, code: &str) -> Result<String, SeamFailure> {
+pub fn read_file(root: &Path, relative: &str, code: &str) -> Result<String, SeamError> {
     let path = pack_path(root, relative)?;
     let shown = text(&path);
     let bytes = if path.is_file() {
@@ -97,7 +98,7 @@ pub fn read_file(root: &Path, relative: &str, code: &str) -> Result<String, Seam
         None
     };
     let Some(bytes) = bytes else {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             code,
             "A required instruction file is missing or unreadable.",
             &shown,
@@ -106,14 +107,14 @@ pub fn read_file(root: &Path, relative: &str, code: &str) -> Result<String, Seam
         .observed(json!("missing")));
     };
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             code,
             "The instruction file exceeds the configured byte limit.",
             &shown,
         ));
     }
     String::from_utf8(bytes).map_err(|_| {
-        SeamFailure::new(
+        SeamError::new(
             code,
             "Instruction files must contain readable UTF-8 text.",
             &shown,
@@ -130,11 +131,11 @@ fn depth(value: &Value) -> usize {
 }
 
 /// `PackFiles::json`: a non-empty JSON object, decoded to the depth PHP allows (64).
-pub fn json_object(bytes: &str, path: &str) -> Result<Value, SeamFailure> {
+pub fn json_object(bytes: &str, path: &str) -> Result<Value, SeamError> {
     let value: Value = match serde_json::from_str(bytes) {
         Ok(value) if depth(&value) <= 64 => value,
         _ => {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "INSTRUCTION_PACK_INVALID",
                 "The instruction file contains invalid JSON.",
                 path,
@@ -143,7 +144,7 @@ pub fn json_object(bytes: &str, path: &str) -> Result<Value, SeamFailure> {
     };
     match &value {
         Value::Object(map) if !map.is_empty() => Ok(value),
-        _ => Err(SeamFailure::new(
+        _ => Err(SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             "The instruction file must contain a JSON object.",
             path,
@@ -175,7 +176,7 @@ pub fn float_text(float: f64) -> Option<String> {
     })
 }
 
-fn canonical_into(value: &Value, out: &mut String, sorted: bool) -> Result<(), SeamFailure> {
+fn canonical_into(value: &Value, out: &mut String, sorted: bool) -> Result<(), SeamError> {
     match value {
         Value::Object(map) if map.is_empty() => out.push_str("[]"),
         Value::Object(map) => {
@@ -210,7 +211,7 @@ fn canonical_into(value: &Value, out: &mut String, sorted: bool) -> Result<(), S
         Value::Number(number) if number.is_f64() => {
             let float = number.as_f64().unwrap_or(0.0);
             out.push_str(&float_text(float).ok_or_else(|| {
-                SeamFailure::unavailable(
+                SeamError::unavailable(
                     "canonical JSON",
                     "a float outside 0.0001 to 1e15 is not formatted like PHP.",
                 )
@@ -222,14 +223,14 @@ fn canonical_into(value: &Value, out: &mut String, sorted: bool) -> Result<(), S
 }
 
 /// `PackFiles::canonical`: keys sorted at every depth, `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION`.
-pub fn canonical(value: &Value) -> Result<String, SeamFailure> {
+pub fn canonical(value: &Value) -> Result<String, SeamError> {
     let mut out = String::new();
     canonical_into(value, &mut out, true)?;
     Ok(out)
 }
 
 /// `json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION)`: keys keep their order.
-pub fn encode_plain(value: &Value) -> Result<String, SeamFailure> {
+pub fn encode_plain(value: &Value) -> Result<String, SeamError> {
     let mut out = String::new();
     canonical_into(value, &mut out, false)?;
     Ok(out)
@@ -389,10 +390,10 @@ fn values_of(value: &Value) -> Vec<&Value> {
 }
 
 /// `InstructionPacks::load`.
-pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailure> {
+pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamError> {
     let shown_root = text(root);
     if !root.is_dir() {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             missing_code,
             "No complete instruction pack exists for this seam.",
             &shown_root,
@@ -404,7 +405,7 @@ pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailu
         let bytes = read_file(root, file, missing_code)?;
         total += bytes.len();
         if total > MAX_PACK_BYTES {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "INSTRUCTION_PACK_INVALID",
                 "The pack exceeds the configured byte limit.",
                 &shown_root,
@@ -430,7 +431,7 @@ pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailu
     let manifest_path = format!("{shown_root}/manifest.json");
     let manifest = json_object(&contents("manifest.json"), &manifest_path)?;
     if manifest.get("schema_version").and_then(Value::as_i64) != Some(1) {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INSTRUCTION_SCHEMA_UNSUPPORTED",
             "Use instruction pack schema version 1.",
             &manifest_path,
@@ -445,7 +446,7 @@ pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailu
     }
     let failures = validate(&manifest, &manifest_rules(id));
     if !failures.is_empty() || manifest.get("files") != Some(&json!(FILES)) {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             "The manifest must identify the seam and every versioned file.",
             &manifest_path,
@@ -464,7 +465,7 @@ pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailu
             .any(|key| key != "schema_version" && key != "steps")
     });
     if !failures.is_empty() || extra_keys {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             "Plan steps select handlers, arguments and earlier prerequisites only.",
             &plan_path,
@@ -479,7 +480,7 @@ pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailu
                 .is_none_or(|text| !seen.iter().any(|earlier| earlier == text))
         });
         if unmet {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "INSTRUCTION_PACK_INVALID",
                 "Each prerequisite must name an earlier step. Cycles are not allowed.",
                 &plan_path,
@@ -504,13 +505,13 @@ pub fn load(root: &Path, id: &str, missing_code: &str) -> Result<Pack, SeamFailu
 }
 
 /// `InstructionPacks::id`.
-fn check_id(id: &str) -> Result<(), SeamFailure> {
+fn check_id(id: &str) -> Result<(), SeamError> {
     let shape =
         Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*$").expect("id regex");
     if shape.is_match(id) {
         Ok(())
     } else {
-        Err(SeamFailure::new(
+        Err(SeamError::new(
             "INPUT_INVALID",
             "Use a package/seam identifier from the seam list.",
             id,
@@ -519,7 +520,7 @@ fn check_id(id: &str) -> Result<(), SeamFailure> {
 }
 
 /// `InstructionPacks::publication`: the `publication.json` beside the pack, or `Null` when there is none.
-fn publication(root: &Path) -> Result<Value, SeamFailure> {
+fn publication(root: &Path) -> Result<Value, SeamError> {
     let path = pack_path(root, "publication.json")?;
     if !path.is_file() {
         return Ok(Value::Null);
@@ -531,11 +532,11 @@ fn publication(root: &Path) -> Result<Value, SeamFailure> {
 }
 
 /// `InstructionPacks::compatible`.
-fn compatible(workspace: &Path, manifest: &Value) -> Result<(), SeamFailure> {
+fn compatible(workspace: &Path, manifest: &Value) -> Result<(), SeamError> {
     let path = pack_path(workspace, "composer.lock")?;
     let shown = text(&path);
     if !path.is_file() {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "PACKAGE_UNAVAILABLE",
             "Commit composer.lock before creating a seam plan.",
             &shown,
@@ -550,7 +551,7 @@ fn compatible(workspace: &Path, manifest: &Value) -> Result<(), SeamFailure> {
         .find(|(package, _)| package == name)
         .map(|(_, version)| version.clone())
     else {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "PACKAGE_UNAVAILABLE",
             "The seam package is not recorded in composer.lock.",
             &shown,
@@ -558,21 +559,21 @@ fn compatible(workspace: &Path, manifest: &Value) -> Result<(), SeamFailure> {
         .expected(json!(name))
         .observed(Value::Null));
     };
-    match seam_semver::satisfies(&version, constraint) {
+    match semver::satisfies(&version, constraint) {
         Ok(true) => Ok(()),
-        Ok(false) => Err(SeamFailure::new(
+        Ok(false) => Err(SeamError::new(
             "VERSION_UNSUPPORTED",
             "The locked package version is outside the pack support range.",
             &shown,
         )
         .expected(json!(constraint))
         .observed(json!(version))),
-        Err(seam_semver::SemverError::Invalid(_)) => Err(SeamFailure::new(
+        Err(semver::SemverError::Invalid(_)) => Err(SeamError::new(
             "INSTRUCTION_PACK_INVALID",
             "The manifest contains an invalid package version constraint.",
             "manifest.json",
         )),
-        Err(seam_semver::SemverError::Unsupported(reason)) => Err(SeamFailure::unavailable(
+        Err(semver::SemverError::Unsupported(reason)) => Err(SeamError::unavailable(
             "inspect",
             &format!("the version check meets {reason}, which the Rust server does not evaluate."),
         )),
@@ -580,17 +581,17 @@ fn compatible(workspace: &Path, manifest: &Value) -> Result<(), SeamFailure> {
 }
 
 /// `ComposerLock::read($workspace)['packages']`, with its `RuntimeException` messages.
-fn read_lock(workspace: &Path) -> Result<Vec<(String, String)>, SeamFailure> {
+fn read_lock(workspace: &Path) -> Result<Vec<(String, String)>, SeamError> {
     let root = workspace.to_string_lossy().replace('\\', "/");
     let lock_path = format!("{}/composer.lock", root.trim_end_matches('/'));
     let Ok(contents) = std::fs::read_to_string(&lock_path) else {
-        return Err(SeamFailure::from_message(
+        return Err(SeamError::from_message(
             "COMPOSER_LOCK_MISSING: Project initialization requires composer.lock so Molly can pin graph versions.",
         ));
     };
     molly_knowledge::composer_lock::summarize(&contents)
         .map(|summary| summary.packages)
-        .map_err(|message| SeamFailure::from_message(&message))
+        .map_err(|message| SeamError::from_message(&message))
 }
 
 /// `InstructionPacks::inspect`.
@@ -599,13 +600,13 @@ pub fn inspect_pack(
     workspace: &str,
     id: &str,
     check_package: bool,
-) -> Result<Inspected, SeamFailure> {
+) -> Result<Inspected, SeamError> {
     check_id(id)?;
     let workspace = Path::new(workspace);
     let local = pack_path(workspace, &format!("{OVERRIDES}/{id}"))?;
     let override_exists = local.exists();
     if override_exists && !local.is_dir() {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INSTRUCTION_OVERRIDE_INCOMPLETE",
             "The application pack must be a complete directory.",
             &text(&local),
@@ -651,7 +652,7 @@ pub fn inspect(
     workspace: &str,
     id: &str,
     check_package: bool,
-) -> Result<Value, SeamFailure> {
+) -> Result<Value, SeamError> {
     inspect_pack(config, workspace, id, check_package).map(|inspected| inspected.to_value())
 }
 
@@ -696,7 +697,7 @@ fn seam_id_of(manifest_path: &Path) -> String {
 }
 
 /// `InstructionPacks::list`.
-pub fn list(config: &MollyConfig, workspace: &str) -> Result<Value, SeamFailure> {
+pub fn list(config: &MollyConfig, workspace: &str) -> Result<Value, SeamError> {
     let mut paths = glob_manifests(&bundled_path(config));
     let overrides = pack_path(Path::new(workspace), OVERRIDES)?;
     paths.extend(glob_manifests(&overrides));
@@ -721,7 +722,7 @@ pub fn list(config: &MollyConfig, workspace: &str) -> Result<Value, SeamFailure>
 }
 
 /// `InstructionPacks::compare`.
-pub fn compare(config: &MollyConfig, workspace: &str, id: &str) -> Result<Value, SeamFailure> {
+pub fn compare(config: &MollyConfig, workspace: &str, id: &str) -> Result<Value, SeamError> {
     check_id(id)?;
     let mut root = pack_path(Path::new(workspace), &format!("{OVERRIDES}/{id}"))?;
     if !root.is_dir() {
@@ -790,12 +791,12 @@ pub fn compare(config: &MollyConfig, workspace: &str, id: &str) -> Result<Value,
     }))
 }
 
-fn package_file(config: &MollyConfig, relative: &str) -> Result<String, SeamFailure> {
+fn package_file(config: &MollyConfig, relative: &str) -> Result<String, SeamError> {
     read_file(&config.package_root, relative, "INSTRUCTION_PACK_INVALID")
 }
 
 /// `InstructionPacks::catalogue`.
-pub fn catalogue(config: &MollyConfig) -> Result<Value, SeamFailure> {
+pub fn catalogue(config: &MollyConfig) -> Result<Value, SeamError> {
     json_object(
         &package_file(config, "resources/seams/catalogue.json")?,
         "catalogue.json",
@@ -803,7 +804,7 @@ pub fn catalogue(config: &MollyConfig) -> Result<Value, SeamFailure> {
 }
 
 /// `InstructionPacks::coverage`: the recorded cross-language adjudications.
-pub fn coverage(config: &MollyConfig) -> Result<Value, SeamFailure> {
+pub fn coverage(config: &MollyConfig) -> Result<Value, SeamError> {
     json_object(
         &package_file(config, "resources/seams/coverage.json")?,
         "coverage.json",
@@ -863,7 +864,7 @@ fn sha1(data: &[u8]) -> String {
 }
 
 /// `InstructionPacks::catalogueBlob`: the Git blob hash of the catalogue file's bytes.
-pub fn catalogue_blob(config: &MollyConfig) -> Result<String, SeamFailure> {
+pub fn catalogue_blob(config: &MollyConfig) -> Result<String, SeamError> {
     let bytes = package_file(config, "resources/seams/catalogue.json")?;
     let mut blob = format!("blob {}\0", bytes.len()).into_bytes();
     blob.extend_from_slice(bytes.as_bytes());
@@ -871,7 +872,7 @@ pub fn catalogue_blob(config: &MollyConfig) -> Result<String, SeamFailure> {
 }
 
 /// `InstructionPacks::bundledManifests`.
-pub fn bundled_manifests(config: &MollyConfig) -> Result<Vec<Value>, SeamFailure> {
+pub fn bundled_manifests(config: &MollyConfig) -> Result<Vec<Value>, SeamError> {
     let mut rows = Vec::new();
     for path in glob_manifests(&bundled_path(config)) {
         let root = path.parent().unwrap_or(&path).to_path_buf();

@@ -7,14 +7,14 @@
 
 use serde_json::{Value, json};
 
-use crate::seam_error::SeamFailure;
 use crate::seam_graph_project::REQUIRED_STEPS;
 use crate::seam_schema;
+use molly_seams::SeamError;
 
 const HANDLER_INTERFACE: &str = "Sifrious\\Molly\\Seams\\StepHandler";
 
-fn not_allowed(message: &str) -> SeamFailure {
-    SeamFailure::new("PLAN_STEP_NOT_ALLOWED", message, "plan.json")
+fn not_allowed(message: &str) -> SeamError {
+    SeamError::new("PLAN_STEP_NOT_ALLOWED", message, "plan.json")
 }
 
 /// `SeamSteps::emptyArguments`.
@@ -27,7 +27,7 @@ fn empty_arguments() -> Value {
 }
 
 /// `SeamSteps::validate`.
-pub fn validate(steps: &[Value]) -> Result<(), SeamFailure> {
+pub fn validate(steps: &[Value]) -> Result<(), SeamError> {
     // `array_values(array_filter(array_column($steps, 'id'), in REQUIRED))`.
     let core: Vec<&str> = steps
         .iter()
@@ -59,7 +59,7 @@ pub fn validate(steps: &[Value]) -> Result<(), SeamFailure> {
             ));
         }
         if !required {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "HANDLER_UNAVAILABLE",
                 "Register this typed handler in the application before selecting it.",
                 "plan.json",
@@ -70,7 +70,7 @@ pub fn validate(steps: &[Value]) -> Result<(), SeamFailure> {
         let arguments = step.get("arguments").cloned().unwrap_or(Value::Null);
         let errors = seam_schema::handle(&arguments, &empty_arguments(), "plan.json")?;
         if !errors.is_empty() {
-            return Err(SeamFailure::new(
+            return Err(SeamError::new(
                 "INPUT_INVALID",
                 "Step arguments do not match the registered handler schema.",
                 "plan.json",
