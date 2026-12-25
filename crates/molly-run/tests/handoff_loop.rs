@@ -354,6 +354,7 @@ impl Setup {
 
     fn options(&self) -> Options {
         Options {
+            consent: None,
             task: self.task.clone(),
             workflow: self.workflow.clone(),
             evidence_root: self.root.0.join("evidence"),

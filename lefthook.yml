@@ -9,7 +9,8 @@
 # Every job runs on every push, in order, and the first failure stops the hook
 # (piped). A missing tool fails the hook. Nothing
 # here skips on file globs, because the PHP parity tests read the Rust crates.
-# Only a human may bypass with git push --no-verify.
+# The jobs that do decide from the changed files, built page files and gate check
+# tests, print a line when they skip. Only a human may bypass with git push --no-verify.
 #
 # Lefthook skips a job that sees "no matching push files", and then the hook
 # passes with nothing run. .githooks/pre-push therefore calls `lefthook run
@@ -89,8 +90,10 @@ pre-push:
     - name: built page files
       run: python3 bin/molly-gate-checks ui --range origin/main..HEAD
 
+    # MME-9721. The gate check tests take about 17 s, so the job runs them only when the range
+    # changes a file that they read or that decides a push check. Otherwise it prints one line and passes.
     - name: gate check tests
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR python3 -m unittest discover -s tests/Gates -p 'test_*.py'
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR python3 bin/molly-gate-checks gate-tests --range origin/main..HEAD
 
     - name: cargo fmt
       run: cargo fmt --all --check

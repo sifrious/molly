@@ -28,6 +28,7 @@ fn the_files_of_the_confirmed_tests_are_named() {
                 found: Ok(Found {
                     files: ["tests/ATest.php".to_owned()].into(),
                     left_out: BTreeSet::new(),
+                    classes: BTreeMap::new(),
                 }),
             },
         )]),

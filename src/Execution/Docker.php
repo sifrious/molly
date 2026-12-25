@@ -20,6 +20,9 @@ final class Docker
     /** `docker run` exits with it when Docker failed and the command did not start. */
     private const EXIT_CODE_DOCKER_FAILED = 125;
 
+    /** Docker's reasons for a folder it cannot see: the folder is not shared, or the host path is missing. */
+    private const SHARING_REASON = '/mounts? denied|not shared|bind source path does not exist/i';
+
     /**
      * A pending `docker` process with the given timeout, run from the root
      * directory. A relative entry of PATH then never finds a `docker` of the
@@ -75,7 +78,7 @@ final class Docker
             return null;
         }
 
-        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->firstLine($result['error'].$result['output']).' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
+        return 'SANDBOX_CONTAINER_UNFIT: The image '.$image.' cannot hold a run of this workspace: '.$this->reason($result['error']."\n".$result['output']).' The image needs PHP with FFI, a PHP version that vendor/composer/platform_check.php accepts, and a Linux kernel with Landlock. Build it with the PHP version of the workspace, for example: docker build --build-arg PHP=8.4 --tag '.$image.' '.$root.'/docker/verifier';
     }
 
     /**
@@ -92,7 +95,16 @@ final class Docker
         if ($result['timed_out']) {
             $this->endContainers([$evidenceDirectory]);
         } elseif ($result['exit_code'] === self::EXIT_CODE_DOCKER_FAILED) {
-            throw new RuntimeException('SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$this->firstLine($result['error']).'). Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.');
+            $reason = $this->firstLine($result['error']);
+            $message = 'SANDBOX_CONTAINER_UNAVAILABLE: Docker did not start the container ('.$reason.').';
+
+            if (preg_match(self::SHARING_REASON, $reason) === 1) {
+                $message .= ' Docker sees only the folders that it shares with its virtual machine; share the workspace and the storage folder of the application.';
+            } elseif (str_contains($reason, 'Duplicate mount point')) {
+                $message .= ' Two mount paths of the command resolve to the same folder.';
+            }
+
+            throw new RuntimeException($message);
         }
 
         return $result;
@@ -167,5 +179,19 @@ final class Docker
         $line = trim((string) strtok(trim(mb_scrub($text, 'UTF-8')), "\n"));
 
         return $line === '' ? 'no message' : mb_strcut($line, 0, 300, 'UTF-8');
+    }
+
+    /**
+     * Every non-empty line of the text, trimmed and joined with spaces, at most
+     * 600 bytes without breaking a UTF-8 character, or `no message` when nothing
+     * is left. Keeps the header and the reason that Composer prints on the next
+     * line. A byte that is not UTF-8 becomes a question mark.
+     */
+    private function reason(string $text): string
+    {
+        $lines = array_filter(array_map(trim(...), explode("\n", mb_scrub($text, 'UTF-8'))), fn (string $line): bool => $line !== '');
+        $reason = implode(' ', $lines);
+
+        return $reason === '' ? 'no message' : mb_strcut($reason, 0, 600, 'UTF-8');
     }
 }

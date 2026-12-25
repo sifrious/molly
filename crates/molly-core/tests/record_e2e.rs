@@ -55,6 +55,7 @@ fn a_run_directory_holds_the_inputs_the_journal_and_the_lease() {
         [
             "journal.jsonl",
             "lease.json",
+            "prompts.jsonl",
             "task.json",
             "work",
             "workflow.yaml"
@@ -88,7 +89,13 @@ fn a_finished_run_replays_from_the_journal_alone() {
     assert_eq!(code, 0, "{first}");
     let view = run.view();
 
-    let kept = ["journal.jsonl", "lease.json", "task.json", "workflow.yaml"];
+    let kept = [
+        "journal.jsonl",
+        "lease.json",
+        "prompts.jsonl",
+        "task.json",
+        "workflow.yaml",
+    ];
     for name in names(&run.state()) {
         if !kept.contains(&name.as_str()) {
             std::fs::remove_dir_all(run.state().join(name)).expect("remove");

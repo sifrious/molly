@@ -1,10 +1,11 @@
 //! The copy of the repository that a run works on.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use molly_verify::{git, git_bytes};
+use molly_verify::{base_files, git, git_bytes, sha256_hex};
 use serde_json::{Value, json};
 
 use crate::command::Command as Step;
@@ -20,6 +21,19 @@ pub(crate) enum Applied {
     Diff(String),
     /// Nothing was written, for these reasons.
     Refused(Vec<String>),
+}
+
+/// The SHA-256 of each protected file by its path, `None` for one that is no regular file.
+pub(crate) type Digests = BTreeMap<String, Option<String>>;
+
+/// The answer about a RED that never ran.
+fn red_not_run(blocker: &str) -> Value {
+    json!({
+        "mode": "red",
+        "red": {"meaningful": false, "reason": "red_not_run", "failing_tests": []},
+        "protected_sha256": {},
+        "blockers": [blocker],
+    })
 }
 
 /// Where one process works on a run.
@@ -188,6 +202,98 @@ impl Workspace {
             &self.dir.join("task.json"),
             &out,
         ))
+    }
+
+    /// The verdict of the independent verifier about the unpatched base: the RED of an atomic
+    /// task. A verifier that gives no readable answer is a RED that did not run.
+    pub fn red(&self, options: &Options) -> Value {
+        let out = self.dir.join(view::verify_dir("red", self.epoch));
+        if let Err(error) = std::fs::create_dir_all(&out) {
+            return red_not_run(&format!("red_output_unavailable: {error}"));
+        }
+        let output = Command::new(&options.verifier)
+            .arg("verify")
+            .arg("--red")
+            .arg("--repo")
+            .arg(&self.trusted)
+            .arg("--base")
+            .arg(&self.base)
+            .arg("--task")
+            .arg(self.dir.join("task.json"))
+            .arg("--out")
+            .arg(&out)
+            .output();
+        match output {
+            Ok(output) => serde_json::from_slice(&output.stdout)
+                .unwrap_or_else(|_| red_not_run("verifier_output_unreadable")),
+            Err(error) => red_not_run(&format!("verifier_unavailable: {error}")),
+        }
+    }
+
+    /// The SHA-256 of every protected file of the task as the frozen base has it, read from Git.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunError::Io`] when Git cannot list or read the base.
+    pub fn protected_at_base(&self, task: &Task) -> Result<Digests, RunError> {
+        let mut digests = Digests::new();
+        for file in self.protected_files(task)? {
+            let bytes = git_bytes(&self.trusted, &["show", &format!("{}:{file}", self.base)])
+                .map_err(io("read the base"))?;
+            digests.insert(file, Some(sha256_hex(&bytes)));
+        }
+        Ok(digests)
+    }
+
+    /// The SHA-256 of every protected file of the task as the candidate has it now. A file that
+    /// is missing, a link or no regular file has none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunError::Io`] when Git cannot list the base.
+    pub fn protected_in_candidate(&self, task: &Task) -> Result<Digests, RunError> {
+        let candidate = self.candidate();
+        let mut digests = Digests::new();
+        for file in self.protected_files(task)? {
+            let path = candidate.join(&file);
+            let digest = std::fs::symlink_metadata(&path)
+                .ok()
+                .filter(|meta| meta.file_type().is_file())
+                .and_then(|_| std::fs::read(&path).ok())
+                .map(|bytes| sha256_hex(&bytes));
+            digests.insert(file, digest);
+        }
+        Ok(digests)
+    }
+
+    /// The first link on the way to `file` in the candidate, the file itself included. Writing
+    /// through one would change whatever it leads to.
+    pub fn link_on_the_way(&self, file: &str) -> Option<String> {
+        let mut path = self.candidate();
+        let mut inside = PathBuf::new();
+        for part in Path::new(file) {
+            path.push(part);
+            inside.push(part);
+            let is_link =
+                std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink());
+            if is_link {
+                return Some(inside.to_string_lossy().into_owned());
+            }
+        }
+        None
+    }
+
+    /// The protected files of the task at the frozen base, by their paths.
+    fn protected_files(&self, task: &Task) -> Result<Vec<String>, RunError> {
+        let files = base_files(&self.trusted, &self.base).map_err(io("list the base"))?;
+        Ok(files
+            .into_iter()
+            .filter(|file| {
+                task.protected
+                    .iter()
+                    .any(|entry| molly_verify::matches_entry(entry, file))
+            })
+            .collect())
     }
 
     /// Remove the candidate checkout. The run is over, so a failure changes nothing.

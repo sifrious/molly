@@ -62,6 +62,7 @@ fn case(class: &str, name: &str, problem: Option<&str>) -> Case {
         class: class.to_owned(),
         name: name.to_owned(),
         problem: problem.map(str::to_owned),
+        ..Case::default()
     }
 }
 
@@ -125,25 +126,71 @@ fn a_list_that_names_no_test_cannot_be_used() {
 
 #[test]
 fn a_report_gives_every_case_and_why_it_did_not_pass() {
+    let timed = |case: Case, thrown: Option<&str>| Case {
+        thrown: thrown.map(str::to_owned),
+        time: Some("0.01".to_owned()),
+        ..case
+    };
     assert_eq!(
         reported(REPORT.as_bytes()),
         Ok(vec![
-            case("Tests\\Unit\\CalcTest", "Adds", None),
-            case("Tests\\Unit\\CalcTest", "Rows with data set \"one\"", None),
-            case(
-                "Tests\\Unit\\CalcTest",
-                "Rows with data set #0",
-                Some("failure")
+            timed(case("Tests\\Unit\\CalcTest", "Adds", None), None),
+            timed(
+                case("Tests\\Unit\\CalcTest", "Rows with data set \"one\"", None),
+                None
             ),
-            case(
-                "Tests\\Unit\\PestTest",
-                "`a group` → it adds",
-                Some("skipped")
+            timed(
+                case(
+                    "Tests\\Unit\\CalcTest",
+                    "Rows with data set #0",
+                    Some("failure")
+                ),
+                Some("PHPUnit\\Framework\\ExpectationFailedException")
             ),
-            case("Tests\\Unit\\PestTest", "it throws", Some("error")),
+            timed(
+                case(
+                    "Tests\\Unit\\PestTest",
+                    "`a group` → it adds",
+                    Some("skipped")
+                ),
+                None
+            ),
+            timed(
+                case("Tests\\Unit\\PestTest", "it throws", Some("error")),
+                Some("Error")
+            ),
         ])
     );
     assert_eq!(reported(b"<testsuites/>"), Ok(Vec::new()));
+}
+
+#[test]
+fn a_case_says_what_became_of_it_in_the_words_of_a_red_record() {
+    let failed = Case {
+        thrown: Some("PHPUnit\\Framework\\ExpectationFailedException".to_owned()),
+        time: Some("0.0034".to_owned()),
+        ..case("Tests\\Unit\\EmailTest", "it validates", Some("failure"))
+    };
+    assert_eq!(
+        failed.to_json(),
+        serde_json::json!({
+            "class": "Tests\\Unit\\EmailTest",
+            "name": "it validates",
+            "status": "failed",
+            "failure_class": "PHPUnit\\Framework\\ExpectationFailedException",
+            "message": null,
+            "duration_ms": 3,
+        })
+    );
+    let status = |problem: Option<&str>| case("A", "a", problem).to_json()["status"].clone();
+    assert_eq!(status(None), "passed");
+    assert_eq!(status(Some("error")), "errored");
+    assert_eq!(status(Some("skipped")), "skipped");
+    assert_eq!(milliseconds("2"), Some(2_000));
+    assert_eq!(milliseconds("0.5"), Some(500));
+    for refused in ["", ".5", "1e3", "-1", "0.x"] {
+        assert_eq!(milliseconds(refused), None, "{refused}");
+    }
 }
 
 #[test]

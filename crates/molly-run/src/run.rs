@@ -8,8 +8,9 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::accounting::{attempts, summary};
+use crate::atomic::{Gate, gate, guard, shell, workflow};
 use crate::budget::{Budget, Limits, TaskKey};
-use crate::bundle::bundle_with;
+use crate::bundle::{bundle_with, paused};
 use crate::command::Command;
 use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
@@ -31,6 +32,10 @@ use crate::{
 /// Run a task end to end, durably. A run with an existing state directory resumes:
 /// work that has a receipt is reused, an expired lease is reclaimed, and a run that
 /// already concluded returns its result without doing anything.
+///
+/// A single dispatch (a task with a `workflow` section) that reaches its human boundary without
+/// consent stops there with the verdict `AWAITING_APPROVAL` and is not concluded: the same run
+/// id with `--consent` resumes it after its frozen contract.
 ///
 /// # Errors
 ///
@@ -75,7 +80,12 @@ pub fn run_wired(
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
     let inputs = setup::read_inputs(options)?;
-    let found = find(options, &inputs.task.id)?;
+    let workflow_id = inputs
+        .task
+        .workflow
+        .as_ref()
+        .map(|dispatch| dispatch.id.clone());
+    let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
     if let Some(conclusion) = view::conclusion(&found.entries) {
         return replay(
             options,
@@ -83,7 +93,11 @@ pub fn run_wired(
             &found.dir,
             &found.entries,
             &conclusion,
-        );
+        )
+        .map(|summary| Summary {
+            workflow_id,
+            ..summary
+        });
     }
     found.check_resumable(&inputs)?;
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
@@ -142,17 +156,52 @@ pub fn run_wired(
         trusted: &workspace.trusted,
         state_root: &options.state_root,
     };
+    let atomic = crate::atomic::applies(&plan);
+    let dispatched = plan.inputs.task.workflow.is_some();
     let mut applied: Option<Candidate> = None;
+    let mut waiting = false;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
         task_lease.check()?;
-        let candidate = applied.take();
-        match next_with(
-            &plan,
-            journal.entries(),
-            candidate.as_ref().map(|candidate| candidate.diff.as_str()),
-            &budget,
-        ) {
+        // The candidate of the apply step is taken only where the next action is asked for, so a
+        // dispatch step that runs first (RED, the frozen contract) does not lose it.
+        let mut candidate: Option<Candidate> = None;
+        let action = if atomic {
+            match gate(&plan, journal.entries()) {
+                Gate::Open => {
+                    candidate = applied.take();
+                    guard(
+                        &plan,
+                        journal.entries(),
+                        next_with(
+                            &plan,
+                            journal.entries(),
+                            candidate.as_ref().map(|candidate| candidate.diff.as_str()),
+                            &budget,
+                        ),
+                    )
+                }
+                Gate::Refuse(conclusion) => Action::Conclude(conclusion),
+                Gate::Await => {
+                    wait_for_consent(options, &plan, &mut journal)?;
+                    waiting = true;
+                    break;
+                }
+                step => {
+                    shell::step(options, &plan, &workspace, &mut journal, step)?;
+                    continue;
+                }
+            }
+        } else {
+            candidate = applied.take();
+            next_with(
+                &plan,
+                journal.entries(),
+                candidate.as_ref().map(|candidate| candidate.diff.as_str()),
+                &budget,
+            )
+        };
+        match action {
             Action::Warm => {
                 journal.append(model::warm(&options.ollama_url, &plan.inputs.workflow))?;
             }
@@ -164,6 +213,12 @@ pub fn run_wired(
             }
             Action::Ask { command, prompt } => {
                 journal.append(entry::intent(&command))?;
+                // A dispatch brackets the request: an open one is a model effect nobody can rule out.
+                let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
+                if let Some(id) = &request_id {
+                    journal.append(workflow::model_request(id, &command))?;
+                }
+                record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
                 let reply = match &command {
                     Command::ModelRequest { tier: Some(_), .. } => {
@@ -171,7 +226,17 @@ pub fn run_wired(
                     }
                     _ => model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt),
                 };
+                record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
+                if let Some(id) = &request_id {
+                    journal.append(workflow::model_response(id))?;
+                }
+            }
+            Action::Apply { code } if atomic => {
+                applied = Some(Candidate {
+                    diff: shell::apply(&plan, &workspace, &mut journal, &code)?,
+                    ..Candidate::default()
+                });
             }
             Action::Baseline { command } => {
                 journal.append(entry::intent(&command))?;
@@ -204,6 +269,10 @@ pub fn run_wired(
                     &code,
                 )?);
             }
+            Action::Verify { command, diff } if atomic => {
+                shell::verify(options, &plan, &workspace, &mut journal, &command, &diff)?;
+                post(options, &plan, &mut journal, &lease)?;
+            }
             Action::Verify { command, diff } => {
                 journal.append(entry::intent(&command))?;
                 // A candidate that was refused is never written, so there is nothing to verify:
@@ -230,6 +299,24 @@ pub fn run_wired(
                 post(options, &plan, &mut journal, &lease)?;
             }
             Action::Conclude(conclusion) => {
+                let redactor = Redactor::of_process();
+                if dispatched {
+                    // GREEN and the receipt are journaled before the conclusion, with the digests
+                    // of the bytes that the bundle writes. Neither depends on the times, so this
+                    // pass writes nothing.
+                    let files = bundle_with(
+                        &plan,
+                        journal.entries(),
+                        &conclusion,
+                        0,
+                        0,
+                        &redactor,
+                        stage_files(&found.dir, journal.entries()),
+                    );
+                    for entry in workflow::closing(journal.entries(), &conclusion, &files) {
+                        journal.append(entry)?;
+                    }
+                }
                 journal.append(entry::intent(&Command::Conclude))?;
                 let wall_ms = elapsed_ms(started);
                 let evidence = runid::create_contained(
@@ -245,7 +332,7 @@ pub fn run_wired(
                     &conclusion,
                     wall_ms,
                     now_ms(),
-                    &Redactor::of_process(),
+                    &redactor,
                     stage_files(&found.dir, journal.entries()),
                 ) {
                     write(&evidence.join(path), &bytes)?;
@@ -260,7 +347,16 @@ pub fn run_wired(
     lease.release()?;
     task_lease.release()?;
     workspace.remove();
-    let conclusion = view::conclusion(journal.entries()).unwrap_or_default();
+    let conclusion = if waiting {
+        json!({
+            "verdict": "AWAITING_APPROVAL",
+            "wall_ms": elapsed_ms(started),
+            "epoch": plan.epoch,
+            "resumed": plan.epoch > 1,
+        })
+    } else {
+        view::conclusion(journal.entries()).unwrap_or_default()
+    };
     let mut summary = summary_from(
         &plan.run_id,
         &found.dir,
@@ -269,6 +365,7 @@ pub fn run_wired(
         false,
     );
     summary.warnings = budget.warnings();
+    summary.workflow_id = workflow_id;
     Ok(summary)
 }
 
@@ -306,11 +403,11 @@ fn stage_files(dir: &Path, entries: &[Value]) -> Vec<(String, Vec<u8>)> {
 
 /// What the apply step made of a reply, for the verify step that follows it.
 #[derive(Debug, Default)]
-struct Candidate {
+pub(crate) struct Candidate {
     /// The diff against the base; empty when the candidate was refused.
-    diff: String,
+    pub(crate) diff: String,
     /// Why nothing was written, when nothing was.
-    refused: Option<Vec<String>>,
+    pub(crate) refused: Option<Vec<String>>,
     /// Each file that the reply named, for the journal.
     files: Vec<Value>,
 }
@@ -378,7 +475,7 @@ pub(crate) fn bind_state(index: &Path, key: &TaskKey, state_root: &Path) -> Resu
 
 /// The profile of the stage whose reply is being applied: the last model request says which
 /// (`implement` is the patch stage, `repair` the repair stage).
-fn writing_profile(workflow: &Workflow, entries: &[Value]) -> Profile {
+pub(crate) fn writing_profile(workflow: &Workflow, entries: &[Value]) -> Profile {
     let stage = entries
         .iter()
         .rev()
@@ -397,7 +494,7 @@ fn writing_profile(workflow: &Workflow, entries: &[Value]) -> Profile {
 /// each file is at most `max_file_bytes`, and the stage profile may write it (R7
 /// `Profile::may_write`, the intersection of its `write_paths` and the authorized files). The
 /// workspace then refuses protected paths, links and paths outside the task (R3).
-fn apply(
+pub(crate) fn apply(
     workspace: &Workspace,
     task: &Task,
     profile: &Profile,
@@ -473,6 +570,30 @@ fn refused_verdict(blockers: &[String]) -> Value {
     json!({"outcome": "FAIL", "blockers": all, "refused_by": "molly-run"})
 }
 
+/// Stop at the human boundary: say so in the journal once for this process, and write the
+/// evidence that a waiting run has, with the RED record and the frozen contract. The model is not
+/// asked, and nothing is implemented.
+fn wait_for_consent(options: &Options, plan: &Plan, journal: &mut Journal) -> Result<(), RunError> {
+    let dispatch = plan
+        .inputs
+        .task
+        .workflow
+        .as_ref()
+        .ok_or_else(|| RunError::Task("only a workflow waits for consent".to_owned()))?;
+    if !workflow::awaited_in(journal.entries(), plan.epoch) {
+        let frozen_sha256 = workflow::frozen(journal.entries())
+            .and_then(|entry| entry["record_sha256"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        journal.append(workflow::awaiting_entry(dispatch, &frozen_sha256))?;
+    }
+    let evidence = runid::create_contained(&options.evidence_root, &plan.run_id, true)?;
+    for (path, bytes) in paused(plan, journal.entries(), &Redactor::of_process()) {
+        write(&evidence.join(path), &bytes)?;
+    }
+    Ok(())
+}
+
 fn post(
     options: &Options,
     plan: &Plan,
@@ -490,6 +611,71 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
         std::fs::create_dir_all(parent).map_err(io("mkdir"))?;
     }
     std::fs::write(path, bytes).map_err(io("write"))
+}
+
+fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
+    use std::io::Write as _;
+    let Command::ModelRequest {
+        attempt,
+        stage,
+        prompt_sha256,
+        ..
+    } = command
+    else {
+        return;
+    };
+    let redactor = Redactor::of_process();
+    let redacted = String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
+    let line = json!({
+        "attempt": attempt,
+        "stage": stage,
+        "prompt_sha256": prompt_sha256,
+        "prompt": redacted,
+    });
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("prompts.jsonl"))
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+fn record_model_reply(dir: &Path, command: &Command, reply: &serde_json::Value) {
+    use std::io::Write as _;
+    let Command::ModelRequest {
+        attempt,
+        stage,
+        prompt_sha256,
+        ..
+    } = command
+    else {
+        return;
+    };
+    let redactor = Redactor::of_process();
+    let response = reply["response"]
+        .as_str()
+        .map(|s| String::from_utf8_lossy(&redactor.text(s.as_bytes())).into_owned());
+    let error = reply["error"]
+        .as_str()
+        .map(|s| String::from_utf8_lossy(&redactor.text(s.as_bytes())).into_owned());
+    if response.as_deref().unwrap_or("").is_empty() && error.as_deref().unwrap_or("").is_empty() {
+        return;
+    }
+    let line = json!({
+        "attempt": attempt,
+        "stage": stage,
+        "prompt_sha256": prompt_sha256,
+        "response": response,
+        "error": error,
+    });
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("prompts.jsonl"))
+    {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 #[cfg(test)]

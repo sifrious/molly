@@ -142,6 +142,7 @@ fn load(dir: &Path, id: &str, pack: Option<&Value>) -> Option<Run> {
 }
 
 /// Every run under the state root, newest first.
+#[cfg(test)]
 #[must_use]
 pub fn list_runs(sources: &Sources) -> Vec<Value> {
     let mut runs: Vec<Value> = std::fs::read_dir(&sources.state)
@@ -168,6 +169,56 @@ pub fn list_runs(sources: &Sources) -> Vec<Value> {
                 "concluded": !result.is_null(),
                 "verdict": result["verdict"],
                 "attempts": result["attempts"],
+                "created_at_ms": created_at_ms,
+                "updated_at_ms": updated_at_ms,
+                "unreadable": run.unreadable,
+            }))
+        })
+        .collect();
+    runs.sort_by_key(|run| std::cmp::Reverse(run["created_at_ms"].as_u64().unwrap_or(0)));
+    runs
+}
+
+/// Every run under the state root with telemetry metrics for dashboard visualizations.
+#[must_use]
+pub fn list_runs_enriched(sources: &Sources) -> Vec<Value> {
+    let mut runs: Vec<Value> = std::fs::read_dir(&sources.state)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if !valid_id(&id) {
+                return None;
+            }
+            let dir = real_run_dir(entry.path())?;
+            let run = load(&dir, &id, None)?;
+            let result = view::conclusion(&run.entries).unwrap_or(Value::Null);
+            let created_at_ms = run.entries.first().and_then(|e| e["at_ms"].as_u64());
+            let updated_at_ms = run.entries.last().and_then(|e| e["at_ms"].as_u64());
+            let receipts = view::receipts(&run.entries);
+            let last_diff = receipts
+                .iter()
+                .rev()
+                .find(|(name, _)| name.starts_with("verify-"))
+                .and_then(|(_, r)| r["diff"].as_str())
+                .unwrap_or_default();
+            let stats = diff_stats(last_diff);
+            Some(json!({
+                "run_id": id,
+                "title": run.task["title"].as_str().unwrap_or_default(),
+                "status": run.status(),
+                "concluded": !result.is_null(),
+                "verdict": result["verdict"],
+                "attempts": result["attempts"],
+                "failed_attempts": result["failed_attempts"],
+                "model_requests": result["model_requests"],
+                "prompt_tokens": result["prompt_tokens"],
+                "completion_tokens": result["completion_tokens"],
+                "wall_ms": result["wall_ms"],
+                "diff_added": stats["added"],
+                "diff_removed": stats["removed"],
+                "diff_files": stats["files"],
                 "created_at_ms": created_at_ms,
                 "updated_at_ms": updated_at_ms,
                 "unreadable": run.unreadable,
@@ -240,11 +291,12 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
         .and_then(|workflow| workflow.stage("agent.patch"))
         .and_then(|stage| stage.model.clone());
 
+    let prompt_map = load_prompts(&dir);
     let models: Vec<Value> = receipts
         .iter()
         .filter(|(name, _)| name.starts_with("model-"))
         .map(|(_, receipt)| {
-            json!({
+            let mut item = json!({
                 "attempt": receipt["attempt"],
                 "stage": receipt["stage"],
                 "model": workflow_model,
@@ -254,9 +306,51 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
                 "request_ms": receipt["request_ms"],
                 "error": receipt["error"],
                 "response": receipt["response"].as_str().unwrap_or_default(),
-            })
+            });
+            let sidecar_prompt = receipt["attempt"]
+                .as_u64()
+                .zip(receipt["stage"].as_str())
+                .and_then(|(a, s)| prompt_map.get(&(a, s.to_owned())))
+                .map(String::as_str);
+            let prompt_text = receipt
+                .get("prompt")
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+                .or(sidecar_prompt);
+            if let Some(obj) = item.as_object_mut() {
+                if let Some(prompt) = prompt_text {
+                    obj.insert("prompt".to_owned(), Value::String(prompt.to_owned()));
+                }
+            }
+            item
         })
         .collect();
+    let warmup_ms = run
+        .entries
+        .iter()
+        .rev()
+        .find(|e| e["phase"].as_str() == Some("warmup"))
+        .and_then(|e| e["request_ms"].as_u64());
+    let custom_steps: Vec<Value> = molly_run::custom_steps::load_steps(&sources.state)
+        .ok()
+        .map(|all| {
+            let repo = task["repo"].as_str().unwrap_or_default();
+            let task_id = task["id"].as_str().unwrap_or_default();
+            let auth_files: Vec<String> = task["authorized_files"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            molly_run::custom_steps::resolve_steps(&all, repo, task_id, &auth_files, None)
+                .into_iter()
+                .filter_map(|step| serde_json::to_value(step).ok())
+                .collect()
+        })
+        .unwrap_or_default();
     let interrupted: Vec<Value> = receipts
         .iter()
         .filter(|(name, _)| name.starts_with("interrupted-"))
@@ -303,6 +397,35 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
         })
         .collect();
 
+    let mut stages = json!({
+        "task": {
+            "id": task["id"],
+            "title": task["title"],
+            "description": task["description"],
+            "acceptance": task["acceptance"],
+            "authorized_files": task["authorized_files"],
+            "protected": task["protected"],
+            "verification": task["verification"],
+            "workflow": run.workflow.as_ref().map(|workflow| workflow.name.as_str()),
+            "base": view::base(&run.entries).map(|(revision, _)| revision),
+        },
+        "retrieval": {
+            "packed": event("context.packed"),
+            "items": pack.as_ref().map(|pack| pack["items"].as_array().map(|items| items.iter().map(|item| json!({"path": item["path"], "reason": item["reason"], "bytes": item["bytes"]})).collect::<Vec<_>>())),
+            "strategy": pack.as_ref().map(|pack| pack["strategy"].clone()),
+        },
+        "model": {"attempts": models, "interrupted": interrupted},
+        "patch_and_verdict": verifications,
+    });
+    if let Some(obj) = stages.as_object_mut() {
+        if let Some(ms) = warmup_ms {
+            obj.insert("warmup_ms".to_owned(), json!(ms));
+        }
+        if !custom_steps.is_empty() {
+            obj.insert("custom_steps".to_owned(), Value::Array(custom_steps));
+        }
+    }
+
     let view = json!({
         "run_id": id,
         "status": run.status(),
@@ -318,31 +441,11 @@ pub fn run_view(sources: &Sources, id: &str) -> Option<Value> {
             "epoch": result["epoch"],
             "resumed": result["resumed"],
         },
-        "stages": {
-            "task": {
-                "id": task["id"],
-                "title": task["title"],
-                "description": task["description"],
-                "acceptance": task["acceptance"],
-                "authorized_files": task["authorized_files"],
-                "protected": task["protected"],
-                "verification": task["verification"],
-                "workflow": run.workflow.as_ref().map(|workflow| workflow.name.as_str()),
-                "base": view::base(&run.entries).map(|(revision, _)| revision),
-            },
-            "retrieval": {
-                "packed": event("context.packed"),
-                "items": pack.as_ref().map(|pack| pack["items"].as_array().map(|items| items.iter().map(|item| json!({"path": item["path"], "reason": item["reason"], "bytes": item["bytes"]})).collect::<Vec<_>>())),
-                "strategy": pack.as_ref().map(|pack| pack["strategy"].clone()),
-            },
-            "model": {"attempts": models, "interrupted": interrupted},
-            "patch_and_verdict": verifications,
-        },
+        "stages": stages,
         "timeline": timeline,
         "evidence": {"dir": format!("<evidence>/{id}"), "present": evidence.is_some(), "files": evidence_files.unwrap_or_default()},
         "unreadable": run.unreadable,
     });
-
     Some(view)
 }
 
@@ -358,6 +461,7 @@ pub fn shortened(mut view: Value) -> Value {
             }
         }
     };
+    cut(&mut view["stages"]["model"]["attempts"], "prompt", 8000);
     cut(&mut view["stages"]["model"]["attempts"], "response", 2000);
     cut(&mut view["stages"]["patch_and_verdict"], "diff", 8000);
     view
@@ -398,3 +502,32 @@ pub fn changed_patch(sources: &Sources, id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+
+fn load_prompts(dir: &Path) -> std::collections::HashMap<(u64, String), String> {
+    let mut map = std::collections::HashMap::new();
+    let path = dir.join("prompts.jsonl");
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return map;
+    };
+    if meta.len() > 4 * 1024 * 1024 {
+        return map;
+    }
+    let Ok(content) = std::fs::read_to_string(&path) else {
+        return map;
+    };
+    for line in content.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if let (Some(a), Some(s), Some(p)) = (
+            v["attempt"].as_u64(),
+            v["stage"].as_str(),
+            v["prompt"].as_str(),
+        ) {
+            if !p.is_empty() {
+                map.insert((a, s.to_owned()), p.to_owned());
+            }
+        }
+    }
+    map
+}

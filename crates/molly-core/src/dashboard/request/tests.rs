@@ -4,8 +4,11 @@ const HOST: &str = "Host: 127.0.0.1:8790\r\n";
 
 fn get(path: &str, head_only: bool) -> Option<Result<Request, Refusal>> {
     Some(Ok(Request {
+        method: if head_only { "HEAD" } else { "GET" }.to_owned(),
         path: path.to_owned(),
         head_only,
+        content_length: 0,
+        body: Vec::new(),
     }))
 }
 
@@ -194,4 +197,61 @@ fn only_a_loopback_host_is_accepted() {
     ] {
         assert!(!host_is_loopback(host), "{host}");
     }
+}
+
+#[test]
+fn api_mutations_require_exact_same_origin_and_block_missing_or_cross_port_origins() {
+    let body = r#"{"name":"Test"}"#;
+    let raw = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://127.0.0.1:8790\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let parsed = parse(raw.as_bytes()).expect("complete").expect("ok");
+    assert_eq!(parsed.method, "POST");
+    assert_eq!(parsed.path, "/api/loop/steps");
+    assert_eq!(parsed.body, body.as_bytes());
+
+    let ipv6_same = format!(
+        "POST /api/loop/steps HTTP/1.1\r\nHost: [::1]:8790\r\nOrigin: http://[::1]:8790\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert!(matches!(parse(ipv6_same.as_bytes()), Some(Ok(_))));
+
+    let same_origin_err = refused("403 Forbidden", "same-origin required\n");
+
+    let missing_origin = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(missing_origin.as_bytes()), same_origin_err);
+
+    let null_origin = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: null\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(null_origin.as_bytes()), same_origin_err);
+
+    let other_port = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://127.0.0.1:3000\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(other_port.as_bytes()), same_origin_err);
+
+    let other_loopback_host = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: http://localhost:8790\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(other_loopback_host.as_bytes()), same_origin_err);
+
+    let foreign = format!(
+        "POST /api/loop/steps HTTP/1.1\r\n{HOST}Origin: https://evil.example\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    assert_eq!(parse(foreign.as_bytes()), same_origin_err);
+
+    let non_api = format!("POST /runs/demo HTTP/1.1\r\n{HOST}\r\n");
+    assert_eq!(
+        parse(non_api.as_bytes()),
+        refused("405 Method Not Allowed", "read-only\n")
+    );
 }

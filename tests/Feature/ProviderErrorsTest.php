@@ -8,6 +8,8 @@ use Sifrious\Molly\Actions\GenerateChanges;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * Every local model call goes through LocalOllama::prompt. These tests send real
  * Laravel AI requests to a faked Ollama chat endpoint and check the coded message
@@ -16,6 +18,7 @@ use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-provider-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::put($this->workspace.'/routes/web.php', '<?php');
     commitGitWorkspace($this->workspace);

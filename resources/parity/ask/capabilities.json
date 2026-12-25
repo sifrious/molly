@@ -1,0 +1,66 @@
+{
+  "schema": "molly.ask_parity_capabilities.v1",
+  "description": "What each runtime serves for a cited Laravel investigation. A status is supported or unsupported and nothing else: an unsupported capability is reported as unsupported, never as no_answer_found or PASS. crates/molly-core/tests/ask_parity.rs exercises every supported entry, and tests/Unit/Knowledge/AskParityCorpusTest.php checks the PHP column against src/.",
+  "capabilities": [
+    {
+      "id": "graph.store_schema",
+      "contract": "knowledge store schema_version 1 (GraphSchema::ddl)",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::graph_schema::DDL" },
+      "php": { "status": "supported", "adapter": "Sifrious\\Molly\\Knowledge\\GraphSchema::ddl" }
+    },
+    {
+      "id": "graph.query",
+      "contract": "GraphQuery to GraphResult over a shared .molly/knowledge.sqlite",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::store::KnowledgeStore::query" },
+      "php": { "status": "supported", "adapter": "Sifrious\\Molly\\Knowledge\\Graph::query" }
+    },
+    {
+      "id": "graph.snapshot_digest",
+      "contract": "molly.graph_snapshot.v1",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::graph_snapshot::GraphSnapshot::snapshot_digest" },
+      "php": { "status": "unsupported", "reason": "PHP does not ship a snapshot digest. crates/molly-knowledge/tests/php_parity.rs computes the documented form in a test script only." }
+    },
+    {
+      "id": "application.index",
+      "contract": "application:<workspace> snapshot (MME-9363)",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::app_index::index_workspace_directory" },
+      "php": { "status": "unsupported", "reason": "PHP has no application source indexer. The project graph excludes application source (docs/project-graph.md)." }
+    },
+    {
+      "id": "framework.exact_version_docs",
+      "contract": "framework:<workspace> manifests pinned to composer.lock",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::framework_docs::retrieve_framework_docs" },
+      "php": { "status": "unsupported", "reason": "PHP reads the laravel namespace by major version only (QueryKnowledgeGraph). It does not read exact-version framework manifests." }
+    },
+    {
+      "id": "work.graph",
+      "contract": "work:<workspace> snapshot with receipts",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::work_graph::retrieve_work_evidence" },
+      "php": { "status": "unsupported", "reason": "PHP has no reader for the work:<workspace> receipts graph." }
+    },
+    {
+      "id": "ask.compile",
+      "contract": "molly.evidence_pack.v2",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::compiler::compile_evidence" },
+      "php": { "status": "unsupported", "reason": "No PHP Ask compiler. Ask is Rust-first (MME-9851); PHP keeps its existing read contracts." }
+    },
+    {
+      "id": "ask.citation_check",
+      "contract": "molly.citation_check.v1",
+      "rust": { "status": "supported", "adapter": "molly_knowledge::citation_check::verify_citations_with_options" },
+      "php": { "status": "unsupported", "reason": "No PHP citation checker." }
+    },
+    {
+      "id": "ask.cli",
+      "contract": "molly.ask_cli.v1",
+      "rust": { "status": "supported", "adapter": "molly-core ask --request <file> --store <path> --json" },
+      "php": { "status": "unsupported", "reason": "No Artisan Ask command." }
+    },
+    {
+      "id": "ask.mcp",
+      "contract": "molly.engineering_check.v1",
+      "rust": { "status": "supported", "adapter": "molly-mcp tools/call molly_engineering_check" },
+      "php": { "status": "unsupported", "reason": "The PHP MCP server (src/Mcp/MollyServer.php) has no engineering tools." }
+    }
+  ]
+}

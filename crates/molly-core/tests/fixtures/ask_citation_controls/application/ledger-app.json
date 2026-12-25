@@ -1,0 +1,15 @@
+{
+    "note": "Case 3 fault. Two large, unrelated service files that share no source text.",
+    "revision": "ledger-app-rev-1",
+    "observed_at": "2026-12-20T00:05:00Z",
+    "files": [
+        {
+            "path": "app/Services/AuditTrail.php",
+            "source": "sources/ledger-app/app/Services/AuditTrail.php"
+        },
+        {
+            "path": "app/Services/LedgerExporter.php",
+            "source": "sources/ledger-app/app/Services/LedgerExporter.php"
+        }
+    ]
+}

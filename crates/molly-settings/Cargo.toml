@@ -1,6 +1,6 @@
 [package]
 name = "molly-settings"
-description = "Molly settings store, matching src/Settings (journal export follows)."
+description = "Molly settings store and journal export, matching src/Settings and src/Journal."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,8 @@ rust-version.workspace = true
 
 [dependencies]
 molly-phpjson = { path = "../molly-phpjson" }
+serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

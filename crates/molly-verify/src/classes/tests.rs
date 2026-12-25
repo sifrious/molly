@@ -15,6 +15,19 @@ fn numbers(classes: &[(&str, usize)]) -> BTreeMap<String, usize> {
         .collect()
 }
 
+/// What `compare` says, without the file of each class, which only one test looks at.
+fn compared(
+    listed: &BTreeMap<String, usize>,
+    loaded: &[Loaded],
+    files: &[String],
+    program: Php,
+) -> Result<Found, String> {
+    compare(listed, loaded, files, program).map(|found| Found {
+        classes: BTreeMap::new(),
+        ..found
+    })
+}
+
 /// A list in which each of these classes has one case.
 fn list(classes: &[&str]) -> BTreeMap<String, usize> {
     classes
@@ -40,6 +53,7 @@ fn found(files: &[&str], left_out: &[&str]) -> Result<Found, String> {
     Ok(Found {
         files: set(files),
         left_out: set(left_out),
+        classes: BTreeMap::new(),
     })
 }
 
@@ -50,7 +64,7 @@ fn one_test_class_in_each_file_leaves_nothing_out() {
         ("P\\Tests\\Unit\\TwoTest", TWO),
     ];
     assert_eq!(
-        compare(
+        compared(
             &list(&classes.map(|(class, _)| class)),
             &loaded(&classes),
             &files(),
@@ -71,7 +85,7 @@ fn a_test_class_that_is_not_in_the_list_is_left_out() {
     ]);
     let listed = list(&["Tests\\Unit\\OneTest", "Tests\\Unit\\TwoTest"]);
     assert_eq!(
-        compare(&listed, &loaded, &files(), Php::PhpUnit),
+        compared(&listed, &loaded, &files(), Php::PhpUnit),
         found(
             &[ONE, TWO],
             &[
@@ -91,7 +105,7 @@ fn a_class_that_differs_only_by_the_mark_of_pest_is_left_out_too() {
         ("P\\Tests\\Unit\\TwoTest", TWO),
     ]);
     assert_eq!(
-        compare(
+        compared(
             &list(&["P\\Tests\\Unit\\TwoTest"]),
             &loaded,
             &files(),
@@ -111,7 +125,7 @@ fn a_class_without_tests_or_of_another_file_is_not_left_out() {
     ]);
     loaded[2].tests = false;
     assert_eq!(
-        compare(
+        compared(
             &list(&["Tests\\Unit\\OneTest"]),
             &loaded,
             &files(),
@@ -127,7 +141,7 @@ fn a_class_in_the_list_is_in_its_file_whatever_else_is_known() {
     let mut loaded = loaded(&[("Tests\\Unit\\OneTest", ONE)]);
     loaded[0].tests = false;
     assert_eq!(
-        compare(
+        compared(
             &list(&["Tests\\Unit\\OneTest"]),
             &loaded,
             &files(),
@@ -149,16 +163,16 @@ fn a_class_in_the_list_without_a_known_file_stops_the_comparison() {
     ]);
     let listed = ["P\\Tests\\Unit\\OneTest", "Tests\\Unit\\MoreTest"];
     assert_eq!(
-        compare(&list(&listed), &loaded, &files(), Php::Pest),
+        compared(&list(&listed), &loaded, &files(), Php::Pest),
         Err("it does not say which file P\\Tests\\Unit\\OneTest is in. Molly does not know this version of Pest".to_owned())
     );
     assert_eq!(
-        compare(&list(&listed), &[], &files(), Php::PhpUnit),
+        compared(&list(&listed), &[], &files(), Php::PhpUnit),
         Err("it does not say which file P\\Tests\\Unit\\OneTest, Tests\\Unit\\MoreTest is in. Molly does not know this version of PHPUnit".to_owned())
     );
     let many: Vec<String> = (10..23).map(|number| format!("C{number}")).collect();
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
-    let error = compare(&list(&many), &[], &files(), Php::Pest).expect_err("no file is known");
+    let error = compared(&list(&many), &[], &files(), Php::Pest).expect_err("no file is known");
     assert!(error.contains("C18, C19 and 3 more is in"), "{error}");
 }
 
@@ -172,7 +186,7 @@ fn a_class_is_known_when_one_of_its_name_is_in_a_file_of_the_task() {
         ("Tests\\Unit\\OneTest", ONE),
     ]);
     assert_eq!(
-        compare(&list(&[name]), &loaded, &files(), Php::Pest),
+        compared(&list(&[name]), &loaded, &files(), Php::Pest),
         found(&[ONE], &["Tests\\Unit\\OneTest in tests/Unit/OneTest.php"])
     );
 }
@@ -264,5 +278,27 @@ fn a_question_stays_short() {
     assert!(
         question.contains("C19 in c.php and 2 more (vendor/bin/pest runs"),
         "{question}"
+    );
+}
+
+#[test]
+fn the_file_of_each_listed_class_is_kept_by_the_name_in_the_report() {
+    let classes = [
+        ("Tests\\Unit\\OneTest", ONE),
+        ("P\\Tests\\Unit\\TwoTest", TWO),
+    ];
+    let found = compare(
+        &list(&classes.map(|(class, _)| class)),
+        &loaded(&classes),
+        &files(),
+        Php::Pest,
+    )
+    .expect("every file is known");
+    assert_eq!(
+        found.classes,
+        BTreeMap::from([
+            ("Tests\\Unit\\OneTest".to_owned(), ONE.to_owned()),
+            ("Tests\\Unit\\TwoTest".to_owned(), TWO.to_owned()),
+        ])
     );
 }

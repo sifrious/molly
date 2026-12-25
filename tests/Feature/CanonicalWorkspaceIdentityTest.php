@@ -14,6 +14,8 @@ use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Projects\MollyProject;
 use Sifrious\Molly\Projects\ProjectRegistry;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function (): void {
     $this->mollyHome = sys_get_temp_dir().'/molly-home-'.Str::uuid();
     File::ensureDirectoryExists($this->mollyHome);
@@ -21,6 +23,8 @@ beforeEach(function (): void {
     $_ENV['MOLLY_HOME'] = $this->mollyHome;
 
     $this->workspace = sys_get_temp_dir().'/molly-canonical-'.Str::uuid();
+
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Hello.php', '<?php');
     File::put($this->workspace.'/app/Welcome.php', '<?php');

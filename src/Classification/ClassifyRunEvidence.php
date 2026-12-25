@@ -17,11 +17,20 @@ final class ClassifyRunEvidence
         $state = VerificationState::fromObserved($evidence['verification']['status'] ?? null);
         if ($state === VerificationState::Fail) {
             $decision = new ClassificationDecision(
-                $decision->adapter,
-                $decision->action,
-                $decision->confidence,
-                $decision->evidenceRefs,
-                'keep_failed',
+                adapter: $decision->adapter,
+                action: $decision->action,
+                confidence: $decision->confidence,
+                evidenceRefs: $decision->evidenceRefs,
+                deterministicFollowUp: 'keep_failed',
+                provider: $decision->provider,
+                model: $decision->model,
+                laravelAiVersion: $decision->laravelAiVersion,
+                question: $decision->question,
+                result: $decision->result,
+                probability: $decision->probability,
+                threshold: $decision->threshold,
+                fallbackReason: $decision->fallbackReason,
+                provenanceStatus: $decision->provenanceStatus,
             );
         }
 

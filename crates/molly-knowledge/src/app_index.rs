@@ -536,6 +536,14 @@ fn slice_lines(
     )
 }
 
+/// The text an indexed span holds for inclusive 1-based lines `start_line..=end_line` of `src`,
+/// cut exactly the way indexing cuts symbol snippets (no trailing newline after the last line).
+/// Readers use it to check that a cited span still matches the file it came from.
+#[must_use]
+pub fn source_span_text(src: &str, start_line: usize, end_line: usize) -> String {
+    slice_lines(src, &line_starts(src), start_line, end_line).0
+}
+
 /// Byte length of the UTF-8 scalar starting with lead byte `b` (invalid leads count as 1).
 fn utf8_scalar_len(b: u8) -> usize {
     match b {

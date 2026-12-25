@@ -33,6 +33,12 @@ class MollyDoctorCommand extends Command
         if ($this->option('json')) {
             $result = $run();
             $this->writeJson($result);
+            if (! $result['ready']) {
+                $failed = array_values(array_filter($result['checks'], fn (array $row): bool => $row['status'] === 'failed'));
+                $this->reportJsonFailureLine(isset($failed[0])
+                    ? strtoupper($failed[0]['code']).': '.$failed[0]['message']
+                    : 'DOCTOR_FAILED: Resolve the failed checks before running a task.');
+            }
         } elseif (($tui = $this->tui()) !== null) {
             $tui->banner();
             $result = spin($run, 'Checking local requirements');

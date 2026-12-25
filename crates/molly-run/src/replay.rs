@@ -88,6 +88,7 @@ pub(crate) fn summary_from(
         state: dir.to_owned(),
         stop: crate::budget::stop_of(conclusion).cloned(),
         warnings: Vec::new(),
+        workflow_id: None,
     }
 }
 

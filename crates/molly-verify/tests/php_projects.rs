@@ -531,3 +531,6 @@ fn a_project_with_all_its_packages_passes_the_gate_and_the_tests() {
 
 #[path = "php_projects/classes.rs"]
 mod classes;
+#[cfg(target_os = "macos")]
+#[path = "php_projects/network.rs"]
+mod network;

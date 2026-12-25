@@ -1,0 +1,28 @@
+{
+  "format": "molly-term-scenes/1",
+  "evidence_dag": {
+    "title": "Evidence DAG",
+    "details": "Selected node",
+    "blocked": "Blocked dependencies",
+    "two_column_min_cols": 100
+  },
+  "code_trace": {
+    "title": "Code trace",
+    "note": "visual replay only; task state comes from events"
+  },
+  "molly_status": {
+    "title": "Molly workspace",
+    "sessions": "Sessions",
+    "workers": "Parallel workers",
+    "blocked": "Blocked dependencies",
+    "recovery": "Recovery",
+    "log": "Log",
+    "two_column_min_cols": 100
+  },
+  "motion": {
+    "spinner_ms": 80,
+    "pulse_ms": 240,
+    "cursor_ms": 500
+  },
+  "keys": "tab pane  arrows move  enter select  pgup/pgdn log  p pause  c cancel  q quit"
+}

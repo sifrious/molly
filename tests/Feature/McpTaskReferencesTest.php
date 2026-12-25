@@ -14,9 +14,12 @@ use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Mcp\MollyTask;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-mcp-reference-'.Str::uuid();
     File::ensureDirectoryExists($this->workspace.'/tests');
+    writeLaravelApplicationFiles($this->workspace);
     writeProtectedTest($this->workspace, 'tests/HealthTest.php');
     commitGitWorkspace($this->workspace);
     $this->scope = ['workspace' => $this->workspace, 'paths' => [], 'test_path' => 'tests/HealthTest.php', 'allow_test_edits' => true];

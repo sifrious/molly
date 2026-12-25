@@ -8,9 +8,12 @@ use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     // Pest derives a namespace from the test path, and some system temp paths contain segments PHP rejects.
     $this->workspace = '/tmp/molly-story-commands-'.bin2hex(random_bytes(8));
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/routes');
     File::ensureDirectoryExists($this->workspace.'/tests/Feature');
     File::put($this->workspace.'/routes/web.php', '<?php');

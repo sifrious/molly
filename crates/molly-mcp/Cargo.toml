@@ -9,9 +9,13 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64.workspace = true
 molly-knowledge = { path = "../molly-knowledge" }
+molly-phpjson = { path = "../molly-phpjson" }
 molly-redaction = { path = "../molly-redaction" }
+molly-seams = { path = "../molly-seams" }
 molly-verify = { path = "../molly-verify" }
+regex.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 serde.workspace = true

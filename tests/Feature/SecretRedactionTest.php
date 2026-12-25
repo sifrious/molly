@@ -21,6 +21,8 @@ use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Redaction\SecretRedactor;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 const PLANTED_APP_KEY = 'base64:q8Zc3VhS0pYk2m1bN7eR4tU6wX9yA0dF5gH8jK1lM3o=';
 const PLANTED_TYPESAFE_KEY = 'tsk_live_7Hq2Lm9Vx4Rb8Np3Ws6Yd1';
 // Example GitHub token fixture. The letters ascend, so it is not a credential.
@@ -28,6 +30,7 @@ const PLANTED_GITHUB_TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-redaction-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     File::put($this->workspace.'/.env', implode('', [
@@ -524,6 +527,11 @@ it('reads a 12 MB file of dense escapes after an unterminated quote in under thr
         ->and($elapsedMs)->toBeLessThan(3000);
 });
 
+// The 17 MB data set's peak above baseline, measured in its own process (MME-9809). The
+// tolerant parser held every line of the file as a string in one array, and that array
+// costs 29,810,672 bytes on PHP 8.4 but 36,178,648 on PHP 8.5. Before the lines became
+// offsets into the contents: 64,637,024 bytes on PHP 8.4.23 and 67,708,248 on PHP 8.5.12.
+// After: 59,433,456 and 60,299,080. The limit stays 67,108,864.
 it('keeps peak memory within 64 MB of baseline on 12 MB and 17 MB backslash files, measured in its own process', function (string $env, string $secret, string $label) {
     File::put($this->workspace.'/.env', $env);
     [$result, $err] = redactInItsOwnProcess($this->workspace, 'saw '.$secret, '1G');

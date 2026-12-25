@@ -1,0 +1,26 @@
+
+   FAIL  Tests\Feature\Atomic\DeterministicPerCommitChangeSummaryTest
+  ⨯ it crit:1 positive pest.laravel.config.set
+  ────────────────────────────────────────────────────────────────────────────  
+   FAILED  Tests\Feature\Atomic\DeterministicPerCommitChange…  QueryException   
+  SQLSTATE[08006] [7] connection to server at "127.0.0.1", port 5432 failed: Operation not permitted
+	Is the server running on that host and accepting TCP/IP connections? (Connection: slack, Host: 127.0.0.1, Port: 5432, Database: burdgen_slack_test, SQL: select c.relname as name, n.nspname as schema, pg_total_relation_size(c.oid) as size, obj_description(c.oid, 'pg_class') as comment from pg_class c, pg_namespace n where c.relkind in ('r', 'p') and n.oid = c.relnamespace and n.nspname in ('public') order by n.nspname, c.relname)
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connectors/Connector.php:67
+     63▕     protected function createPdoConnection($dsn, $username, #[\SensitiveParameter] $password, $options)
+     64▕     {
+     65▕         return version_compare(PHP_VERSION, '8.4.0', '<')
+     66▕             ? new PDO($dsn, $username, $password, $options)
+  ➜  67▕             : PDO::connect($dsn, $username, $password, $options); /** @phpstan-ignore staticMethod.notFound (PHP 8.4) */
+     68▕     }
+     69▕ 
+     70▕     /**
+     71▕      * Handle an exception that occurred during connect execution.
+
+      [2m+13 vendor frames [22m
+  14  tests/TestCase.php:35
+
+
+  Tests:    1 failed (0 assertions)
+  Duration: 0.50s
+

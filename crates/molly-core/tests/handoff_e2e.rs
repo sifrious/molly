@@ -382,6 +382,7 @@ impl Handoff {
 
     fn options(&self, run_id: &str) -> Options {
         Options {
+            consent: None,
             task: self.task.clone(),
             workflow: self.workflow.clone(),
             evidence_root: self.root.join("evidence"),

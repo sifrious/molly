@@ -88,5 +88,92 @@ check(UsageFormat.route(usage["providers"]!.array![0]["routing"]) == "Not used: 
 check(UsageFormat.freshness(usage["providers"]!.array![2]) == "live (read 2026-12-07T04:00:00Z)", "freshness names when Molly read it")
 check(UsageFormat.cost("metered").contains("costs money"), "metered cost says it costs money")
 
+
+// CustomLoopStepStore (canonical loop-steps.json schema, resolution, reorder, PromptsSidecarReader)
+do {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("molly-bloom-steps-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    let tmp = tmpDir.appendingPathComponent(CustomLoopStepStore.filename)
+    check(CustomLoopStepStore.defaultURL(environment: ["MOLLY_STATE_DIR": tmpDir.path]).lastPathComponent == "loop-steps.json", "default store file is loop-steps.json")
+    var steps: [CustomLoopStep] = [
+        CustomLoopStep(id: "s-sub", name: "Subset", enabled: true, order: 30, hook: .beforeImplement, scopeKind: .subset, scopeValue: "resources/views/*", instructions: "Open empty details"),
+        CustomLoopStep(id: "s-proj", name: "Project", enabled: true, order: 20, hook: .duringImplement, scopeKind: .project, scopeValue: "molly", instructions: "Unset DB env vars"),
+        CustomLoopStep(id: "s-inst", name: "Install", enabled: true, order: 10, hook: .beforeImplement, scopeKind: .install, scopeValue: "", instructions: "Author as Mary Perry"),
+    ]
+    try CustomLoopStepStore.save(steps, to: tmp)
+    let rawJSON = try String(contentsOf: tmp, encoding: .utf8)
+    check(rawJSON.contains("\"scope_kind\"") && rawJSON.contains("\"scope_value\"") && rawJSON.contains("\"instructions\"") && rawJSON.contains("\"created_at_ms\""), "saved JSON uses canonical Rust CustomStep field names")
+    let reloaded = CustomLoopStepStore.load(from: tmp)
+    check(reloaded.count == 3, "custom steps round-trip through JSON")
+    let resolved = CustomLoopStepStore.resolve(reloaded, repo: "/workspace/molly", taskID: "MME-9834", files: ["resources/views/project-graph.blade.php"], isRepair: false)
+    check(resolved.map(\.id) == ["s-inst", "s-proj", "s-sub"], "custom steps resolve install -> project -> subset")
+    CustomLoopStepStore.move(&steps, id: "s-sub", direction: 1)
+    check(steps[1].id == "s-sub", "custom steps reorder cleanly")
+
+    let runDir = tmpDir.appendingPathComponent("run-demo")
+    try FileManager.default.createDirectory(at: runDir, withIntermediateDirectories: true)
+    try "{\"attempt\":1,\"stage\":\"implement\",\"prompt\":\"Hello sidecar\"}\n".write(to: runDir.appendingPathComponent("prompts.jsonl"), atomically: true, encoding: .utf8)
+    let turns = PromptsSidecarReader.load(runID: "run-demo", environment: ["MOLLY_STATE_DIR": tmpDir.path])
+    check(turns.count == 1 && turns[0].prompt == "Hello sidecar", "PromptsSidecarReader loads prompts.jsonl")
+
+    let askPrompt = AskModelPromptBuilder.buildPrompt(runID: "r1", step: "verify", summary: "PASS", question: "Why did it pass?")
+    check(askPrompt.contains("r1") && askPrompt.contains("verify"), "ask model prompt includes run and step")
+
+    // Security regressions: WorkspaceSourceReader refuses .env, secret content, and oversized files
+    let secWs = tmpDir.appendingPathComponent("sec-ws")
+    try FileManager.default.createDirectory(at: secWs, withIntermediateDirectories: true)
+    try "APP_SECRET=super-secret\n".write(to: secWs.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+    try "let ok = 42\n".write(to: secWs.appendingPathComponent("ok.swift"), atomically: true, encoding: .utf8)
+    try String(repeating: "a", count: 300_000).write(to: secWs.appendingPathComponent("big.swift"), atomically: true, encoding: .utf8)
+    check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: ".env") == nil, "WorkspaceSourceReader refuses .env")
+    check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: "big.swift") == nil, "WorkspaceSourceReader refuses oversized files")
+    check(WorkspaceSourceReader.readExcerpt(workspace: secWs.path, filePath: "ok.swift")?.contains("let ok = 42") == true, "WorkspaceSourceReader reads normal workspace file")
+    let indexedFile = JSONValue.object(["id": .string("node-ok"), "type": .string("file"), "key": .string("ok.swift")])
+    let unindexedNode = JSONValue.object(["type": .string("file"), "key": .string("ok.swift")])
+    let taskNode = JSONValue.object(["id": .string("node-task"), "type": .string("task"), "key": .string("ok.swift"), "label": .string("ok.swift")])
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: indexedFile)?.contains("let ok = 42") == true, "indexed file node shows its live preview")
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: unindexedNode) == nil, "node without an indexed id is refused")
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: taskNode) == nil, "non-file node does not turn its label into a file read")
+    check(WorkspaceSourceReader.readIndexedNodeExcerpt(workspace: secWs.path, node: JSONValue.object(["id": .string("node-env"), "type": .string("file"), "key": .string(".env")])) == nil, "indexed secret path is refused")
+
+    // Security regressions: AskModelEndpointPolicy never sends keys to loopback or unapproved hosts
+    let lbDec = AskModelEndpointPolicy.evaluate(endpoint: "http://127.0.0.1:11434/v1/chat/completions", apiKey: "sk-secret")
+    check(lbDec.allowed && !lbDec.sendBearerToken, "loopback allowed without sending bearer token")
+    let evilDec = AskModelEndpointPolicy.evaluate(endpoint: "https://evil.example/v1/chat/completions", apiKey: "sk-secret")
+    check(!evilDec.allowed && !evilDec.sendBearerToken, "unapproved remote host rejected even when key is set")
+    let oaiDec = AskModelEndpointPolicy.evaluate(endpoint: "https://api.openai.com/v1/chat/completions", apiKey: "sk-secret")
+    check(oaiDec.allowed && oaiDec.sendBearerToken, "configured OpenAI host allowed with key")
+} catch {
+    check(false, "custom steps test threw: \(error)")
+}
+
+
+// Edit step, merged prompt+reply sidecar, and workspace-confined source reader tests
+do {
+    var steps = [
+        CustomLoopStep(id: "s-edit", name: "Old name", enabled: true, order: 10, hook: .beforeImplement, scopeKind: .install, scopeValue: "", instructions: "Old rule", model: nil, createdAtMs: 1, updatedAtMs: 1),
+    ]
+    let ok = CustomLoopStepStore.replaceStep(&steps, id: "s-edit", name: "New name", scopeKind: .subset, scopeValue: "src/**", hook: .beforeRepair, instructions: "New rule", model: "qwen3-vl:2b-instruct")
+    check(ok, "replaceStep returns true")
+    check(steps[0].name == "New name" && steps[0].scopeKind == .subset && steps[0].scopeValue == "src/**" && steps[0].hook == .beforeRepair && steps[0].model == "qwen3-vl:2b-instruct", "replaceStep updates fields")
+
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("molly-bloom-sidecar-\(UUID().uuidString)")
+    let runDir = tmpDir.appendingPathComponent("run-test-1")
+    try? FileManager.default.createDirectory(at: runDir, withIntermediateDirectories: true)
+    let jsonl = """
+    {"attempt":1,"stage":"implement","prompt":"Fix the bug"}
+    {"attempt":1,"stage":"implement","response":"Updated widget counter to 2"}
+    """
+    try? jsonl.write(to: runDir.appendingPathComponent("prompts.jsonl"), atomically: true, encoding: .utf8)
+    let turns = PromptsSidecarReader.load(runID: "run-test-1", environment: ["MOLLY_STATE_DIR": tmpDir.path])
+    check(turns.count == 1 && turns[0].prompt == "Fix the bug" && turns[0].response == "Updated widget counter to 2", "PromptsSidecarReader merges prompt and response")
+
+    let sampleFile = tmpDir.appendingPathComponent("hello.swift")
+    try? "let x = 1\nlet y = 2\n".write(to: sampleFile, atomically: true, encoding: .utf8)
+    let excerpt = WorkspaceSourceReader.readExcerpt(workspace: tmpDir.path, filePath: "hello.swift")
+    check(excerpt?.contains("1 | let x = 1") == true, "WorkspaceSourceReader reads line-numbered source")
+    check(WorkspaceSourceReader.readExcerpt(workspace: tmpDir.path, filePath: "../etc/passwd") == nil, "WorkspaceSourceReader rejects traversal")
+}
+
 print("\(passed) passed, \(failures.count) failed")
 exit(failures.isEmpty ? 0 : 1)

@@ -182,6 +182,7 @@ fn a_refused_reply_is_a_failure_and_the_next_one_changes_both_files() {
     let (url, prompts) = model(vec![first, second]);
     let log = root.0.join("verified");
     let options = Options {
+        consent: None,
         task,
         workflow,
         evidence_root: root.0.join("evidence"),
@@ -278,6 +279,7 @@ fn a_run_whose_every_reply_is_refused_fails() {
     let (url, _prompts) = model(vec![plain, twice, escape]);
     let log = root.0.join("verified");
     let options = Options {
+        consent: None,
         task,
         workflow,
         evidence_root: root.0.join("evidence"),
@@ -324,6 +326,7 @@ fn a_run_of_one_file_keeps_its_journal() {
     let (url, prompts) = model(vec![code]);
     let log = root.0.join("verified");
     let options = Options {
+        consent: None,
         task,
         workflow,
         evidence_root: root.0.join("evidence"),

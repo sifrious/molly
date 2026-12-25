@@ -1,0 +1,28 @@
+{
+  "format": "molly-term-theme/1",
+  "styles": {
+    "plain": "",
+    "muted": "90",
+    "title": "1;36",
+    "heading": "1",
+    "focus": "1;7",
+    "selected": "4",
+    "queued": "37",
+    "running": "33",
+    "blocked": "35",
+    "recovering": "36",
+    "passed": "32",
+    "failed": "31",
+    "paused": "34",
+    "cancelled": "90",
+    "unreported": "2",
+    "skipped": "90",
+    "warning": "1;33",
+    "edge": "90",
+    "line-number": "90",
+    "active-line": "1",
+    "highlight": "30;43",
+    "cursor": "7",
+    "log": ""
+  }
+}

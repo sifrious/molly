@@ -30,6 +30,11 @@ pub fn run_result(summary: &Summary) -> (Value, u8) {
     if !summary.warnings.is_empty() {
         document["warnings"] = json!(summary.warnings);
     }
+    // Only a task with a `workflow` section (MOLLY-FLOW) has one. run-result.v1 has no such field,
+    // so a run without that section prints the contract's document unchanged.
+    if let Some(workflow_id) = &summary.workflow_id {
+        document["workflow_id"] = json!(workflow_id);
+    }
     let code = match &summary.stop {
         Some(stop) => {
             document["stop"] = stop.clone();

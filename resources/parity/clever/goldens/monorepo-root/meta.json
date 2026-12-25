@@ -1,0 +1,167 @@
+{
+    "scenario": "monorepo-root",
+    "steps": [
+        {
+            "command": "scan",
+            "exit_code": 0,
+            "exception": null,
+            "stdout": "01-scan.stdout.json",
+            "report": "01-scan.report.json",
+            "metric_rows": {
+                "c1": [
+                    {
+                        "label": "Code Lines",
+                        "value": "159",
+                        "indent": false
+                    },
+                    {
+                        "label": "Comment Lines",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "Blank Lines",
+                        "value": "45",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "backend/app",
+                        "value": "Code Lines 106 · Files 2",
+                        "indent": true
+                    },
+                    {
+                        "label": "tools",
+                        "value": "Code Lines 53 · Files 1",
+                        "indent": true
+                    },
+                    {
+                        "label": "php",
+                        "value": "Code Lines 159 · Files 3",
+                        "indent": true
+                    }
+                ],
+                "c2": [
+                    {
+                        "label": "Welded New",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Total",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Facades",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Bare Static Candidates",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Scanned",
+                        "value": "2",
+                        "indent": false
+                    },
+                    {
+                        "label": "Sites Truncated",
+                        "value": "no",
+                        "indent": false
+                    }
+                ],
+                "c3": [
+                    {
+                        "label": "backend/app/Shared.php",
+                        "value": "Commits 2 · Author Ada · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files With History",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "Lonely Total",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Filtered Missing",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Filtered Tiny",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Min Lines",
+                        "value": "1",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "10",
+                        "indent": false
+                    }
+                ],
+                "c4": [
+                    {
+                        "label": "Since",
+                        "value": "2000-01-01",
+                        "indent": false
+                    },
+                    {
+                        "label": "Commits Scanned",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "Files Touched",
+                        "value": "3",
+                        "indent": false
+                    },
+                    {
+                        "label": "backend/app/Shared.php",
+                        "value": "Churn 2 · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "backend/app/Inside.php",
+                        "value": "Churn 2 · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "tools/Outside.php",
+                        "value": "Churn 2 · Code Lines 53",
+                        "indent": true
+                    },
+                    {
+                        "label": "Files Missing On Disk",
+                        "value": "0",
+                        "indent": false
+                    },
+                    {
+                        "label": "Limit",
+                        "value": "20",
+                        "indent": false
+                    },
+                    {
+                        "label": "Loc Axis Defense",
+                        "value": "Code lines measure current file size. The probe does not calculate cyclomatic complexity.",
+                        "indent": false
+                    }
+                ]
+            }
+        }
+    ]
+}

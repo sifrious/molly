@@ -282,6 +282,7 @@ fn options_for(fixture: &Fixture, ollama_url: String, run_id: Option<&str>) -> O
         run_id: run_id.map(str::to_owned),
         lease_ttl_ms: 60_000,
         tracker: None,
+        consent: None,
     }
 }
 

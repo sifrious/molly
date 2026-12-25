@@ -13,7 +13,7 @@ final class ResolveClassificationAdapter
 
     public function handle(): ClassificationAdapter
     {
-        if (! $this->gate->enabled()) {
+        if (! $this->gate->ready()) {
             return $this->fallback;
         }
 

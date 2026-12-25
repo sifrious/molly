@@ -9,6 +9,8 @@ use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Task;
 use Symfony\Component\Process\Process;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * A baseline in .molly/baselines is a copy of the task's files, uncommitted text included. These
  * workspaces do not name .molly/ in their own .gitignore, so only .molly/.gitignore keeps the
@@ -17,6 +19,7 @@ use Symfony\Component\Process\Process;
 
 beforeEach(function (): void {
     $this->workspace = sys_get_temp_dir().'/molly-baseline-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     $this->workspace = realpath($this->workspace);
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');

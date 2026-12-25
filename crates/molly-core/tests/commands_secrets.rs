@@ -73,8 +73,14 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
     match command {
         // These read no run. `verify` is the program that a run asks for a verdict; `turn`
         // refuses every request; `state quarantine` moves a folder and prints only its paths.
+        // `seams` reads the seam catalogue and instruction packs, which hold no journal.
+        // `settings` and `settings-set` use the settings file, and `journal` reads the saved
+        // tasks of an application database and redacts them (`journal_parity.rs` and
+        // `journal_golden.rs`). `demo` prints its own fixed text and paths. `bloom-contract`
+        // reads a saved task and redacts its prompt and every failure (`bloom_contract.rs`).
         "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
-        | "turn" | "state" => Vec::new(),
+        | "turn" | "state" | "seams" | "settings" | "settings-set" | "journal" | "workspace"
+        | "render" | "demo" | "bloom-contract" => Vec::new(),
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),

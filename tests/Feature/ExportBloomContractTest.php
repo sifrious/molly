@@ -7,8 +7,11 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ExportBloomContract;
 use Sifrious\Molly\Contracts\TaskContract;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 it('exports a versioned task contract Bloom can bind to an existing workspace', function () {
     $workspace = sys_get_temp_dir().'/molly-bloom-'.Str::uuid();
+    writeLaravelApplicationFiles($workspace);
     File::ensureDirectoryExists($workspace.'/app');
     File::put($workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($workspace);

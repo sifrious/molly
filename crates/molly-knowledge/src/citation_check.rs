@@ -118,6 +118,8 @@ pub enum ViolationCode {
     CitationSpanMismatch,
     CitationSourceMismatch,
     CitationRevisionMismatch,
+    /// A `framework_doc` citation resolved to an item outside the framework namespace.
+    CitationKindMismatch,
     CitationDigestMismatch,
     ItemDigestMissing,
     ItemContentDigestMismatch,
@@ -155,7 +157,8 @@ pub struct CitationRef {
     /// Optional content digest assertion; when present, must match `item.source.sha256`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_sha256: Option<String>,
-    /// Optional citation kind hint.
+    /// Optional citation kind hint. `framework_doc` must resolve to a framework item;
+    /// the other kinds are not checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<CitationKind>,
 }
@@ -1025,6 +1028,23 @@ fn verify_single_citation(
             message: format!(
                 "Claim '{claim_id}' cited revision '{expected_rev}' for '{}', but pack item has revision '{}'.",
                 item.id, item.source.revision
+            ),
+        });
+    }
+
+    // A framework_doc citation claims framework documentation. Application or work text
+    // never stands in for it, even when the pointer resolves (MME-9974).
+    if citation.kind == Some(CitationKind::FrameworkDoc) && ns != GraphNamespace::Framework {
+        codes.push(ViolationCode::CitationKindMismatch);
+        cit_violations.push(CitationViolation {
+            code: ViolationCode::CitationKindMismatch,
+            claim_id: Some(claim_id.to_string()),
+            item_id: Some(item.id.clone()),
+            namespace: Some(ns),
+            message: format!(
+                "Claim '{claim_id}' cites '{}' as framework documentation, but the item is from namespace '{}'.",
+                item.id,
+                ns.as_str()
             ),
         });
     }

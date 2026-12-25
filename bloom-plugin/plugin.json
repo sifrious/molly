@@ -20,6 +20,11 @@
       "systemImage": "play.circle"
     },
     {
+      "id": "molly.loop",
+      "title": "Loop Studio",
+      "systemImage": "slider.horizontal.3"
+    },
+    {
       "id": "molly.conversations",
       "title": "Conversations",
       "systemImage": "bubble.left.and.bubble.right"

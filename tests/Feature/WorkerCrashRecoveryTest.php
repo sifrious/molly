@@ -41,7 +41,7 @@ function killWorkerDuringGeneration(string $root): int
     touch($root.'/hold');
     $worker = crashFixtureWorker($root);
     waitUntil(fn (): bool => is_file($root.'/generation-calls'), 'the worker reached the model call');
-    $pid = $worker->getPid();
+    $pid = livePid($worker->getPid(), 'the queue worker');
     posix_kill($pid, SIGKILL);
     waitUntil(fn (): bool => ! $worker->isRunning(), 'the killed worker exited', 5);
     unlink($root.'/hold');

@@ -88,6 +88,10 @@ fn expected() -> Listing {
         found: Ok(Found {
             files: set(&[ONE, TWO]),
             left_out: set(&["MoreTest in tests/TwoTest.php"]),
+            classes: BTreeMap::from([
+                ("OneTest".to_owned(), ONE.to_owned()),
+                ("TwoTest".to_owned(), TWO.to_owned()),
+            ]),
         }),
     }
 }
@@ -126,6 +130,10 @@ fn a_class_that_pest_makes_is_compared_with_the_name_in_the_list() {
             found: Ok(Found {
                 files: set(&[ONE, pest]),
                 left_out: set(&[]),
+                classes: BTreeMap::from([
+                    ("OneTest".to_owned(), ONE.to_owned()),
+                    ("Tests\\PestTest".to_owned(), pest.to_owned()),
+                ]),
             }),
         })
     );

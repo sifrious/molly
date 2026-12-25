@@ -812,11 +812,15 @@ fn the_binary_serves_the_read_tools_only_when_asked() {
 }
 
 #[test]
-fn project_flags_need_read_tools() {
-    let output = Command::new(env!("CARGO_BIN_EXE_molly-mcp"))
-        .args(["--project", "."])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
+fn read_tool_flags_need_read_tools() {
+    // `--project` alone is the seam guidance directory since the merge with main, so only the
+    // two flags that nothing else reads are refused without `--read-tools`.
+    for flags in [["--plans-db", "plans.sqlite"], ["--evidence", "evidence"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_molly-mcp"))
+            .args(flags)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{flags:?}");
+    }
 }

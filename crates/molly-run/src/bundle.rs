@@ -7,6 +7,7 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::accounting::{accounting, attempts, summary};
+use crate::atomic::{self, workflow};
 use crate::command::Command;
 use crate::entry::{result, seal};
 use crate::events;
@@ -17,7 +18,8 @@ use crate::view;
 
 /// The files of the bundle by their path inside it, `bundle.sha256` last. `wall_ms` is how
 /// long this process worked on the run, and `at_ms` is when it concluded.
-/// Every file goes through `redactor` before its digest is made.
+/// Every file goes through `redactor` before its digest is made. The receipt of a single dispatch,
+/// `workflow/receipt.json`, binds the digests of the other files as they are written.
 #[must_use]
 pub fn bundle(
     plan: &Plan,
@@ -57,6 +59,41 @@ pub fn bundle_with(
                 .into_iter()
                 .map(|(path, bytes)| (path, Content::Given(bytes))),
         )
+        .map(|(path, content)| (path, content.bytes(redactor)))
+        .collect();
+    if let Some(receipt) = workflow::receipt(plan, entries, conclusion, &files) {
+        files.push((
+            "workflow/receipt.json".to_owned(),
+            document(redactor, &receipt),
+        ));
+    }
+    files.push(("bundle.sha256".to_string(), manifest(&files)));
+    files
+}
+
+/// The bundle of a single dispatch that waits at its human boundary: the task, the workflow, the
+/// RED record, the frozen contract and a verdict of `AWAITING_APPROVAL`. The run is not concluded,
+/// and its bundle is written again when it is.
+#[must_use]
+pub fn paused(plan: &Plan, entries: &[Value], redactor: &Redactor) -> Vec<(String, Vec<u8>)> {
+    use Content::{Document, Given};
+
+    let since = view::since_base(entries);
+    let mut contents = vec![
+        file("task.json", Given(plan.inputs.task_file.clone())),
+        file("workflow.yaml", Given(plan.inputs.workflow_file.clone())),
+    ];
+    contents.extend(
+        workflow::records(since)
+            .into_iter()
+            .map(|(path, record)| (path, Document(record))),
+    );
+    if let Some(dispatch) = &plan.inputs.task.workflow {
+        let verdict = workflow::awaiting_verdict(plan, dispatch);
+        contents.push(file("verdict.json", Document(with_revision(plan, verdict))));
+    }
+    let mut files: Vec<(String, Vec<u8>)> = contents
+        .into_iter()
         .map(|(path, content)| (path, content.bytes(redactor)))
         .collect();
     files.push(("bundle.sha256".to_string(), manifest(&files)));
@@ -102,6 +139,16 @@ fn contents(
             Document(attempt_records(plan, entries, conclusion)),
         ));
     }
+    files.extend(
+        atomic::receipt::files(plan, entries, conclusion)
+            .into_iter()
+            .map(|(path, value)| (path, Document(value))),
+    );
+    files.extend(
+        workflow::records(view::since_base(entries))
+            .into_iter()
+            .map(|(path, record)| (path, Document(record))),
+    );
     files.extend([
         file("verdict.json", Document(verdict(plan, conclusion))),
         file("accounting.json", Document(accounting)),
@@ -143,10 +190,15 @@ fn verdict(plan: &Plan, conclusion: &Conclusion) -> Value {
     }
     // The run the verdict belongs to: `molly-gate approve` requires it to match --run-id.
     object.insert("run_id".to_string(), json!(plan.run_id));
-    if let Some(revision) = &plan.inputs.task.revision {
+    with_revision(plan, value)
+}
+
+/// A verdict with the commit of the real repository that it was made for, if the task names one.
+fn with_revision(plan: &Plan, mut verdict: Value) -> Value {
+    if let (Some(object), Some(revision)) = (verdict.as_object_mut(), &plan.inputs.task.revision) {
         object.insert("source_revision".to_string(), json!(revision));
     }
-    value
+    verdict
 }
 
 /// What a file holds before it is written. Only `Content::bytes` makes the bytes of a file,

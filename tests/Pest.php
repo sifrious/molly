@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process as ProcessFacade;
+use PHPUnit\Framework\Assert;
 use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Classification\ChoiceClassification;
 use Sifrious\Molly\Classification\ChoiceClassifier;
@@ -340,6 +341,19 @@ function waitUntil(Closure $condition, string $message, float $seconds = 20): vo
         }
         usleep(20000);
     }
+}
+
+/**
+ * Return $pid for posix_kill, or fail the test when the process already ended. Symfony's getPid() returns
+ * null after exit, and posix_kill(0) or posix_kill(-0) signals every process in the caller's group.
+ */
+function livePid(?int $pid, string $what): int
+{
+    if ($pid === null || $pid <= 0) {
+        Assert::fail("Cannot signal {$what}: it has no usable pid (null, 0 or negative), so it already ended or never started. No signal was sent.");
+    }
+
+    return $pid;
 }
 
 /**

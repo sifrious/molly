@@ -27,23 +27,27 @@ impl Place {
     }
 
     fn run(&self, cmd: &[&str], added: &[String]) -> (Value, String) {
+        let output = self.output(cmd, added);
+        (
+            output.record,
+            String::from_utf8(output.stdout).expect("a text"),
+        )
+    }
+
+    fn output(&self, cmd: &[&str], added: &[String]) -> Output {
         let command = VerificationCommand {
             cmd: cmd.iter().map(|word| (*word).to_owned()).collect(),
             timeout_s: 60,
             kind: Kind::Test,
         };
         let scrub = Scrubber::new(&self.0, &self.workspace());
-        let output = run_command(
+        run_command(
             &self.workspace(),
             &self.0,
             &command,
             added,
             &scrub,
             &Containment::none(),
-        );
-        (
-            output.record,
-            String::from_utf8(output.stdout).expect("a text"),
         )
     }
 }
@@ -167,4 +171,43 @@ fn relative_path_entries_are_dropped() {
         absolute_entries(&std::ffi::OsString::new()),
         std::ffi::OsString::new()
     );
+}
+
+/// Without the sandbox nothing denies a connection, so a command that prints the words of a denial
+/// and fails gets no `network_denied` (MME-9523). The integration tests show the sandbox.
+#[test]
+fn a_command_without_the_sandbox_is_never_denied_the_network() {
+    let place = Place::new("command-network", "bin/tool");
+    let program = "#!/bin/sh\necho 'SQLSTATE[08006] [7] connection to server at \"127.0.0.1\", port 5432 failed: Operation not permitted'\nexit 2\n";
+    std::fs::write(place.workspace().join("bin/tool"), program).expect("write the program");
+    let (record, stdout) = place.run(&["bin/tool"], &[]);
+
+    assert!(stdout.contains("Operation not permitted"), "{stdout}");
+    assert_eq!(record["exit_code"], 2);
+    assert_eq!(record.get("network_denied"), None);
+}
+
+#[test]
+fn a_moment_is_written_as_rfc_3339_in_utc_with_milliseconds() {
+    let at = |seconds: u64, millis: u64| {
+        rfc3339_utc(UNIX_EPOCH + Duration::from_millis(seconds * 1_000 + millis))
+    };
+    assert_eq!(at(0, 0), "1970-01-01T00:00:00.000Z");
+    assert_eq!(at(951_782_400, 7), "2000-02-29T00:00:00.007Z");
+    assert_eq!(at(1_798_106_400, 3), "2026-12-24T10:00:00.003Z");
+    assert_eq!(at(4_107_542_399, 999), "2100-02-28T23:59:59.999Z");
+}
+
+#[test]
+fn an_output_says_when_its_command_started_and_finished_and_its_record_does_not() {
+    let place = Place::new("command-times", "say");
+    let output = place.output(&["./say"], &[]);
+    let (started, finished) = output.times.expect("the command started");
+    for moment in [&started, &finished] {
+        assert_eq!(moment.len(), 24, "{moment}");
+        assert!(moment.ends_with('Z'), "{moment}");
+    }
+    assert!(started <= finished, "{started} {finished}");
+    assert!(output.record.get("started_at").is_none());
+    assert_eq!(place.output(&["./missing"], &[]).times, None);
 }

@@ -1,7 +1,7 @@
 {
   "molly-engineering": {
     "command": "molly-mcp",
-    "args": ["--store", ".molly/knowledge.sqlite"],
+    "args": ["--store", ".molly/knowledge.sqlite", "--project", "."],
     "includeTools": [
       "molly_engineering_retrieve",
       "molly_engineering_check",

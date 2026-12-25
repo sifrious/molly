@@ -4,10 +4,22 @@
 //! `MOLLY_RUST_CORE` names this binary, and runs its own PHP code when it does not or
 //! when a call fails. Output for each capability matches the PHP implementation.
 
+mod bloom_contract;
+mod clever_cli;
+mod command_options;
+mod command_output;
 mod contract;
 mod dashboard;
+mod demo;
+mod git_checkout;
 mod knowledge_cli;
 mod runs;
+mod seams_cli;
+mod settings_cli;
+mod standalone_task;
+mod task_journal;
+mod term_render;
+mod workspace;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -16,12 +28,25 @@ const USAGE: &str = "Usage:
   molly-core call                                  Read one molly-core/1 request on stdin, print one result.
   molly-core capabilities --json                   List the capabilities this binary serves.
   molly-core clever line-count --profile <profile> <path|->
+  molly-core clever scan|owned-diff|welds|lonely-files|hotspots --enable [--json] [--root <dir>] [--report <file>]
+                 [--app-name <name>] [--environment <name>] [--package-version <version>]
+                 [--owned-path <p>]... [--owned-extension <e>]... [--weld-path <p>]... [--facade <name>]...
+                 [--exclude <dir>]... [--max-sites <n>] [--lonely-min-lines <n>] [--lonely-limit <n>]
+                 [--churn-since <date, empty for all history>] [--churn-limit <n>]
+                                                   Run Clever's probes and write the report PHP's clever:* commands write.
+                                                   Exit 0 ok or skipped, 1 a probe error or Clever not enabled.
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
                     [--state <dir>] [--origin <dir>]
+  molly-core verify --red --repo <dir> --base <sha> --task <task.json> --out <dir>
+                                                   RED: the task's commands on the unpatched base. Exit 0 for a
+                                                   meaningful RED, 1 when refused, 3 when nothing ran.
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
-                 [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>]
+                 [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
+                                                   A task with a workflow section stops after RED and its frozen
+                                                   contract with AWAITING_APPROVAL (exit 3) until --consent approves
+                                                   that contract; a refused consent exits 2.
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
@@ -29,13 +54,63 @@ const USAGE: &str = "Usage:
                                                    Move a folder of the state root to <state>/.quarantine/, so no
                                                    run reads it. Refuses anything not directly in the state root.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
-                                                   Read-only local dashboard of persisted runs (loopback only).
+                                                   Local Control Room web UI and loopback JSON API (loopback only).
+  molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
+                 [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
+                                                   Write one of the three graphs into the SQLite knowledge store.
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
                                                    Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
-  molly-core ask --request <ask.json> [--store <path>] [--json]
+  molly-core ask --request <ask.json> [--store <path>] [--workspace <dir>] [--package-root <dir>] [--json]
                                                    Read-only: compile the Ask pack, evaluate abstention, and check a
                                                    supplied candidate answer's citations. Exit 0 grounded, 3 abstained/rejected.
   molly-core turn ...                              Refused: message turns are not built (stop refused, turn_not_built, exit 2).
+                                                   A request with seams adds draft-only seam guidance for the project in
+                                                   --workspace (default: the working directory); exit 3 when it is blocked.
+  molly-core mcp [--workspace <dir>] [--package-root <dir>] [--database <sqlite>] [--knowledge <sqlite>] [--tuitor-packs <dir>]
+                                                   Serve the read-only Molly MCP tools over stdio (newline-delimited
+                                                   JSON-RPC), the same listing as php artisan mcp:start molly.
+                                                   molly_plan, molly_task and molly_verify stay on the PHP server.
+  molly-core seams list [--workspace <dir>] [--package-root <dir>] --json
+                                                   Read-only: the instruction packs and the catalogue, like molly:seam list.
+  molly-core seams show [--seam <id> | <id>] [--workspace <dir>] [--package-root <dir>] --json
+                                                   A pack ID prints molly:seam inspect; a catalogue ID prints its coverage.
+  molly-core seams coverage [--seam <id>] [--family <id>] [--workspace <dir>] [--package-root <dir>] --json
+                                                   Read-only: the seam coverage projection. Exit 1 unless its status is pass.
+  molly-core settings [--json] [--agent <name>] [--model <name>] [--max-attempts <n>] [--timeout <s>] [--test-timeout <s>]
+                                                   Like molly:settings: the defaults with the saved values on top, and the
+                                                   effective values. MOLLY_AGENT and MOLLY_LOCAL_MODEL fill the agent and model.
+  molly-core settings-set --patch <json> [--json]
+                                                   Like molly:settings-set: merge a JSON object into MOLLY_HOME/settings.json.
+  molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
+                                                   Like molly:journal: write the task journal, or with --project the project
+                                                   journal and glossary, under <workspace>/.molly. Reads the database read-only.
+  molly-core workspace daemon --state <dir>        Run the one local workspace authority for <dir>, on <dir>/workspace.sock.
+  molly-core workspace start --state <dir> --name <name> [--kind terminal|task|service] [--cwd <dir>] [--worktree <dir>]
+                 [--cols <n>] [--rows <n>] [--max-scrollback-bytes <n>] [--ready-pattern <text>] [--ready-timeout-ms <n>]
+                 [--depends-on <name>]... [--token <token>] [--json] -- <command> [args...]
+  molly-core workspace attach --state <dir> --name <name> [--snapshot] [--follow-ms <n>] [--token <token>] [--json]
+  molly-core workspace input --state <dir> --name <name> --data <text> [--token <token>] [--json]
+  molly-core workspace resize --state <dir> --name <name> --cols <n> --rows <n> [--token <token>] [--json]
+  molly-core workspace signal --state <dir> --name <name> --signal <INT|TERM|KILL> [--token <token>] [--json]
+  molly-core workspace restart|cancel --state <dir> --name <name> [--ready-timeout-ms <n>] [--token <token>] [--json]
+  molly-core workspace status|journal --state <dir> [--name <name>] [--token <token>] [--json]
+  molly-core workspace shutdown --state <dir> [--token <token>] [--json]
+                                                   Sessions on real terminals that outlive their clients. Exit 0 done,
+                                                   1 refused or no authority. See docs/rust/native-workspace.md.
+  molly-core render --scene <evidence-dag|code-trace|molly-status> [--events <path|->]
+                 [--mode <ansi|reduced-motion|colorless|plain|json>] [--width <cols>] [--height <rows>]
+                 [--tick-ms <ms>] [--seed <n>] [--keys <k1,k2,...>] [--burst-budget <n>] [--cache-off]
+                 [--backend <native|name>] [--adapter <name>=<program>] [--replay-check]
+                                                   Draw one terminal frame from workspace events, or the built-in sample.
+  molly-core demo [--workspace <dir>] [--target php|rust] [--json] [--render]
+                                                   Like molly:demo: write the greeting demo files in a committed Git
+                                                   checkout and save the demo-greeting task in .molly/tasks. --render
+                                                   also draws the steps as an evidence-dag frame.
+  molly-core bloom-contract <task> --workspace-id <uuid> --branch <branch> --base-sha <sha> [--workspace <dir>]
+                 [--database <sqlite>] [--owner <owner>] [--name <name>] [--acceptance-test-id <uuid>] [--json]
+                                                   Like molly:bloom-contract: print the molly.task_contract.v1 contract and
+                                                   write .molly/bloom-contract.json. The task comes from the application
+                                                   database when it holds it, else from .molly/tasks.
   molly-core --version";
 
 enum Failure {
@@ -47,9 +122,23 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
+    if let ["mcp", rest @ ..] = args.as_slice() {
+        // Serves until stdin closes: the JSON-RPC responses are the output, so nothing is printed after.
+        return match molly_mcp::cli::run(rest) {
+            Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+            Err(message) => {
+                eprintln!("{message}\n\n{USAGE}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
     match run(&args) {
         Ok((output, code)) => {
-            println!("{output}");
+            // A command that failed without --json has already written its message on stderr.
+            if !output.is_empty() {
+                println!("{output}");
+            }
             ExitCode::from(code)
         }
         Err(Failure::Usage(message)) => {
@@ -74,11 +163,22 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             Ok((result.to_string(), status.exit_code()))
         }
         ["clever", "line-count", rest @ ..] => line_count(rest).map(|output| (output, 0)),
+        ["verify", "--red", rest @ ..] => verify_red(rest),
+        ["clever", "scan", rest @ ..] => clever(clever_cli::scan(rest)),
+        ["clever", word, rest @ ..]
+            if molly_complexity::ProbeKind::from_command(word).is_some() =>
+        {
+            match molly_complexity::ProbeKind::from_command(word) {
+                Some(kind) => clever(clever_cli::probe(kind, rest)),
+                None => Err(Failure::Usage("Unknown command.".to_owned())),
+            }
+        }
         ["verify", rest @ ..] => verify(rest),
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
         ["state", "quarantine", folder, rest @ ..] => quarantine(folder, rest),
+        ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         ["turn", ..] => Ok((
@@ -90,8 +190,24 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             .to_string(),
             2,
         )),
+        ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
+        ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
+        ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
+        ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
+        ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
+        ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
+        ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),
+        ["bloom-contract", rest @ ..] => bloom_contract::run(rest).map_err(Failure::Usage),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
+}
+
+/// Maps a Clever command's errors onto the usual exit codes.
+fn clever(result: Result<(String, u8), clever_cli::CliError>) -> Result<(String, u8), Failure> {
+    result.map_err(|error| match error {
+        clever_cli::CliError::Usage(message) => Failure::Usage(message),
+        clever_cli::CliError::Failed(message) => Failure::Read(message),
+    })
 }
 
 /// Runs a read-only knowledge command, mapping its errors onto the usual exit codes.
@@ -239,6 +355,43 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     Ok((document.to_string(), verdict.outcome.exit_code()))
 }
 
+/// `molly-core verify --red`: the independent verifier runs the commands of the task on the
+/// unpatched base (MME-9517). The verdict is written to `red-verdict.json` in `--out` and printed.
+/// Exit 0 when the protected tests fail meaningfully, 1 when the RED is refused (the base passes,
+/// does not build, or only unprotected tests fail), and 3 when nothing could run.
+fn verify_red(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--repo", "--base", "--task", "--out"])?;
+    let task_path = required(&pairs, "--task")?;
+    let task: molly_verify::Task = serde_json::from_slice(
+        &std::fs::read(task_path)
+            .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?,
+    )
+    .map_err(|error| Failure::Read(format!("{task_path}: {error}")))?;
+    let out = std::path::PathBuf::from(required(&pairs, "--out")?);
+    let scratch = molly_verify::scratch_dir("red");
+
+    std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
+
+    let request = molly_verify::BaseRequest {
+        repo: std::path::Path::new(required(&pairs, "--repo")?),
+        frozen_base: required(&pairs, "--base")?,
+        task: &task,
+        scratch: &scratch,
+    };
+    let red = molly_verify::verify_red(&request);
+    let document = red.to_json(&request);
+    let _ = std::fs::remove_dir_all(&scratch);
+
+    std::fs::create_dir_all(&out).map_err(|error| Failure::Read(error.to_string()))?;
+    std::fs::write(
+        out.join("red-verdict.json"),
+        serde_json::to_vec_pretty(&document).unwrap_or_default(),
+    )
+    .map_err(|error| Failure::Read(error.to_string()))?;
+
+    Ok((document.to_string(), red.reason.exit_code()))
+}
+
 /// The opt-in Linear tracker (MME-9531). Off unless `--tracker linear` is given. The token
 /// comes from the environment (`LINEAR_API_KEY`, or the variable named by
 /// `--tracker-token-env`) and is never accepted on the command line.
@@ -359,9 +512,6 @@ fn quarantine(folder: &str, args: &[&str]) -> Result<(String, u8), Failure> {
 /// What `molly-core run` says on stderr when it runs without `--handoff`.
 const NO_GATE: &str = "molly-core run: no gate ran. Without --handoff, molly-gate checked no test lock and no decision, and the run may ask only the workflow's local Ollama.";
 
-/// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
-/// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
-/// lease or this one lost it.
 /// molly-settings `usage.allow_metered`, read from `settings.json` in the Molly home
 /// (`MOLLY_HOME`, else `~/.molly`). Read only: nothing is created. False when the file is
 /// missing or is not settings.
@@ -407,6 +557,10 @@ fn settings_text() -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
+/// FAIL, 3 for NOT_RUN, REVIEW_REQUIRED, RED_NOT_PROVEN or AWAITING_APPROVAL, 4 when another
+/// process holds the run's lease or this one lost it, 5 for a budget stop, 6 when the human gate
+/// refuses the hand-off, and 2 with a JSON error when `--consent` is refused before anything starts.
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     let demo = args.contains(&"--demo");
     let args: Vec<&str> = args
@@ -425,6 +579,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--run-id",
             "--state",
             "--lease-ttl-ms",
+            "--consent",
             "--tracker",
             "--tracker-issue",
             "--tracker-url",
@@ -447,7 +602,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             .ok_or_else(|| {
                 Failure::Usage("--lease-ttl-ms must be a number of at least 100.".to_owned())
             })?,
-        None => 10_000,
+        None => 60_000,
     };
     let verifier = std::env::current_exe().map_err(|error| Failure::Read(error.to_string()))?;
     // The loop runs git and the verifier in other directories, so relative paths are
@@ -471,6 +626,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         run_id: optional("--run-id").map(str::to_owned),
         lease_ttl_ms,
         tracker: tracker_config(&pairs)?,
+        consent: optional("--consent").map(absolute).transpose()?,
     };
     // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
     // file and its test lock is a person's decision in the decisions log. A refusal is the
@@ -531,9 +687,15 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             let (document, code) = molly_run::result::lease_refusal(&error);
             return Ok((document.to_string(), code));
         }
+        // A consent for another contract, or no consent at all, changed nothing: exit 2.
+        Err(molly_run::RunError::Consent { code, message }) => {
+            let document = serde_json::json!({"error": code, "message": message});
+            return Ok((document.to_string(), 2));
+        }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
-    // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
+    // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json). A run of a
+    // MOLLY-FLOW workflow also names its `workflow_id`.
     let (document, code) = molly_run::result::run_result(&summary);
     let sources = dashboard::Sources {
         state: options.state_root.clone(),
@@ -605,7 +767,18 @@ fn show(id: &str, args: &[&str]) -> Result<(String, u8), Failure> {
 
 /// `molly-core serve`: the read-only dashboard. Loopback only; runs until killed.
 fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
-    let pairs = flags(args, &["--state", "--evidence", "--port", "--addr"])?;
+    let pairs = flags(
+        args,
+        &[
+            "--state",
+            "--evidence",
+            "--port",
+            "--addr",
+            "--knowledge",
+            "--workspace",
+            "--ollama",
+        ],
+    )?;
     let sources = dashboard_sources(&pairs);
     let optional = |name: &str| {
         pairs
@@ -613,6 +786,16 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
             .find(|(known, _)| *known == name)
             .map(|(_, value)| *value)
     };
+    let mut config = dashboard::ServeConfig::from_sources(sources);
+    if let Some(k) = optional("--knowledge") {
+        config.knowledge = k.into();
+    }
+    if let Some(w) = optional("--workspace") {
+        config.workspace = w.into();
+    }
+    if let Some(o) = optional("--ollama") {
+        config.ollama_url = o.to_owned();
+    }
     let address =
         dashboard::loopback(optional("--addr").unwrap_or("127.0.0.1")).ok_or_else(|| {
             Failure::Usage("--addr must be a loopback address such as 127.0.0.1 or ::1.".to_owned())
@@ -621,8 +804,93 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
         .unwrap_or("8790")
         .parse::<u16>()
         .map_err(|_| Failure::Usage("--port must be a number from 0 to 65535.".to_owned()))?;
-    dashboard::serve(std::net::SocketAddr::new(address, port), &sources)
+    dashboard::serve_with_config(std::net::SocketAddr::new(address, port), &config)
         .map_err(|error| Failure::Read(format!("serve: {error}")))?;
 
     Ok((String::new(), 0))
+}
+
+/// `molly-core knowledge index <application|framework-docs|work>`: writes one of the three
+/// graphs into the SQLite knowledge store with the same functions the dashboard's
+/// `/api/graph/index*` controls call, so the Laravel and Bloom UIs can offer the same buttons.
+fn knowledge_index(kind: &str, args: &[&str]) -> Result<(String, u8), Failure> {
+    use std::path::{Path, PathBuf};
+    let pairs = flags(
+        args,
+        &[
+            "--store",
+            "--workspace",
+            "--workspace-id",
+            "--package",
+            "--docs",
+            "--state",
+            "--evidence",
+        ],
+    )?;
+    let optional = |name: &str| {
+        pairs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    };
+    let sources = dashboard::Sources {
+        state: optional("--state").unwrap_or(".molly/runs").into(),
+        evidence: optional("--evidence").unwrap_or(".molly/evidence").into(),
+    };
+    let store: PathBuf = match optional("--store") {
+        Some(path) => path.into(),
+        None => std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                sources
+                    .state
+                    .parent()
+                    .unwrap_or_else(|| Path::new(".molly"))
+                    .join("knowledge.sqlite")
+            }),
+    };
+    let workspace: PathBuf = optional("--workspace")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let workspace_id = optional("--workspace-id").unwrap_or("");
+    let result = match kind {
+        "application" => dashboard::graph_api::index_workspace(&store, &workspace, workspace_id),
+        "framework-docs" => {
+            let docs: PathBuf = optional("--docs")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| workspace.join("docs"));
+            dashboard::graph_api::index_framework_docs_from_ui(
+                &store,
+                &workspace,
+                workspace_id,
+                optional("--package").unwrap_or(""),
+                &docs,
+            )
+        }
+        "work" => dashboard::graph_api::index_work_graph_from_ui(
+            &store,
+            &sources,
+            &workspace,
+            workspace_id,
+        ),
+        other => {
+            return Err(Failure::Usage(format!(
+                "Unknown graph '{other}': use application, framework-docs, or work."
+            )));
+        }
+    };
+    match result {
+        Ok(mut value) => {
+            if let Some(object) = value.as_object_mut() {
+                object.insert("store".to_owned(), store.display().to_string().into());
+                object.insert("kind".to_owned(), kind.into());
+            }
+            Ok((value.to_string(), 0))
+        }
+        Err(message) => Ok((
+            serde_json::json!({"ok": false, "kind": kind, "error": message}).to_string(),
+            1,
+        )),
+    }
 }

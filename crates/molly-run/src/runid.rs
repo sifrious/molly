@@ -82,6 +82,14 @@ pub fn derive(task_id: &str, nonce: &str) -> Result<String, RunError> {
     valid(&format!("{part}-{}", hash.get(..12).unwrap_or("run")))
 }
 
+/// The run id of a single dispatch without `--run-id`: `wf-` and 32 hex characters of the digest of
+/// its canonical workflow id and contract digest. The same dispatch always gets the same run.
+#[must_use]
+pub fn of_workflow(workflow_id: &str, contract_sha256: &str) -> String {
+    let hash = sha256_hex(format!("{workflow_id}|{contract_sha256}").as_bytes());
+    format!("wf-{}", hash.get(..32).unwrap_or_default())
+}
+
 /// What is at `<root>/<id>` before anything is made there.
 fn inspect(dir: &Path, allow_existing: bool) -> Result<bool, RunError> {
     match std::fs::symlink_metadata(dir) {
@@ -182,8 +190,9 @@ fn is_write_atomic_tmp(name: &str) -> bool {
 /// Refused: a directory that holds only `task.json` and/or `workflow.yaml`, so
 /// those files are not overwritten.
 pub(crate) fn is_a_run_directory(dir: &Path) -> bool {
-    const KEPT: [&str; 6] = [
+    const KEPT: [&str; 7] = [
         "journal.jsonl",
+        "prompts.jsonl",
         "lease.json",
         "lease.lock",
         "work",

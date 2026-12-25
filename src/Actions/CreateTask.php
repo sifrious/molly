@@ -30,14 +30,15 @@ class CreateTask
      */
     public function handle(string $prompt, string $workspace, array $paths, string $testPath, array $source = [], ?string $nickname = null, bool $allowTestEdits = false, bool $requireRedBaseline = true): Task
     {
+        // The workspace is checked first. It is canonical from here on: a relative --workspace, a
+        // trailing "/.", and similar forms resolve once, and the task saves the real path.
+        $files = new Workspace($workspace);
+        $files->assertLaravelApplication();
         if (trim($prompt) === '' || strlen($prompt) > 8192) {
             throw new RuntimeException('PROMPT_INVALID: Describe the task in 1 to 8192 bytes.');
         }
 
-        // Check the task's own inputs before binding, which runs Git in the workspace. The
-        // workspace is canonical from here on: a relative --workspace, a trailing "/.", and
-        // similar forms resolve once, and the task saves the real path.
-        $files = new Workspace($workspace);
+        // Check the task's own inputs before binding, which runs Git in the workspace.
         $workspace = $files->path;
         $paths = $files->taskPaths($paths, $testPath, $allowTestEdits);
         $testDigest = $files->testDigest($testPath);
@@ -90,7 +91,7 @@ class CreateTask
                 return $task;
             });
         } catch (UniqueConstraintViolationException $exception) {
-            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name.', 0, $exception);
+            throw new RuntimeException('TASK_NAME_TAKEN: Another task already uses that name. Choose another name.', 0, $exception);
         } catch (QueryException $exception) {
             $reason = $exception->getPrevious()?->getMessage() ?? $exception->getMessage();
             if (preg_match('/readonly database|read-only|disk I\/O error|database or disk is full|unable to open database file/i', $reason) !== 1) {

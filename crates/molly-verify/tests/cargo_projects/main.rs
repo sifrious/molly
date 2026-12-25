@@ -104,6 +104,12 @@ impl Project {
         self.task.verification = vec![command(words)];
         self
     }
+
+    /// The same project with these commands, in this order.
+    fn with_commands(mut self, words: &[&str]) -> Self {
+        self.task.verification = words.iter().map(|words| command(words)).collect();
+        self
+    }
 }
 
 impl Drop for Project {
@@ -210,3 +216,4 @@ mod attacks;
 mod choice;
 mod forms;
 mod places;
+mod split;

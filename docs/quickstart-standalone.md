@@ -64,7 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/sifrious/molly/v0.1.3/bin/molly-dem
 MOLLY_CONSTRAINT='^0.2' bash molly-demo ~/molly-demo
 ```
 
-The v0.1.3 installer defaults to the 0.1 series, so `MOLLY_CONSTRAINT` selects the 0.2 series. Until `v0.2.0` is tagged, that constraint does not resolve; [Release status](getting-started.md#release-status) says what to install until then.
+The v0.1.3 installer defaults to the 0.1 series, so `MOLLY_CONSTRAINT` selects the 0.2 series. The 0.2 series is not published yet, so that constraint does not resolve. With an empty `COMPOSER_HOME`, Composer prints one of two messages. `Could not authenticate against github.com` appears when GitHub's anonymous API rate limit is hit, and Composer exits with code 100. `could not be resolved` is the other message. Both mean the same thing: the 0.2 series is not published yet. Neither means you need a GitHub token. Until `v0.2.0` is tagged, [Release status](getting-started.md#release-status) says what to install.
 
 ## Install a prelaunch candidate
 

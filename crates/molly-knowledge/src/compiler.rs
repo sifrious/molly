@@ -1059,7 +1059,62 @@ pub fn compile_evidence(
 
 /// Compiles a canonical v2 `EvidencePack` while accounting for source files already projected
 /// into the caller's prompt (e.g. `molly-run`'s `<file>` compatibility projection).
+///
+/// Every store read (Work, Application, Framework) runs inside one
+/// `store.with_consistent_read`, so the pack is built from a single pinned SQLite generation.
 pub fn compile_evidence_with_projected(
+    store: &KnowledgeStore,
+    request: &CompileRequest,
+    policy: &CompilePolicy,
+    projected_files: &[ProjectedSourceFile],
+) -> Result<CompileResult, StoreError> {
+    store.with_consistent_read(|pinned| {
+        compile_evidence_pinned(pinned, request, policy, projected_files)
+    })
+}
+
+/// Pins the first `(manifest_sha256, revision)` a namespace reports and rejects any later
+/// observation that differs. Used across per-seed and per-package retrievals so a pack never
+/// mixes two published generations of one source.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GenerationPin {
+    observed: Option<(Option<String>, Option<String>)>,
+}
+
+impl GenerationPin {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records the first observation; later observations must match it exactly.
+    /// On disagreement returns a message naming both generations.
+    pub fn observe(
+        &mut self,
+        manifest_sha256: Option<&str>,
+        revision: Option<&str>,
+    ) -> Result<(), String> {
+        let current = (
+            manifest_sha256.map(str::to_string),
+            revision.map(str::to_string),
+        );
+        match &self.observed {
+            None => {
+                self.observed = Some(current);
+                Ok(())
+            }
+            Some(first) if *first == current => Ok(()),
+            Some(first) => Err(format!(
+                "Source generation changed during retrieval: first saw manifest {} revision {}, then manifest {} revision {}.",
+                first.0.as_deref().unwrap_or("none"),
+                first.1.as_deref().unwrap_or("none"),
+                current.0.as_deref().unwrap_or("none"),
+                current.1.as_deref().unwrap_or("none"),
+            )),
+        }
+    }
+}
+
+fn compile_evidence_pinned(
     store: &KnowledgeStore,
     request: &CompileRequest,
     policy: &CompilePolicy,
@@ -1417,6 +1472,8 @@ pub fn compile_evidence_with_projected(
         let mut final_manifest: Option<String> = None;
         let mut final_revision: Option<String> = None;
         let mut fatal_reason: Option<String> = None;
+        let mut app_pin = GenerationPin::new();
+        let mut app_mixed = false;
 
         for seed in &app_seeds {
             let res = retrieve_application_evidence(
@@ -1428,6 +1485,21 @@ pub fn compile_evidence_with_projected(
                 policy.per_namespace_limit,
                 &[],
             )?;
+            if let Err(message) = app_pin.observe(
+                res.manifest_sha256.as_deref(),
+                res.indexed_revision.as_deref(),
+            ) {
+                // Fail closed: drop everything admitted from the earlier generation.
+                for id in app_evidence_by_item_id.keys() {
+                    candidates.remove(id);
+                }
+                app_evidence_by_item_id.clear();
+                unresolved_edges_set.clear();
+                app_mixed = true;
+                final_status = SourceStatus::Invalid;
+                fatal_reason = Some(message);
+                break;
+            }
             final_status = res.status;
             final_manifest = res.manifest_sha256.clone();
             final_revision = res.indexed_revision.clone();
@@ -1496,7 +1568,19 @@ pub fn compile_evidence_with_projected(
                 let ev_item = aev.to_evidence_item(reason, mandatory);
                 let tier = completeness_tier_for(GraphNamespace::Application, &ev_item.kind);
                 let cand = CandidateItem::from_evidence(ev_item.clone(), tier, mandatory, 0);
-                app_evidence_by_item_id.insert(ev_item.id.clone(), aev);
+                // A node reached from several seeds keeps every incident edge any of those
+                // neighborhoods saw, so a known edge never depends on seed order.
+                match app_evidence_by_item_id.entry(ev_item.id.clone()) {
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        slot.insert(aev);
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut slot) => {
+                        let edges = &mut slot.get_mut().related_edges;
+                        edges.extend(aev.related_edges);
+                        edges.sort();
+                        edges.dedup();
+                    }
+                }
                 insert_candidate(&mut candidates, cand);
             }
         }
@@ -1508,7 +1592,17 @@ pub fn compile_evidence_with_projected(
             unresolved_edges_set.len()
         ));
 
-        if final_status != SourceStatus::Available && policy.require_application_index {
+        if app_mixed {
+            blockers.push(EvidenceBlocker {
+                code: "MIXED_GENERATION".to_string(),
+                namespace: GraphNamespace::Application,
+                status: SourceStatus::Invalid,
+                message: fatal_reason
+                    .clone()
+                    .unwrap_or_else(|| "Application source generation changed.".to_string()),
+                referent: Some(request.base_revision.clone()),
+            });
+        } else if final_status != SourceStatus::Available && policy.require_application_index {
             blockers.push(EvidenceBlocker {
                 code: format!(
                     "APPLICATION_SOURCE_{}",
@@ -1609,6 +1703,9 @@ pub fn compile_evidence_with_projected(
             let mut pkg_ver: Option<String> = None;
             let mut pkg_docs_rev: Option<String> = None;
             let mut pkg_matched_items = 0usize;
+            let mut pkg_pin = GenerationPin::new();
+            let mut pkg_mixed = false;
+            let mut pkg_item_ids: Vec<String> = Vec::new();
 
             for seed in &fw_seeds {
                 let res = retrieve_framework_docs(
@@ -1620,6 +1717,26 @@ pub fn compile_evidence_with_projected(
                     policy.graph_depth,
                     policy.per_namespace_limit,
                 )?;
+                let generation = format!(
+                    "{}|{}",
+                    res.docs_revision.as_deref().unwrap_or(""),
+                    res.installed_version.as_deref().unwrap_or("")
+                );
+                if let Err(message) =
+                    pkg_pin.observe(res.manifest_sha256.as_deref(), Some(&generation))
+                {
+                    for id in &pkg_item_ids {
+                        candidates.remove(id);
+                        fw_evidence_by_item_id.remove(id);
+                    }
+                    pkg_item_ids.clear();
+                    pkg_matched_items = 0;
+                    pkg_mixed = true;
+                    pkg_status = SourceStatus::Invalid;
+                    pkg_compat = VersionCompatibility::Unknown;
+                    pkg_reason = message;
+                    break;
+                }
                 pkg_status = res.status;
                 pkg_compat = res.compatibility;
                 pkg_reason = res.reason.clone();
@@ -1654,13 +1771,17 @@ pub fn compile_evidence_with_projected(
                     let tier = completeness_tier_for(GraphNamespace::Framework, &ev_item.kind);
                     let cand = CandidateItem::from_evidence(ev_item.clone(), tier, is_explicit, 0);
                     pkg_matched_items = pkg_matched_items.saturating_add(1);
+                    pkg_item_ids.push(ev_item.id.clone());
                     fw_evidence_by_item_id.insert(ev_item.id.clone(), fev);
                     insert_candidate(&mut candidates, cand);
                 }
             }
 
             // Distinguish missing docs from wrong-version docs present in the same workspace.
+            // A package absent from composer.lock has no installed version to be
+            // incompatible with, so it stays missing.
             if pkg_status == SourceStatus::Missing
+                && pkg_ver.is_some()
                 && let Ok(manifests) = store.list_manifests(&request.workspace_id)
             {
                 let mut other_versions: Vec<String> = manifests
@@ -1731,7 +1852,15 @@ pub fn compile_evidence_with_projected(
                     });
                 }
 
-                if policy.require_framework_docs {
+                if pkg_mixed {
+                    blockers.push(EvidenceBlocker {
+                        code: "MIXED_GENERATION".to_string(),
+                        namespace: GraphNamespace::Framework,
+                        status: SourceStatus::Invalid,
+                        message: pkg_reason,
+                        referent: Some(pkg.clone()),
+                    });
+                } else if policy.require_framework_docs {
                     blockers.push(EvidenceBlocker {
                         code: if pkg_compat == VersionCompatibility::Incompatible {
                             "FRAMEWORK_VERSION_INCOMPATIBLE".to_string()

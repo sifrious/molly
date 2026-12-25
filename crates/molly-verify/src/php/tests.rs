@@ -306,6 +306,7 @@ fn a_report_is_read_and_the_names_in_it_are_clean() {
             class: "A".to_owned(),
             name: "reads <workspace>/a.txt".to_owned(),
             problem: Some("skipped".to_owned()),
+            ..Case::default()
         }])
     );
 }

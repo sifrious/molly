@@ -155,6 +155,7 @@ fn options(
     verifier: PathBuf,
 ) -> Options {
     Options {
+        consent: None,
         task,
         workflow,
         evidence_root: root.join("evidence"),

@@ -11,20 +11,34 @@ rust-version.workspace = true
 [dependencies]
 base64.workspace = true
 molly-complexity.workspace = true
+molly-bloom = { path = "../molly-bloom" }
 molly-gate = { path = "../molly-gate" }
 molly-knowledge = { path = "../molly-knowledge" }
+molly-mcp = { path = "../molly-mcp" }
+molly-phpjson = { path = "../molly-phpjson" }
 molly-redaction.workspace = true
 molly-run.workspace = true
+molly-seams = { path = "../molly-seams" }
 molly-settings = { path = "../molly-settings" }
 molly-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+rusqlite.workspace = true
 sha2.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
 molly-gate = { path = "../molly-gate", features = ["testing"] }
 molly-provider = { path = "../molly-provider" }
 
-[lints]
-workspace = true
+# The workspace forbids unsafe code. The workspace authority needs it for POSIX calls that std
+# does not wrap: a pseudo-terminal pair, window sizes, signals to a process group and advisory
+# locks (`src/workspace/pty_posix.rs`). So here it is denied instead, and only that module allows
+# it. The other lints are the ones of the workspace.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"

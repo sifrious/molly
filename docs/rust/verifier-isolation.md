@@ -172,7 +172,7 @@ While commands run:
 * `molly-core verify` on a repository that another user owns gives `NOT_RUN`, with `workspace_unavailable` and Git's own message about dubious ownership. That message suggests a `safe.directory` setting. It has no effect here, because the verifier does not read your settings. Verify a copy that belongs to you.
 * Each command runs in its own process group. On timeout, and again after every command, the whole group is killed. If output pipes are still open 3 s after that, the result is `FAIL` with `process_escaped_group`. In the sandbox, the [sweep](#the-sweep) then kills every process that is left, also one that closed its output.
 * The verifier looks at the protected files again after each command, and after `cargo test --no-run`. A command that changed one gives `FAIL` with `protected_changed` and the command, and when compiling changed one, the test programs do not run. This check still matters without Seatbelt. On macOS it also catches a verifier bug or an operation the measured profile rules missed.
-* A `cargo test` command passes when it exits 0 and every file that [has to run](#which-tests-have-to-run) was run as a whole by a test program ([tests with Cargo](#tests-with-cargo)).
+* The `cargo test` commands of a task pass when every one of them exits 0 and every file that [has to run](#which-tests-have-to-run) was run as a whole by a test program in at least one of them ([tests with Cargo](#tests-with-cargo)).
 * A `vendor/bin/pest` or `vendor/bin/phpunit` command passes when its report has every test that has to run as passed ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)).
 * Any other test command that exits 0 gets `REVIEW_REQUIRED`, because nobody can read what became of each test.
 * A [gate](#gates) passes when it exits 0.
@@ -187,7 +187,7 @@ The tests come from the files at the frozen base, and never from the candidate. 
 * With `required_tests`: every `.rs` and `.php` file that one of its entries selects.
 * Without it: every `.rs` and `.php` file that an entry of `protected` selects.
 
-Every test command has to confirm all of these tests in its language. Two commands with one half each end in `FAIL`.
+The `cargo test` commands of a task confirm these tests together. Two commands with one half each pass, because a test that one command runs and passes counts for the run, also when the other command does not run it. A test that no command passes still ends in `FAIL`. A `vendor/bin/pest` or `vendor/bin/phpunit` command has to confirm all of its tests by itself ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)), so two of them with one half each end in `FAIL`.
 
 | The task and the base | Verdict |
 | --- | --- |
@@ -242,6 +242,8 @@ For each file that has to run, the first line of this table that is true decides
 | It has no test, like a helper. | It does not matter, unless an entry of `required_tests` selects it |
 
 When nobody knows which tests ran, the verdict is `REVIEW_REQUIRED` with `tests_unknown`, and the blocker has the reason. This happens when a list is missing or cannot be read, with `cargo test --doc`, and with a program that has `harness = false`. It also happens when the task authorizes code that runs while Cargo compiles, because this code could write another list. That is a build script with another name than `build.rs`, and every file in the package of a procedural macro or in a package that such a macro or a build script uses.
+
+With more than one `cargo test` command, the verifier combines what they say about each file. A file that one command passed is confirmed for the run. A file that no command passed ends in the verdict of the table, and the blocker names the tests that every answer names, for example `tests_not_confirmed: no cargo test command reported these protected tests as ok: adds_more`. A command whose test programs cannot be read still gives `REVIEW_REQUIRED` with `tests_unknown` by itself, because nobody can say what it ran.
 
 Keep these points in mind when you write a task:
 

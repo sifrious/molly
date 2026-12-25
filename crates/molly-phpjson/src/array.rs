@@ -5,7 +5,9 @@ use std::collections::HashMap;
 /// A PHP array key. PHP turns a string such as `"12"` into the integer key 12.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
+    /// An integer key.
     Int(i64),
+    /// Any other string key.
     Str(String),
 }
 
@@ -42,11 +44,17 @@ pub fn key_from_str(text: &str) -> Key {
 /// A PHP value as `json_decode(.., true)` produces it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    /// `null`.
     Null,
+    /// `true` or `false`.
     Bool(bool),
+    /// An integer in the range of PHP's `int` (`i64`).
     Int(i64),
+    /// A float.
     Float(f64),
+    /// A string.
     Str(String),
+    /// A list or an object. PHP has one type for both.
     Array(Array),
 }
 
@@ -68,6 +76,7 @@ impl PartialEq for Array {
 }
 
 impl Array {
+    /// An empty array.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -84,20 +93,24 @@ impl Array {
         array
     }
 
+    /// The number of entries.
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether there are no entries.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    /// The entries in order.
     pub fn iter(&self) -> impl Iterator<Item = &(Key, Value)> {
         self.entries.iter()
     }
 
+    /// The value at `key`.
     #[must_use]
     pub fn get(&self, key: &Key) -> Option<&Value> {
         self.index
@@ -137,7 +150,7 @@ impl Array {
             .all(|(index, (key, _))| matches!(key, Key::Int(number) if usize::try_from(*number).is_ok_and(|n| n == index)))
     }
 
-    /// `MollySettings::isAssoc`: not empty, and not a list.
+    /// Not empty, and not a list: an array PHP encodes as a JSON object.
     #[must_use]
     pub fn is_assoc(&self) -> bool {
         !self.is_empty() && !self.is_list()

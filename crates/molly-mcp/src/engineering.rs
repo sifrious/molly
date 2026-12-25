@@ -15,6 +15,12 @@
 //! (`--disclose-source` or `MOLLY_ENGINEERING_DISCLOSE_SOURCE=1`). Disclosed text passes
 //! through Molly's secret redactor; when redaction changes an item, its content is withheld
 //! instead, so a disclosed span always matches its `content_sha256`.
+//!
+//! `molly_engineering_retrieve` and `molly_engineering_check` take an optional `seams` object and
+//! then add `seam_guidance` from `molly_seams::ask::guidance` (MME-9852), the same document
+//! `molly-core ask` returns. The project directory and package root come only from the server's
+//! `--project` and `--package-root` options; without `--project` the guidance is blocked with
+//! `SEAM_PROJECT_UNBOUND`. Application snippets inside the guidance follow source disclosure.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -26,6 +32,7 @@ use molly_knowledge::compiler::{CompilePolicy, CompileRequest, CompileResult, co
 use molly_knowledge::evidence::EvidenceItem;
 use molly_knowledge::store::KnowledgeStore;
 use molly_redaction::Redactor;
+use molly_seams::ask::{SeamContext, SeamQuestion, blocked as blocked_guidance, guidance};
 use serde_json::{Map, Value, json};
 
 /// Largest tool argument document accepted, in bytes.
@@ -61,6 +68,18 @@ pub struct ServerConfig {
     /// When set, the server also serves the read-only `molly_knowledge`, `molly_plan` and
     /// `molly_verify` tools (`readonly.rs`). Unset keeps the three engineering tools alone.
     pub read_tools: Option<crate::readonly::ReadToolsConfig>,
+    /// The application directory seam guidance reads packs and `composer.lock` from. Tool
+    /// arguments can never choose it.
+    pub project: Option<PathBuf>,
+    /// The Molly checkout holding `resources/seams` and `resources/planning`.
+    pub package_root: PathBuf,
+}
+
+/// The Molly checkout this binary was built from.
+#[must_use]
+pub fn default_package_root() -> PathBuf {
+    let built_from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    built_from.canonicalize().unwrap_or(built_from)
 }
 
 impl Default for ServerConfig {
@@ -71,6 +90,8 @@ impl Default for ServerConfig {
             account: None,
             disclose_source: false,
             read_tools: None,
+            project: None,
+            package_root: default_package_root(),
         }
     }
 }
@@ -134,6 +155,7 @@ const ARGUMENT_KEYS: &[&str] = &[
     "item_id",
     "disclose_source",
     "store",
+    "seams",
 ];
 const COMPILE_KEYS: &[&str] = &[
     "mode",
@@ -197,6 +219,7 @@ struct Loaded {
     candidate: Option<StructuredResponse>,
     item_id: Option<String>,
     disclose_source: Option<bool>,
+    seams: Option<SeamQuestion>,
 }
 
 fn load(tool: Tool, arguments: Value) -> Result<Loaded, ToolFailure> {
@@ -260,6 +283,15 @@ fn load(tool: Tool, arguments: Value) -> Result<Loaded, ToolFailure> {
                 "item_id must be a non-empty string of at most 512 bytes.",
             ));
         }
+    };
+    let seams = match object.get("seams").filter(|value| !value.is_null()) {
+        None => None,
+        Some(_) if tool == Tool::ReadSource => {
+            return Err(invalid(
+                "seams is accepted by molly_engineering_retrieve and molly_engineering_check only.",
+            ));
+        }
+        Some(value) => Some(SeamQuestion::from_value(value).map_err(invalid)?),
     };
     let disclose_source = match object.get("disclose_source") {
         None | Some(Value::Null) => None,
@@ -328,6 +360,7 @@ fn load(tool: Tool, arguments: Value) -> Result<Loaded, ToolFailure> {
         candidate,
         item_id,
         disclose_source,
+        seams,
     })
 }
 
@@ -667,6 +700,16 @@ pub fn call_tool(
     fields.insert("read_only".to_owned(), json!(true));
     fields.insert("model_calls".to_owned(), json!(0));
     fields.insert("mutations".to_owned(), json!(0));
+    if let Some(question) = &loaded.seams {
+        let context = SeamContext {
+            package_root: &config.package_root,
+            project: config.project.as_deref(),
+            request: &loaded.compile,
+            pack,
+            disclose_source: disclose,
+        };
+        fields.insert("seam_guidance".to_owned(), guidance(&context, question));
+    }
 
     match tool {
         Tool::Retrieve => {
@@ -846,6 +889,16 @@ fn scope_denied(tool: Tool, config: &ServerConfig, loaded: &Loaded) -> Value {
             map.insert("item_id".to_owned(), json!(loaded.item_id));
             map.insert("item".to_owned(), Value::Null);
         }
+        if loaded.seams.is_some() {
+            map.insert(
+                "seam_guidance".to_owned(),
+                blocked_guidance(
+                    "SEAM_SCOPE_UNAUTHORIZED",
+                    "This read-only server is bound to another workspace or account, so no seam guidance is given.",
+                    None,
+                ),
+            );
+        }
     }
     fields
 }
@@ -872,6 +925,29 @@ fn compile_schema() -> Value {
             "required_tests": { "type": "array", "items": { "type": "string" } }
         },
         "required": ["workspace_id", "account_id", "base_revision", "grant"],
+        "additionalProperties": false
+    })
+}
+
+fn seams_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Optional seam question. Adds draft-only seam_guidance: applicable packs with digest, precedence, compatibility and executable status, the native Laravel idiom with framework citations, advisory Tarpit A-G and Clever C2 evidence from cited spans, and an optional draft handoff. The project directory is fixed by the server (--project).",
+        "properties": {
+            "seam_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 16 },
+            "source_guide_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 16 },
+            "subjects": { "type": "array", "items": { "type": "string" }, "maxItems": 64 },
+            "handoff": {
+                "type": "object",
+                "properties": {
+                    "seam_id": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["test", "change"] },
+                    "contract": { "type": "object" }
+                },
+                "required": ["seam_id", "kind"],
+                "additionalProperties": false
+            }
+        },
         "additionalProperties": false
     })
 }
@@ -909,7 +985,8 @@ pub fn tool_list() -> Value {
                 "properties": {
                     "compile": compile_schema(),
                     "policy": policy,
-                    "disclose_source": disclose
+                    "disclose_source": disclose,
+                    "seams": seams_schema()
                 },
                 "required": ["compile"],
                 "additionalProperties": false
@@ -925,7 +1002,8 @@ pub fn tool_list() -> Value {
                     "compile": compile_schema(),
                     "policy": policy,
                     "candidate": candidate,
-                    "disclose_source": disclose
+                    "disclose_source": disclose,
+                    "seams": seams_schema()
                 },
                 "required": ["compile"],
                 "additionalProperties": false

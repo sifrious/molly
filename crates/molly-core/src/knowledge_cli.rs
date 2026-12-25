@@ -1,7 +1,8 @@
 //! Read-only `molly-core knowledge pack` and `molly-core ask` commands (MME-9853, Slice E).
 //!
 //! Both commands load a JSON request, open the knowledge store through a private temporary
-//! copy (so the store file, its WAL/SHM sidecars and the workspace are never written), and
+//! copy (so the store file, its WAL/SHM sidecars and the workspace are never written; the copy is one
+//! consistent SQLite snapshot, never separately copied main and WAL files), and
 //! call the one shared compiler, `molly_knowledge::compiler::compile_evidence`. `ask` then
 //! runs the shared citation checker (`molly.citation_check.v1`) with strict item content
 //! digest verification, or evaluates abstention when no candidate answer is supplied.
@@ -9,10 +10,17 @@
 //! Neither command takes an execution lease, writes a journal, checks out a workspace,
 //! runs tests, or calls a model.
 //!
+//! When an `ask` request carries a `seams` object, `ask` adds `seam_guidance`
+//! (`molly.seam_guidance.v1`, MME-9852) from `molly_seams::ask::guidance`: the applicable seam
+//! packs read from the project named by `--workspace` (default: the working directory) and the
+//! Molly package named by `--package-root`, native Laravel idioms cited from the compiled pack,
+//! advisory Tarpit and Clever evidence, and an optional draft handoff. Directories come only from
+//! those flags, never from the request.
+//!
 //! Exit codes: 0 when the pack compiled without blockers (and, for `ask`, the outcome is
 //! `grounded_allowed` or `citation_pass`); 3 when the pack has blockers, `ask` abstains
-//! (`no_answer_found`) or a candidate answer fails the citation check; 1 when the request
-//! file, request JSON or store cannot be used; 2 for usage errors.
+//! (`no_answer_found`), a candidate answer fails the citation check, or requested seam guidance
+//! is blocked; 1 when the request file, request JSON or store cannot be used; 2 for usage errors.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,6 +31,7 @@ use molly_knowledge::citation_check::{
 };
 use molly_knowledge::compiler::{CompilePolicy, CompileRequest, CompileResult, compile_evidence};
 use molly_knowledge::store::KnowledgeStore;
+use molly_seams::ask::{SeamContext, SeamQuestion, guidance};
 use serde_json::{Map, Value, json};
 
 /// Largest request file accepted, in bytes.
@@ -53,10 +62,12 @@ enum Command {
     Ask,
 }
 
-/// Parsed flags shared by both commands.
+/// Parsed flags shared by both commands. `workspace` and `package_root` are `ask` only.
 struct Flags {
     request: PathBuf,
     store: Option<PathBuf>,
+    workspace: Option<PathBuf>,
+    package_root: Option<PathBuf>,
 }
 
 fn name_of(arg: &str) -> &str {
@@ -66,6 +77,8 @@ fn name_of(arg: &str) -> &str {
 fn parse_flags(command: &str, args: &[&str]) -> Result<Flags, CliError> {
     let mut request = None;
     let mut store = None;
+    let mut workspace = None;
+    let mut package_root = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index];
@@ -76,6 +89,8 @@ fn parse_flags(command: &str, args: &[&str]) -> Result<Flags, CliError> {
         let slot = match arg {
             "--request" => &mut request,
             "--store" => &mut store,
+            "--workspace" if command == "ask" => &mut workspace,
+            "--package-root" if command == "ask" => &mut package_root,
             _ => {
                 return Err(CliError::Usage(format!(
                     "Unexpected argument {} for {command}.",
@@ -100,7 +115,12 @@ fn parse_flags(command: &str, args: &[&str]) -> Result<Flags, CliError> {
             "{command} needs --request <file.json>."
         )));
     };
-    Ok(Flags { request, store })
+    Ok(Flags {
+        request,
+        store,
+        workspace,
+        package_root,
+    })
 }
 
 /// Quotes caller text for a message, escaping control characters.
@@ -156,6 +176,7 @@ const ENVELOPE_KEYS: &[&str] = &[
     "store",
     "candidate",
     "answer",
+    "seams",
 ];
 const COMPILE_KEYS: &[&str] = &[
     "mode",
@@ -205,18 +226,24 @@ fn reject_unknown(
     Ok(())
 }
 
-/// The compile request, policy, candidate answer and store named by a request document.
+/// The compile request, policy, candidate answer, store and seam question named by a request
+/// document.
 struct Loaded {
     compile: CompileRequest,
     policy: CompilePolicy,
     candidate: Option<StructuredResponse>,
     store: Option<PathBuf>,
+    seams: Option<SeamQuestion>,
 }
 
 fn load(command: Command, document: Value) -> Result<Loaded, CliError> {
     let object = document.as_object().cloned().unwrap_or_default();
     let enveloped = object.contains_key("compile") || object.contains_key("request");
 
+    let seams_value = object
+        .get("seams")
+        .cloned()
+        .filter(|value| !value.is_null());
     let (mut compile_value, policy_value, candidate_value, store_value) = if enveloped {
         reject_unknown(&object, ENVELOPE_KEYS, "request")?;
         if object.contains_key("compile") && object.contains_key("request") {
@@ -249,6 +276,7 @@ fn load(command: Command, document: Value) -> Result<Loaded, CliError> {
         let store = bare.remove("store");
         let policy = bare.remove("policy");
         let candidate = bare.remove("candidate").or_else(|| bare.remove("answer"));
+        bare.remove("seams");
         (Value::Object(bare), policy, candidate, store)
     };
 
@@ -266,6 +294,17 @@ fn load(command: Command, document: Value) -> Result<Loaded, CliError> {
             "knowledge pack does not check answers; use molly-core ask for a candidate.".to_owned(),
         ));
     }
+    if command == Command::KnowledgePack && seams_value.is_some() {
+        return Err(CliError::Input(
+            "knowledge pack does not build seam guidance; use molly-core ask with seams."
+                .to_owned(),
+        ));
+    }
+    let seams = seams_value
+        .as_ref()
+        .map(SeamQuestion::from_value)
+        .transpose()
+        .map_err(CliError::Input)?;
     for field in ["workspace_id", "account_id"] {
         if compile_object
             .get(field)
@@ -335,6 +374,7 @@ fn load(command: Command, document: Value) -> Result<Loaded, CliError> {
         policy,
         candidate,
         store,
+        seams,
     })
 }
 
@@ -358,7 +398,7 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Copies the store and any WAL/SHM sidecars into a fresh temporary directory.
+/// Writes a transactionally consistent snapshot of the store into a fresh temporary directory.
 /// The original files are only read.
 fn copy_store_read_only(store: &Path) -> Result<StoreCopy, CliError> {
     let shown = quote(&store.display().to_string());
@@ -413,17 +453,14 @@ fn copy_store_read_only(store: &Path) -> Result<StoreCopy, CliError> {
         db: dir.join("knowledge.sqlite"),
         dir,
     };
-    std::fs::copy(store, &copy.db).map_err(|error| {
-        CliError::Input(format!("Cannot read knowledge store {shown}: {error}"))
+    // One consistent SQLite snapshot (including committed WAL content). The source is opened
+    // read-only, so the store file and its sidecars are never written.
+    KnowledgeStore::snapshot_file_consistent(store, &copy.db).map_err(|error| {
+        CliError::Input(format!(
+            "Cannot read knowledge store {shown}: {}",
+            error.message
+        ))
     })?;
-    for suffix in ["-wal", "-shm"] {
-        let source = sidecar(store, suffix);
-        if source.is_file() {
-            std::fs::copy(&source, sidecar(&copy.db, suffix)).map_err(|error| {
-                CliError::Input(format!("Cannot read knowledge store sidecar: {error}"))
-            })?;
-        }
-    }
     Ok(copy)
 }
 
@@ -520,6 +557,7 @@ fn common_fields(result: &CompileResult) -> Map<String, Value> {
 }
 
 struct Prepared {
+    flags: Flags,
     loaded: Loaded,
     result: CompileResult,
     _copy: StoreCopy,
@@ -530,8 +568,15 @@ fn prepare(command: Command, name: &str, args: &[&str]) -> Result<Prepared, CliE
     let flags = parse_flags(name, args)?;
     let document = read_request(&flags.request)?;
     let loaded = load(command, document)?;
+    if loaded.seams.is_none() && (flags.workspace.is_some() || flags.package_root.is_some()) {
+        return Err(CliError::Input(
+            "--workspace and --package-root apply only to a request with a seams object."
+                .to_owned(),
+        ));
+    }
     let store_path = flags
         .store
+        .clone()
         .or_else(|| loaded.store.clone())
         .unwrap_or_else(|| PathBuf::from(DEFAULT_STORE));
     let copy = copy_store_read_only(&store_path)?;
@@ -540,6 +585,7 @@ fn prepare(command: Command, name: &str, args: &[&str]) -> Result<Prepared, CliE
         CliError::Input(format!("Knowledge store read failed: {}", error.message))
     })?;
     Ok(Prepared {
+        flags,
         loaded,
         result,
         _copy: copy,
@@ -659,5 +705,31 @@ pub fn ask(args: &[&str]) -> Result<(String, u8), CliError> {
     fields.insert("uncited_claims".to_owned(), json!(uncited));
     fields.insert("fabricated_pointers".to_owned(), json!(fabricated));
     fields.insert("gaps".to_owned(), gaps);
+
+    let mut code = code;
+    if let Some(question) = &prepared.loaded.seams {
+        let project = match &prepared.flags.workspace {
+            Some(dir) => Some(dir.clone()),
+            None => std::env::current_dir().ok(),
+        };
+        let package_root = prepared
+            .flags
+            .package_root
+            .clone()
+            .unwrap_or_else(crate::seams_cli::default_package_root);
+        let context = SeamContext {
+            package_root: &package_root,
+            project: project.as_deref(),
+            request: &prepared.loaded.compile,
+            pack,
+            // The local command already prints every pack item's content.
+            disclose_source: true,
+        };
+        let document = guidance(&context, question);
+        if document["status"] == "blocked" {
+            code = 3;
+        }
+        fields.insert("seam_guidance".to_owned(), document);
+    }
     Ok(finish(fields, code))
 }

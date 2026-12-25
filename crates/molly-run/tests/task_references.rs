@@ -154,6 +154,7 @@ fn a_run_with_a_wrong_reference_ends_before_it_starts() {
             run_id: None,
             lease_ttl_ms: 60_000,
             tracker: None,
+            consent: None,
         };
         let error = run(&options).expect_err("refused").to_string();
         assert!(error.contains(says), "{value}: {error}");

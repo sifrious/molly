@@ -19,6 +19,8 @@ use Sifrious\Molly\Mcp\MollyServer;
 use Sifrious\Molly\Mcp\MollyTask;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 /*
  * MCP callers are agents. Every molly_task operation that records a human decision must
  * refuse, change nothing, and name the Artisan command a person runs instead. On the
@@ -27,6 +29,7 @@ use Sifrious\Molly\Models\Task;
 
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-mcp-human-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);

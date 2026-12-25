@@ -1,4 +1,7 @@
 //! Input validation for `molly_verify`, ported from `MollyVerify::handle` in `src/Mcp/MollyVerify.php`.
+//!
+//! The Rust server does not serve `molly_verify`; it runs checks, so it stays on the PHP server
+//! until MOLLY-RUST-11. These rules are kept for that port.
 
 use serde_json::Value;
 

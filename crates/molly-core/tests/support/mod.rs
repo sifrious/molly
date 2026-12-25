@@ -5,8 +5,11 @@
 pub mod commits;
 pub mod dashboard;
 pub mod files;
+pub mod journal_fixture;
+pub mod php_oracle;
 pub mod reworded;
 pub mod secrets;
+pub mod standalone;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -350,6 +353,8 @@ pub fn fixtures() -> PathBuf {
 pub struct Run {
     pub root: PathBuf,
     pub task: PathBuf,
+    /// The workflow file. The m1 workflow unless a test names another.
+    pub workflow: PathBuf,
     pub run_id: &'static str,
     pub ollama: String,
     pub extra: Vec<String>,
@@ -373,6 +378,7 @@ impl Run {
                 std::process::id()
             )),
             task: fixtures().join("task.json"),
+            workflow: fixtures().join("workflow.yaml"),
             run_id,
             ollama: ollama.to_owned(),
             extra: Vec::new(),
@@ -403,7 +409,7 @@ impl Run {
             .args(["run", "--task"])
             .arg(&self.task)
             .arg("--workflow")
-            .arg(fixtures().join("workflow.yaml"))
+            .arg(&self.workflow)
             .arg("--evidence")
             .arg(self.root.join("evidence"))
             .arg("--state")

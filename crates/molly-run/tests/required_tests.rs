@@ -129,9 +129,11 @@ fn a_required_test_that_is_ignored_is_not_confirmed() {
     );
 }
 
-/// What one command confirms, the other one has to confirm too.
+/// The `cargo test` commands of a task confirm the required tests together. A test that one
+/// command runs and passes counts, also when the other command does not run it. A command that
+/// runs only one file still gives FAIL for the other file.
 #[test]
-fn every_command_has_to_run_all_required_tests() {
+fn cargo_commands_confirm_the_required_tests_together() {
     let repo = project("required-commands");
     let mut task = task(Some(&["tests/arith.rs", "tests/zero.rs"]));
     let diff = repo.candidate(|work| set_add(work, "a + b"));
@@ -139,7 +141,15 @@ fn every_command_has_to_run_all_required_tests() {
 
     let mut half = task.verification[0].clone();
     half.cmd.extend(["--test", "arith"].map(str::to_owned));
-    task.verification.push(half);
+    task.verification.push(half.clone());
+    let verdict = repo.verify_task(&diff, &task);
+    assert_eq!(verdict.outcome, Outcome::Pass, "{}", blockers(&verdict));
+
+    task.verification.reverse();
+    let verdict = repo.verify_task(&diff, &task);
+    assert_eq!(verdict.outcome, Outcome::Pass, "{}", blockers(&verdict));
+
+    task.verification = vec![half];
     let verdict = repo.verify_task(&diff, &task);
     assert_eq!(verdict.outcome, Outcome::Fail);
     assert_eq!(

@@ -25,8 +25,8 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -297,7 +297,8 @@ pub struct Lease {
     pub epoch: u64,
     pub ttl_ms: u64,
     lost: Arc<AtomicBool>,
-    stop: Arc<AtomicBool>,
+    /// Stop flag and the condvar the heartbeat waits on, so stopping wakes it at once.
+    stop: Arc<(Mutex<bool>, Condvar)>,
     heartbeat: Option<JoinHandle<()>>,
 }
 
@@ -392,7 +393,7 @@ impl Lease {
             epoch,
             ttl_ms,
             lost: Arc::new(AtomicBool::new(false)),
-            stop: Arc::new(AtomicBool::new(false)),
+            stop: Arc::new((Mutex::new(false), Condvar::new())),
             heartbeat: None,
         };
         lease.start_heartbeat();
@@ -408,15 +409,18 @@ impl Lease {
         let interval = Duration::from_millis((self.ttl_ms / 3).max(10));
 
         self.heartbeat = Some(std::thread::spawn(move || {
-            while !stop.load(Ordering::SeqCst) {
-                let mut waited = Duration::ZERO;
-                while waited < interval && !stop.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(5));
-                    waited += Duration::from_millis(5);
-                }
-                if stop.load(Ordering::SeqCst) {
+            let (flag, wake) = &*stop;
+            loop {
+                // One timed wait for the whole interval. It returns early when the stop
+                // flag is set, so stopping does not wait out a sleep.
+                let stopped = flag.lock().unwrap_or_else(PoisonError::into_inner);
+                let (stopped, _) = wake
+                    .wait_timeout_while(stopped, interval, |stopped| !*stopped)
+                    .unwrap_or_else(PoisonError::into_inner);
+                if *stopped {
                     break;
                 }
+                drop(stopped);
                 let renewed = with_lock(&dir, || {
                     let path = dir.join("lease.json");
                     let Some(mut lease) = read_lease(&path)? else {
@@ -488,7 +492,9 @@ impl Lease {
     }
 
     fn stop_heartbeat(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
+        let (flag, wake) = &*self.stop;
+        *flag.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        wake.notify_all();
         if let Some(handle) = self.heartbeat.take() {
             let _ = handle.join();
         }

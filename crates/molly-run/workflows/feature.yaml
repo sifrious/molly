@@ -1,0 +1,26 @@
+# Add a feature described by frozen acceptance criteria.
+# plan reads the code first. acceptance writes the acceptance tests from the frozen criteria
+# into the isolated workspace and confirms they fail on the base (RED). implement and repair
+# change code only after that.
+version: 1
+name: feature
+policy_version: molly-policy-v1
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: three_graph, max_context_tokens: 12288, require_provenance: true }
+budgets: { max_tokens: 600000, max_duration_s: 21600, max_total_attempts: 14 }
+stages:
+  - { id: inspect, uses: graph.retrieve, tools: [repo.read, repo.search, graph.query] }
+  - { id: plan, uses: agent.plan, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, graph.query], max_tokens: 60000 }
+  - { id: acceptance, uses: tests.materialize, tools: [tests.run] }
+  - id: implement
+    uses: agent.patch
+    model: "nemotron-3.5-super:120b-a12b-nvfp4"
+    max_attempts: 2
+    request_timeout_s: 1800
+    keep_alive: -1
+    tools: [repo.read, repo.search, graph.query, workspace.write]
+  - { id: verify, uses: verification.independent, tools: [tests.run] }
+  - { id: repair, uses: agent.repair, when: verification.failed, retry_to: verify, max_attempts: 2, tools: [repo.read, workspace.write] }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

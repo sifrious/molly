@@ -1,4 +1,7 @@
 //! Input validation for `molly_plan`, ported from `MollyPlan::handle` in `src/Mcp/MollyPlan.php`.
+//!
+//! The Rust server does not serve `molly_plan`; it creates and changes plans, so it stays on the
+//! PHP server until MOLLY-RUST-11. These rules are kept for that port.
 
 use serde_json::Value;
 

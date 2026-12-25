@@ -27,6 +27,8 @@ pub(crate) struct Found {
     pub files: BTreeSet<String>,
     /// The test classes that the program leaves out, each with its file.
     pub left_out: BTreeSet<String>,
+    /// The file of each class in the list, by the name that the report gives the class.
+    pub classes: BTreeMap<String, String>,
 }
 
 /// The classes in the answer that a program gave at its end, or why it cannot be used.
@@ -53,6 +55,10 @@ pub(crate) fn compare(
     for class in loaded.iter().filter(|class| files.contains(&class.file)) {
         if listed.contains_key(&class.class) {
             found.files.insert(class.file.clone());
+            found.classes.insert(
+                report_name(&class.class, program).to_owned(),
+                class.file.clone(),
+            );
             known.insert(&class.class);
         } else if class.tests {
             found
@@ -86,13 +92,20 @@ pub(crate) fn report_numbers(
 ) -> BTreeMap<String, usize> {
     let mut report = BTreeMap::new();
     for (class, number) in listed {
-        let name = match (program, class.split_once("P\\")) {
-            (Php::Pest, Some((_, after))) => after,
-            _ => class,
-        };
-        *report.entry(name.to_owned()).or_insert(0) += number;
+        *report
+            .entry(report_name(class, program).to_owned())
+            .or_insert(0) += number;
     }
     report
+}
+
+/// The name that the report of a program gives a class of its list. Pest leaves out everything up
+/// to the first `P\`.
+fn report_name(class: &str, program: Php) -> &str {
+    match (program, class.split_once("P\\")) {
+        (Php::Pest, Some((_, after))) => after,
+        _ => class,
+    }
 }
 
 /// What a person has to look at, when the commands passed and the program `word` says this

@@ -8,7 +8,7 @@ use crate::budget::{self, Budget, Fingerprint};
 use crate::command::Command;
 use crate::feedback;
 use crate::plan::Plan;
-use crate::prompt::{new_contents, no_code_block, prompt_with_evidence};
+use crate::prompt::{new_contents, no_code_block, prompt_with_evidence_and_steps};
 use crate::reply::Reply;
 use crate::view;
 use crate::workflow::{Stage, Workflow};
@@ -401,12 +401,21 @@ fn request(
     retry: Retry,
     tier: Option<String>,
 ) -> (Command, String) {
-    let prompt = prompt_with_evidence(
+    let is_repair = feedback.is_some();
+    let matched_steps = crate::custom_steps::resolve_steps(
+        &plan.custom_steps,
+        &plan.inputs.task.repo,
+        &plan.inputs.task.id,
+        &plan.inputs.task.authorized_files,
+        Some(is_repair),
+    );
+    let prompt = prompt_with_evidence_and_steps(
         &plan.inputs.task,
         &plan.pack,
         &plan.dropped,
         plan.evidence_pack.as_ref().map(|frozen| &frozen.pack),
         feedback,
+        &matched_steps,
     );
     let stage = if feedback.is_none() || retry == Retry::Patch {
         "implement"
@@ -463,7 +472,7 @@ fn unfollowable(workflow: &Workflow) -> Vec<String> {
 }
 
 /// Why no patch can pass, whatever the model writes. Empty when the model can be asked.
-fn hopeless(plan: &Plan) -> Vec<String> {
+pub(crate) fn hopeless(plan: &Plan) -> Vec<String> {
     let mut blockers = plan.missing_tests.clone();
     blockers.extend(unfollowable(&plan.inputs.workflow));
     if let Some(frozen) = &plan.evidence_pack {

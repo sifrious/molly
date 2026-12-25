@@ -1,0 +1,61 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.12s
+     Running tests/ask_citation_controls.rs (target/debug/build/molly-core/2234063c0f64318c/out/ask_citation_controls-2234063c0f64318c)
+
+running 1 test
+test case_1_topic_slug_snapshot_reports_no_matching_doc_span ... FAILED
+
+failures:
+
+---- case_1_topic_slug_snapshot_reports_no_matching_doc_span stdout ----
+
+thread 'case_1_topic_slug_snapshot_reports_no_matching_doc_span' (96433844) panicked at crates/molly-core/tests/ask_citation_controls.rs:410:9:
+assertion `left == right` failed: case 1: application span cited as framework documentation: exit_status differs
+observed: {
+  "exit_status": 0,
+  "status": "ok",
+  "outcome": "citation_pass",
+  "model_calls": 0,
+  "mutations": 0,
+  "read_only": true,
+  "pack_sha256": "cc81350a8385f436dde0fc38501ef21be239c355a52ee14b6f1605fabe5c26a8",
+  "pack_digest_valid": true,
+  "framework_source": {
+    "status": "available",
+    "compatibility": "supported",
+    "package_version": "13.31.0"
+  },
+  "application_source": {
+    "status": "available",
+    "revision": "commit-app-rev-2"
+  },
+  "blocker_codes": [],
+  "omissions": [
+    {
+      "namespace": "framework",
+      "reason": "exact_version_no_matching_doc_span",
+      "referent": "laravel/framework@13.31.0"
+    }
+  ],
+  "framework_item_ids": [],
+  "application_item_count": 10,
+  "violation_codes": [],
+  "claims": [
+    {
+      "claim_id": "c-docs",
+      "status": "verified",
+      "violation_codes": []
+    }
+  ],
+  "fabricated_pointers": 0
+}
+  left: Number(0)
+ right: Number(3)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    case_1_topic_slug_snapshot_reports_no_matching_doc_span
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.81s
+
+error: test failed, to rerun pass `-p molly-core --test ask_citation_controls`

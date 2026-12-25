@@ -1,0 +1,18 @@
+# Review code for security problems. Nothing in the repository changes.
+# Three reviews run as one parallel batch after inspect, each on one class of problem.
+# verify checks independently that every finding cites a location in the frozen base.
+version: 1
+name: security-review
+policy_version: molly-policy-v1
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: hybrid, max_context_tokens: 16384, require_provenance: true }
+budgets: { max_tokens: 300000, max_duration_s: 10800, max_total_attempts: 8 }
+stages:
+  - { id: inspect, uses: graph.retrieve, tools: [repo.read, repo.search, graph.query] }
+  - { id: review-authz, uses: agent.review, parallel_group: reviews, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, graph.query], max_tokens: 80000 }
+  - { id: review-injection, uses: agent.review, parallel_group: reviews, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, graph.query], max_tokens: 80000 }
+  - { id: review-secrets, uses: agent.review, parallel_group: reviews, model: "nemotron-3.5-super:120b-a12b-nvfp4", tools: [repo.read, repo.search], max_tokens: 80000 }
+  - { id: verify, uses: verification.independent }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

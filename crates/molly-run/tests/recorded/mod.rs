@@ -70,6 +70,7 @@ pub fn inputs(from: &str, to: &str) -> Inputs {
         task_file,
         workflow: load_workflow(&workflow_file).expect("workflow"),
         workflow_file,
+        consent: None,
     }
 }
 
@@ -98,6 +99,7 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
         missing_tests: Vec::new(),
         vendor_from_folder: false,
         evidence_pack: None,
+        custom_steps: Vec::new(),
     }
 }
 

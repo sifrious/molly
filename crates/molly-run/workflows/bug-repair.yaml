@@ -1,0 +1,25 @@
+# Repair a bug that the protected tests reproduce.
+# reproduce confirms the tests fail on the frozen base for the reason the task describes
+# (RED) before implement may change code. Only verify, the independent verifier, can report
+# GREEN, and conclude runs only after it did.
+version: 1
+name: bug-repair
+policy_version: molly-policy-v1
+runtime: { execution: native-rust, inference: local-only, durable: true }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: lexical, max_context_tokens: 8192, require_provenance: true }
+budgets: { max_tokens: 400000, max_duration_s: 14400, max_total_attempts: 12 }
+stages:
+  - { id: inspect, uses: graph.retrieve, tools: [repo.read, repo.search] }
+  - { id: reproduce, uses: verification.red, tools: [tests.run] }
+  - id: implement
+    uses: agent.patch
+    model: "nemotron-3.5-super:120b-a12b-nvfp4"
+    max_attempts: 2
+    request_timeout_s: 1800
+    keep_alive: -1
+    tools: [repo.read, repo.search, workspace.write]
+  - { id: verify, uses: verification.independent, tools: [tests.run] }
+  - { id: repair, uses: agent.repair, when: verification.failed, retry_to: verify, max_attempts: 2, tools: [repo.read, workspace.write] }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

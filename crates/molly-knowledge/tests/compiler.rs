@@ -2186,3 +2186,140 @@ fn bounded_framework_symbol_extraction_and_no_matching_doc_span_diagnostic() {
             .any(|o| o.reason == "exact_version_no_matching_doc_span")
     );
 }
+
+/// MME-9855: a node that several seeds reach keeps every incident edge, so a known static
+/// edge does not depend on which seed was compiled last.
+#[test]
+fn edges_of_a_node_reached_from_several_seeds_are_kept() {
+    let db = temp_db_path("seed-order-edges");
+    let mut store = KnowledgeStore::open(&db).expect("store");
+    let files = vec![
+        AppSourceFile {
+            path: "app/Services/SubscriberService.php".to_string(),
+            content: "<?php\n\nnamespace App\\Services;\n\nclass SubscriberService\n{\n    public function register(string $email): string\n    {\n        return strtolower($email);\n    }\n}\n".to_string(),
+        },
+        AppSourceFile {
+            path: "tests/Feature/SubscriberRegistrationTest.php".to_string(),
+            content: "<?php\n\nnamespace Tests\\Feature;\n\nuse App\\Services\\SubscriberService;\n\nclass SubscriberRegistrationTest\n{\n    public function test_service_lowercases_the_email(): void\n    {\n        (new SubscriberService())->register('Ada@Example.com');\n    }\n\n    public function test_store_registers_a_subscriber(): void\n    {\n        $this->postJson('/subscribers', []);\n    }\n}\n".to_string(),
+        },
+    ];
+    index_application(
+        &mut store,
+        "ws-seeds",
+        "rev-1",
+        &files,
+        "2026-12-20T09:00:00Z",
+    )
+    .expect("index");
+
+    let lowercases =
+        "Tests\\Feature\\SubscriberRegistrationTest::test_service_lowercases_the_email";
+    let request = CompileRequest {
+        mode: EvidenceMode::Ask,
+        workspace_id: "ws-seeds".to_string(),
+        account_id: "acct".to_string(),
+        base_revision: "rev-1".to_string(),
+        grant: ScopeGrant::active_all("ws-seeds", "acct"),
+        task_id: None,
+        work_scope_version: None,
+        expected_work_revision: None,
+        expected_work_watermark: None,
+        composer_lock: None,
+        framework_packages: vec![],
+        concept: String::new(),
+        explicit_targets: vec!["App\\Services\\SubscriberService".to_string()],
+        explicit_references: vec![],
+        // The second test sorts after the first, and its neighborhood holds the first test
+        // node without that node's `tests` edge.
+        required_tests: vec![
+            lowercases.to_string(),
+            "Tests\\Feature\\SubscriberRegistrationTest::test_store_registers_a_subscriber"
+                .to_string(),
+        ],
+        include_application: None,
+        include_work: None,
+    };
+    let result = compile_evidence(
+        &store,
+        &request,
+        &CompilePolicy::for_mode(EvidenceMode::Ask),
+    )
+    .expect("compile");
+    assert!(
+        result.edges.iter().any(|edge| {
+            edge.from_item_id == format!("application:test:{lowercases}")
+                && edge.to_item_id == "application:class:App\\Services\\SubscriberService"
+                && edge.relation == "tests"
+                && edge.resolution == ResolutionKind::Static
+        }),
+        "{:#?}",
+        result.edges
+    );
+    drop(store);
+    let _ = fs::remove_file(&db);
+}
+
+/// MME-9855: a framework package missing from composer.lock has no installed version, so it
+/// is reported as missing, not as an incompatible version, even when another version's docs
+/// are indexed in the workspace.
+#[test]
+fn package_absent_from_the_lock_is_missing_not_incompatible() {
+    let db = temp_db_path("absent-package");
+    let mut store = KnowledgeStore::open(&db).expect("store");
+    seed_two_workspace_store(&mut store);
+    let request = CompileRequest {
+        mode: EvidenceMode::Ask,
+        workspace_id: "burdgen-alpha".to_string(),
+        account_id: "acct".to_string(),
+        base_revision: "app-rev-alpha-001".to_string(),
+        grant: ScopeGrant::active_all("burdgen-alpha", "acct"),
+        task_id: None,
+        work_scope_version: None,
+        expected_work_revision: None,
+        expected_work_watermark: None,
+        composer_lock: Some(
+            summarize_detailed(
+                r#"{"packages":[{"name":"laravel/prompts","version":"v0.3.5"}],"packages-dev":[]}"#,
+            )
+            .expect("lock"),
+        ),
+        framework_packages: vec!["laravel/framework".to_string()],
+        concept: "Str slug".to_string(),
+        explicit_targets: vec![],
+        explicit_references: vec![],
+        required_tests: vec![],
+        include_application: None,
+        include_work: None,
+    };
+    let result = compile_evidence(
+        &store,
+        &request,
+        &CompilePolicy::for_mode(EvidenceMode::Ask),
+    )
+    .expect("compile");
+    let framework = &result.pack.sources.framework;
+    assert_eq!(framework.status, SourceStatus::Missing);
+    assert_eq!(framework.compatibility, VersionCompatibility::MissingDocs);
+    assert_eq!(framework.package_version, None);
+    let codes: Vec<&str> = result
+        .pack
+        .blockers
+        .iter()
+        .map(|b| b.code.as_str())
+        .collect();
+    assert_eq!(codes, ["FRAMEWORK_SOURCE_MISSING"]);
+    assert!(
+        result.pack.blockers[0]
+            .message
+            .contains("not installed in frozen composer.lock")
+    );
+    assert!(
+        !result
+            .pack
+            .omissions
+            .iter()
+            .any(|o| o.reason == "incompatible_framework_version_withheld")
+    );
+    drop(store);
+    let _ = fs::remove_file(&db);
+}

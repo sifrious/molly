@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
@@ -11,8 +12,11 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Agents\TarpitReviewer;
 use Sifrious\Molly\Models\Task;
 
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
+
 beforeEach(function () {
     $this->workspace = sys_get_temp_dir().'/molly-baseline-'.Str::uuid();
+    writeLaravelApplicationFiles($this->workspace);
     File::ensureDirectoryExists($this->workspace.'/app');
     File::put($this->workspace.'/app/Greeting.php', '<?php return null;');
     writeProtectedTest($this->workspace);
@@ -119,6 +123,30 @@ it('changes no file when the baseline has contents that are no text', function (
 
     expect(fn () => app(RestoreTaskBaseline::class)->handle($task))->toThrow(RuntimeException::class, 'BASELINE_INVALID: The recorded workspace baseline cannot be used.')
         ->and(File::get($this->workspace.'/app/Greeting.php'))->toBe('<?php return "leftover";');
+});
+
+it('stops a baseline restore when a later directory becomes a link after the first write', function () {
+    $outside = $this->workspace.'-theirs';
+    File::ensureDirectoryExists($outside);
+    File::put($outside.'/Clock.php', '<?php // outside');
+    File::ensureDirectoryExists($this->workspace.'/app/Deep');
+    File::put($this->workspace.'/app/Deep/Clock.php', '<?php // leftover');
+    $task = failedTaskWithBaseline(['app/Greeting.php' => '<?php return null;', 'app/Deep/Clock.php' => '<?php // from the baseline']);
+    $filesystem = new Filesystem;
+    $swapped = false;
+    // The first write runs after the check of every path and before the check of the second path.
+    File::partialMock()->shouldReceive('replace')->andReturnUsing(function (string $path, string $content, ?int $mode = null) use ($filesystem, $outside, &$swapped): void {
+        $filesystem->replace($path, $content, $mode);
+        if (! $swapped) {
+            $swapped = true;
+            rename($this->workspace.'/app/Deep', $this->workspace.'/app/Moved');
+            symlink($outside, $this->workspace.'/app/Deep');
+        }
+    });
+
+    expect(fn () => app(RestoreTaskBaseline::class)->handle($task))->toThrow(RuntimeException::class, 'PATH_INVALID: Selected files must not pass through symbolic links.')
+        ->and(File::get($outside.'/Clock.php'))->toBe('<?php // outside')
+        ->and(File::get($this->workspace.'/app/Moved/Clock.php'))->toBe('<?php // leftover');
 });
 
 it('writes, makes and deletes the files of a baseline', function () {

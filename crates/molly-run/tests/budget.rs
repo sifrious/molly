@@ -444,6 +444,7 @@ fn a_run_of_a_spent_task_stops_with_exit_five_and_sends_no_request() {
     std::fs::copy(fixtures.join("m1/task.json"), earlier.join("task.json")).expect("task");
 
     let options = molly_run::Options {
+        consent: None,
         task: fixtures.join("m1/task.json"),
         workflow: fixtures.join("m1/workflow.yaml"),
         evidence_root: root.join("evidence"),

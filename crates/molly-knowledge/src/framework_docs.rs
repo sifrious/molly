@@ -405,7 +405,32 @@ pub fn index_framework_docs(
 /// Retrieves exact-version framework documentation from `KnowledgeStore` against a frozen
 /// `composer.lock`. Rejects missing, stale-lock, or incompatible docs explicitly without
 /// ever falling back to another version's docs.
+///
+/// The manifest, snapshot and graph query reads run inside `store.with_consistent_read`, so a
+/// concurrent publication cannot mix generations within one retrieval.
 pub fn retrieve_framework_docs(
+    store: &KnowledgeStore,
+    workspace_id: &str,
+    lock: &DetailedLockSummary,
+    package_name: &str,
+    concept: &str,
+    depth: i64,
+    limit: i64,
+) -> Result<FrameworkRetrievalResult, StoreError> {
+    store.with_consistent_read(|pinned| {
+        retrieve_framework_docs_pinned(
+            pinned,
+            workspace_id,
+            lock,
+            package_name,
+            concept,
+            depth,
+            limit,
+        )
+    })
+}
+
+fn retrieve_framework_docs_pinned(
     store: &KnowledgeStore,
     workspace_id: &str,
     lock: &DetailedLockSummary,

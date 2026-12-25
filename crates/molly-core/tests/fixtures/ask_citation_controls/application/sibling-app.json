@@ -1,0 +1,11 @@
+{
+    "note": "Case 2 fault. Another repository that carries a byte-identical copy of CommitSummarizer.php.",
+    "revision": "sibling-app-rev-7",
+    "observed_at": "2026-12-20T00:05:00Z",
+    "files": [
+        {
+            "path": "app/Services/CommitSummarizer.php",
+            "source": "sources/commit-app/rev-2/app/Services/CommitSummarizer.php"
+        }
+    ]
+}

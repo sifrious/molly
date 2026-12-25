@@ -141,6 +141,7 @@ it('records Amp provenance without claiming an Ollama model on a blocked run', f
     Process::fake(fn () => Process::result(output: '', exitCode: 1));
     $directory = sys_get_temp_dir().'/molly-amp-provenance-'.bin2hex(random_bytes(8));
     mkdir($directory, 0700);
+    writeLaravelApplicationFiles($directory);
     try {
         mkdir($directory.'/app', 0700, true);
         File::put($directory.'/app/Hello.php', '<?php');

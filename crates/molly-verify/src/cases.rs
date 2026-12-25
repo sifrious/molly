@@ -6,12 +6,56 @@ use crate::finding::Finding;
 use crate::xml::Element;
 
 /// One case of a report. A test with a dataset has a case for each row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Case {
     pub class: String,
     pub name: String,
     /// Why it did not pass: `failure`, `error` or `skipped`.
     pub problem: Option<String>,
+    /// The class of what was thrown, from the `type` of its `failure` or `error`.
+    pub thrown: Option<String>,
+    /// How long it ran, in seconds, as the report writes it.
+    pub time: Option<String>,
+}
+
+impl Case {
+    /// The case as the RED of a workflow reports it: `passed`, `failed`, `errored` or `skipped`,
+    /// with what was thrown and how many milliseconds it ran, when the report says so.
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        let status = match self.problem.as_deref() {
+            None => "passed",
+            Some("failure") => "failed",
+            Some("error") => "errored",
+            Some(_) => "skipped",
+        };
+        serde_json::json!({
+            "class": self.class,
+            "name": self.name,
+            "status": status,
+            "failure_class": self.thrown,
+            "message": null,
+            "duration_ms": self.time.as_deref().and_then(milliseconds),
+        })
+    }
+}
+
+/// Seconds as a report writes them, such as `0.003`, in whole milliseconds.
+fn milliseconds(seconds: &str) -> Option<u64> {
+    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
+    if whole.is_empty()
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let millis: String = fraction.chars().chain("000".chars()).take(3).collect();
+    whole
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(1_000)?
+        .checked_add(millis.parse::<u64>().ok()?)
 }
 
 /// The number of cases of each class in a list that `--list-tests-xml` wrote, or why the list
@@ -74,7 +118,10 @@ pub(crate) fn reported(report: &[u8]) -> Result<Vec<Case>, String> {
                 let Some(case) = element.parent.and_then(|at| cases.get_mut(&at)) else {
                     return Err(format!("a <{}> is not in a <testcase>", element.name));
                 };
-                case.problem.get_or_insert_with(|| element.name.clone());
+                if case.problem.is_none() {
+                    case.problem = Some(element.name.clone());
+                    case.thrown = element.attribute("type").map(str::to_owned);
+                }
             }
             _ => {}
         }
@@ -93,7 +140,8 @@ fn case(element: &Element) -> Result<Case, String> {
     Ok(Case {
         class: class.to_owned(),
         name: name.to_owned(),
-        problem: None,
+        time: element.attribute("time").map(str::to_owned),
+        ..Case::default()
     })
 }
 

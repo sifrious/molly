@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::custom_steps::CustomStep;
+use crate::dispatch::Consent;
 use crate::knowledge::FrozenEvidencePack;
 use crate::{PackItem, Task, Workflow};
 
@@ -12,6 +14,8 @@ pub struct Inputs {
     pub task_file: Vec<u8>,
     pub workflow: Workflow,
     pub workflow_file: Vec<u8>,
+    /// The consent that approves the frozen contract of a workflow, checked against the task.
+    pub consent: Option<Consent>,
 }
 
 /// Everything that decides what a run does, besides its journal.
@@ -34,4 +38,6 @@ pub struct Plan {
     pub vendor_from_folder: bool,
     /// Frozen three-graph evidence pack when native three-graph retrieval is enabled.
     pub evidence_pack: Option<FrozenEvidencePack>,
+    /// Scoped custom loop steps loaded from <state>/loop-steps.json.
+    pub custom_steps: Vec<CustomStep>,
 }

@@ -56,7 +56,8 @@ impl Default for BudgetLimits {
 }
 
 /// What the run loop can execute. [`LoopCaps::today`] is the loop as it is before integration:
-/// local Ollama only, the five original stage types, no profiles, no routed models.
+/// local Ollama only, the five original stage types and `verification.red`, no profiles, no routed
+/// models.
 #[derive(Debug, Clone, Copy)]
 pub struct LoopCaps<'a> {
     pub stages: &'a [&'a str],
@@ -73,6 +74,7 @@ impl LoopCaps<'static> {
         Self {
             stages: &[
                 "graph.retrieve",
+                "verification.red",
                 "agent.patch",
                 "verification.independent",
                 "agent.repair",
@@ -437,6 +439,7 @@ pub const MAX_REQUEST_TIMEOUT_S: u64 = 86_400;
 
 const KNOWN_STAGES: &[&str] = &[
     "graph.retrieve",
+    "verification.red",
     "agent.patch",
     "verification.independent",
     "agent.repair",
@@ -638,6 +641,14 @@ impl Workflow {
         self.stage("agent.patch").and_then(|stage| stage.keep_alive)
     }
 
+    /// True when the workflow runs one atomic task: a meaningful RED on the unpatched base and a
+    /// locked test contract come before the first model request (MME-9517). A workflow without a
+    /// `verification.red` stage runs as before.
+    #[must_use]
+    pub fn requires_red(&self) -> bool {
+        self.stage("verification.red").is_some()
+    }
+
     /// The patch attempts plus the repair attempts.
     #[must_use]
     pub fn max_attempts(&self) -> usize {
@@ -651,6 +662,36 @@ impl Workflow {
             .unwrap_or(0);
         patches + repairs
     }
+}
+
+/// Why the `verification.red` stage of a workflow is wrong, if it is: it can be skipped, it has
+/// settings that only a model stage reads, or it comes after the code changed.
+fn red_problem(workflow: &Workflow) -> Option<String> {
+    let red = workflow
+        .stages
+        .iter()
+        .position(|stage| stage.uses == "verification.red")?;
+    let stage = workflow.stages.get(red)?;
+    if stage.when.is_some() || stage.requires.is_some() || stage.retry_to.is_some() {
+        return Some(
+            "verification.red cannot be skipped: remove when, requires and retry_to from it"
+                .to_owned(),
+        );
+    }
+    if stage.model.is_some() || stage.max_attempts.is_some() {
+        return Some(
+            "verification.red runs the task's own commands once: it takes no model and no max_attempts"
+                .to_owned(),
+        );
+    }
+    let patch = workflow
+        .stages
+        .iter()
+        .position(|stage| stage.uses == "agent.patch");
+    if patch.is_some_and(|patch| patch < red) {
+        return Some("verification.red must come before agent.patch".to_owned());
+    }
+    None
 }
 
 fn normalize_stage_id(id: &str) -> String {
@@ -669,7 +710,7 @@ fn is_allowed_stage_id(id: &str) -> bool {
 }
 
 /// Parse and check a workflow under the rules the run loop enforces today: `local-only`
-/// inference, the five original stage types, no profiles, providers, `schema_version` or
+/// inference, the five original stage types and `verification.red`, no profiles, providers, `schema_version` or
 /// `budget`. Anything `workflow.v1` adds is refused, as it was before it existed (the loop does
 /// not enforce it yet; [`load_workflow_v1`] reads it for tests and integration).
 ///
@@ -678,7 +719,14 @@ fn is_allowed_stage_id(id: &str) -> bool {
 /// [`WorkflowError::Parse`] for bad YAML or unknown keys, [`WorkflowError::Policy`] for a
 /// workflow that would bypass mandatory policy or uses a `workflow.v1` feature.
 pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
-    let workflow = parse_and_check(bytes, false)?;
+    check_workflow(parse(bytes)?)
+}
+
+/// The Milestone 1 rules, shared by [`load_workflow`] and the MOLLY-FLOW projection in
+/// [`crate::flow::project`], so a projected workflow meets the same checks as a file: the base
+/// rules, and a refusal of everything only `workflow.v1` has.
+pub(crate) fn check_workflow(workflow: Workflow) -> Result<Workflow, WorkflowError> {
+    let workflow = check_rules(workflow, false)?;
     let refuse = |what: &str| {
         Err(WorkflowError::Policy(format!(
             "{what} needs the workflow.v1 loader; this run loop does not enforce it yet"
@@ -723,15 +771,18 @@ pub fn load_workflow(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
 ///
 /// As [`load_workflow`], for the `workflow.v1` rules.
 pub fn load_workflow_v1(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
-    parse_and_check(bytes, true)
+    check_rules(parse(bytes)?, true)
 }
 
-/// `strict` adds the checks `workflow.v1` introduces on keys the base loader already accepted
-/// (`when` values, `retry_to` target types, a model on a deterministic stage), so the loop's
-/// loader refuses nothing it accepted before.
-fn parse_and_check(bytes: &[u8], strict: bool) -> Result<Workflow, WorkflowError> {
-    let mut workflow: Workflow =
-        serde_yaml::from_slice(bytes).map_err(|error| WorkflowError::Parse(error.to_string()))?;
+/// Read the YAML of a workflow; unknown keys are refused.
+fn parse(bytes: &[u8]) -> Result<Workflow, WorkflowError> {
+    serde_yaml::from_slice(bytes).map_err(|error| WorkflowError::Parse(error.to_string()))
+}
+
+/// The rules of a workflow file. `strict` adds the checks `workflow.v1` introduces on keys the
+/// base loader already accepted (`when` values, `retry_to` target types, a model on a
+/// deterministic stage), so the loop's loader refuses nothing it accepted before.
+fn check_rules(mut workflow: Workflow, strict: bool) -> Result<Workflow, WorkflowError> {
     let policy = |message: &str| Err(WorkflowError::Policy(message.to_owned()));
 
     if workflow.version != 1 {
@@ -791,6 +842,9 @@ fn parse_and_check(bytes: &[u8], strict: bool) -> Result<Workflow, WorkflowError
         if let Some(profile) = &stage.profile {
             check_profile(stage, profile, inference)?;
         }
+    }
+    if let Some(problem) = red_problem(&workflow) {
+        return Err(WorkflowError::Policy(problem));
     }
 
     if let Some(bytes) = workflow.runtime.max_file_bytes {
