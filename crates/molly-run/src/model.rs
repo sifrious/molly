@@ -1,10 +1,15 @@
-//! The local model's client: one request to Ollama on a loopback address, and what its
-//! errors say.
+//! The local model's client: one request to Ollama on a loopback address, what it says it
+//! consumed, and what its errors say.
+//!
+//! Every model call is measured twice. [`request`] measures the exact prompt before it is sent,
+//! so a call that a crash interrupts still has its size and logical tokens. [`ask`] and [`warm`]
+//! keep each counter that Ollama reported after it answered, and `null` for each one it left out.
 
 use std::time::Instant;
 
 use molly_redaction::Redactor;
-use serde_json::{Value, json};
+use molly_verify::sha256_hex;
+use serde_json::{Map, Value, json};
 
 use crate::durable::elapsed_ms;
 use crate::{RunError, Workflow, local_url};
@@ -30,6 +35,63 @@ pub fn check_local_model_url(url: &str) -> Result<(), RunError> {
 /// Default seconds allowed for one model request, when the stage sets no
 /// `request_timeout_s`.
 pub const DEFAULT_REQUEST_TIMEOUT_S: u64 = 600;
+
+/// The rule that counts a prompt's logical input tokens. Molly has no offline copy of a local
+/// model's tokenizer, so the count is an estimate: one token for every four bytes of UTF-8, rounded
+/// up. The context pack budgets its files with the same rule.
+pub const TOKENIZER: &str = "utf8_bytes_div_4_ceil_v1";
+
+/// What is known about a model call before it is sent: the provider, the size, digest and
+/// logical input tokens of the exact prompt, and the cost. The endpoint is Ollama on a loopback
+/// address (see [`check_local_model_url`]), so the call bills nothing. The model name comes from
+/// the workflow and is not copied into the journal, where nothing redacts it.
+///
+/// The same prompt always has the same measurements, whatever Ollama has cached.
+#[must_use]
+pub fn request(prompt: &str) -> Value {
+    json!({
+        "provider": "ollama",
+        "prompt_bytes": prompt.len(),
+        "prompt_chars": prompt.chars().count(),
+        "prompt_sha256": sha256_hex(prompt.as_bytes()),
+        "logical_input_tokens": prompt.len().div_ceil(4),
+        "logical_input_tokens_kind": "estimate",
+        "tokenizer": TOKENIZER,
+        "billed_cost_usd": 0.0,
+        "billed_cost_status": "local_zero",
+    })
+}
+
+/// A counter from Ollama's answer, `null` when Ollama did not report it as a whole number.
+fn counter(answer: &Value, name: &str) -> Value {
+    answer[name].as_u64().map_or(Value::Null, Value::from)
+}
+
+/// What Ollama says one call consumed, under Molly's names. `prompt_tokens_evaluated` is
+/// `prompt_eval_count`: the prompt tokens Ollama evaluated, which leaves out a prefix it reused
+/// from its cache. `prompt_tokens_cached` is `prompt_eval_cached_count`, which only some versions
+/// report. Neither is added to the other or derived from the logical input tokens.
+fn usage(answer: &Value) -> Map<String, Value> {
+    let mut usage = Map::new();
+    for (name, from) in [
+        ("prompt_tokens_evaluated", "prompt_eval_count"),
+        ("prompt_tokens_cached", "prompt_eval_cached_count"),
+        ("completion_tokens", "eval_count"),
+        ("total_duration_ns", "total_duration"),
+        ("load_duration_ns", "load_duration"),
+        ("prompt_eval_duration_ns", "prompt_eval_duration"),
+        ("eval_duration_ns", "eval_duration"),
+    ] {
+        usage.insert(name.to_owned(), counter(answer, from));
+    }
+    usage.insert(
+        "done_reason".to_owned(),
+        answer["done_reason"]
+            .as_str()
+            .map_or(Value::Null, Value::from),
+    );
+    usage
+}
 
 /// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the
 /// workflow sets it, so Ollama's own default applies otherwise.
@@ -58,26 +120,41 @@ fn request_error(model: &str, error: ureq::Error) -> String {
     }
 }
 
-/// Load the model before the first prompt. Gives the journal entry about it.
+/// Load the model before the first prompt. Gives the journal entry about it: how long it took,
+/// the error or what Ollama reported, and the empty prompt it sent.
 pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
     let (result, ms) = timed(url, workflow, "", true);
-    match result {
-        Ok(_) => json!({"phase": "warmup", "request_ms": ms}),
-        Err(error) => json!({"phase": "warmup", "request_ms": ms, "error": error}),
+    let mut entry = json!({"phase": "warmup", "request_ms": ms});
+    if let Err(error) = &result {
+        entry["error"] = json!(error);
     }
+    entry["request"] = request("");
+    if let (Ok(answer), Value::Object(fields)) = (&result, &mut entry) {
+        fields.extend(usage(answer));
+    }
+    entry
 }
 
-/// Send one prompt to the model. Gives the reply as the journal keeps it.
+/// Send one prompt to the model. Gives the reply as the journal keeps it. `prompt_tokens` is the
+/// name that schema 1 gave `prompt_tokens_evaluated`; both hold Ollama's `prompt_eval_count`.
 pub(crate) fn ask(url: &str, workflow: &Workflow, prompt: &str) -> Value {
     let (result, ms) = timed(url, workflow, prompt, false);
     match result {
-        Ok(answer) => json!({
-            "response": answer["response"],
-            "prompt_tokens": answer["prompt_eval_count"],
-            "completion_tokens": answer["eval_count"],
-            "total_duration_ns": answer["total_duration"],
-            "request_ms": ms,
-        }),
+        Ok(answer) => {
+            let usage = usage(&answer);
+            let mut reply = json!({
+                "response": answer["response"],
+                "prompt_tokens": usage["prompt_tokens_evaluated"],
+                "completion_tokens": usage["completion_tokens"],
+                "total_duration_ns": usage["total_duration_ns"],
+                "request_ms": ms,
+            });
+            if let Value::Object(fields) = &mut reply {
+                // The three that schema 1 already had keep their place.
+                fields.extend(usage);
+            }
+            reply
+        }
         Err(error) => json!({"error": error, "request_ms": ms}),
     }
 }

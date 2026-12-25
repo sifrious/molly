@@ -14,7 +14,7 @@ use crate::durable::{Lease, elapsed_ms, now_ms};
 use crate::found::find;
 use crate::journal::Journal;
 use crate::knowledge::ThreeGraphConfig;
-use crate::next::{Action, next};
+use crate::next::{Action, Conclusion, next};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
 use crate::{
@@ -132,7 +132,8 @@ pub fn run_with_knowledge(
                 journal.append(entry::interrupted(&command, lost_epoch))?;
             }
             Action::Ask { command, prompt } => {
-                journal.append(entry::intent(&command))?;
+                let request = model::request(&prompt);
+                journal.append(entry::request_intent(&command, request))?;
                 // A dispatch brackets the request: an open one is a model effect nobody can rule out.
                 let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
                 if let Some(id) = &request_id {
@@ -206,12 +207,17 @@ pub fn run_with_knowledge(
     lease.release()?;
     workspace.remove();
     let conclusion = if waiting {
-        json!({
-            "verdict": "AWAITING_APPROVAL",
-            "wall_ms": elapsed_ms(started),
-            "epoch": plan.epoch,
-            "resumed": plan.epoch > 1,
-        })
+        // The counts are of the requests journaled so far: none, because the model is not asked
+        // before consent.
+        let pending = Conclusion {
+            verdict: json!({"outcome": "AWAITING_APPROVAL"}),
+            diff: String::new(),
+        };
+        let requests = attempts(&plan, journal.entries(), &pending);
+        let mut waiting = summary(&requests, &pending, elapsed_ms(started));
+        waiting["epoch"] = json!(plan.epoch);
+        waiting["resumed"] = json!(plan.epoch > 1);
+        waiting
     } else {
         view::conclusion(journal.entries()).unwrap_or_default()
     };

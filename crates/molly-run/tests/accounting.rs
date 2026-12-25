@@ -3,7 +3,7 @@
 
 mod recorded;
 
-use molly_run::accounting::{accounting, attempts, summary};
+use molly_run::accounting::{accounting, attempts, summary, warmups};
 use molly_run::command::Command;
 use molly_run::entry;
 use molly_run::next::Conclusion;
@@ -71,14 +71,32 @@ fn a_lost_request_comes_before_the_answer_to_the_same_attempt() {
     );
 }
 
+/// The journals were written with accounting schema 1, and the summary still holds what it said.
 #[test]
 fn the_summary_adds_up_the_requests() {
     for run in recorded::with_evidence() {
         let last = recorded::journal(run).pop().expect("entry");
         let wall_ms = last["result"]["wall_ms"].as_u64().expect("wall_ms");
         let actual = summary(&requests(run), &recorded::conclusion(run), wall_ms);
-        assert_same(run, &actual, &last["result"]);
+        recorded::assert_extends_schema_1(run, &actual, &last["result"]);
     }
+}
+
+#[test]
+fn a_total_that_no_request_reported_is_unknown_and_not_zero() {
+    let run = "lost-request-and-failed-warm-up";
+    let last = recorded::journal(run).pop().expect("entry");
+    assert_eq!(last["result"]["prompt_tokens"], 0, "what schema 1 wrote");
+    let actual = summary(&requests(run), &recorded::conclusion(run), 5);
+    assert_eq!(actual["model_requests"], 1);
+    assert_eq!(actual["accounting"]["interrupted_requests"], 1);
+    assert_eq!(actual["prompt_tokens"], Value::Null);
+    assert_eq!(actual["completion_tokens"], Value::Null);
+    assert_eq!(actual["accounting"]["completeness"], "unknown");
+
+    let nothing = summary(&[], &recorded::conclusion("failed-warm-up"), 5);
+    assert_eq!(nothing["prompt_tokens"], 0, "no request, exactly no tokens");
+    assert_eq!(nothing["accounting"]["completeness"], "complete");
 }
 
 #[test]
@@ -116,12 +134,17 @@ fn the_accounting_holds_the_requests_and_the_totals() {
             run,
             &accounting(
                 &requests(run),
-                &last["result"],
+                &warmups(&recorded::last_plan(run), &recorded::journal(run)),
+                &summary(&requests(run), &recorded::conclusion(run), wall_ms(&last)),
                 recorded::last_plan(run).epoch,
             ),
             &expected,
         );
     }
+}
+
+fn wall_ms(last: &Value) -> u64 {
+    last["result"]["wall_ms"].as_u64().expect("wall_ms")
 }
 
 #[test]

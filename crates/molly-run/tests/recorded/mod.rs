@@ -128,3 +128,26 @@ pub fn conclusion(run: &str) -> Conclusion {
             }),
     }
 }
+
+/// `actual`, a summary of accounting schema 2, holds the summary that a recorded run wrote with
+/// schema 1: the same fields first, in the same order and with the same values. Schema 1 wrote 0
+/// for a token total that no request reported; schema 2 writes `null` and says that the total is
+/// unknown.
+pub fn assert_extends_schema_1(run: &str, actual: &Value, written: &Value) {
+    let written = written.as_object().expect("summary");
+    let fields: Vec<&String> = actual.as_object().expect("summary").keys().collect();
+    assert_eq!(
+        fields[..written.len()],
+        written.keys().collect::<Vec<_>>()[..],
+        "{run}, the fields of schema 1 come first"
+    );
+    for (field, value) in written {
+        let unknown = actual["accounting"]["completeness"] == "unknown" && actual[field].is_null();
+        if field.ends_with("_tokens") && *value == 0 && unknown {
+            continue;
+        }
+        assert_eq!(&actual[field], value, "{run}.{field}");
+    }
+    assert_eq!(fields[written.len()..], ["accounting"], "{run}");
+    assert_eq!(actual["accounting"]["schema_version"], 2, "{run}");
+}

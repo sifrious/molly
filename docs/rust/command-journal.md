@@ -22,8 +22,8 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
 | `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
 | `base_frozen` | The repository was copied and committed. | `base` |
-| `warmup` | The model was loaded before the first attempt. | `request_ms`, and `error` when it failed |
-| `intent` | A command is about to run. | `command`, `inputs` |
+| `warmup` | The model was loaded before the first attempt. | `request_ms`, `error` when it failed, the `request` it sent, and Ollama's counters when it answered |
+| `intent` | A command is about to run. | `command`, `inputs`, and for a model request the `request`: the size, digest and logical input tokens of the exact prompt, the provider and the cost |
 | `result` | The command finished. | `command`, `inputs`, `result`, `result_sha256` |
 | `interrupted` | A request was sent by a process that was killed before the reply. | `command`, `inputs`, `lost_epoch` |
 | `tracker`, `tracker_failed` | A comment was posted to the tracker, or posting failed. | See [the Linear tracker](linear-tracker.md) |
@@ -37,9 +37,9 @@ There are three commands:
 
 | `command` | `inputs` | `result` |
 | --- | --- | --- |
-| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, its token counts and how long it took, or the error |
+| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, Ollama's token, cache and duration counters, the reason it stopped and how long it took, or the error. A counter that Ollama did not report is `null`. |
 | `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
-| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time. `attempts` is the highest attempt number among the requests, the lost ones too. |
+| `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time. `attempts` is the highest attempt number among the requests, the lost ones too. `accounting` says whether the token totals count every request, see [accounting](durable-local.md#idempotency-and-accounting). |
 
 ## What a run does next
 

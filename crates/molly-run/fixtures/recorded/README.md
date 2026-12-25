@@ -31,4 +31,10 @@ A verdict has no list of paths at `write_scope` any more (MME-9754), because tha
 
 The isolation text was updated for MME-9798 and MME-9801. Recorded limited verdicts name those controls, and `workspace.acquired` points readers to the command containment in `verdict.json`. The journal chains and bundle manifests include the resulting digests.
 
+Accounting schema 2 (MME-9587) changed how the evidence counts model requests. The journals were not changed, so they show that a journal written with schema 1 is still read. In every run with evidence, `accounting.json`, `model-requests.jsonl` and `bundle.sha256` were written again from the unchanged journal:
+
+- Each request has the fields of schema 2 after the fields of schema 1. The prompt measurements, the cost and the provider's cache and duration counters are `null` with the status `unknown`, because schema 1 did not journal them. `request_category` comes from the stage.
+- `accounting.json` has `schema_version`, the warm-ups, the completeness of each total, and a `compatibility` note.
+- In `lost-request-and-failed-warm-up`, the only request was interrupted, so no request reported its tokens. Schema 1 wrote 0 for both token totals. Schema 2 writes `null`, in `accounting.json` and in the `run.concluded` event of `events.jsonl`.
+
 Do not edit the files. Their digests are part of what the tests check.

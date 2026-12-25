@@ -36,6 +36,16 @@ pub fn intent(command: &Command) -> Value {
     body("intent", command)
 }
 
+/// Written before a model request is sent, with what is known about the request then: the
+/// measurements of its exact prompt, its provider and its cost. A process that dies during the
+/// request leaves them for the next one to count.
+#[must_use]
+pub fn request_intent(command: &Command, request: Value) -> Value {
+    let mut value = intent(command);
+    value["request"] = request;
+    value
+}
+
 /// `lost_epoch` sent the command and died before its result.
 #[must_use]
 pub fn interrupted(command: &Command, lost_epoch: u64) -> Value {

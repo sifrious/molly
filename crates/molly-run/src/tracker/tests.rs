@@ -243,6 +243,36 @@ fn updates_come_from_journal_entries_in_order() {
     assert_eq!(found[2].subject, Command::Conclude.key("run-a"));
 }
 
+/// A total that leaves out requests says so. A conclusion from before accounting schema 2 reads
+/// as it did then.
+#[test]
+fn a_comment_does_not_give_a_partial_token_total_as_the_whole() {
+    let body = |accounting: Value, prompt: Value, completion: Value| {
+        let mut conclusion = json!({"verdict": "PASS", "attempts": 1, "failed_attempts": 0, "prompt_tokens": prompt, "completion_tokens": completion});
+        if !accounting.is_null() {
+            conclusion["accounting"] = accounting;
+        }
+        let entries = [entry::result(&Command::Conclude, &conclusion)];
+        let found = updates("run-a", &entries, &testing::redactor());
+        found.last().expect("concluded").body.clone()
+    };
+    let schema_1 = body(Value::Null, json!(3), json!(4));
+    assert!(schema_1.contains("0 failed, 3+4 tokens."), "{schema_1}");
+    let complete = body(json!({"completeness": "complete"}), json!(3), json!(4));
+    assert!(complete.contains("0 failed, 3+4 tokens."), "{complete}");
+    let partial = body(json!({"completeness": "partial"}), json!(3), json!(4));
+    assert!(
+        partial.contains("3+4 tokens from the requests that reported them (partial)"),
+        "{partial}"
+    );
+    let unknown = body(json!({"completeness": "unknown"}), Value::Null, Value::Null);
+    assert!(
+        unknown.contains("tokens unknown, because no request reported them"),
+        "{unknown}"
+    );
+    assert!(!unknown.contains("null"), "{unknown}");
+}
+
 /// The subject is computed, so a post that an old journal recorded under the stored key
 /// is still found.
 #[test]

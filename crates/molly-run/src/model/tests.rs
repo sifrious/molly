@@ -25,6 +25,22 @@ fn untimed(mut value: Value) -> Value {
     value
 }
 
+/// A reply in which Ollama reported none of its counters.
+fn unreported(response: &str) -> Value {
+    json!({
+        "response": response,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_duration_ns": null,
+        "prompt_tokens_evaluated": null,
+        "prompt_tokens_cached": null,
+        "load_duration_ns": null,
+        "prompt_eval_duration_ns": null,
+        "eval_duration_ns": null,
+        "done_reason": null,
+    })
+}
+
 #[test]
 fn an_answer_is_kept_with_its_tokens_and_its_time() {
     let (url, sent) = testing::model(
@@ -39,13 +55,26 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
             "prompt_tokens",
             "completion_tokens",
             "total_duration_ns",
-            "request_ms"
-        ]
+            "request_ms",
+            "prompt_tokens_evaluated",
+            "prompt_tokens_cached",
+            "load_duration_ns",
+            "prompt_eval_duration_ns",
+            "eval_duration_ns",
+            "done_reason",
+        ],
+        "the fields of schema 1 keep their place"
     );
-    assert_eq!(
-        untimed(reply),
-        json!({"response": "hi", "prompt_tokens": 7, "completion_tokens": 3, "total_duration_ns": 9})
-    );
+    let mut expected = unreported("hi");
+    for (name, value) in [
+        ("prompt_tokens", 7),
+        ("prompt_tokens_evaluated", 7),
+        ("completion_tokens", 3),
+        ("total_duration_ns", 9),
+    ] {
+        expected[name] = json!(value);
+    }
+    assert_eq!(untimed(reply), expected);
     let sent = sent.recv().expect("request");
     assert_eq!(sent["model"], MODEL);
     assert_eq!(sent["prompt"], "the prompt");
@@ -57,9 +86,148 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
 fn an_answer_without_counts_keeps_them_as_null() {
     let (url, _sent) = testing::model(200, json!({"response": "hi"}));
     let reply = ask(&url, &testing::workflow("", ""), "p");
+    assert_eq!(untimed(reply), unreported("hi"));
+}
+
+/// Ollama leaves a prefix it has cached out of `prompt_eval_count`. The two counts are kept as
+/// Ollama gave them, and neither is added to the other.
+#[test]
+fn evaluated_and_cached_prompt_tokens_are_kept_apart() {
+    let (url, _sent) = testing::model(
+        200,
+        json!({
+            "response": "hi",
+            "prompt_eval_count": 12,
+            "prompt_eval_cached_count": 88,
+            "eval_count": 4,
+            "total_duration": 900,
+            "load_duration": 100,
+            "prompt_eval_duration": 300,
+            "eval_duration": 500,
+            "done_reason": "stop",
+        }),
+    );
+    let reply = untimed(ask(&url, &testing::workflow("", ""), "p"));
+    assert_eq!(reply["prompt_tokens_evaluated"], 12);
     assert_eq!(
-        untimed(reply),
-        json!({"response": "hi", "prompt_tokens": null, "completion_tokens": null, "total_duration_ns": null})
+        reply["prompt_tokens"], 12,
+        "the schema 1 name of the same count"
+    );
+    assert_eq!(reply["prompt_tokens_cached"], 88);
+    assert_eq!(reply["completion_tokens"], 4);
+    assert_eq!(reply["load_duration_ns"], 100);
+    assert_eq!(reply["prompt_eval_duration_ns"], 300);
+    assert_eq!(reply["eval_duration_ns"], 500);
+    assert_eq!(reply["done_reason"], "stop");
+}
+
+/// A count that is not a whole number is not a count.
+#[test]
+fn a_counter_that_is_not_a_whole_number_is_unknown() {
+    for odd in [json!("7"), json!(-1), json!(1.5), json!(null), json!([7])] {
+        let (url, _sent) = testing::model(
+            200,
+            json!({"response": "hi", "prompt_eval_count": odd, "eval_count": odd, "prompt_eval_cached_count": odd}),
+        );
+        let reply = untimed(ask(&url, &testing::workflow("", ""), "p"));
+        assert_eq!(reply, unreported("hi"), "{odd}");
+    }
+}
+
+/// The response stops at the token limit. Ollama still says what it evaluated and generated.
+#[test]
+fn a_truncated_answer_keeps_its_counts_and_says_why_it_stopped() {
+    let (url, _sent) = testing::model(
+        200,
+        json!({"response": "fn trunc", "prompt_eval_count": 40, "eval_count": 2, "done_reason": "length"}),
+    );
+    let reply = untimed(ask(&url, &testing::workflow("", ""), "p"));
+    assert_eq!(reply["done_reason"], "length");
+    assert_eq!(reply["prompt_tokens_evaluated"], 40);
+    assert_eq!(reply["completion_tokens"], 2);
+}
+
+/// A reply cut off in the middle of its JSON is an error, and its counts are not made up.
+#[test]
+fn a_reply_cut_off_in_its_json_is_an_error_without_counts() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    std::thread::spawn(move || {
+        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0; length];
+        let _ = reader.read_exact(&mut body);
+        let cut = r#"{"response":"fn x","prompt_eval_count":7,"eval_co"#;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            cut.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(cut.as_bytes());
+    });
+    let reply = ask(&url, &testing::workflow("", ""), "p");
+    assert_eq!(fields(&reply), ["error", "request_ms"]);
+}
+
+#[test]
+fn a_prompt_is_measured_from_its_exact_bytes() {
+    // Two bytes for é and four for the crab: 9 characters, 13 bytes.
+    let prompt = "café 🦀 ok";
+    let measured = request(prompt);
+    assert_eq!(
+        fields(&measured),
+        [
+            "provider",
+            "prompt_bytes",
+            "prompt_chars",
+            "prompt_sha256",
+            "logical_input_tokens",
+            "logical_input_tokens_kind",
+            "tokenizer",
+            "billed_cost_usd",
+            "billed_cost_status",
+        ]
+    );
+    assert_eq!(measured["provider"], "ollama");
+    assert_eq!(measured["prompt_bytes"], 13);
+    assert_eq!(measured["prompt_chars"], 9);
+    assert_eq!(
+        measured["prompt_sha256"],
+        molly_verify::sha256_hex(prompt.as_bytes())
+    );
+    assert_eq!(
+        measured["logical_input_tokens"], 4,
+        "13 bytes, four to a token, rounded up"
+    );
+    assert_eq!(measured["logical_input_tokens_kind"], "estimate");
+    assert_eq!(measured["tokenizer"], TOKENIZER);
+    assert_eq!(measured["billed_cost_usd"], 0.0);
+    assert_eq!(measured["billed_cost_status"], "local_zero");
+
+    let empty = request("");
+    assert_eq!(
+        [
+            &empty["prompt_bytes"],
+            &empty["prompt_chars"],
+            &empty["logical_input_tokens"]
+        ],
+        [0, 0, 0]
+    );
+    assert_eq!(
+        request(prompt),
+        measured,
+        "the same prompt, the same measurements"
     );
 }
 
@@ -111,11 +279,28 @@ fn an_error_has_no_value_of_a_variable_with_a_secret_name() {
 }
 
 #[test]
-fn a_warm_up_asks_for_one_token_and_says_only_how_long_it_took() {
+fn a_warm_up_asks_for_one_token_and_says_what_it_cost() {
     let (url, sent) = testing::model(200, json!({"response": "x", "eval_count": 1}));
     let entry = warm(&url, &testing::workflow("", ""));
-    assert_eq!(fields(&entry), ["phase", "request_ms"]);
-    assert_eq!(untimed(entry), json!({"phase": "warmup"}));
+    assert_eq!(
+        fields(&entry),
+        [
+            "phase",
+            "request_ms",
+            "request",
+            "prompt_tokens_evaluated",
+            "prompt_tokens_cached",
+            "completion_tokens",
+            "total_duration_ns",
+            "load_duration_ns",
+            "prompt_eval_duration_ns",
+            "eval_duration_ns",
+            "done_reason",
+        ]
+    );
+    assert_eq!(entry["request"], request(""));
+    assert_eq!(entry["completion_tokens"], 1);
+    assert_eq!(entry["prompt_tokens_evaluated"], Value::Null);
     let sent = sent.recv().expect("request");
     assert_eq!(sent["model"], MODEL);
     assert_eq!(sent["prompt"], "");
@@ -128,7 +313,7 @@ fn a_model_that_is_not_there_is_an_error_and_not_a_panic() {
     let url = "http://127.0.0.1:1";
     let workflow = testing::workflow("", "");
     let entry = warm(url, &workflow);
-    assert_eq!(fields(&entry), ["phase", "request_ms", "error"]);
+    assert_eq!(fields(&entry), ["phase", "request_ms", "error", "request"]);
     assert!(ask(url, &workflow, "p")["error"].is_string());
 }
 
@@ -217,4 +402,23 @@ fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
     assert_eq!(warm["prompt"], json!(""));
     assert_eq!(warm["options"]["num_predict"], json!(1));
     assert_eq!(warm["keep_alive"], json!(-1));
+}
+
+/// With an empty prompt, Ollama only loads the model and reports no tokens.
+#[test]
+fn a_warm_up_that_only_loads_the_model_has_unknown_tokens() {
+    let (url, _sent) = testing::model(
+        200,
+        json!({"response": "", "done": true, "done_reason": "load", "load_duration": 2_000}),
+    );
+    let entry = warm(&url, &testing::workflow("", ""));
+    assert_eq!(entry["load_duration_ns"], 2_000);
+    assert_eq!(entry["done_reason"], "load");
+    for name in [
+        "prompt_tokens_evaluated",
+        "prompt_tokens_cached",
+        "completion_tokens",
+    ] {
+        assert_eq!(entry[name], Value::Null, "{name}");
+    }
 }

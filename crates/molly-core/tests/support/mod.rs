@@ -31,6 +31,8 @@ pub enum Reply {
     Answer(&'static str),
     /// Answer after [`FakeOllama::release`].
     Held(&'static str),
+    /// Answer with these counters in place of the usual ones, named as Ollama names them.
+    Counted(&'static str, Value),
 }
 
 /// Closed until somebody opens it.
@@ -145,20 +147,29 @@ pub fn fake_ollama(script: Vec<Reply>) -> FakeOllama {
                     let script = script.lock().expect("lock");
                     script[index.min(script.len() - 1)].clone()
                 };
-                match reply {
-                    Reply::Hang => std::thread::sleep(Duration::from_secs(300)),
-                    Reply::Answer(text) | Reply::Held(text) => {
-                        if matches!(reply, Reply::Held(_)) {
-                            held.wait();
-                        }
-                        let payload = json!({"response": text, "prompt_eval_count": 100, "eval_count": 10, "total_duration": 1_000_000, "done": true}).to_string();
-                        let _ = write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-                            payload.len()
-                        );
+                let usual = |text: &str| json!({"response": text, "prompt_eval_count": 100, "eval_count": 10, "total_duration": 1_000_000, "done": true});
+                let payload = match reply {
+                    Reply::Hang => {
+                        std::thread::sleep(Duration::from_secs(300));
+                        return;
+                    }
+                    Reply::Answer(text) => usual(text),
+                    Reply::Held(text) => {
+                        held.wait();
+                        usual(text)
+                    }
+                    Reply::Counted(text, mut counters) => {
+                        counters["response"] = json!(text);
+                        counters["done"] = json!(true);
+                        counters
                     }
                 }
+                .to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
             });
         }
     });
