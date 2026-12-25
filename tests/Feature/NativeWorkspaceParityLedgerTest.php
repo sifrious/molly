@@ -555,7 +555,7 @@ it('reports a citation that does not hold at the pinned Molly commit', function 
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'coordination')]['cells']['molly']['sources'][0]['path'] = 'src/AgentBus/RemoteAgentBus.php';
 
         return $ledger;
-    }, 'coordination/molly: src/AgentBus/RemoteAgentBus.php does not exist at sifrious/molly@86290671'],
+    }, 'coordination/molly: src/AgentBus/RemoteAgentBus.php does not exist at sifrious/molly@c28b44bd'],
     'an absence that does not hold' => [function (array $ledger): array {
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pattern'] = 'Process::path';
 
@@ -566,13 +566,13 @@ it('reports a citation that does not hold at the pinned Molly commit', function 
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pattern'] = 'Process::path';
 
         return $ledger;
-    }, 'pty/molly: pathspec scr matches no text file at sifrious/molly@86290671'],
+    }, 'pty/molly: pathspec scr matches no text file at sifrious/molly@c28b44bd'],
     'an absence whose pathspec holds only binary files' => [function (array $ledger): array {
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pathspec'] = 'bloom-plugin/Surfaces.bundle/Contents/MacOS/MollySurfaces';
         $ledger['capabilities'][parityLedgerAt($ledger['capabilities'], 'pty')]['cells']['molly']['sources'][1]['pattern'] = 'MollySurface';
 
         return $ledger;
-    }, 'pty/molly: pathspec bloom-plugin/Surfaces.bundle/Contents/MacOS/MollySurfaces matches no text file at sifrious/molly@86290671'],
+    }, 'pty/molly: pathspec bloom-plugin/Surfaces.bundle/Contents/MacOS/MollySurfaces matches no text file at sifrious/molly@c28b44bd'],
     'a pin that is not a commit' => [function (array $ledger): array {
         $ledger['pins']['sifrious/molly']['commit'] = str_repeat('c', 40);
 

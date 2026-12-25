@@ -63,7 +63,8 @@ fn save_qa(state_root: &Path, run_id: &str, turns: &[QaTurn]) -> Result<(), Stri
     Ok(())
 }
 
-/// Refuse a provider that `MOLLY_PROVIDERS` leaves out, before anything connects to it.
+/// Refuse a provider that `MOLLY_PROVIDERS` leaves out, before anything connects to it. The
+/// list is read for each request, so an edit of the Molly env file applies to the next one.
 fn ensure_allowed(provider: &str) -> Result<(), String> {
     let list = AllowList::from_env().map_err(|error| error.to_string())?;
     if list.allows_name(provider) {
