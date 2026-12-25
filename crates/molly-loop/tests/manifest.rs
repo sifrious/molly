@@ -20,6 +20,7 @@ fn missing(manifest: &Manifest) -> Vec<String> {
             command_id: None,
             locator: None,
         },
+        parent: None,
     })
     .expect("a valid change");
     let mut gaps = Gaps::new(Context {

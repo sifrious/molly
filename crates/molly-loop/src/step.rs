@@ -1,4 +1,4 @@
-//! The twelve steps, in their usual order.
+//! The steps of the loop, in their usual order.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -11,14 +11,14 @@ pub enum Step {
     Evidence,
     Statement,
     Inventory,
-    Fault,
-    Removal,
-    Request,
-    Affected,
-    Repair,
-    Recheck,
+    Fix,
+    SystemCheck,
+    PlanComparison,
+    Drafts,
+    Publish,
+    Monitor,
     Compare,
-    Record,
+    FollowUp,
 }
 
 /// The three parts of the loop.
@@ -36,21 +36,21 @@ impl Step {
         Self::Evidence,
         Self::Statement,
         Self::Inventory,
-        Self::Fault,
-        Self::Removal,
-        Self::Request,
-        Self::Affected,
-        Self::Repair,
-        Self::Recheck,
+        Self::Fix,
+        Self::SystemCheck,
+        Self::PlanComparison,
+        Self::Drafts,
+        Self::Publish,
+        Self::Monitor,
         Self::Compare,
-        Self::Record,
+        Self::FollowUp,
     ];
 
     #[must_use]
     pub fn group(self) -> Group {
         match self {
             Self::Hypothesis | Self::Evidence | Self::Statement => Group::Identify,
-            Self::Recheck | Self::Compare | Self::Record => Group::Maintain,
+            Self::Monitor | Self::Compare | Self::FollowUp => Group::Maintain,
             _ => Group::Act,
         }
     }
@@ -61,14 +61,14 @@ impl Step {
         Self::ALL.get(self as usize + 1).copied()
     }
 
-    /// Whether the step may answer that it has nothing to do. The first three steps may not,
-    /// because nothing acts without them. A request waits for the approved check of `fault`,
-    /// a repair waits for the change of `request`, and `record` runs even without a fix.
+    /// Whether the step may answer that it has nothing to do. The first seven steps may not:
+    /// each one is checked by the next, and nothing acts without the first three.
+    /// `follow_up` runs even when nothing was fixed.
     #[must_use]
     pub fn may_be_not_needed(self) -> bool {
         matches!(
             self,
-            Self::Inventory | Self::Removal | Self::Affected | Self::Recheck | Self::Compare
+            Self::Drafts | Self::Publish | Self::Monitor | Self::Compare
         )
     }
 
@@ -79,14 +79,14 @@ impl Step {
             Self::Evidence => "evidence",
             Self::Statement => "statement",
             Self::Inventory => "inventory",
-            Self::Fault => "fault",
-            Self::Removal => "removal",
-            Self::Request => "request",
-            Self::Affected => "affected",
-            Self::Repair => "repair",
-            Self::Recheck => "recheck",
+            Self::Fix => "fix",
+            Self::SystemCheck => "system_check",
+            Self::PlanComparison => "plan_comparison",
+            Self::Drafts => "drafts",
+            Self::Publish => "publish",
+            Self::Monitor => "monitor",
             Self::Compare => "compare",
-            Self::Record => "record",
+            Self::FollowUp => "follow_up",
         }
     }
 }

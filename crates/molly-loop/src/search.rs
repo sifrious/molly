@@ -73,20 +73,36 @@ impl Search {
         self.control.as_ref().is_some_and(|control| control.found)
     }
 
+    /// Whether somebody read every result. The same result listed twice counts once.
+    fn all_read(&self) -> bool {
+        let mut read: Vec<&Citation> = Vec::new();
+        for candidate in &self.candidates {
+            if !read.contains(&&candidate.citation) {
+                read.push(&candidate.citation);
+            }
+        }
+        read.len() >= self.results
+    }
+
     fn shows_absence(&self) -> bool {
         use SearchKind::{ClosedList, History, Text};
         self.control_held() && matches!(self.kind, ClosedList | Text | History)
     }
 
+    /// Checks that the query is saved in full and that it found its control.
     pub fn check(&self, field: &str, gaps: &mut Gaps<'_>) {
-        gaps.text(format!("{field}.tool"), &self.tool);
-        gaps.text(format!("{field}.query"), &self.query);
-        gaps.text(format!("{field}.scope"), &self.scope);
+        self.check_query(field, gaps);
         let why = match &self.control {
             None => "the search has no control",
             Some(_) => "the search missed its control",
         };
         gaps.need(self.control_held(), format!("{field}.control"), why);
+    }
+
+    fn check_query(&self, field: &str, gaps: &mut Gaps<'_>) {
+        gaps.text(format!("{field}.tool"), &self.tool);
+        gaps.text(format!("{field}.query"), &self.query);
+        gaps.text(format!("{field}.scope"), &self.scope);
     }
 }
 
@@ -130,7 +146,7 @@ impl Absence {
     ///
     /// A match wins, whichever search found it. Without one, the answer is `absent` only when
     /// a closed list, a text search or a history search found its control, every result was
-    /// read, and a call that was made failed because the behavior is missing.
+    /// read, and calling the behavior failed because it is missing.
     #[must_use]
     pub fn existence(&self) -> Existence {
         let has = |wanted: Match| {
@@ -140,10 +156,9 @@ impl Absence {
         if self.call == Some(Call::Worked) || has(Match::Same) {
             return Existence::Exists;
         }
-        let all_read = |search: &Search| search.candidates.len() >= search.results;
         let settled = self.searches.iter().any(Search::shows_absence)
-            && self.searches.iter().all(all_read)
-            && self.call != Some(Call::BootstrapError);
+            && self.searches.iter().all(Search::all_read)
+            && self.call == Some(Call::MissingBehavior);
         match (settled, has(Match::Partial)) {
             (false, _) => Existence::Unknown,
             (true, true) => Existence::PartlyExists,
@@ -164,6 +179,7 @@ impl Absence {
         gaps.need(commit, format!("{field}.commit"), "not a full commit id");
         gaps.some(format!("{field}.searches"), &self.searches);
         for (i, search) in self.searches.iter().enumerate() {
+            search.check_query(&format!("{field}.searches[{i}]"), gaps);
             for candidate in &search.candidates {
                 let place = format!("{field}.searches[{i}].candidates");
                 gaps.citation(place, Some(&candidate.citation));

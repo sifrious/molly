@@ -50,6 +50,7 @@ fn gaps_of(map: &ConditionMap) -> Vec<String> {
             command_id: None,
             locator: None,
         },
+        parent: None,
     })
     .unwrap();
     let mut gaps = Gaps::new(Context {

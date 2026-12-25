@@ -21,6 +21,11 @@ pub enum Source {
     Sentry,
     Mixpanel,
     Prompt,
+    /// Another person's pull or merge request, read to review it. Such a run proposes and
+    /// never changes their branch.
+    Review,
+    /// Work that an earlier run left.
+    FollowUp,
     Other,
 }
 
@@ -40,6 +45,16 @@ pub struct Provenance {
     pub locator: Option<String>,
 }
 
+/// The run that a follow-up came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Parent {
+    /// The id of the parent's change record.
+    pub change: String,
+    /// How many runs came before this one. The first follow-up has depth 1.
+    pub depth: u32,
+}
+
 /// What a caller knows when a change arrives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +67,9 @@ pub struct Arrival {
     /// The original text, unchanged.
     pub signal: String,
     pub provenance: Provenance,
+    /// Only a follow-up has a parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Parent>,
 }
 
 /// One incoming change. Read its fields through the methods: a record never changes.
@@ -75,6 +93,8 @@ struct Stored {
     signal: String,
     signal_sha256: String,
     provenance: Provenance,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<Parent>,
 }
 
 /// Why a change record was refused.
@@ -84,6 +104,8 @@ pub enum ChangeError {
     Empty(&'static str),
     /// The record names a schema version that this crate does not read.
     SchemaVersion(String),
+    /// A follow-up names no parent, or another source names one.
+    Parent,
     /// The stored digest is not the digest of the signal.
     SignalDigest,
     /// The stored id does not follow from the source, the source id and the digest.
@@ -97,6 +119,7 @@ impl fmt::Display for ChangeError {
             Self::SchemaVersion(found) => {
                 write!(f, "schema_version is {found}, expected {SCHEMA_VERSION}")
             }
+            Self::Parent => write!(f, "a follow-up, and only a follow-up, names its parent"),
             Self::SignalDigest => write!(f, "signal_sha256 is not the digest of the signal"),
             Self::Id => write!(
                 f,
@@ -125,6 +148,9 @@ impl ChangeRecord {
             if text.trim().is_empty() {
                 return Err(ChangeError::Empty(field));
             }
+        }
+        if (arrival.source == Source::FollowUp) != arrival.parent.is_some() {
+            return Err(ChangeError::Parent);
         }
         let sha256 = sha256_hex(arrival.signal.as_bytes());
         let id = digest::of(&(arrival.source, &arrival.source_id, &sha256));
@@ -172,6 +198,7 @@ impl TryFrom<Stored> for ChangeRecord {
             occurred_at: stored.occurred_at,
             signal: stored.signal,
             provenance: stored.provenance,
+            parent: stored.parent,
         })?;
         if record.sha256 != stored.signal_sha256 {
             return Err(ChangeError::SignalDigest);
@@ -195,6 +222,7 @@ impl From<ChangeRecord> for Stored {
             signal: arrival.signal,
             signal_sha256: record.sha256,
             provenance: arrival.provenance,
+            parent: arrival.parent,
         }
     }
 }

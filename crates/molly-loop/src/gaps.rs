@@ -11,6 +11,9 @@ pub struct Missing {
     /// The field, such as `condition` or `plans[0].undo`.
     pub field: String,
     pub why: String,
+    /// Whether only a person can supply it.
+    #[serde(default)]
+    pub needs_person: bool,
 }
 
 impl fmt::Display for Missing {
@@ -41,8 +44,18 @@ impl<'a> Gaps<'a> {
             self.found.push(Missing {
                 field: field.into(),
                 why: why.into(),
+                needs_person: false,
             });
         }
+    }
+
+    /// Adds the field, and says that only a person can supply it.
+    pub fn person(&mut self, field: impl Into<String>, why: impl Into<String>) {
+        self.found.push(Missing {
+            field: field.into(),
+            why: why.into(),
+            needs_person: true,
+        });
     }
 
     /// The text must not be empty.

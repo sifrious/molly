@@ -20,6 +20,7 @@ fn missing(review: &PlanReview) -> Vec<String> {
             command_id: None,
             locator: None,
         },
+        parent: None,
     })
     .unwrap();
     let mut gaps = Gaps::new(Context {

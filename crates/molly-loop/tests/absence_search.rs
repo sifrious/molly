@@ -86,6 +86,7 @@ fn missing(record: &Absence) -> Vec<String> {
             command_id: None,
             locator: None,
         },
+        parent: None,
     })
     .unwrap();
     let current = [CurrentText {

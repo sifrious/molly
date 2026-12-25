@@ -40,13 +40,15 @@ pub struct Approval {
 impl Approval {
     /// Checks that a person approved exactly this digest.
     pub fn check(approval: Option<&Self>, covers: &str, field: &str, gaps: &mut Gaps<'_>) {
-        let Some(approval) = approval else {
-            gaps.need(false, field, "a person has not approved it");
-            return;
-        };
-        let person = approval.by.is_person();
-        gaps.need(person, field, "only a person can approve it");
-        let same = approval.covers == covers;
-        gaps.need(same, field, "the approval covers something else");
+        match approval {
+            None => gaps.person(field, "a person has not approved it"),
+            Some(approval) if !approval.by.is_person() => {
+                gaps.person(field, "only a person can approve it");
+            }
+            Some(approval) if approval.covers != covers => {
+                gaps.person(field, "the approval covers something else");
+            }
+            Some(_) => {}
+        }
     }
 }
