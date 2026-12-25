@@ -110,8 +110,13 @@ pre-push:
     # Some tests make a throwaway repository and commit in it. With GIT_DIR set, those
     # git commands act on the repository being pushed from: one run added a "fixture
     # base" commit to the pushing branch and rewrote files in its work tree.
+    #
+    # This job also runs without the provider list of the person who pushes. Many tests
+    # start molly-core with a fake Ollama, and under MOLLY_PROVIDERS=claude in the shell
+    # or in ~/.molly/.env they are refused. MOLLY_ENV_FILE=/dev/null is an env file with
+    # no line, so .env in Molly's home is not read. Tests of the list set their own.
     - name: cargo test
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR cargo test --workspace
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null cargo test --workspace
 
     - name: composer validate
       run: composer validate --strict --no-interaction

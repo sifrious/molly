@@ -4,91 +4,29 @@
 //! then compares stdout byte for byte, the exit code and the stderr line. When PHP or the
 //! Testbench skeleton is missing, the test says so and passes without comparing.
 
+mod support;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::Value;
+use support::php_oracle;
 
-/// Environment variables that would send PHP to somebody else's database.
-const LEAKED_ENV: [&str; 14] = [
-    "DB_CONNECTION",
-    "DB_DATABASE",
-    "DB_HOST",
-    "DB_PASSWORD",
-    "DB_PORT",
-    "DB_USERNAME",
-    "DB_URL",
-    "SLACK_DB_CONNECTION",
-    "SLACK_DB_DATABASE",
-    "SLACK_DB_HOST",
-    "SLACK_DB_PASSWORD",
-    "SLACK_DB_PORT",
-    "SLACK_DB_USERNAME",
-    "SLACK_DB_URL",
-];
-
-fn repo() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    root.canonicalize().unwrap_or(root)
-}
-
-/// The repository, when PHP can run `molly:seam` in it.
 fn oracle() -> Option<PathBuf> {
-    let repo = repo();
-    if !repo.join("vendor/bin/testbench").is_file() {
-        eprintln!("SKIPPED seams_cli: vendor/bin/testbench is missing; run composer install");
-        return None;
-    }
-    match Command::new("php").arg("-v").output() {
-        Ok(output) if output.status.success() => Some(repo),
-        _ => {
-            eprintln!("SKIPPED seams_cli: php is not on PATH");
-            None
-        }
-    }
+    php_oracle::oracle("seams_cli")
 }
 
+/// `molly:seam <args>`. The shared helper runs one PHP command at a time.
 fn php(repo: &Path, args: &[&str]) -> Output {
-    let mut command = Command::new("php");
-    command
-        .args([
-            "-d",
-            "variables_order=EGPCS",
-            "vendor/bin/testbench",
-            "molly:seam",
-        ])
-        .args(args)
-        .current_dir(repo);
-    for name in LEAKED_ENV {
-        command.env_remove(name);
-    }
-    command.output().expect("php runs")
+    php_oracle::php(repo, "molly:seam", args, &[])
 }
 
 fn rust(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_molly-core"))
-        .arg("seams")
-        .args(args)
-        .output()
-        .expect("molly-core runs")
-}
-
-/// stdout, the exit code and the last stderr line.
-fn summary(output: &Output) -> (String, Option<i32>, String) {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    (
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        output.status.code(),
-        stderr.lines().last().unwrap_or_default().to_owned(),
-    )
+    php_oracle::rust(&[&["seams"], args].concat(), &[])
 }
 
 fn assert_same(label: &str, php: &Output, rust: &Output) {
-    let (php_out, php_code, php_err) = summary(php);
-    let (rust_out, rust_code, rust_err) = summary(rust);
-    assert_eq!(rust_out, php_out, "{label}: stdout differs");
-    assert_eq!(rust_code, php_code, "{label}: exit code differs");
-    assert_eq!(rust_err, php_err, "{label}: stderr line differs");
+    php_oracle::assert_same_with(label, php, rust, &str::to_owned);
 }
 
 fn catalogue_ids(repo: &Path) -> Vec<String> {
@@ -209,32 +147,25 @@ fn coverage_matches_php_unfiltered_and_by_family() {
     }
 }
 
-/// All 155 catalogue entries through `coverage --seam` and through `show`, in parallel chunks.
+/// All 155 catalogue entries through `coverage --seam` and through `show`.
 #[test]
 fn every_catalogue_entry_matches_php() {
     let Some(repo) = oracle() else { return };
     let ids = catalogue_ids(&repo);
     assert_eq!(ids.len(), 155, "the catalogue has 155 seam types");
-    std::thread::scope(|scope| {
-        for chunk in ids.chunks(ids.len().div_ceil(8)) {
-            let repo = &repo;
-            scope.spawn(move || {
-                for id in chunk {
-                    let expected = php(repo, &["coverage", &format!("--seam={id}"), "--json"]);
-                    assert_same(
-                        &format!("coverage --seam={id}"),
-                        &expected,
-                        &rust(&["coverage", &format!("--seam={id}"), "--json"]),
-                    );
-                    assert_same(
-                        &format!("show {id}"),
-                        &expected,
-                        &rust(&["show", id, "--json"]),
-                    );
-                }
-            });
-        }
-    });
+    for id in &ids {
+        let expected = php(&repo, &["coverage", &format!("--seam={id}"), "--json"]);
+        assert_same(
+            &format!("coverage --seam={id}"),
+            &expected,
+            &rust(&["coverage", &format!("--seam={id}"), "--json"]),
+        );
+        assert_same(
+            &format!("show {id}"),
+            &expected,
+            &rust(&["show", id, "--json"]),
+        );
+    }
 }
 
 #[test]

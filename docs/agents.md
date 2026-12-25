@@ -65,7 +65,7 @@ For read-only three-graph engineering answers, the Rust `molly-mcp` server offer
 | `molly_connections` | Reads saved Amp thread links and, optionally, Amp's current connection state. |
 | `molly_lesson` | Names the Tuitor lesson for a Tarpit check, a catalogue seam, or a saved finding, with the same JSON as `molly:lesson --json`. It returns identifiers and a `tuitor start` command, never lesson text or answers. See [Tuitor lessons](lessons.md). |
 
-A start or retry from MCP is queued through the application's queue and needs a worker. A queued reply means the work was dispatched, not that it ran. [Web interface](web-interface.md#queue-requirements) lists the supported queue drivers.
+A start or retry from MCP is queued through the application's queue and needs a worker. `queued: true` means the work was dispatched, not that it ran. `queued: false` means the same start or retry was already queued, so no job was added. [Web interface](web-interface.md#queue-requirements) lists the supported queue drivers.
 
 ## Human decisions
 

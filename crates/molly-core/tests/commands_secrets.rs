@@ -77,10 +77,11 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
         // application database and redacts them (`journal_parity.rs` and `journal_golden.rs`).
         // `demo` prints its own fixed text and paths. `bloom-contract` reads a saved task and
         // redacts its prompt and every failure (`bloom_contract.rs`). `turn` refuses every
-        // request, and `state quarantine` moves a folder and prints only its paths.
+        // request, and `state quarantine` moves a folder and prints only its paths. `loop` answers from the
+        // document on its standard input.
         "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
         | "seams" | "settings" | "settings-set" | "journal" | "workspace" | "render" | "demo"
-        | "bloom-contract" | "turn" | "state" => Vec::new(),
+        | "bloom-contract" | "turn" | "state" | "loop" => Vec::new(),
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),

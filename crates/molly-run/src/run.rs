@@ -86,6 +86,9 @@ pub fn run_wired(
         .as_ref()
         .map(|dispatch| dispatch.id.clone());
     let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
+    if let Some(gate) = wiring.loop_gate {
+        gate.same_run(&found.entries, &inputs)?;
+    }
     if let Some(conclusion) = view::conclusion(&found.entries) {
         return replay(
             options,
@@ -106,7 +109,7 @@ pub fn run_wired(
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;
-    let (mut plan, workspace) = match setup::prepare_with_knowledge(
+    let prepared = setup::prepare_with_knowledge(
         options,
         knowledge,
         &found,
@@ -114,7 +117,12 @@ pub fn run_wired(
         lease.epoch,
         Some(&lease),
         &mut journal,
-    ) {
+    )
+    .and_then(|(plan, workspace)| {
+        let redactor = setup::prompt_redactor(options, &plan, &workspace.trusted)?;
+        Ok((plan, workspace, redactor))
+    });
+    let (mut plan, workspace, redactor) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             let _ = lease.release();
@@ -125,6 +133,12 @@ pub fn run_wired(
     // ends the run in `next` with `NOT_RUN`, and no model request is sent (MME-9774).
     let fixture = setup::fixture(options, &plan.inputs.task);
     plan.preflight = preflight::check(options, &found.dir, &fixture, &plan, &workspace.trusted);
+    if let Some(gate) = wiring.loop_gate {
+        if let Err(error) = gate.bind(&plan.inputs.task, &workspace, &mut journal) {
+            let _ = lease.release();
+            return Err(error);
+        }
+    }
     let atomic = crate::atomic::applies(&plan);
     let dispatched = plan.inputs.task.workflow.is_some();
     let mut waiting = false;
@@ -232,6 +246,7 @@ pub fn run_wired(
             run_dir: &found.dir,
             trusted: &workspace.trusted,
             state_root: &options.state_root,
+            redactor: &redactor,
         };
         match action {
             Action::Warm => {
@@ -250,6 +265,9 @@ pub fn run_wired(
                 if let Some(id) = &request_id {
                     journal.append(workflow::model_request(id, &command))?;
                 }
+                // The command keeps the digest of the prompt as composed, so a restart finds it again.
+                let prompt =
+                    String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
                 let reply = match &command {
@@ -659,6 +677,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
     std::fs::write(path, bytes).map_err(io("write"))
 }
 
+/// Write down the prompt as it was sent, with its secrets already masked.
 fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
     use std::io::Write as _;
     let Command::ModelRequest {
@@ -670,13 +689,11 @@ fn record_prompt(dir: &Path, command: &Command, prompt: &str) {
     else {
         return;
     };
-    let redactor = Redactor::of_process();
-    let redacted = String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
     let line = json!({
         "attempt": attempt,
         "stage": stage,
         "prompt_sha256": prompt_sha256,
-        "prompt": redacted,
+        "prompt": prompt,
     });
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

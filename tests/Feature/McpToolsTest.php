@@ -288,3 +288,16 @@ it('returns the persisted Jev choice confidence and citations', function () {
     expect($plan->fresh()->suggestion['focus'])->toBe('state')->and($plan->fresh()->answers)->toBe([])->and($jev->requests)->toHaveCount(1);
     Http::assertNothingSent();
 });
+
+it('tells an agent that a duplicate start added no job', function (string $operation) {
+    config()->set('queue.default', 'database');
+    config()->set('queue.connections.database.retry_after', 3700);
+    Queue::fake([StartSavedTask::class]);
+    $scope = mcpTaskScope();
+    $task = app(CreateTask::class)->handle('Return Hello.', $scope['workspace'], $scope['paths'], $scope['test_path']);
+    foreach ([true, false] as $queued) {
+        MollyServer::tool(MollyTask::class, ['operation' => $operation, 'id' => $task->id])->assertOk()
+            ->assertStructuredContent(fn (AssertableJson $json) => $json->where('queued', $queued)->where('task.id', $task->id)->etc());
+        Queue::assertPushedTimes(StartSavedTask::class, 1);
+    }
+})->with(['start', 'retry']);

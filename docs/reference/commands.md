@@ -182,6 +182,19 @@ NativePHP queries need `--namespace=nativephp` with `--nativephp-version=desktop
 
 Laravel and NativePHP query results include a `freshness` object; see [Stale graphs](../knowledge-graph.md#stale-graphs).
 
+`molly-core` indexes the code of the application into the same store and prints JSON. See [Index your application's code](../knowledge-graph.md#index-your-applications-code).
+
+| Command | What it does |
+| --- | --- |
+| `molly-core knowledge index application --revision SHA [--ref NAME] [--previous SHA]` | Indexes exactly the files of a commit, never the files on disk. Does nothing when the store already holds that commit. `--previous` names the commit to compare with in the history; the default is the revision indexed last. |
+| `molly-core knowledge index application` | Indexes the files on disk, also uncommitted ones, and records that they came from the working tree. |
+| `molly-core knowledge index framework-docs [--package NAME] [--docs DIR]` | Indexes up to 24 Markdown files of `DIR`, or of `docs/`, as documentation of one locked package. |
+| `molly-core knowledge index work [--state DIR] [--evidence DIR]` | Indexes the saved runs of `molly-core run`. |
+| `molly-core knowledge status [--expect SHA]` | Prints the revision, ref, indexer version, time and counts of each graph. With `--expect`, `application.current` says whether the index is exactly that commit. |
+| `molly-core knowledge history [--limit N] [--files N]` | Prints which files the last application indexes added, changed and removed: 10 indexes and 200 files of each unless you give other numbers. |
+
+All of them take `--store PATH`, `--workspace DIR` and `--workspace-id ID`. The store is `MOLLY_KNOWLEDGE_STORE` or `.molly/knowledge.sqlite` below the working directory unless you give one, or `knowledge.sqlite` beside the folder of `--state`. The workspace is the working directory, and the id is the name of the workspace directory. Write an option and its value as two words, such as `--limit 5`. They exit 0, 1 with `"ok": false` and an `error`, or 2 for a wrong option.
+
 ## Project graph
 
 | Command | What it does |
@@ -312,6 +325,8 @@ Pack operations take `--seam=PACKAGE/SEAM`. Validation and planning take `--cont
 `graph` is read-only. It takes `--workspace` and an optional `--revision=ID`, and prints the [seam graph](../seams.md#seam-graph). Without `--json` it prints a short summary.
 
 `coverage` is read-only. It prints the [coverage matrix](../seams.md#coverage-matrix): cell counts by language and disposition, the five coverage checks and the work queues. `--seam=MME-6433` takes a catalogue ID and `--family=routing-validation-auth` a family ID; either adds the matching cells. `--json` returns the same result as the `molly_seam_read` tool with the same arguments. It exits `1` when a check fails.
+
+`molly:seam-explore` shows the same graph as screens you can read: the catalogue overview, one seam with `--seam=MME-6433`, and, with `--revision=ID`, the revision, its contract, its steps and its Tarpit review. In a color terminal it asks which section to show and moves between them with the arrow keys until you choose `quit`. Piped, non-interactive and `NO_COLOR` runs print every section once without color. `--section=NAME` prints one section, `--width=COLUMNS` sets the measure (38 to 96 columns), and `--json` prints the view the screens are drawn from. It changes nothing; see [Seam explorer](../seams.md#seam-explorer).
 
 Acknowledgement requires `--candidate-digest`, `--evidence-digest` and `--recipient`, in addition to revision and digest. Human test locking still uses `molly:lock-test TASK --approve`. MCP cannot approve it. See [Editable seam instructions](../seams.md) for the executable example and resource templates.
 

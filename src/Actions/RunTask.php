@@ -154,7 +154,7 @@ class RunTask
             $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Writing the selected files with '.($settings->agent === 'amp' ? 'Amp' : 'Ollama'));
             $generationStarted = hrtime(true);
             try {
-                $proposal = $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray());
+                $proposal = $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray(), $workspace->path);
             } finally {
                 $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000), $settings);
                 $run->update(['report' => $report]);
@@ -202,7 +202,7 @@ class RunTask
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = $this->review->handle($run->prompt, $before, $after, $settings);
+                $report['review'] = $this->review->handle($run->prompt, $before, $after, $settings, $workspace->path);
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);

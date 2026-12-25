@@ -552,6 +552,7 @@ dependencies = [
  "molly-complexity",
  "molly-gate",
  "molly-knowledge",
+ "molly-loop",
  "molly-mcp",
  "molly-phpjson",
  "molly-provider",
@@ -627,6 +628,7 @@ name = "molly-provider"
 version = "0.1.0"
 dependencies = [
  "molly-redaction",
+ "molly-settings",
  "serde_json",
  "ureq",
  "url",
@@ -658,6 +660,7 @@ dependencies = [
  "jsonschema",
  "molly-gate",
  "molly-knowledge",
+ "molly-loop",
  "molly-phpjson",
  "molly-provider",
  "molly-redaction",

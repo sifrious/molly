@@ -14,6 +14,7 @@ molly-complexity.workspace = true
 molly-bloom = { path = "../molly-bloom" }
 molly-gate = { path = "../molly-gate" }
 molly-knowledge = { path = "../molly-knowledge" }
+molly-loop = { path = "../molly-loop" }
 molly-mcp = { path = "../molly-mcp" }
 molly-phpjson = { path = "../molly-phpjson" }
 molly-redaction.workspace = true

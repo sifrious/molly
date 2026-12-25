@@ -10,16 +10,80 @@ MOLLY_PROVIDERS=claude
 
 ## Where to set it
 
-The Laravel package reads the variable from the `.env` of its application. `molly-core` reads it from its own environment and loads no `.env` file, so set it in the shell or in the program that starts the run:
+The Laravel package reads the variable from the `.env` of its application.
+
+`molly-core` reads it from its own environment first. Set it in the shell or in the program that starts the run:
 
 ```bash
 MOLLY_PROVIDERS=claude molly-core run --task task.json --workflow workflow.yaml \
   --handoff handoff.json --routing routing.json --evidence .molly/evidence
 ```
 
-A `.env` in the repository a run changes has no effect. [A run leaves that file out](operating/molly-first.md#what-the-loop-supports-today).
+When its environment does not set the variable, `molly-core` reads it from [the Molly env file](#the-molly-env-file), which is `~/.molly/.env`. One line there limits every `molly-core` your account starts:
 
-An older `molly-core` ignores the variable. `molly-core capabilities --json` prints `"provider_allow_list": 1` when `run` obeys it.
+```dotenv
+MOLLY_PROVIDERS=claude
+```
+
+Only the Rust binaries read that file. The Laravel package does not.
+
+A `.env` in the repository a run changes has no effect, and neither does one in the folder you start `molly-core` in. [A run leaves that file out](operating/molly-first.md#what-the-loop-supports-today).
+
+An older `molly-core` ignores the variable. `molly-core capabilities --json` prints `"provider_allow_list": 1` when `run` obeys it. A `molly-core` built before the env file reads the variable and ignores the file, and no key of `capabilities --json` tells the two apart.
+
+## The Molly env file
+
+`molly-core run` and `molly-core serve` read three settings from a file in dotenv format:
+
+| Line | What it sets |
+| --- | --- |
+| `MOLLY_PROVIDERS` | The providers Molly may contact. |
+| `MOLLY_CLAUDE_BIN` | The path of the `claude` command, for a `claude` that is not on `PATH`. |
+| `MOLLY_OLLAMA_URL` | The loopback address of Ollama where no `--ollama` option is given. `molly-core run` always has that option, with the default `http://127.0.0.1:11434`, so this line does not change a run. |
+
+```dotenv
+MOLLY_PROVIDERS=claude
+MOLLY_CLAUDE_BIN=/Users/someone/.local/bin/claude
+```
+
+Molly reads one file:
+
+1. The file `MOLLY_ENV_FILE` names. The path must be absolute.
+2. Otherwise `.env` in Molly's home: `$MOLLY_HOME/.env`, or `~/.molly/.env` when `MOLLY_HOME` is not set. This is the folder of [`settings.json`](settings.md).
+
+A variable in the environment of `molly-core` wins over the same line of the file. A variable that is set to nothing counts as not set, so the line of the file still applies. To allow every provider for one run under a file that says `claude`, start it with `MOLLY_PROVIDERS=all`.
+
+Molly keeps only these three lines. It skips every other line, and puts nothing from the file into its own environment or into that of the `claude` command. Molly reads `MOLLY_HOME` and `MOLLY_ENV_FILE` from the environment only, so the file cannot name another file. It reads `ANTHROPIC_API_KEY` from the environment only as well. Molly removes the secrets of its environment from what it prints and saves, and it would not know a key that is only in a file.
+
+The format:
+
+- One `NAME=value` on a line. `export ` before the name is allowed.
+- A line that starts with `#` is a comment, and an unquoted value ends at ` #`.
+- A value in single or double quotes loses the quotes and nothing else. There are no escapes.
+- `$NAME` is not expanded, and a value cannot continue on the next line.
+
+Molly reads the file again for each run and for each request to `molly-core serve`, so an edit applies without a restart.
+
+A file that Molly cannot use never counts as no file. `molly-core run` exits 1 before it contacts a provider, and `molly-core serve` lists no local model and asks no model:
+
+| Problem | Result |
+| --- | --- |
+| `.env` in Molly's home does not exist | No file. Every provider is allowed, as before. |
+| `.env` in Molly's home exists and cannot be read, is not UTF-8 text, or is larger than 64 KB | `env_file_unreadable` |
+| `MOLLY_ENV_FILE` names a file that does not exist or cannot be read | `env_file_unreadable` |
+| `MOLLY_ENV_FILE` is a relative path | `env_file_unreadable`. Molly would read it from the working directory. |
+| A line has no `=`, has a name that is not a variable name, has a quote that does not close, or repeats one of the three settings | `env_file_invalid`, with the line number |
+| `MOLLY_PROVIDERS` in the file is not a list of providers | `providers_invalid`. The message says that the value is a line of the file. |
+
+```text
+env_file_invalid: line 2 of the Molly env file has no `=`. Each line is NAME=value, a comment that starts with #, or empty. Molly contacts no provider until the file is valid.
+```
+
+The messages name a line number and never a path or a value of another line.
+
+Molly reads `.env` in its home only when `MOLLY_HOME`, `HOME` or `USERPROFILE` gives an absolute folder. A relative `MOLLY_HOME` would put the file in the working directory. With none of the three set, Molly's home is in the temporary folder, which other accounts may write to. In both cases Molly reads no env file unless `MOLLY_ENV_FILE` names one.
+
+Molly does not check the permissions of the file.
 
 ## What a run refuses
 
@@ -79,7 +143,7 @@ stages:
 supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }
 ```
 
-Use the model names of your routing config. The run uses the `claude` command that is on `PATH`, or the one `MOLLY_CLAUDE_BIN` names, with its own sign-in.
+Use the model names of your routing config. The run uses the `claude` command that is on `PATH`, or the one `MOLLY_CLAUDE_BIN` names, with its own sign-in. `MOLLY_CLAUDE_BIN` can be a variable or a line of [the Molly env file](#the-molly-env-file).
 
 The Laravel task loop writes only with Ollama or Amp, so `php artisan molly:start` refuses under `MOLLY_PROVIDERS=claude`.
 
@@ -93,7 +157,7 @@ The panel is compiled into `Surfaces.bundle`. A bundle built before this change 
 
 ## Keep local models
 
-Local models work as before when the list is not set, or when it names `ollama`. The Ask panel in Bloom also needs a Molly in the app that has `molly:providers`. `MOLLY_PROVIDERS=claude,ollama` allows both, and the workflow and the routing config choose. `MOLLY_PROVIDERS=ollama` refuses Claude.
+Local models work as before when the list is not set in the environment or in the Molly env file, or when it names `ollama`. The Ask panel in Bloom also needs a Molly in the app that has `molly:providers`. `MOLLY_PROVIDERS=claude,ollama` allows both, and the workflow and the routing config choose. `MOLLY_PROVIDERS=ollama` refuses Claude.
 
 ## Metered requests
 

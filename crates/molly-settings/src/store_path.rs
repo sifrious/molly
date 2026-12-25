@@ -16,24 +16,32 @@ fn normalize(s: &str) -> String {
     replaced.trim_end_matches('/').to_string()
 }
 
-/// The Molly home directory, as `SettingsStore::home()` computes it.
-pub fn settings_home<'a>(env: &HomeEnv<'a>) -> String {
+/// The Molly home that a variable names: `MOLLY_HOME`, else `.molly` in `HOME` or `USERPROFILE`.
+/// `None` when no variable names one, which is when [`settings_home`] uses the temp directory.
+pub fn named_home<'a>(env: &HomeEnv<'a>) -> Option<String> {
     // If molly_home is set and non-empty, use it directly.
     if let Some(v) = env.molly_home {
         if !v.is_empty() {
-            return normalize(v);
+            return Some(normalize(v));
         }
     }
 
     // PHP ?: semantics: a value is falsy if it is unset, empty or exactly "0".
     let truthy = |value: Option<&'a str>| value.filter(|v| !v.is_empty() && *v != "0");
-    let chosen = truthy(env.home)
-        .or_else(|| truthy(env.userprofile))
-        .unwrap_or(env.temp_dir);
+    let chosen = truthy(env.home).or_else(|| truthy(env.userprofile))?;
 
     let mut res = normalize(chosen);
     res.push_str("/.molly");
-    res
+    Some(res)
+}
+
+/// The Molly home directory, as `SettingsStore::home()` computes it.
+pub fn settings_home(env: &HomeEnv<'_>) -> String {
+    named_home(env).unwrap_or_else(|| {
+        let mut res = normalize(env.temp_dir);
+        res.push_str("/.molly");
+        res
+    })
 }
 
 /// `settings_home(env)` followed by `/settings.json`, as `SettingsStore::path()`.
@@ -46,12 +54,23 @@ pub fn settings_path(env: &HomeEnv<'_>) -> String {
 /// `MollyHome::path()`: the home directory from this process's environment.
 #[must_use]
 pub fn process_home() -> String {
+    of_process(settings_home)
+}
+
+/// [`named_home`] from this process's environment.
+#[must_use]
+pub fn process_named_home() -> Option<String> {
+    of_process(named_home)
+}
+
+/// What `resolve` gives for the variables of this process.
+fn of_process<T>(resolve: impl FnOnce(&HomeEnv<'_>) -> T) -> T {
     let molly_home = std::env::var("MOLLY_HOME").ok();
     let home = std::env::var("HOME").ok();
     let userprofile = std::env::var("USERPROFILE").ok();
     let temp_dir = std::env::temp_dir().to_string_lossy().into_owned();
 
-    settings_home(&HomeEnv {
+    resolve(&HomeEnv {
         molly_home: molly_home.as_deref(),
         home: home.as_deref(),
         userprofile: userprofile.as_deref(),

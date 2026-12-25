@@ -44,6 +44,8 @@ So `MOLLY_AGENT` or `MOLLY_LOCAL_MODEL` in an application overrides the agent or
 
 `MOLLY_PROVIDERS` in an application limits which providers that application may contact, whichever place the agent comes from. Molly refuses a run whose agent is not on the list and does not pick another. See [Providers](providers.md) and [Allowed providers](reference/configuration.md#allowed-providers).
 
+`molly-core` can also read `MOLLY_PROVIDERS` from `.env` in the folder of `settings.json`. The Laravel package does not read that file. See [The Molly env file](providers.md#the-molly-env-file).
+
 A model belongs to Ollama. When the agent is `amp`, the run has no model, whatever is saved. `molly.command_log` stays in the application's configuration, because it says where an application reports and no run behaves differently because of it.
 
 ## Usage and subscriptions

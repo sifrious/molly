@@ -8,7 +8,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 
 | Area | Today |
 | --- | --- |
-| Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
+| Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>] [--loop <loop.json>]`. With `--loop`, [the loop's records decide first](../rust/loop.md#start-a-run-from-the-loop). |
 | Task format | JSON: `id`, `title`, `description`, `repo` (a directory, relative to the task file), optionally `revision` ([a commit of that repository](#a-commit-of-your-repository)), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)) and `references` ([code that the model has to look at](#code-that-the-model-has-to-look-at)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
 | Target repository | A commit of a Git repository on this computer, or a plain directory without a `.git` entry ([how to choose](#2-say-what-the-run-works-on)). The loop makes a repository of its own with these files as one commit, the frozen base, and only reads yours. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. Without a `revision` it refuses a clone and a linked worktree. A PHP project also needs its packages: with a `revision` they come from the `vendor/` of the folder, [when they are the right ones](#the-packages-of-a-php-project). |
 | Git | 2.29 or later. With an older one every verdict is `NOT_RUN`, with `workspace_unavailable` ([why](../rust/verifier-isolation.md)). |
@@ -349,7 +349,11 @@ On a shared machine, keep `-j 2` and `--test-threads=2` in the verification comm
 
 `molly-core` replaces secrets with `[redacted:NAME]` in everything that it hands out: every file of the evidence bundle, `molly-core show`, the dashboard and the comments in the tracker. It knows the values of the variables with a secret name in the environment of its own process, and the token shapes that [Secret redaction](../verification.md#secret-redaction) lists. The digests in `bundle.sha256` are those of the files without the secrets.
 
-The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has the replies of the model and the diffs as they were, because a process that takes over a run decides from them. Do not publish that directory. A repair prompt has the exact diff too. It goes to the local model only, and the journal keeps its digest, not its text.
+The exact texts stay in the run directory, `<state>/<run id>/`. Its journal has the replies of the model and the diffs as they were, because a process that takes over a run decides from them. Do not publish that directory. The journal keeps the digest of a prompt as it was before masking.
+
+The model gets every prompt with its secrets masked, those in the `.env` of the repository included. `run` stops before it asks the model in two cases: `authorized_file_has_secret` when the file to rewrite holds a secret, because the model would return the file without it, and `secrets_unreadable` when it cannot read that `.env`. Correct the file, then start a new run.
+
+The prompt shows each file between `<file>` tags. A file that holds `</file>` itself gets a tag with part of its digest, so its text cannot end the block and pass for instructions.
 
 Keep these limits in mind:
 

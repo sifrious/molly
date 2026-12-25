@@ -42,6 +42,7 @@ pub mod journal;
 pub mod knowledge;
 pub mod legacy;
 mod local_url;
+pub mod loop_gate;
 mod model;
 pub mod next;
 pub mod pack;
@@ -81,7 +82,7 @@ pub use flow::project::{RunWorkflow, load_run_workflow};
 pub use knowledge::{FrozenEvidencePack, ThreeGraphConfig};
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
-pub use prompt::extract_code;
+pub use prompt::{data_tag, extract_code};
 pub use run::{run, run_wired, run_with_knowledge};
 pub use wiring::Wiring;
 pub use workflow::{Workflow, WorkflowError, load_workflow};
@@ -199,6 +200,9 @@ pub enum RunError {
         code: &'static str,
         message: String,
     },
+    /// The loop's records do not fit this run. The document is the one of
+    /// [`loop_gate::REFUSED_EXIT`].
+    Loop(Box<serde_json::Value>),
 }
 
 impl std::fmt::Display for RunError {
@@ -206,6 +210,9 @@ impl std::fmt::Display for RunError {
         match self {
             RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
             RunError::Consent { code, message } => write!(formatter, "{code}: {message}"),
+            RunError::Loop(document) => {
+                formatter.write_str(document["message"].as_str().unwrap_or_default())
+            }
             RunError::Workflow(error) => write!(formatter, "{error}"),
             RunError::Lease(error) => write!(formatter, "{error}"),
         }

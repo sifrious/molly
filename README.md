@@ -125,7 +125,7 @@ cargo build --workspace
 | `molly-run` | The standalone task loop. One structured task runs end to end with no PHP: the task and workflow are frozen, a local Ollama model proposes the new contents of one authorized file, and the independent verifier decides. Runs are durable, so a run that is killed resumes, and `journal.jsonl` is the only record of a run. |
 | `molly-verify` | The independent verifier. It is a separate authority from the task loop, calls no model, and checks the candidate diff against the frozen base: a non-empty diff, the write scope, protected files, and the project's own test commands. On macOS its commands run under `sandbox-exec`. |
 | `molly-gate` | Human gates and the `molly-gate` command. A person locks a test after it fails for missing behavior (the RED baseline), approves a run's files by their exact digest, and records choices and project decisions. Each decision is a line in a hash-chained log at `~/.molly/gate/decisions.jsonl` that only a person's command at a terminal writes. `molly-gate check` refuses a run with exit 6 until its gates hold. |
-| `molly-knowledge` | A library with a native SQLite knowledge store at `.molly/knowledge.sqlite`, three independently versioned graph namespaces (`framework`, `application`, and `work`), framework documentation pinned to the exact package version in `composer.lock`, and the versioned evidence pack `molly.evidence_pack.v2`. Framework documentation is kept per workspace, and retrieval checks the stored digests and reports stored content that no longer matches. No command exposes this store yet. |
+| `molly-knowledge` | A library with a native SQLite knowledge store at `.molly/knowledge.sqlite`, three independently versioned graph namespaces (`framework`, `application`, and `work`), framework documentation pinned to the exact package version in `composer.lock`, and the versioned evidence pack `molly.evidence_pack.v2`. Framework documentation is kept per workspace, and retrieval checks the stored digests and reports stored content that no longer matches. `molly-core knowledge` writes it and says what it holds, and `molly-core ask` reads it. |
 | `molly-bloom`, `molly-complexity`, `molly-mcp`, `molly-phpjson`, `molly-redaction`, `molly-seams`, `molly-settings` | Ports of Laravel-package capabilities: the Bloom task contract, complexity measurements, MCP server pieces, PHP-compatible JSON, secret redaction, the seam catalogue, and the settings store with the task and project journal export. |
 
 `molly-core` takes these commands:
@@ -141,6 +141,9 @@ molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [-
 molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
 molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
 molly-core mcp [--workspace <dir>] [--package-root <dir>] [--database <sqlite>] [--knowledge <sqlite>] [--tuitor-packs <dir>]
+molly-core knowledge index application [--revision <sha> [--ref <name>] [--previous <sha>]] [--store <path>] [--workspace <dir>] [--workspace-id <id>]
+molly-core knowledge status [--expect <sha>] [--store <path>] [--workspace <dir>] [--workspace-id <id>]
+molly-core knowledge history [--limit <n>] [--files <n>] [--store <path>] [--workspace <dir>] [--workspace-id <id>]
 molly-core knowledge pack --request <request.json> [--store <path>] [--json]
 molly-core ask --request <ask.json> [--store <path>] [--workspace <dir>] [--package-root <dir>] [--json]
 molly-core seams list [--workspace <dir>] [--package-root <dir>] --json
@@ -155,6 +158,8 @@ molly-core --version
 ```
 
 `molly-core clever scan` runs the four Clever probes on a directory and writes the same report file as `php artisan clever:scan`. The single-probe commands match `clever:owned-diff`, `clever:welds`, `clever:lonely-files` and `clever:hotspots`. Pass `--enable` to measure: the production refusal is a decision of the Laravel host, so the binary measures only when told to. See [Clever probes in Rust](docs/rust/clever-probes.md) for the flags, the report, and the PHP parity checks.
+
+`molly-core knowledge index application --revision <sha>` indexes the PHP and Rust files of exactly one commit into the knowledge store, whatever is changed or checked out. `knowledge status` prints which revision the store holds, and `knowledge history` which files the last indexes changed. See [Index your application's code](docs/knowledge-graph.md#index-your-applications-code).
 
 `molly-core knowledge pack` and `molly-core ask` compile the read-only three-graph evidence pack; `ask` also checks a candidate answer's citations. An `ask` request with a `seams` object adds `seam_guidance`: the applicable seam packs for the project in `--workspace` with digest, precedence, compatibility and executable status, the native Laravel idiom cited from installed-version docs, advisory Tarpit and Clever evidence from the cited spans, and an optional draft handoff. It writes nothing and approves nothing. See [Seam guidance in Ask](docs/amp-engineering-skill.md#seam-guidance).
 

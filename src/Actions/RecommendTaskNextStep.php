@@ -188,7 +188,7 @@ class RecommendTaskNextStep
     private function evidence(Task $task, Run $run): array
     {
         $report = $run->report ?? [];
-        $evidence = ['prompt' => AttemptEvidence::text($task->prompt, 2048), 'verification' => [], 'review' => ['checks' => [], 'findings' => []]];
+        $evidence = ['prompt' => AttemptEvidence::text($task->redactedPrompt(), 2048), 'verification' => [], 'review' => ['checks' => [], 'findings' => []]];
         if (is_string($report['verification']['status'] ?? null)) {
             $evidence['verification']['status'] = AttemptEvidence::text($report['verification']['status'], AttemptEvidence::STATUS);
         }
