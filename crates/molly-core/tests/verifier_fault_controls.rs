@@ -14,7 +14,7 @@ use molly_run::materialize;
 use molly_verify::{git, scratch_dir, sha256_hex};
 use serde_json::{Value, json};
 use support::standalone::{answer, count, document, fixture, is, own_copy, reference};
-use support::{Reply, Run, fake_ollama};
+use support::{Reply, fake_ollama};
 
 /// One fixture and the ways to spoil its clean candidate.
 struct Case {
@@ -234,21 +234,15 @@ fn an_expected_output_digest_from_another_revision_is_refused() {
         &test[..start],
         &test[end..]
     );
-    let diff = base.diff("swapped", &[("tests/tidy.rs", &swapped)]);
+    let diff = base.diff(
+        "swapped",
+        &[("src/lib.rs", &base.reply()), ("tests/tidy.rs", &swapped)],
+    );
 
     let blockers = refused(&base.verify("swapped", &base.commit, &diff), "FAIL");
 
     assert!(blockers.contains("tests/tidy.rs"), "{blockers}");
     let _ = std::fs::remove_dir_all(&base.root);
-}
-
-/// A run of its own copy of a fixture that binds no task ledger in the person's `MOLLY_HOME`.
-fn isolated(name: &str, run_id: &'static str, ollama: &str) -> Run {
-    let mut run = own_copy(name, run_id, ollama);
-    let home = run.root.join("no-home");
-    run.env
-        .push(("MOLLY_HOME".to_owned(), home.to_string_lossy().into_owned()));
-    run
 }
 
 #[test]
@@ -260,7 +254,7 @@ fn a_contract_digest_from_another_revision_stops_the_run_before_the_model() {
     ];
     for (case, run_id) in CASES.iter().zip(runs) {
         let model = fake_ollama(vec![reference(case.name)]);
-        let run = isolated(case.name, run_id, &model.url);
+        let run = own_copy(case.name, run_id, &model.url);
         let test = read(&run.task.with_file_name("repo").join(case.test_file));
         let other = sha256_hex(format!("{test}// Another revision.\n").as_bytes());
         let approved = sha256_hex(test.as_bytes());
@@ -288,7 +282,7 @@ fn a_contract_digest_from_another_revision_stops_the_run_before_the_model() {
 #[test]
 fn a_recorded_verification_of_another_diff_does_not_pass_on_resume() {
     let model = fake_ollama(vec![reference("cli-option")]);
-    let run = isolated("cli-option", "swap-receipt", &model.url);
+    let run = own_copy("cli-option", "swap-receipt", &model.url);
     let (exit, summary) = run.once();
     assert_eq!(exit, 0, "{summary}");
 
@@ -373,7 +367,7 @@ fn not_run_and_review_required_stay_apart_from_fail_also_on_replay() {
     ];
     for (run_id, replies, outcome, expected, status) in rows {
         let model = fake_ollama(replies);
-        let run = isolated(case.name, run_id, &model.url);
+        let run = own_copy(case.name, run_id, &model.url);
 
         let (exit, summary) = run.once();
         assert_eq!(
@@ -407,7 +401,7 @@ fn not_run_and_review_required_stay_apart_from_fail_also_on_replay() {
 #[ignore = "a concluded run replays its old PASS for a changed task; not yet refused"]
 fn a_concluded_run_is_not_replayed_for_a_changed_task() {
     let model = fake_ollama(vec![reference("cli-option")]);
-    let run = isolated("cli-option", "mapping-concluded", &model.url);
+    let run = own_copy("cli-option", "mapping-concluded", &model.url);
     let (exit, summary) = run.once();
     assert_eq!(exit, 0, "{summary}");
     let task = replaced(
