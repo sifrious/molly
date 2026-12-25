@@ -1,0 +1,14 @@
+{
+  "schema_version": "molly-bench-case.v1",
+  "id": "queue-reply",
+  "fixture": ".",
+  "base_commit": "e35ce5a",
+  "task": null,
+  "context": [
+    "src/Mcp/MollyTask.php",
+    "src/Actions/QueueTask.php"
+  ],
+  "expected": "fixed",
+  "runnable": false,
+  "note": "The plan's own case: a duplicate queue start over MCP replies queued: true although no job was added. It needs a checkout of the base commit with its PHP packages and a locked Pest check, so it is described here and not run yet."
+}

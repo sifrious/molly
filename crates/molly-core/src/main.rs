@@ -314,6 +314,8 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     let scratch = molly_verify::scratch_dir("verify");
 
     std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
+    // A verifier that was killed left its directory behind. Only the ones of gone processes go.
+    molly_verify::remove_stale_scratch();
 
     let request = molly_verify::Request {
         repo: std::path::Path::new(required(&pairs, "--repo")?),
@@ -381,6 +383,7 @@ fn verify_red(args: &[&str]) -> Result<(String, u8), Failure> {
     let scratch = molly_verify::scratch_dir("red");
 
     std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
+    molly_verify::remove_stale_scratch();
 
     let request = molly_verify::BaseRequest {
         repo: std::path::Path::new(required(&pairs, "--repo")?),

@@ -16,7 +16,7 @@ use crate::packages;
 use crate::plan::{Inputs, Plan};
 use crate::revision;
 use crate::workflow::{LoopCaps, load_workflow_v1};
-use crate::workspace::{Workspace, materialize, test_left_out};
+use crate::workspace::{Workspace, materialize_with_left_out, test_left_out};
 use crate::{Options, RunError, Task, WorkflowError, io, load_task, retrieve, view};
 
 /// The options with absolute roots. Git runs in other directories, and a relative root
@@ -318,17 +318,24 @@ fn freeze_base(
         }
     }
     let trusted = dir.join(view::trusted_dir(epoch));
-    let base = if let Some(revision) = &task.revision {
+    let (base, left_out) = if let Some(revision) = &task.revision {
         if let Some(dispatch) = &task.workflow {
             check_original_source(fixture, dispatch, revision, task)?;
         }
         freeze_commit(fixture, revision, task, &trusted)?
     } else {
-        let base = materialize(fixture, &trusted)?;
+        let (base, left_out) = materialize_with_left_out(fixture, &trusted)?;
         check_copy(fixture, &trusted, task)?;
-        base
+        (base, left_out)
     };
-    journal.append(json!({ "phase": "base_frozen", "base": base }))?;
+    // The list is written once, with the base that it describes. The frozen copy has no `.env`
+    // files to read it from, and a directory that was copied can change after the copy, so a later
+    // process reads the list from this entry.
+    let mut frozen = json!({ "phase": "base_frozen", "base": base });
+    if !left_out.is_empty() {
+        frozen["left_out"] = json!(left_out);
+    }
+    journal.append(frozen)?;
     Ok(Workspace {
         dir: dir.to_path_buf(),
         trusted,
@@ -387,7 +394,8 @@ fn check_original_source(
 }
 
 /// Freeze the commit `revision` of the repository `fixture` in `trusted`, with the packages of
-/// Composer beside it when the task needs them. Gives the id of the base.
+/// Composer beside it when the task needs them. Gives the id of the base, and the paths that the
+/// copy left out: the `.env` files of the commit and the links of the packages of the folder.
 ///
 /// # Errors
 ///
@@ -397,14 +405,17 @@ fn freeze_commit(
     revision: &str,
     task: &Task,
     trusted: &Path,
-) -> Result<String, RunError> {
+) -> Result<(String, Vec<String>), RunError> {
     let (base, missing) = revision::materialize(fixture, revision, trusted)?;
     check_commit(&missing, task)?;
+    let mut left_out = revision::recorded(&missing);
     let files = base_files(trusted, &base).map_err(io("list the base"))?;
     if let Some(program) = packages::from_folder(task, &files) {
-        packages::bring(fixture, trusted, program)?;
+        left_out.extend(packages::bring(fixture, trusted, program)?);
+        left_out.sort();
+        left_out.dedup();
     }
-    Ok(base)
+    Ok((base, left_out))
 }
 
 /// Refuse a task whose `required_tests` select a test that the commit has and the copy does not.
