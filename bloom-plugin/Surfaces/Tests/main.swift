@@ -175,5 +175,83 @@ do {
     check(WorkspaceSourceReader.readExcerpt(workspace: tmpDir.path, filePath: "../etc/passwd") == nil, "WorkspaceSourceReader rejects traversal")
 }
 
+// The Ask panel follows MOLLY_PROVIDERS of the selected app
+do {
+    func providers(_ out: String, exit: Int32 = 0, err: String = "") -> CommandOutcome {
+        let (json, failure) = CommandOutcome.classify(command: "molly:providers", exitCode: exit, stdout: out, stderr: err, usedEnvPHP: false)
+        return CommandOutcome(invocation: Invocation(executable: "php", arguments: [], cwd: ""), exitCode: exit, stdout: out, stderr: err, json: json, failure: failure)
+    }
+    let remote = "https://api.openai.com/v1/chat/completions"
+    let loopback = "http://127.0.0.1:11434/v1/chat/completions"
+    func refused(_ provider: AskProvider, _ endpoint: String, _ outcome: CommandOutcome) -> Bool {
+        AskProviderList.refusal(provider, endpoint: endpoint, outcome: outcome) != nil
+    }
+
+    let open = providers(#"{"status":"ok","limited":false,"allowed":["claude-code","anthropic-api","ollama","amp","typesafe"]}"#)
+    check(!refused(.ollama, "", open) && !refused(.openAICompatible, remote, open) && !refused(.openAICompatible, loopback, open) && !refused(.claudeCode, "", open), "without a list every provider may be asked")
+    check(AskProviderList(open)?.offered == [.ollama, .claudeCode, .openAICompatible], "without a list Ollama stays first")
+
+    let claude = providers(#"{"status":"ok","limited":true,"allowed":["claude-code","anthropic-api"]}"#)
+    check(refused(.ollama, "", claude) && refused(.openAICompatible, loopback, claude) && refused(.openAICompatible, remote, claude), "a Claude list refuses Ollama and every endpoint")
+    check(!refused(.claudeCode, "", claude) && AskProviderList(claude)?.offered == [.claudeCode], "a Claude list offers Claude alone")
+
+    let local = providers(#"{"status":"ok","limited":true,"allowed":["ollama"]}"#)
+    check(!refused(.ollama, "", local) && !refused(.openAICompatible, loopback, local), "an Ollama list allows local servers")
+    check(refused(.openAICompatible, remote, local) && refused(.claudeCode, "", local) && refused(.openAICompatible, "http://127.evil.example/v1", local), "an Ollama list refuses Claude and every other host")
+
+    let unread = [
+        providers(#"{"status":"error","error":"PROVIDERS_INVALID: MOLLY_PROVIDERS names \"x\""}"#, exit: 1),
+        providers("", exit: 1, err: "Command \"molly:providers\" is not defined."),
+        providers("", exit: 255, err: "PHP Fatal error"),
+        providers(#"{"status":"ok"}"#),
+        providers(#"{"status":"ok","limited":false,"allowed":[]}"#, exit: 1),
+    ]
+    check(unread.allSatisfy { outcome in AskProvider.allCases.allSatisfy { refused($0, loopback, outcome) } }, "a list that cannot be read refuses every provider")
+    check(AskProviderList.refusal(.ollama, endpoint: "", outcome: unread[0])?.contains("PROVIDERS_INVALID") == true, "the refusal names an invalid list")
+    check(AskProviderList.refusal(.ollama, endpoint: "", outcome: unread[1])?.contains("Update sifrious/molly") == true, "an older Molly asks for an update")
+}
+
+// Claude Code answers through a stand-in for the claude command
+do {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("molly-ask-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let fake = dir.appendingPathComponent("claude").path
+    func ask(_ login: String, _ reply: String, prompt: String = "Why?", model: String = "", timeout: TimeInterval = 20) async -> ClaudeQuestion.Answer {
+        try? FileManager.default.removeItem(atPath: dir.path + "/asked")
+        let script = "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '\(login)'; exit 0; fi\n/bin/ls -A > \(dir.path)/folder\nenv > \(dir.path)/env\nprintf '%s\\n' \"$@\" > \(dir.path)/args\n/bin/cat > \(dir.path)/asked\n\(reply)\n"
+        FileManager.default.createFile(atPath: fake, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+        let environment = ["HOME": dir.path, "PATH": "/usr/bin:/bin", "MOLLY_CLAUDE_BIN": fake, "ANTHROPIC_API_KEY": "sk-secret", "CLAUDE_CODE_USE_BEDROCK": "1"]
+        return await ClaudeQuestion(environment: environment, timeout: timeout).ask(prompt, model: model)
+    }
+    func saw(_ file: String) -> String? { try? String(contentsOfFile: dir.path + "/" + file, encoding: .utf8) }
+    let subscription = #"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}"#
+    let good = #"echo '{"type":"result","is_error":false,"result":"Because the test failed."}'"#
+
+    let long = String(repeating: "a long question ", count: 20_000)
+    let answer = await ask(subscription, good, prompt: long, model: "claude-test")
+    check(answer == .reply("Because the test failed."), "Claude Code's result is the answer")
+    check(saw("asked") == long && saw("args")?.contains("a long question") == false, "the question goes to stdin, never to the arguments")
+    check(saw("args")?.contains("--model\nclaude-test\n") == true && saw("args")?.hasSuffix("--tools\n\n") == true, "the model is named and no tool is allowed")
+    check(saw("folder") == "" && saw("env")?.contains("sk-secret") == false && saw("env")?.contains("BEDROCK") == false, "Claude Code runs in an empty folder without keys or a cloud provider switch")
+    _ = await ask(subscription, good)
+    check(saw("args")?.contains("--model") == false, "an empty model is left to Claude Code")
+
+    for login in [#"{"loggedIn":false}"#, #"{"loggedIn":true,"authMethod":"api_key"}"#, #"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}"#, "not json"] {
+        let refused = await ask(login, good)
+        if case .failed = refused { check(saw("asked") == nil, "no question is sent with login \(login)") } else { check(false, "login \(login) is refused") }
+    }
+    let failed = await ask(subscription, #"echo '{"type":"result","is_error":true,"result":"limit reached"}'"#)
+    check(failed == .failed("Claude Code returned an error: limit reached"), "an error result is not shown as an answer")
+    let slow = await ask(subscription, "exec sleep 20", timeout: 1)
+    check(slow == .failed("Claude Code did not answer within 1 seconds."), "a slow question is ended")
+    let badModel = await ask(subscription, good, model: "--resume")
+    check(badModel == .failed("No model was called, because --resume is not a model name."), "a flag is not a model name")
+    let missing = await ClaudeQuestion(environment: ["HOME": dir.path, "MOLLY_CLAUDE_BIN": "/nowhere/claude"]).ask("Why?", model: "")
+    if case .failed(let reason) = missing { check(reason.contains("did not start"), "a missing claude command is named") } else { check(false, "a missing claude command fails") }
+    try? FileManager.default.removeItem(at: dir)
+} catch {
+    check(false, "Claude question test threw: \(error)")
+}
+
 print("\(passed) passed, \(failures.count) failed")
 exit(failures.isEmpty ? 0 : 1)

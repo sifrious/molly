@@ -83,9 +83,13 @@ Use the model names of your routing config. The run uses the `claude` command th
 
 The Laravel task loop writes only with Ollama or Amp, so `php artisan molly:start` refuses under `MOLLY_PROVIDERS=claude`.
 
-## What the list does not cover
+## The Ask panel in Bloom
 
-The Ask panel of the Bloom plugin asks Ollama or an OpenAI-compatible endpoint directly and does not read the list yet. Do not use that panel when a run must stay with Claude.
+The Ask panel of a run reads the list of the selected app with `molly:providers --json` before each question. It offers only the providers the list allows. Without a list, Ollama stays the first choice.
+
+Pick **Claude (Claude Code)** to ask with the subscription login of the `claude` command. The panel refuses a login that uses an API key or a cloud provider, because those bill each request. When it cannot read the list, for example because the app has an older Molly without `molly:providers`, it asks no model and shows the reason.
+
+The panel is compiled into `Surfaces.bundle`. A bundle built before this change still asks Ollama without reading the list, so [build and register the plugin](bloom.md) again.
 
 ## Keep local models
 

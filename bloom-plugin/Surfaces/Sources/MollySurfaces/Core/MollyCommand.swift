@@ -225,6 +225,7 @@ struct MollyRunner: Sendable {
         var stdout: String
         var stderr: String
         var launchError: String?
+        var timedOut = false
     }
 
     func run(_ invocation: Invocation) async -> RawResult {
@@ -256,7 +257,8 @@ struct MollyRunner: Sendable {
         var data = Data()
     }
 
-    private static func runBlocking(_ invocation: Invocation, environment: [String: String]) -> RawResult {
+    /// Runs one process to its end, or ends it after `timeout` seconds.
+    static func runBlocking(_ invocation: Invocation, environment: [String: String], stdin: FileHandle = .nullDevice, timeout: TimeInterval? = nil) -> RawResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: invocation.executable)
         process.arguments = invocation.arguments
@@ -264,7 +266,7 @@ struct MollyRunner: Sendable {
             process.currentDirectoryURL = URL(fileURLWithPath: invocation.cwd, isDirectory: true)
         }
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        process.standardInput = stdin
         let out = Pipe()
         let err = Pipe()
         process.standardOutput = out
@@ -275,6 +277,18 @@ struct MollyRunner: Sendable {
         } catch {
             return RawResult(exitCode: -1, stdout: "", stderr: "", launchError: "\(invocation.executable): \(error.localizedDescription)")
         }
+
+        let expired = Buffer()
+        let timer = DispatchSource.makeTimerSource(queue: .global())
+        if let timeout {
+            let pid = process.processIdentifier
+            timer.schedule(deadline: .now() + timeout)
+            timer.setEventHandler {
+                expired.data = Data([1])
+                kill(pid, SIGKILL)
+            }
+        }
+        timer.activate()
 
         // Read both pipes while the process runs so a large diff or report cannot fill a pipe
         // buffer and block the child.
@@ -292,13 +306,15 @@ struct MollyRunner: Sendable {
             group.leave()
         }
         process.waitUntilExit()
+        timer.cancel()
         group.wait()
 
         return RawResult(
             exitCode: process.terminationStatus,
             stdout: String(decoding: stdout.data, as: UTF8.self),
             stderr: String(decoding: stderr.data, as: UTF8.self),
-            launchError: nil
+            launchError: nil,
+            timedOut: !expired.data.isEmpty
         )
     }
 }
