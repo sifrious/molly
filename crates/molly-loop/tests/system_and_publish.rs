@@ -155,6 +155,7 @@ fn a_draft_is_kept_where_nothing_clears_it() {
     let repo =
         |path: &str| json!({"kind": "repository", "repository": "sample/queue", "path": path});
     let url = |url: &str| json!({"kind": "url", "url": url});
+    let row = |application: &str, id: &str| json!({"kind": "record", "application": application, "id": id});
     for (place, permanent) in [
         (repo("docs/template.md"), true),
         (repo("docs/tmp.md"), true),
@@ -170,6 +171,9 @@ fn a_draft_is_kept_where_nothing_clears_it() {
         (folder("~/.claude/queue.md"), false),
         (folder("/home/sample/scratchpad/queue.md"), false),
         (folder("notes/queue.md"), false),
+        (row("merry", "drafts:12"), true),
+        (row("merry", " "), false),
+        (row("", "drafts:12"), false),
         (url("http://docs.example.com/queue"), false),
         (url("https://localhost:8000/queue"), false),
     ] {
@@ -239,6 +243,29 @@ fn a_draft_that_a_person_declined_needs_no_receipt() {
     let declined = run.record(PUBLISH)["items"][1]["approval"].take();
     let run = run.set(PUBLISH, "/items/1/declined", declined);
     assert!(runs_in_order(&run, Step::Monitor));
+}
+
+#[test]
+fn a_draft_that_a_person_publishes_themselves_has_no_receipt() {
+    let handed = |by: Value, covers: Value, receipt: bool| {
+        let mut run = example().until(PUBLISH);
+        run.record(PUBLISH)["items"][1]["approval"] = Value::Null;
+        run.record(PUBLISH)["items"][1]["handed_to"] = json!({"by": by, "covers": covers});
+        if receipt {
+            run
+        } else {
+            run.set(PUBLISH, "/items/1/receipt", Value::Null)
+        }
+    };
+    let sha256 = example().record(DRAFTS)["items"][1]["sha256"].clone();
+    let kept = handed(person(), sha256.clone(), false);
+    assert!(runs_in_order(&kept, Step::Monitor));
+    let by_agent = handed(agent(), sha256.clone(), false);
+    assert_eq!(held(&by_agent), ["merge-request"]);
+    let another_text = handed(person(), json!("0".repeat(64)), false);
+    assert_eq!(held(&another_text), ["merge-request"]);
+    let sent = handed(person(), sha256, true);
+    assert_eq!(sent.refused().1, ["items[merge-request].receipt"]);
 }
 
 #[test]

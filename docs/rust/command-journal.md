@@ -22,6 +22,7 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
 | `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256` |
 | `base_frozen` | The repository was copied and committed. | `base`, and `left_out` when the copy left out a `.env` file or a link in `vendor/`: their paths relative to the repository, sorted. No content is recorded. |
+| `loop_bound` | A run with `--loop` checked its frozen copy against [the loop's records](loop.md#start-a-run-from-the-loop). | `change`, `loop_sha256`, `statement_sha256`, `inventory_sha256` |
 | `warmup` | The model was loaded before the first attempt. | `request_ms`, and `error` when it failed |
 | `intent` | A command is about to run. | `command`, `inputs` |
 | `result` | The command finished. | `command`, `inputs`, `result`, `result_sha256` |

@@ -122,7 +122,7 @@ pub(crate) fn problem(task: &Task) -> Option<String> {
                 .to_owned(),
         );
     }
-    if !crate::revision::is_full_id(&dispatch.source_revision) {
+    if !molly_verify::is_full_id(&dispatch.source_revision) {
         return Some(format!(
             "workflow.source_revision is {:?}. Give the full id of the commit with the original source.",
             dispatch.source_revision

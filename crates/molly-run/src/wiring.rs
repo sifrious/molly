@@ -15,6 +15,7 @@ use molly_provider::{
 };
 use serde_json::Value;
 
+use crate::loop_gate::LoopGate;
 use crate::workflow::Workflow;
 
 /// Why a provider is not used for a request. Both stop the run before anything is sent.
@@ -163,6 +164,8 @@ pub struct Wiring<'a> {
     /// Where each task's state root is bound (`run::bind_state`): `molly-core run` gives
     /// `<Molly home>/task-ledgers` when the Molly home exists. `None` binds nothing.
     pub ledger_index: Option<PathBuf>,
+    /// The loop's records that this run has to work from.
+    pub loop_gate: Option<&'a LoopGate>,
 }
 
 fn no_pin(_pin: &Value, _repo: &Path, _task: &str) -> Result<String, String> {
@@ -181,6 +184,7 @@ impl Wiring<'static> {
             allow_list: AllowList::default(),
             resolve_pin: &no_pin,
             ledger_index: None,
+            loop_gate: None,
         }
     }
 }

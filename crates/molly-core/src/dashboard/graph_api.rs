@@ -2,7 +2,7 @@
 //!
 //! Wires `molly-core serve` directly to `molly-knowledge`:
 //! - `GET /api/graph/overview` — reads namespaces, manifests, nodes, and edges from `.molly/knowledge.sqlite`
-//! - `POST /api/graph/index` — runs `molly_knowledge::app_index::index_workspace_directory` on a workspace
+//! - `POST /api/graph/index` — runs `molly_knowledge::app_index::index_workspace_directory_from` on a workspace
 //! - `POST /api/graph/pack` — compiles a live three-graph `EvidencePack` via `molly_knowledge::compiler::compile_evidence`
 
 use molly_redaction::Redactor;
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use molly_knowledge::app_index::{
-    AppIndexConfig, index_workspace_directory, is_secret_or_sensitive_path,
+    AppIndexConfig, AppIndexOrigin, index_workspace_directory_from, is_secret_or_sensitive_path,
 };
 use molly_knowledge::citation_check::content_sha256;
 use molly_knowledge::compiler::{CompilePolicy, CompileRequest, ScopeGrant, compile_evidence};
@@ -861,7 +861,22 @@ fn discover_raw_scopes(store_path: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// Index a workspace directory into the application code graph of `store_path`.
+/// The id of a workspace in the store: the given one, or else the name of its directory.
+pub fn workspace_id_of(workspace_dir: &Path, given: &str) -> String {
+    let given = given.trim();
+    if !given.is_empty() {
+        return given.to_owned();
+    }
+    workspace_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("workspace")
+        .to_owned()
+}
+
+/// Index the files on disk of a workspace directory into the application code graph of
+/// `store_path`. The revision is the commit that is checked out, and the manifest records that the
+/// files came from the working tree and whether Git saw a difference.
 ///
 /// # Errors
 ///
@@ -877,31 +892,25 @@ pub fn index_workspace(
             workspace_dir.display()
         ));
     }
-    let workspace_id = if workspace_id.trim().is_empty() {
-        workspace_dir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("workspace")
-            .to_owned()
-    } else {
-        workspace_id.trim().to_owned()
-    };
+    let workspace_id = workspace_id_of(workspace_dir, workspace_id);
 
     if let Some(parent) = store_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("create store parent: {e}"))?;
     }
     let mut store = KnowledgeStore::open(store_path).map_err(|e| e.to_string())?;
+    let dirty = git_dirty(workspace_dir);
     let revision = git_head(workspace_dir).unwrap_or_else(|| "working-tree".to_owned());
     let observed_at = format!("{}", molly_run::custom_steps::now_ms());
     let config = AppIndexConfig::default();
 
-    let (report, skipped) = index_workspace_directory(
+    let (report, skipped) = index_workspace_directory_from(
         &mut store,
         &workspace_id,
         &revision,
         workspace_dir,
         &config,
         &observed_at,
+        &AppIndexOrigin::WorkingTree { dirty },
     )
     .map_err(|e| e.to_string())?;
 
@@ -909,6 +918,8 @@ pub fn index_workspace(
         "ok": true,
         "workspace_id": workspace_id,
         "revision": revision,
+        "source": "working_tree",
+        "dirty": dirty,
         "manifest_sha256": report.manifest.manifest_sha256,
         "stats": {
             "files_indexed": report.stats.files_indexed,
@@ -920,19 +931,31 @@ pub fn index_workspace(
 }
 
 fn git_head(dir: &Path) -> Option<String> {
+    let sha = git_answer(dir, &["rev-parse", "HEAD"])?.trim().to_owned();
+    (!sha.is_empty()).then_some(sha)
+}
+
+/// Whether `git status` lists a changed or untracked file in `dir`, or `None` when Git cannot
+/// tell. Files that Git ignores do not count. The command does not refresh the index file.
+fn git_dirty(dir: &Path) -> Option<bool> {
+    git_answer(
+        dir,
+        &["--no-optional-locks", "status", "--porcelain", "--", "."],
+    )
+    .map(|listed| !listed.is_empty())
+}
+
+fn git_answer(dir: &Path, args: &[&str]) -> Option<String> {
     let output = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["rev-parse", "HEAD"])
+        .args(args)
         .output()
         .ok()?;
-    if output.status.success() {
-        let sha = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if !sha.is_empty() {
-            return Some(sha);
-        }
-    }
-    None
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Compile a live three-graph evidence pack from the store for a user query in the UI.
