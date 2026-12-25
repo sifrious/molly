@@ -1,3 +1,5 @@
+use std::os::unix::fs::PermissionsExt as _;
+
 use super::*;
 
 /// A directory under the temp directory of the test, removed when the test ends.
@@ -130,4 +132,18 @@ fn a_living_process_keeps_its_directory_and_other_names_stay() {
         "the link was removed"
     );
     assert!(outside.join("keep").is_dir(), "the link was followed");
+}
+
+#[test]
+fn only_the_owner_can_read_a_scratch_directory_and_it_goes_away() {
+    let scratch = Scratch::new("revision").expect("a directory");
+    let path = scratch.path().to_owned();
+    assert_eq!(
+        path.metadata().expect("there").permissions().mode() & 0o777,
+        0o700
+    );
+    std::fs::create_dir_all(path.join("repository")).expect("a directory in it");
+    std::fs::write(path.join("repository/a"), "a").expect("a file");
+    drop(scratch);
+    assert!(!path.exists());
 }
