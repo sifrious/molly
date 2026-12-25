@@ -900,12 +900,8 @@ fn a_tarpit_stage_with_a_local_model_is_refused_before_any_request() {
     assert!(setup.fakes.asked.lock().expect("lock").is_empty());
     assert_unvisited(&ollama);
 
-    // A new run of the task goes ahead once the list allows its providers.
+    // The same run goes on once the list allows its providers.
     setup.script.patch(&both_files());
-    let options = Options {
-        run_id: Some("handoff-2".to_owned()),
-        ..options
-    };
     let summary = setup
         .run_allowing("claude,ollama", false, &options)
         .expect("run");
@@ -997,4 +993,14 @@ fn the_documented_claude_only_workflow_passes_under_a_claude_only_list() {
         .run_allowing("claude", false, &setup.options())
         .expect("run");
     assert_eq!(summary.verdict, "PASS", "{summary:?}");
+}
+
+#[test]
+fn a_finished_routed_run_is_replayed_under_its_run_id() {
+    let setup = Setup::new("replay", &["PASS"]);
+    setup.script.patch(&both_files());
+    assert_eq!(setup.run().expect("run").verdict, "PASS");
+    let sent = setup.script.sent().len();
+    assert_eq!(setup.run().expect("replay").verdict, "PASS");
+    assert_eq!(setup.script.sent().len(), sent, "a replay asks nothing");
 }

@@ -178,8 +178,9 @@ fn is_write_atomic_tmp(name: &str) -> bool {
 
 /// A directory may be used with `--run-id` only if it is a run, not a coincidence
 /// of run-file names. A run directory holds `journal.jsonl`, `lease.json`,
-/// `lease.lock`, `work`, `task.json` and `workflow.yaml`, and nothing else. It is a
-/// run, or one that is just starting, when one of the first four is there. Leftover
+/// `lease.lock`, `work`, `task.json` and `workflow.yaml`, the files of a run from a
+/// hand-off, and nothing else. It is a run, or one that is just starting, when one of the
+/// first four is there. Leftover
 /// `write_atomic` `.*.tmp` files are ignored.
 ///
 /// Allowed:
@@ -190,7 +191,7 @@ fn is_write_atomic_tmp(name: &str) -> bool {
 /// Refused: a directory that holds only `task.json` and/or `workflow.yaml`, so
 /// those files are not overwritten.
 pub(crate) fn is_a_run_directory(dir: &Path) -> bool {
-    const KEPT: [&str; 7] = [
+    const KEPT: [&str; 11] = [
         "journal.jsonl",
         "prompts.jsonl",
         "lease.json",
@@ -198,6 +199,11 @@ pub(crate) fn is_a_run_directory(dir: &Path) -> bool {
         "work",
         "task.json",
         "workflow.yaml",
+        // A run from a hand-off, and a question asked about a run in the dashboard.
+        "handoff.json",
+        "routing.json",
+        "tarpit-baseline.json",
+        "step-qa.json",
     ];
     // One of these is there as soon as a process has begun to take the lease.
     const IN_FLIGHT: [&str; 4] = ["lease.json", "lease.lock", "work", "journal.jsonl"];
@@ -212,10 +218,24 @@ pub(crate) fn is_a_run_directory(dir: &Path) -> bool {
     if names.is_empty() {
         return true;
     }
-    if !names.iter().all(|name| KEPT.contains(&name.as_str())) {
+    if !names
+        .iter()
+        .all(|name| KEPT.contains(&name.as_str()) || is_attempt_file(name))
+    {
         return false;
     }
     names.iter().any(|name| IN_FLIGHT.contains(&name.as_str()))
+}
+
+/// `route-<attempt>.json` or `tarpit-delta-<attempt>.json`, which a routed run writes.
+fn is_attempt_file(name: &str) -> bool {
+    ["route-", "tarpit-delta-"].iter().any(|prefix| {
+        name.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(".json"))
+            .is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+    })
 }
 
 #[cfg(test)]
