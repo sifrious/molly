@@ -168,7 +168,7 @@ impl Fixture {
 
 fn tampered(result: Result<crate::log::Log, LogError>) -> String {
     match result {
-        Err(LogError::Tampered(reason)) => reason,
+        Err(LogError::Tampered(reason) | LogError::Interrupted(reason)) => reason,
         other => panic!("expected a tampered log, got {other:?}"),
     }
 }
@@ -381,6 +381,100 @@ fn a_tampered_log_is_never_extended() {
     );
     assert!(matches!(refused, Err(LogError::Tampered(_))));
     assert_eq!(fixture.log_text(), text.replace("Mary", "Mallory"));
+}
+
+/// A crash between the log's two writes. Before, every read and every decision was refused and no
+/// command repaired it.
+#[test]
+fn the_next_decision_completes_a_write_that_did_not_finish() {
+    let choice = |item: &str| json!({"item": item, "choice": "accepted", "note": null});
+    for earlier in [1_u64, 2] {
+        let fixture = fixture(&format!("unfinished-{earlier}"));
+        let person = Person::for_tests("Ada");
+        let mut head = None;
+        for number in 1..=earlier {
+            head = std::fs::read_to_string(fixture.home.head_path()).ok();
+            append(
+                &fixture.home,
+                &person,
+                "choice",
+                choice(&format!("item-{number}")),
+            )
+            .unwrap();
+        }
+        // The state after the crash: the line is there and head is the one from before it.
+        match &head {
+            Some(text) => std::fs::write(fixture.home.head_path(), text).unwrap(),
+            None => std::fs::remove_file(fixture.home.head_path()).unwrap(),
+        }
+        let text = fixture.log_text();
+
+        // Nothing is read from it, and the refusal says what completes it.
+        let refused = read(&fixture.home).unwrap_err();
+        assert!(matches!(refused, LogError::Interrupted(_)), "{refused}");
+        assert!(refused.to_string().starts_with("DECISION_LOG_INVALID: "));
+        let refusal =
+            check_before_run_in(&fixture.home, &fixture.task(), &fixture.task_file).unwrap_err();
+        assert_eq!(refusal.code, "DECISION_LOG_INVALID");
+        assert_eq!(fixture.log_text(), text, "reading changes nothing");
+
+        // The person sees the unfinished decision before they confirm the next one.
+        let prepared =
+            prepare_choice(&fixture.home, &["next".to_owned()], "accepted", None).unwrap();
+        let shown = crate::cli::summary(&fixture.home, &prepared).unwrap();
+        assert!(
+            shown.contains(&format!("dec-{earlier:06}-choice by Ada")),
+            "{shown}"
+        );
+        assert!(shown.contains(&format!("item-{earlier}")), "{shown}");
+
+        record(&fixture.home, &person, prepared).unwrap();
+        let log = read(&fixture.home).unwrap();
+        assert_eq!(log.records.len() as u64, earlier + 1);
+        assert!(fixture.log_text().starts_with(&text), "no line changed");
+        let prepared =
+            prepare_choice(&fixture.home, &["later".to_owned()], "accepted", None).unwrap();
+        assert_eq!(
+            crate::cli::summary(&fixture.home, &prepared).unwrap(),
+            prepared.summary
+        );
+    }
+}
+
+/// `head` is one behind and names another line, or two behind: not what a crash leaves.
+#[test]
+fn a_log_that_is_ahead_in_another_way_is_never_extended() {
+    let fixture = fixture("ahead");
+    let person = Person::for_tests("Ada");
+    let body = json!({"item": "x", "choice": "accepted", "note": null});
+    let first = append(&fixture.home, &person, "choice", body.clone()).unwrap();
+    append(&fixture.home, &person, "choice", body.clone()).unwrap();
+    append(&fixture.home, &person, "choice", body.clone()).unwrap();
+    let text = fixture.log_text();
+    for (seq, sha) in [(1, first.sha256.as_str()), (2, first.sha256.as_str())] {
+        fixture.write_head(seq, sha);
+        let refused = append(&fixture.home, &person, "choice", body.clone());
+        assert!(matches!(refused, Err(LogError::Tampered(_))), "{refused:?}");
+        assert!(prepare_choice(&fixture.home, &["x".to_owned()], "accepted", None).is_err());
+        assert_eq!(fixture.log_text(), text);
+    }
+}
+
+/// A reader that arrives between the two writes of another molly-gate waits for the second.
+#[test]
+fn a_read_during_a_write_is_tried_once_more() {
+    let fixture = fixture("reread");
+    let person = Person::for_tests("Ada");
+    let body = json!({"item": "x", "choice": "accepted", "note": null});
+    let written = append(&fixture.home, &person, "choice", body).unwrap();
+    std::fs::remove_file(fixture.home.head_path()).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(10));
+            fixture.write_head(1, &written.sha256);
+        });
+        assert_eq!(read(&fixture.home).unwrap().records.len(), 1);
+    });
 }
 
 #[test]

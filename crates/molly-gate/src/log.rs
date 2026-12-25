@@ -12,7 +12,10 @@
 //!
 //! `prev` is the SHA-256 of the previous line's bytes, so changing, removing, reordering or
 //! inserting a line breaks every later link. `head` holds the last `seq` and line hash, written
-//! after each append, so cutting lines off the end is caught too. Reading checks all of it and
+//! after each append, so cutting lines off the end is caught too. A crash between the two writes
+//! leaves the log one valid line ahead of `head`. Nothing is read from such a log. The next
+//! decision shows that line to the person, and [`append`] completes `head` before it adds its
+//! own. Reading checks all of it and
 //! the files themselves (no symbolic link, no second hard link, not writable by group or
 //! others, the directory `0700`); a log that fails is never read as decisions and never
 //! extended. Only [`append`], which takes a [`Person`], writes a line.
@@ -118,6 +121,9 @@ impl GateHome {
 pub enum LogError {
     /// The log or its files fail a check: someone other than the gate changed them.
     Tampered(String),
+    /// The log is one valid line ahead of `head`: a write that did not finish, or a line someone
+    /// added by hand.
+    Interrupted(String),
     Io(String),
 }
 
@@ -127,6 +133,10 @@ impl std::fmt::Display for LogError {
             LogError::Tampered(reason) => write!(
                 formatter,
                 "DECISION_LOG_INVALID: {reason} Molly reads no decision from this log and adds none to it until a person restores it. Run molly-gate audit."
+            ),
+            LogError::Interrupted(reason) => write!(
+                formatter,
+                "DECISION_LOG_INVALID: {reason} Molly reads no decision from this log until a person records the next one, which shows the unfinished one first and completes it."
             ),
             LogError::Io(reason) => write!(formatter, "DECISION_LOG_UNREADABLE: {reason}"),
         }
@@ -322,16 +332,56 @@ fn read_head(home: &GateHome, owner: u32) -> Result<Option<(u64, String)>, LogEr
     }
 }
 
-/// Read and verify the whole log. See the module header for every check.
+/// Read and verify the whole log. See the module header for every check. A log that fails is read
+/// once more after a moment, because another molly-gate may be between its two writes.
 pub fn read(home: &GateHome) -> Result<Log, LogError> {
+    match load(home) {
+        Ok((log, false)) => return Ok(log),
+        Err(error @ LogError::Io(_)) => return Err(error),
+        Ok((_, true)) | Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+    }
+    let (log, ahead) = load(home)?;
+    match log.records.last() {
+        Some(last) if ahead && last.seq == 1 => Err(LogError::Interrupted(
+            "The log has decisions but no head.".to_owned(),
+        )),
+        Some(last) if ahead => Err(LogError::Interrupted(format!(
+            "head records decision {}, but the log ends at {}.",
+            last.seq - 1,
+            last.seq
+        ))),
+        _ => Ok(log),
+    }
+}
+
+/// The decision whose write did not finish, for a command that is about to append and has to show
+/// it to the person first. `None` when the log is whole.
+///
+/// # Errors
+///
+/// A log that [`append`] would not extend.
+pub(crate) fn unfinished(home: &GateHome) -> Result<Option<Record>, LogError> {
+    match read(home) {
+        Ok(_) => Ok(None),
+        Err(LogError::Interrupted(_)) => {
+            let (mut log, ahead) = load(home)?;
+            Ok(log.records.pop().filter(|_| ahead))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The verified log, and whether it is one line ahead of `head`. [`append`] calls this while it
+/// holds the lock, so it must not take the lock.
+fn load(home: &GateHome) -> Result<(Log, bool), LogError> {
     let Some(owner) = check_dir(home)? else {
-        return Ok(Log::default());
+        return Ok((Log::default(), false));
     };
     let head = read_head(home, owner)?;
     let path = home.log_path();
     if std::fs::symlink_metadata(&path).is_err() {
         return match head {
-            None | Some((0, _)) => Ok(Log::default()),
+            None | Some((0, _)) => Ok((Log::default(), false)),
             Some((seq, _)) => Err(tampered(format!(
                 "decisions.jsonl is gone, but head records {seq} decisions."
             ))),
@@ -362,24 +412,27 @@ pub fn read(home: &GateHome) -> Result<Log, LogError> {
         prev = record.sha256.clone();
         log.records.push(record);
     }
-    let last = log
-        .records
-        .last()
-        .map(|record| (record.seq, record.sha256.clone()));
-    match (&head, &last) {
-        (None, None) => {}
-        (Some((0, _)), None) => {}
-        (Some(head), Some(last)) if head == last => {}
-        (None, Some(_)) => return Err(tampered("The log has decisions but no head.")),
+    let at = |back: usize| {
+        let index = log.records.len().checked_sub(back)?;
+        log.records
+            .get(index)
+            .map(|record| (record.seq, record.sha256.clone()))
+    };
+    let (last, before) = (at(1), at(2));
+    let head = head.filter(|(seq, _)| *seq != 0);
+    let ahead = match (&head, &last) {
+        (head, last) if head == last => false,
+        (head, Some(_)) if *head == before => true,
+        (None, _) => return Err(tampered("The log has decisions but no head.")),
         (Some((seq, _)), _) => {
             return Err(tampered(format!(
                 "head records decision {seq}, but the log ends at {}.",
                 last.as_ref().map_or(0, |last| last.0)
             )));
         }
-    }
+    };
     log.head = last;
-    Ok(log)
+    Ok((log, ahead))
 }
 
 fn parse_line(raw: &str, seq: u64, prev: &str) -> Result<Record, LogError> {
@@ -498,7 +551,8 @@ fn ensure_dir(home: &GateHome) -> Result<(), LogError> {
 }
 
 /// Append one decision. Only a [`Person`] can call this. The log is verified first, under an
-/// exclusive lock, and a log that fails is never extended.
+/// exclusive lock, and a log that fails is never extended. When the last write did not finish,
+/// `head` is completed first and standard error says so.
 pub(crate) fn append(
     home: &GateHome,
     person: &Person,
@@ -511,7 +565,14 @@ pub(crate) fn append(
     ensure_dir(home)?;
     let lock = Lock::take(home)?;
 
-    let log = read(home)?;
+    let (log, ahead) = load(home)?;
+    if let (true, Some(last)) = (ahead, log.records.last()) {
+        write_head(home, last.seq, &last.sha256)?;
+        eprintln!(
+            "Completed the unfinished write of decision {}. The system log may have no entry for it.",
+            last.id
+        );
+    }
     let (seq, prev) = log
         .head
         .as_ref()

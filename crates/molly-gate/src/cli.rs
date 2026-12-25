@@ -183,9 +183,27 @@ fn confirm_and_record(
 ) -> Result<Vec<Record>, Outcome> {
     let relaxed = crate::log::person_check_relaxed(home)
         .map_err(|failure| failed(&CommandError::from(failure)))?;
-    let person = Person::confirm(by, &prepared.summary, relaxed)
+    let person = Person::confirm(by, &summary(home, &prepared)?, relaxed)
         .map_err(|refused| not_a_person(&refused))?;
     record(home, &person, prepared).map_err(|failure| failed(&failure))
+}
+
+/// What the person confirms. A decision whose write did not finish comes first, because recording
+/// this one makes that one count too.
+pub(crate) fn summary(home: &GateHome, prepared: &Prepared) -> Result<String, Outcome> {
+    let unfinished =
+        crate::log::unfinished(home).map_err(|failure| failed(&CommandError::from(failure)))?;
+    Ok(match unfinished {
+        None => prepared.summary.clone(),
+        Some(record) => format!(
+            "The write of an earlier decision did not finish: {} by {} at {}. This also completes it:\n{}\nStop here if you did not make that decision, and run molly-gate audit.\n\n{}",
+            record.id,
+            record.by["name"].as_str().unwrap_or("an unknown person"),
+            record.at,
+            record.body,
+            prepared.summary
+        ),
+    })
 }
 
 /// Run one command line (without the program name).
