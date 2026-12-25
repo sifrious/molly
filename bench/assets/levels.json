@@ -1,0 +1,7 @@
+{
+  "schema_version": "molly-bench-levels.v1",
+  "note": "What each level in arms.json means to a runner. Pass another file with --levels to compare other models.",
+  "claude": {"level_kind": "model", "low": {"model": "haiku"}, "medium": {"model": "sonnet"}, "high": {"model": "opus"}},
+  "agent-tool": {"level_kind": "effort", "low": {"model": "opus", "effort": "low"}, "medium": {"model": "opus", "effort": "medium"}, "high": {"model": "opus", "effort": "high"}},
+  "fake": {"level_kind": "fake", "low": {"model": "fake-small"}, "medium": {"model": "fake-medium"}, "high": {"model": "fake-large"}}
+}

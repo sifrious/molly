@@ -52,12 +52,13 @@ mod red;
 mod required;
 mod runner;
 mod scope;
+mod scratch;
 mod task;
 #[cfg(test)]
 mod testing;
 mod xml;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use checkout::Checkout;
 use command::Scrubber;
@@ -83,6 +84,7 @@ pub use red::{BaseRequest, Red, RedReason, verify_red};
 pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
+pub use scratch::{remove_stale_scratch, scratch_dir};
 pub use task::{Kind, Task, VerificationCommand};
 
 /// What the verifier was asked to check.
@@ -354,16 +356,6 @@ fn apply(request: &Request<'_>, workspace: &Path, run: &mut Run) -> Result<(), E
 #[must_use]
 pub fn matches_entry(entry: &str, path: &str) -> bool {
     scope::matches(entry, path)
-}
-
-/// A fresh directory under the system temp dir, unique to this process and label.
-#[must_use]
-pub fn scratch_dir(label: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-
-    std::env::temp_dir().join(format!("molly-{label}-{}-{nanos}", std::process::id()))
 }
 
 #[cfg(test)]

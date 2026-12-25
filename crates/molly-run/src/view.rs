@@ -60,6 +60,22 @@ pub fn base(entries: &[Value]) -> Option<(&str, String)> {
     Some((revision, trusted_dir(epoch)))
 }
 
+/// The paths that the copy of the last `base_frozen` entry left out, relative to the repository.
+/// Empty when it left out no `.env` file and no link of `vendor/`.
+#[must_use]
+pub fn left_out(entries: &[Value]) -> Vec<String> {
+    phase(entries, "base_frozen")
+        .last()
+        .and_then(|entry| entry["left_out"].as_array())
+        .map(|paths| {
+            paths
+                .iter()
+                .filter_map(|path| path.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The entries from the last `base_frozen` entry on. All entries when there is none.
 #[must_use]
 pub fn since_base(entries: &[Value]) -> &[Value] {
@@ -329,13 +345,19 @@ pub fn run_state(run_id: &str, entries: &[Value]) -> Value {
     let base = base(entries)
         .map(|(revision, _)| Value::from(revision))
         .unwrap_or(Value::Null);
-    serde_json::json!({
+    let mut state = serde_json::json!({
         "run": format!("run:{run_id}"),
         "attempt": attempt_id(run_id),
         "lease": lease_value,
         "base": base,
         "epochs": epochs,
-    })
+    });
+    // Only a run that left something out has the key, so the state of every other run is the same.
+    let left = left_out(entries);
+    if !left.is_empty() {
+        state["left_out"] = Value::from(left);
+    }
+    state
 }
 
 /// The entry's `inputs` object, plus `epoch` from the entry, plus every field
