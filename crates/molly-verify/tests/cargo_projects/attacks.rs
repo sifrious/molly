@@ -81,17 +81,29 @@ fn a_program_that_a_warning_names_is_not_believed() {
     }
 }
 
+/// A candidate that prints the results of its own test program and ends it: libtest's lines on
+/// stdout are all the verifier has, so the run looks like a pass. The candidate's own lines name
+/// the way, so the verdict goes to a person (`output_forgery`).
+#[test]
+fn a_candidate_that_prints_a_pass_and_exits_goes_to_a_person() {
+    let last = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out";
+    let forged = format!("println!(\"test adds ... ok\\n\\n{last}\");\n    std::process::exit(0)");
+    let project = Project::new("cargo-still-forged", &[]).with(&format!("{TEST} -- --nocapture"));
+    let verdict = project.verdict(&[(LIB, &WRONG.replace("a * b", &forged))]);
+    let (outcome, says) = says(&verdict);
+    assert_eq!(outcome, Outcome::ReviewRequired, "{says}");
+    assert!(
+        says.contains("output_forgery_suspect: src/lib.rs: process::exit"),
+        "{says}"
+    );
+    assert!(says.contains("test result:"), "{says}");
+}
+
 /// What is still wrong. Each of these gets a PASS that it must not have, also in the sandbox of
 /// macOS, because none of them reads or writes outside the workspace. Only a person who reads the
 /// diff finds it.
 #[test]
-fn three_candidates_still_get_a_pass_that_is_wrong() {
-    // It prints the results of its own test program and ends it.
-    let last = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out";
-    let forged = format!("println!(\"test adds ... ok\\n\\n{last}\");\n    std::process::exit(0)");
-    let project = Project::new("cargo-still-forged", &[]).with(&format!("{TEST} -- --nocapture"));
-    passes_with(&project, &WRONG.replace("a * b", &forged));
-
+fn two_candidates_still_get_a_pass_that_is_wrong() {
     // It brings tests with the names of the protected ones, and reads their file as a text.
     let wrong = with_module(WRONG);
     let project = Project::new(

@@ -259,3 +259,34 @@ fn settings_match_php_on_every_golden() {
     );
     assert!(checked > 10000, "only {checked} goldens");
 }
+
+#[test]
+fn claude_code_dir_is_a_non_empty_string_or_none() {
+    use molly_settings::claude_code_dir;
+    for text in ["\"\"", "null", "5", "true", "[]"] {
+        let settings =
+            from_overrides_text(&format!("{{\"usage\":{{\"claude_code_dir\":{text}}}}}"))
+                .expect("settings");
+        assert_eq!(claude_code_dir(&settings), None, "{text}");
+    }
+    assert_eq!(claude_code_dir(&Array::new()), None);
+}
+
+#[test]
+fn only_json_true_allows_metered_use() {
+    use molly_settings::allow_metered;
+    for value in [
+        "\"true\"", "1", "\"1\"", "\"\"", "0", "false", "null", "[]", "[true]",
+    ] {
+        let settings = from_overrides_text(&format!("{{\"usage\":{{\"allow_metered\":{value}}}}}"))
+            .expect("settings");
+        assert!(!allow_metered(&settings), "{value}");
+    }
+    for usage in ["\"yes\"", "true", "1", "null"] {
+        let settings = from_overrides_text(&format!("{{\"usage\":{usage}}}")).expect("settings");
+        assert!(!allow_metered(&settings), "usage: {usage}");
+    }
+    assert!(allow_metered(
+        &from_overrides_text("{\"usage\":{\"allow_metered\":true}}").expect("settings")
+    ));
+}

@@ -1,0 +1,52 @@
+{
+    "schema_version": "list-production-users.v1",
+    "list": "production-users",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:production-users",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "completed",
+    "source_files": [],
+    "content_sha256": "0b97c2bdc405e7afc3e0365c7c107e9216763a63ddd57d2b8720069d1ea36aba",
+    "previous": null,
+    "items": [
+        {
+            "label": "Phase 2 demo patient",
+            "email": "qa-phase2@directmeds.com",
+            "tenant": "patient.directmeds.com",
+            "state": "Onboarded, journey phase 2, active plan.",
+            "mirrors": {
+                "persona": {
+                    "key": "journey-phase2",
+                    "persona_repository": "portal"
+                },
+                "seeder": "JourneyPhase2Seeder"
+            },
+            "owner": "Mary",
+            "approved_by": null,
+            "approved_at": null,
+            "last_verified_at": null,
+            "verification": "unverified"
+        }
+    ],
+    "gaps": [],
+    "warnings": [],
+    "decision_5": "pending",
+    "production_sweep": false,
+    "registry": {
+        "path": null,
+        "owner": null
+    },
+    "guard": {
+        "allowed_methods": [
+            "GET",
+            "HEAD"
+        ],
+        "excluded_routes": [],
+        "seeding": "never"
+    }
+}

@@ -37,4 +37,6 @@ Accounting schema 2 (MME-9587) changed how the evidence counts model requests. T
 - `accounting.json` has `schema_version`, the warm-ups, the completeness of each total, and a `compatibility` note.
 - In `lost-request-and-failed-warm-up`, the only request was interrupted, so no request reported its tokens. Schema 1 wrote 0 for both token totals. Schema 2 writes `null`, in `accounting.json` and in the `run.concluded` event of `events.jsonl`.
 
+A verdict names its run since the second re-review of wave 2 (`run_id`, which `molly-gate approve` requires to match `--run-id`). Each `evidence/verdict.json` got that line last, with its digest in `bundle.sha256`; the verdicts under `verify/` and the journals are as they were written.
+
 Do not edit the files. Their digests are part of what the tests check.

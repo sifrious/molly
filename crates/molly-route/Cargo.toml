@@ -1,0 +1,27 @@
+[package]
+name = "molly-route"
+description = "Molly's router: reads handoff.json and the routing config, writes route.json. No model call, no network."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "molly_route"
+
+[[bin]]
+name = "molly-route"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+
+[lints]
+workspace = true

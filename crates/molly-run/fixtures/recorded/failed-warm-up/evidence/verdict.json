@@ -3,5 +3,6 @@
   "blockers": [
     "local_model_unavailable",
     "warmup_failed"
-  ]
+  ],
+  "run_id": "failed-warm-up"
 }

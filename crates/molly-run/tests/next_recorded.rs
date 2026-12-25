@@ -22,6 +22,7 @@ fn action(entry: &Value) -> String {
         (_, Some(Command::ModelRequest { .. })) => format!("ask {}", entry["inputs"]),
         (_, Some(Command::Verify { .. })) => format!("verify {}", entry["inputs"]),
         (_, Some(Command::Conclude)) => "conclude".to_owned(),
+        (_, Some(other)) => format!("{} {}", other.kind(), entry["inputs"]),
         (phase, None) => phase.to_owned(),
     }
 }
@@ -43,6 +44,11 @@ fn name(action: &Action) -> String {
         Action::Apply { .. } => "apply".to_owned(),
         Action::Verify { command, .. } => format!("verify {}", command.inputs()),
         Action::Conclude(_) => "conclude".to_owned(),
+        Action::Baseline { command }
+        | Action::Route { command }
+        | Action::Delta { command, .. } => {
+            format!("{} {}", command.kind(), command.inputs())
+        }
     }
 }
 

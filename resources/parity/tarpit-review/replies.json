@@ -1,0 +1,304 @@
+{
+  "contexts": {
+    "plain": {
+      "before": {
+        "app/Weight.php": "<?php\n"
+      },
+      "after": {
+        "app/Weight.php": "<?php\n// line 2\n// line 3\n// line 4\n// line 5\n// line 6\n// line 7\n// line 8\n// line 9\n// line 10\n// line 11\n// line 12\n// line 13\n// line 14\n// line 15\n// line 16\n// line 17\n// line 18\n// line 19\n// line 20\n// line 21\n// line 22\n// line 23\n// line 24\n// line 25\n// line 26\n// line 27\n// line 28\n// line 29\n// line 30\n// line 31\n// line 32\n// line 33\n// line 34\n// line 35\n// line 36\n// line 37\n// line 38\n// line 39\n// line 40\n// line 41\n// line 42\n// line 43\n// line 44\n// line 45\n// line 46\n// line 47\n// line 48\n// line 49\n// line 50\n// line 51\n// line 52\n// line 53\n// line 54\n// line 55\n// line 56\n// line 57\n// line 58\n// line 59\n// line 60\n// line 61\n// line 62\n// line 63\n// line 64\n// line 65\n// line 66\n// line 67\n// line 68\n// line 69\n"
+      }
+    },
+    "measured": {
+      "before": {
+        "app/Weight.php": "<?php\n",
+        "app/Other.php": "<?php\n"
+      },
+      "after": {
+        "app/Weight.php": "<?php\n// line 2\n// line 3\n// line 4\n// line 5\n// line 6\n// line 7\n// line 8\n// line 9\n// line 10\n// line 11\n// line 12\n// line 13\n// line 14\n// line 15\n// line 16\n// line 17\n// line 18\n// line 19\n// line 20\n// line 21\n// line 22\n// line 23\n// line 24\n// line 25\n// line 26\n// line 27\n// line 28\n// line 29\n// line 30\n// line 31\n// line 32\n// line 33\n// line 34\n// line 35\n// line 36\n// line 37\n// line 38\n// line 39\n// line 40\n// line 41\n// line 42\n// line 43\n// line 44\n// line 45\n// line 46\n// line 47\n// line 48\n// line 49\n// line 50\n// line 51\n// line 52\n// line 53\n// line 54\n// line 55\n// line 56\n// line 57\n// line 58\n// line 59\n// line 60\n// line 61\n// line 62\n// line 63\n// line 64\n// line 65\n// line 66\n// line 67\n// line 68\n// line 69\n",
+        "app/Other.php": "<?php\n"
+      },
+      "structure": {
+        "version": 1,
+        "mode": "measured",
+        "reason": null,
+        "analyzer": "molly-structure 1",
+        "scope_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "unmeasured_paths": [],
+        "observations": [
+          {
+            "id": "f-0123456789abcdef",
+            "rule": "tarpit.f.function_length",
+            "path": "app/Weight.php",
+            "symbol": "App\\Weight::handle",
+            "change": "introduced",
+            "threshold": 40,
+            "before": null,
+            "after": {
+              "value": 60,
+              "lines": [
+                3,
+                62
+              ]
+            }
+          },
+          {
+            "id": "f-00000000000000aa",
+            "rule": "tarpit.f.duplicate_block",
+            "path": "app/Other.php",
+            "symbol": null,
+            "change": "introduced",
+            "threshold": 5,
+            "before": null,
+            "after": {
+              "value": 6,
+              "lines": [
+                1,
+                6
+              ],
+              "occurrences": [
+                [
+                  "app/Other.php",
+                  1,
+                  6
+                ],
+                [
+                  "app/Weight.php",
+                  10,
+                  15
+                ]
+              ]
+            }
+          }
+        ],
+        "omitted": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "clean",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": []}"
+    },
+    {
+      "name": "clean-pretty-with-whitespace",
+      "context": "plain",
+      "text": "\n\n  {\n    \"checks\": {\n        \"A\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No A issue in the supplied files.\"\n        },\n        \"B\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No B issue in the supplied files.\"\n        },\n        \"C\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No C issue in the supplied files.\"\n        },\n        \"D\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No D issue in the supplied files.\"\n        },\n        \"E\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No E issue in the supplied files.\"\n        },\n        \"F\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No F issue in the supplied files.\"\n        },\n        \"G\": {\n            \"status\": \"clean\",\n            \"evidence\": \"No G issue in the supplied files.\"\n        }\n    },\n    \"findings\": []\n}\n  "
+    },
+    {
+      "name": "fenced-json",
+      "context": "plain",
+      "text": "Here is the review:\n```json\n{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}\n```\nDone."
+    },
+    {
+      "name": "fenced-no-language",
+      "context": "plain",
+      "text": "```\n{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}\n```"
+    },
+    {
+      "name": "unpaired-fence",
+      "context": "plain",
+      "text": "```json\n{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "trailing-stray-backticks",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}``"
+    },
+    {
+      "name": "quote-in-key",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evi\"dence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": []}"
+    },
+    {
+      "name": "empty",
+      "context": "plain",
+      "text": ""
+    },
+    {
+      "name": "not-json",
+      "context": "plain",
+      "text": "I could not review this."
+    },
+    {
+      "name": "a-list",
+      "context": "plain",
+      "text": "[1, 2, 3]"
+    },
+    {
+      "name": "missing-check",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}}, \"findings\": []}"
+    },
+    {
+      "name": "extra-check",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}, \"H\": {\"status\": \"clean\", \"evidence\": \"x\"}}, \"findings\": []}"
+    },
+    {
+      "name": "blank-evidence",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"   \"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": []}"
+    },
+    {
+      "name": "status-without-finding",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"findings\", \"evidence\": \"x\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": []}"
+    },
+    {
+      "name": "finding-without-status",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "blocking-pragmatic",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"blocking\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "blocking-accidental",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"accidental\", \"severity\": \"blocking\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "line-past-end",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 71, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "line-at-end",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 70, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "line-zero",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 0, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "line-string",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": \"2\", \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "line-float",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2.0, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "unknown-path",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Nope.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "extra-finding-key",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\", \"severity_note\": \"x\"}]}"
+    },
+    {
+      "name": "findings-object",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": {\"0\": {\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}}}"
+    },
+    {
+      "name": "findings-missing",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}}"
+    },
+    {
+      "name": "findings-null",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": null}"
+    },
+    {
+      "name": "finding-not-object",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [\"B\"]}"
+    },
+    {
+      "name": "blank-problem",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \" \", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "observations-empty-string",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\", \"observations\": \"\"}]}"
+    },
+    {
+      "name": "observations-null",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\", \"observations\": null}]}"
+    },
+    {
+      "name": "observations-not-strings",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\", \"observations\": [1]}]}"
+    },
+    {
+      "name": "observations-empty-list",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\", \"observations\": []}]}"
+    },
+    {
+      "name": "cited-unknown-id",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"findings\", \"evidence\": \"See the F finding.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"F\", \"classification\": \"accidental\", \"severity\": \"blocking\", \"path\": \"app/Weight.php\", \"line\": 3, \"problem\": \"handle() is 60 lines.\", \"recommendation\": \"Split the parsing out.\", \"observations\": [\"f-0123456789abcdef\"]}]}"
+    },
+    {
+      "name": "cited-known-id",
+      "context": "measured",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"findings\", \"evidence\": \"See the F finding.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"F\", \"classification\": \"accidental\", \"severity\": \"blocking\", \"path\": \"app/Weight.php\", \"line\": 3, \"problem\": \"handle() is 60 lines.\", \"recommendation\": \"Split the parsing out.\", \"observations\": [\"f-0123456789abcdef\"]}, {\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "cited-occurrence-path",
+      "context": "measured",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"findings\", \"evidence\": \"See the F finding.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"F\", \"classification\": \"accidental\", \"severity\": \"blocking\", \"path\": \"app/Weight.php\", \"line\": 3, \"problem\": \"handle() is 60 lines.\", \"recommendation\": \"Split the parsing out.\", \"observations\": [\"f-00000000000000aa\"]}]}"
+    },
+    {
+      "name": "cited-other-file",
+      "context": "measured",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"findings\", \"evidence\": \"See the F finding.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"F\", \"classification\": \"accidental\", \"severity\": \"blocking\", \"path\": \"app/Other.php\", \"line\": 1, \"problem\": \"handle() is 60 lines.\", \"recommendation\": \"Split the parsing out.\", \"observations\": [\"f-0123456789abcdef\"]}]}"
+    },
+    {
+      "name": "duplicate-keys-last-wins",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [], \"findings\": [{\"code\": \"A\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "code-lowercase",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"b\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 2, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "checks-list",
+      "context": "plain",
+      "text": "{\"checks\": [{\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}], \"findings\": []}"
+    },
+    {
+      "name": "checks-empty",
+      "context": "plain",
+      "text": "{\"checks\": {}, \"findings\": []}"
+    },
+    {
+      "name": "status-number",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": 1, \"evidence\": \"x\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": []}"
+    },
+    {
+      "name": "unicode-escapes",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"findings\", \"evidence\": \"See the B finding.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app\\/Weight.php\", \"line\": 2, \"problem\": \"Caf\\u00e9 \\ud83d\\ude00 a\\/b\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "big-line",
+      "context": "plain",
+      "text": "{\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": [{\"code\": \"B\", \"classification\": \"pragmatic\", \"severity\": \"warning\", \"path\": \"app/Weight.php\", \"line\": 99999999999999999999, \"problem\": \"Reads the clock.\", \"recommendation\": \"Pass the time in.\"}]}"
+    },
+    {
+      "name": "prose-around-object",
+      "context": "plain",
+      "text": "Review: {\"checks\": {\"A\": {\"status\": \"clean\", \"evidence\": \"No A issue in the supplied files.\"}, \"B\": {\"status\": \"clean\", \"evidence\": \"No B issue in the supplied files.\"}, \"C\": {\"status\": \"clean\", \"evidence\": \"No C issue in the supplied files.\"}, \"D\": {\"status\": \"clean\", \"evidence\": \"No D issue in the supplied files.\"}, \"E\": {\"status\": \"clean\", \"evidence\": \"No E issue in the supplied files.\"}, \"F\": {\"status\": \"clean\", \"evidence\": \"No F issue in the supplied files.\"}, \"G\": {\"status\": \"clean\", \"evidence\": \"No G issue in the supplied files.\"}}, \"findings\": []} Thanks."
+    }
+  ]
+}

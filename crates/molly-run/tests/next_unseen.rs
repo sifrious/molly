@@ -88,9 +88,12 @@ fn the_reason_decides_nothing() {
     }
 }
 
-/// The model can do without another file, and only the first authorized one is rewritten.
+/// Every authorized file is rewritable by a multi-file reply, so one that the model does not
+/// see ends the run before any request. This depends on R3's multi-file apply landing first
+/// (docs/rust/wave1/decisions/r6.md, decision 17): on a base where only the first authorized
+/// file is rewritten, another file could be left out.
 #[test]
-fn another_file_that_is_not_shown_ends_nothing() {
+fn another_authorized_file_that_is_not_shown_ends_the_run_too() {
     for path in [
         "src/other.rs",
         "tests/arith.rs",
@@ -100,10 +103,17 @@ fn another_file_that_is_not_shown_ends_nothing() {
     ] {
         let mut plan = plan(1, too_large(path));
         plan.inputs.task.authorized_files = vec!["src/lib.rs".to_owned(), path.to_owned()];
-        assert_eq!(next(&plan, &[], None), Action::Warm, "{path}");
-        plan.inputs.workflow = recorded::inputs("warmup: true", "warmup: false").workflow;
-        let action = next(&plan, &[], None);
-        assert!(matches!(action, Action::Ask { .. }), "{path}: {action:?}");
+        let blocker = format!(
+            "authorized_file_not_shown: {path} (over max_context_tokens: 12232 of 4096 tokens)"
+        );
+        assert_eq!(next(&plan, &[], None), not_run(&blocker), "{path}");
+        // A file that is not authorized and not shown ends nothing.
+        plan.inputs.task.authorized_files = vec!["src/lib.rs".to_owned()];
+        assert_eq!(
+            next(&plan, &[], None),
+            Action::Warm,
+            "{path}: not authorized"
+        );
     }
 }
 

@@ -110,6 +110,18 @@ fn steady(value: &mut Value) {
         }
         if object.contains_key("verifier") {
             object.shift_remove("isolation");
+            // And than the line that says what a PASS means.
+            if let Some(Value::Array(lines)) = object.get_mut("uncertainty") {
+                lines.retain(|line| {
+                    !line
+                        .as_str()
+                        .is_some_and(|line| line.starts_with("pass_means:"))
+                });
+            }
+        }
+        // They are older than `task_key` too, and its repository is a path of this machine.
+        if object.get("phase").and_then(Value::as_str) == Some("started") {
+            object.shift_remove("task_key");
         }
         object.values_mut().for_each(steady);
     } else if let Some(list) = value.as_array_mut() {

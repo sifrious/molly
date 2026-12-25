@@ -22,6 +22,7 @@ fn ask(attempt: usize, stage: &str, prompt: &str) -> Command {
         attempt,
         stage: stage.to_owned(),
         prompt_sha256: sha256_hex(prompt.as_bytes()),
+        tier: None,
     }
 }
 

@@ -5,14 +5,18 @@ members = [
     "crates/molly-bloom",
     "crates/molly-complexity",
     "crates/molly-core",
+    "crates/molly-gate",
     "crates/molly-knowledge",
     "crates/molly-loop",
     "crates/molly-mcp",
     "crates/molly-phpjson",
+    "crates/molly-provider",
     "crates/molly-redaction",
+    "crates/molly-route",
     "crates/molly-run",
     "crates/molly-seams",
     "crates/molly-settings",
+    "crates/molly-tarpit",
     "crates/molly-verify",
 ]
 # Fixture repos are standalone crates copied into temporary repos, never built here.

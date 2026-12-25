@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 pub const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// `FIXED` as the files envelope a task with two or more authorized files must reply with.
+pub const FIXED_FILES: &str = "```json\n{\"summary\": \"Subtract in sub.\", \"files\": [{\"path\": \"src/lib.rs\", \"content\": \"/// Returns the sum of `a` and `b`.\\npub fn add(a: i64, b: i64) -> i64 {\\n    a + b\\n}\\n\\n/// Returns `a` minus `b`.\\npub fn sub(a: i64, b: i64) -> i64 {\\n    a - b\\n}\\n\"}]}\n```\n";
 pub const WRONG: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
 
 #[derive(Clone)]
@@ -346,6 +348,15 @@ impl FakeLinear {
 /// Tests that need an expired lease call [`Run::expire_lease`] instead of waiting.
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 
+/// Stderr without the line a run without a hand-off starts it with (`molly-core run: no gate
+/// ran.`).
+pub fn after_notice(stderr: &str) -> String {
+    match stderr.split_once('\n') {
+        Some((first, rest)) if first.starts_with("molly-core run: no gate ran.") => rest.to_owned(),
+        _ => stderr.to_owned(),
+    }
+}
+
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
 }
@@ -423,6 +434,12 @@ impl Run {
                 &self.ollama,
             ])
             .args(&self.extra);
+        // Each run keeps its task ledger in its own Molly home. Otherwise every test that runs
+        // the same fixture task binds it in the person's ~/.molly/task-ledgers, and the next
+        // test, with a state root of its own, is refused with ledger_bound.
+        if !self.env.iter().any(|(name, _)| name == "MOLLY_HOME") {
+            command.env("MOLLY_HOME", self.root.join("molly-home"));
+        }
         for (name, value) in &self.env {
             command.env(name, value);
         }
@@ -440,7 +457,7 @@ impl Run {
     pub fn once(&self) -> (i32, Value) {
         let output = self.command().output().expect("molly-core runs");
         let document = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
-            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": String::from_utf8_lossy(&output.stderr)})
+            json!({"stdout": String::from_utf8_lossy(&output.stdout), "stderr": after_notice(&String::from_utf8_lossy(&output.stderr))})
         });
         (output.status.code().unwrap_or(-1), document)
     }

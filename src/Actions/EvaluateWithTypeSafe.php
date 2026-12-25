@@ -90,6 +90,9 @@ class EvaluateWithTypeSafe
         if ($gate === JevGate::DISABLED || $gate === JevGate::UNAVAILABLE) {
             return array_replace($result, ['status' => $gate, $question => null, 'reason' => $this->gate->reason()]);
         }
+        if ($gate === JevGate::NOT_ALLOWED) {
+            return array_replace($result, ['status' => JevGate::DISABLED, $question => null, 'reason' => $this->gate->reason()]);
+        }
         if ($gate !== JevGate::READY) {
             return $result;
         }

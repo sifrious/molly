@@ -3,7 +3,7 @@
 //! One structured task runs end to end with no PHP: the task and workflow are frozen,
 //! the fixture is committed into a fresh repository (the base revision), a candidate
 //! workspace is checked out, a bounded context pack is retrieved lexically, a local
-//! Ollama model proposes the new contents of one authorized file, and the independent
+//! Ollama model proposes new contents for the authorized files, and the independent
 //! verifier (`molly-core verify`, a separate process) decides. The loop never decides
 //! PASS. Everything is written to an evidence bundle.
 //!
@@ -27,6 +27,7 @@
 
 pub mod accounting;
 pub mod atomic;
+pub mod budget;
 pub mod bundle;
 pub mod command;
 pub mod custom_steps;
@@ -43,22 +44,25 @@ pub mod legacy;
 mod local_url;
 pub mod model;
 pub mod next;
-mod pack;
+pub mod pack;
 mod packages;
 pub mod plan;
 mod prompt;
 pub mod reference;
 mod replay;
 pub mod reply;
+pub mod result;
 mod revision;
 mod run;
 pub mod runid;
 mod setup;
 pub mod standalone_suite;
+pub mod steps;
 #[cfg(test)]
 mod testing;
 pub mod tracker;
 pub mod view;
+pub mod wiring;
 pub mod workflow;
 mod workspace;
 
@@ -77,7 +81,8 @@ pub use knowledge::{FrozenEvidencePack, ThreeGraphConfig};
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
 pub use prompt::extract_code;
-pub use run::{run, run_with_knowledge};
+pub use run::{run, run_wired, run_with_knowledge};
+pub use wiring::Wiring;
 pub use workflow::{Workflow, WorkflowError, load_workflow};
 pub use workspace::materialize;
 
@@ -178,6 +183,10 @@ pub struct Summary {
     pub state: PathBuf,
     /// The canonical workflow id of a single dispatch, `None` for other tasks.
     pub workflow_id: Option<String>,
+    /// Why the run stopped on a budget (exit code 5), as `run-result.v1` `stop`.
+    pub stop: Option<serde_json::Value>,
+    /// What the run noticed and did not stop for, as `run-result.v1` `warnings`.
+    pub warnings: Vec<serde_json::Value>,
 }
 
 /// Errors that stop a run before the verifier can be asked.

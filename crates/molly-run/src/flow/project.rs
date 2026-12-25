@@ -82,7 +82,7 @@ pub fn load_run_workflow(bytes: &[u8]) -> Result<RunWorkflow, WorkflowError> {
 /// True when a workflow file is written in the MOLLY-FLOW format: it sets `policy_version` or
 /// `budgets` at the top, or a stage sets a key only MOLLY-FLOW has. A file that is neither is
 /// judged by the Milestone 1 loader alone.
-fn is_flow_format(bytes: &[u8]) -> bool {
+pub(crate) fn is_flow_format(bytes: &[u8]) -> bool {
     let Ok(serde_yaml::Value::Mapping(top)) = serde_yaml::from_slice::<serde_yaml::Value>(bytes)
     else {
         return false;
@@ -130,11 +130,15 @@ fn project(flow: &Flow) -> Result<RunWorkflow, WorkflowError> {
     }
 
     let workflow = Workflow {
+        schema_version: None,
+        budget: None,
         version: definition.version,
         name: definition.name.clone(),
         runtime: Runtime {
             execution: definition.runtime.execution.clone(),
             inference: definition.runtime.inference.clone(),
+            providers: None,
+            max_file_bytes: None,
             durable: definition.runtime.durable,
         },
         workspace: WorkspacePolicy {
@@ -244,6 +248,7 @@ fn milestone_stage(
         when,
         retry_to,
         requires,
+        profile: None,
     }))
 }
 

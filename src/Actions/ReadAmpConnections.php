@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Sleep;
 use JsonException;
 use RuntimeException;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Throwable;
 
 class ReadAmpConnections
@@ -32,6 +33,9 @@ class ReadAmpConnections
         ];
         if ($ids === []) {
             return [...$report, 'reason' => 'AMP_NO_THREADS: No Amp threads were requested.'];
+        }
+        if (($refusal = AllowedProviders::refusal('amp')) !== null) {
+            return $this->unavailable($report, $refusal);
         }
 
         $deadline = microtime(true) + 10;

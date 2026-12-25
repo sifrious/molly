@@ -13,6 +13,7 @@ fn request(attempt: usize) -> Command {
         attempt,
         stage: "implement".to_owned(),
         prompt_sha256: "p".to_owned(),
+        tier: None,
     }
 }
 

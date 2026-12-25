@@ -268,7 +268,18 @@ fn assert_same_bundle(evidence: &Path, fixture: &str) {
             assert_eq!(shapes(new), shapes(bytes), "{name}");
         } else if name.ends_with(".json") {
             let parsed = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).expect("json");
-            assert_eq!(shape(&parsed(new)), shape(&parsed(bytes)), "{name}");
+            let mut now = parsed(new);
+            // A verdict names its run since the old layout was recorded (decision 53): the one
+            // key it adds, with the run's id.
+            if name == "verdict.json" {
+                let object = now.as_object_mut().expect("an object");
+                assert!(
+                    object
+                        .shift_remove("run_id")
+                        .is_some_and(|id| id.is_string())
+                );
+            }
+            assert_eq!(shape(&now), shape(&parsed(bytes)), "{name}");
         } else if name == "bundle.sha256" {
             let mut manifest = String::new();
             for (file, content) in written.iter().filter(|(file, _)| *file != name) {
