@@ -181,6 +181,6 @@ fn a_recorded_run_ends_with_the_summary_in_its_journal() {
         let expected = &after[1]["result"];
         let wall_ms = expected["wall_ms"].as_u64().expect("wall_ms");
         let actual = summary(&attempts(&plan, before, &end), &end, wall_ms);
-        assert_eq!(actual.to_string(), expected.to_string(), "{run}");
+        recorded::assert_extends_schema_1(run, &actual, expected);
     }
 }

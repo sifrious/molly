@@ -68,6 +68,8 @@ pub(crate) fn summary_from(
 ) -> Summary {
     let number = |key: &str| conclusion[key].as_u64().unwrap_or(0);
     let count = |key: &str| usize::try_from(number(key)).unwrap_or(usize::MAX);
+    // A token total that no request reported is null in the conclusion, and stays unknown here.
+    let reported = |key: &str| conclusion[key].as_u64();
 
     Summary {
         run_id: run_id.to_owned(),
@@ -79,8 +81,9 @@ pub(crate) fn summary_from(
         attempts: count("attempts"),
         failed_attempts: count("failed_attempts"),
         model_requests: count("model_requests"),
-        prompt_tokens: number("prompt_tokens"),
-        completion_tokens: number("completion_tokens"),
+        prompt_tokens: reported("prompt_tokens"),
+        completion_tokens: reported("completion_tokens"),
+        accounting: conclusion["accounting"].clone(),
         wall_ms: number("wall_ms"),
         epoch: number("epoch"),
         resumed: conclusion["resumed"] == true,

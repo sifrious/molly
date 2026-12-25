@@ -12,4 +12,4 @@
 {"seq":11,"epoch":2,"at_ms":1797131106880,"event":"context.packed","data":{"items":2,"dropped":0}}
 {"seq":12,"epoch":2,"at_ms":1797131106880,"event":"model.warmup","data":{"model":"nemotron-3.5-super:120b-a12b-nvfp4","ok":false,"request_ms":0,"keep_alive":-1,"error":"model `nemotron-3.5-super:120b-a12b-nvfp4` is not installed in Ollama (status code 404); run `ollama pull nemotron-3.5-super:120b-a12b-nvfp4`"}}
 {"seq":13,"epoch":2,"at_ms":1797131106885,"event":"model.request_interrupted","data":{"attempt":1,"key":"4cf42f28ece8d776c04e3c6400b6efa1991873d0b990f7f2f50c8b00b1140c8f","epoch":1}}
-{"seq":14,"epoch":2,"at_ms":1797131106894,"event":"run.concluded","data":{"outcome":"NOT_RUN","attempts":1,"failed_attempts":1,"prompt_tokens":0,"completion_tokens":0,"wall_ms":75,"epoch":2,"finalized":false}}
+{"seq":14,"epoch":2,"at_ms":1797131106894,"event":"run.concluded","data":{"outcome":"NOT_RUN","attempts":1,"failed_attempts":1,"prompt_tokens":null,"completion_tokens":null,"wall_ms":75,"epoch":2,"finalized":false}}

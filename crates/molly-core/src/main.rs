@@ -788,6 +788,10 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     if let Some(workflow_id) = &summary.workflow_id {
         document["workflow_id"] = serde_json::json!(workflow_id);
     }
+    // A run concluded before accounting schema 2 prints what it printed then.
+    if !summary.accounting.is_null() {
+        document["accounting"] = summary.accounting.clone();
+    }
     // The codes of the checks that ended the run before the model was asked (MME-9774).
     if !summary.preflight.is_empty() {
         document["preflight"] = serde_json::json!(summary.preflight);

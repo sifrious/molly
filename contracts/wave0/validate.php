@@ -253,6 +253,12 @@ foreach (['engineering-tools.json', 'php-tools-not-ported.json'] as $file) {
     }
 }
 
+const ACCOUNTING_SCHEMA_2_FIELDS = ['request_id', 'request_category', 'prompt_bytes', 'prompt_chars',
+    'logical_input_tokens', 'logical_input_tokens_kind', 'tokenizer', 'prompt_tokens_evaluated',
+    'prompt_tokens_cached', 'prompt_cache_status', 'load_duration_ns', 'prompt_eval_duration_ns',
+    'eval_duration_ns', 'done_reason', 'billed_cost_usd', 'billed_cost_status', 'provider_version',
+    'prompt_eval_count_semantics', 'prompt_input_tokens', 'prompt_tokens_uncached'];
+
 // Anchors: Molly's own recorded files must still fit the contracts that extend them.
 // Every task.json under crates/molly-run/fixtures must be a valid handoff task, and every recorded
 // accounting attempt must be a valid attempt once R7's new fields are added with neutral values.
@@ -290,6 +296,15 @@ if (! is_dir($molly)) {
         $document = json_decode((string) file_get_contents($path), true);
         foreach ($document['attempts'] ?? [] as $index => $attempt) {
             $checked++;
+            // Accounting schema 2 (MME-9587) adds its own fields to each attempt and writes null
+            // for a provider the journal did not record. attempt.v1 describes the record without
+            // them (attempts.json holds the attempt.v1 records), so the anchor leaves them out.
+            foreach (ACCOUNTING_SCHEMA_2_FIELDS as $field) {
+                unset($attempt[$field]);
+            }
+            if (array_key_exists('provider', $attempt) && $attempt['provider'] === null) {
+                unset($attempt['provider']);
+            }
             $result = $validator->validate(json_decode(json_encode($attempt + $neutral)), BASE_ID.'attempt.schema.json');
             if ($result->isValid()) {
                 echo "ok    {$label} attempts[{$index}] fits attempt.v1\n";

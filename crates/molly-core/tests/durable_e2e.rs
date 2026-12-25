@@ -698,6 +698,7 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .env("MOLLY_HOME", cwd.join("molly-home"))
         .current_dir(&cwd)
+        .env("MOLLY_HOME", cwd.join("molly-home"))
         .args(["run", "--task"])
         .arg(fixtures.join("task.json"))
         .arg("--workflow")
