@@ -3,16 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use molly_seams::SeamError;
 use molly_seams::graph_template::template;
 use molly_seams::packs::{
     self, Pack, canonical, json_object, read_file, real_directory, sha256_hex,
 };
+use molly_seams::{SeamError, schema};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::php_json::php_assoc;
-use crate::seam_schema;
 use crate::server::MollyConfig;
 
 /// `config('molly.max_files')`.
@@ -397,7 +396,7 @@ pub fn from_pack(
         &read_file(&bundled, core, "INSTRUCTION_PACK_INVALID")?,
         core,
     )?;
-    let required = seam_schema::handle(contract, &core_schema, core)?;
+    let required = schema::handle_contract(&php_assoc(contract), &core_schema, core)?;
     if !required.is_empty() {
         return Err(SeamError::new(
             "CONTRACT_INCOMPLETE",
@@ -406,7 +405,7 @@ pub fn from_pack(
         )
         .observed(Value::Object(required)));
     }
-    let errors = seam_schema::handle(contract, &pack.schema, "input.schema.json")?;
+    let errors = schema::handle_contract(&php_assoc(contract), &pack.schema, "input.schema.json")?;
     if !errors.is_empty() {
         return Err(SeamError::new(
             "CONTRACT_INCOMPLETE",

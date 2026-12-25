@@ -40,6 +40,7 @@ mod pattern;
 mod php_json;
 mod rules;
 pub mod schema;
+mod schema_messages;
 pub mod semver;
 pub mod value;
 

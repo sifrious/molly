@@ -1,22 +1,17 @@
-//! The messages of `ValidateSchema` for a contract that a client sends.
+//! The messages Opis JSON Schema writes for the first failure of an input.
 //!
-//! [`molly_seams::schema`] checks a pack's own schema, and its messages are not PHP's. `validate`
-//! shows the message to the client, so this module writes the words PHP writes. PHP evaluates the schema with Opis JSON Schema (`max_errors` 1, stop at first error) and formats
-//! the first failure with `ErrorFormatter::format`, which yields `{"/json/pointer": ["message"]}`.
-//! This module evaluates the keywords the bundled packs use and writes the Opis message for each.
-//! A keyword it does not know fails closed with `SEAM_OPERATION_UNAVAILABLE` instead of being
-//! skipped, so a schema is never reported as passing on a keyword nobody checked.
+//! PHP evaluates a schema with Opis (`max_errors` 1, stop at first error) and formats the first
+//! failure with `ErrorFormatter::format`. This module evaluates the keywords the bundled packs use
+//! and writes the Opis message for each. A keyword it does not know is an error with its name, so
+//! a caller never takes silence for a pass.
 //!
 //! Supported: `type`, `const`, `enum`, `minLength`, `maxLength`, `pattern`, `minimum`, `maximum`,
 //! `minItems`, `maxItems`, `uniqueItems`, `items` (one schema), `minProperties`, `maxProperties`,
 //! `required`, `properties`, `additionalProperties`. Annotations (`$schema`, `title`,
 //! `description`, `$comment`, `default`, `examples`) are read and ignored, as Opis ignores them.
 
-use molly_seams::{SeamError, schema};
 use regex::Regex;
 use serde_json::{Map, Value};
-
-use crate::php_json::php_assoc;
 
 const ANNOTATIONS: [&str; 7] = [
     "$schema",
@@ -27,24 +22,6 @@ const ANNOTATIONS: [&str; 7] = [
     "examples",
     "deprecated",
 ];
-
-/// `ValidateSchema::handle` for a request value: `{pointer: [messages]}`, empty when the input is valid.
-pub fn handle(input: &Value, schema: &Value, file: &str) -> Result<Map<String, Value>, SeamError> {
-    let data = schema::prepare(&php_assoc(input), schema, file)?;
-    match check(schema, &data, &mut Vec::new()) {
-        Ok(None) => Ok(Map::new()),
-        Ok(Some((pointer, message))) => Ok(Map::from_iter([(
-            pointer,
-            Value::Array(vec![Value::String(message)]),
-        )])),
-        Err(reason) => Err(SeamError::unavailable(
-            "validate",
-            &format!(
-                "the input schema uses {reason}, which the Rust schema checker does not evaluate."
-            ),
-        )),
-    }
-}
 
 /// `Helper::getJsonType` after the JSON round trip: a float without a fraction is an integer.
 fn data_type(value: &Value) -> &'static str {
@@ -104,6 +81,7 @@ fn pointer(path: &[String]) -> String {
     format!("/{}", encoded.join("/"))
 }
 
+/// The JSON pointer and the message of a failure.
 type Found = Option<(String, String)>;
 
 fn int_keyword(schema: &Map<String, Value>, name: &str) -> Result<Option<i64>, String> {
@@ -115,6 +93,15 @@ fn int_keyword(schema: &Map<String, Value>, name: &str) -> Result<Option<i64>, S
             .map(Some)
             .ok_or_else(|| format!("a non-integer {name}")),
     }
+}
+
+/// The first failure of `data`, `None` when it is valid.
+///
+/// # Errors
+///
+/// What this checker does not evaluate, such as `the keyword oneOf`.
+pub(crate) fn first(schema: &Value, data: &Value) -> Result<Found, String> {
+    check(schema, data, &mut Vec::new())
 }
 
 /// Evaluates one schema against one value and returns the first failure, as Opis does.
@@ -374,107 +361,4 @@ fn check(schema: &Value, data: &Value, path: &mut Vec<String>) -> Result<Found, 
         _ => {}
     }
     Ok(None)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
-
-    fn schema() -> Value {
-        json!({
-            "$schema": DRAFT, "type": "object", "additionalProperties": false, "required": ["name", "cases"],
-            "properties": {
-                "name": {"type": "string", "minLength": 1, "maxLength": 5, "pattern": "^[a-z]+$"},
-                "cases": {"type": "array", "minItems": 1, "uniqueItems": true,
-                    "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer", "minimum": 1}}}},
-                "state": {"enum": ["a", "b"]},
-                "version": {"const": 1},
-            }
-        })
-    }
-
-    fn first(input: Value) -> Value {
-        Value::Object(handle(&input, &schema(), "x").expect("evaluates"))
-    }
-
-    #[test]
-    fn valid_input_has_no_errors() {
-        assert_eq!(
-            first(json!({"name": "ab", "cases": [{"id": 2}], "state": "a", "version": 1})),
-            json!({})
-        );
-    }
-
-    #[test]
-    fn writes_opis_messages_with_json_pointers() {
-        assert_eq!(
-            first(json!({"cases": []})),
-            json!({"/": ["The required properties (name) are missing"]})
-        );
-        assert_eq!(
-            first(json!({"name": 3, "cases": []})),
-            json!({"/name": ["The data (integer) must match the type: string"]})
-        );
-        assert_eq!(
-            first(json!({"name": "abcdefg", "cases": []})),
-            json!({"/name": ["Maximum string length is 5, found 7"]})
-        );
-        assert_eq!(
-            first(json!({"name": "AB", "cases": []})),
-            json!({"/name": ["The string should match pattern: ^[a-z]+$"]})
-        );
-        assert_eq!(
-            first(json!({"name": "ab", "cases": []})),
-            json!({"/cases": ["Array should have at least 1 items, 0 found"]})
-        );
-        assert_eq!(
-            first(json!({"name": "ab", "cases": [{"id": 0}]})),
-            json!({"/cases/0/id": ["Number must be greater than or equal to 1"]})
-        );
-        assert_eq!(
-            first(json!({"name": "ab", "cases": [{"id": 1}], "other": 1, "x": 2})),
-            json!({"/": ["Additional object properties are not allowed: other, x"]})
-        );
-        assert_eq!(
-            first(json!({"name": "ab", "cases": [{"id": 1}], "state": "c"})),
-            json!({"/state": ["The data should match one item from enum"]})
-        );
-        assert_eq!(
-            first(json!({"name": "ab", "cases": [{"id": 1}], "version": 2})),
-            json!({"/version": ["The data must match the const value"]})
-        );
-    }
-
-    #[test]
-    fn an_unknown_keyword_fails_closed() {
-        let schema = json!({"$schema": DRAFT, "oneOf": []});
-        let failure = handle(&json!({}), &schema, "x").expect_err("unsupported");
-        assert_eq!(failure.code, "SEAM_OPERATION_UNAVAILABLE");
-    }
-
-    #[test]
-    fn drafts_and_references_are_checked_before_evaluation() {
-        let draft = handle(&json!({}), &json!({"$schema": "other"}), "f").expect_err("draft");
-        assert_eq!(draft.code, "INSTRUCTION_SCHEMA_UNSUPPORTED");
-        let reference = handle(
-            &json!({}),
-            &json!({"properties": {"a": {"$ref": "http://x"}}}),
-            "f",
-        )
-        .expect_err("ref");
-        assert_eq!(reference.code, "INSTRUCTION_PACK_INVALID");
-    }
-
-    #[test]
-    fn an_empty_php_array_becomes_an_object_where_the_schema_says_object() {
-        let schema = json!({"$schema": DRAFT, "type": "object", "properties": {"state": {"type": "object", "additionalProperties": false}}});
-        assert_eq!(
-            handle(&json!({"state": {}}), &schema, "f").expect("ok"),
-            Map::new()
-        );
-    }
 }

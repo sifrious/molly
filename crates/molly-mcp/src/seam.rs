@@ -7,14 +7,13 @@
 //! `molly_seam` keeps PHP's `#[IsDestructive]` flag in its listing; Rust never mutates.
 
 use molly_redaction::Redactor;
-use molly_seams::SeamError;
-use molly_seams::packs;
+use molly_seams::{SeamError, coverage, packs};
 use serde_json::{Value, json};
 
 use crate::seam_error::answered;
 use crate::server::{MollyConfig, ToolOutcome};
 use crate::validator::{Rule, Rules, validate};
-use crate::{seam_coverage, seam_graph, seam_preview, seam_runs};
+use crate::{seam_graph, seam_preview, seam_runs};
 
 /// `SeamWorkflow::OPERATIONS`.
 pub const OPERATIONS: [&str; 15] = [
@@ -203,8 +202,8 @@ pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamError>
             text("workspace"),
             input.get("revision").and_then(Value::as_str),
         ),
-        "coverage" => seam_coverage::coverage(
-            config,
+        "coverage" => coverage::coverage(
+            &config.package_root,
             input.get("seam").and_then(Value::as_str),
             input.get("family").and_then(Value::as_str),
         ),

@@ -1,5 +1,5 @@
-//! `graph`, ported from `src/Actions/ProjectSeamGraph.php`: read the catalogue, the packs and one
-//! optional revision, then project them with `SeamGraph` (`seam_graph_project`). Writes nothing.
+//! `graph`, ported from `src/Actions/ProjectSeamGraph.php`. [`molly_seams::graph_read`] reads the
+//! catalogue, the packs and the lock. This module reads the one optional revision. Writes nothing.
 //!
 //! A saved state this port cannot answer with PHP's exact bytes ends in an explicit
 //! `SEAM_OPERATION_UNAVAILABLE` error, never in a guess.
@@ -8,20 +8,16 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use molly_phpjson::{Key, Value as Php, key_from_str};
-use molly_seams::SeamError;
-use molly_seams::graph_template::template;
-use molly_seams::packs::{self, bundled_path, json_object, read_file, real_directory};
+use molly_seams::graph_project::{
+    Attempt, Candidate, Frozen, Inspection, MAX_ATTEMPTS, RevisionInput, Row,
+};
+use molly_seams::graph_workspace::target;
+use molly_seams::packs::sha256_hex;
+use molly_seams::{SeamError, graph_read};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
 use crate::connections::open_database;
-use crate::seam_graph_project::{
-    Attempt, Candidate, Frozen, Input, Inspection, MAX_ATTEMPTS, PackRow, RevisionInput, Row,
-    closed, project,
-};
-use crate::seam_graph_records::sha256_hex;
-use crate::seam_graph_steps;
-use crate::seam_graph_workspace::{read_lock, target};
 use crate::seam_run_guard::{test_digest, verify_artifacts};
 use crate::seam_run_progress::{Progress, Standing, of};
 use crate::seam_run_store::{self as store, Revision, RunRow};
@@ -29,157 +25,20 @@ use crate::seam_run_value::{Failure, at, canonical, get, text, to_json};
 use crate::seam_runs::{inspect_revision, process_environment, redacted_report};
 use crate::server::MollyConfig;
 
-/// `array_keys(PreviewSeamTests::ADAPTERS)`.
-const ADAPTERS: [&str; 2] = ["http", "console"];
-/// `config('molly-seams.path')`.
-const OVERRIDES: &str = "resources/molly/seams";
-const BUNDLED: &str = "resources/seams/packs";
-
 /// `ProjectSeamGraph::handle`.
 pub fn graph(
     config: &MollyConfig,
     workspace: &str,
     revision: Option<&str>,
 ) -> Result<Value, SeamError> {
-    let root = real_directory(Path::new(workspace))?;
-    let workspace = root.to_string_lossy().into_owned();
-    let lock = read_lock(&root)?;
-    let catalogue = packs::catalogue(&config.package_root)?;
-    let rows = pack_rows(config, &workspace)?;
-    let revision = match revision {
-        None => None,
-        Some(id) => Some(
-            revision_input(config, &workspace, &root, id)
-                .map_err(|failure| failure.into_seam("graph"))?,
-        ),
-    };
-
-    project(&Input {
-        catalogue: &catalogue,
-        packs: &rows,
-        adapters: &ADAPTERS,
-        lock: &lock,
-        revision: revision.as_ref(),
+    graph_read::graph_with(&config.package_root, workspace, |workspace, root| {
+        revision
+            .map(|id| {
+                revision_input(config, workspace, root, id)
+                    .map_err(|failure| failure.into_seam("graph"))
+            })
+            .transpose()
     })
-}
-
-/// A seam failure that PHP would raise as an exception the tool reports as it is.
-fn unavailable_inside(failure: &SeamError) -> Option<SeamError> {
-    (failure.code == "SEAM_OPERATION_UNAVAILABLE").then(|| {
-        closed(&format!(
-            "a pack check stopped: {}",
-            failure.message.trim_end_matches('.')
-        ))
-    })
-}
-
-/// The catalogue guide of a bundled pack, so a broken override still maps to its seam.
-fn bundled_guide(config: &MollyConfig, id: &str) -> Option<String> {
-    let bytes = read_file(
-        &bundled_path(&config.package_root),
-        &format!("{id}/manifest.json"),
-        "INSTRUCTION_PACK_INVALID",
-    )
-    .ok()?;
-    let manifest = json_object(&bytes, "manifest.json").ok()?;
-    manifest
-        .get("source_guide_id")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
-fn error_row(id: &str, guide: Option<String>, error: Value) -> PackRow {
-    PackRow {
-        id: id.to_owned(),
-        guide,
-        source: None,
-        digest: None,
-        manifest: None,
-        steps: Vec::new(),
-        local_changes: serde_json::json!([]),
-        location: None,
-        error: Some(error),
-    }
-}
-
-/// A pack counts only when `molly:seam plan` would accept it: it loads, its package is supported,
-/// its steps validate and its template passes the preview rules. Adapter registration is checked by the projection.
-fn pack_rows(config: &MollyConfig, workspace: &str) -> Result<Vec<PackRow>, SeamError> {
-    let listed = packs::list(&config.package_root, workspace)?;
-    let mut rows = Vec::new();
-    for row in listed.as_array().cloned().unwrap_or_default() {
-        let id = row
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| closed("a listed pack has no id."))?
-            .to_owned();
-        if let Some(error) = row.get("error").filter(|error| !error.is_null()) {
-            if error.get("code").and_then(Value::as_str) == Some("SEAM_OPERATION_UNAVAILABLE") {
-                return Err(closed(&format!(
-                    "a pack check stopped: {}",
-                    error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                )));
-            }
-            rows.push(error_row(&id, bundled_guide(config, &id), error.clone()));
-            continue;
-        }
-        let checked =
-            packs::inspect_pack(&config.package_root, workspace, &id, true).and_then(|inspected| {
-                let steps = inspected
-                    .pack
-                    .plan
-                    .get("steps")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .ok_or_else(|| closed("a pack plan has no list of steps."))?;
-                seam_graph_steps::validate(&steps)?;
-                template(&inspected.pack)?;
-                Ok((inspected, steps))
-            });
-        match checked {
-            Ok((inspected, steps)) => {
-                let application = inspected.application;
-                rows.push(PackRow {
-                    id: id.clone(),
-                    guide: None,
-                    source: Some(
-                        if application {
-                            "application"
-                        } else {
-                            "package"
-                        }
-                        .to_owned(),
-                    ),
-                    digest: Some(inspected.pack.digest.clone()),
-                    manifest: Some(inspected.pack.manifest.clone()),
-                    steps,
-                    local_changes: serde_json::json!(inspected.local_changes),
-                    location: Some(format!(
-                        "{}/{id}",
-                        if application { OVERRIDES } else { BUNDLED }
-                    )),
-                    error: None,
-                });
-            }
-            Err(failure) => {
-                if let Some(stopped) = unavailable_inside(&failure) {
-                    return Err(stopped);
-                }
-                // The pack loaded, so its own manifest names its seam even when it cannot run.
-                let guide = row
-                    .get("manifest")
-                    .and_then(|manifest| manifest.get("source_guide_id"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                rows.push(error_row(&id, guide, failure.to_value()));
-            }
-        }
-    }
-
-    Ok(rows)
 }
 
 /// `SeamRevision::progress($steps)`.
