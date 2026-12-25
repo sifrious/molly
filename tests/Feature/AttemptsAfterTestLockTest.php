@@ -155,7 +155,7 @@ it('uses the full lock boundary but excludes every saved seam check from both bu
     expect($task->fresh()->attemptsUsed())->toBe(1)->and($task->fresh()->repeatedFailure()['failures'])->toBe(1);
     // Legacy or malformed reports without a valid step ID still spend a code-attempt slot.
     $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'stopped', 'report' => ['seam' => []]]);
-    $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'running']);
+    $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'running', 'report' => []]);
     expect(Task::findOrFail($task->id)->attemptsUsed())->toBe(3)
         ->and($task->fresh()->repeatedFailure()['failures'])->toBe(1);
 });
