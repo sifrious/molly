@@ -805,18 +805,42 @@ fn usage(provider: &str, cost: Value) -> Value {
 
 #[test]
 fn a_routed_claude_request_is_recorded_with_its_provider_and_not_as_local() {
-    let record = requests(&routed("claude-code", Some(usage("claude-code", Value::Null)), false), "PASS").remove(0);
+    let record = requests(
+        &routed(
+            "claude-code",
+            Some(usage("claude-code", Value::Null)),
+            false,
+        ),
+        "PASS",
+    )
+    .remove(0);
     assert_eq!(record["provider"], "claude-code");
     assert_eq!(record["billed_cost_usd"], Value::Null);
     assert_eq!(record["billed_cost_status"], "subscription");
     assert_eq!(record["prompt_eval_count_semantics"], "uncached_only");
 
-    let record = requests(&routed("anthropic-api", Some(usage("anthropic-api", json!(0.0123))), false), "PASS").remove(0);
+    let record = requests(
+        &routed(
+            "anthropic-api",
+            Some(usage("anthropic-api", json!(0.0123))),
+            false,
+        ),
+        "PASS",
+    )
+    .remove(0);
     assert_eq!(record["provider"], "anthropic-api");
     assert_eq!(record["billed_cost_usd"], 0.0123);
     assert_eq!(record["billed_cost_status"], "reported");
 
-    let record = requests(&routed("anthropic-api", Some(usage("anthropic-api", Value::Null)), false), "PASS").remove(0);
+    let record = requests(
+        &routed(
+            "anthropic-api",
+            Some(usage("anthropic-api", Value::Null)),
+            false,
+        ),
+        "PASS",
+    )
+    .remove(0);
     assert_eq!(record["provider"], "anthropic-api");
     assert_eq!(record["billed_cost_usd"], Value::Null);
     assert_eq!(record["billed_cost_status"], "unknown");
@@ -839,7 +863,11 @@ fn a_routed_request_without_usage_takes_the_provider_of_its_route() {
 
 #[test]
 fn a_routed_ollama_request_still_bills_nothing() {
-    let record = requests(&routed("ollama", Some(usage("ollama", Value::Null)), false), "PASS").remove(0);
+    let record = requests(
+        &routed("ollama", Some(usage("ollama", Value::Null)), false),
+        "PASS",
+    )
+    .remove(0);
     assert_eq!(record["provider"], "ollama");
     assert_eq!(record["billed_cost_usd"], 0.0);
     assert_eq!(record["billed_cost_status"], "local_zero");
