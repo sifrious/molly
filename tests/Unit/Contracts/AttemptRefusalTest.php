@@ -44,8 +44,12 @@ it('says how to correct an invalid setting', function (): void {
     ]);
 });
 
+// SeamProgress compares the verification requests of one seam step with their own limit, molly-seams.max_step_attempts.
 it('is the only place that compares an attempt or a failure with its limit', function (): void {
-    expect(mollySourceMatches('/(?:attemptsUsed\(\)|\[\'failures\'\]|\$count|\$used|\$failures) [<>]=? \$(?:limit|budget)/'))->toBe(['Contracts/AttemptRefusal.php' => ['$used >= $limit', '$failures >= $budget']])
+    expect(mollySourceMatches('/(?:attemptsUsed\(\)|\[\'failures\'\]|\$count|\$used|\$failures) [<>]=? \$(?:limit|budget)/'))->toBe([
+        'Contracts/AttemptRefusal.php' => ['$used >= $limit', '$failures >= $budget'],
+        'Seams/SeamProgress.php' => ['$used >= $limit'],
+    ])
         ->and(array_keys(mollySourceMatches('/Set molly\.(?:max_attempts|repair\.per_failure) to/')))->toBe(['Contracts/AttemptRefusal.php']);
 });
 

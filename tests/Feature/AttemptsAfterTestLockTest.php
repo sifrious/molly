@@ -19,7 +19,7 @@ require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
 require_once __DIR__.'/../Support/SeamFixtures.php';
 
 /*
- * Only the runs after a test lock count against molly.max_attempts and molly.repair.per_failure.
+ * Code-changing runs after a test lock count against both budgets; seam checks never do.
  */
 
 beforeEach(function (): void {
@@ -93,7 +93,7 @@ it('keeps counting from the first lock when the test is locked again', function 
     expect($task->fresh()->attemptsUsed())->toBe(2)->and($task->fresh()->repeatedFailure()['failures'])->toBe(2);
 });
 
-it('leaves a seam task all its attempts when its lock step ran before the lock, and counts the steps after it', function (): void {
+it('leaves a seam task all its code attempts before and after its lock', function (): void {
     File::deleteDirectory($this->workspace);
     $this->workspace = seamApplicationFixture();
     $plan = app(CreatePlan::class)->handle('Verify readiness.', false);
@@ -103,13 +103,59 @@ it('leaves a seam task all its attempts when its lock step ran before the lock, 
         ->handle(app(RequestSeamStep::class)->handle($revision->id, $revision->digest, $id, $key, queued: false)->id)->report['step_result']['state'];
 
     expect([$step('harness', 'harness'), $step('pre', 'pre'), $step('lock', 'unapproved')])->toBe(['PASS', 'PASS', 'REVIEW_REQUIRED'])
-        ->and($revision->task->fresh()->attemptsUsed())->toBe(3)
-        ->and(fn () => app(LocalAgentBus::class)->refuseUnclaimable($revision->task->fresh()))->toThrow(RuntimeException::class, 'ATTEMPT_LIMIT_REACHED:');
+        ->and($revision->task->fresh()->attemptsUsed())->toBe(0);
+    app(LocalAgentBus::class)->refuseUnclaimable($revision->task->fresh());
 
     app(LockProtectedTest::class)->handle($revision->task_id, true);
 
     expect($revision->task->fresh()->attemptsUsed())->toBe(0);
     app(LocalAgentBus::class)->refuseUnclaimable($revision->task->fresh());
 
-    expect($step('lock', 'approved'))->toBe('PASS')->and($revision->task->fresh()->attemptsUsed())->toBe(1);
+    expect($step('lock', 'approved'))->toBe('PASS')->and($revision->task->fresh()->attemptsUsed())->toBe(0);
+    // The step named implementation is also a verification-only state check.
+    expect($step('implementation', 'scope'))->toBe('PASS')->and($revision->task->fresh()->attemptsUsed())->toBe(0);
+
+    $task = $revision->task->fresh();
+    $ordinary = Task::create(['prompt' => 'Ordinary task.', 'workspace' => $task->workspace, 'paths' => $task->paths, 'test_path' => $task->test_path]);
+    foreach ([$task, $ordinary] as $candidate) {
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $candidate->refresh();
+            app(LocalAgentBus::class)->refuseUnclaimable($candidate, retry: $attempt > 1);
+            failedRunOf($candidate);
+            expect($candidate->fresh()->attemptsUsed())->toBe($attempt)
+                ->and($candidate->fresh()->repeatedFailure()['failures'])->toBe($attempt);
+        }
+        expect(fn () => app(LocalAgentBus::class)->refuseUnclaimable($candidate->fresh(), retry: true))
+            ->toThrow(RuntimeException::class, 'ATTEMPT_LIMIT_REACHED:');
+    }
+    expect($task->runs()->count())->toBe(8);
+});
+
+it('uses the full lock boundary but excludes every saved seam check from both budgets', function (): void {
+    $task = taskThatAuthorsItsTest();
+    $authoring = failedRunOf($task);
+    $authoring->forceFill(['created_at' => now()->subSeconds(2)])->save();
+    $seam = fn (string $status): Run => $task->runs()->create([
+        'prompt' => 'Verify a seam.', 'workspace' => $task->workspace, 'status' => $status,
+        'report' => ['seam' => ['step_id' => 'implementation'], 'failure_fingerprint' => ['digest' => 'same', 'inputs' => []]],
+    ]);
+    $anchor = $seam('failed');
+    $anchor->forceFill(['created_at' => now()->subSecond()])->save();
+    // The lock anchor itself is a seam run. Filtering before locating it would charge authoring.
+    lockAuthoredTest($task, '<?php // the test', 'missing_behavior');
+    expect($task->fresh()->attemptsUsed())->toBe(0)
+        ->and($task->fresh()->testLock()['runs_before'])->toBe(2);
+    foreach (['queued', 'running', 'failed', 'stopped', 'completed'] as $status) {
+        $seam($status);
+    }
+    expect($task->fresh()->attemptsUsed())->toBe(0)->and($task->fresh()->repeatedFailure())->toBeNull();
+
+    failedRunOf($task);
+    $seam('failed');
+    expect($task->fresh()->attemptsUsed())->toBe(1)->and($task->fresh()->repeatedFailure()['failures'])->toBe(1);
+    // Legacy or malformed reports without a valid step ID still spend a code-attempt slot.
+    $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'stopped', 'report' => ['seam' => []]]);
+    $task->runs()->create(['prompt' => $task->prompt, 'workspace' => $task->workspace, 'status' => 'running', 'report' => []]);
+    expect(Task::findOrFail($task->id)->attemptsUsed())->toBe(3)
+        ->and($task->fresh()->repeatedFailure()['failures'])->toBe(1);
 });
