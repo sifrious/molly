@@ -190,7 +190,10 @@ fn read_tool_list_matches_the_contract_names_and_php_schemas() {
     );
 }
 
-/// The three tools the server lists today are the three in `engineering-tools.json`, unchanged.
+/// The three tools the server lists today are the three in `engineering-tools.json`. The one
+/// difference allowed is the optional `seams` input of `molly_engineering_retrieve` and
+/// `molly_engineering_check`, which main added after the contract was frozen (`docs/rust/wave2/decisions/join-on-main.md`, decision
+/// 29). A caller that follows the contract never sends it. Any other difference still fails.
 #[test]
 fn engineering_tool_list_still_matches_its_contract() {
     let document = contract("engineering-tools.json");
@@ -201,11 +204,23 @@ fn engineering_tool_list_still_matches_its_contract() {
     for (live, frozen) in live.iter().zip(frozen) {
         assert_eq!(live["name"], frozen["name"]);
         assert_eq!(live["description"], frozen["description"]);
-        assert_eq!(
-            live["inputSchema"], frozen["inputSchema"],
-            "{}",
-            live["name"]
-        );
+        let mut schema = live["inputSchema"].clone();
+        if live["name"] == "molly_engineering_retrieve" || live["name"] == "molly_engineering_check"
+        {
+            let seams = schema["properties"]
+                .as_object_mut()
+                .and_then(|properties| properties.shift_remove("seams"));
+            assert!(
+                seams.is_some(),
+                "the seams input is gone: remove this allowance"
+            );
+            let required = schema["required"].as_array().unwrap();
+            assert!(
+                !required.contains(&json!("seams")),
+                "seams must stay optional: the contract's callers do not send it"
+            );
+        }
+        assert_eq!(schema, frozen["inputSchema"], "{}", live["name"]);
         assert_eq!(
             live["annotations"], frozen["annotations"],
             "{}",
