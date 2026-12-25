@@ -2,7 +2,7 @@
     "schema_version": 1,
     "capability": "run.proposal-scope",
     "source": "src/Actions/GenerateChanges.php",
-    "source_sha256": "7ec01398a0f708b2e8d2b5523f6ed683d2ff1250c1d38c987cb1cd3263838c8c",
+    "source_sha256": "87200f41dbda4801796a7b55d0a4bd84be45a9e61bca4a9625faafab7ffd7d05",
     "generator": "scripts/parity/proposal-scope.php",
     "cases": [
         {

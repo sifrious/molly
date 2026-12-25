@@ -8,6 +8,8 @@ The operating procedure for running a change through the loop is [Molly first](.
 
 **Target.** Molly runs as a standalone Rust program. Operating Molly needs no PHP runtime, Laravel, Bloom, Burdgen or external coding harness. The PHP package stays installable for existing consumers as a bridge: it calls the Rust core through `molly-core/1`, or keeps its PHP implementation where a slice is not ported. PHP can still be *invoked* as a project's test runner (Pest) when Molly works on a PHP project; that is the project's dependency, not Molly's.
 
+**Models.** Molly should take as many models of any type as wanted, hosted or local, through Prism or something similar. Mary set this direction on December 23, 2026. It replaces the local-only rule in the December 6 handoff. It is not built: `molly-core run` still asks only a local Ollama, and `crates/molly-run/src/workflow.rs` refuses any `inference` value except `local-only`.
+
 **Method.** Build vertically. The first milestone is one end-to-end, independently verified run on a small Rust fixture repo (see "Standalone target and Milestone 1"). The deterministic ports continue alongside and become tools for the verifier and graph. Every port is still proven equal to the PHP code on a shared fixture corpus, so existing consumers see identical behavior.
 
 ## What Molly is today
@@ -94,7 +96,7 @@ Following the handoff's "fastest implementation sequence":
    * Workflow engine: MME-9524, declarative and versioned, reusing Logres contracts, with no second scheduler.
    * Graph RAG: MME-9525 under MME-9513.
    * Durability and dashboard: MME-9526 and MME-9527 under MME-9405.
-3. **Integrated acceptance run.** Real local inference, retrieval, execution, independent verification, interruption, recovery and dashboard reconciliation.
+3. **Integrated acceptance run.** Real inference, retrieval, execution, independent verification, interruption, recovery and dashboard reconciliation.
 4. **Molly builds Molly.** MME-9529, with the trusted verifier revision separate from the candidate. It does not replace MME-5885.
 5. **Expand.** PHP and Go repos, more workflow templates and optional Burdgen coordination.
 

@@ -3,9 +3,9 @@
 namespace Sifrious\Molly\Redaction;
 
 /**
- * A saved prompt stays as typed, because the model needs it. Every place that shows the
- * record, such as command output, MCP, and the web pages, reads redactedPrompt(), and
- * toArray() returns the redacted prompt.
+ * A saved prompt stays as typed. ModelInput masks it before Molly sends it to a model.
+ * Every place that shows the record, such as command output, MCP, and the web pages,
+ * reads redactedPrompt(), and toArray() returns the redacted prompt.
  */
 trait RedactsPrompt
 {

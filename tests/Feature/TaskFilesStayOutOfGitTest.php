@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\LockProtectedTest;
+use Sifrious\Molly\Actions\RecordRedBaseline;
 use Sifrious\Molly\Actions\RestoreTaskBaseline;
 use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Task;
@@ -82,6 +83,7 @@ it('ignores .molly again when a test is locked', function (): void {
     writeProtectedTest($this->workspace, contents: '<?php it("returns Hello", fn () => expect(true)->toBeTrue());');
     File::delete($this->rules);
 
+    $this->partialMock(RecordRedBaseline::class)->shouldReceive('check')->andReturn(['classification' => 'missing_behavior', 'recorded_at' => '2026-12-12T10:00:00+00:00']);
     app(LockProtectedTest::class)->handle($task->id, true, ['app/Greeting.php']);
 
     expect(unignoredFiles())->toBe(" M tests/GreetingTest.php\n");

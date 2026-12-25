@@ -1,7 +1,7 @@
 //! `settings_home` and `settings_path` against `SettingsStore` on main. Each case was run through
 //! PHP with the same environment (Dec 8, 2026); `temp_dir` stands in for `sys_get_temp_dir()`.
 
-use molly_settings::{HomeEnv, settings_home, settings_path};
+use molly_settings::{HomeEnv, named_home, settings_home, settings_path};
 
 #[test]
 fn php_case_0() {
@@ -133,4 +133,39 @@ fn php_case_10() {
     };
     assert_eq!(settings_home(&env), "/tmp/.molly");
     assert_eq!(settings_path(&env), "/tmp/.molly/settings.json");
+}
+
+/// `named_home` is `settings_home` without the temp directory: the same folder when a variable
+/// names one, and nothing when `settings_home` would use `temp_dir`.
+#[test]
+fn a_named_home_is_the_settings_home_unless_that_is_the_temp_directory() {
+    let env = |molly_home, home, userprofile| HomeEnv {
+        molly_home,
+        home,
+        userprofile,
+        temp_dir: "/var/tmp",
+    };
+    for named in [
+        env(Some("/opt/molly/"), Some("/Users/m"), None),
+        env(Some("state/molly"), None, None),
+        env(Some("0"), None, None),
+        env(Some(""), Some("/Users/m"), None),
+        env(None, Some("/Users/m//"), None),
+        env(None, Some("0"), Some("C:\\Users\\m")),
+        env(None, Some("/"), None),
+    ] {
+        assert_eq!(named_home(&named), Some(settings_home(&named)), "{named:?}");
+    }
+    assert_eq!(
+        named_home(&env(None, Some("/Users/m"), None)).as_deref(),
+        Some("/Users/m/.molly")
+    );
+    for unnamed in [
+        env(None, None, None),
+        env(Some(""), Some(""), Some("")),
+        env(None, Some("0"), Some("0")),
+    ] {
+        assert_eq!(named_home(&unnamed), None, "{unnamed:?}");
+        assert_eq!(settings_home(&unnamed), "/var/tmp/.molly", "{unnamed:?}");
+    }
 }

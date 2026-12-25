@@ -219,7 +219,7 @@
       }
     },
     "device": {
-      "description": "A device a list or a cell targets. Decision 8: only web and the iOS simulator are produced in this version; android is accepted by the type so it can be added later without a schema change, and producers must not emit it until Mary says so. key is Merry's test_devices.key ('web' today for sweep cells).",
+      "description": "A device a list or a cell targets. Decision 8: the screen lists and the sweep produce only web and the iOS simulator in this version; android is accepted by the type so they can add it later without a schema change. A hand-off's failed device run can be on Android since 2026-12-25. key is Merry's test_devices.key ('web' today for sweep cells).",
       "type": "object",
       "additionalProperties": false,
       "required": ["platform", "key"],

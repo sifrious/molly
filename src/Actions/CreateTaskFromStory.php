@@ -9,6 +9,7 @@ use Sifrious\Molly\Agents\AmpResponse;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Knowledge\LivewireLayout;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Redaction\ModelInput;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace;
 
@@ -25,6 +26,7 @@ class CreateTaskFromStory
         private AmpResponse $amp,
         private LocalOllama $ollama,
         private ResolveEffectiveRunConfig $resolveEffectiveRunConfig,
+        private ModelInput $modelInput,
     ) {}
 
     /** @param  list<string>  $paths */
@@ -43,12 +45,12 @@ class CreateTaskFromStory
         $settings = $this->resolveEffectiveRunConfig->handle();
         $agent = AcceptanceWriter::make();
         $livewire = LivewireLayout::forWorkspace($files->path);
-        $input = json_encode([
+        $input = json_encode($this->modelInput->mask([
             'story' => $story,
             'test_path' => $testPath,
             'existing_files' => $files->sourceFiles(),
             'livewire' => $livewire->toArray(),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        ], $files->path), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $result = $this->acquire($agent, $input, $settings);
         $criteria = $this->criteria($result);
         $scope = $this->scope($result, $files, $paths, $testPath, $livewire);

@@ -919,7 +919,7 @@
     "observing_host": "macOS 27.0.1, arm64",
     "pins": {
         "sifrious/molly": {
-            "commit": "862906712fdc0663ce14d2b58fa8ddc2129d0b5f"
+            "commit": "c28b44bd575c5ff44f79a09a6476cccb4d5c5dc3"
         },
         "spatie/bloom": {
             "commit": "01c9a49e16492041a9424cae6bc036919177f501"

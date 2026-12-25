@@ -6,6 +6,9 @@
 //! [`Http`] and [`Runner`] traits, so tests use fakes and recorded replies and never
 //! reach a model or the network.
 //!
+//! `MOLLY_PROVIDERS` limits the providers a process may contact ([`AllowList`]). It and two
+//! other settings may be lines of the Molly env file ([`ProviderSettings`]).
+//!
 //! Every attempt produces one [`AttemptUsage`]; R7 writes it into accounting.json
 //! (`attempt.schema.json`: `tier`, `provider`, `usage`). A provider never logs a prompt,
 //! a reply or a credential.
@@ -19,12 +22,16 @@ pub mod transport;
 
 mod allow;
 mod build;
+mod env_file;
 mod http_curl;
 mod text;
 
 pub use allow::{AllowList, AllowListError};
 pub use build::{
     BuildError, DEFAULT_OLLAMA_URL, ProviderConfig, build_providers, build_providers_with,
+};
+pub use env_file::{
+    ENV_FILE_INVALID, ENV_FILE_UNREADABLE, FILE_NAMES, ProviderSettings, ProviderSettingsError,
 };
 pub use transport::{Http, HttpResponse, Runner, SystemHttp, SystemRunner, TransportError};
 
@@ -394,9 +401,12 @@ impl fmt::Display for Secret {
     }
 }
 
-/// Environment variables the providers read. Nothing else carries a credential.
+/// Environment variables the providers read. Nothing else carries a credential. Each of
+/// [`crate::FILE_NAMES`] may also be a line of the Molly env file, and the process environment
+/// wins.
 pub mod env {
-    /// Metered API key (decision 2). Read only when `anthropic-api` is built.
+    /// Metered API key (decision 2). Read only when `anthropic-api` is built, and only from the
+    /// process environment.
     pub const ANTHROPIC_API_KEY: &str = "ANTHROPIC_API_KEY";
     /// Optional path to the `claude` binary; otherwise `claude` on PATH.
     pub const MOLLY_CLAUDE_BIN: &str = "MOLLY_CLAUDE_BIN";
@@ -404,6 +414,9 @@ pub mod env {
     pub const MOLLY_OLLAMA_URL: &str = "MOLLY_OLLAMA_URL";
     /// The providers Molly may contact, separated by commas ([`crate::AllowList`]).
     pub const MOLLY_PROVIDERS: &str = "MOLLY_PROVIDERS";
+    /// The absolute path of the Molly env file. Unset: `.env` in Molly's home. Read only from
+    /// the process environment.
+    pub const MOLLY_ENV_FILE: &str = "MOLLY_ENV_FILE";
 }
 
 /// `runtime.inference` values of the workflow file (workflow.schema.json).
