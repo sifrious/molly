@@ -10,6 +10,7 @@ pub mod actors;
 pub mod change;
 pub mod claim;
 pub mod digest;
+pub mod expectations;
 pub mod gaps;
 pub mod manifest;
 pub mod repeat;
