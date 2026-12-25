@@ -151,6 +151,18 @@ pub fn run_wired(
         attempts_per_task: limits.attempts_per_task,
         attempts_per_fingerprint: limits.attempts_per_fingerprint,
     });
+    if let Err(error) = steps::check_allow_list(
+        &plan,
+        wiring,
+        route_inputs.as_ref(),
+        &workspace.trusted,
+        &budget,
+        journal.entries(),
+    ) {
+        let _ = lease.release();
+        let _ = task_lease.release();
+        return Err(error);
+    }
     let step = || steps::Step {
         plan: &plan,
         wiring,

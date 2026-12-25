@@ -6,6 +6,7 @@ use Laravel\Ai\Classification;
 use Laravel\Ai\Classification\Choice;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
+use Sifrious\Molly\Settings\AllowedProviders;
 
 /**
  * Molly's only Laravel AI classification call. The provider is always
@@ -22,6 +23,7 @@ final class LaravelAiChoiceClassifier implements ChoiceClassifier
 
     public function choose(array $state, string $question, string $instructions, array $criteria, string $model, int $timeout): ?ChoiceClassification
     {
+        AllowedProviders::fromConfig()->ensure('typesafe');
         $response = Classification::of($state)
             ->question($question, new Choice($instructions, $criteria))
             ->timeout($timeout)

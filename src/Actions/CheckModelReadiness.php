@@ -9,6 +9,7 @@ use Sifrious\Molly\Agents\ReadinessCheck;
 use Sifrious\Molly\CodedMessage;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\ModelFit\ModelRecords;
+use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Throwable;
 
@@ -71,6 +72,8 @@ PHP;
      */
     public function handle(string $model, string $digest, string $runtimeVersion, string $catalogueDigest): array
     {
+        // A refusal says nothing about the model, so it must not become its readiness record.
+        AllowedProviders::fromConfig()->ensure('ollama');
         $settings = $this->resolve->handle(['runtime' => ['agent' => 'ollama', 'model' => $model]]);
 
         $inference = $this->inference($settings);

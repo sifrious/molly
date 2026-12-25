@@ -10,6 +10,14 @@ return [
      */
     'agent' => env('MOLLY_AGENT'),
     'model' => env('MOLLY_LOCAL_MODEL'),
+    /*
+     | The providers Molly may contact, as a comma-separated list of claude-code,
+     | anthropic-api, ollama, amp and typesafe. claude means the first two and
+     | all means every one. Null or empty sets no limit. Molly refuses any
+     | other provider with PROVIDER_NOT_ALLOWED before it contacts it, and
+     | refuses every provider while the list is invalid. See docs/providers.md.
+     */
+    'providers' => env('MOLLY_PROVIDERS'),
     'timeout' => null,
     /*
      | Before Ollama loads a model it does not already hold, Molly refuses with

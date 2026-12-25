@@ -89,6 +89,14 @@ fn capabilities_match_the_schema_and_name_the_corpus_digest() {
     assert_eq!(document["capabilities"][0]["corpus_sha256"], digest);
 }
 
+/// A binary that ignores `MOLLY_PROVIDERS` has no such key, so a caller can tell them apart.
+#[test]
+fn the_probe_says_that_run_obeys_the_provider_list() {
+    let probe: Value =
+        serde_json::from_slice(&run(&["capabilities", "--json"], b"").stdout).expect("JSON");
+    assert_eq!(probe["provider_allow_list"], 1);
+}
+
 /// Merry starts a message turn only when the probe says `message_turn` 1. `turn` is not built,
 /// so the probe says 0 with the reason, and `molly-core turn` refuses whatever it is given.
 #[test]

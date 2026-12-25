@@ -2,13 +2,15 @@
 
 namespace Sifrious\Molly\Usage;
 
+use Sifrious\Molly\Settings\AllowedProviders;
+
 /**
  * Turns provider-usage records into a routing hint per provider and one recommendation.
  *
  * The default policy is local first: a free local model when the machine has room, then
  * work already paid for by a subscription, and metered APIs only when
  * `usage.allow_metered` is on. A provider that is not configured, unreachable, exhausted,
- * or disabled by policy is never eligible. Stale data is still ranked, and its reason says
+ * disabled by policy, or left out of MOLLY_PROVIDERS is never eligible. Stale data is still ranked, and its reason says
  * so, because the provider usually still works.
  */
 final class RoutingAdvisor
@@ -20,7 +22,9 @@ final class RoutingAdvisor
     public function advise(array $records, bool $allowMetered): array
     {
         $ranked = [];
+        $refused = false;
         foreach ($records as $index => $record) {
+            $refused = $refused || AllowedProviders::refusal((string) ($record['provider'] ?? '')) !== null;
             $record['routing'] = $this->hint($record, $allowMetered);
             $records[$index] = $record;
             if ($record['routing']['eligible']) {
@@ -39,7 +43,7 @@ final class RoutingAdvisor
                 'order' => array_map(fn (array $record): string => $record['provider'], $ranked),
                 'next' => $next['provider'] ?? null,
                 'reason' => $next === null
-                    ? 'No provider is eligible. Start Ollama with a model installed, or configure a subscription.'
+                    ? ($refused ? 'Molly suggests only a provider that MOLLY_PROVIDERS allows. ' : '').'No provider is eligible. Start Ollama with a model installed, or configure a subscription.'
                     : $next['label'].': '.$next['routing']['reason'],
             ],
         ];
@@ -55,7 +59,10 @@ final class RoutingAdvisor
         $availability = $record['availability'] ?? null;
         $stale = ($record['freshness'] ?? null) === 'stale' ? ' The last reading is stale; refresh before relying on it.' : '';
 
+        $refusal = AllowedProviders::refusal((string) ($record['provider'] ?? ''));
+
         [$eligible, $rank, $reason] = match (true) {
+            $refusal !== null => [false, null, $refusal],
             $availability === ProviderUsage::NOT_CONFIGURED => [false, null, 'Not configured.'],
             $availability === ProviderUsage::UNAVAILABLE => [false, null, 'Not reachable right now.'],
             $availability === ProviderUsage::EXHAUSTED => [false, null, 'Quota used up until '.($record['resets_at'] ?? 'its reset').'.'],

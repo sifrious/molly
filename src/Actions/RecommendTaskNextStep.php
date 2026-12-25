@@ -141,6 +141,8 @@ class RecommendTaskNextStep
     {
         return match ($reason) {
             'disabled', 'jev_disabled' => 'Jev is disabled, so this is deterministic guidance.',
+            'provider_not_allowed' => 'MOLLY_PROVIDERS does not allow typesafe, so Molly sent Jev no request. This is deterministic guidance.',
+            'providers_invalid' => 'MOLLY_PROVIDERS is not a valid list, so Molly sent Jev no request. This is deterministic guidance.',
             'capability_missing' => 'Jev is enabled, but the installed Laravel AI does not provide classification, so this is deterministic guidance.',
             'invalid_config' => 'Jev is not configured for a request. No model recommendation is available.',
             'invalid_evidence' => 'The saved evidence could not be sent to Jev. Molly kept the deterministic guidance.',
