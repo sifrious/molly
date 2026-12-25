@@ -57,6 +57,7 @@ The vocabulary and rules come from `sifrious/dep-logres` `docs/execution-state.m
 - A verdict is reused only for the reply and the base that it is about. It has to come after the last reply to its attempt and after the last `base_frozen` entry in the journal. Otherwise the code is verified again, which is safe.
 - A reply with code that nobody verified counts as `no_progress` with `FAIL` when the repair returned the patch that had just failed. When the run ended before it looked at the code, or asked for the attempt again, the reply counts as `patch_proposed` with `NOT_RUN`.
 - The evidence bundle is written from the journal when the run finalizes, and the conclusion is journaled after it. Redoing finalization after a crash writes the same files.
+- A killed process can leave its scratch directories in the temp directory: `molly-revision-<pid>-<nanos>` for a commit, and `molly-verify-…` and `molly-red-…` for the verifier. Each process that starts a run, makes a commit copy, or runs the verifier removes the directories of the processes that are gone. It keeps a directory of a live process, a link, a file, and any name that does not have this shape. When `/bin/ps` cannot list the processes, it removes nothing.
 
 ## Proof
 

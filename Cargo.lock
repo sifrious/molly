@@ -577,6 +577,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "molly-loop"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-verify",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "molly-mcp"
 version = "0.1.0"
 dependencies = [

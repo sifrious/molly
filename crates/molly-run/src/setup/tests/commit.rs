@@ -6,7 +6,7 @@ use super::*;
 
 /// Make the fixture a real repository with one commit, which has `more` in it too. Then the files
 /// on the disk change. Gives a process whose task names the commit and has these `required_tests`.
-fn of_a_commit(dir: &Dir, more: &str, entries: Option<&[&str]>) -> Process {
+pub(super) fn of_a_commit(dir: &Dir, more: &str, entries: Option<&[&str]>) -> Process {
     let mut process = with_own_repository(dir, more);
     let repo = dir.0.join("calc");
     if !repo.join(".git").exists() {

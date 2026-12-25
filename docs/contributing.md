@@ -111,6 +111,7 @@ python3 bin/molly-gate-checks tests --range origin/main..HEAD
 python3 bin/molly-gate-checks ui --range origin/main..HEAD
 python3 bin/molly-gate-checks tested </dev/null
 python3 -m unittest discover -s tests/Gates -p 'test_*.py'
+python3 -m unittest discover -s tests/Bench -p 'test_*.py'
 ```
 
 `semgrep test .semgrep/` runs the positive and negative fixtures next to each rule (`# ruleid:` lines must match, `# ok:` lines must not). The scan excludes `.semgrep`, `target` and `vendor`. The Python tests use a made-up codename and a temporary Git repository, and they unset the `GIT_*` variables so a hook cannot leak into them.
