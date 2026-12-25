@@ -16,3 +16,4 @@ pub mod manifest;
 pub mod repeat;
 pub mod search;
 pub mod step;
+pub mod watch;
