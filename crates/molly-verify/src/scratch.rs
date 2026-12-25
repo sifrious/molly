@@ -3,7 +3,8 @@
 //! that are gone.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::MetadataExt as _;
+use std::io;
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -15,6 +16,55 @@ pub fn scratch_dir(label: &str) -> PathBuf {
         .map_or(0, |elapsed| elapsed.as_nanos());
 
     std::env::temp_dir().join(format!("molly-{label}-{}-{nanos}", std::process::id()))
+}
+
+/// A directory in the temp directory that only its owner can read, because a commit can have
+/// secrets in it that nobody else may see. It goes away with this value.
+pub struct Scratch(PathBuf);
+
+impl Scratch {
+    /// Make the directory. Use a label that [`remove_stale_scratch`] knows, so that the directory
+    /// of a killed process goes away as well.
+    ///
+    /// # Errors
+    ///
+    /// Returns what the disk said when the directory cannot be made.
+    pub fn new(label: &str) -> io::Result<Self> {
+        // A process that was killed left its copy behind. Removing it now is safe, because the
+        // sweep keeps the directory of every process that is still alive.
+        remove_stale_scratch();
+        // The name carries the clock in nanoseconds, but parallel work in one process can read
+        // the same instant, so a name that is taken gets a counter instead of failing.
+        let base = scratch_dir(label);
+        for attempt in 0..1024u32 {
+            let path = if attempt == 0 {
+                base.clone()
+            } else {
+                let name = base
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                base.with_file_name(format!("{name}-{attempt}"))
+            };
+            match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::other("every candidate name is taken"))
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// The labels of [`scratch_dir`] whose directories a killed process can leave behind.
