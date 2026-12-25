@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/run-refusal.schema.json",
   "title": "molly-core run --loop, exit 7",
-  "description": "What molly-core run prints when the loop does not let it start. Nothing was asked, run or stored.",
+  "description": "What molly-core run prints when the loop does not let it start. No model was asked.",
   "type": "object",
   "required": [
     "change",
@@ -40,13 +40,16 @@
       "const": "loop_not_ready"
     },
     "code": {
-      "description": "needs_person: only a person can go on. step_unfinished: an earlier step comes first. step_stopped: a step gave up. loop_finished: nothing is left to do. task_outside_loop: the task leaves the plan, or a locked test changed.",
+      "description": "needs_person: only a person can go on. step_unfinished: an earlier step comes first. step_stopped: a step gave up. fix_needs_evidence: the change is there, and only its captures or repeated runs are missing. fix_done: a later step comes next. loop_finished: the loop ended. task_outside_loop: the task leaves the plan, or a locked test changed. other_run: this run id worked from another task, plan or test.",
       "enum": [
         "needs_person",
         "step_unfinished",
         "step_stopped",
+        "fix_needs_evidence",
+        "fix_done",
         "loop_finished",
-        "task_outside_loop"
+        "task_outside_loop",
+        "other_run"
       ]
     },
     "message": {

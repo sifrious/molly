@@ -744,6 +744,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         ledger_index: molly_home()
             .filter(|home| home.is_dir())
             .map(|home| home.join("task-ledgers")),
+        loop_gate: loop_gate.as_ref(),
     };
     let summary = match molly_run::run_wired(&options, None, &wiring) {
         Ok(summary) => summary,
@@ -757,11 +758,15 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             let document = serde_json::json!({"error": code, "message": message});
             return Ok((document.to_string(), 2));
         }
+        // This run id worked from other records of the loop.
+        Err(molly_run::RunError::Loop(document)) => {
+            return Ok((document.to_string(), molly_run::loop_gate::REFUSED_EXIT));
+        }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
-    if let Some(gate) = &loop_gate {
-        gate.report(&options, &summary)
-            .map_err(|error| Failure::Read(error.to_string()))?;
+    // The verdict stands, also when the entry for the loop cannot be written.
+    if let Some(Err(error)) = loop_gate.as_ref().map(|gate| gate.report(&summary)) {
+        eprintln!("loop.warn: {error}");
     }
     // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
     let (mut document, code) = molly_run::result::run_result(&summary);

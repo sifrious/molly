@@ -150,18 +150,29 @@ molly-core run --loop loop.json --task task.json --workflow workflow.yaml --evid
 
 The run starts when all of these hold:
 
-- The next action is to run `fix`. So `hypothesis`, `evidence`, `statement` and `inventory` are complete, and no question that the plan depends on is open.
+- The next action is to run `fix`. So `hypothesis`, `evidence`, `statement` and `inventory` are complete, and no question that the plan depends on is open. A fix that was sent back, or that broke the case that worked before, can start again.
 - Each file in the task's `authorized_files` is in the plan.
-- The task protects and runs each test of the inventory, and the test still has the digest that the inventory locked. Molly reads the test from the task's repository, at its `revision` when it has one.
+- The task's `required_tests` name each test of the inventory, and the test still has the digest that the inventory locked. Molly reads the test from the task's repository, at its `revision` when it has one.
 
-Otherwise the exit code is 7. No model was asked and no folder was made, so the same `--run-id` can start later. The document has everything `next` prints, and also:
+Otherwise the exit code is 7 and no model is asked. The document has everything `next` prints, and also:
 
 | Field | What it holds |
 | --- | --- |
-| `code` | `needs_person`, `step_unfinished`, `step_stopped`, `loop_finished` or `task_outside_loop` |
+| `code` | Why it did not start. See the next table. |
 | `needs_person` | `true` when only a person can go on |
 | `problems` | Each question, missing field or difference, one to an entry |
 | `message` | The same in one sentence |
+
+| `code` | Meaning |
+| --- | --- |
+| `needs_person` | A question is open, or everything missing needs a person. |
+| `step_unfinished` | `next` names an earlier step to run first. |
+| `step_stopped` | A step gave up. |
+| `fix_needs_evidence` | The change is there. Only its captures or repeated runs are missing, and the caller adds those. |
+| `fix_done` | `next` names a later step. |
+| `loop_finished` | The loop ended, for example because a person closed it. |
+| `task_outside_loop` | The task leaves the plan, or a locked test changed. |
+| `other_run` | This `--run-id` worked from another task, plan or test. Use a new one. |
 
 ```json
 {
@@ -173,12 +184,17 @@ Otherwise the exit code is 7. No model was asked and no folder was made, so the 
 }
 ```
 
+Except for `other_run`, a refusal makes no folder, so the same `--run-id` can start later. Once the run has copied the repository, it checks the locked tests again in its copy and writes the digests of the plan and the inventory in its journal. A killed run goes on, and a finished one repeats its answer, only for the same task, plan and tests.
+
 A finished run writes `loop-result.json` to its evidence folder. Its `entry` is ready for `molly-core loop add`:
 
-- After `PASS`, it hands over a `fix` record with the diff, the files and one passing run of each locked test. `missing` lists what the caller still has to add: the captures from after the change, the runs of the case that worked before, and more runs when a test ran more than once before the change.
+- After `PASS`, it hands over a `fix` record with the diff, the files and one passing run for each story, because the verifier confirmed that the tests in each locked file ran and passed. `missing` lists what the caller still has to add: the captures from after the change, the runs of the case that worked before, and more runs when a test ran more than once before the change.
 - After any other verdict, it is a `stopped` entry with the verdict, the number of attempts and the reasons. The cause is `out_of_budget` for a budget stop and `no_progress` otherwise. Add it when nobody will try again. While the loop has this entry, a new run exits 7 with `step_stopped`.
+- When a secret in the patch was masked in the evidence, the entry is `stopped` after a `PASS` too, because the masked patch must not be applied.
 
-A run that waits for consent has no `loop-result.json` yet. Standard output and the other exit codes stay the same. The other checks of a run still apply, so a run with `--handoff` also needs its locked test on record. Without `--loop`, `molly-core run` does not ask the facilitator.
+When `loop-result.json` cannot be written, the verdict and the exit code stand, and standard error says why.
+
+A run that waits for consent has no `loop-result.json` yet. Standard output and the other exit codes stay the same. A run with `--handoff` still needs a person's test lock on record. Without `--loop`, `molly-core run` does not ask the facilitator.
 
 `molly-core capabilities --json` prints `"loop_run": 1` when `run` takes `--loop`. An older `molly-core` exits 2. The exit code 7 and both documents are described here and in `resources/contracts/molly-loop`, not in `contracts/wave0/exit-codes.json`.
 

@@ -39,6 +39,24 @@ fn assert_valid(schema: &str, document: &Value) {
     assert!(errors.is_empty(), "{errors:?}\n{document}");
 }
 
+/// The task of `fixtures/m1` in a folder of its own, with its test named in `required_tests`.
+fn copy_task(root: &Path) -> PathBuf {
+    let m1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1");
+    for folder in ["src", "tests"] {
+        std::fs::create_dir_all(root.join("calc").join(folder)).expect("folder");
+    }
+    for file in ["Cargo.toml", "src/lib.rs", "tests/arith.rs"] {
+        let to = root.join("calc").join(file);
+        std::fs::copy(m1.join("calc").join(file), to).expect("copy");
+    }
+    let task = std::fs::read(m1.join("task.json")).expect("task");
+    let mut task: Value = serde_json::from_slice(&task).expect("JSON");
+    task["required_tests"] = json!(["tests/arith.rs"]);
+    let file = root.join("task.json");
+    std::fs::write(&file, task.to_string()).expect("task");
+    file
+}
+
 struct Started {
     run: Run,
     model: FakeOllama,
@@ -49,7 +67,7 @@ struct Started {
 fn start(run_id: &'static str, document: &Value, replies: Vec<Reply>) -> Started {
     let model = fake_ollama(replies);
     let mut run = Run::new(run_id, &model.url);
-    std::fs::create_dir_all(&run.root).expect("folder");
+    run.task = copy_task(&run.root);
     let file = run.root.join("loop.json");
     std::fs::write(&file, document.to_string()).expect("loop file");
     run.extra = vec!["--loop".to_owned(), file.display().to_string()];
@@ -76,8 +94,17 @@ impl Started {
         self.printed
     }
 
+    /// Runs the same id again, with another loop document when one is given.
+    fn again(&mut self, document: Option<&Value>) {
+        if let Some(document) = document {
+            let file = self.run.root.join("loop.json");
+            std::fs::write(file, document.to_string()).expect("loop file");
+        }
+        (self.code, self.printed) = self.run.once();
+    }
+
     fn result(&self) -> Value {
-        let evidence = PathBuf::from(self.printed["evidence"].as_str().expect("evidence"));
+        let evidence = self.run.root.join("evidence").join(self.run.run_id);
         let bytes = std::fs::read(evidence.join("loop-result.json")).expect("loop result");
         let result = serde_json::from_slice(&bytes).expect("JSON");
         assert_valid("run-result.schema.json", &result);
@@ -199,4 +226,167 @@ fn a_file_that_is_no_loop_document_stops_the_run() {
     assert_eq!(started.code, 1, "{}", started.printed);
     assert_eq!(started.model.hits() + started.model.warmups(), 0);
     let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+/// Changes the test in the task's repository, and locks the new one in the loop.
+fn relock(started: &Started, document: &mut Value) {
+    let test = started.run.root.join("calc/tests/arith.rs");
+    let mut text = std::fs::read_to_string(&test).expect("test");
+    text.push_str("\n#[test]\nfn impossible() {\n    assert_eq!(calc::sub(1, 1), 99);\n}\n");
+    std::fs::write(&test, &text).expect("test");
+    let items = &mut document["run"]["entries"][3]["record"]["items"];
+    for item in items.as_array_mut().expect("items") {
+        item["test"]["sha256"] = json!(sha256_hex(text.as_bytes()));
+    }
+}
+
+#[test]
+fn a_finished_run_repeats_its_answer_for_the_same_records_only() {
+    let mut document = ready();
+    let mut started = start("loop-replay", &document, vec![Reply::Answer(FIXED)]);
+    let first = started.result();
+    started.again(None);
+    assert_eq!(started.code, 0, "{}", started.printed);
+    assert_eq!(started.printed["replayed"], true);
+    assert_eq!(started.result(), first);
+
+    relock(&started, &mut document);
+    started.again(Some(&document));
+    assert_eq!(started.code, 7, "{}", started.printed);
+    assert_eq!(started.printed["code"], "other_run");
+    assert_valid("run-refusal.schema.json", &started.printed);
+    assert_eq!(started.result(), first);
+    assert_eq!(started.model.hits(), 1);
+    let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+#[test]
+fn a_run_that_was_killed_does_not_go_on_with_another_test() {
+    let mut document = ready();
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
+    let mut run = Run::new("loop-resume", &model.url);
+    run.task = copy_task(&run.root);
+    run.lease_ttl_ms = 500;
+    let file = run.root.join("loop.json");
+    std::fs::write(&file, document.to_string()).expect("loop file");
+    run.extra = vec!["--loop".to_owned(), file.display().to_string()];
+    let mut child = run.spawn();
+    let waited = std::time::Instant::now();
+    while model.hits() == 0 {
+        assert!(waited.elapsed().as_secs() < 60, "the model was not asked");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    child.kill().expect("kill");
+    child.wait().expect("wait");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let printed = Value::Null;
+    let mut started = Started {
+        run,
+        model,
+        code: 0,
+        printed,
+    };
+    let locked = document.clone();
+    relock(&started, &mut document);
+    started.again(Some(&document));
+    assert_eq!(started.code, 7, "{}", started.printed);
+    assert_eq!(started.printed["code"], "other_run");
+    assert_eq!(started.model.hits(), 1);
+
+    let test =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1/calc/tests/arith.rs");
+    let to = started.run.root.join("calc/tests/arith.rs");
+    std::fs::copy(test, to).expect("copy");
+    started.again(Some(&locked));
+    assert_eq!(started.code, 0, "{}", started.printed);
+    assert_eq!(started.result()["entry"]["entry"], "handoff");
+    let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+#[test]
+fn a_verdict_stands_when_the_evidence_is_gone() {
+    let mut started = start("loop-moved", &ready(), vec![Reply::Answer(FIXED)]);
+    let evidence = started.run.root.join("evidence");
+    std::fs::rename(&evidence, started.run.root.join("moved")).expect("move");
+    started.again(None);
+    assert_eq!(started.code, 0, "{}", started.printed);
+    assert_eq!(started.printed["verdict"], "PASS");
+    assert!(!Path::new("loop-result.json").exists());
+    let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+#[test]
+fn a_masked_patch_is_not_handed_over() {
+    let mut started = start("loop-masked", &ready(), vec![Reply::Answer(FIXED)]);
+    let evidence = PathBuf::from(started.printed["evidence"].as_str().expect("evidence"));
+    let diff = evidence.join("candidate.diff");
+    let text = std::fs::read_to_string(&diff).expect("diff");
+    std::fs::write(&diff, text.replace("a + b", "[redacted:token]")).expect("diff");
+    started.again(None);
+    let entry = &started.result()["entry"];
+    assert_eq!(entry["entry"], "stopped");
+    let known = entry["known"].as_str().expect("known");
+    assert!(known.contains("Do not apply it"), "{known}");
+    let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+/// After a PASS, only the caller can add what is missing. A second run would repeat the first.
+#[test]
+fn a_change_that_only_lacks_evidence_is_not_made_twice() {
+    let mut document = ready();
+    let started = start("loop-twice", &document, vec![Reply::Answer(FIXED)]);
+    let mut entry = started.result()["entry"].take();
+    let _ = std::fs::remove_dir_all(&started.run.root);
+    let entries = &mut document["run"]["entries"];
+    entries.as_array_mut().expect("entries").push(entry.clone());
+    let refused = start("loop-twice", &document, Vec::new()).refused("fix_needs_evidence");
+    assert_eq!(refused["needs_person"], false);
+
+    // A case that worked before and fails now is a wrong change, so Molly may try again.
+    entry["record"]["control"] = json!({"passed": 0, "failed": 1});
+    document["run"]["entries"][4] = entry;
+    let started = start("loop-wrong", &document, vec![Reply::Answer(FIXED)]);
+    assert_eq!(started.code, 0, "{}", started.printed);
+    let _ = std::fs::remove_dir_all(&started.run.root);
+}
+
+#[test]
+fn a_finished_fix_and_a_closed_loop_say_so() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sample = root.join("../molly-loop/tests/fixtures/queue-reply.json");
+    let mut done: Value =
+        serde_json::from_slice(&std::fs::read(sample).expect("sample")).expect("JSON");
+    let entries = done["run"]["entries"].as_array_mut().expect("entries");
+    entries.truncate(5);
+    let refused = start("loop-done", &done, Vec::new()).refused("fix_done");
+    assert_eq!(
+        refused["problems"],
+        json!(["the fix is done. system_check comes next"])
+    );
+
+    let mut closed = ready();
+    let entries = closed["run"]["entries"].as_array_mut().expect("entries");
+    entries.push(json!({"entry": "close", "reason": "Not worth it",
+        "by": {"kind": "person", "name": "Ada"}}));
+    start("loop-closed", &closed, Vec::new()).refused("loop_finished");
+}
+
+#[test]
+fn a_locked_test_that_the_task_does_not_name_does_not_start() {
+    let model = fake_ollama(Vec::new());
+    let mut run = Run::new("loop-unnamed", &model.url);
+    std::fs::create_dir_all(&run.root).expect("folder");
+    let file = run.root.join("loop.json");
+    std::fs::write(&file, ready().to_string()).expect("loop file");
+    run.extra = vec!["--loop".to_owned(), file.display().to_string()];
+    let (code, printed) = run.once();
+    let started = Started {
+        run,
+        model,
+        code,
+        printed,
+    };
+    let refused = started.refused("task_outside_loop");
+    let problem = "required_tests of the task does not name tests/arith.rs";
+    assert_eq!(refused["problems"][0], problem);
 }
