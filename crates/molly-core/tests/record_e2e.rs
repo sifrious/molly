@@ -76,7 +76,8 @@ fn a_run_directory_holds_the_inputs_the_journal_and_the_lease() {
             "model_requests",
             "prompt_tokens",
             "completion_tokens",
-            "wall_ms"
+            "wall_ms",
+            "accounting"
         ]
     );
 }
@@ -201,6 +202,20 @@ fn shape(value: &Value) -> Value {
     }
 }
 
+/// `new` has every field of `old`, with the same shape, and can have more. Accounting schema 2
+/// (MME-9587) added fields to `accounting.json` and to each line of `model-requests.jsonl`.
+fn holds(new: &Value, old: &Value) -> bool {
+    match (new, old) {
+        (Value::Object(new), Value::Object(old)) => old
+            .iter()
+            .all(|(key, old)| new.get(key).is_some_and(|new| holds(new, old))),
+        (Value::Array(new), Value::Array(old)) => {
+            new.len() == old.len() && new.iter().zip(old).all(|(new, old)| holds(new, old))
+        }
+        _ => shape(new) == shape(old),
+    }
+}
+
 fn lines(bytes: &[u8]) -> Vec<Value> {
     String::from_utf8_lossy(bytes)
         .lines()
@@ -243,6 +258,16 @@ fn assert_same_bundle(evidence: &Path, fixture: &str) {
         let new = &written[name];
         if name == "events.jsonl" {
             assert_eq!(event_shapes(new), event_shapes(bytes), "{name}");
+        } else if name == "model-requests.jsonl" {
+            let (new, old) = (lines(new), lines(bytes));
+            assert_eq!(new.len(), old.len(), "{name}");
+            for (new, old) in new.iter().zip(&old) {
+                assert!(holds(new, old), "{name}: {new} does not hold {old}");
+            }
+        } else if name == "accounting.json" {
+            let parsed = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).expect("json");
+            let (new, old) = (parsed(new), parsed(bytes));
+            assert!(holds(&new, &old), "{name}: {new} does not hold {old}");
         } else if name.ends_with(".jsonl") {
             let shapes = |bytes: &[u8]| lines(bytes).iter().map(shape).collect::<Vec<_>>();
             assert_eq!(shapes(new), shapes(bytes), "{name}");

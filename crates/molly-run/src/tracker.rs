@@ -152,12 +152,11 @@ fn result_update(run_id: &str, entry: &Value, redactor: &Redactor) -> Option<Upd
         Command::Conclude => (
             "concluded",
             format!(
-                "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}+{} tokens.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
+                "Run `{run_id}` concluded: **{}** after {} attempt(s), {} failed, {}.\n\n- evidence: `<evidence>/{run_id}/` (see `bundle.sha256`)",
                 result["verdict"].as_str().unwrap_or("NOT_RUN"),
                 result["attempts"],
                 result["failed_attempts"],
-                result["prompt_tokens"],
-                result["completion_tokens"],
+                tokens(result),
             ),
         ),
         _ => return None,
@@ -167,6 +166,19 @@ fn result_update(run_id: &str, entry: &Value, redactor: &Redactor) -> Option<Upd
         kind,
         body,
     })
+}
+
+/// The tokens of a concluded run. A total that leaves out requests says so. A conclusion from
+/// before accounting schema 2 has no `completeness` and reads as it did then.
+fn tokens(result: &Value) -> String {
+    let (prompt, completion) = (&result["prompt_tokens"], &result["completion_tokens"]);
+    match result["accounting"]["completeness"].as_str() {
+        Some("unknown") => "tokens unknown, because no request reported them".to_owned(),
+        Some("partial") => {
+            format!("{prompt}+{completion} tokens from the requests that reported them (partial)")
+        }
+        _ => format!("{prompt}+{completion} tokens"),
+    }
 }
 
 /// The names of the protected tests that the verifier confirmed, or `none`.

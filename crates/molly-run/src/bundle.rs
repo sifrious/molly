@@ -6,7 +6,7 @@ use molly_redaction::Redactor;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
-use crate::accounting::{accounting, attempts, summary};
+use crate::accounting::{accounting, attempts, summary, warmups};
 use crate::atomic::{self, workflow};
 use crate::command::Command;
 use crate::entry::{result, seal};
@@ -114,7 +114,7 @@ fn contents(
     let requests = attempts(plan, entries, conclusion);
     let summary = summary(&requests, conclusion, wall_ms);
     let pack = pack(plan);
-    let accounting = accounting(&requests, &summary, plan.epoch);
+    let accounting = accounting(&requests, &warmups(plan, entries), &summary, plan.epoch);
     let events = timeline(plan, entries, &pack, &summary, at_ms);
     let state = view::run_state(&plan.run_id, entries);
 

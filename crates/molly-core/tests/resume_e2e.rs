@@ -39,6 +39,68 @@ const VARIES: [&str; 13] = [
     "result_sha256",
 ];
 
+/// What accounting schema 2 (MME-9587) added to the journal: the `request` that an intent and a
+/// warm-up measured, Ollama's other counters in a reply and a warm-up, and the `accounting` of the
+/// conclusion. The recorded runs are older.
+const JOURNAL_SCHEMA_2: [&str; 8] = [
+    "request",
+    "prompt_tokens_evaluated",
+    "prompt_tokens_cached",
+    "load_duration_ns",
+    "prompt_eval_duration_ns",
+    "eval_duration_ns",
+    "done_reason",
+    "accounting",
+];
+
+/// What accounting schema 2 added to each line of `model-requests.jsonl`. The recorded runs
+/// journaled none of it, and `request_id` and `epoch` name the process that sent the request,
+/// which depends on where the first process died.
+const REQUEST_SCHEMA_2: [&str; 22] = [
+    "request_id",
+    "epoch",
+    "request_category",
+    "provider",
+    "prompt_bytes",
+    "prompt_chars",
+    "logical_input_tokens",
+    "logical_input_tokens_kind",
+    "tokenizer",
+    "prompt_tokens_evaluated",
+    "prompt_tokens_cached",
+    "prompt_cache_status",
+    "load_duration_ns",
+    "prompt_eval_duration_ns",
+    "eval_duration_ns",
+    "done_reason",
+    "billed_cost_usd",
+    "billed_cost_status",
+    "provider_version",
+    "prompt_eval_count_semantics",
+    "prompt_input_tokens",
+    "prompt_tokens_uncached",
+];
+
+/// A journal entry as accounting schema 1 wrote it. A warm-up had no token counters then.
+fn as_schema_1(entry: &mut Value) {
+    let warmup = entry["phase"] == "warmup";
+    let strip = |object: &mut serde_json::Map<String, Value>| {
+        for name in JOURNAL_SCHEMA_2 {
+            object.shift_remove(name);
+        }
+        if warmup {
+            object.shift_remove("completion_tokens");
+            object.shift_remove("total_duration_ns");
+        }
+    };
+    if let Some(result) = entry.get_mut("result").and_then(Value::as_object_mut) {
+        strip(result);
+    }
+    if let Some(object) = entry.as_object_mut() {
+        strip(object);
+    }
+}
+
 fn steady(value: &mut Value) {
     if let Some(object) = value.as_object_mut() {
         for name in VARIES {
@@ -131,6 +193,11 @@ fn evidence(bundle: &Path) -> BTreeMap<String, String> {
                 for line in text.lines() {
                     let mut request: Value = serde_json::from_str(line).expect("json line");
                     steady(&mut request);
+                    if let Some(object) = request.as_object_mut() {
+                        for name in REQUEST_SCHEMA_2 {
+                            object.shift_remove(name);
+                        }
+                    }
                     if request["outcome"] != "interrupted" {
                         kept.push_str(&format!("{request}\n"));
                     }
@@ -212,6 +279,7 @@ fn a_run_writes_what_was_recorded() {
         let actual = run.journal();
         assert_eq!(actual.len(), expected.len(), "{name}, entries");
         for (mut actual, mut expected) in actual.into_iter().zip(expected) {
+            as_schema_1(&mut actual);
             steady(&mut actual);
             steady(&mut expected);
             assert_eq!(actual.to_string(), expected.to_string(), "{name}");

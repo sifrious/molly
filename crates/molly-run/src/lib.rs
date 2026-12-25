@@ -45,7 +45,7 @@ pub mod knowledge;
 pub mod legacy;
 mod local_url;
 pub mod loop_gate;
-mod model;
+pub mod model;
 pub mod next;
 pub mod pack;
 mod packages;
@@ -166,9 +166,16 @@ pub struct Summary {
     pub failed_attempts: usize,
     /// Every model request sent, whatever became of it.
     pub model_requests: usize,
-    /// Tokens across every request, failed attempts included.
-    pub prompt_tokens: u64,
-    pub completion_tokens: u64,
+    /// The prompt tokens that the model evaluated, across every request, failed attempts
+    /// included. `None` when no request reported them.
+    pub prompt_tokens: Option<u64>,
+    /// The completion tokens across every request, `None` when no request reported them.
+    pub completion_tokens: Option<u64>,
+    /// The conclusion's `accounting` (MME-9587): whether `prompt_tokens` and
+    /// `completion_tokens` count every request, how many requests were interrupted or reported
+    /// no tokens, the logical input tokens and the billed cost. `Value::Null` for a run
+    /// concluded before accounting schema 2.
+    pub accounting: serde_json::Value,
     pub wall_ms: u64,
     /// The lease epoch that concluded the run: 1 unless it was recovered.
     pub epoch: u64,
