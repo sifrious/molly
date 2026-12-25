@@ -1,0 +1,84 @@
+[
+  {
+    "name": "one-file-unmeasured",
+    "task": "Port the weight-log rule from web to native.",
+    "before": {
+      "app/Weight.php": "<?php\n\nfunction weight() { return 1; }\n"
+    },
+    "after": {
+      "app/Weight.php": "<?php\n\nfunction weight(): int\n{\n    return 2;\n}\n"
+    }
+  },
+  {
+    "name": "new-and-deleted-files",
+    "task": "Add the consent check; remove the old helper.",
+    "before": {
+      "app/Consent.php": null,
+      "app/Old/Helper.php": "<?php\nreturn [];\n"
+    },
+    "after": {
+      "app/Consent.php": "<?php\n// Zustimmung — café ✓ 😀\n$a = \"x\\/y\";\n",
+      "app/Old/Helper.php": null
+    }
+  },
+  {
+    "name": "control-characters",
+    "task": "Tabs\tand\r\nnewlines \"quoted\" and </script>",
+    "before": {
+      "a.php": "\u0001\u001f"
+    },
+    "after": {
+      "a.php": "line sep end"
+    }
+  },
+  {
+    "name": "baseline-same-bytes",
+    "task": "Baseline review before any change.",
+    "before": {
+      "app/Http/Controllers/WeightController.php": "<?php\nclass WeightController {}\n"
+    },
+    "after": {
+      "app/Http/Controllers/WeightController.php": "<?php\nclass WeightController {}\n"
+    }
+  },
+  {
+    "name": "stale-structure",
+    "task": "x",
+    "before": {
+      "a.php": "<?php\n"
+    },
+    "after": {
+      "a.php": "<?php\n1;\n"
+    },
+    "structure": {
+      "version": 1,
+      "mode": "measured",
+      "reason": null,
+      "analyzer": "molly-structure 1",
+      "scope_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "unmeasured_paths": [],
+      "observations": [],
+      "omitted": 0
+    }
+  },
+  {
+    "name": "invalid-structure",
+    "task": "x",
+    "before": {
+      "a.php": "<?php\n"
+    },
+    "after": {
+      "a.php": "<?php\n1;\n"
+    },
+    "structure": {
+      "version": 1,
+      "mode": "measured",
+      "reason": "has a reason",
+      "analyzer": "molly-structure 1",
+      "scope_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "unmeasured_paths": [],
+      "observations": [],
+      "omitted": 0
+    }
+  }
+]

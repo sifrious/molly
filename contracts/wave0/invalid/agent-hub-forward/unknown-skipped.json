@@ -1,0 +1,78 @@
+{
+  "schema_version": "agent-hub-forward.v1",
+  "ask": {
+    "person_ask_id": 5531,
+    "key": "route:01KD3P2Q3R4S5T6V7W8X9Y0Z1A:3",
+    "repository": "patient-portal",
+    "requested_by": "mcp"
+  },
+  "request": {
+    "title": "MOB-412 (!861): Opus failed the checkout consent port on attempt 3; how should the port go on?",
+    "body": "**Feature**\n- Checkout consent step, `app/Livewire/Native/Checkout.php`\n\n**Tried**\n- Sonnet twice, then Opus; all FAIL on `tests/Feature/Native/CheckoutConsentTest.php`\n\n**Recommendation**\n1. Split the payment summary out of `Checkout::render()` as its own task.\n2. Port again against the same locked test.\n\nPass: the locked test passes on the native build.\n\n**Choices**\n1. Simplify Checkout first, then port again\n2. Port as-is with the Tarpit finding recorded\n3. Drop the port",
+    "why": "1. Split the payment summary out of `Checkout::render()` as its own task.\n2. Port again against the same locked test.\n\nPass: the locked test passes on the native build.",
+    "agent": "molly",
+    "model": "claude-opus-5-5",
+    "context": "work",
+    "source": "merry",
+    "kind": "needs_you",
+    "link": "http://127.0.0.1:3710/projects/patient-portal/todo?open=ticket-MOB-412",
+    "idempotency_key": "merry-ask:5531",
+    "run_id": "mob-412-checkout-a3",
+    "project": "patient-portal",
+    "suggestions": [
+      "Simplify Checkout first, then port again",
+      "Port as-is with the Tarpit finding recorded",
+      "Drop the port"
+    ],
+    "session": {
+      "id": "merry-patient-portal",
+      "title": "Merry asks: patient-portal"
+    }
+  },
+  "request_sha256": "6f8d45e91004b2e7091aeabc1f65ef0432b1ca12711c0ec351a274fa96039d1b",
+  "state": {
+    "status": "resolved",
+    "item_id": "01KD3R4S5T6V7W8X9Y0Z1A2B3C",
+    "http_status": 201,
+    "attempts": 1,
+    "forwarded_at": "2026-12-21T19:05:02Z",
+    "last_error": null
+  },
+  "responses": [
+    {
+      "response_id": "01KD3S6T7V8W9X0Y1Z2A3B4C5D",
+      "action": "reply",
+      "text": "Simplify Checkout first, then port again",
+      "status": "delivered",
+      "created_at": "2026-12-21T20:11:38Z",
+      "claimed_at": "2026-12-21T20:11:39Z",
+      "acked_at": "2026-12-21T20:11:41Z",
+      "applied": {
+        "as": "answer",
+        "answer": "Simplify Checkout first, then port again",
+        "choice": 0,
+        "applied_at": "2026-12-21T20:11:40Z"
+      },
+      "input": "glasses",
+      "skipped": "not_wanted"
+    },
+    {
+      "response_id": "01KD3S5T7V8W9X0Y1Z2A3B4C5D",
+      "action": "snooze",
+      "text": null,
+      "status": "delivered",
+      "created_at": "2026-12-21T19:30:00Z",
+      "claimed_at": "2026-12-21T19:30:02Z",
+      "acked_at": "2026-12-21T19:30:02Z",
+      "applied": {
+        "as": "none",
+        "answer": null,
+        "choice": null,
+        "applied_at": null
+      },
+      "input": "glasses",
+      "skipped": "not_a_choice"
+    }
+  ],
+  "closed_from_merry": null
+}

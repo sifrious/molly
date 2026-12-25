@@ -327,6 +327,7 @@ fn ui_surfaces_and_interactive_apis_work_end_to_end() {
                 attempt: 1,
                 stage: "implement".to_owned(),
                 prompt_sha256: "abc123".to_owned(),
+                tier: None,
             },
             &json!({
                 "prompt": "Task: Fix widget counter",

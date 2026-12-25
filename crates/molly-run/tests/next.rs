@@ -78,6 +78,7 @@ fn play(plan: &Plan, replies: &[Value], verdicts: &[Value]) -> (Vec<String>, End
                     attempt,
                     stage,
                     prompt_sha256,
+                    ..
                 } = &command
                 else {
                     panic!("{command:?} is no model request");

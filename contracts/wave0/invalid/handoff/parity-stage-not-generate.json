@@ -1,0 +1,128 @@
+{
+  "schema_version": "handoff.v1",
+  "handoff_id": "01KD3M7Q8R9S0T1V2W3X4Y5Z8C",
+  "created_at": "2026-12-21T19:00:00Z",
+  "producer": {
+    "system": "merry",
+    "merry_commit": "86583bc1f65a284b4a4a82cea79e0a2b7d9a46eb",
+    "operation": "01KD3M7Q8R9S0T1V2W3X4Y5Z7B"
+  },
+  "lifecycle_stage": "lock-the-test",
+  "next_stage": "tarpit-baseline",
+  "track": {
+    "id": 520,
+    "kind": "parity",
+    "stage": "prove-the-gap",
+    "repository": "patient-portal",
+    "ticket": null
+  },
+  "change": {
+    "key": "c-815d5cc0.change-77",
+    "verdict": "device_check",
+    "kind": "validation_rule",
+    "summary": "Weight log rejects a weight above 1000 lb; the native weight screen renders the same rule and its device run failed.",
+    "web": {
+      "repository": "patient-portal",
+      "commit": "815d5cc0aa96bffd90f5d2b35f98c224d0fd4a7f",
+      "merge_request": null,
+      "files": [
+        "app/Http/Requests/StoreWeightRequest.php"
+      ],
+      "lines_added": 12,
+      "lines_removed": 2
+    }
+  },
+  "mapping": {
+    "native_files": [
+      "app/Livewire/Native/WeightLog.php",
+      "resources/views/livewire/native/weight-log.blade.php",
+      "app/Http/Requests/Native/StoreWeightRequest.php"
+    ],
+    "confirmed_by": "rule",
+    "person": null,
+    "confirmed_at": "2026-12-21T18:40:00Z",
+    "one_to_one": false
+  },
+  "test_lock": {
+    "test_path": "tests/Feature/Native/WeightLogValidationTest.php",
+    "digest": "90c309b3c8e59729db4027311f6083894a66274937936246f4b14b2eaf7f71c6",
+    "locked_by": "Mary",
+    "locked_at": "2026-12-21T18:55:00Z",
+    "decision_id": "dec-0412-lock",
+    "red_baseline": {
+      "classification": "missing_behavior",
+      "junit_sha256": "fc858e7b6840527cd07168af96ee35b897a62120e267ec4772203ff6fcf01926",
+      "tests": 2,
+      "failing": [
+        "it rejects a weight above 1000 lb",
+        "it keeps the entered weight after the error"
+      ]
+    }
+  },
+  "gap_proof": {
+    "terrarium_run": "trr-9081",
+    "outcome": "failed",
+    "device": {
+      "platform": "ios",
+      "key": "iphone-18-pro-max"
+    },
+    "persona": {
+      "key": "journey-phase2",
+      "persona_repository": "portal"
+    },
+    "before_shots": [
+      "/Users/mme/Desktop/qa/MOB-412/before-ios-weight-log.png"
+    ]
+  },
+  "sensitive": {
+    "areas": [],
+    "facts": []
+  },
+  "pinned_tier": null,
+  "task": {
+    "id": "parity-815d5cc0-weight-log",
+    "title": "Port the change to the native build",
+    "description": "Make the locked test pass by changing only the authorized files.",
+    "repo": "/Users/mme/storage/merry/loop/worktrees/patient-portal/track-520",
+    "revision": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "symbols": [
+      "WeightLogForm"
+    ],
+    "acceptance": [
+      "The locked test passes on the native build."
+    ],
+    "authorized_files": [
+      "app/Livewire/Native/WeightLog.php",
+      "resources/views/livewire/native/weight-log.blade.php",
+      "app/Http/Requests/Native/StoreWeightRequest.php"
+    ],
+    "protected": [
+      "tests/Feature/Native/WeightLogValidationTest.php",
+      "tests/**"
+    ],
+    "required_tests": [
+      "tests/Feature/Native/WeightLogValidationTest.php"
+    ],
+    "references": [],
+    "verification": [
+      {
+        "cmd": [
+          "vendor/bin/pest",
+          "--log-junit",
+          "junit.xml",
+          "tests/Feature/Native/WeightLogValidationTest.php"
+        ],
+        "timeout_s": 600,
+        "kind": "test"
+      }
+    ]
+  },
+  "dispatch": {
+    "task_file": "/Users/mme/tools/merry/storage/app/merry/loop/track-520/generate/molly/task.json",
+    "evidence_root": "/Users/mme/tools/merry/storage/app/merry/loop/track-520/generate/molly/evidence",
+    "state_root": "/Users/mme/tools/merry/storage/app/merry/loop/molly-state",
+    "run_id": "parity-815d5cc0-weight-log-4y5z8c",
+    "merry_folder": "/Users/mme/tools/merry/storage/app/merry/loop/track-520/generate"
+  },
+  "refs": []
+}

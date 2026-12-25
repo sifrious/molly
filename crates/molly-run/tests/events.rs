@@ -23,6 +23,7 @@ fn ask(attempt: usize) -> Command {
         attempt,
         stage: if attempt == 1 { "implement" } else { "repair" }.to_owned(),
         prompt_sha256: format!("p{attempt}"),
+        tier: None,
     }
 }
 

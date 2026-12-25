@@ -196,3 +196,18 @@ fn an_output_says_when_its_command_started_and_finished_and_its_record_does_not(
     assert!(output.record.get("started_at").is_none());
     assert_eq!(place.output(&["./missing"], &[]).times, None);
 }
+
+/// The reviewer's probe: a relative `PATH` entry would find a program the candidate put in the
+/// workspace before the real one.
+#[test]
+fn relative_path_entries_are_dropped() {
+    let path = std::ffi::OsString::from("bin::.:/usr/bin:./tools:/bin");
+    assert_eq!(
+        absolute_entries(&path),
+        std::ffi::OsString::from("/usr/bin:/bin")
+    );
+    assert_eq!(
+        absolute_entries(&std::ffi::OsString::new()),
+        std::ffi::OsString::new()
+    );
+}

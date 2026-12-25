@@ -1,0 +1,125 @@
+{
+    "schema_version": "list-seeders.v1",
+    "list": "seeders",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:seeders",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "partial",
+    "source_files": [
+        {
+            "path": "database/seeders/Mobile/JourneyPhase2Seeder.php",
+            "sha256": "8627ce5e323b3fd5ea6659f281f8e416c81599ffb9d3e7525d32329b3999362f"
+        },
+        {
+            "path": "database/seeders/Mobile/CheckoutGuestSeeder.php",
+            "sha256": "90c66c1e33621e6e46aecebad5e4d5681a5960d0aa141e6b6081a9f040010975"
+        }
+    ],
+    "content_sha256": "6849d2a19cf28b9abc6fdaad9c87573c11847f754fda43f344f50d4b893c92e7",
+    "previous": {
+        "commit": "355f28f2c0c387add6231fd1a568b9377fd2fb37",
+        "content_sha256": "e7eb615cea1cf0d37222e5fe7d72c808a1e8c0d43fac5e4df070cab736181541"
+    },
+    "items": [
+        {
+            "class": "JourneyPhase2Seeder",
+            "path": "database/seeders/Mobile/JourneyPhase2Seeder.php",
+            "line": 14,
+            "command": "php artisan db:seed --class=JourneyPhase2Seeder",
+            "calls": [
+                "TenantSeeder"
+            ],
+            "creates": [
+                {
+                    "model": "App\\Models\\Patient",
+                    "factory_states": [
+                        "onboarded",
+                        "phase2"
+                    ],
+                    "count": 1
+                },
+                {
+                    "model": "App\\Models\\WeightEntry",
+                    "factory_states": [],
+                    "count": 12
+                }
+            ],
+            "personas": [
+                {
+                    "persona": {
+                        "key": "journey-phase2",
+                        "persona_repository": "portal"
+                    },
+                    "email": "journey-phase2@test.com",
+                    "state": "Onboarded, in journey phase 2, twelve weight entries.",
+                    "facts": {
+                        "journey_phase": "phase2",
+                        "has_weight_entries": true
+                    }
+                }
+            ],
+            "environments": [
+                "local",
+                "testing"
+            ],
+            "citations": [
+                {
+                    "path": "database/seeders/Mobile/JourneyPhase2Seeder.php",
+                    "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                    "lineStart": 14,
+                    "lineEnd": 61,
+                    "contentSha256": "8b350e7dead553f61f2d1eeb2f70a0b09b2e9173313859690b856c58901580f3"
+                }
+            ],
+            "item_sha256": "46224faff3814bea53e9d3f0004e4c9de98e13b6078b3443f8a2f2e1ea3cdf08"
+        },
+        {
+            "class": "CheckoutGuestSeeder",
+            "path": "database/seeders/Mobile/CheckoutGuestSeeder.php",
+            "line": 9,
+            "command": "php artisan db:seed --class=CheckoutGuestSeeder",
+            "calls": [],
+            "creates": [
+                {
+                    "model": "App\\Models\\Patient",
+                    "factory_states": [],
+                    "count": null
+                }
+            ],
+            "personas": [
+                {
+                    "persona": null,
+                    "email": "checkout-guest@test.com",
+                    "state": null,
+                    "facts": {}
+                }
+            ],
+            "environments": [
+                "unguarded"
+            ],
+            "citations": [
+                {
+                    "path": "database/seeders/Mobile/CheckoutGuestSeeder.php",
+                    "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                    "lineStart": 9,
+                    "lineEnd": 30,
+                    "contentSha256": "f3d8c96777994ada07d61d7ff8f4a81bd1437ef4f59249115fdc3b1e0884bf26"
+                }
+            ],
+            "item_sha256": "cf43980f6b8119b9fe92d57a345f141167b9f98ff0bd408ad8a8a7d4e1c6c7f9"
+        }
+    ],
+    "gaps": [
+        {
+            "code": "persona_unregistered",
+            "message": "checkout-guest@test.com has no test_personas row.",
+            "subject": "CheckoutGuestSeeder"
+        }
+    ],
+    "warnings": []
+}

@@ -2,5 +2,6 @@
   "outcome": "NOT_RUN",
   "blockers": [
     "local_model_unavailable"
-  ]
+  ],
+  "run_id": "unavailable-for-the-repair"
 }

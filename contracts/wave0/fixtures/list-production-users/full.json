@@ -1,0 +1,69 @@
+{
+    "schema_version": "list-production-users.v1",
+    "list": "production-users",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:production-users",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "completed",
+    "source_files": [],
+    "content_sha256": "6c00aeac408e9a7a34c134e0fd3cdf05c3fa65a133c043b351b7b371f1762681",
+    "previous": null,
+    "items": [
+        {
+            "label": "Phase 2 demo patient",
+            "email": "qa-phase2@directmeds.com",
+            "tenant": "patient.directmeds.com",
+            "state": "Onboarded, journey phase 2, active plan.",
+            "mirrors": {
+                "persona": {
+                    "key": "journey-phase2",
+                    "persona_repository": "portal"
+                },
+                "seeder": "JourneyPhase2Seeder"
+            },
+            "owner": "Mary",
+            "approved_by": "Mary",
+            "approved_at": "2026-12-22T15:00:00Z",
+            "last_verified_at": "2026-12-22T15:05:00Z",
+            "verification": "verified"
+        },
+        {
+            "label": "Cancelled plan patient",
+            "email": null,
+            "tenant": "patient.directmeds.com",
+            "state": "Onboarded, journey phase 2, active plan.",
+            "mirrors": null,
+            "owner": "Mary",
+            "approved_by": null,
+            "approved_at": null,
+            "last_verified_at": null,
+            "verification": "unverified"
+        }
+    ],
+    "gaps": [],
+    "warnings": [],
+    "decision_5": "answered",
+    "production_sweep": true,
+    "registry": {
+        "path": "~/mme/Work/production-test-users.md",
+        "owner": "Mary"
+    },
+    "guard": {
+        "allowed_methods": [
+            "GET",
+            "HEAD"
+        ],
+        "excluded_routes": [
+            {
+                "route": "logout",
+                "reason": "A GET logout ends the session."
+            }
+        ],
+        "seeding": "never"
+    }
+}

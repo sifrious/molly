@@ -26,8 +26,8 @@ pub use journal_renderer::{
 };
 pub use journal_writer::{Expected, JournalWriter, sha256_hex};
 pub use settings::{
-    SCHEMA_VERSION, SettingsError, defaults, from_overrides, from_overrides_text, merge, to_json,
-    to_pretty_json,
+    SCHEMA_VERSION, SettingsError, allow_metered, claude_code_dir, defaults, from_overrides,
+    from_overrides_text, merge, to_json, to_pretty_json,
 };
 pub use store::SettingsStore;
 pub use store_path::{HomeEnv, process_home, settings_home, settings_path};

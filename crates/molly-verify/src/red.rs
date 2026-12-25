@@ -22,7 +22,10 @@ use crate::finding::failing_tests;
 use crate::hints::test_names;
 use crate::protected::{Sources, digests, protected_files, rust_sources};
 use crate::runner::is_cargo_test;
-use crate::{Base, Outcome, Request, Run, Task, Verdict, commands, verification_problems};
+use crate::{
+    Base, Outcome, Request, Run, Task, ToolSettings, Verdict, checked_tools, commands,
+    verification_problems,
+};
 
 /// What the verifier is asked to check before any code changes: the base itself.
 #[derive(Debug, Clone)]
@@ -34,6 +37,8 @@ pub struct BaseRequest<'a> {
     pub task: &'a Task,
     /// A directory the verifier owns for its workspace. It must not exist yet.
     pub scratch: &'a Path,
+    /// The tool directories a person allowed in Molly's settings, as for a candidate.
+    pub tools: &'a ToolSettings,
 }
 
 /// Why a RED counts or is refused.
@@ -156,6 +161,7 @@ pub fn verify_red(request: &BaseRequest<'_>) -> Red {
         diff: b"",
         task: request.task,
         scratch: request.scratch,
+        tools: request.tools,
     };
     let workspace = match Checkout::new(&own, "workspace") {
         Ok(workspace) => workspace,
@@ -176,8 +182,17 @@ pub fn verify_red(request: &BaseRequest<'_>) -> Red {
         .iter()
         .map(|file| workspace.path().join(file))
         .collect();
-    let contain = match Containment::start(request.scratch, request.repo, workspace.path(), &paths)
-    {
+    let tools = match checked_tools(&own, workspace.path(), &mut run) {
+        Ok(tools) => tools,
+        Err(refusal) => return refused(run.finish(Outcome::NotRun, "path_dirs", vec![refusal])),
+    };
+    let contain = match Containment::start(
+        request.scratch,
+        request.repo,
+        workspace.path(),
+        &paths,
+        &tools,
+    ) {
         Ok(contain) => contain,
         Err(error) => {
             let reason = Scrubber::new(request.scratch, workspace.path()).clean(error.as_bytes());

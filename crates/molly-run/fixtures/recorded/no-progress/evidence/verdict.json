@@ -85,5 +85,6 @@
       "stdout_tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 2 tests\ntest sub_returns_the_difference ... ok\ntest add_returns_the_sum ... FAILED\n\nfailures:\n\n---- add_returns_the_sum stdout ----\n\nthread 'add_returns_the_sum' (5967143) panicked at tests/arith.rs:5:5:\nassertion `left == right` failed\n  left: 6\n right: 5\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    add_returns_the_sum\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
       "stderr_tail": "   Compiling m1calc v0.1.0 (<workspace>)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s\n     Running unittests src/lib.rs (<verifier scratch>/target/debug/build/m1calc/6c0ddfa6049026c8/out/m1calc-6c0ddfa6049026c8)\n     Running tests/arith.rs (<verifier scratch>/target/debug/build/m1calc/020e0fc7acaf9ceb/out/arith-020e0fc7acaf9ceb)\nerror: test failed, to rerun pass `--test arith`\n"
     }
-  ]
+  ],
+  "run_id": "no-progress"
 }

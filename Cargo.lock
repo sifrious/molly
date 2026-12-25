@@ -550,9 +550,11 @@ dependencies = [
  "jsonschema",
  "molly-bloom",
  "molly-complexity",
+ "molly-gate",
  "molly-knowledge",
  "molly-mcp",
  "molly-phpjson",
+ "molly-provider",
  "molly-redaction",
  "molly-run",
  "molly-seams",
@@ -563,6 +565,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "ureq",
+]
+
+[[package]]
+name = "molly-gate"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-phpjson",
+ "molly-redaction",
+ "molly-verify",
+ "regex",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -585,6 +600,7 @@ dependencies = [
  "molly-phpjson",
  "molly-redaction",
  "molly-seams",
+ "molly-verify",
  "regex",
  "rusqlite",
  "serde",
@@ -597,6 +613,16 @@ name = "molly-phpjson"
 version = "0.1.0"
 
 [[package]]
+name = "molly-provider"
+version = "0.1.0"
+dependencies = [
+ "molly-redaction",
+ "serde_json",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "molly-redaction"
 version = "0.1.0"
 dependencies = [
@@ -606,11 +632,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "molly-route"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "molly-run"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
+ "molly-gate",
  "molly-knowledge",
+ "molly-phpjson",
+ "molly-provider",
  "molly-redaction",
+ "molly-route",
+ "molly-tarpit",
  "molly-verify",
  "serde",
  "serde_json",
@@ -638,6 +680,19 @@ name = "molly-settings"
 version = "0.1.0"
 dependencies = [
  "molly-phpjson",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "molly-tarpit"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "molly-complexity",
+ "molly-phpjson",
+ "molly-provider",
+ "regex",
  "serde_json",
  "sha2",
 ]

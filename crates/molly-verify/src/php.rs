@@ -130,6 +130,17 @@ fn bring_vendor(vendor: &Path, checkout: &Path) -> Result<Vec<PathBuf>, Refusal>
 /// The cases in the report that a run wrote to `file`. A name can hold a path of this
 /// machine, so it goes through `scrub`.
 pub(crate) fn read_report(file: &Path, scrub: &Scrubber) -> Result<Vec<Case>, String> {
+    // The report is read only as the one regular file at the path the verifier chose: a link
+    // or a second name for another file is not the program's report.
+    if let Ok(meta) = std::fs::symlink_metadata(file) {
+        use std::os::unix::fs::MetadataExt as _;
+        if !meta.is_file() || meta.nlink() != 1 {
+            return Err(format!(
+                "the JUnit report {} is not one regular file",
+                file.display()
+            ));
+        }
+    }
     let bytes = std::fs::read(file).unwrap_or_default();
     let mut cases = reported(&bytes)?;
     for case in &mut cases {

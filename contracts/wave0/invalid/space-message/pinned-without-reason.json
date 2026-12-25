@@ -1,0 +1,22 @@
+{
+  "schema_version": "space-message.v1",
+  "id": "01KD3Q6A1B2C3D4E5F6G7H8J9K",
+  "thread": "work.track-412",
+  "from": "merry",
+  "to": "molly",
+  "kind": "note",
+  "subject": {
+    "repository": "patient-portal",
+    "track": 412,
+    "task": "mob-412-weight-log",
+    "ticket": "MOB-412"
+  },
+  "body": "x",
+  "payload": {},
+  "refs": [],
+  "reply_to": null,
+  "created_at": "2026-12-21T19:00:00Z",
+  "expires_at": null,
+  "pinned": true,
+  "pin_reason": null
+}

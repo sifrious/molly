@@ -59,16 +59,29 @@ const BEFORE: [&str; 8] = [
     "protected_integrity",
 ];
 
+/// The checks before the first command: [`BEFORE`], and `path_dirs` when the tool settings of
+/// these tests name a directory (they name `php`'s).
+fn before() -> Vec<&'static str> {
+    let mut checks = BEFORE.to_vec();
+    if !crate::testing::tools().path_dirs.is_empty() {
+        checks.push("path_dirs");
+    }
+    checks
+}
+
 /// The packages come into the workspace after the last look at its files. So none of them
 /// counts as a file of the candidate.
 #[test]
 fn a_candidate_for_php_goes_through_every_check() {
+    if !crate::testing::has_php() {
+        return;
+    }
     let repository = repository("verify-php", "vendor/bin/pest tests");
 
     let right = verdict(&repository, &[("src/code.sh", RIGHT)]);
 
     assert_eq!(right.outcome, Outcome::Pass, "{:?}", right.blockers);
-    let expected = [&BEFORE[..], &["vendor", "protected_tests", "commands"]].concat();
+    let expected = [&before()[..], &["vendor", "protected_tests", "commands"]].concat();
     assert_eq!(checks(&right), expected);
     assert_eq!(right.commands.len(), 1);
 }
@@ -80,7 +93,7 @@ fn a_task_without_php_has_the_checks_that_it_always_had() {
     let other = verdict(&repository, &[("src/code.sh", RIGHT)]);
 
     assert_eq!(other.outcome, Outcome::ReviewRequired);
-    assert_eq!(checks(&other), [&BEFORE[..], &["commands"]].concat());
+    assert_eq!(checks(&other), [&before()[..], &["commands"]].concat());
     assert_eq!(other.commands.len(), 1);
 }
 

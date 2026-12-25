@@ -37,8 +37,10 @@ const USAGE: &str = "Usage:
                                                    Exit 0 ok or skipped, 1 a probe error or Clever not enabled.
   molly-core verify --repo <dir> --base <sha> --candidate-base <sha> --task <task.json> --diff <file> --out <dir>
   molly-core verify --red --repo <dir> --base <sha> --task <task.json> --out <dir>
+                 [--state <dir>] [--origin <dir>]
                                                    RED: the task's commands on the unpatched base. Exit 0 for a
                                                    meaningful RED, 1 when refused, 3 when nothing ran.
+                    [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
@@ -49,6 +51,9 @@ const USAGE: &str = "Usage:
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
+  molly-core state quarantine <folder> [--state <dir>]
+                                                   Move a folder of the state root to <state>/.quarantine/, so no
+                                                   run reads it. Refuses anything not directly in the state root.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Local Control Room web UI and loopback JSON API (loopback only).
   molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
@@ -106,6 +111,7 @@ const USAGE: &str = "Usage:
                                                    Like molly:bloom-contract: print the molly.task_contract.v1 contract and
                                                    write .molly/bloom-contract.json. The task comes from the application
                                                    database when it holds it, else from .molly/tasks.
+  molly-core turn ...                              Refused: message turns are not built (stop refused, turn_not_built, exit 2).
   molly-core --version";
 
 enum Failure {
@@ -173,6 +179,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
         ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
+        ["state", "quarantine", folder, rest @ ..] => quarantine(folder, rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
@@ -183,6 +190,15 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),
         ["bloom-contract", rest @ ..] => bloom_contract::run(rest).map_err(Failure::Usage),
+        ["turn", ..] => Ok((
+            serde_json::json!({
+                "stop": "refused",
+                "reason": contract::TURN_UNSUPPORTED,
+                "message": "molly-core turn is not built: this binary answers no message turn. capabilities --json says message_turn 0.",
+            })
+            .to_string(),
+            2,
+        )),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
     }
 }
@@ -280,6 +296,8 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
             "--task",
             "--diff",
             "--out",
+            "--state",
+            "--origin",
         ],
     )?;
     let task_path = required(&pairs, "--task")?;
@@ -292,6 +310,7 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     let diff =
         std::fs::read(diff_path).map_err(|error| Failure::Read(format!("{diff_path}: {error}")))?;
     let out = std::path::PathBuf::from(required(&pairs, "--out")?);
+    let tools = tool_settings(&pairs)?;
     let scratch = molly_verify::scratch_dir("verify");
 
     std::fs::create_dir_all(&scratch).map_err(|error| Failure::Read(error.to_string()))?;
@@ -303,6 +322,7 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
         diff: &diff,
         task: &task,
         scratch: &scratch,
+        tools: &tools,
     };
     let verdict = molly_verify::verify(&request);
     let document = verdict.to_json(&request);
@@ -318,12 +338,39 @@ fn verify(args: &[&str]) -> Result<(String, u8), Failure> {
     Ok((document.to_string(), verdict.outcome.exit_code()))
 }
 
+/// The tool directories that the verifier may use, for a candidate and for the base alike.
+fn tool_settings(pairs: &[(&str, &str)]) -> Result<molly_verify::ToolSettings, Failure> {
+    // The tool directories come from the settings of the person who runs Molly, never from
+    // the task: `verifier.path_dirs`, checked by the verifier before any command runs.
+    Ok(molly_verify::ToolSettings {
+        path_dirs: settings_text()
+            .map(|text| molly_verify::path_dirs_of_settings(&text))
+            .transpose()
+            .map_err(Failure::Read)?
+            .unwrap_or_default(),
+        state_root: pairs
+            .iter()
+            .find(|(name, _)| *name == "--state")
+            .map(|(_, value)| std::path::PathBuf::from(value)),
+        // The repository the run started from, when `--repo` is its frozen copy.
+        fenced: pairs
+            .iter()
+            .filter(|(name, _)| *name == "--origin")
+            .map(|(_, value)| std::path::PathBuf::from(value))
+            .collect(),
+    })
+}
+
 /// `molly-core verify --red`: the independent verifier runs the commands of the task on the
 /// unpatched base (MME-9517). The verdict is written to `red-verdict.json` in `--out` and printed.
 /// Exit 0 when the protected tests fail meaningfully, 1 when the RED is refused (the base passes,
 /// does not build, or only unprotected tests fail), and 3 when nothing could run.
 fn verify_red(args: &[&str]) -> Result<(String, u8), Failure> {
-    let pairs = flags(args, &["--repo", "--base", "--task", "--out"])?;
+    let pairs = flags(
+        args,
+        &["--repo", "--base", "--task", "--out", "--state", "--origin"],
+    )?;
+    let tools = tool_settings(&pairs)?;
     let task_path = required(&pairs, "--task")?;
     let task: molly_verify::Task = serde_json::from_slice(
         &std::fs::read(task_path)
@@ -340,6 +387,7 @@ fn verify_red(args: &[&str]) -> Result<(String, u8), Failure> {
         frozen_base: required(&pairs, "--base")?,
         task: &task,
         scratch: &scratch,
+        tools: &tools,
     };
     let red = molly_verify::verify_red(&request);
     let document = red.to_json(&request);
@@ -419,10 +467,113 @@ fn tracker_config(
     }
 }
 
+/// `molly-core state quarantine <folder>`: move a run folder out of the ledger, to
+/// `<state>/.quarantine/<name>` (with `-2`, `-3`... when that is taken). Only a real folder
+/// directly in the state root is moved: no link, no hidden folder of Molly's own, nothing
+/// deeper or elsewhere.
+fn quarantine(folder: &str, args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(args, &["--state"])?;
+    let state_arg = pairs
+        .iter()
+        .find(|(name, _)| *name == "--state")
+        .map_or(".molly/runs", |(_, value)| *value);
+    let refuse = |why: String| Failure::Read(format!("state quarantine: {why}"));
+    let state = std::fs::canonicalize(state_arg)
+        .map_err(|error| refuse(format!("the state root {state_arg}: {error}")))?;
+    let given =
+        std::path::absolute(folder).map_err(|error| refuse(format!("{folder}: {error}")))?;
+    let metadata =
+        std::fs::symlink_metadata(&given).map_err(|error| refuse(format!("{folder}: {error}")))?;
+    if !metadata.is_dir() {
+        return Err(refuse(format!(
+            "{folder} is not a folder (a link is not moved)"
+        )));
+    }
+    let name = given
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parent = given
+        .parent()
+        .and_then(|parent| std::fs::canonicalize(parent).ok());
+    if parent.as_deref() != Some(state.as_path()) || name.is_empty() || name.starts_with('.') {
+        return Err(refuse(format!(
+            "{folder} is not a run folder directly in the state root {}",
+            state.display()
+        )));
+    }
+    if let Some(why) = molly_run::budget::quarantine_refusal(&state, &state.join(&name)) {
+        return Err(refuse(why));
+    }
+    let aside = state.join(".quarantine");
+    std::fs::create_dir_all(&aside).map_err(|error| refuse(error.to_string()))?;
+    let mut target = aside.join(&name);
+    let mut number = 2;
+    while std::fs::symlink_metadata(&target).is_ok() {
+        target = aside.join(format!("{name}-{number}"));
+        number += 1;
+    }
+    std::fs::rename(state.join(&name), &target).map_err(|error| refuse(error.to_string()))?;
+    Ok((
+        serde_json::json!({"quarantined": state.join(&name), "to": target}).to_string(),
+        0,
+    ))
+}
+
+/// What `molly-core run` says on stderr when it runs without `--handoff`.
+const NO_GATE: &str = "molly-core run: no gate ran. Without --handoff, molly-gate checked no test lock and no decision, and the run may ask only the workflow's local Ollama.";
+
 /// `molly-core run`: one task end to end. Exit 0 only when the verifier said PASS, 1 for
 /// FAIL, 3 for NOT_RUN, REVIEW_REQUIRED, RED_NOT_PROVEN or AWAITING_APPROVAL, 4 when another
 /// process holds the run's lease or this one lost it, and 2 with a JSON error when `--consent`
 /// is refused before anything starts.
+/// FAIL, 3 for NOT_RUN or REVIEW_REQUIRED, and 4 when another process holds the run's
+/// lease or this one lost it.
+/// molly-settings `usage.allow_metered`, read from `settings.json` in the Molly home
+/// (`MOLLY_HOME`, else `~/.molly`). Read only: nothing is created. False when the file is
+/// missing or is not settings.
+fn allow_metered() -> bool {
+    settings_text()
+        .and_then(|text| molly_settings::from_overrides_text(&text).ok())
+        .is_some_and(|settings| molly_settings::allow_metered(&settings))
+}
+
+/// The Molly home (`MOLLY_HOME`, else `~/.molly`): the folder of `settings.json`. Nothing is
+/// created.
+fn molly_home() -> Option<std::path::PathBuf> {
+    let molly_home = std::env::var("MOLLY_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let userprofile = std::env::var("USERPROFILE").ok();
+    let temp_dir = std::env::temp_dir();
+    let temp_dir = temp_dir.to_string_lossy();
+    let path = molly_settings::settings_path(&molly_settings::HomeEnv {
+        molly_home: molly_home.as_deref(),
+        home: home.as_deref(),
+        userprofile: userprofile.as_deref(),
+        temp_dir: &temp_dir,
+    });
+    std::path::Path::new(&path)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+}
+
+/// The text of `settings.json` in the Molly home (`MOLLY_HOME`, else `~/.molly`), or `None`
+/// when there is none. Read only: nothing is created.
+fn settings_text() -> Option<String> {
+    let molly_home = std::env::var("MOLLY_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let userprofile = std::env::var("USERPROFILE").ok();
+    let temp_dir = std::env::temp_dir();
+    let temp_dir = temp_dir.to_string_lossy();
+    let path = molly_settings::settings_path(&molly_settings::HomeEnv {
+        molly_home: molly_home.as_deref(),
+        home: home.as_deref(),
+        userprofile: userprofile.as_deref(),
+        temp_dir: &temp_dir,
+    });
+    std::fs::read_to_string(path).ok()
+}
+
 fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     let demo = args.contains(&"--demo");
     let args: Vec<&str> = args
@@ -446,6 +597,8 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--tracker-issue",
             "--tracker-url",
             "--tracker-token-env",
+            "--handoff",
+            "--routing",
         ],
     )?;
     let optional = |name: &str| {
@@ -488,21 +641,64 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         tracker: tracker_config(&pairs)?,
         consent: optional("--consent").map(absolute).transpose()?,
     };
-    let summary = match molly_run::run(&options) {
+    // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
+    // file and its test lock is a person's decision in the decisions log. A refusal is the
+    // `gate_refusal` document of run-result.v1 and exit 6, before any model call.
+    let handoff_path = optional("--handoff").map(absolute).transpose()?;
+    let routing_path = optional("--routing").map(absolute).transpose()?;
+    if routing_path.is_some() && handoff_path.is_none() {
+        return Err(Failure::Usage(
+            "--routing routes a hand-off: give --handoff too.".to_owned(),
+        ));
+    }
+    if let Some(path) = &handoff_path {
+        let handoff: serde_json::Value = std::fs::read(path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
+            .map_err(|error| Failure::Read(format!("{}: {error}", path.display())))?;
+        if let Err(refusal) = molly_gate::gate::check_handoff(&handoff, &options.task) {
+            // The folder the gate read, so Merry can tell it from the one it audits.
+            let mut document = refusal.to_json();
+            document["gate_home"] = serde_json::json!(
+                molly_gate::gate::this_users_gate_home()
+                    .map(|home| home.to_string_lossy().into_owned())
+            );
+            return Ok((document.to_string(), 6));
+        }
+    }
+    // A run from a hand-off asks the providers the route chooses. A metered one is used only
+    // when molly-settings says `usage.allow_metered: true`; a settings file that is missing or
+    // cannot be read allows nothing metered.
+    let providers = molly_run::wiring::SystemProviders {
+        ollama_url: options.ollama_url.clone(),
+        allow_metered: allow_metered(),
+    };
+    // Without a hand-off no gate ran, so no provider beyond the workflow's local Ollama is
+    // built: every other request is refused by name.
+    let gated = handoff_path.is_some();
+    if !gated {
+        eprintln!("{NO_GATE}");
+    }
+    let wiring = molly_run::Wiring {
+        handoff: handoff_path,
+        routing: routing_path,
+        providers: if gated {
+            &providers
+        } else {
+            &molly_run::wiring::NoProviders
+        },
+        allow_metered: gated && providers.allow_metered,
+        resolve_pin: &molly_gate::gate::resolve_pin,
+        ledger_index: molly_home()
+            .filter(|home| home.is_dir())
+            .map(|home| home.join("task-ledgers")),
+    };
+    let summary = match molly_run::run_wired(&options, None, &wiring) {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
         Err(molly_run::RunError::Lease(error)) => {
-            let mut document =
-                serde_json::json!({"error": error.code(), "message": error.to_string()});
-            if let molly_run::durable::LeaseError::AlreadyLeased {
-                holder,
-                expires_at_ms,
-            } = &error
-            {
-                document["holder"] = holder.clone();
-                document["expires_at_ms"] = serde_json::json!(expires_at_ms);
-            }
-            return Ok((document.to_string(), 4));
+            let (document, code) = molly_run::result::lease_refusal(&error);
+            return Ok((document.to_string(), code));
         }
         // A consent for another contract, or no consent at all, changed nothing: exit 2.
         Err(molly_run::RunError::Consent { code, message }) => {
@@ -511,25 +707,11 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
-    let mut document = serde_json::json!({
-        "run_id": summary.run_id,
-        "verdict": summary.verdict,
-        "evidence": summary.evidence,
-        "attempts": summary.attempts,
-        "failed_attempts": summary.failed_attempts,
-        "model_requests": summary.model_requests,
-        "prompt_tokens": summary.prompt_tokens,
-        "completion_tokens": summary.completion_tokens,
-        "wall_ms": summary.wall_ms,
-        "epoch": summary.epoch,
-        "resumed": summary.resumed,
-        "replayed": summary.replayed,
-        "state": summary.state,
-    });
+    // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
+    let (mut document, code) = molly_run::result::run_result(&summary);
     if let Some(workflow_id) = &summary.workflow_id {
         document["workflow_id"] = serde_json::json!(workflow_id);
     }
-    let code = molly_verify::Outcome::parse(&summary.verdict).exit_code();
     let sources = dashboard::Sources {
         state: options.state_root.clone(),
         evidence: options.evidence_root.clone(),

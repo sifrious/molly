@@ -1,0 +1,14 @@
+{
+  "status": "flagged",
+  "decision": {
+    "id": "dec-000002-approval",
+    "seq": 2,
+    "kind": "approval",
+    "at": "2026-12-22T15:12:35Z",
+    "by": { "name": "Mary", "user": "mme", "tty": "/dev/ttys001" },
+    "body": { "task_id": "MOB-412-weight-log", "run_id": "run-1" },
+    "sha256": "4d6a3f0c1b2e5a7d9c8b0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d",
+    "relaxed_person_check": false,
+    "flags": ["not_attested"]
+  }
+}

@@ -1,0 +1,27 @@
+{
+    "schema_version": "list-seeders.v1",
+    "list": "seeders",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:seeders",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "partial",
+    "source_files": [
+        {
+            "path": "database/seeders/DatabaseSeeder.php",
+            "sha256": "ccad8b4ee6013765c2bc672aa0515f8e99e42949c914cce01e0cb2b4e882775d"
+        }
+    ],
+    "content_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "items": [],
+    "gaps": [
+        {
+            "code": "no_seeders",
+            "message": "database/seeders has no class that writes a persona."
+        }
+    ]
+}

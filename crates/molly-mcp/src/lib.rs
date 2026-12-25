@@ -15,6 +15,7 @@ pub mod tool_descriptors;
 pub mod verify_input;
 
 pub mod engineering;
+pub mod readonly;
 pub mod stdio;
 
 pub mod catalog;

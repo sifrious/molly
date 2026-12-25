@@ -1,0 +1,8 @@
+{
+  "schema_version": "run-result.v1",
+  "error": "gate_refused",
+  "code": "TEST_NOT_LOCKED",
+  "message": "TEST_NOT_LOCKED: no lock of tests/Feature/WeightLogTest.php by a person in the decisions log.",
+  "command": "molly-gate lock --task <task.json> --test tests/Feature/WeightLogTest.php",
+  "gate_home": "/Users/agent/.molly/gate"
+}

@@ -1,0 +1,83 @@
+{
+    "schema_version": "list-error-handling.v1",
+    "list": "error-handling",
+    "repository": "patient-portal",
+    "commit": "33049b9706ab9ca47848a6f13553cb41122b1350",
+    "generated_at": "2026-12-21T18:00:00Z",
+    "generator": {
+        "tool": "merry:lists:error-handling",
+        "tool_version": "1.0.0",
+        "analyzer_version": "0.5.0"
+    },
+    "status": "completed",
+    "source_files": [
+        {
+            "path": "app/Http/Requests/StoreWeightRequest.php",
+            "sha256": "b85f0a0d9e3517b3683f954555d561baceb452a5d60fde78e7be0e837a52b36e"
+        },
+        {
+            "path": "app/Services/ScaleSync.php",
+            "sha256": "094db5249842e390172340b793efb4274707310ef9026181c3f12723831724f9"
+        }
+    ],
+    "content_sha256": "0c7bebbea0cbbb4949b94706f5687dcfddb487dbdbf20c1d8ffc12b5b25620af",
+    "previous": null,
+    "items": [
+        {
+            "screen": "weight.log",
+            "failure_paths": [
+                {
+                    "id": "weight.log:validation:weight.max",
+                    "kind": "validation",
+                    "trigger": "A weight above 1000 lb is entered.",
+                    "ends_in": {
+                        "status": null,
+                        "view": null,
+                        "redirect": null,
+                        "message": "validation.max.numeric"
+                    },
+                    "tests": [
+                        "tests/Feature/WeightLogTest.php"
+                    ],
+                    "shootable": true,
+                    "citations": [
+                        {
+                            "path": "app/Http/Requests/StoreWeightRequest.php",
+                            "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                            "lineStart": 21,
+                            "lineEnd": 21,
+                            "contentSha256": "88e701b9dc9e83480e5f1daa3749f44dd4d6dd174fd95beb3329716cf46cb788"
+                        }
+                    ]
+                },
+                {
+                    "id": "weight.log:http_call:scale-sync",
+                    "kind": "http_call",
+                    "trigger": "Http::get to the scale sync API fails.",
+                    "ends_in": {
+                        "status": null,
+                        "view": null,
+                        "redirect": null,
+                        "message": "weight.sync_failed"
+                    },
+                    "tests": [],
+                    "shootable": false,
+                    "citations": [
+                        {
+                            "path": "app/Services/ScaleSync.php",
+                            "revisionRef": "33049b9706ab9ca47848a6f13553cb41122b1350",
+                            "lineStart": 40,
+                            "lineEnd": 52,
+                            "contentSha256": "66f6e44feac06b0c8dedd254ef796973653e0b75c575adff10f080b68bbd35fe"
+                        }
+                    ]
+                }
+            ],
+            "none_reason": null,
+            "item_sha256": "bb84ac3f4408bf694a37cc6df1f78365cf89c78a085059188dc6bb43603df902"
+        }
+    ],
+    "gaps": [],
+    "warnings": [],
+    "screens_content_sha256": "e0709cca0eb42b2da551bf448b8ce554546eb1b8a192ff56e94607cb42bdd007"
+}
