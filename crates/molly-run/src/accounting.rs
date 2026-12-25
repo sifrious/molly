@@ -86,6 +86,9 @@ fn answered(model: &str, entry: &Value, verified: Option<Value>, unchanged: bool
     let inputs = &entry["inputs"];
     let reply = &entry["result"];
     let (outcome, verdict) = match (Reply::of(reply), verified) {
+        (Reply::Unavailable, _) if reply["error_kind"] == crate::budget::INTERRUPTED => {
+            ("interrupted", json!("NOT_RUN"))
+        }
         (Reply::Unavailable, _) => ("model_unavailable", json!("NOT_RUN")),
         (Reply::NoCode, _) => ("invalid_output", json!("NOT_RUN")),
         (Reply::Code(_), Some(verified)) if unreadable(&verified) => {
@@ -597,6 +600,15 @@ mod tests {
                 "{blocker}"
             );
         }
+    }
+
+    #[test]
+    fn a_request_whose_provider_was_interrupted_is_an_interrupted_attempt() {
+        let entry = json!({
+            "inputs": {"attempt": 1, "stage": "implement", "prompt_sha256": "a"},
+            "result": {"error": "request interrupted", "error_kind": "interrupted", "request_ms": 0},
+        });
+        assert_eq!(answered("m", &entry, None, false)["outcome"], "interrupted");
     }
 
     #[test]

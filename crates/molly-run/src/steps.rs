@@ -409,26 +409,34 @@ pub fn ask(
         }
         Err(error) => {
             let usage = AttemptUsage::unanswered(number, tier, kind, model, route_sha256);
-            let text = error.to_string();
-            match error {
-                ProviderError::TokenCap { .. } => refused("token_cap", text),
-                ProviderError::RateLimited { .. } => refused("rate_limited", text),
-                // Something came back that is not a reply: an invalid output, never a pass.
-                ProviderError::Invalid { .. } => json!({
-                    "response": "",
-                    "invalid": text,
-                    "request_ms": 0,
-                    "attempt_usage": usage.to_journal_json(),
-                }),
-                // As `accounting::provider_error_outcome`: a request the provider does not do is
-                // an unavailable model, not a bad reply.
-                ProviderError::Unavailable { .. }
-                | ProviderError::Unsupported { .. }
-                | ProviderError::Timeout { .. }
-                | ProviderError::Interrupted => json!({"error": text, "request_ms": 0}),
-            }
+            failed_request(&error, &usage)
         }
     })
+}
+
+/// What the journal records of a request without a reply. An interrupted one says so, because the
+/// provider may have worked on it: it counts as an attempt, and one that never reached a model or
+/// ran out of time does not (R6 decision 21).
+fn failed_request(error: &ProviderError, usage: &AttemptUsage) -> Value {
+    let text = error.to_string();
+    let named = |kind: &str| json!({"error": text, "error_kind": kind, "request_ms": 0});
+    match error {
+        ProviderError::TokenCap { .. } => named("token_cap"),
+        ProviderError::RateLimited { .. } => named("rate_limited"),
+        ProviderError::Interrupted => named(crate::budget::INTERRUPTED),
+        // Something came back that is not a reply: an invalid output, never a pass.
+        ProviderError::Invalid { .. } => json!({
+            "response": "",
+            "invalid": text,
+            "request_ms": 0,
+            "attempt_usage": usage.to_journal_json(),
+        }),
+        // As `accounting::provider_error_outcome`: a request the provider does not do is
+        // an unavailable model, not a bad reply.
+        ProviderError::Unavailable { .. }
+        | ProviderError::Unsupported { .. }
+        | ProviderError::Timeout { .. } => json!({"error": text, "request_ms": 0}),
+    }
 }
 
 /// The task text the Tarpit delta reviews the change against.

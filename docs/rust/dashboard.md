@@ -1,7 +1,7 @@
 # Local run dashboard (MME-9527, first slice)
 
-`molly-core serve` is a small, read-only web view of runs that `molly-core run` has
-already persisted. It is the first slice of MME-9527, not its full proof: it shows
+`molly-core serve` is a small web view of runs that `molly-core run` has already
+persisted. It changes no run. It is the first slice of MME-9527, not its full proof: it shows
 what one local run did, from its [journal](command-journal.md) and evidence, and nothing else.
 
 ## Run a fresh loop and open it
@@ -86,7 +86,9 @@ numbers.
 
 - It only binds loopback (`127.0.0.1`, `::1`); `--addr` refuses anything else, and
   requests whose `Host` is not loopback get 403.
-- GET and HEAD only; anything else gets 405. It never starts, resumes or changes a run.
+- It never starts, resumes or changes a run. The requests that write save custom loop steps in
+  `<state>/loop-steps.json`, keep a question about a step beside its run, or index a graph into the
+  knowledge store. A question goes to the model that you name on the page.
 - A request with two `Host` lines gets 400. One with a line of more than 2048 bytes, more than
   100 header lines or more than 16 KB in all gets 431.
 - It never reads `lease.json`. Run ids are validated before any file is opened.

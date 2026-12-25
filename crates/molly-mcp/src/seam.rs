@@ -7,12 +7,13 @@
 //! `molly_seam` keeps PHP's `#[IsDestructive]` flag in its listing; Rust never mutates.
 
 use molly_redaction::Redactor;
+use molly_seams::{SeamError, coverage, packs};
 use serde_json::{Value, json};
 
-use crate::seam_error::SeamFailure;
+use crate::seam_error::answered;
 use crate::server::{MollyConfig, ToolOutcome};
 use crate::validator::{Rule, Rules, validate};
-use crate::{seam_coverage, seam_graph, seam_packs, seam_preview, seam_runs};
+use crate::{seam_graph, seam_preview, seam_runs};
 
 /// `SeamWorkflow::OPERATIONS`.
 pub const OPERATIONS: [&str; 15] = [
@@ -168,13 +169,13 @@ fn workflow_rules() -> Rules {
 }
 
 /// `SeamWorkflow::handle` for the operations Rust serves.
-pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailure> {
+pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamError> {
     let failures = validate(input, &workflow_rules());
     let unknown_key = input
         .as_object()
         .is_some_and(|map| map.keys().any(|key| !ALLOWED.contains(&key.as_str())));
     if !failures.is_empty() || unknown_key {
-        return Err(SeamFailure::new(
+        return Err(SeamError::new(
             "INPUT_INVALID",
             "Supply the documented fields for this seam operation. Clients cannot submit verification results.",
             "request",
@@ -186,11 +187,11 @@ pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailur
     let operation = text("operation");
     match operation {
         "list" => Ok(json!({
-            "packs": seam_packs::list(config, text("workspace"))?,
-            "catalogue": seam_packs::catalogue(config)?,
+            "packs": packs::list(&config.package_root, text("workspace"))?,
+            "catalogue": packs::catalogue(&config.package_root)?,
         })),
-        "inspect" => seam_packs::inspect(config, text("workspace"), text("seam"), true),
-        "compare" => seam_packs::compare(config, text("workspace"), text("seam")),
+        "inspect" => packs::inspect(&config.package_root, text("workspace"), text("seam"), true),
+        "compare" => packs::compare(&config.package_root, text("workspace"), text("seam")),
         "validate" => Ok(json!({
             "valid": true,
             "preview": seam_preview::validate(config, text("workspace"), text("seam"), &input["contract"])?,
@@ -201,12 +202,12 @@ pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailur
             text("workspace"),
             input.get("revision").and_then(Value::as_str),
         ),
-        "coverage" => seam_coverage::coverage(
-            config,
+        "coverage" => coverage::coverage(
+            &config.package_root,
             input.get("seam").and_then(Value::as_str),
             input.get("family").and_then(Value::as_str),
         ),
-        other => Err(SeamFailure::unavailable(
+        other => Err(SeamError::unavailable(
             other,
             "it starts or changes a run, and runs stay on the PHP server until MOLLY-RUST-11.",
         )),
@@ -214,8 +215,8 @@ pub fn workflow(config: &MollyConfig, input: &Value) -> Result<Value, SeamFailur
 }
 
 /// The `catch (\Throwable)` of the seam tools: redacted error text plus the error as structured content.
-pub fn failure_outcome(failure: &SeamFailure) -> ToolOutcome {
-    let error = Redactor::of_process().value(&failure.to_value());
+pub fn failure_outcome(failure: &SeamError) -> ToolOutcome {
+    let error = Redactor::of_process().value(&answered(failure.clone()).to_value());
     let message = error["message"].as_str().unwrap_or_default().to_owned();
     ToolOutcome::ErrorWithStructured(message, json!({"error": error}))
 }
@@ -236,7 +237,7 @@ pub fn call_read(config: &MollyConfig, arguments: &Value) -> ToolOutcome {
         .is_some_and(|operation| READ_OPERATIONS.contains(&operation));
     if !allowed {
         return failure_outcome(
-            &SeamFailure::new(
+            &SeamError::new(
                 "PLAN_STEP_NOT_ALLOWED",
                 "This read-only tool cannot change a seam plan.",
                 "operation",
