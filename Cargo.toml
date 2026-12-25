@@ -6,6 +6,7 @@ members = [
     "crates/molly-complexity",
     "crates/molly-core",
     "crates/molly-knowledge",
+    "crates/molly-loop",
     "crates/molly-mcp",
     "crates/molly-phpjson",
     "crates/molly-redaction",
