@@ -34,7 +34,7 @@ Branch `feat/claude-only-env`, from `wave2/molly-join` (0c1e11ec). Every choice 
 
 ## Not done
 
-- No end-to-end test runs a real hand-off with `SystemProviders` under `MOLLY_PROVIDERS`. The routed refusal is tested at `build_providers_under` and its mapping to `route_refused` is the existing `molly-run` code.
+- No end-to-end test runs the `molly-core` binary from a real hand-off under `MOLLY_PROVIDERS`. The routed refusal is tested at `build_providers_under` and at `SystemProviders::get` (`crates/molly-run/tests/provider_allow_list.rs`, which gets `provider_refused` with a `provider_excluded` detail). The step from `provider_refused` to the exit 5 stop `route_refused` is the existing `provider_stop` in `crates/molly-run/src/next.rs`.
 - `molly_redaction::Redactor::of_process` collects values from the process environment. A key that comes only from the env file is not in it. The adapters never print the key, and the redactor's shape patterns still apply.
 - `AnthropicApi::from_env` and `ClaudeCode::system` still read the process environment only. `build_providers` is the path that reads the file.
 - The Laravel package does not read `MOLLY_PROVIDERS` or the env file.
