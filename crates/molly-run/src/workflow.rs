@@ -73,6 +73,7 @@ impl LoopCaps<'static> {
         Self {
             stages: &[
                 "graph.retrieve",
+                "verification.red",
                 "agent.patch",
                 "verification.independent",
                 "agent.repair",
@@ -708,7 +709,7 @@ fn is_allowed_stage_id(id: &str) -> bool {
 }
 
 /// Parse and check a workflow under the rules the run loop enforces today: `local-only`
-/// inference, the five original stage types, no profiles, providers, `schema_version` or
+/// inference, the stage types of `LoopCaps::today`, no profiles, providers, `schema_version` or
 /// `budget`. Anything `workflow.v1` adds is refused, as it was before it existed (the loop does
 /// not enforce it yet; [`load_workflow_v1`] reads it for tests and integration).
 ///
