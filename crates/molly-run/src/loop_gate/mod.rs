@@ -14,7 +14,7 @@ use std::path::Path;
 use molly_loop::command::{RunWithTexts, decision};
 use molly_loop::step::Step;
 use molly_loop::steps::{Fix, Inventory, Record, Statement};
-use molly_verify::{git_bytes, has_to_run, sha256_hex};
+use molly_verify::{git_bytes, has_to_run, matches_entry, sha256_hex};
 use serde_json::{Value, json};
 
 use crate::journal::Journal;
@@ -168,10 +168,17 @@ impl LoopGate {
             .collect();
         for item in &inventory.items {
             let path = &item.test.path;
-            // Only a named test makes the verifier check that a test in that file ran.
+            // Only a named test makes the verifier check that a test in that file ran. The test of
+            // a story that already works has no failing baseline, so a person cannot lock it, and
+            // the gate refuses a task that names a test without a lock. The run may not change it.
             let named = task.required_tests.as_deref();
-            if named.is_none() || !has_to_run(&task.protected, named, path) {
+            let ran = named.is_some() && has_to_run(&task.protected, named, path);
+            if !ran && !item.already_works {
                 problems.push(format!("required_tests of the task does not name {path}"));
+            }
+            let protects = |entry: &String| matches_entry(entry, path);
+            if !ran && item.already_works && !task.protected.iter().any(protects) {
+                problems.push(format!("protected of the task does not name {path}"));
             }
             let now = file(path).map(|bytes| sha256_hex(&bytes));
             if now.as_ref() != Some(&item.test.sha256) {

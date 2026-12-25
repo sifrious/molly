@@ -86,12 +86,18 @@ impl LoopGate {
         for step in [Step::Statement, Step::Inventory] {
             given.extend(self.digest(step).map(|sha256| format!("{step} {sha256}")));
         }
-        let items = self.inventory().into_iter().flat_map(|i| &i.items);
+        let inventory = self.inventory();
+        let items = inventory.into_iter().flat_map(|i| &i.items);
+        // The task has to name the tests of the failing stories only, so no other run is claimed.
+        let ran = |path: &str| {
+            let mut failing = inventory.into_iter().flat_map(|i| i.failing());
+            failing.any(|item| item.test.path == path)
+        };
         let items = items.map(|item| FixedItem {
             story: item.story.clone(),
             test_sha256: item.test.sha256.clone(),
             runs: Runs {
-                passed: 1,
+                passed: u32::from(ran(&item.test.path)),
                 failed: 0,
             },
             after: Vec::new(),

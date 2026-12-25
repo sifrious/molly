@@ -152,7 +152,7 @@ The run starts when all of these hold:
 
 - The next action is to run `fix`. So `hypothesis`, `evidence`, `statement` and `inventory` are complete, and no question that the plan depends on is open. A fix that was sent back, or that broke the case that worked before, can start again.
 - Each file in the task's `authorized_files` is in the plan.
-- The task's `required_tests` name each test of the inventory, and the test still has the digest that the inventory locked. Molly reads the test from the task's repository, at its `revision` when it has one.
+- The task's `required_tests` name the test of each failing story. The test of a story that already works only has to be in `protected`: it never failed, so a person cannot lock it. Each test still has the digest that the inventory locked. Molly reads the test from the task's repository, at its `revision` when it has one.
 
 Otherwise the exit code is 7 and no model is asked. The document has everything `next` prints, and also:
 
@@ -188,7 +188,7 @@ Except for `other_run`, a refusal makes no folder, so the same `--run-id` can st
 
 A finished run writes `loop-result.json` to its evidence folder. Its `entry` is ready for `molly-core loop add`:
 
-- After `PASS`, it hands over a `fix` record with the diff, the files and one passing run for each story, because the verifier confirmed that the tests in each locked file ran and passed. `missing` lists what the caller still has to add: the captures from after the change, the runs of the case that worked before, and more runs when a test ran more than once before the change.
+- After `PASS`, it hands over a `fix` record with the diff, the files and one passing run for each story whose test the task requires, because the verifier confirmed that the tests in each of those files ran and passed. `missing` lists what the caller still has to add: the captures from after the change, the runs of the case that worked before, the runs of each story that already worked, and more runs when a test ran more than once before the change.
 - After any other verdict, it is a `stopped` entry with the verdict, the number of attempts and the reasons. The cause is `out_of_budget` for a budget stop and `no_progress` otherwise. Add it when nobody will try again. While the loop has this entry, a new run exits 7 with `step_stopped`.
 - When a secret in the patch was masked in the evidence, the entry is `stopped` after a `PASS` too, because the masked patch must not be applied.
 
