@@ -89,11 +89,16 @@ pub(crate) struct Output {
     pub times: Option<(String, String)>,
 }
 
+/// The arguments of `kill(1)` for the group led by `pid`. The `--` matters: without it, `kill` of
+/// procps 4.0.4 (Linux) reads `-1234` as process -1 and kills everything this user may signal.
+fn kill_group_args(pid: u32) -> [String; 3] {
+    ["-KILL".to_owned(), "--".to_owned(), format!("-{pid}")]
+}
+
 /// Kill every process in the group led by `pid`.
 pub(crate) fn kill_group(pid: u32) {
     let _ = Command::new("kill")
-        .arg("-KILL")
-        .arg(format!("-{pid}"))
+        .args(kill_group_args(pid))
         .env_clear()
         .env("PATH", "/bin:/usr/bin")
         .stdout(Stdio::null())

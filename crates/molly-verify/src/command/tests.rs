@@ -211,3 +211,9 @@ fn relative_path_entries_are_dropped() {
         std::ffi::OsString::new()
     );
 }
+
+/// Without `--`, `kill` of procps 4.0.4 takes a group such as 1234 for process -1.
+#[test]
+fn a_group_is_named_after_a_double_dash() {
+    assert_eq!(super::kill_group_args(1234), ["-KILL", "--", "-1234"]);
+}
