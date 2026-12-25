@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/desk-triage.schema.json",
+  "title": "loop-desk-triage.v1",
+  "description": "One change as a decision for a person: the suggested answer, the facts behind it and what happens next.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "change",
+    "answer",
+    "why",
+    "sources",
+    "next",
+    "group"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "loop-desk-triage.v1"
+    },
+    "change": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "answer": {
+      "description": "The suggested answer, in words.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "choice": {
+      "description": "The offered choice that the answer picks. Null when no choice fits.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "why": {
+      "description": "Each fact behind the answer.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "sources": {
+      "description": "Where the facts were read, as links, ticket keys or paths.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "next": {
+      "description": "What happens next.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "group": {
+      "enum": [
+        "clear",
+        "judgment",
+        "stale",
+        "waiting"
+      ]
+    }
+  }
+}

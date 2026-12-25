@@ -13,6 +13,8 @@ mod dashboard;
 mod demo;
 mod git_checkout;
 mod knowledge_cli;
+mod knowledge_revision;
+mod knowledge_status;
 mod runs;
 mod seams_cli;
 mod settings_cli;
@@ -22,6 +24,7 @@ mod term_render;
 mod workspace;
 
 use std::io::{self, Read};
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
@@ -43,11 +46,15 @@ const USAGE: &str = "Usage:
                     [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
+                 [--loop <loop.json>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
                                                    A task with a workflow section stops after RED and its frozen
                                                    contract with AWAITING_APPROVAL (exit 3) until --consent approves
                                                    that contract; a refused consent exits 2.
+                                                   With --loop, the loop's records decide first. Unless the next
+                                                   step is the fix, nothing starts and the exit is 7 with what is
+                                                   open. A finished run writes loop-result.json to its evidence.
                  [--demo]                          Print the run's stages as plain text instead of JSON.
   molly-core show <run-id> [--state <dir>] [--evidence <dir>] [--json]
                                                    One persisted run's stages, from its journal and evidence.
@@ -56,9 +63,22 @@ const USAGE: &str = "Usage:
                                                    run reads it. Refuses anything not directly in the state root.
   molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
                                                    Local Control Room web UI and loopback JSON API (loopback only).
+  molly-core loop <command> < input.json           The loop's records: change, start, add, check, next, triage, digest,
+                                                   flags and open. Reads one JSON document, prints one, and starts no
+                                                   model. Exit 0 an answer, 1 a refused document. See docs/rust/loop.md.
   molly-core knowledge index <application|framework-docs|work> [--store <path>] [--workspace <dir>]
                  [--workspace-id <id>] [--package <name>] [--docs <dir>] [--state <dir>] [--evidence <dir>]
                                                    Write one of the three graphs into the SQLite knowledge store.
+                                                   application reads the files on disk, also uncommitted ones.
+  molly-core knowledge index application --revision <sha> [--ref <name>] [--previous <sha>] [--store <path>]
+                 [--workspace <dir>] [--workspace-id <id>]
+                                                   Index exactly the files of a commit, never the files on disk.
+                                                   Does nothing when the store already holds that commit.
+  molly-core knowledge status [--store <path>] [--workspace <dir>] [--workspace-id <id>] [--expect <sha>]
+                                                   Read-only: which revision each graph holds, as JSON. With --expect,
+                                                   application.current says whether it is exactly that commit.
+  molly-core knowledge history [--store <path>] [--workspace <dir>] [--workspace-id <id>] [--limit <n, default 10>]
+                 [--files <n, default 200>]        Read-only: what the last application indexes changed, as JSON.
   molly-core knowledge pack --request <request.json> [--store <path>] [--json]
                                                    Read-only: compile a three-graph evidence pack. Exit 0 ok, 3 blockers.
   molly-core ask --request <ask.json> [--store <path>] [--workspace <dir>] [--package-root <dir>] [--json]
@@ -178,8 +198,11 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["run", rest @ ..] => run_task(rest),
         ["show", id, rest @ ..] => show(id, rest),
         ["serve", rest @ ..] => serve(rest),
+        ["loop", command] => loop_records(command),
         ["knowledge", "index", kind, rest @ ..] => knowledge_index(kind, rest),
         ["state", "quarantine", folder, rest @ ..] => quarantine(folder, rest),
+        ["knowledge", "status", rest @ ..] => knowledge_status(rest),
+        ["knowledge", "history", rest @ ..] => knowledge_history(rest),
         ["knowledge", "pack", rest @ ..] => knowledge(knowledge_cli::knowledge_pack, rest),
         ["ask", rest @ ..] => knowledge(knowledge_cli::ask, rest),
         ["seams", rest @ ..] => seams_cli::run(rest).map_err(|usage| Failure::Usage(usage.0)),
@@ -200,6 +223,27 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
             2,
         )),
         _ => Err(Failure::Usage("Unknown command.".to_owned())),
+    }
+}
+
+/// `molly-core loop`: the commands of `molly-loop`, for a caller that runs only this binary.
+fn loop_records(command: &str) -> Result<(String, u8), Failure> {
+    use molly_loop::command::{COMMANDS, answer, refused};
+
+    let unknown = || Failure::Usage(format!("The loop commands are:\n{COMMANDS}"));
+    if !COMMANDS
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(command))
+    {
+        return Err(unknown());
+    }
+    let input = String::from_utf8(read_stdin()?)
+        .map_err(|error| Failure::Read(format!("The input is not UTF-8: {error}")))?;
+
+    match answer(command, &input) {
+        None => Err(unknown()),
+        Some(Ok(value)) => Ok((value.to_string(), 0)),
+        Some(Err(error)) => Ok((refused(&error).to_string(), 1)),
     }
 }
 
@@ -602,6 +646,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--tracker-token-env",
             "--handoff",
             "--routing",
+            "--loop",
         ],
     )?;
     let optional = |name: &str| {
@@ -648,6 +693,19 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         tracker: tracker_config(&pairs)?,
         consent: optional("--consent").map(absolute).transpose()?,
     };
+    // The loop decides first: until its earlier steps are complete, nothing else is read or asked.
+    let loop_gate = optional("--loop")
+        .map(|path| molly_run::loop_gate::LoopGate::read(Path::new(path)))
+        .transpose()
+        .map_err(|error| Failure::Read(error.to_string()))?;
+    if let Some(gate) = &loop_gate {
+        let refusal = gate
+            .refusal(&options.task)
+            .map_err(|error| Failure::Read(error.to_string()))?;
+        if let Some(document) = refusal {
+            return Ok((document.to_string(), molly_run::loop_gate::REFUSED_EXIT));
+        }
+    }
     // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
     // file and its test lock is a person's decision in the decisions log. A refusal is the
     // `gate_refusal` document of run-result.v1 and exit 6, before any model call.
@@ -700,6 +758,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         ledger_index: molly_home()
             .filter(|home| home.is_dir())
             .map(|home| home.join("task-ledgers")),
+        loop_gate: loop_gate.as_ref(),
     };
     let summary = match molly_run::run_wired(&options, None, &wiring) {
         Ok(summary) => summary,
@@ -713,8 +772,16 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             let document = serde_json::json!({"error": code, "message": message});
             return Ok((document.to_string(), 2));
         }
+        // This run id worked from other records of the loop.
+        Err(molly_run::RunError::Loop(document)) => {
+            return Ok((document.to_string(), molly_run::loop_gate::REFUSED_EXIT));
+        }
         Err(error) => return Err(Failure::Read(error.to_string())),
     };
+    // The verdict stands, also when the entry for the loop cannot be written.
+    if let Some(Err(error)) = loop_gate.as_ref().map(|gate| gate.report(&summary)) {
+        eprintln!("loop.warn: {error}");
+    }
     // A budget stop is exit 5 and carries its reason (contracts/wave0/exit-codes.json).
     let (mut document, code) = molly_run::result::run_result(&summary);
     if let Some(workflow_id) = &summary.workflow_id {
@@ -837,11 +904,110 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
     Ok((String::new(), 0))
 }
 
+/// Where the knowledge commands find the store, the workspace and its id.
+struct KnowledgePlace {
+    store: std::path::PathBuf,
+    workspace: std::path::PathBuf,
+    workspace_id: String,
+}
+
+impl KnowledgePlace {
+    fn new(pairs: &[(&str, &str)]) -> Self {
+        use std::path::{Path, PathBuf};
+        let store = option(pairs, "--store").map_or_else(
+            || {
+                std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        Path::new(option(pairs, "--state").unwrap_or(".molly/runs"))
+                            .parent()
+                            .unwrap_or_else(|| Path::new(".molly"))
+                            .join("knowledge.sqlite")
+                    })
+            },
+            PathBuf::from,
+        );
+        let workspace = option(pairs, "--workspace")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        let workspace_id = dashboard::graph_api::workspace_id_of(
+            &workspace,
+            option(pairs, "--workspace-id").unwrap_or(""),
+        );
+        Self {
+            store,
+            workspace,
+            workspace_id,
+        }
+    }
+
+    /// The JSON answer of a command that reads the store: exit 0, or 1 when it cannot be read.
+    fn answer(&self, result: Result<serde_json::Value, String>) -> (String, u8) {
+        let (mut value, code) = match result {
+            Ok(value) => (value, 0),
+            Err(error) => (serde_json::json!({"ok": false, "error": error}), 1),
+        };
+        value["store"] = self.store.display().to_string().into();
+        (value.to_string(), code)
+    }
+}
+
+fn option<'a>(pairs: &[(&str, &'a str)], name: &str) -> Option<&'a str> {
+    pairs
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, value)| *value)
+}
+
+/// `molly-core knowledge status`: what the store holds for one workspace.
+fn knowledge_status(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(
+        args,
+        &["--store", "--workspace", "--workspace-id", "--expect"],
+    )?;
+    let place = KnowledgePlace::new(&pairs);
+    Ok(place.answer(knowledge_status::status(
+        &place.store,
+        &place.workspace_id,
+        option(&pairs, "--expect"),
+    )))
+}
+
+/// `molly-core knowledge history`: what the last application indexes changed.
+fn knowledge_history(args: &[&str]) -> Result<(String, u8), Failure> {
+    let pairs = flags(
+        args,
+        &[
+            "--store",
+            "--workspace",
+            "--workspace-id",
+            "--limit",
+            "--files",
+        ],
+    )?;
+    let number = |name: &str, default: usize| {
+        option(&pairs, name).map_or(Ok(default), |text| {
+            text.parse::<u32>()
+                .map(|n| n as usize)
+                .map_err(|_| Failure::Usage(format!("{name} must be a whole number.")))
+        })
+    };
+    let (limit, files) = (number("--limit", 10)?, number("--files", 200)?);
+    let place = KnowledgePlace::new(&pairs);
+    Ok(place.answer(knowledge_status::history(
+        &place.store,
+        &place.workspace_id,
+        limit,
+        files,
+    )))
+}
+
 /// `molly-core knowledge index <application|framework-docs|work>`: writes one of the three
 /// graphs into the SQLite knowledge store with the same functions the dashboard's
 /// `/api/graph/index*` controls call, so the Laravel and Bloom UIs can offer the same buttons.
 fn knowledge_index(kind: &str, args: &[&str]) -> Result<(String, u8), Failure> {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     let pairs = flags(
         args,
         &[
@@ -852,37 +1018,49 @@ fn knowledge_index(kind: &str, args: &[&str]) -> Result<(String, u8), Failure> {
             "--docs",
             "--state",
             "--evidence",
+            "--revision",
+            "--ref",
+            "--previous",
         ],
     )?;
-    let optional = |name: &str| {
-        pairs
-            .iter()
-            .find(|(known, _)| *known == name)
-            .map(|(_, value)| *value)
-    };
+    let optional = |name: &str| option(&pairs, name);
+    let revision = optional("--revision");
+    if kind != "application" && revision.is_some() {
+        return Err(Failure::Usage(
+            "--revision is only for knowledge index application.".to_owned(),
+        ));
+    }
+    if revision.is_none()
+        && let Some(name) = ["--ref", "--previous"]
+            .into_iter()
+            .find(|name| optional(name).is_some())
+    {
+        return Err(Failure::Usage(format!("{name} needs --revision.")));
+    }
     let sources = dashboard::Sources {
         state: optional("--state").unwrap_or(".molly/runs").into(),
         evidence: optional("--evidence").unwrap_or(".molly/evidence").into(),
     };
-    let store: PathBuf = match optional("--store") {
-        Some(path) => path.into(),
-        None => std::env::var_os("MOLLY_KNOWLEDGE_STORE")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                sources
-                    .state
-                    .parent()
-                    .unwrap_or_else(|| Path::new(".molly"))
-                    .join("knowledge.sqlite")
-            }),
-    };
-    let workspace: PathBuf = optional("--workspace")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let KnowledgePlace {
+        store,
+        workspace,
+        workspace_id: named,
+    } = KnowledgePlace::new(&pairs);
     let workspace_id = optional("--workspace-id").unwrap_or("");
     let result = match kind {
-        "application" => dashboard::graph_api::index_workspace(&store, &workspace, workspace_id),
+        "application" => match revision {
+            Some(revision) => {
+                knowledge_revision::index_commit(&knowledge_revision::CommitRequest {
+                    store: &store,
+                    workspace: &workspace,
+                    workspace_id: &named,
+                    revision,
+                    reference: optional("--ref"),
+                    previous: optional("--previous"),
+                })
+            }
+            None => dashboard::graph_api::index_workspace(&store, &workspace, workspace_id),
+        },
         "framework-docs" => {
             let docs: PathBuf = optional("--docs")
                 .map(PathBuf::from)

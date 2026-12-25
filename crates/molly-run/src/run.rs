@@ -86,6 +86,9 @@ pub fn run_wired(
         .as_ref()
         .map(|dispatch| dispatch.id.clone());
     let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
+    if let Some(gate) = wiring.loop_gate {
+        gate.same_run(&found.entries, &inputs)?;
+    }
     if let Some(conclusion) = view::conclusion(&found.entries) {
         return replay(
             options,
@@ -121,6 +124,12 @@ pub fn run_wired(
             return Err(error);
         }
     };
+    if let Some(gate) = wiring.loop_gate {
+        if let Err(error) = gate.bind(&plan.inputs.task, &workspace, &mut journal) {
+            let _ = lease.release();
+            return Err(error);
+        }
+    }
     let atomic = crate::atomic::applies(&plan);
     let dispatched = plan.inputs.task.workflow.is_some();
     let mut waiting = false;

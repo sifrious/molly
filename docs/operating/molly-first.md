@@ -8,7 +8,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 
 | Area | Today |
 | --- | --- |
-| Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]` |
+| Command | `molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>] [--loop <loop.json>]`. With `--loop`, [the loop's records decide first](../rust/loop.md#start-a-run-from-the-loop). |
 | Task format | JSON: `id`, `title`, `description`, `repo` (a directory, relative to the task file), optionally `revision` ([a commit of that repository](#a-commit-of-your-repository)), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)) and `references` ([code that the model has to look at](#code-that-the-model-has-to-look-at)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
 | Target repository | A commit of a Git repository on this computer, or a plain directory without a `.git` entry ([how to choose](#2-say-what-the-run-works-on)). The loop makes a repository of its own with these files as one commit, the frozen base, and only reads yours. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. Without a `revision` it refuses a clone and a linked worktree. A PHP project also needs its packages: with a `revision` they come from the `vendor/` of the folder, [when they are the right ones](#the-packages-of-a-php-project). |
 | Git | 2.29 or later. With an older one every verdict is `NOT_RUN`, with `workspace_unavailable` ([why](../rust/verifier-isolation.md)). |

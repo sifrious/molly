@@ -75,7 +75,7 @@ use scope::{
 };
 
 pub use account::account_home;
-pub use base::Base;
+pub use base::{Base, is_full_id};
 pub use contain::{
     ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, MAX_CPU_SECONDS, MAX_FILE_MB, MAX_MEMORY_MB,
     MAX_PROCESSES, SANDBOX_EXEC,
@@ -88,7 +88,7 @@ pub use red::{BaseRequest, Red, RedReason, verify_red};
 pub use required::{Required, has_to_run, required, uncovered};
 pub use runner::{needs_vendor, verification_problems};
 pub use scope::{escapes, is_build_control, parse_mode};
-pub use scratch::{remove_stale_scratch, scratch_dir};
+pub use scratch::{Scratch, remove_stale_scratch, scratch_dir};
 pub use task::{Kind, Task, VerificationCommand};
 pub use tools::{NO_TOOLS, ToolSettings, Tools, found_dirs, path_dirs_of_settings};
 

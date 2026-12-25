@@ -432,8 +432,10 @@ struct AskRunModelSection: View {
     var report: JSONValue
 
     @State private var step = "whole-run"
-    @State private var provider = "ollama"
+    @State private var provider = AskProvider.ollama
+    @State private var providers: AskProviderList?
     @State private var modelName = "nemotron-3.5-super:120b-a12b-nvfp4"
+    @State private var claudeModel = ""
     @State private var endpoint = ""
     @State private var question = ""
     @State private var answer = ""
@@ -468,18 +470,29 @@ struct AskRunModelSection: View {
                 Text("Verification").tag("verify")
             }
             Picker("Provider", selection: $provider) {
-                Text("Local Ollama").tag("ollama")
-                Text("Other (OpenAI-compatible)").tag("openai_compatible")
+                ForEach(offered, id: \.self) { Text($0.title).tag($0) }
             }
-            TextField("Model", text: $modelName)
-            if provider == "openai_compatible" {
+            .task(id: MollyModel.shared.host) {
+                let list = AskProviderList(await MollyModel.shared.artisan(AskProviderList.command))
+                if !Task.isCancelled { show(list) }
+            }
+            if let providers, providers.limited {
+                Text("MOLLY_PROVIDERS allows \(providers.allowed.joined(separator: ", ")) in this app.\(offered.isEmpty ? " This panel can ask none of them." : "")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if provider == .claudeCode {
+                TextField("Model (empty uses Claude Code's own)", text: $claudeModel)
+            } else {
+                TextField("Model", text: $modelName)
+            }
+            if provider == .openAICompatible {
                 TextField("Endpoint URL", text: $endpoint)
             }
             TextField("Question about this run or step", text: $question)
             Button(asking ? "Asking…" : "Ask model") {
                 Task { await submitQuestion() }
             }
-            .disabled(asking || question.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(asking || offered.isEmpty || question.trimmingCharacters(in: .whitespaces).isEmpty)
             if !answer.isEmpty {
                 if answerIsModelReply {
                     OutputBlock(title: "Model answer", text: answer)
@@ -498,18 +511,46 @@ struct AskRunModelSection: View {
         }
     }
 
+    /// Every provider until the list is read. `submitQuestion` reads it again before it asks.
+    private var offered: [AskProvider] { providers?.offered ?? AskProvider.allCases }
+
+    private func show(_ list: AskProviderList?) {
+        providers = list
+        if !offered.contains(provider), let first = offered.first { provider = first }
+    }
+
     @MainActor
     private func submitQuestion() async {
         asking = true
         answerIsModelReply = true
         defer { asking = false }
+        // The form can change while Molly answers, so what was asked is read first.
+        let provider = provider, endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelName = modelName, claudeModel = claudeModel, question = question, step = step
+        let outcome = await MollyModel.shared.artisan(AskProviderList.command)
+        show(AskProviderList(outcome))
+        if let refusal = AskProviderList.refusal(provider, endpoint: endpoint, outcome: outcome) {
+            answerIsModelReply = false
+            answer = refusal
+            return
+        }
         let summary = report["summary"]?.string ?? report.display
         let prompt = AskModelPromptBuilder.buildPrompt(runID: runID, step: step, summary: summary, question: question)
         let sidecarTurns = PromptsSidecarReader.load(runID: runID)
         let sidecarContext = sidecarTurns.prefix(4).map { "[Attempt \($0.attempt) · \($0.stage)] \($0.prompt.prefix(400))" }.joined(separator: "\n")
         let fullPrompt = sidecarContext.isEmpty ? prompt : "\(prompt)\n\nRecorded step prompts:\n\(sidecarContext)"
-        if provider == "openai_compatible" {
-            let trimmed = endpoint.trimmingCharacters(in: .whitespaces)
+        if provider == .claudeCode {
+            switch await ClaudeQuestion(environment: MollyModel.shared.environment).ask(fullPrompt, model: claudeModel) {
+            case .reply(let text):
+                answer = text
+            case .failed(let reason):
+                answerIsModelReply = false
+                answer = reason
+            }
+            return
+        }
+        if provider == .openAICompatible {
+            let trimmed = endpoint
             let apiKey = ProcessInfo.processInfo.environment["OPENAI_API_KEY"] ?? ""
             let configuredBase = ProcessInfo.processInfo.environment["OPENAI_BASE_URL"]
             let decision = AskModelEndpointPolicy.evaluate(endpoint: trimmed, apiKey: apiKey, configuredBaseURL: configuredBase)

@@ -42,6 +42,7 @@ pub mod journal;
 pub mod knowledge;
 pub mod legacy;
 mod local_url;
+pub mod loop_gate;
 pub mod model;
 pub mod next;
 pub mod pack;
@@ -202,6 +203,9 @@ pub enum RunError {
         code: &'static str,
         message: String,
     },
+    /// The loop's records do not fit this run. The document is the one of
+    /// [`loop_gate::REFUSED_EXIT`].
+    Loop(Box<serde_json::Value>),
 }
 
 impl std::fmt::Display for RunError {
@@ -209,6 +213,9 @@ impl std::fmt::Display for RunError {
         match self {
             RunError::Task(message) | RunError::Io(message) => formatter.write_str(message),
             RunError::Consent { code, message } => write!(formatter, "{code}: {message}"),
+            RunError::Loop(document) => {
+                formatter.write_str(document["message"].as_str().unwrap_or_default())
+            }
             RunError::Workflow(error) => write!(formatter, "{error}"),
             RunError::Lease(error) => write!(formatter, "{error}"),
         }

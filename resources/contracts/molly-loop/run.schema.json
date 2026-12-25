@@ -1193,6 +1193,27 @@
               "type": "string"
             }
           }
+        },
+        {
+          "description": "A row that an application keeps in its database, for a text that has no address yet.",
+          "type": "object",
+          "required": [
+            "kind",
+            "application",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "record"
+            },
+            "application": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          }
         }
       ]
     },
@@ -1512,6 +1533,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/receipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "handed_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/approval"
             },
             {
               "type": "null"

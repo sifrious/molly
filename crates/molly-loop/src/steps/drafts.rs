@@ -32,6 +32,12 @@ pub enum Location {
     Url {
         url: String,
     },
+    /// A row that an application keeps in its database, for a text that has no address yet,
+    /// such as the description of a merge request that nobody opened.
+    Record {
+        application: String,
+        id: String,
+    },
 }
 
 /// Folders that a machine or a session clears.
@@ -70,6 +76,9 @@ impl Location {
                 let spaced = host.contains(char::is_whitespace);
                 host.contains('.') && !spaced && !host.starts_with("127.")
             }),
+            Self::Record { application, id } => {
+                !application.trim().is_empty() && !id.trim().is_empty()
+            }
         }
     }
 }
@@ -149,6 +158,9 @@ pub struct Published {
     /// Covers the digest of the draft.
     pub approval: Option<Approval>,
     pub receipt: Option<Receipt>,
+    /// The person who publishes it themselves, for a caller that cannot. The run then has no
+    /// receipt, and does not say that the draft went out.
+    pub handed_to: Option<Approval>,
     /// Why a person decided not to publish it.
     pub declined: Option<Approval>,
 }
@@ -167,7 +179,8 @@ impl Publish {
         let approved = |draft: &Draft| {
             let item = self.items.iter().find(|item| item.draft == draft.id);
             item.is_some_and(|item| {
-                let said = [&item.approval, &item.declined].into_iter().flatten();
+                let said = [&item.approval, &item.handed_to, &item.declined];
+                let said = said.into_iter().flatten();
                 said.into_iter()
                     .any(|a| a.by.is_person() && a.covers == draft.sha256)
             })
@@ -199,6 +212,13 @@ impl Publish {
                 let place = format!("{field}.declined");
                 Approval::check(Some(declined), &draft.sha256, &place, gaps);
                 let why = "a declined draft went out";
+                gaps.need(receipt.is_none(), format!("{field}.receipt"), why);
+                continue;
+            }
+            if let Some(handed_to) = item.and_then(|item| item.handed_to.as_ref()) {
+                let place = format!("{field}.handed_to");
+                Approval::check(Some(handed_to), &draft.sha256, &place, gaps);
+                let why = "a draft that a person publishes has no receipt here";
                 gaps.need(receipt.is_none(), format!("{field}.receipt"), why);
                 continue;
             }

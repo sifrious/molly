@@ -89,6 +89,93 @@ fn triage_prints_every_gap_and_digest_prints_what_messages_cite() {
 }
 
 #[test]
+fn check_says_whether_a_record_is_complete_and_what_comes_next() {
+    let mut example = example();
+    let texts = json!(example.texts);
+    let mut run = answer("start", &example.run["change"]);
+    let mut record = example.record(Step::Hypothesis).clone();
+    let checked = answer(
+        "check",
+        &json!({"run": run, "record": record, "texts": texts}),
+    );
+    assert_eq!(checked["step"], "hypothesis");
+    assert_eq!(checked["accepted"], true);
+    assert_eq!(checked["missing"], json!([]));
+    assert_eq!(checked["sha256"], example.sha256(Step::Hypothesis));
+    assert_eq!(checked["next"]["step"], "evidence");
+
+    record["motive"] = json!({"grade": "unknown", "reason": "nobody said"});
+    let refused = answer(
+        "check",
+        &json!({"run": run, "record": record, "texts": texts}),
+    );
+    assert_eq!(refused["accepted"], false);
+    assert_eq!(refused["missing"][0]["field"], "motive");
+    assert_eq!(refused["next"]["step"], "hypothesis");
+    assert_eq!(refused["next"]["reason"]["why"], "refused");
+
+    // A complete record does not hide that an earlier step is unfinished.
+    let early = example.record(Step::Evidence).clone();
+    let early = answer(
+        "check",
+        &json!({"run": run, "record": early, "texts": texts}),
+    );
+    assert_eq!(early["accepted"], true);
+    assert_eq!(early["next"]["step"], "hypothesis");
+    assert_eq!(early["may_act"], false);
+
+    // It agrees with add and next, and stores nothing.
+    let entry = json!({"entry": "handoff", "record": example.record(Step::Hypothesis).clone()});
+    run = answer("add", &json!({"run": run, "entry": entry}));
+    let next = answer("next", &json!({"run": run, "texts": texts}));
+    for field in ["change", "next", "may_act", "open_questions"] {
+        assert_eq!(next[field], checked[field], "{field}");
+    }
+}
+
+#[test]
+fn triage_takes_the_desk_form_too() {
+    let example = example();
+    let change = example.run["change"].clone();
+    let mut desk = json!({
+        "schema_version": "loop-desk-triage.v1",
+        "change": change["id"],
+        "answer": "Needs a ticket",
+        "choice": "Needs a ticket",
+        "why": ["The reply says queued: true and no job was added."],
+        "sources": ["src/Mcp/MollyTask.php"],
+        "next": "Draft one ticket.",
+        "group": "judgment"
+    });
+    let input = |desk: &Value| json!({"change": change, "triage": desk, "texts": example.texts});
+    assert_eq!(answer("triage", &input(&desk)), json!({"missing": []}));
+    desk["choice"] = Value::Null;
+    assert_eq!(answer("triage", &input(&desk)), json!({"missing": []}));
+    desk["change"] = json!("0".repeat(64));
+    desk["why"] = json!([]);
+    desk["sources"] = json!([" "]);
+    desk["group"] = Value::Null;
+    let missing = answer("triage", &input(&desk))["missing"].clone();
+    let names: Vec<&Value> = missing
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["field"])
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "triage.change",
+            "triage.why",
+            "triage.sources[0]",
+            "triage.group"
+        ]
+    );
+    desk["actor"] = json!("an agent");
+    assert!(refusal("triage", &input(&desk).to_string()).contains("actor"));
+}
+
+#[test]
 fn flags_prints_what_the_newest_crawl_found() {
     let mut example = example();
     let monitor = example.record(Step::Monitor);
@@ -144,7 +231,7 @@ fn a_refused_document_exits_with_1_and_says_why_in_json() {
     let add = json!({"run": run, "entry": skip}).to_string();
     assert!(refusal("add", &add).contains("may not be skipped"));
     for command in [
-        "change", "start", "add", "next", "triage", "digest", "flags", "open",
+        "change", "start", "add", "check", "next", "triage", "digest", "flags", "open",
     ] {
         assert!(!refusal(command, "not json").is_empty());
         let unknown = r#"{"surprise": 1}"#;

@@ -171,8 +171,10 @@ impl Part {
             }
             Some(Label::Pragmatic) => {
                 let agreed = self.agreed_by.as_ref().is_some_and(Actor::is_person);
-                let why = "a person has not agreed to keep it";
-                gaps.need(agreed, format!("{field}.agreed_by"), why);
+                if !agreed {
+                    let why = "a person has not agreed to keep it";
+                    gaps.person(format!("{field}.agreed_by"), why);
+                }
             }
             Some(Label::Accidental) => {
                 let why = format!("{} is accidental, remove it from the plan", self.name);
