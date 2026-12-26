@@ -173,7 +173,7 @@ fn each_file_is_chosen_for_a_reason_or_left_out() {
             ),
             (
                 "crates/a/tests/one.rs",
-                "file below tests/ that mentions `parse`"
+                "file below tests/ that mentions `parse`, `render`"
             ),
         ]
     );
