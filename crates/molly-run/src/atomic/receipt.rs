@@ -2,6 +2,7 @@
 //! journal entry each stage rests on. It is written into the evidence bundle with the RED
 //! verdict, the test lock and the applies, before the journal says that the run is concluded.
 
+use molly_redaction::Redactor;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 
@@ -55,7 +56,7 @@ pub fn files(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Vec<(St
 pub fn receipt(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Value {
     let since = view::since_base(entries);
     let run_id = plan.run_id.as_str();
-    json!({
+    let doc = json!({
         "run": format!("run:{run_id}"),
         "attempt": view::attempt_id(run_id),
         "run_id": run_id,
@@ -90,7 +91,8 @@ pub fn receipt(plan: &Plan, entries: &[Value], conclusion: &Conclusion) -> Value
                 .count(),
             "epochs": entries.iter().filter_map(|entry| entry["epoch"].as_u64()).max(),
         },
-    })
+    });
+    Redactor::of_process().value(&doc)
 }
 
 fn intake(entries: &[Value]) -> Value {
@@ -146,7 +148,7 @@ fn locked(entries: &[Value], base: &str) -> Value {
 }
 
 fn implemented(entries: &[Value], since: &[Value], run_id: &str) -> Value {
-    let applies: Vec<Value> = effect::results(since, "apply")
+    let mut applies: Vec<Value> = effect::results(since, "apply")
         .filter_map(|entry| {
             let effect = Effect::parse(entry)?;
             Some(json!({
@@ -157,6 +159,17 @@ fn implemented(entries: &[Value], since: &[Value], run_id: &str) -> Value {
             }))
         })
         .collect();
+    applies.sort_by(|a, b| {
+        let a_key = (
+            a["attempt"].as_u64().unwrap_or(0),
+            a["seq"].as_u64().unwrap_or(0),
+        );
+        let b_key = (
+            b["attempt"].as_u64().unwrap_or(0),
+            b["seq"].as_u64().unwrap_or(0),
+        );
+        a_key.cmp(&b_key)
+    });
     let model_requests = entries
         .iter()
         .filter(|entry| {
