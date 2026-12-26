@@ -28,6 +28,7 @@ class RecordLifecycleEvent
         private SecretRedactor $redactor,
         private CommandLog $commands,
         private ReportCommandsToHub $hub,
+        private ReportTicketPasses $passes,
     ) {}
 
     /** @param  array<string, mixed>  $payload */
@@ -64,7 +65,9 @@ class RecordLifecycleEvent
             return false;
         }
 
+        $this->passes->queue($event);
         DB::afterCommit(fn () => $this->deliver($root));
+        DB::afterCommit($this->passes->afterCommit(...));
 
         return true;
     }

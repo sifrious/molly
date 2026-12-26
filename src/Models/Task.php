@@ -19,7 +19,7 @@ class Task extends Model
 
     protected $table = 'molly_tasks';
 
-    protected $fillable = ['nickname', 'prompt', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'source', 'stop_requested_at', 'context_snapshot', 'worker_id', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'attempt_number', 'idempotency_key', 'project_id', 'workspace_id', 'repository_id', 'repository_remote_identity', 'checkout_id', 'checkout_kind', 'base_sha', 'branch', 'bloom_workspace_id'];
+    protected $fillable = ['nickname', 'prompt', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'source', 'stop_requested_at', 'context_snapshot', 'worker_id', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'attempt_number', 'idempotency_key', 'project_id', 'workspace_id', 'repository_id', 'repository_remote_identity', 'checkout_id', 'checkout_kind', 'base_sha', 'branch', 'bloom_workspace_id', 'ticket'];
 
     protected $attributes = ['status' => 'pending'];
 
@@ -70,6 +70,20 @@ class Task extends Model
         $overrides = $this->context_snapshot['settings_overrides'] ?? null;
 
         return is_array($overrides) ? $overrides : [];
+    }
+
+    public static function validateTicket(?string $ticket): ?string
+    {
+        if ($ticket === null || trim($ticket) === '') {
+            return null;
+        }
+
+        $ticket = strtoupper(trim($ticket));
+        if (! preg_match('/\A[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}\z/', $ticket)) {
+            throw new RuntimeException('TICKET_INVALID: Use a Linear ticket id such as MME-123.');
+        }
+
+        return $ticket;
     }
 
     public static function validateNickname(string $nickname, ?string $exceptId = null): string

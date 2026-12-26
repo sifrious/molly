@@ -60,6 +60,7 @@ class MollyTask extends Tool
             'operation' => ['required', 'in:'.implode(',', self::OPERATIONS)],
             'id' => ['required_if:operation,show,start,retry,stop,show_run,comment,approve,lock_test,pr_body,pr_opened,merged,handoff,name,link_thread,advice', 'string', 'max:100'],
             'nickname' => ['required_if:operation,name', 'string', 'max:64'],
+            'ticket' => ['sometimes', 'nullable', 'string', 'max:32'],
             'thread' => ['required_if:operation,link_thread', 'string', 'max:38'],
             'plan_id' => ['required_if:operation,from_plan', 'string', 'max:100'],
             'prompt' => ['required_if:operation,create,from_plan', 'string', 'max:8192'],
@@ -119,11 +120,12 @@ class MollyTask extends Tool
         $paths = $data['paths'] ?? [];
         $nickname = $data['nickname'] ?? null;
         $allowTestEdits = (bool) ($data['allow_test_edits'] ?? false);
+        $ticket = $data['ticket'] ?? null;
 
         return match ($data['operation']) {
-            'create' => ['task' => app(CreateTask::class)->handle($data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $nickname, allowTestEdits: $allowTestEdits)->toArray()],
-            'from_plan' => ['task' => app(CreateTaskFromPlan::class)->handle($data['plan_id'], $data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $nickname, allowTestEdits: $allowTestEdits)->toArray()],
-            'import_github' => ['task' => app(ImportGitHubIssue::class)->handle($data['issue_url'], $data['workspace'], $paths, $data['test_path'], nickname: $nickname, allowTestEdits: $allowTestEdits)->toArray()],
+            'create' => ['task' => app(CreateTask::class)->handle($data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $nickname, allowTestEdits: $allowTestEdits, ticket: $ticket)->toArray()],
+            'from_plan' => ['task' => app(CreateTaskFromPlan::class)->handle($data['plan_id'], $data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $nickname, allowTestEdits: $allowTestEdits, ticket: $ticket)->toArray()],
+            'import_github' => ['task' => app(ImportGitHubIssue::class)->handle($data['issue_url'], $data['workspace'], $paths, $data['test_path'], nickname: $nickname, allowTestEdits: $allowTestEdits, ticket: $ticket)->toArray()],
         };
     }
 
@@ -220,6 +222,7 @@ class MollyTask extends Tool
             'operation' => $schema->string()->enum(self::OPERATIONS)->description('advice checks limits and may use optional default-off Jev classification through Laravel AI when enabled; it is advisory and state-preserving and does not promise a provider request. It saves advice but does not start or retry work. approve, lock_test, pr_opened, merged, comment, and handoff are human decisions: molly_task refuses them with HUMAN_APPROVAL_REQUIRED, changes nothing, and returns the command a person runs.')->required(),
             'id' => $schema->string()->description('Task nickname or UUID, or a run UUID for show_run.'),
             'nickname' => $schema->string()->description('Optional nickname when saving a task; required for name. Unique, 1 to 64 letters, digits, or hyphens, starting with a letter.'),
+            'ticket' => $schema->string()->description('Optional Linear ticket id, such as MME-123, when saving a task with create, from_plan or import_github. When the task passes verification, Molly reports the pass of that ticket to the hub.'),
             'thread' => $schema->string()->description('Amp thread ID beginning with T-, required for link_thread. Records a user association without starting work.'),
             'plan_id' => $schema->string()->description('Completed or explicitly skipped plan ID, required for from_plan.'),
             'prompt' => $schema->string()->description('Task description; required for create/from_plan. Maximum 8192 bytes, or 1000 for from_plan.'),

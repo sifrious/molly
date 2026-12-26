@@ -44,6 +44,7 @@ class TaskController
             'prompt' => ['nullable', 'required_without:issue_url', 'string', 'max:8192'],
             'issue_url' => ['nullable', 'string', 'max:2048'],
             'nickname' => ['nullable', 'string'],
+            'ticket' => ['nullable', 'string', 'max:32'],
             'workspace' => ['required', 'string', 'max:4096'],
             'paths' => ['nullable', 'string', 'max:32768'],
             'test_path' => ['required', 'string', 'max:4096'],
@@ -53,8 +54,8 @@ class TaskController
         $allowTestEdits = $request->boolean('allow_test_edits');
         try {
             $task = ! empty($data['issue_url'])
-                ? $import->handle($data['issue_url'], $data['workspace'], $paths, $data['test_path'], nickname: $data['nickname'] ?? null, allowTestEdits: $allowTestEdits)
-                : $create->handle($data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $data['nickname'] ?? null, allowTestEdits: $allowTestEdits);
+                ? $import->handle($data['issue_url'], $data['workspace'], $paths, $data['test_path'], nickname: $data['nickname'] ?? null, allowTestEdits: $allowTestEdits, ticket: $data['ticket'] ?? null)
+                : $create->handle($data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $data['nickname'] ?? null, allowTestEdits: $allowTestEdits, ticket: $data['ticket'] ?? null);
         } catch (RuntimeException $exception) {
             throw ValidationException::withMessages(['task' => $exception->getMessage()]);
         }

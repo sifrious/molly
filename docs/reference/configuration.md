@@ -261,6 +261,20 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 
 `molly:doctor` lists a Rust core check. It passes when the core is off or ready, and reports `unknown` with the reason when an opted-in binary cannot answer, since Molly still works through PHP. Each Clever count starts one process, so turn the core on to try it, not yet to speed up large scans.
 
+## Ticket passes to the hub
+
+When a task with a Linear ticket passes verification, Molly tells the needs-you hub once. See [Ticket passes](../tasks.md#ticket-passes).
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `molly.hub.settings` | `~/.config/needs-you/molly` | A file of `key = value` lines, as `NEEDS_YOU_CONFIG=~/.config/needs-you/molly needs-you setup` writes it. Molly reads `url` and `token` and ignores the other keys. Environment: `MOLLY_HUB_SETTINGS`. |
+| `molly.hub.url` | `null` | The hub address, such as `https://hub.example.com`. Wins over `url` in the file. Environment: `MOLLY_HUB_URL`. |
+| `molly.hub.token` | `null` | A machine token with the `tickets:pass` ability. Wins over `token` in the file. Environment: `MOLLY_HUB_TOKEN`. |
+| `molly.hub.timeout` | `3` | Seconds Molly waits for the hub to connect and to answer. |
+| `molly.hub.retry_seconds` | `300` | Seconds after a pass the hub did not take before the next event tries the waiting passes again. |
+
+Passes are off unless both an address and a token are set. Molly reads `MOLLY_HUB_URL` and `MOLLY_HUB_TOKEN`, not `NEEDS_YOU_URL` and `NEEDS_YOU_TOKEN`, because an agent session can carry the token of another machine in those. The test suite sets `MOLLY_HUB_SETTINGS` to a missing file and empties the other two in `phpunit.xml`, so a test run never reads your settings or reaches a hub.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -283,6 +297,7 @@ When the binary is missing, is not executable, does not speak `molly-core/1`, do
 | `MOLLY_VERIFY_MAX_FILE_MB` | `RLIMIT_FSIZE` in MiB for each process and file in a macOS verifier sandbox. Default `1024`. |
 | `MOLLY_LINEAR_PROJECT` | The Linear project snapshot for the upcoming page |
 | `MOLLY_TICKET_PULL_REQUEST_URL` | Prefix for pull request links on a ticket page |
+| `MOLLY_HUB_SETTINGS`, `MOLLY_HUB_URL`, `MOLLY_HUB_TOKEN` | The hub that [ticket passes](#ticket-passes-to-the-hub) go to |
 | `MOLLY_FALSE_GREEN` | Enable false-green detection |
 | `MOLLY_JEV_ENABLED` | Enable Jev |
 | `MOLLY_TUI` | Set to `plain` (or `off`, `0`, `false`) to print plain terminal output even in a color terminal. See [Terminal output](commands.md#terminal-output) |

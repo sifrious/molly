@@ -21,6 +21,8 @@ php artisan molly:create \
 
 Creating a task saves it and nothing else. The model is not called and no file changes.
 
+`--ticket=MME-123` links the task to a Linear ticket. `molly:create`, `molly:story`, `molly:import`, the create form, the task form of a plan, and the MCP tool accept it. Molly refuses anything that is not a ticket id with `TICKET_INVALID` and never reads one from the prompt. When the task passes verification, Molly tells the hub; see [Ticket passes](#ticket-passes).
+
 The test must already exist. Molly records its digest and protects it from the agent for the life of the task. If you want the agent to write the test, see [Write the test first](tutorials.md#write-the-test-first).
 
 ### File scope
@@ -200,6 +202,20 @@ When Molly cannot write that file, the command ends with `LIFECYCLE_UNWRITABLE`.
 Any program that can write in the workspace can write that file, so Molly takes no decision from it. A line added by hand shows up in the history of the task, before the events Molly saved, and changes neither the display status nor what a command allows. A changed line has no effect: Molly shows the event as it was saved.
 
 When the first event of an attempt cannot be written, the run and its task end as `failed` with that error, and the model is not asked. Make the file writable, then run `molly:retry`.
+
+### Ticket passes
+
+Molly records `verification_finished` only when an attempt ends `completed`, which means every required check passed. For a task with a Linear ticket, Molly then tells the needs-you hub once, so its Activity view can show "Passed verification" for that ticket. Nothing else Molly records, and no change in Linear, says that.
+
+The hub is off until it has an address and a token; see [Ticket passes to the hub](reference/configuration.md#ticket-passes-to-the-hub). With the hub set up, Molly saves the pass as a row of `molly_ticket_passes` in the same transaction as the event, and sends `POST /api/v1/ticket-passes` with the event's `event_id` and `occurred_at` after the transaction commits. A pass that Molly recorded while the hub was off is never sent.
+
+| Hub answer | What Molly does |
+| --- | --- |
+| `201` or `200` | Marks the pass `sent`. |
+| `404` or `422` | Marks the pass `refused`, logs a warning with the ticket and the event id, and never sends it again. |
+| `401`, `403`, `503`, another status, a timeout, or no connection | Keeps the pass, logs a warning, and waits `molly.hub.retry_seconds` before any pass is tried again. |
+
+The request has a timeout of `molly.hub.timeout` seconds, and the task's own result never depends on it: a slow or missing hub costs at most one timeout per pass. The next event Molly records sends the passes that waited long enough. `php artisan molly:ticket-passes` sends every waiting pass at once. The log never contains the token.
 
 ### Recovery after a crash
 

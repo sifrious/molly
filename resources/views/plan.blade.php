@@ -98,6 +98,8 @@
             <textarea id="prompt" name="prompt" required maxlength="1000" aria-describedby="prompt-help">{{ old('prompt') }}</textarea>
             <p class="hint" id="prompt-help">Name the behavior and how the required test should verify the result. Limit 1000 UTF-8 bytes.</p>
             <label for="nickname">Task nickname, optional</label><input id="nickname" name="nickname" maxlength="64" value="{{ old('nickname') }}" placeholder="health-check">
+            <label for="ticket">Linear ticket, optional</label><input id="ticket" name="ticket" maxlength="32" value="{{ old('ticket') }}" placeholder="MME-123" aria-describedby="ticket-help">
+            <p class="hint" id="ticket-help">When this task passes verification, Molly tells the hub that this ticket passed.</p>
             <label for="workspace">Workspace directory</label><input id="workspace" name="workspace" required value="{{ old('workspace', base_path()) }}">
             <label for="paths">Files Molly may change</label><textarea id="paths" name="paths" aria-describedby="paths-help">{{ old('paths') }}</textarea>
             <p class="hint" id="paths-help">One repository-relative path per line. Do not include the required Pest test.</p>

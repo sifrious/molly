@@ -42,6 +42,18 @@ function webMollyTask(): Task
     return app(CreateTask::class)->handle('Return <script>alert(1)</script>.', test()->workspace, ['app/Hello.php'], 'tests/Hello.php');
 }
 
+it('saves the Linear ticket from the create form and shows it on the task page', function () {
+    $this->get('/molly/tasks/create')->assertOk()->assertSee('for="ticket"', false);
+
+    $this->post('/molly/tasks', ['prompt' => 'Return Hello.', 'ticket' => 'mme-9690', 'workspace' => $this->workspace, 'paths' => 'app/Hello.php', 'test_path' => 'tests/Hello.php'])->assertSessionHasNoErrors();
+    $this->from('/molly/tasks/create')->post('/molly/tasks', ['prompt' => 'Return Hello.', 'ticket' => 'see the login ticket', 'workspace' => $this->workspace, 'paths' => 'app/Hello.php', 'test_path' => 'tests/Hello.php'])
+        ->assertSessionHasErrors(['task' => 'TICKET_INVALID: Use a Linear ticket id such as MME-123.']);
+
+    $task = Task::sole();
+    expect($task->ticket)->toBe('MME-9690');
+    $this->get(route('molly.tasks.show', $task->id))->assertOk()->assertSee('<dt>Linear ticket</dt><dd>MME-9690</dd>', false);
+});
+
 it('hides the UI by default and in production', function () {
     config()->set('molly.ui.enabled', false);
     $this->get('/molly')->assertNotFound();

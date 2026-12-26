@@ -188,4 +188,17 @@ return [
             'recent_commands' => 20,
         ],
     ],
+    /*
+     | When a task that has a Linear ticket passes verification, Molly tells the needs-you hub once.
+     | Off unless an address and a machine token are set. "settings" is a file of `key = value` lines
+     | with url and token, as the needs-you sender writes it. MOLLY_HUB_URL and MOLLY_HUB_TOKEN win
+     | over the file. A pass the hub did not accept is tried again after "retry_seconds".
+     */
+    'hub' => [
+        'settings' => env('MOLLY_HUB_SETTINGS', rtrim((string) env('HOME'), '/').'/.config/needs-you/molly'),
+        'url' => env('MOLLY_HUB_URL'),
+        'token' => env('MOLLY_HUB_TOKEN'),
+        'timeout' => 3,
+        'retry_seconds' => 300,
+    ],
 ];

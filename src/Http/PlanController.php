@@ -105,6 +105,7 @@ class PlanController
         $data = $request->validate([
             'prompt' => ['required', 'string', 'max:1000'],
             'nickname' => ['nullable', 'string', 'max:64'],
+            'ticket' => ['nullable', 'string', 'max:32'],
             'workspace' => ['required', 'string', 'max:4096'],
             'paths' => ['nullable', 'string', 'max:32768'],
             'test_path' => ['required', 'string', 'max:4096'],
@@ -112,7 +113,7 @@ class PlanController
         ]);
         $paths = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $data['paths'] ?? ''))));
         try {
-            $task = $create->handle($plan, $data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $data['nickname'] ?? null, allowTestEdits: $request->boolean('allow_test_edits'));
+            $task = $create->handle($plan, $data['prompt'], $data['workspace'], $paths, $data['test_path'], nickname: $data['nickname'] ?? null, allowTestEdits: $request->boolean('allow_test_edits'), ticket: $data['ticket'] ?? null);
         } catch (RuntimeException $exception) {
             throw ValidationException::withMessages(['task' => $exception->getMessage()]);
         }

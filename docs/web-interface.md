@@ -33,7 +33,7 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly` | The latest 100 tasks with status, the model that writes them, attempts and created time. Select a status to filter by it. |
 | `/molly/status` | What Molly works on now and the step it reached, which models write changes on this machine, the results and the event log of the latest 25 runs, and the health checks. |
 | `/molly/readiness` | Doctor checks for the workspace in the `workspace` query. Unknown is not a pass. Refresh does not install a model or start a task. |
-| `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
+| `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, Linear ticket when it has one, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
 | `/molly/runs/{run}` | One run: a summary of Pest, Tarpit, and Clever, then the full Tarpit table, measurements before and after, Pest output, changed files, and receipts. |
 | `/molly/tasks/create` | The same form as `molly:create`. |
 | `/molly/plans` and `/molly/plans/{plan}` | Saved plans, the guided questions, and the Jev suggestion when one was requested. |

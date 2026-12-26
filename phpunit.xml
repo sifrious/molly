@@ -21,5 +21,8 @@
         <env name="NEEDS_YOU_TOKEN" value="" force="true"/>
         <env name="NEEDS_YOU_HEALTH_PUBLIC_KEY" value="" force="true"/>
         <env name="NEEDS_YOU_HEALTH_PRIVATE_KEY_FILE" value="" force="true"/>
+        <env name="MOLLY_HUB_SETTINGS" value="/nonexistent/needs-you/molly" force="true"/>
+        <env name="MOLLY_HUB_URL" value="" force="true"/>
+        <env name="MOLLY_HUB_TOKEN" value="" force="true"/>
     </php>
 </phpunit>

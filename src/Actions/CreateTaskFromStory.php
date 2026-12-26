@@ -31,7 +31,7 @@ class CreateTaskFromStory
     ) {}
 
     /** @param  list<string>  $paths */
-    public function handle(string $story, string $workspace, array $paths, string $testPath, ?string $nickname = null): Task
+    public function handle(string $story, string $workspace, array $paths, string $testPath, ?string $nickname = null, ?string $ticket = null): Task
     {
         $files = new Workspace($workspace);
         $files->assertLaravelApplication();
@@ -42,6 +42,7 @@ class CreateTaskFromStory
         if ($nickname !== null && trim($nickname) !== '') {
             Task::validateNickname($nickname);
         }
+        $ticket = Task::validateTicket($ticket);
 
         $settings = $this->resolveEffectiveRunConfig->handle();
         $agent = AcceptanceWriter::make();
@@ -81,7 +82,7 @@ class CreateTaskFromStory
                 'provenance' => $provenance,
             ],
             'scope' => [...$scope, ...$this->packages($result, $files->path), 'provenance' => $provenance],
-        ], nickname: $nickname, allowTestEdits: true);
+        ], nickname: $nickname, allowTestEdits: true, ticket: $ticket);
     }
 
     /** @return array<string, mixed> */
