@@ -33,7 +33,7 @@ pub fn retrieve(
     task: &Task,
     max_tokens: usize,
 ) -> (Vec<PackItem>, Vec<Value>) {
-    let files = candidates(task, base)
+    let mut files: Vec<(Reference, Result<String, String>)> = candidates(task, base)
         .into_iter()
         .map(|file| {
             let text = if task.references.contains(&file) && !base.contains(&file.path) {
@@ -46,6 +46,26 @@ pub fn retrieve(
             (file, text)
         })
         .collect();
+
+    // Rank the non-protected below_tests files (the suffix of `files` in tier order) by
+    // descending count of distinct task symbols found in the file content, breaking ties by
+    // the original base order (stable sort). Files that match no symbol are removed before
+    // the max_tokens budget is applied.
+    if let Some(start) = files.iter().position(|(file, _)| {
+        below_tests(&file.path)
+            && !is_protected_test(task, &file.path)
+            && !task.authorized_files.contains(&file.path)
+            && !task.references.contains(file)
+    }) {
+        let mut rankable = files.split_off(start);
+        rankable.sort_by(|a, b| {
+            let count_a = symbol_match_count(task, &a.1);
+            let count_b = symbol_match_count(task, &b.1);
+            count_b.cmp(&count_a)
+        });
+        rankable.retain(|(_, content)| symbol_match_count(task, content) > 0);
+        files.extend(rankable);
+    }
 
     choose(task, files, max_tokens)
 }
@@ -177,13 +197,45 @@ fn reason(task: &Task, file: &Reference, content: &str) -> Option<String> {
         return Some("protected test file".to_owned());
     }
 
-    for symbol in task.symbols.iter() {
-        if content.contains(symbol.as_str()) {
-            return Some(format!("file below tests/ that mentions `{symbol}`"));
-        }
+    if !below_tests(&file.path) {
+        return None;
     }
 
-    None
+    let matched = matched_symbols(task, content);
+    if matched.is_empty() {
+        return None;
+    }
+
+    if matched.len() == 1 {
+        return Some(format!("file below tests/ that mentions `{}`", matched[0]));
+    }
+
+    let cited = matched
+        .iter()
+        .map(|symbol| format!("`{symbol}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!("file below tests/ that mentions {cited}"))
+}
+
+/// The distinct task symbols mentioned in `content`, in `task.symbols` order.
+fn matched_symbols<'t>(task: &'t Task, content: &str) -> Vec<&'t str> {
+    let mut matched: Vec<&'t str> = Vec::new();
+    for symbol in &task.symbols {
+        let s = symbol.as_str();
+        if content.contains(s) && !matched.contains(&s) {
+            matched.push(s);
+        }
+    }
+    matched
+}
+
+/// The number of distinct task symbols found in the file content.
+fn symbol_match_count(task: &Task, content: &Result<String, String>) -> usize {
+    match content {
+        Ok(text) => matched_symbols(task, text).len(),
+        Err(_) => 0,
+    }
 }
 
 /// The protected test files among the files that the model does not get.
