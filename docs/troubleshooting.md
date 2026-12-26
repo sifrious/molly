@@ -329,7 +329,7 @@ Then `php artisan config:clear`. For runs started from the browser, make sure a 
 
 ## The port is already in use
 
-Molly binds no port. The web interface is served by your application: `php artisan serve`, Herd, or your own web server. `molly:worker` runs `queue:work`, and `php artisan mcp:start molly` talks over standard input and output.
+Only `molly:screens` opens ports, on `127.0.0.1` from 47100 and only while it takes pictures. If another program holds one, it stops with `SCREEN_PORT_BUSY`; choose another range with `--port`. The web interface is served by your application: `php artisan serve`, Herd, or your own web server. `molly:worker` runs `queue:work`, and `php artisan mcp:start molly` talks over standard input and output.
 
 `php artisan serve` without `--port` starts at 8000. For each port that is taken it prints `Failed to listen on 127.0.0.1:8000 (reason: Address already in use)`, tries the next one, for up to 10 more ports (`--tries`), and then prints the address it is using, such as `http://127.0.0.1:8001`. Open `/molly` at that address.
 

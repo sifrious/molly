@@ -12,6 +12,7 @@ use Sifrious\Molly\Http\PlanController;
 use Sifrious\Molly\Http\ProjectGraphController;
 use Sifrious\Molly\Http\ReadinessController;
 use Sifrious\Molly\Http\RunController;
+use Sifrious\Molly\Http\ScreenController;
 use Sifrious\Molly\Http\StatusController;
 use Sifrious\Molly\Http\TaskAdviceController;
 use Sifrious\Molly\Http\TaskConnectionController;
@@ -25,6 +26,9 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::get('/status/bar', [StatusController::class, 'bar'])->name('status.bar');
     Route::get('/graph', [ProjectGraphController::class, 'show'])->name('graph');
     Route::post('/graph/index', [ProjectGraphController::class, 'index'])->name('graph.index');
+    Route::get('/screens', [ScreenController::class, 'index'])->name('screens.index');
+    Route::get('/screens/images/{sha256}', [ScreenController::class, 'image'])->where('sha256', '[0-9a-f]{64}')->name('screens.image');
+    Route::get('/screens/{slug}', [ScreenController::class, 'show'])->name('screens.show');
     Route::get('/change-impact', [ChangeImpactController::class, 'show'])->name('change-impact');
     Route::get('/learn', [LearningPathController::class, 'index'])->name('learning-paths.index');
     Route::get('/learn/{templateId}', [LearningPathController::class, 'show'])->name('learning-paths.show');

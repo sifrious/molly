@@ -38,7 +38,7 @@ function stopServe(Process $serve): void
     $serve->stop(5);
 }
 
-it('binds no socket anywhere in Molly', function (): void {
+it('binds no socket in Molly except the loopback server that molly:screens photographs', function (): void {
     $listeners = [];
     foreach (File::allFiles(dirname(__DIR__, 2).'/src') as $file) {
         if (preg_match('/\b(stream_socket_server|socket_bind|socket_listen|socket_create_listen)\s*\(|[\'"](serve|-S)[\'"]/', $file->getContents()) === 1) {
@@ -46,7 +46,7 @@ it('binds no socket anywhere in Molly', function (): void {
         }
     }
 
-    expect($listeners)->toBe([]);
+    expect($listeners)->toBe(['Screens/TargetApp.php']);
 });
 
 it('fails with a named error and exit 1 when the port given to serve --port is taken', function (): void {

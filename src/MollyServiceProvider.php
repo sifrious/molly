@@ -69,6 +69,8 @@ use Sifrious\Molly\Console\MollyReceiptCommand;
 use Sifrious\Molly\Console\MollyRetryCommand;
 use Sifrious\Molly\Console\MollyReviewCommitCommand;
 use Sifrious\Molly\Console\MollyRunCommand;
+use Sifrious\Molly\Console\MollyScreensCommand;
+use Sifrious\Molly\Console\MollyScreensInstallCommand;
 use Sifrious\Molly\Console\MollySeamCommand;
 use Sifrious\Molly\Console\MollySeamExploreCommand;
 use Sifrious\Molly\Console\MollySettingsCommand;
@@ -180,6 +182,7 @@ class MollyServiceProvider extends ServiceProvider
             MollyKnowledgeIndexCommand::class, MollyKnowledgeQueryCommand::class, MollyKnowledgePackCommand::class, MollyProjectIndexCommand::class, MollyProjectQueryCommand::class,
             MollyPreflightCommand::class, MollyInstallModelCommand::class, MollyStoryCommand::class, MollyVerifyCommand::class,
             MollyOrbsCommand::class, MollyOrbRegisterCommand::class, MollyOrbRevokeCommand::class, MollyQueueCommand::class,
+            MollyScreensCommand::class, MollyScreensInstallCommand::class,
             MollySeamCommand::class, MollySeamExploreCommand::class, MollyLessonCommand::class, MollyCommandsCommand::class, MollyHubReportCommand::class, MollyTicketPassesCommand::class,
         ]);
         if ($this->app->make(Clever::class)->enabled()) {
