@@ -24,6 +24,26 @@ impl Parsed {
     }
 }
 
+/// Compute the Levenshtein edit distance between two strings.
+fn levenshtein_distance(a: &str, b: &str) -> usize {
+    let a_chars: Vec<char> = a.chars().collect();
+    let b_chars: Vec<char> = b.chars().collect();
+    let mut previous: Vec<usize> = (0..=b_chars.len()).collect();
+    let mut current: Vec<usize> = vec![0; b_chars.len() + 1];
+    for i in 1..=a_chars.len() {
+        current[0] = i;
+        let ai = a_chars[i - 1];
+        for j in 1..=b_chars.len() {
+            let cost = if ai == b_chars[j - 1] { 0 } else { 1 };
+            current[j] = (current[j - 1] + 1)
+                .min(previous[j] + 1)
+                .min(previous[j - 1] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b_chars.len()]
+}
+
 /// Parse `args`. `values` names the options that take a value, `flags` the ones that do not,
 /// and `positional` is how many arguments the command accepts.
 ///
@@ -65,6 +85,21 @@ pub fn parse(
             };
             parsed.values.push((name.to_owned(), value));
         } else {
+            let suggestion = values
+                .iter()
+                .copied()
+                .chain(flags.iter().copied())
+                .filter_map(|candidate| {
+                    let distance = levenshtein_distance(name, candidate);
+                    let longer = name.len().max(candidate.len());
+                    (distance <= 2 && distance < longer).then_some((distance, candidate))
+                })
+                .min_by_key(|(distance, candidate)| (*distance, *candidate));
+            if let Some((_, suggestion)) = suggestion {
+                return Err(format!(
+                    "The \"--{name}\" option does not exist. Did you mean \"--{suggestion}\"?"
+                ));
+            }
             return Err(format!("The \"--{name}\" option does not exist."));
         }
     }
