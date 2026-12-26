@@ -324,6 +324,7 @@ fn laravel_symbol_dependency_route_test_and_framework_seam_retrieval() {
                 observed_at: None,
                 watermark: None,
             },
+            registered: Vec::new(),
         },
         budget: EvidenceBudget {
             max_context_tokens: 4096,

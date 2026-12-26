@@ -58,12 +58,83 @@ pub struct WorkSourceState {
     pub watermark: Option<String>,
 }
 
+/// One graph beyond framework, application and work that the workspace registered in the store,
+/// as the compiler found it: its name, the snapshot version it read, its status, and the digest
+/// of that snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisteredSourceState {
+    pub name: String,
+    pub version: String,
+    pub status: SourceStatus,
+    pub snapshot_sha256: Option<String>,
+}
+
 /// Per-namespace source states carried on every v2 evidence pack.
+///
+/// `registered` lists the further graphs that the compiler read, in name order. It is left out of
+/// the JSON when it is empty, so a pack without registered graphs keeps the exact bytes and
+/// `pack_sha256` it always had.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvidenceSources {
     pub framework: FrameworkSourceState,
     pub application: ApplicationSourceState,
     pub work: WorkSourceState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registered: Vec<RegisteredSourceState>,
+}
+
+/// One graph of a pack by name, with its status and the digest that pins it: the manifest digest
+/// of a canonical graph, the snapshot digest of a registered one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphSource {
+    pub name: String,
+    pub namespace: GraphNamespace,
+    pub status: SourceStatus,
+    pub digest: Option<String>,
+}
+
+impl EvidenceSources {
+    /// Every graph of the pack: framework, application and work, then each registered graph.
+    /// Code that reports per graph iterates this list, so a registered graph needs no new field.
+    #[must_use]
+    pub fn graphs(&self) -> Vec<GraphSource> {
+        let mut graphs = vec![
+            GraphSource {
+                name: GraphNamespace::Framework.as_str().to_owned(),
+                namespace: GraphNamespace::Framework,
+                status: self.framework.status,
+                digest: self.framework.manifest_sha256.clone(),
+            },
+            GraphSource {
+                name: GraphNamespace::Application.as_str().to_owned(),
+                namespace: GraphNamespace::Application,
+                status: self.application.status,
+                digest: self.application.manifest_sha256.clone(),
+            },
+            GraphSource {
+                name: GraphNamespace::Work.as_str().to_owned(),
+                namespace: GraphNamespace::Work,
+                status: self.work.status,
+                digest: self.work.manifest_sha256.clone(),
+            },
+        ];
+        graphs.extend(self.registered.iter().map(|graph| GraphSource {
+            name: graph.name.clone(),
+            namespace: GraphNamespace::Registered,
+            status: graph.status,
+            digest: graph.snapshot_sha256.clone(),
+        }));
+        graphs
+    }
+
+    /// The status of the graph named `name`, when the pack has that graph.
+    #[must_use]
+    pub fn status_of(&self, name: &str) -> Option<SourceStatus> {
+        self.graphs()
+            .into_iter()
+            .find(|graph| graph.name == name)
+            .map(|graph| graph.status)
+    }
 }
 
 /// Versioned context budget accounting. `provider_tokens` is recorded separately from estimates.
@@ -94,6 +165,18 @@ pub struct EvidenceItem {
     pub source: EvidenceSourceRef,
     pub selection_reason: String,
     pub content: String,
+}
+
+impl EvidenceItem {
+    /// The graph the item came from: its namespace, or for an item of a registered graph the
+    /// graph's name, which is the part of its id before the first `:`.
+    #[must_use]
+    pub fn graph(&self) -> &str {
+        match self.namespace {
+            GraphNamespace::Registered => self.id.split(':').next().unwrap_or_default(),
+            namespace => namespace.as_str(),
+        }
+    }
 }
 
 /// Explicit record of an optional item omitted for budget or policy reasons.

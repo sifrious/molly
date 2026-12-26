@@ -65,7 +65,7 @@ fn feature_projects_onto_the_milestone_one_pipeline() {
         "agent.plan is dropped and tests.materialize runs as the RED gate"
     );
     assert!(loaded.approvals.is_empty());
-    assert_eq!(loaded.workflow.retrieval.strategy, "lexical");
+    assert_eq!(loaded.workflow.retrieval.strategy, "three_graph");
 
     let patch = loaded.workflow.stage("agent.patch").expect("patch");
     assert_eq!(
@@ -91,20 +91,27 @@ fn feature_projects_onto_the_milestone_one_pipeline() {
     assert!(loaded.workflow.requires_red());
 }
 
+/// A flow that asks for graphs keeps graph retrieval: the runner never downgrades it to lexical.
 #[test]
-fn hybrid_structural_and_three_graph_retrieval_run_as_lexical() {
+fn hybrid_structural_and_three_graph_retrieval_keep_graph_retrieval() {
     let documentation =
         load_run_workflow(shipped_text("documentation.yaml").as_bytes()).expect("documentation");
-    assert_eq!(documentation.workflow.retrieval.strategy, "lexical");
+    assert_eq!(documentation.workflow.retrieval.strategy, "three_graph");
     assert_eq!(documentation.workflow.retrieval.max_context_tokens, 12288);
     assert!(documentation.workflow.retrieval.require_provenance);
 
     let refactor = load_run_workflow(shipped_text("refactor.yaml").as_bytes()).expect("refactor");
-    assert_eq!(refactor.workflow.retrieval.strategy, "lexical");
+    assert_eq!(refactor.workflow.retrieval.strategy, "three_graph");
 
     let feature = load_run_workflow(shipped_text("feature.yaml").as_bytes()).expect("feature");
-    assert_eq!(feature.workflow.retrieval.strategy, "lexical");
+    assert_eq!(feature.workflow.retrieval.strategy, "three_graph");
     assert!(feature.workflow.retrieval.require_provenance);
+
+    let repair = load_run_workflow(shipped_text("bug-repair.yaml").as_bytes()).expect("bug-repair");
+    assert_eq!(
+        repair.workflow.retrieval.strategy, "lexical",
+        "lexical stays lexical"
+    );
 }
 
 #[test]

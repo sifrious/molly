@@ -2,8 +2,8 @@
 //!
 //! One structured task runs end to end with no PHP: the task and workflow are frozen,
 //! the fixture is committed into a fresh repository (the base revision), a candidate
-//! workspace is checked out, a bounded context pack is retrieved from the files or from the
-//! three knowledge graphs ([`knowledge`]), a model proposes new contents for the authorized
+//! workspace is checked out, a bounded context pack is retrieved from the files or from every
+//! knowledge graph of the workspace ([`knowledge`]), a model proposes new contents for the authorized
 //! files, and the independent verifier (`molly-core verify`, a separate process) decides. The
 //! loop never decides PASS. Everything is written to an evidence bundle.
 //!
@@ -22,6 +22,12 @@
 //! (MME-9861, [`dispatch`]): the same run proves RED on the original source, freezes the contract,
 //! waits at a human boundary until `--consent` approves exactly that contract, implements, has
 //! GREEN verified independently and writes a receipt that binds every stage record.
+//!
+//! An ordinary `molly-core run` goes through [`run_resolved`] with the knowledge store that
+//! [`resolve_store`] found (MME-9525, MME-9524). With a store, the run freezes the evidence pack of
+//! every graph of the workspace, and the prompt names the reusable structures those graphs hold
+//! ([`knowledge`]). The dashboard (MME-9527) and workflow customization beyond this subset are not
+//! here.
 //!
 //! [`custom_steps`] adds the person's own instructions to a prompt. [`flow`] holds the engine for
 //! declarative workflows (MME-9524), which no command runs yet. The dashboard (MME-9527) is in
@@ -81,11 +87,13 @@ use reference::Reference;
 use serde::Deserialize;
 
 pub use flow::project::{RunWorkflow, load_run_workflow};
-pub use knowledge::{FrozenEvidencePack, ThreeGraphConfig};
+pub use knowledge::{
+    FrozenEvidencePack, StoreOrigin, StoreResolution, ThreeGraphConfig, resolve_store,
+};
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
 pub use prompt::{data_tag, extract_code};
-pub use run::{run, run_wired, run_with_knowledge};
+pub use run::{run, run_resolved, run_wired, run_with_knowledge};
 pub use wiring::Wiring;
 pub use workflow::{Workflow, WorkflowError, load_workflow};
 pub use workspace::materialize;

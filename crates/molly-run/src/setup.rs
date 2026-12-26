@@ -148,11 +148,11 @@ pub(crate) fn prepare(
     epoch: u64,
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
-    prepare_with_knowledge(options, None, found, inputs, epoch, None, journal)
+    prepare_with_knowledge(options, None, None, found, inputs, epoch, None, journal)
 }
 
 /// The repository that the task names, beside the task file.
-fn repository(options: &Options, task: &Task) -> PathBuf {
+pub(crate) fn repository(options: &Options, task: &Task) -> PathBuf {
     match options.task.parent() {
         Some(dir) => dir.join(&task.repo),
         None => Path::new(".").join(&task.repo),
@@ -190,16 +190,31 @@ pub(crate) fn prompt_redactor(
     Ok(redactor)
 }
 
+/// Freeze what no process has frozen yet, with the knowledge store of the run: `knowledge` is its
+/// configuration, and `knowledge_record` what an ordinary run's `started` entry says about its
+/// store. Then check out the base and choose what the model gets to see.
+///
+/// # Errors
+///
+/// As [`prepare`], and as [`knowledge::freeze_or_load_evidence_pack`].
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_with_knowledge(
     options: &Options,
     knowledge: Option<&ThreeGraphConfig>,
+    knowledge_record: Option<&Value>,
     found: &Found,
     inputs: Inputs,
     epoch: u64,
     lease: Option<&Lease>,
     journal: &mut Journal,
 ) -> Result<(Plan, Workspace), RunError> {
-    freeze_inputs(&found.dir, &options.task, &inputs, journal)?;
+    freeze_inputs(
+        &found.dir,
+        &options.task,
+        &inputs,
+        knowledge_record,
+        journal,
+    )?;
     let fixture = repository(options, &inputs.task);
     let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
@@ -304,13 +319,16 @@ fn custom_steps(dir: &Path) -> Result<Vec<crate::custom_steps::CustomStep>, RunE
     })
 }
 
-/// Freeze the task and workflow files once, recording their digests in the journal.
+/// Freeze the task and workflow files once, recording their digests in the journal. An ordinary
+/// run also records where its knowledge store came from, or that none was found and lexical
+/// retrieval was used, as `knowledge`.
 ///
 /// The files come first, so a journal that says started has them.
 fn freeze_inputs(
     dir: &Path,
     task_file: &Path,
     inputs: &Inputs,
+    knowledge_record: Option<&Value>,
     journal: &mut Journal,
 ) -> Result<(), RunError> {
     if view::started(journal.entries()).is_some() {
@@ -327,6 +345,9 @@ fn freeze_inputs(
     if let Some(dispatch) = &inputs.task.workflow {
         started["workflow_id"] = json!(dispatch.id);
         started["contract_sha256"] = json!(dispatch.contract_sha256);
+    }
+    if let Some(record) = knowledge_record {
+        started["knowledge"] = record.clone();
     }
     journal.append(started)?;
     Ok(())

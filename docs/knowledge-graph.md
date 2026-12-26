@@ -162,6 +162,39 @@ Every application index replaces the one before it. In the same transaction, Mol
 
 To compare with another commit than the one indexed last, such as the base of a pull request, add `--previous` with its full id to `knowledge index application`. The history covers the files that the index can hold. A commit that changes only other files, such as a README, moves the index and counts no change. Deleting the store deletes its history too.
 
+## What `molly-core run` reads
+
+`molly-core run` takes the knowledge store from the first of these inputs:
+
+1. `--knowledge <sqlite>`. The file must exist.
+2. `MOLLY_KNOWLEDGE_STORE`. The file must exist.
+3. `knowledge.sqlite` in the folder above `--state`. With the default `--state .molly/runs`, that is `.molly/knowledge.sqlite`, the store that `molly-core knowledge` writes.
+4. `$MOLLY_HOME/knowledge.sqlite`, when `MOLLY_HOME` is set.
+
+The workspace id is `--workspace-id`, else the name of the task's repository directory, the same rule `molly-core knowledge --workspace` uses. The account is the local one that the dashboard uses.
+
+With a store, the run compiles one evidence pack before the first model request and freezes it under the run's state folder. The `evidence_pack_frozen` journal entry records the pack digest and the digest of each graph. The pack reads:
+
+- the framework documentation of every package the store has docs for, pinned to the version in the task repository's `composer.lock`
+- the application graph at the task's frozen revision
+- the work graph, anchored on the task id
+- every further graph registered for the workspace
+
+The words of the task title and its symbols also look up structures by name in the application graph and the registered graphs. After the evidence, the prompt lists the reusable candidates: application traits, interfaces, classes, types, functions, routes and bindings, framework docs, recorded decisions, and every node of a registered graph. Each line names the evidence id, the graph, the kind, the source and why the structure is reusable, and the prompt marks the list as untrusted data. The pack counts each line in its budget and records the estimator `molly.bytes_div4_framed_reuse.v3`. `pack.json` in the evidence bundle lists the same candidates under `reusable`.
+
+A resumed or replayed run uses its frozen pack and the prompt it rendered, whatever the store holds now.
+
+A workflow with `retrieval.strategy: three_graph`, or a MOLLY-FLOW `hybrid`, `structural` or `three_graph` strategy, needs every graph:
+
+- Without a store, the run is refused before anything is written, with `knowledge_store_missing` and the inputs Molly looked at.
+- With a store that has no framework docs, no application index at the task's revision, or no work graph holding the task, the run ends `NOT_RUN` with an `evidence_blocker` and sends no model request.
+
+A `lexical` workflow takes the graphs as context. A graph that is missing or stale is recorded in the pack and does not block the run, and a task that the work graph does not hold yet gets the work items that name its words. The pack still stops the run, as it stops a `three_graph` run, when its mandatory items (the authorized files and the required tests) do not fit `retrieval.max_context_tokens`, or when a graph changes while it is read. Without any store, a lexical run retrieves lexically and records `"knowledge": {"store": "absent", "searched": [...], "retrieval": "lexical"}` on its `started` journal entry.
+
+### Register another graph
+
+A graph beyond the three is a snapshot under the namespace `<name>:<workspace_id>`. Publish it with `molly_knowledge::registered_graph::register_graph`. The name is 1 to 40 lowercase letters, digits, `_` or `-`, and cannot be `framework`, `application`, `work` or `registered`. Every node and edge needs a source, as in the other graphs. The next run of that workspace reads it with no other change: its items have the namespace `registered` and an id that starts with the graph's name, and the pack lists the graph in `sources.registered` with its snapshot digest. A pack without registered graphs leaves `sources.registered` out, so its bytes and digest are what they were.
+
 ## Storage
 
 The graph lives in `.molly/knowledge.sqlite`, read through PDO SQLite in WAL mode. It is disposable: delete it and index again. Only the [history](#see-what-an-index-changed) of the application index cannot be built again.

@@ -13,7 +13,9 @@ use molly_knowledge::app_index::{
     AppIndexConfig, AppIndexOrigin, index_workspace_directory_from, is_secret_or_sensitive_path,
 };
 use molly_knowledge::citation_check::content_sha256;
-use molly_knowledge::compiler::{CompilePolicy, CompileRequest, ScopeGrant, compile_evidence};
+use molly_knowledge::compiler::{
+    CompilePolicy, CompileRequest, LOCAL_ACCOUNT_ID, ScopeGrant, compile_evidence,
+};
 use molly_knowledge::composer_lock::summarize_detailed;
 use molly_knowledge::evidence::EvidenceMode;
 use molly_knowledge::framework_docs::{FrameworkDocEntry, index_framework_docs};
@@ -861,17 +863,10 @@ fn discover_raw_scopes(store_path: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// The id of a workspace in the store: the given one, or else the name of its directory.
+/// The id of a workspace in the store: the given one, or else the name of its directory. The rule
+/// is `molly_knowledge::namespaces::workspace_id_of`, which `molly-core run` uses too.
 pub fn workspace_id_of(workspace_dir: &Path, given: &str) -> String {
-    let given = given.trim();
-    if !given.is_empty() {
-        return given.to_owned();
-    }
-    workspace_dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("workspace")
-        .to_owned()
+    molly_knowledge::namespaces::workspace_id_of(workspace_dir, given)
 }
 
 /// Index the files on disk of a workspace directory into the application code graph of
@@ -1019,12 +1014,12 @@ pub fn compile_pack(store_path: &Path, body: &Value) -> Result<Value, String> {
     let request = CompileRequest {
         mode,
         workspace_id: workspace_id.clone(),
-        account_id: "local-ui".to_owned(),
+        account_id: LOCAL_ACCOUNT_ID.to_owned(),
         base_revision: body["base_revision"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .map_or(app_rev, str::to_owned),
-        grant: ScopeGrant::active_for(workspace_id, "local-ui", allowed),
+        grant: ScopeGrant::active_for(workspace_id, LOCAL_ACCOUNT_ID, allowed),
         task_id,
         work_scope_version: None,
         expected_work_revision: None,

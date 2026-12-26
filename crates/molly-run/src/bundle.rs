@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+use molly_knowledge::compiler::ESTIMATOR_VERSION_V3;
+use molly_knowledge::reuse::reusable_structures;
 use molly_redaction::Redactor;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
@@ -316,7 +318,7 @@ fn pack(plan: &Plan) -> Value {
             })
         })
         .collect();
-    json!({
+    let mut document = json!({
         "strategy": "three_graph",
         "schema": frozen.pack.schema,
         "canonical_pack_sha256": frozen.pack.pack_sha256,
@@ -333,7 +335,25 @@ fn pack(plan: &Plan) -> Value {
         "omissions": frozen.pack.omissions,
         "blockers": frozen.pack.blockers,
         "dropped": plan.dropped,
-    })
+    });
+    // A pack that lists reusable candidates in the prompt names them here too.
+    if frozen.pack.budget.estimator == ESTIMATOR_VERSION_V3 {
+        let reusable: Vec<Value> = reusable_structures(&frozen.pack)
+            .into_iter()
+            .map(|structure| {
+                json!({
+                    "evidence_id": structure.evidence_id,
+                    "graph": structure.graph,
+                    "kind": structure.kind,
+                    "source_id": structure.source_id,
+                    "span": structure.span,
+                    "why": structure.why,
+                })
+            })
+            .collect();
+        document["reusable"] = Value::Array(reusable);
+    }
+    document
 }
 
 /// Every verified diff with its verdict.

@@ -1,5 +1,8 @@
-//! Three independently versioned, authorized graph namespaces (`framework`, `application`, `work`)
-//! and content-addressed source manifests for `.molly/knowledge.sqlite` (MME-9513 / MME-9525).
+//! Three independently versioned, authorized graph namespaces (`framework`, `application`, `work`),
+//! the `registered` namespace that holds every further graph a workspace registers, and
+//! content-addressed source manifests for `.molly/knowledge.sqlite` (MME-9513 / MME-9525).
+
+use std::path::Path;
 
 use std::collections::BTreeMap;
 
@@ -7,13 +10,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-/// The three canonical evidence graph namespaces.
+/// The evidence graph namespaces: the three canonical graphs, and `registered` for every
+/// further graph that a workspace registers in the store (see `crate::registered_graph`).
+/// An item of a registered graph names its graph in the first part of its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphNamespace {
     Framework,
     Application,
     Work,
+    Registered,
 }
 
 impl GraphNamespace {
@@ -22,6 +28,7 @@ impl GraphNamespace {
             Self::Framework => "framework",
             Self::Application => "application",
             Self::Work => "work",
+            Self::Registered => "registered",
         }
     }
 
@@ -30,6 +37,7 @@ impl GraphNamespace {
             "framework" => Ok(Self::Framework),
             "application" => Ok(Self::Application),
             "work" => Ok(Self::Work),
+            "registered" => Ok(Self::Registered),
             other => Err(format!(
                 "KNOWLEDGE_NAMESPACE_INVALID: Unknown graph namespace '{other}'."
             )),
@@ -120,12 +128,33 @@ impl VersionCompatibility {
 /// Workspace-scoped SQLite `namespace` string for graph rows in all three namespaces
 /// (`framework`, `application`, `work`), ensuring same-named symbols, docs, and issues in two
 /// separate projects/workspaces never collide or overwrite each other in a shared store.
+///
+/// A registered graph keeps its rows under its own name, `<name>:<workspace_id>`
+/// (`crate::registered_graph::registered_namespace`). For `Registered` this returns
+/// `registered:<workspace_id>`, which names no rows.
 pub fn scoped_namespace(workspace_id: &str, namespace: GraphNamespace) -> String {
     match namespace {
         GraphNamespace::Framework => format!("framework:{workspace_id}"),
         GraphNamespace::Application => format!("application:{workspace_id}"),
         GraphNamespace::Work => format!("work:{workspace_id}"),
+        GraphNamespace::Registered => format!("registered:{workspace_id}"),
     }
+}
+
+/// The workspace id of a workspace directory: `given` when it is not blank, else the name of the
+/// directory, else `workspace`. `molly-core knowledge`, the dashboard and `molly-core run` all
+/// derive it this way, so a run finds the graphs that the knowledge commands indexed.
+#[must_use]
+pub fn workspace_id_of(workspace_dir: &Path, given: &str) -> String {
+    let given = given.trim();
+    if !given.is_empty() {
+        return given.to_owned();
+    }
+    workspace_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("workspace")
+        .to_owned()
 }
 
 /// Content-addressed, independently versioned manifest for one namespace snapshot.

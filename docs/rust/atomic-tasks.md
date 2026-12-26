@@ -100,7 +100,7 @@ The recovery points are tested in `crates/molly-core/tests/atomic_recovery.rs`, 
 - drops the flow-only keys `policy_version`, `budgets`, `tools`, `depends_on`, `parallel_group`, `timeout_s`, `max_tokens` and `escalation`
 - drops `agent.plan`, and drops `agent.research` and `agent.review` only when the flow changes no code. A code-changing flow with a reviewer is refused.
 - runs `tests.materialize` as `verification.red`. The RED gate runs the task's own commands. It does not write tests from the criteria.
-- runs `hybrid`, `structural` and `three_graph` retrieval as `lexical`. `molly-core run` takes no knowledge store, so the projection gives every flow lexical context with provenance. A Milestone 1 file that asks for `three_graph` keeps that strategy and still needs a knowledge store.
+- runs `hybrid`, `structural` and `three_graph` retrieval as `three_graph`, the runner's retrieval over every graph of the knowledge store that `molly-core run` resolves. A flow that asks for graphs is refused without a store and ends `NOT_RUN` without a model request when a graph is missing, stale or invalid. It never falls back to lexical retrieval. A Milestone 1 file that asks for `three_graph` behaves the same way.
 - keeps each approval stage. A workflow with one runs only with a task whose `workflow` section has `approval_boundary` set to `human`. The runner then stops at `AWAITING_APPROVAL` until `--consent` is given, so `refactor.yaml` cannot reach `implement` without consent.
 
 ## Limitations

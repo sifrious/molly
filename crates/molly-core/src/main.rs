@@ -46,9 +46,14 @@ const USAGE: &str = "Usage:
                     [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
-                 [--loop <loop.json>]
+                 [--knowledge <sqlite>] [--workspace-id <id>] [--loop <loop.json>]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
+                                                   The knowledge store is --knowledge, else MOLLY_KNOWLEDGE_STORE
+                                                   (both must exist), else knowledge.sqlite above --state, else
+                                                   MOLLY_HOME/knowledge.sqlite. With a store, the prompt gets every
+                                                   graph and the reusable structures they hold. A graph workflow
+                                                   without a store or a graph is refused before any model call.
                                                    A task with a workflow section stops after RED and its frozen
                                                    contract with AWAITING_APPROVAL (exit 3) until --consent approves
                                                    that contract; a refused consent exits 2.
@@ -647,6 +652,8 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--handoff",
             "--routing",
             "--loop",
+            "--knowledge",
+            "--workspace-id",
         ],
     )?;
     let optional = |name: &str| {
@@ -761,7 +768,24 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             .map(|home| home.join("task-ledgers")),
         loop_gate: loop_gate.as_ref(),
     };
-    let summary = match molly_run::run_wired(&options, None, &wiring) {
+    // The knowledge store of this run: pinned by --knowledge or MOLLY_KNOWLEDGE_STORE, else the one
+    // `molly-core knowledge` writes beside the state root, else the one in MOLLY_HOME.
+    let pinned_store = optional("--knowledge").map(absolute).transpose()?;
+    let environment_store = std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from);
+    let home_dir = std::env::var_os("MOLLY_HOME")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from);
+    let store = molly_run::resolve_store(
+        pinned_store.as_deref(),
+        environment_store.as_deref(),
+        &absolute(&workspace_store(Some(state_arg)).to_string_lossy())?,
+        home_dir.as_deref(),
+        optional("--workspace-id"),
+    )
+    .map_err(|error| Failure::Read(error.to_string()))?;
+    let summary = match molly_run::run_resolved(&options, &store, &wiring) {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
         Err(molly_run::RunError::Lease(error)) => {
@@ -916,20 +940,25 @@ struct KnowledgePlace {
     workspace_id: String,
 }
 
+/// The knowledge store beside a state root, where `molly-core knowledge` writes it by default:
+/// `knowledge.sqlite` in the folder above `--state` (`.molly/knowledge.sqlite`). `molly-core run`
+/// looks there too.
+fn workspace_store(state: Option<&str>) -> std::path::PathBuf {
+    std::path::Path::new(state.unwrap_or(".molly/runs"))
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new(".molly"))
+        .join("knowledge.sqlite")
+}
+
 impl KnowledgePlace {
     fn new(pairs: &[(&str, &str)]) -> Self {
-        use std::path::{Path, PathBuf};
+        use std::path::PathBuf;
         let store = option(pairs, "--store").map_or_else(
             || {
                 std::env::var_os("MOLLY_KNOWLEDGE_STORE")
                     .filter(|v| !v.is_empty())
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| {
-                        Path::new(option(pairs, "--state").unwrap_or(".molly/runs"))
-                            .parent()
-                            .unwrap_or_else(|| Path::new(".molly"))
-                            .join("knowledge.sqlite")
-                    })
+                    .unwrap_or_else(|| workspace_store(option(pairs, "--state")))
             },
             PathBuf::from,
         );

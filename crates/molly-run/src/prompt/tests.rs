@@ -378,6 +378,7 @@ fn sample_evidence_pack(estimator: &str) -> EvidencePack {
                 observed_at: None,
                 watermark: None,
             },
+            registered: Vec::new(),
         },
         budget: EvidenceBudget {
             max_context_tokens: 4096,
