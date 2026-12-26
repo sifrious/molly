@@ -927,3 +927,430 @@ fn multibyte_utf8_after_punctuation_indexes_without_panic() {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_file(&db);
 }
+
+fn php_file(path: &str, content: &str) -> AppSourceFile {
+    AppSourceFile {
+        path: path.to_string(),
+        content: content.to_string(),
+    }
+}
+
+/// Files that declare the classes the receiver-call tests point at.
+fn receiver_target_files() -> Vec<AppSourceFile> {
+    vec![
+        php_file(
+            "app/Contracts/Gateway.php",
+            "<?php\nnamespace App\\Contracts;\ninterface Gateway\n{\n    public function charge(int $cents): void;\n}\n",
+        ),
+        php_file(
+            "app/Actions/CancelOrder.php",
+            "<?php\nnamespace App\\Actions;\nclass CancelOrder\n{\n    public function handle(): void {}\n}\n",
+        ),
+        php_file(
+            "app/Actions/Notifier.php",
+            "<?php\nnamespace App\\Actions;\nclass Notifier\n{\n    public function tell(): void {}\n    public function handle(): void {}\n}\n",
+        ),
+    ]
+}
+
+/// Indexes `source` with the target files and returns its call edges as
+/// `(relation, from, to, resolution, reason)`.
+fn call_edges(
+    label: &str,
+    path: &str,
+    source: &str,
+) -> Vec<(String, String, String, String, String)> {
+    let db = temp_path(label, ".sqlite");
+    let mut store = KnowledgeStore::open(&db).expect("open store");
+    let mut files = receiver_target_files();
+    files.push(php_file(path, source));
+    index_application(&mut store, "ws", "rev-1", &files, "2026-12-23T18:00:00Z").expect("index");
+    drop(store);
+
+    let conn = Connection::open(&db).expect("open sqlite");
+    let mut statement = conn
+        .prepare("SELECT relation, metadata FROM edges ORDER BY relation, metadata")
+        .expect("prepare");
+    let edges = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .expect("query")
+        .map(|row| {
+            let (relation, metadata) = row.expect("row");
+            let meta: Value = serde_json::from_str(&metadata).expect("metadata json");
+            let text = |key: &str| meta[key].as_str().unwrap_or_default().to_string();
+            (
+                relation,
+                text("from_key"),
+                text("to_key"),
+                text("resolution"),
+                text("reason"),
+            )
+        })
+        .filter(|(relation, ..)| matches!(relation.as_str(), "calls" | "tests" | "unresolved_call"))
+        .collect();
+    drop(statement);
+    drop(conn);
+    let _ = fs::remove_file(&db);
+    edges
+}
+
+fn has_call(
+    edges: &[(String, String, String, String, String)],
+    relation: &str,
+    from: &str,
+    to: &str,
+) -> bool {
+    edges.iter().any(|(r, f, t, resolution, _)| {
+        r == relation && f == from && t == to && resolution == "static"
+    })
+}
+
+#[test]
+fn calls_through_declared_receiver_types_resolve_to_the_declared_class() {
+    let edges = call_edges(
+        "receiver-typed",
+        "app/Actions/PlaceOrder.php",
+        r#"<?php
+
+namespace App\Actions;
+
+use App\Contracts\Gateway;
+use Illuminate\Http\Request;
+
+class PlaceOrder
+{
+    #[Locked]
+    protected ?CancelOrder $cancel = null;
+
+    public function __construct(private readonly Gateway $gateway, private Notifier|null $notifier) {}
+
+    public function property(): void
+    {
+        $this->gateway->charge(100);
+        $this->notifier?->tell();
+        $this->cancel->handle();
+    }
+
+    public function parameter(CancelOrder $cancel, Request $request): void
+    {
+        $cancel->handle();
+        $request->input('total');
+    }
+
+    public function container(): void
+    {
+        app(CancelOrder::class)->handle();
+        resolve(Notifier::class)->tell();
+        app()->make(\App\Contracts\Gateway::class)->charge(100);
+    }
+
+    public function local(): void
+    {
+        $cancel = new CancelOrder();
+        $cancel->handle();
+        (new Notifier)->tell();
+        $gateway = $this->gateway;
+        $gateway->charge(100);
+    }
+
+    public function closure(array $orders): void
+    {
+        array_map(fn (CancelOrder $item) => $item->handle(), $orders);
+    }
+}
+"#,
+    );
+    let owner = r"App\Actions\PlaceOrder";
+    for (method, target) in [
+        ("property", r"App\Contracts\Gateway::charge"),
+        ("property", r"App\Actions\Notifier::tell"),
+        ("property", r"App\Actions\CancelOrder::handle"),
+        ("parameter", r"App\Actions\CancelOrder::handle"),
+        ("parameter", r"Illuminate\Http\Request::input"),
+        ("container", r"App\Actions\CancelOrder::handle"),
+        ("container", r"App\Actions\Notifier::tell"),
+        ("container", r"App\Contracts\Gateway::charge"),
+        ("local", r"App\Actions\CancelOrder::handle"),
+        ("local", r"App\Actions\Notifier::tell"),
+        ("local", r"App\Contracts\Gateway::charge"),
+        ("closure", r"App\Actions\CancelOrder::handle"),
+    ] {
+        assert!(
+            has_call(&edges, "calls", &format!("{owner}::{method}"), target),
+            "missing {method} -> {target} in {edges:#?}"
+        );
+    }
+    assert!(
+        !edges
+            .iter()
+            .any(|(relation, ..)| relation == "unresolved_call"),
+        "every receiver is declared: {edges:#?}"
+    );
+}
+
+#[test]
+fn calls_without_one_declared_receiver_class_are_recorded_as_unresolved() {
+    let edges = call_edges(
+        "receiver-unknown",
+        "app/Actions/Guess.php",
+        r#"<?php
+
+namespace App\Actions;
+
+class Guess
+{
+    private $untyped;
+
+    private CancelOrder|Notifier $either;
+
+    private CancelOrder $cancel;
+
+    public function untypedProperty(): void { $this->untyped->handle(); }
+
+    public function union(): void { $this->either->handle(); }
+
+    public function untypedParameter($thing): void { $thing->handle(); }
+
+    public function reassigned(CancelOrder $thing, bool $swap): void
+    {
+        if ($swap) {
+            $thing = new Notifier();
+        }
+        $thing->handle();
+    }
+
+    public function iterated(CancelOrder $thing, array $things): void
+    {
+        foreach ($things as $thing) {
+            $thing->handle();
+        }
+    }
+
+    public function callable(callable $next): void { $next(); }
+
+    public function chained(): void { $this->cancel->handle()->first()->second(); }
+}
+"#,
+    );
+    let unresolved: Vec<(&str, &str, &str)> = edges
+        .iter()
+        .filter(|(relation, ..)| relation == "unresolved_call")
+        .map(|(_, from, to, resolution, reason)| {
+            assert_eq!(resolution, "unresolved");
+            (
+                from.rsplit("::").next().unwrap(),
+                to.rsplit(':').next().unwrap(),
+                reason.as_str(),
+            )
+        })
+        .collect();
+    for expected in [
+        ("untypedProperty", "handle", "untyped_receiver"),
+        ("union", "handle", "untyped_receiver"),
+        ("untypedParameter", "handle", "untyped_receiver"),
+        ("reassigned", "handle", "untyped_receiver"),
+        ("iterated", "handle", "untyped_receiver"),
+        ("chained", "first", "call_result_receiver"),
+        ("callable", "$next", "variable_function"),
+    ] {
+        assert!(
+            unresolved.contains(&expected),
+            "missing {expected:?} in {unresolved:#?}"
+        );
+    }
+    assert_eq!(
+        unresolved.len(),
+        7,
+        "one record per unread call: {unresolved:#?}"
+    );
+
+    let resolved: Vec<_> = edges
+        .iter()
+        .filter(|(relation, ..)| relation == "calls")
+        .collect();
+    assert_eq!(resolved.len(), 1, "no guessed targets: {resolved:#?}");
+}
+
+#[test]
+fn pest_tests_link_to_the_methods_they_call() {
+    let edges = call_edges(
+        "receiver-pest",
+        "tests/Feature/CancelOrderTest.php",
+        r#"<?php
+
+use App\Actions\CancelOrder;
+
+it('cancels an order', function () {
+    $cancel = app(CancelOrder::class);
+    $cancel->handle();
+    expect($cancel)->toBeObject()->and($cancel)->not->toBeNull();
+});
+"#,
+    );
+    assert!(
+        has_call(
+            &edges,
+            "tests",
+            "test:tests/Feature/CancelOrderTest.php:cancels an order",
+            r"App\Actions\CancelOrder::handle"
+        ),
+        "{edges:#?}"
+    );
+    assert!(
+        !edges
+            .iter()
+            .any(|(relation, ..)| relation == "unresolved_call"),
+        "{edges:#?}"
+    );
+}
+
+#[test]
+fn inherited_method_calls_link_to_the_class_or_trait_that_declares_them() {
+    let edges = call_edges(
+        "receiver-inherited",
+        "app/Actions/Refund.php",
+        r#"<?php
+
+namespace App\Actions;
+
+trait WritesAudit
+{
+    protected function audit(): void {}
+}
+
+class BaseRefund
+{
+    protected function begin(): void {}
+
+    protected function assertRefundable(): void {}
+
+    protected function finish(): void {}
+}
+
+class Refund extends BaseRefund
+{
+    use WritesAudit;
+
+    public function handle(): void
+    {
+        $this->begin();
+        $this->audit();
+        $this->assertRefundable();
+        parent::finish();
+        $this->missing();
+    }
+}
+"#,
+    );
+    let from = r"App\Actions\Refund::handle";
+    assert!(
+        has_call(&edges, "calls", from, r"App\Actions\BaseRefund::begin"),
+        "{edges:#?}"
+    );
+    assert!(
+        has_call(&edges, "calls", from, r"App\Actions\WritesAudit::audit"),
+        "{edges:#?}"
+    );
+    assert!(
+        has_call(
+            &edges,
+            "calls",
+            from,
+            r"App\Actions\BaseRefund::assertRefundable"
+        ),
+        "{edges:#?}"
+    );
+    assert!(
+        has_call(&edges, "calls", from, r"App\Actions\BaseRefund::finish"),
+        "{edges:#?}"
+    );
+    assert!(
+        edges.iter().any(|(_, f, to, resolution, _)| f == from
+            && to == r"App\Actions\Refund::missing"
+            && resolution == "unresolved"),
+        "{edges:#?}"
+    );
+}
+
+#[test]
+fn heredoc_text_does_not_hide_the_code_after_it() {
+    let edges = call_edges(
+        "heredoc",
+        "app/Actions/Prompt.php",
+        r#"<?php
+
+namespace App\Actions;
+
+class Prompt
+{
+    public function __construct(private CancelOrder $cancel) {}
+
+    public function text(): string
+    {
+        return trim(<<<'TEXT'
+            Don't stop at an unmatched { or a quote.
+            TEXT);
+    }
+
+    public function handle(): void
+    {
+        $this->cancel->handle();
+    }
+}
+"#,
+    );
+    assert!(
+        has_call(
+            &edges,
+            "calls",
+            r"App\Actions\Prompt::handle",
+            r"App\Actions\CancelOrder::handle"
+        ),
+        "{edges:#?}"
+    );
+}
+
+#[test]
+fn unnamed_classes_and_pest_closures_keep_their_calls() {
+    let edges = call_edges(
+        "anonymous",
+        "database/migrations/create_orders.php",
+        r#"<?php
+
+use App\Actions\CancelOrder;
+use Illuminate\Database\Migrations\Migration;
+
+return new class extends Migration
+{
+    public function up(CancelOrder $cancel): void
+    {
+        $cancel->handle();
+    }
+};
+"#,
+    );
+    assert!(
+        has_call(
+            &edges,
+            "calls",
+            "anonymous@database/migrations/create_orders.php:6::up",
+            r"App\Actions\CancelOrder::handle"
+        ),
+        "{edges:#?}"
+    );
+
+    let edges = call_edges(
+        "pest-this",
+        "tests/Feature/OrderTest.php",
+        "<?php\nit('orders', function () {\n    $this->post('/orders')->assertOk();\n});\n",
+    );
+    assert!(
+        edges
+            .iter()
+            .any(|(relation, _, to, ..)| relation == "unresolved_call"
+                && to == "unresolved:untyped_receiver:tests/Feature/OrderTest.php:L3:post"),
+        "{edges:#?}"
+    );
+}
