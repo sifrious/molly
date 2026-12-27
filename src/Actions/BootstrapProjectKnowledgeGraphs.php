@@ -12,6 +12,8 @@ use Sifrious\Molly\Knowledge\GraphNode;
 use Sifrious\Molly\Knowledge\GraphSnapshot;
 use Sifrious\Molly\Knowledge\GraphSource;
 use Sifrious\Molly\Knowledge\NativePhpGraph;
+use Sifrious\Molly\Screens\ScreenPlan;
+use Sifrious\Molly\Screens\ScreenRunner;
 use Sifrious\Molly\Workspace\Directory;
 
 /**
@@ -24,6 +26,8 @@ use Sifrious\Molly\Workspace\Directory;
 final class BootstrapProjectKnowledgeGraphs
 {
     public const MANIFEST_SCHEMA = GraphManifest::SCHEMA_VERSION;
+
+    private const NOT_RUNNABLE = 'the project needs artisan, bootstrap/app.php and vendor/autoload.php. Run composer install, then php artisan molly:graphs-retry screens:workspace.';
 
     /** @var array<string, string> composer package => graph namespace */
     public const SUPPORTED_DEPENDENCIES = [
@@ -42,6 +46,8 @@ final class BootstrapProjectKnowledgeGraphs
         private IndexProjectGraph $indexProjectGraph,
         private CheckGraphFreshness $freshness,
         private array $laravelGraphs,
+        private CaptureScreens $captureScreens,
+        private ScreenRunner $screenRunner,
     ) {}
 
     /**
@@ -97,6 +103,12 @@ final class BootstrapProjectKnowledgeGraphs
             $units[] = $this->stamp($this->bootstrapProjectGraph($root, $progress), $revision, $lock);
         }
 
+        if ($onlyUnit === null && ! $this->runnable($root)) {
+            $progress('screens', 'Skipped screens: '.self::NOT_RUNNABLE);
+        } elseif ($onlyUnit === null || $onlyUnit === 'screens:workspace') {
+            $units[] = $this->stamp($this->bootstrapScreens($root, $progress), $revision, $lock);
+        }
+
         if ($onlyUnit !== null) {
             $units = $this->mergeUnits($root, $units);
         }
@@ -130,6 +142,9 @@ final class BootstrapProjectKnowledgeGraphs
             }
         }
         $ids[] = 'project:workspace';
+        if ($this->runnable($root)) {
+            $ids[] = 'screens:workspace';
+        }
         foreach (GraphManifest::load($root)->units as $unit) {
             if (is_string($unit['id'] ?? null)) {
                 $ids[] = $unit['id'];
@@ -365,6 +380,45 @@ final class BootstrapProjectKnowledgeGraphs
                 'ingested_at' => gmdate('c'),
             ];
         }
+    }
+
+    /**
+     * List every route and view, and photograph them when a plan and the browser runner are there.
+     *
+     * @param  callable(string, string): void  $progress
+     * @return array<string, mixed>
+     */
+    private function bootstrapScreens(string $root, callable $progress): array
+    {
+        $unit = [
+            'id' => 'screens:workspace',
+            'package' => 'screens',
+            'namespace' => IndexScreenGraph::NAMESPACE,
+            'exact_version' => 'workspace',
+            'graph_version_key' => IndexScreenGraph::version($root),
+            'status' => 'ready',
+            'source' => 'built',
+            'error' => null,
+            'schema_version' => self::MANIFEST_SCHEMA,
+            'ingested_at' => gmdate('c'),
+        ];
+        if (! $this->runnable($root)) {
+            return [...$unit, 'status' => 'failed', 'source' => null, 'error' => self::NOT_RUNNABLE];
+        }
+        try {
+            $browser = is_file($root.'/'.ScreenPlan::FILE) && $this->screenRunner->installed();
+            $progress('screens', $browser ? 'Photographing every screen' : 'Listing routes and views');
+            $result = $this->captureScreens->handle($root, ['browser' => $browser], fn (string $message) => $progress('screens', $message));
+
+            return [...$unit, 'counts' => array_intersect_key($result['graph'], array_flip(['sources', 'nodes', 'edges'])), 'captured' => $result['captured']];
+        } catch (\Throwable $exception) {
+            return [...$unit, 'status' => 'failed', 'source' => null, 'error' => $exception->getMessage()];
+        }
+    }
+
+    private function runnable(string $root): bool
+    {
+        return is_file($root.'/artisan') && is_file($root.'/bootstrap/app.php') && is_file($root.'/vendor/autoload.php');
     }
 
     private function buildLaravelSnapshot(string $major): GraphSnapshot

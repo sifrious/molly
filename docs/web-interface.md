@@ -33,12 +33,14 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly` | The latest 100 tasks with status, the model that writes them, attempts and created time. Select a status to filter by it. |
 | `/molly/status` | What Molly works on now and the step it reached, which models write changes on this machine, the results and the event log of the latest 25 runs, and the health checks. |
 | `/molly/readiness` | Doctor checks for the workspace in the `workspace` query. Unknown is not a pass. Refresh does not install a model or start a task. |
-| `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
+| `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, Linear ticket when it has one, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
 | `/molly/runs/{run}` | One run: a summary of Pest, Tarpit, and Clever, then the full Tarpit table, measurements before and after, Pest output, changed files, and receipts. |
 | `/molly/tasks/create` | The same form as `molly:create`. |
 | `/molly/plans` and `/molly/plans/{plan}` | Saved plans, the guided questions, and the Jev suggestion when one was requested. |
 | `/molly/graph` | The project graph for a workspace, with one lane for each task: what it may change, its attempts, their checks, and what blocked it or came out. The tables below list every record. |
 | `/molly/phone` | Each component beside its phone twin. See [Phone components](phone-components.md). |
+| `/molly/screens` | The screens captured by `molly:screens` for the workspace in the `workspace` query: how many routes were captured and views rendered, what failed, was not reached or was excluded, and a thumbnail for each route. Filter by text, status, kind, state, persona and viewport. Without a catalogue, the page prints the command that creates one. |
+| `/molly/screens/{slug}` | One route or Blade view. A route shows its captures for each state and viewport, the details of the selected capture, and the screens it links to and from. A view shows its source file and the screens that rendered it. |
 | `/molly/guide` | The bundled planning guide and its sources. |
 | `/molly/tickets/upcoming` | Every open ticket in a Linear project, grouped by epic: what is in progress, what is ready, what is blocked and by which ticket. The tasks page links here when a project snapshot exists. |
 | `/molly/tickets` | The Linear ticket map as a tracker: counts by state, the critical path, and tickets grouped into Ready, Waiting, Blocked, In progress and Done. Dense shows one line per ticket; Detail adds why each ticket is in its state. |

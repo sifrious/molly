@@ -7,6 +7,7 @@
     <title>@yield('title', 'Molly') | Molly</title>
     @livewireStyles
     @include('molly::assets')
+    @yield('head')
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>

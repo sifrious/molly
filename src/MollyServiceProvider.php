@@ -25,6 +25,7 @@ use Sifrious\Molly\Console\MollyApproveCommand;
 use Sifrious\Molly\Console\MollyBloomContractCommand;
 use Sifrious\Molly\Console\MollyChatCommand;
 use Sifrious\Molly\Console\MollyCheckCommand;
+use Sifrious\Molly\Console\MollyCommandsCommand;
 use Sifrious\Molly\Console\MollyCommentCommand;
 use Sifrious\Molly\Console\MollyConnectionsCommand;
 use Sifrious\Molly\Console\MollyCreateCommand;
@@ -37,6 +38,7 @@ use Sifrious\Molly\Console\MollyGraphsRetryCommand;
 use Sifrious\Molly\Console\MollyHandoffCommand;
 use Sifrious\Molly\Console\MollyHostObserveCommand;
 use Sifrious\Molly\Console\MollyHostScenarioCommand;
+use Sifrious\Molly\Console\MollyHubReportCommand;
 use Sifrious\Molly\Console\MollyImportCommand;
 use Sifrious\Molly\Console\MollyInspectCommand;
 use Sifrious\Molly\Console\MollyInstallModelCommand;
@@ -67,6 +69,8 @@ use Sifrious\Molly\Console\MollyReceiptCommand;
 use Sifrious\Molly\Console\MollyRetryCommand;
 use Sifrious\Molly\Console\MollyReviewCommitCommand;
 use Sifrious\Molly\Console\MollyRunCommand;
+use Sifrious\Molly\Console\MollyScreensCommand;
+use Sifrious\Molly\Console\MollyScreensInstallCommand;
 use Sifrious\Molly\Console\MollySeamCommand;
 use Sifrious\Molly\Console\MollySeamExploreCommand;
 use Sifrious\Molly\Console\MollySettingsCommand;
@@ -79,6 +83,7 @@ use Sifrious\Molly\Console\MollyStopCommand;
 use Sifrious\Molly\Console\MollyStoryCommand;
 use Sifrious\Molly\Console\MollyTaskCommand;
 use Sifrious\Molly\Console\MollyTasksCommand;
+use Sifrious\Molly\Console\MollyTicketPassesCommand;
 use Sifrious\Molly\Console\MollyUsageCommand;
 use Sifrious\Molly\Console\MollyVerifyCommand;
 use Sifrious\Molly\Console\MollyWorkerCommand;
@@ -177,7 +182,8 @@ class MollyServiceProvider extends ServiceProvider
             MollyKnowledgeIndexCommand::class, MollyKnowledgeQueryCommand::class, MollyKnowledgePackCommand::class, MollyProjectIndexCommand::class, MollyProjectQueryCommand::class,
             MollyPreflightCommand::class, MollyInstallModelCommand::class, MollyStoryCommand::class, MollyVerifyCommand::class,
             MollyOrbsCommand::class, MollyOrbRegisterCommand::class, MollyOrbRevokeCommand::class, MollyQueueCommand::class,
-            MollySeamCommand::class, MollySeamExploreCommand::class, MollyLessonCommand::class,
+            MollyScreensCommand::class, MollyScreensInstallCommand::class,
+            MollySeamCommand::class, MollySeamExploreCommand::class, MollyLessonCommand::class, MollyCommandsCommand::class, MollyHubReportCommand::class, MollyTicketPassesCommand::class,
         ]);
         if ($this->app->make(Clever::class)->enabled()) {
             $this->commands([ScanCommand::class, OwnedDiffCommand::class, WeldsCommand::class, LonelyFilesCommand::class, HotspotsCommand::class]);

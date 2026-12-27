@@ -18,11 +18,13 @@ Molly makes a small change to a Laravel application and proves it with Pest befo
 | [Customize a step](customize-steps.md) | You want Molly's change writer, reviewer, or story step to use your own Laravel AI agent class. |
 | [Web interface](web-interface.md) | You want to read and start tasks in a browser, or check whether a workspace is ready. |
 | [Phone components](phone-components.md) | You want a component as a NativePHP partial, or you add a component and its phone twin is missing. |
+| [Screens](screens.md) | You want a picture of every screen in the application, from states you can rebuild. |
 | [Planning](planning.md) | A request is too big for one task. |
 | [Task advice](task-advice.md) | You want to know what a task allows next. |
 | [Project graph](project-graph.md) | You want to know why a task is blocked or what a run touched. |
 | [Laravel knowledge](knowledge-graph.md) | You want to see what the agent is given about Laravel. |
 | [Journals and decisions](journal.md) | You want Markdown views of tasks or a committed decision record. |
+| [Command log](command-log.md) | You want every task step in order, a check that none were changed, or sealed reports to a needs-you hub. |
 | [Inspecting tasks and runs](inspection.md) | You want to follow a task to its runs and conversations. |
 | [Component snapshots](component-snapshots.md) | You want before-and-after evidence for views and components. |
 | [Change impact](change-impact.md) | You want a graph-backed overlay of what changed and what it affects. |

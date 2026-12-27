@@ -33,11 +33,19 @@ For a first run, read [Getting started](../getting-started.md) instead of this p
 | `--workspace=PATH` | `create`, `run`, `import` | Another checkout to work in. Defaults to the application. A relative path, such as `../orbs/greeting`, resolves against the directory you run the command in, and the task saves the real path. |
 | `--allow-test-edits` | `create`, `import` | Let this task write the required test. Use it for a test-authoring task only. |
 | `--name=NAME` | `create`, `import` | A nickname. |
+| `--ticket=ID` | `create`, `import`, `story` | The Linear ticket of the task, such as `MME-123`. When the task passes verification, Molly tells the hub. See [Ticket passes](../tasks.md#ticket-passes). |
 | `--todos` | `import` | Write one Pest todo per item under the issue's "Acceptance criteria" heading to the new test file. Needs `--allow-test-edits`. |
 
 `molly:run` always protects the required test and saves no nickname. To let a run write its test, or to name it, save it with `molly:create` and start it with `molly:start`.
 
 Paths must be under `app/`, `routes/`, `resources/`, or `tests/`.
+
+## Screens
+
+| Command | What it does |
+| --- | --- |
+| `molly:screens-install` | Installs the pinned Playwright and Chromium under `~/.molly/screen-runner/`. Run it once per machine. |
+| `molly:screens [--workspace=PATH] [--state=KEY] [--viewport=KEY] [--repeat] [--fresh] [--list] [--workers=4] [--port=47100]` | Builds each state in `molly-screens.json` in a private SQLite file, visits every GET route it can reach, and writes the pictures and `.molly/screens/catalog.json`. `--repeat` photographs each page twice and records whether the images match. `--list` lists routes and views without a browser. When the source, plan and renderer are the same as the last run, it does nothing unless you pass `--fresh`. See [Screens](../screens.md). |
 
 ## Setup
 
@@ -126,6 +134,7 @@ The task must live in a linked Git worktree of the Orb's repository under its wo
 | `molly:handoff TASK --from UUID --to UUID --approve` | Saves a handoff envelope for a child Bloom workspace to `.molly/handoffs/HANDOFF_ID.json` and prints it with that path. With `--json`, prints only the envelope. |
 | `molly:bloom-contract TASK --workspace-id=… --branch=… --base-sha=…` | Exports the task contract for a Bloom workspace. |
 | `molly:review-commit [REF] [--staged]` | Checks a PHP diff for whitespace problems and, with Jev on, asks for a review. |
+| `molly:ticket-passes` | Sends every [ticket pass](../tasks.md#ticket-passes) the hub has not accepted yet, and prints how many it sent, how many the hub refused, and how many still wait. Exits `1` when the hub did not take a pass. Says so and exits `0` when the hub is not set up. |
 
 Molly never opens, comments on, or merges anything without `--approve`, and it never opens or merges a pull request at all. Without `--approve`, these commands refuse and change nothing:
 
@@ -175,7 +184,7 @@ With `--todos`, Molly also writes the test file with one `->todo()` per acceptan
 | `molly:knowledge:index [laravel\|nativephp\|tarpit] [--laravel-version=N]` | Builds one namespace of the knowledge graph. |
 | `molly:knowledge:query CONCEPT [--namespace=…] [--nativephp-version=…] [--depth=2] [--limit=20] [--relation=…] [--workspace=PATH]` | Reads a neighborhood. Depth 0 to 3, limit 1 to 40. Refuses with `GRAPH_STALE` when the graph was built for another exact package version. |
 | `molly:knowledge:pack PROMPT [--file=…] [--test=…]` | Shows the context an implementation run would receive. |
-| `molly:graphs-bootstrap [PATH]` | Builds the version-pinned graphs for a project. |
+| `molly:graphs-bootstrap [PATH]` | Builds the version-pinned graphs for a project, then lists its routes and views as the `screens:workspace` unit. It also photographs them when the project has `molly-screens.json` and `molly:screens-install` has run. |
 | `molly:graphs-retry UNIT [PATH]` | Retries one failed bootstrap unit from `.molly/graphs/manifest.json`. An unknown unit exits 1 with `UNIT_UNKNOWN` and lists the valid units. |
 
 NativePHP queries need `--namespace=nativephp` with `--nativephp-version=desktop-2` or `mobile-4`. Tarpit queries need `--namespace=tarpit`.
@@ -210,6 +219,8 @@ All of them take `--store PATH`, `--workspace DIR` and `--workspace-id ID`. The 
 | `molly:journal --project [--workspace=PATH]` | Writes `.molly/JOURNAL.md` and `.molly/GLOSSARY.md` from the saved tasks. No other command writes them. |
 | `molly:glossary [PATH] [--workspace=PATH]` | Lists the Molly terms that `molly:journal --project` writes to `.molly/GLOSSARY.md`. Each term has `id`, `term`, `definition`, `origin`, `provenance`, and `links`. Links resolve from the workspace; see [Journals](../journal.md#the-project-journal-and-glossary). Reads only; `exported` says whether the file exists yet. Definitions you add outside the managed section are not included. |
 | `molly:decide --title=… --body=… [--task=TASK]` | Writes a decision record under `docs/decisions/`. |
+| `molly:commands [--ticket=ID] [--session=RUN] [--item=TASK] [--unseal] [--verify] [--prune] [--workspace=PATH]` | Lists the [command log](../command-log.md) in order. `--unseal` opens sealed payloads with the needs-you health private key, `--verify` checks the links between records and exits 1 when one is broken, and `--prune` deletes the files past `command_log.retention_days`. Reads only, except `--prune`. |
+| `molly:hub-report [--dry-run] [--workspace=PATH]` | Sends a sealed summary of the command log to the needs-you hub now. `--dry-run` prints what would be sent and sealed, and sends nothing. See [Hub reports](../command-log.md#hub-reports). |
 
 ## Clever
 

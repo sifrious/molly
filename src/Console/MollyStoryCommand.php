@@ -18,7 +18,7 @@ class MollyStoryCommand extends Command
 {
     use ReportsFailures;
 
-    protected $signature = 'molly:story {story? : Plain-English story for the feature} {--workspace= : Repository path} {--file=* : Repository-relative file the implementation may change} {--test= : Pest test file the authoring run writes} {--name= : Task nickname} {--json : Print JSON only}';
+    protected $signature = 'molly:story {story? : Plain-English story for the feature} {--workspace= : Repository path} {--file=* : Repository-relative file the implementation may change} {--test= : Pest test file the authoring run writes} {--name= : Task nickname} {--ticket= : Linear ticket id, such as MME-123, whose pass Molly reports to the hub} {--json : Print JSON only}';
 
     protected $description = 'Derive acceptance criteria from a story and save a test-authoring task';
 
@@ -44,7 +44,7 @@ class MollyStoryCommand extends Command
             $task = $this->offeringChoices(function () use ($action, $story, $test, &$paths): Task {
                 $paths = array_values(array_filter(array_map(trim(...), $this->option('file'))));
 
-                return $action->handle($story, (string) ($this->option('workspace') ?: base_path()), $paths, trim((string) $this->option('test')) ?: $test, $this->option('name'));
+                return $action->handle($story, (string) ($this->option('workspace') ?: base_path()), $paths, trim((string) $this->option('test')) ?: $test, $this->option('name'), $this->option('ticket'));
             });
             $reference = $task->reference();
             $packages = array_values(array_filter($task->source['scope']['required_packages'], fn (array $package): bool => $package['command'] !== null));

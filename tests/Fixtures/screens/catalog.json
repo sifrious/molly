@@ -1,0 +1,840 @@
+{
+  "schema": "molly.screen-catalog/1",
+  "run_id": "3f0c9a1b",
+  "workspace": "/workspace",
+  "captured": true,
+  "confinement": "sandbox-exec",
+  "source": {
+    "commit": "c1a89ea9f2d04b7c8e61a35d90b7f4e2c6d8a013",
+    "dirty": true,
+    "sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d"
+  },
+  "plan_sha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+  "clock": "2026-01-15T15:00:00Z",
+  "renderer": {
+    "playwright": "1.57.0",
+    "chromium": "143.0",
+    "runner_sha256": "527aa9f431539da8e151d5434d1d5e611d973f601d8e970790882624554146b0"
+  },
+  "viewports": [
+    {
+      "key": "desktop",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "key": "mobile",
+      "width": 390,
+      "height": 844
+    }
+  ],
+  "states": [
+    {
+      "key": "empty",
+      "title": "Nothing set up",
+      "description": "A new account with no projects.",
+      "config_sha256": "d0f631ca1ddba8db3bcfcb9e057cdc98d0379f1bee00e75a545147a27dadd982",
+      "fingerprint": "3f524cdc07a11d7c6220bdb049fe8dd41b27483c96cc59b581e022d547290d69",
+      "personas": [
+        {
+          "key": "owner",
+          "name": "Mary Reviewer"
+        }
+      ]
+    },
+    {
+      "key": "in-progress",
+      "title": "Work in progress",
+      "description": "Two projects and open tasks.",
+      "config_sha256": "9c0abe51c6e6655d81de2d044d4fb194931f058c0426c67c7285d8f5657ed64a",
+      "fingerprint": "e4ab4e3b1493d5a997b4e51cdefbaa10570ef3ea9432bd72e7b6a89654ceb7f6",
+      "personas": [
+        {
+          "key": "owner",
+          "name": "Mary Reviewer"
+        },
+        {
+          "key": "reviewer",
+          "name": "Second Reviewer"
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "home",
+      "slug": "home",
+      "kind": "route",
+      "name": "home",
+      "uri": "/",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\HomeController",
+      "middleware": [
+        "web"
+      ],
+      "views": [
+        "home",
+        "layouts.app"
+      ],
+      "source_file": null,
+      "status": "captured",
+      "reason": null,
+      "captures": [
+        {
+          "state": "empty",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/",
+          "final_url": "/welcome",
+          "http_status": 200,
+          "title": "Projects",
+          "image_sha256": "7fd9b0e0b9271767e72d848e31c0a4f9ce786054f14042b2e0e17009e5ef4cbf",
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "b2f1c000a831f7c9310029c0ed8342efe5dca85b320ec10aac2d1ab2ba18db8e",
+          "views": [
+            "home",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "empty",
+          "persona": "owner",
+          "viewport": "mobile",
+          "url": "/",
+          "final_url": "/",
+          "http_status": 200,
+          "title": "Projects",
+          "image_sha256": "5a5915ddf358c73bb982c8c14cf3eaa1adad4dfc55b736ac234404aa592aeda5",
+          "width": 390,
+          "height": 844,
+          "dom_sha256": "b2f1c000a831f7c9310029c0ed8342efe5dca85b320ec10aac2d1ab2ba18db8e",
+          "views": [
+            "home",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/",
+          "final_url": "/",
+          "http_status": 200,
+          "title": "Projects",
+          "image_sha256": "f0639b64b196fa6a8a243a00b8e4cfabce1cea641c09d3186760afcfa5f4809f",
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "7b456878d6ffaba19ac4f87e8d455a8a4acd8097d5ee5181aca925331e5193d9",
+          "views": [
+            "home",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "mobile",
+          "url": "/",
+          "final_url": "/",
+          "http_status": 200,
+          "title": "Projects",
+          "image_sha256": "c3e13b95dba967e8deb39fc2908d0360bbf9bdd4f286dcef206cbad0483277c9",
+          "width": 390,
+          "height": 844,
+          "dom_sha256": "7b456878d6ffaba19ac4f87e8d455a8a4acd8097d5ee5181aca925331e5193d9",
+          "views": [
+            "home",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "desktop",
+          "url": "/",
+          "final_url": "/",
+          "http_status": 200,
+          "title": "Projects",
+          "image_sha256": "b4b36bd75c3ea437cba023482ae35060746e50098c30a2f9ac66aeed614b234e",
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "a9b2b164a3fa91eb58b22d5cceb2104dad462bad4de859b4604510da93d8248c",
+          "views": [
+            "home",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "mobile",
+          "url": "/",
+          "final_url": "/",
+          "http_status": 200,
+          "title": "Projects",
+          "image_sha256": "286a17938542e711c379c5878a3a218aa9dacc4777c92c24a277f0483f2ccf4e",
+          "width": 390,
+          "height": 844,
+          "dom_sha256": "a9b2b164a3fa91eb58b22d5cceb2104dad462bad4de859b4604510da93d8248c",
+          "views": [
+            "home",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        }
+      ],
+      "links_to": [
+        "projects.show",
+        "tasks.index"
+      ],
+      "linked_from": []
+    },
+    {
+      "id": "projects.show",
+      "slug": "projects-show",
+      "kind": "route",
+      "name": "projects.show",
+      "uri": "projects/{project}",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\ProjectController@show",
+      "middleware": [
+        "web"
+      ],
+      "views": [
+        "projects.show",
+        "layouts.app"
+      ],
+      "source_file": null,
+      "status": "captured",
+      "reason": null,
+      "captures": [
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/projects/7",
+          "final_url": "/projects/7",
+          "http_status": 200,
+          "title": "Acme Cart",
+          "image_sha256": "b39144a3db4ad6be9467cedf951967352491331f7d712ead44cf8d45292dbaaf",
+          "width": 1440,
+          "height": 2310,
+          "dom_sha256": "8de8e29b4c67885568bc63eba36703a0f73deb6029d3d89dc829c951868f3b2d",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [
+            "TypeError: menu is undefined at app.js:42"
+          ],
+          "failed_requests": [
+            "GET /fonts/inter.woff2 404"
+          ],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "mobile",
+          "url": "/projects/7",
+          "final_url": "/projects/7",
+          "http_status": 200,
+          "title": "Acme Cart",
+          "image_sha256": "22ecf6ed7953b9b449cf98a275125a21e2f55f97ac002b5c8600f390c4e93683",
+          "width": 390,
+          "height": 4620,
+          "dom_sha256": "8de8e29b4c67885568bc63eba36703a0f73deb6029d3d89dc829c951868f3b2d",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "different",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "desktop",
+          "url": "/projects/7",
+          "final_url": "/projects/7",
+          "http_status": 200,
+          "title": "Acme Cart",
+          "image_sha256": "6a0f58ce96c935e702b582bb680ae18b607b41d95750e4cfdbd3c0bcad903d6b",
+          "width": 1440,
+          "height": 2310,
+          "dom_sha256": "b4596b79fe4323636d9ed3c9db2b60c10b6e81f3d79e0ec17c0ee8622013fa8f",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "not_checked",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "mobile",
+          "url": "/projects/7",
+          "final_url": "/projects/7",
+          "http_status": 200,
+          "title": "Acme Cart",
+          "image_sha256": "cb2dfdc329d05d01c93a4aeb2081ac95c35c3b7aa4ca2eb80fcab254dd5c6d0f",
+          "width": 390,
+          "height": 4620,
+          "dom_sha256": "b4596b79fe4323636d9ed3c9db2b60c10b6e81f3d79e0ec17c0ee8622013fa8f",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        }
+      ],
+      "links_to": [
+        "projects.show?section=code",
+        "home",
+        "billing.show"
+      ],
+      "linked_from": [
+        "home"
+      ]
+    },
+    {
+      "id": "projects.show?section=code",
+      "slug": "projects-show-section-code",
+      "kind": "route",
+      "name": "projects.show",
+      "uri": "projects/{project}",
+      "variant": "section=code",
+      "action": "App\\Http\\Controllers\\ProjectController@show",
+      "middleware": [
+        "web"
+      ],
+      "views": [
+        "projects.show",
+        "layouts.app"
+      ],
+      "source_file": null,
+      "status": "captured",
+      "reason": null,
+      "captures": [
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/projects/7?section=code",
+          "final_url": "/projects/7?section=code",
+          "http_status": 200,
+          "title": "Acme Cart code",
+          "image_sha256": "2e3f0138f12b36334fa2ba680c81046f2a7d595a8893dff72e5536d38e083d33",
+          "width": 1440,
+          "height": 13000,
+          "dom_sha256": "76aeacced86f6176d14bb7a13c6dffd45da00812e523c114d935df5a4bee9654",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": true,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "mobile",
+          "url": "/projects/7?section=code",
+          "final_url": "/projects/7?section=code",
+          "http_status": 200,
+          "title": "Acme Cart code",
+          "image_sha256": "70acf20c2307b9a45c76468a0b0313198ea3d0eb96c32c57e67c7c9f8d3e989c",
+          "width": 390,
+          "height": 26000,
+          "dom_sha256": "76aeacced86f6176d14bb7a13c6dffd45da00812e523c114d935df5a4bee9654",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": true,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "desktop",
+          "url": "/projects/7?section=code",
+          "final_url": "/projects/7?section=code",
+          "http_status": 200,
+          "title": "Acme Cart code",
+          "image_sha256": "db77b64fbe74773af77b0ac9c71c4b62a8939321893dd6b9041772c2c2381a67",
+          "width": 1440,
+          "height": 13000,
+          "dom_sha256": "d6848facd1d86fb8a965ef3802512342fd4ab355ec7485d2a3c45c8c0ae3e839",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": true,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "mobile",
+          "url": "/projects/7?section=code",
+          "final_url": "/projects/7?section=code",
+          "http_status": 200,
+          "title": "Acme Cart code",
+          "image_sha256": "ca49fbd0bc4c8b4e21983a7ad80e9558e2ad4c99426bfb66e06204e45440c137",
+          "width": 390,
+          "height": 26000,
+          "dom_sha256": "d6848facd1d86fb8a965ef3802512342fd4ab355ec7485d2a3c45c8c0ae3e839",
+          "views": [
+            "projects.show",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": true,
+          "error": null
+        }
+      ],
+      "links_to": [],
+      "linked_from": [
+        "projects.show"
+      ]
+    },
+    {
+      "id": "projects.archive",
+      "slug": "projects-archive",
+      "kind": "route",
+      "name": "projects.archive",
+      "uri": "projects/{project}/archive",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\ProjectArchiveController",
+      "middleware": [
+        "web"
+      ],
+      "views": [],
+      "source_file": null,
+      "status": "redirects",
+      "reason": "Every capture ended at /projects.",
+      "captures": [],
+      "links_to": [],
+      "linked_from": []
+    },
+    {
+      "id": "tasks.index",
+      "slug": "tasks-index",
+      "kind": "route",
+      "name": "tasks.index",
+      "uri": "tasks",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\TaskController@index",
+      "middleware": [
+        "web"
+      ],
+      "views": [
+        "tasks.index",
+        "layouts.app"
+      ],
+      "source_file": null,
+      "status": "partial",
+      "reason": "1 of 6 captures failed.",
+      "captures": [
+        {
+          "state": "empty",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/tasks",
+          "final_url": "/tasks",
+          "http_status": 200,
+          "title": "Tasks",
+          "image_sha256": "46a62837729d0f997636fb4342630972c2c227c1d11cacd07af379f9c5205071",
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "f0d8c6263f2c0475f70c3f73185927579526a2e90eb25a4eec38b2f7862e1804",
+          "views": [
+            "tasks.index",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "empty",
+          "persona": "owner",
+          "viewport": "mobile",
+          "url": "/tasks",
+          "final_url": "/tasks",
+          "http_status": null,
+          "title": null,
+          "image_sha256": null,
+          "width": 390,
+          "height": 844,
+          "dom_sha256": "f0d8c6263f2c0475f70c3f73185927579526a2e90eb25a4eec38b2f7862e1804",
+          "views": [
+            "tasks.index",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "not_checked",
+          "truncated": false,
+          "error": "The page did not finish loading in 30 seconds."
+        },
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/tasks",
+          "final_url": "/tasks",
+          "http_status": 200,
+          "title": "Tasks",
+          "image_sha256": "5eaa75868e45d7a62eb2ca57f260f43aaa70e3643f138c7855ccd82a8fa2ce30",
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "d5d8fc489d4400b73ff732b2e5f1021657e820bc91f3f3083b7b6022e6ff2100",
+          "views": [
+            "tasks.index",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "mobile",
+          "url": "/tasks",
+          "final_url": "/tasks",
+          "http_status": 200,
+          "title": "Tasks",
+          "image_sha256": "20eab5eecda1951e6051f23f0b7b083afcdf700b3f07476fb913c027bc935dbf",
+          "width": 390,
+          "height": 844,
+          "dom_sha256": "d5d8fc489d4400b73ff732b2e5f1021657e820bc91f3f3083b7b6022e6ff2100",
+          "views": [
+            "tasks.index",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "desktop",
+          "url": "/tasks",
+          "final_url": "/tasks",
+          "http_status": 200,
+          "title": "Tasks",
+          "image_sha256": "b48e89a0f36636a8e34cf616bf9467bda15b6de69c0999ac4b325bf85e92ceca",
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "534b8619f5fb82b86ae974734fc5cbc0a1c322f020aae6e338efcd4222e7619c",
+          "views": [
+            "tasks.index",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        },
+        {
+          "state": "in-progress",
+          "persona": "reviewer",
+          "viewport": "mobile",
+          "url": "/tasks",
+          "final_url": "/tasks",
+          "http_status": 200,
+          "title": "Tasks",
+          "image_sha256": "3c861533fb69b2cde1f24b56f429e51689d789ec29349f26f9e4979992f11241",
+          "width": 390,
+          "height": 844,
+          "dom_sha256": "534b8619f5fb82b86ae974734fc5cbc0a1c322f020aae6e338efcd4222e7619c",
+          "views": [
+            "tasks.index",
+            "layouts.app"
+          ],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "identical",
+          "truncated": false,
+          "error": null
+        }
+      ],
+      "links_to": [],
+      "linked_from": [
+        "home"
+      ]
+    },
+    {
+      "id": "reports.show",
+      "slug": "reports-show",
+      "kind": "route",
+      "name": "reports.show",
+      "uri": "reports/{report}",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\ReportController@show",
+      "middleware": [
+        "web"
+      ],
+      "views": [],
+      "source_file": null,
+      "status": "failed",
+      "reason": "The server returned HTTP 500.",
+      "captures": [
+        {
+          "state": "in-progress",
+          "persona": "owner",
+          "viewport": "desktop",
+          "url": "/reports/3",
+          "final_url": "/reports/3",
+          "http_status": 500,
+          "title": null,
+          "image_sha256": null,
+          "width": 1440,
+          "height": 1000,
+          "dom_sha256": "1f158fb4ec861e050e7b10483bbd393127cded3a46232ba0b33ed7164b8771e5",
+          "views": [],
+          "console_errors": [],
+          "failed_requests": [],
+          "repeat": "not_checked",
+          "truncated": false,
+          "error": "The server returned HTTP 500."
+        }
+      ],
+      "links_to": [],
+      "linked_from": []
+    },
+    {
+      "id": "admin.settings",
+      "slug": "admin-settings",
+      "kind": "route",
+      "name": "admin.settings",
+      "uri": "admin/settings",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\SettingsController",
+      "middleware": [
+        "web"
+      ],
+      "views": [],
+      "source_file": null,
+      "status": "unreached",
+      "reason": "No link or binding reached this route.",
+      "captures": [],
+      "links_to": [],
+      "linked_from": []
+    },
+    {
+      "id": "auth.github",
+      "slug": "auth-github",
+      "kind": "route",
+      "name": "auth.github",
+      "uri": "auth/github",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\GitHubController",
+      "middleware": [
+        "web"
+      ],
+      "views": [],
+      "source_file": null,
+      "status": "excluded",
+      "reason": "Leaves the app for GitHub.",
+      "captures": [],
+      "links_to": [],
+      "linked_from": []
+    },
+    {
+      "id": "exports.show",
+      "slug": "exports-show",
+      "kind": "route",
+      "name": "exports.show",
+      "uri": "exports/{export}",
+      "variant": null,
+      "action": "App\\Http\\Controllers\\ExportController",
+      "middleware": [
+        "web"
+      ],
+      "views": [],
+      "source_file": null,
+      "status": "not_html",
+      "reason": "The response is text/csv.",
+      "captures": [],
+      "links_to": [],
+      "linked_from": []
+    },
+    {
+      "id": "home",
+      "slug": "home-view",
+      "kind": "view",
+      "name": "home",
+      "uri": null,
+      "variant": null,
+      "action": null,
+      "middleware": [],
+      "views": [],
+      "source_file": "resources/views/home.blade.php",
+      "status": "rendered",
+      "reason": null,
+      "captures": [],
+      "links_to": [],
+      "linked_from": [
+        "home"
+      ]
+    },
+    {
+      "id": "layouts.app",
+      "slug": "layouts-app-view",
+      "kind": "view",
+      "name": "layouts.app",
+      "uri": null,
+      "variant": null,
+      "action": null,
+      "middleware": [],
+      "views": [],
+      "source_file": "resources/views/layouts/app.blade.php",
+      "status": "rendered",
+      "reason": null,
+      "captures": [],
+      "links_to": [],
+      "linked_from": [
+        "home",
+        "projects.show",
+        "projects.show?section=code",
+        "tasks.index"
+      ]
+    },
+    {
+      "id": "projects.show",
+      "slug": "projects-show-view",
+      "kind": "view",
+      "name": "projects.show",
+      "uri": null,
+      "variant": null,
+      "action": null,
+      "middleware": [],
+      "views": [],
+      "source_file": "resources/views/projects/show.blade.php",
+      "status": "rendered",
+      "reason": null,
+      "captures": [],
+      "links_to": [],
+      "linked_from": [
+        "projects.show",
+        "projects.show?section=code"
+      ]
+    },
+    {
+      "id": "tasks.index",
+      "slug": "tasks-index-view",
+      "kind": "view",
+      "name": "tasks.index",
+      "uri": null,
+      "variant": null,
+      "action": null,
+      "middleware": [],
+      "views": [],
+      "source_file": "resources/views/tasks/index.blade.php",
+      "status": "rendered",
+      "reason": null,
+      "captures": [],
+      "links_to": [],
+      "linked_from": [
+        "tasks.index"
+      ]
+    },
+    {
+      "id": "components.old-banner",
+      "slug": "components-old-banner-view",
+      "kind": "view",
+      "name": "components.old-banner",
+      "uri": null,
+      "variant": null,
+      "action": null,
+      "middleware": [],
+      "views": [],
+      "source_file": "resources/views/components/old-banner.blade.php",
+      "status": "unrendered",
+      "reason": "No captured page rendered this file.",
+      "captures": [],
+      "links_to": [],
+      "linked_from": []
+    }
+  ],
+  "totals": {
+    "screens": 14,
+    "by_status": {
+      "captured": 3,
+      "redirects": 1,
+      "partial": 1,
+      "failed": 1,
+      "unreached": 1,
+      "excluded": 1,
+      "not_html": 1,
+      "rendered": 4,
+      "unrendered": 1
+    }
+  }
+}

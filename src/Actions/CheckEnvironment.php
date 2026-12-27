@@ -81,7 +81,9 @@ class CheckEnvironment
             $ready = $ready
                 && Schema::hasColumn('molly_tasks', 'test_digest')
                 && Schema::hasColumn('molly_tasks', 'allow_test_edits')
-                && Schema::hasColumn('molly_runs', 'ended_at');
+                && Schema::hasColumn('molly_runs', 'ended_at')
+                && Schema::hasColumn('molly_tasks', 'ticket')
+                && Schema::hasTable('molly_ticket_passes');
             if (! $ready) {
                 $add('Run history', false, 'migration_missing', 'Run php artisan migrate to update Molly task and run history.');
 

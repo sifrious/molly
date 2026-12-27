@@ -167,4 +167,38 @@ return [
         'project' => env('MOLLY_LINEAR_PROJECT'),
         'pull_request_url' => env('MOLLY_TICKET_PULL_REQUEST_URL', 'https://github.com/sifrious/molly/pull/'),
     ],
+    /*
+     | The command log copies each saved lifecycle event to .molly/commands/, one file per UTC day.
+     | "events" lists the event types to copy, and ['*'] copies every one. Files older than
+     | "retention_days" are deleted; null keeps them all. "ticket" is saved with each event that
+     | names no ticket. The hub report goes out at most once per "interval_seconds", and only when
+     | the needs-you config has an address, a token and a health public key. See docs/command-log.md.
+     */
+    'command_log' => [
+        'enabled' => env('MOLLY_COMMAND_LOG', true),
+        'retention_days' => env('MOLLY_COMMAND_LOG_RETENTION_DAYS', 30),
+        'events' => ['*'],
+        'ticket' => env('MOLLY_TICKET'),
+        'hub' => [
+            'config_file' => env('NEEDS_YOU_CONFIG', (env('XDG_CONFIG_HOME') ?: env('HOME').'/.config').'/needs-you/config'),
+            'send_on_record' => env('MOLLY_HUB_REPORTS', true),
+            'reporter' => env('MOLLY_HUB_REPORTER', 'molly'),
+            'interval_seconds' => 300,
+            'timeout_seconds' => 5,
+            'recent_commands' => 20,
+        ],
+    ],
+    /*
+     | When a task that has a Linear ticket passes verification, Molly tells the needs-you hub once.
+     | Off unless an address and a machine token are set. "settings" is a file of `key = value` lines
+     | with url and token, as the needs-you sender writes it. MOLLY_HUB_URL and MOLLY_HUB_TOKEN win
+     | over the file. A pass the hub did not accept is tried again after "retry_seconds".
+     */
+    'hub' => [
+        'settings' => env('MOLLY_HUB_SETTINGS', rtrim((string) env('HOME'), '/').'/.config/needs-you/molly'),
+        'url' => env('MOLLY_HUB_URL'),
+        'token' => env('MOLLY_HUB_TOKEN'),
+        'timeout' => 3,
+        'retry_seconds' => 300,
+    ],
 ];

@@ -52,6 +52,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('molly.sandbox.allow_unsafe', true);
         $app['config']->set('molly.runs.paths', __DIR__.'/Fixtures/LoopRuns/none');
         $app['config']->set('molly.tickets.project', __DIR__.'/Fixtures/LinearProject/missing.json');
+        $app['config']->set('molly.hub', ['settings' => __DIR__.'/Fixtures/needs-you/missing', 'url' => null, 'token' => null, 'timeout' => 3, 'retry_seconds' => 300]);
     }
 
     protected function defineDatabaseMigrations(): void
