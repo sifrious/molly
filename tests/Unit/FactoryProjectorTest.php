@@ -201,21 +201,25 @@ it('tells approval from delivery', function () {
     expect($rejected->approval)->toBe('rejected')->and($rejected->decision['note'])->toBe('The reply shape is wrong.');
 });
 
-it('does not count an approval of files that changed since', function () {
-    $records = array_map(function (FactoryRecord $record): FactoryRecord {
-        return $record->kind === FactoryRecordKind::LifecycleEvent && $record->data['type'] === 'pull_request_opened'
-            ? new FactoryRecord($record->kind, [...$record->data, 'type' => 'handoff.requested'])
-            : $record;
-    }, FactoryFixture::records('replay'));
+it('does not count an approval that ReadDisplayStatus no longer counts', function () {
+    // The files changed after the approval, so the saved status is awaiting approval again.
     $records = array_map(function (FactoryRecord $record): FactoryRecord {
         return $record->kind === FactoryRecordKind::Task && $record->data['nickname'] === 'delivered-task'
-            ? new FactoryRecord($record->kind, [...$record->data, 'files_digest' => str_repeat('0', 64)])
+            ? new FactoryRecord($record->kind, [...$record->data, 'display_status' => 'awaiting_approval'])
             : $record;
-    }, $records);
+    }, FactoryFixture::records('replay'));
 
     $card = replayCard('delivered-task', replaySnapshot($records));
 
-    expect($card->approval)->toBe('awaiting')->and(problemCodes($card))->toContain('approval_stale', 'delivered_without_approval');
+    expect($card->approval)->toBe('awaiting')->and(problemCodes($card))->toBe(['delivered_without_approval']);
+});
+
+it('shows no approval when no status says one was asked for', function () {
+    $records = array_map(function (FactoryRecord $record): FactoryRecord {
+        return $record->kind === FactoryRecordKind::Task ? new FactoryRecord($record->kind, array_diff_key($record->data, ['display_status' => true])) : $record;
+    }, FactoryFixture::records('replay'));
+
+    expect(replayCard('verified-unapproved', replaySnapshot($records))->approval)->toBeNull();
 });
 
 it('keeps the ticket status beside the state and never in it', function () {

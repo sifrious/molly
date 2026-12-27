@@ -10,6 +10,7 @@ The Factory decides nothing. It starts no worker, claims no task, renews no leas
 
 | Decision | Owner |
 | --- | --- |
+| Whether an approval of a saved task counts | `Sifrious\Molly\Actions\ReadDisplayStatus` with `Sifrious\Molly\Contracts\LifecycleLog` |
 | The status of a saved task | `Sifrious\Molly\Actions\TransitionTask` with `Sifrious\Molly\Contracts\TaskTransition`, saved in `molly_tasks.status` |
 | The claim, heartbeat and recovery of a saved task | `Sifrious\Molly\AgentBus\LocalAgentBus`, saved in `molly_tasks` |
 | What happened to a saved task | `Sifrious\Molly\Actions\RecordLifecycleEvent`, saved in `molly_lifecycle_events` |
@@ -103,7 +104,7 @@ A card has exactly one state. The state comes from Molly's own records. The stat
 
 Four more facts are shown on a card and do not change its state:
 
-- **Approval.** `awaiting`, `approved` or `rejected`. A verified card that nobody approved stays `verified` with the approval `awaiting`. Approval is not delivery.
+- **Approval.** `awaiting`, `approved` or `rejected`. `Sifrious\Molly\Actions\ReadDisplayStatus` decides whether an approval counts: it is for the files as they were approved, so an approval of files that changed since is `awaiting`. A verified card that nobody approved stays `verified` with the approval `awaiting`. Approval is not delivery.
 - **Delivery.** `pull_request` with the URL, `merge` with the commit, and `hub_report` with the state of the `molly_ticket_passes` row. Only a merge makes a card `delivered`.
 - **Scheduling.** Whether a worker may claim the task: the task status and the attempt rule of `Sifrious\Molly\Actions\ReadTaskAttempts`. A ticket that is blocked in Linear does not block a claim, and a ticket that is ready does not allow one.
 - **Problems.** Each damaged, missing or stale record, by a code such as `journal_corrupt` or `verification_receipt_missing`.
@@ -129,7 +130,7 @@ The Factory checks the order and the chain of a journal. It does not check the d
 - **Order.** Cards are ordered by state, then by the newest change, then by key. Events are ordered by `sequence`, journal lines by their line number, and runs by `created_at` and then `id`.
 - **Counts.** The counts are the cards of the workspace in scope, by state. They always add up to the number of cards shown.
 - **Cursor.** A snapshot names the highest `sequence` it read, the number of records and the digest of the set. A card names the last `sequence` or `seq` of its own records.
-- **Artifacts.** A card names the protected test, each verification receipt, the diff, the approved files, the evidence pack and the loop document by digest and revision.
+- **Artifacts.** A card names the protected test, each verification receipt, the diff, the evidence pack and the loop document by digest and revision.
 - **Records without a card.** A run or an event that names a task that is not saved, and a lease without a journal, are counted in the problems of the snapshot.
 
 A saved run without a task, a plan and a Linear ticket in review have no card. They stay on the Tasks, Plans and Needs you pages.

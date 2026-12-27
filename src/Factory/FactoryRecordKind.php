@@ -28,7 +28,7 @@ enum FactoryRecordKind: string
         return match ($this) {
             self::Task => 'molly_tasks row',
             self::Run => 'molly_runs row',
-            self::LifecycleEvent => 'molly_lifecycle_events row',
+            self::LifecycleEvent => 'saved lifecycle event row',
             self::Orb => 'molly_orbs row',
             self::Decision => 'decisions.jsonl line in the Molly home folder',
             self::TicketPass => 'molly_ticket_passes row',

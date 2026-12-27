@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Factory;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\TaskStatus;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
@@ -336,20 +337,11 @@ final class FactoryProjector
      */
     private function taskApproval(array $task, array $events, array $passes, array &$problems): array
     {
-        $approval = null;
         $delivery = [];
         foreach ($events as $event) {
             $payload = is_array($event['payload']) ? $event['payload'] : [];
             switch ($event['type']) {
-                case 'approval_requested':
-                    $approval = 'awaiting';
-                    break;
-                case 'approval_resolved':
-                    // An approval is for the files as they were approved, as LifecycleLog::displayStatus has it.
-                    $approval = is_string($payload['approved_digest'] ?? null) && $payload['approved_digest'] === ($task['files_digest'] ?? null) ? 'approved' : 'stale';
-                    break;
                 case 'pull_request_opened':
-                    $approval = 'approved';
                     $delivery[] = ['kind' => 'pull_request', 'ref' => $payload['url'] ?? null, 'state' => 'opened', 'at' => self::ms($event['occurred_at'])];
                     break;
                 case 'merged':
@@ -362,10 +354,15 @@ final class FactoryProjector
                     break;
             }
         }
-        if ($approval === 'stale') {
-            $approval = 'awaiting';
-            $problems[] = self::problem('approval_stale', 'An approval is on record, but the files changed since or could not be read. It does not count.');
-        }
+
+        // ReadDisplayStatus decides whether an approval counts: it is for the files as they were approved.
+        // Molly opens a pull request only after an approval, so a merge with one was approved.
+        $approval = match (DisplayStatus::tryFrom((string) ($task['display_status'] ?? ''))) {
+            DisplayStatus::Approved => 'approved',
+            DisplayStatus::AwaitingApproval => 'awaiting',
+            DisplayStatus::Merged => in_array('pull_request', array_column($delivery, 'kind'), true) ? 'approved' : 'awaiting',
+            default => null,
+        };
 
         return [$approval, $delivery];
     }
@@ -391,11 +388,6 @@ final class FactoryProjector
         }
         if (($report['diff']['status'] ?? null) === 'captured' && is_string($report['diff']['id'] ?? null)) {
             $artifacts[] = ['kind' => 'diff', 'ref' => $run['id'] ?? null, 'digest' => $report['diff']['id'], 'revision' => $revision];
-        }
-        foreach ($events as $event) {
-            if ($event['type'] === 'approval_resolved' && is_string($event['payload']['approved_digest'] ?? null)) {
-                $artifacts[] = ['kind' => 'approved_files', 'ref' => $event['event_id'], 'digest' => $event['payload']['approved_digest'], 'revision' => $revision];
-            }
         }
 
         return $artifacts;
@@ -631,7 +623,8 @@ final class FactoryProjector
     {
         $error = is_string($report['error'] ?? null) ? $report['error'] : '';
 
-        return is_array($report['recovery'] ?? null) || str_starts_with($error, 'RUN_ABANDONED') || str_starts_with($error, 'RUN_INTERRUPTED');
+        // Every error code that starts with RUN_ says the run itself ended early, whoever wrote it.
+        return is_array($report['recovery'] ?? null) || str_starts_with($error, 'RUN_');
     }
 
     private static function holder(mixed $holder): ?string

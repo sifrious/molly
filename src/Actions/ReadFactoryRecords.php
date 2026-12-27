@@ -40,7 +40,7 @@ class ReadFactoryRecords
     public function __construct(
         private ReadLoopRuns $runs,
         private Decisions $decisions,
-        private DigestTaskFiles $digest,
+        private ReadDisplayStatus $status,
         private ManageWorker $worker,
         private LocalAgentBus $bus,
     ) {}
@@ -128,14 +128,15 @@ class ReadFactoryRecords
         $ids = $tasks->modelKeys();
         $events = $ids === [] ? collect() : LifecycleEventRow::query()->whereIn('task_id', $ids)->orderBy('sequence')->get();
 
+        $statuses = $this->status->ofTasks($tasks->where('status', 'completed'));
+
         $records = [];
         foreach ($tasks as $task) {
-            $approved = $events->last(fn (LifecycleEventRow $event): bool => $event->task_id === $task->id && in_array($event->type, ['approval_resolved', 'pull_request_opened'], true));
             $records[] = new FactoryRecord(Kind::Task, [
                 ...$this->row($task->only(['id', 'nickname', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'worker_id', 'attempt_number', 'workspace_id', 'base_sha', 'branch', 'ticket', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'stop_requested_at', 'created_at', 'updated_at'])),
                 'prompt' => $task->redactedPrompt(),
-                // The files are read only when an approval depends on them, as ReadDisplayStatus does.
-                ...($approved?->type === 'approval_resolved' ? ['files_digest' => $this->filesDigest($task)] : []),
+                // ReadDisplayStatus says whether an approval counts for the files as they are now.
+                ...(isset($statuses[$task->id]) ? ['display_status' => $statuses[$task->id]->value] : []),
             ]);
         }
 
@@ -360,16 +361,6 @@ class ReadFactoryRecords
 
         // Error 1 is EPERM: the process exists and belongs to another user.
         return posix_kill($pid, 0) || posix_get_last_error() === 1;
-    }
-
-    private function filesDigest(Task $task): ?string
-    {
-        try {
-            return $this->digest->handle($task);
-        } catch (RuntimeException) {
-            // The workspace is gone or a file cannot be read, so the approval does not count.
-            return null;
-        }
     }
 
     /**

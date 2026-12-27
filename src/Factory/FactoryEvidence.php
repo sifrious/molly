@@ -83,7 +83,8 @@ final class FactoryEvidence
                     ]],
                     'blockers' => array_values(array_filter($report['completion_blockers'] ?? [], is_string(...))),
                     'uncertainty' => [],
-                    'counts' => array_intersect_key($verification, array_flip(['tests', 'assertions', 'failures', 'errors', 'skipped'])),
+                    // Every whole number the verifier saved, by the name it saved it under.
+                    'counts' => array_filter(array_diff_key($verification, ['exit_code' => true]), is_int(...)),
                 ],
                 'protected' => is_array($report['protected_test'] ?? null)
                     ? [['path' => $report['protected_test']['path'] ?? null, 'digest' => $report['protected_test']['digest'] ?? null]]

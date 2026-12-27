@@ -93,4 +93,79 @@ return [
         'native' => Diff::class,
         'differs' => 'Added and removed lines keep their plus and minus signs but share one color.',
     ],
+    'blade:factory-baseline' => [
+        'level' => 'page',
+        'native' => null,
+        'reason' => 'It is the Factory board for a browser without JavaScript. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'blade:factory-task-baseline' => [
+        'level' => 'page',
+        'native' => null,
+        'reason' => 'It is the page of one Factory card for a browser without JavaScript. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Factory' => [
+        'level' => 'page',
+        'native' => null,
+        'reason' => 'The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Tabs' => [
+        'level' => 'molecule',
+        'native' => null,
+        'reason' => 'It switches between the lanes of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Cards' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It lists the cards of one state of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Card' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It is one card of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Worker' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It is one worker of the Factory roster. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Fact' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It shows a value of the Factory roster with where the value comes from. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Index.Held' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It names the card a worker of the Factory roster holds. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:Factory.Show.FactoryTask' => [
+        'level' => 'page',
+        'native' => null,
+        'reason' => 'It is the page of one Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-evidence.LoopSteps' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It lists the twelve loop steps on the page of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-evidence.Evidence' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It shows the engineering evidence on the page of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-evidence.Status' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It is the status chip of a loop step or a check on the page of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory.StateChip' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It is the state chip of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory.Digest' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It shortens a digest on the page of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
 ];
