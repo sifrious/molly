@@ -33,7 +33,10 @@ fn build_eff_workspace(root: &Path) {
     let sources = fixture("sources");
     let map = [
         ("create.blade.php", "resources/views/notes/create.blade.php"),
-        ("note-form.blade.php", "resources/views/components/eff/note-form.blade.php"),
+        (
+            "note-form.blade.php",
+            "resources/views/components/eff/note-form.blade.php",
+        ),
         ("NotePolicy.php", "app/Policies/NotePolicy.php"),
     ];
     for (src, dst) in map {
@@ -44,7 +47,10 @@ fn build_eff_workspace(root: &Path) {
 }
 
 fn run_cli(args: &[&str]) -> (i32, Value) {
-    let out = Command::new(bin()).args(args).output().expect("run molly-core");
+    let out = Command::new(bin())
+        .args(args)
+        .output()
+        .expect("run molly-core");
     let code = out.status.code().unwrap_or(-1);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -137,7 +143,10 @@ fn eff_new_note_spacing_intake_verify_and_neutral_outbox() {
     assert_eq!(v_json["patch"]["protected_files_untouched"], true);
     assert_eq!(v_json["outbox_event"]["schema"], "molly.outbox_event.v1");
 
-    let evt_file = outbox.join(format!("{}.json", v_json["outbox_event"]["event_id"].as_str().unwrap()));
+    let evt_file = outbox.join(format!(
+        "{}.json",
+        v_json["outbox_event"]["event_id"].as_str().unwrap()
+    ));
     assert!(evt_file.is_file(), "neutral outbox event file should exist");
 
     let _ = fs::remove_dir_all(&tmp);
@@ -172,7 +181,11 @@ fn refuses_source_tampering_and_stale_revision_and_cross_project_and_paid_comput
     build_eff_workspace(&ws);
 
     // 1. Source tampering on disk -> source_digest_mismatch
-    fs::write(ws.join("resources/views/notes/create.blade.php"), "tampered").expect("tamper");
+    fs::write(
+        ws.join("resources/views/notes/create.blade.php"),
+        "tampered",
+    )
+    .expect("tamper");
     let handoff_path = fixture("eff_new_note_spacing_handoff.json");
     let (code, json) = run_cli(&[
         "swarf-handoff",
@@ -192,7 +205,13 @@ fn refuses_source_tampering_and_stale_revision_and_cross_project_and_paid_comput
     cross["grant"]["authorized_project_id"] = json!("proj-other");
     let cross_path = tmp.join("cross.json");
     fs::write(&cross_path, cross.to_string()).unwrap();
-    let (c_code, c_json) = run_cli(&["swarf-handoff", "intake", "--input", cross_path.to_str().unwrap(), "--json"]);
+    let (c_code, c_json) = run_cli(&[
+        "swarf-handoff",
+        "intake",
+        "--input",
+        cross_path.to_str().unwrap(),
+        "--json",
+    ]);
     assert_eq!(c_code, 1);
     assert_eq!(c_json["refusal_code"], "swarf_cross_project_grant");
 
@@ -201,7 +220,13 @@ fn refuses_source_tampering_and_stale_revision_and_cross_project_and_paid_comput
     paid["grant"]["no_paid_compute"] = json!(false);
     let paid_path = tmp.join("paid.json");
     fs::write(&paid_path, paid.to_string()).unwrap();
-    let (p_code, p_json) = run_cli(&["swarf-handoff", "intake", "--input", paid_path.to_str().unwrap(), "--json"]);
+    let (p_code, p_json) = run_cli(&[
+        "swarf-handoff",
+        "intake",
+        "--input",
+        paid_path.to_str().unwrap(),
+        "--json",
+    ]);
     assert_eq!(p_code, 1);
     assert_eq!(p_json["refusal_code"], "swarf_paid_compute_forbidden");
 
@@ -210,7 +235,13 @@ fn refuses_source_tampering_and_stale_revision_and_cross_project_and_paid_comput
     attach["explicit_dispatch"] = json!(false);
     let attach_path = tmp.join("attach.json");
     fs::write(&attach_path, attach.to_string()).unwrap();
-    let (a_code, a_json) = run_cli(&["swarf-handoff", "intake", "--input", attach_path.to_str().unwrap(), "--json"]);
+    let (a_code, a_json) = run_cli(&[
+        "swarf-handoff",
+        "intake",
+        "--input",
+        attach_path.to_str().unwrap(),
+        "--json",
+    ]);
     assert_eq!(a_code, 0);
     assert_eq!(a_json["status"], "attached_only");
 
@@ -219,7 +250,13 @@ fn refuses_source_tampering_and_stale_revision_and_cross_project_and_paid_comput
     extra["unknown_extra_key"] = json!(true);
     let extra_path = tmp.join("extra.json");
     fs::write(&extra_path, extra.to_string()).unwrap();
-    let (e_code, e_json) = run_cli(&["swarf-handoff", "intake", "--input", extra_path.to_str().unwrap(), "--json"]);
+    let (e_code, e_json) = run_cli(&[
+        "swarf-handoff",
+        "intake",
+        "--input",
+        extra_path.to_str().unwrap(),
+        "--json",
+    ]);
     assert_eq!(e_code, 1);
     assert_eq!(e_json["refusal_code"], "swarf_invalid_schema");
 
@@ -328,28 +365,76 @@ fn lifecycle_interrupt_resume_retry_budget_and_cancel() {
     let run_id = init["run_id"].as_str().unwrap().to_owned();
 
     // Interrupt & resume keep exact same run_id & correlation_id
-    let (ic, ij) = run_cli(&["swarf-handoff", "interrupt", "--state", state.to_str().unwrap(), "--key", "idem-eff-spacing-001", "--json"]);
+    let (ic, ij) = run_cli(&[
+        "swarf-handoff",
+        "interrupt",
+        "--state",
+        state.to_str().unwrap(),
+        "--key",
+        "idem-eff-spacing-001",
+        "--json",
+    ]);
     assert_eq!(ic, 0);
     assert_eq!(ij["status"], "interrupted");
 
-    let (rc, rj) = run_cli(&["swarf-handoff", "resume", "--state", state.to_str().unwrap(), "--key", "idem-eff-spacing-001", "--json"]);
+    let (rc, rj) = run_cli(&[
+        "swarf-handoff",
+        "resume",
+        "--state",
+        state.to_str().unwrap(),
+        "--key",
+        "idem-eff-spacing-001",
+        "--json",
+    ]);
     assert_eq!(rc, 0);
     assert_eq!(rj["run_id"], run_id);
     assert_eq!(rj["status"], "not_run");
 
     // Retry within max_repairs=2 succeeds twice (attempts 2, 3), then refuses budget_exhausted
-    let (t1, j1) = run_cli(&["swarf-handoff", "retry", "--state", state.to_str().unwrap(), "--key", "idem-eff-spacing-001", "--json"]);
+    let (t1, j1) = run_cli(&[
+        "swarf-handoff",
+        "retry",
+        "--state",
+        state.to_str().unwrap(),
+        "--key",
+        "idem-eff-spacing-001",
+        "--json",
+    ]);
     assert_eq!(t1, 0);
     assert_eq!(j1["attempt"], 2);
-    let (t2, j2) = run_cli(&["swarf-handoff", "retry", "--state", state.to_str().unwrap(), "--key", "idem-eff-spacing-001", "--json"]);
+    let (t2, j2) = run_cli(&[
+        "swarf-handoff",
+        "retry",
+        "--state",
+        state.to_str().unwrap(),
+        "--key",
+        "idem-eff-spacing-001",
+        "--json",
+    ]);
     assert_eq!(t2, 0);
     assert_eq!(j2["attempt"], 3);
-    let (t3, j3) = run_cli(&["swarf-handoff", "retry", "--state", state.to_str().unwrap(), "--key", "idem-eff-spacing-001", "--json"]);
+    let (t3, j3) = run_cli(&[
+        "swarf-handoff",
+        "retry",
+        "--state",
+        state.to_str().unwrap(),
+        "--key",
+        "idem-eff-spacing-001",
+        "--json",
+    ]);
     assert_eq!(t3, 1);
     assert_eq!(j3["refusal_code"], "budget_exhausted");
 
     // Cancel preserves origin_pins
-    let (cc, cj) = run_cli(&["swarf-handoff", "cancel", "--state", state.to_str().unwrap(), "--key", "idem-eff-spacing-001", "--json"]);
+    let (cc, cj) = run_cli(&[
+        "swarf-handoff",
+        "cancel",
+        "--state",
+        state.to_str().unwrap(),
+        "--key",
+        "idem-eff-spacing-001",
+        "--json",
+    ]);
     assert_eq!(cc, 0);
     assert_eq!(cj["status"], "cancelled");
     assert_eq!(cj["origin_pins"][0]["pin_id"], "pin-eff-spacing-1");
@@ -388,8 +473,14 @@ fn emits_full_run_transcript_and_verifies_real_before_after_png_bundle() {
         "--json",
     ]);
     assert_eq!(code, 0, "{intake_json}");
-    assert_eq!(intake_json["screenshot_artifacts"]["before"]["verified"], true);
-    assert_eq!(intake_json["screenshot_artifacts"]["before"]["mime_type"], "image/png");
+    assert_eq!(
+        intake_json["screenshot_artifacts"]["before"]["verified"],
+        true
+    );
+    assert_eq!(
+        intake_json["screenshot_artifacts"]["before"]["mime_type"],
+        "image/png"
+    );
     assert!(intake_json["run_transcript"].as_array().unwrap().len() >= 3);
 
     let after_sha = "bd1d84b95ba6a101460932228327d386006f249df3df48d8c99e6fe9f08b7a80";
@@ -447,7 +538,11 @@ fn emits_full_run_transcript_and_verifies_real_before_after_png_bundle() {
     assert!(bundle.join("screenshots/before.png").is_file());
     assert!(bundle.join("screenshots/after.png").is_file());
 
-    let transcript_count = fs::read_to_string(bundle.join("transcript.jsonl")).unwrap().lines().filter(|l| !l.trim().is_empty()).count();
+    let transcript_count = fs::read_to_string(bundle.join("transcript.jsonl"))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count();
     assert!(transcript_count >= 6);
 
     // Tampered/non-PNG screenshot refused fail-closed

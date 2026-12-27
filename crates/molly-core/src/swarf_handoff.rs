@@ -303,14 +303,20 @@ fn verify_png_artifact(
     let bytes = fs::read(path).map_err(|_| {
         (
             "missing_screenshot_artifact",
-            format!("Screenshot artifact ({role}) not found at '{}'.", path.display()),
+            format!(
+                "Screenshot artifact ({role}) not found at '{}'.",
+                path.display()
+            ),
             "Provide an authorized PNG screenshot artifact on disk.",
         )
     })?;
     if !bytes.starts_with(PNG_MAGIC) {
         return Err((
             "invalid_screenshot_artifact",
-            format!("Screenshot artifact ({role}) at '{}' is not a valid PNG.", path.display()),
+            format!(
+                "Screenshot artifact ({role}) at '{}' is not a valid PNG.",
+                path.display()
+            ),
             "Capture a real PNG screenshot artifact before verification.",
         ));
     }
@@ -347,7 +353,10 @@ fn is_opaque_id(value: &str) -> bool {
 }
 
 fn is_hex_len(value: &str, len: usize) -> bool {
-    value.len() == len && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    value.len() == len
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_safe_relative_path(value: &str) -> bool {
@@ -664,7 +673,10 @@ fn state_path(state_dir: &Path, idempotency_key: &str) -> PathBuf {
         .join(format!("{idempotency_key}.json"))
 }
 
-fn read_state(state_dir: &Path, idempotency_key: &str) -> Result<Option<SwarfExecutionReturn>, String> {
+fn read_state(
+    state_dir: &Path,
+    idempotency_key: &str,
+) -> Result<Option<SwarfExecutionReturn>, String> {
     let path = state_path(state_dir, idempotency_key);
     if !path.is_file() {
         return Ok(None);
@@ -716,7 +728,8 @@ fn write_bundle(bundle_dir: Option<&Path>, record: &SwarfExecutionReturn) -> Res
     fs::write(dir.join("transcript.jsonl"), transcript_text)
         .map_err(|e| format!("Failed writing bundle transcript.jsonl: {e}"))?;
 
-    let outbox_text = serde_json::to_string_pretty(&record.outbox_event).map_err(|e| e.to_string())?;
+    let outbox_text =
+        serde_json::to_string_pretty(&record.outbox_event).map_err(|e| e.to_string())?;
     fs::write(dir.join("outbox-event.json"), format!("{outbox_text}\n"))
         .map_err(|e| format!("Failed writing bundle outbox-event.json: {e}"))?;
 
@@ -726,7 +739,8 @@ fn write_bundle(bundle_dir: Option<&Path>, record: &SwarfExecutionReturn) -> Res
     ];
     for shot in shots.into_iter().flatten() {
         let shot_dir = dir.join("screenshots");
-        fs::create_dir_all(&shot_dir).map_err(|e| format!("Failed creating screenshots dir: {e}"))?;
+        fs::create_dir_all(&shot_dir)
+            .map_err(|e| format!("Failed creating screenshots dir: {e}"))?;
         let dest = shot_dir.join(format!("{}.png", shot.role));
         fs::copy(&shot.path, &dest)
             .map_err(|e| format!("Failed copying screenshot '{}': {e}", shot.path))?;
@@ -797,7 +811,10 @@ fn gate_write_execution(
                 let bytes = fs::read(&full).map_err(|_| {
                     (
                         "missing_source_file",
-                        format!("Workspace is missing candidate source file '{}'.", cand.file),
+                        format!(
+                            "Workspace is missing candidate source file '{}'.",
+                            cand.file
+                        ),
                         "Verify repository checkout and re-resolve pin source mapping.",
                     )
                 })?;
@@ -840,7 +857,10 @@ fn intake(
         "intake",
         "validate_handoff",
         "pass",
-        format!("Validated {HANDOFF_CONTRACT} v{HANDOFF_VERSION} for {}.", handoff.request_id),
+        format!(
+            "Validated {HANDOFF_CONTRACT} v{HANDOFF_VERSION} for {}.",
+            handoff.request_id
+        ),
         Vec::new(),
     );
 
@@ -860,7 +880,14 @@ fn intake(
                 screenshots.before = Some(art);
             }
             Err((code, reason, next)) => {
-                push_step(&mut transcript, "evidence_verify", "verify_before_screenshot", "fail", &reason, Vec::new());
+                push_step(
+                    &mut transcript,
+                    "evidence_verify",
+                    "verify_before_screenshot",
+                    "fail",
+                    &reason,
+                    Vec::new(),
+                );
                 let rec = build_return(
                     handoff,
                     ReturnBuildArgs {
@@ -896,7 +923,9 @@ fn intake(
         }
     }
 
-    let (record, exit_code) = if !handoff.explicit_dispatch || handoff.execution_mode == "attach_only" {
+    let (record, exit_code) = if !handoff.explicit_dispatch
+        || handoff.execution_mode == "attach_only"
+    {
         push_step(
             &mut transcript,
             "dispatch_gate",
@@ -934,7 +963,14 @@ fn intake(
             0,
         )
     } else if let Err((code, reason, next)) = gate_write_execution(handoff, workspace) {
-        push_step(&mut transcript, "pre_exec_gate", "verify_scope_and_workspace", "fail", &reason, Vec::new());
+        push_step(
+            &mut transcript,
+            "pre_exec_gate",
+            "verify_scope_and_workspace",
+            "fail",
+            &reason,
+            Vec::new(),
+        );
         (
             build_return(
                 handoff,
@@ -1040,7 +1076,14 @@ fn verify_return(
         .unwrap_or_default();
 
     if let Err((code, reason, next)) = gate_write_execution(handoff, workspace) {
-        push_step(&mut transcript, "verify_gate", "recheck_workspace", "fail", &reason, Vec::new());
+        push_step(
+            &mut transcript,
+            "verify_gate",
+            "recheck_workspace",
+            "fail",
+            &reason,
+            Vec::new(),
+        );
         let rec = build_return(
             handoff,
             ReturnBuildArgs {
@@ -1089,7 +1132,14 @@ fn verify_return(
                 screenshots.before = Some(art);
             }
             Err((code, reason, next)) => {
-                push_step(&mut transcript, "evidence_verify", "verify_before_screenshot", "fail", &reason, Vec::new());
+                push_step(
+                    &mut transcript,
+                    "evidence_verify",
+                    "verify_before_screenshot",
+                    "fail",
+                    &reason,
+                    Vec::new(),
+                );
                 let rec = build_return(
                     handoff,
                     ReturnBuildArgs {
@@ -1139,7 +1189,14 @@ fn verify_return(
                 screenshots.after = Some(art);
             }
             Err((code, reason, next)) => {
-                push_step(&mut transcript, "evidence_verify", "verify_after_screenshot", "fail", &reason, Vec::new());
+                push_step(
+                    &mut transcript,
+                    "evidence_verify",
+                    "verify_after_screenshot",
+                    "fail",
+                    &reason,
+                    Vec::new(),
+                );
                 let rec = build_return(
                     handoff,
                     ReturnBuildArgs {
@@ -1175,8 +1232,18 @@ fn verify_return(
         }
     }
 
-    let allowed: HashSet<&str> = handoff.grant.allowed_files.iter().map(String::as_str).collect();
-    let protected: HashSet<&str> = handoff.grant.protected_files.iter().map(String::as_str).collect();
+    let allowed: HashSet<&str> = handoff
+        .grant
+        .allowed_files
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let protected: HashSet<&str> = handoff
+        .grant
+        .protected_files
+        .iter()
+        .map(String::as_str)
+        .collect();
 
     let mut protected_untouched = true;
     let mut within_allowed = true;
@@ -1199,7 +1266,14 @@ fn verify_return(
     };
 
     if !protected_untouched {
-        push_step(&mut transcript, "oracle_guard", "check_protected_files", "fail", "Patch touched a protected file.", vec![diff_sha256]);
+        push_step(
+            &mut transcript,
+            "oracle_guard",
+            "check_protected_files",
+            "fail",
+            "Patch touched a protected file.",
+            vec![diff_sha256],
+        );
         let rec = build_return(
             handoff,
             ReturnBuildArgs {
@@ -1207,7 +1281,9 @@ fn verify_return(
                 attempt,
                 status: "refused",
                 refusal_code: Some("protected_file_edit"),
-                refusal_reason: Some("Patch modified a protected file (test oracle or guarded policy).".to_owned()),
+                refusal_reason: Some(
+                    "Patch modified a protected file (test oracle or guarded policy).".to_owned(),
+                ),
                 next_action: "Revert edits to protected files and produce a scoped source patch.",
                 verified_revision: None,
                 loop_stages: LoopStages {
@@ -1234,7 +1310,14 @@ fn verify_return(
     }
 
     if !within_allowed {
-        push_step(&mut transcript, "scope_guard", "check_allowed_files", "fail", "Patch touched files outside allowed_files.", vec![diff_sha256]);
+        push_step(
+            &mut transcript,
+            "scope_guard",
+            "check_allowed_files",
+            "fail",
+            "Patch touched files outside allowed_files.",
+            vec![diff_sha256],
+        );
         let rec = build_return(
             handoff,
             ReturnBuildArgs {
@@ -1268,7 +1351,14 @@ fn verify_return(
         return Ok((rec, 1));
     }
 
-    push_step(&mut transcript, "scope_guard", "check_patch_bounds", "pass", "Patch is within allowed_files and leaves protected_files untouched.", vec![diff_sha256]);
+    push_step(
+        &mut transcript,
+        "scope_guard",
+        "check_patch_bounds",
+        "pass",
+        "Patch is within allowed_files and leaves protected_files untouched.",
+        vec![diff_sha256],
+    );
 
     let result_map: BTreeMap<&str, &CriterionResult> = patch
         .criteria_results
@@ -1318,7 +1408,10 @@ fn verify_return(
                 "failed",
                 "FAIL",
                 Some("criteria_failed"),
-                Some("One or more frozen acceptance criteria failed independent verification.".to_owned()),
+                Some(
+                    "One or more frozen acceptance criteria failed independent verification."
+                        .to_owned(),
+                ),
                 "Inspect failed criteria and retry within bounded repair budget.",
                 false,
                 1,
@@ -1350,7 +1443,10 @@ fn verify_return(
         "independent_verify",
         "evaluate_criteria",
         if green_ok { "pass" } else { "fail" },
-        format!("Independent verifier verdict: {verdict} across {} criteria.", normalized_results.len()),
+        format!(
+            "Independent verifier verdict: {verdict} across {} criteria.",
+            normalized_results.len()
+        ),
         normalized_results
             .iter()
             .filter_map(|r| r.evidence_digest.clone())
@@ -1404,15 +1500,32 @@ fn transition_state(
     let exit_code = match action {
         "interrupt" => {
             rec.status = "interrupted".to_owned();
-            rec.next_action = "Resume with the same idempotency_key to recover without duplicating work.".to_owned();
-            push_step(&mut rec.run_transcript, "lifecycle", "interrupt", "interrupted", "Run interrupted; canonical state preserved.", Vec::new());
+            rec.next_action =
+                "Resume with the same idempotency_key to recover without duplicating work."
+                    .to_owned();
+            push_step(
+                &mut rec.run_transcript,
+                "lifecycle",
+                "interrupt",
+                "interrupted",
+                "Run interrupted; canonical state preserved.",
+                Vec::new(),
+            );
             0
         }
         "resume" => {
             if rec.status == "interrupted" {
                 rec.status = "not_run".to_owned();
-                rec.next_action = "Resumed interrupted run under original run_id and correlation_id.".to_owned();
-                push_step(&mut rec.run_transcript, "lifecycle", "resume", "pass", "Resumed interrupted run without duplicate work.", Vec::new());
+                rec.next_action =
+                    "Resumed interrupted run under original run_id and correlation_id.".to_owned();
+                push_step(
+                    &mut rec.run_transcript,
+                    "lifecycle",
+                    "resume",
+                    "pass",
+                    "Resumed interrupted run without duplicate work.",
+                    Vec::new(),
+                );
             }
             0
         }
@@ -1420,7 +1533,14 @@ fn transition_state(
             rec.status = "cancelled".to_owned();
             rec.verifier_receipt.verdict = "NOT_RUN".to_owned();
             rec.next_action = "Run cancelled; originating Swarf pin history retained.".to_owned();
-            push_step(&mut rec.run_transcript, "lifecycle", "cancel", "cancelled", "Run cancelled by caller.", Vec::new());
+            push_step(
+                &mut rec.run_transcript,
+                "lifecycle",
+                "cancel",
+                "cancelled",
+                "Run cancelled by caller.",
+                Vec::new(),
+            );
             0
         }
         "retry" => {
@@ -1432,16 +1552,34 @@ fn transition_state(
                     rec.max_repairs
                 ));
                 rec.verifier_receipt.verdict = "BLOCKED".to_owned();
-                rec.next_action = "Request a new explicit grant if another attempt is desired.".to_owned();
-                push_step(&mut rec.run_transcript, "lifecycle", "retry", "fail", "Bounded repair budget exhausted.", Vec::new());
+                rec.next_action =
+                    "Request a new explicit grant if another attempt is desired.".to_owned();
+                push_step(
+                    &mut rec.run_transcript,
+                    "lifecycle",
+                    "retry",
+                    "fail",
+                    "Bounded repair budget exhausted.",
+                    Vec::new(),
+                );
                 1
             } else {
                 rec.attempt += 1;
                 rec.status = "not_run".to_owned();
                 rec.refusal_code = None;
                 rec.refusal_reason = None;
-                rec.next_action = format!("Retry attempt {} queued under same correlation_id.", rec.attempt);
-                push_step(&mut rec.run_transcript, "lifecycle", "retry", "pass", format!("Queued retry attempt {}.", rec.attempt), Vec::new());
+                rec.next_action = format!(
+                    "Retry attempt {} queued under same correlation_id.",
+                    rec.attempt
+                );
+                push_step(
+                    &mut rec.run_transcript,
+                    "lifecycle",
+                    "retry",
+                    "pass",
+                    format!("Queued retry attempt {}.", rec.attempt),
+                    Vec::new(),
+                );
                 0
             }
         }
@@ -1572,7 +1710,8 @@ pub fn run(args: &[&str]) -> Result<(String, u8), String> {
             let key = parsed
                 .value("key")
                 .ok_or_else(|| format!("swarf-handoff {sub} requires --key <idempotency_key>"))?;
-            let (rec, code) = transition_state(sub, state_dir, key, outbox_path_opt, bundle_path_opt)?;
+            let (rec, code) =
+                transition_state(sub, state_dir, key, outbox_path_opt, bundle_path_opt)?;
             let val = serde_json::to_value(&rec).map_err(|e| e.to_string())?;
             Ok((redact_output(&val, workspace)?, code))
         }
