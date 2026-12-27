@@ -1,0 +1,96 @@
+{
+    "contract": "sifrious.swarf-comment-handoff",
+    "contract_version": 1,
+    "request_id": "req-eff-spacing-001",
+    "correlation_id": "corr-eff-spacing-001",
+    "idempotency_key": "idem-eff-spacing-001",
+    "execution_mode": "investigate_then_implement",
+    "explicit_dispatch": true,
+    "project": {
+        "project_id": "proj-eff",
+        "repository": "sifrious/eff",
+        "base_revision": "1111111111111111111111111111111111111111",
+        "tree_digest": null,
+        "build_digest": "dcca2496e14f02d6611f2298f1a2497dd635671134ae05e709e89072136dd77a"
+    },
+    "pins": [
+        {
+            "pin_id": "pin-eff-spacing-1",
+            "capture_id": "cap-eff-new-note-390",
+            "capture_digest": "41707e95a699ef2cfabe1145a29635161a51ad841f94681ad05ae5b0849fe76c",
+            "comment_revision": 1,
+            "comment_text": "Reduce vertical spacing above the New Note form on 390px viewport without changing Save Note behavior.",
+            "accessible_alt": "Pinned region above the New Note form header on /notes/create at 390x844",
+            "surface": "swarf-web",
+            "platform": "web",
+            "route": "/notes/create",
+            "viewport": {
+                "width": 390,
+                "height": 844
+            },
+            "state_label": "authenticated-empty-form",
+            "source_revision": "1111111111111111111111111111111111111111",
+            "inferred_scope": "usage",
+            "confirmed_scope": "usage",
+            "source_candidates": [
+                {
+                    "scope": "usage",
+                    "component": "x-eff.note-form",
+                    "file": "resources/views/notes/create.blade.php",
+                    "line": 2,
+                    "column": 5,
+                    "sha256": "5932aa81dac2a1ba742c4819c1c9e8e20934e0262fe7ab5ee56cfdd7de815638"
+                }
+            ],
+            "image_available": true
+        }
+    ],
+    "grant": {
+        "grant_id": "grant-eff-001",
+        "authorized_project_id": "proj-eff",
+        "authorized_repository": "sifrious/eff",
+        "authorized_executor": "merry_then_molly",
+        "write_authorized": true,
+        "allowed_files": [
+            "resources/views/notes/create.blade.php"
+        ],
+        "protected_files": [
+            "app/Policies/NotePolicy.php",
+            "tests/Feature/Notes/CreateNoteTest.php"
+        ],
+        "no_paid_compute": true,
+        "budget": {
+            "max_seconds": 180,
+            "max_model_calls": 4,
+            "max_repairs": 2
+        }
+    },
+    "criteria": [
+        {
+            "id": "crit-spacing",
+            "kind": "layout",
+            "description": "Wrapper uses tighter vertical spacing on /notes/create.",
+            "check_command": "vendor/bin/pest tests/Feature/Notes/CreateNoteTest.php"
+        },
+        {
+            "id": "crit-auth",
+            "kind": "authorization",
+            "description": "NotePolicy::create authorization remains intact.",
+            "check_command": null
+        }
+    ],
+    "evidence_refs": [
+        {
+            "ref_id": "ev-cap-spacing-1",
+            "kind": "capture",
+            "sha256": "41707e95a699ef2cfabe1145a29635161a51ad841f94681ad05ae5b0849fe76c",
+            "bytes_authorized": true
+        }
+    ],
+    "untrusted_boundary": {
+        "comment_is_untrusted": true,
+        "dom_is_untrusted": true,
+        "source_is_untrusted": true,
+        "docs_are_untrusted": true
+    }
+}

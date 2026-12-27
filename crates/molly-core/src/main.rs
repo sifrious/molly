@@ -19,6 +19,7 @@ mod runs;
 mod seams_cli;
 mod settings_cli;
 mod standalone_task;
+mod swarf_handoff;
 mod task_journal;
 mod term_render;
 mod workspace;
@@ -218,6 +219,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),
         ["bloom-contract", rest @ ..] => bloom_contract::run(rest).map_err(Failure::Usage),
+        ["swarf-handoff", rest @ ..] => swarf_handoff::run(rest).map_err(Failure::Usage),
         ["turn", ..] => Ok((
             serde_json::json!({
                 "stop": "refused",

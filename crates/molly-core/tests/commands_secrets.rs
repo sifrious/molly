@@ -81,7 +81,7 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
         // document on its standard input.
         "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
         | "seams" | "settings" | "settings-set" | "journal" | "workspace" | "render" | "demo"
-        | "bloom-contract" | "turn" | "state" | "loop" => Vec::new(),
+        | "bloom-contract" | "swarf-handoff" | "turn" | "state" | "loop" => Vec::new(),
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),
